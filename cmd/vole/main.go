@@ -31,10 +31,16 @@ import (
 const version = "0.2.0"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "vole: "+err.Error())
-		os.Exit(1)
+	err := run(os.Args[1:])
+	if err == nil {
+		return
 	}
+	fmt.Fprintln(os.Stderr, "vole: "+err.Error())
+	if isUsageErr(err) {
+		// git exits 129 for a command-line mistake, and scripts rely on it.
+		os.Exit(129)
+	}
+	os.Exit(1)
 }
 
 func usage() {
@@ -49,7 +55,7 @@ Usage:
   vole user add-key <name> [-key file|-]
   vole user rm-key <name> <fingerprint>
   vole user list
-  vole repo create <name> -owner user [-description text]
+  vole repo create <name> --owner user [--description text]
   vole repo list
   vole repo rename <old> <new>
   vole repo delete <name>
@@ -57,11 +63,14 @@ Usage:
   vole acl set <repo> <user> <none|read|write|admin>
   vole acl default <repo> <none|read|write|admin>
   vole acl protect <repo> <ref-pattern>...
-  vole issue new -title "..." [-body text] [-label a,b]
-  vole issue comment <id> -body text
+  vole issue new --title "..." [-m text | -F file] [-l label]...
+  vole issue comment <id> [-m text | -F file]
   vole issue close|reopen <id>
-  vole issue list [-state open|closed|all] [-label l]
+  vole issue list [--state open|closed|all] [-l label]... [--format fmt]
   vole issue show <id>
+
+Options follow git convention: --long value, --long=value, -o value, -ovalue.
+Options come before arguments; -- ends option parsing.
   vole index rebuild
   vole hook pre-receive
   vole version
@@ -71,7 +80,7 @@ Usage:
 func run(args []string) error {
 	if len(args) == 0 {
 		usage()
-		return errors.New("no command given")
+		return usageErr{msg: "no command given"}
 	}
 	switch args[0] {
 	case "serve":
@@ -98,55 +107,13 @@ func run(args []string) error {
 		return nil
 	}
 	usage()
-	return fmt.Errorf("unknown command %q", args[0])
-}
-
-// ---------- flags ----------
-
-type flags struct {
-	cfgPath string
-	rest    []string
-	vals    map[string]string
-}
-
-func parseFlags(args []string, known ...string) (*flags, error) {
-	f := &flags{cfgPath: "vole.toml", vals: map[string]string{}}
-	set := map[string]bool{}
-	for _, k := range known {
-		set[k] = true
-	}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if !strings.HasPrefix(a, "-") {
-			f.rest = append(f.rest, a)
-			continue
-		}
-		name := strings.TrimLeft(a, "-")
-		val := ""
-		if k, v, ok := strings.Cut(name, "="); ok {
-			name, val = k, v
-		} else if strings.HasPrefix(name, "no-") {
-			val = "1" // boolean flag: never consumes the next argument
-		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-			val = args[i+1]
-			i++
-		}
-		if name == "config" {
-			f.cfgPath = val
-			continue
-		}
-		if !set[name] {
-			return nil, fmt.Errorf("unknown flag -%s", name)
-		}
-		f.vals[name] = val
-	}
-	return f, nil
+	return usagef("unknown command %q", args[0])
 }
 
 // ---------- serve ----------
 
 func cmdServe(args []string) error {
-	f, err := parseFlags(args, "log")
+	f, err := parseFlags(args, configFlag(), flagSpec{long: "log"})
 	if err != nil {
 		return err
 	}
@@ -155,7 +122,7 @@ func cmdServe(args []string) error {
 		return err
 	}
 	level := slog.LevelInfo
-	if f.vals["log"] == "debug" {
+	if f.one("log") == "debug" {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
@@ -186,11 +153,11 @@ func cmdServe(args []string) error {
 // ---------- init ----------
 
 func cmdInit(args []string) error {
-	f, err := parseFlags(args, "dir")
+	f, err := parseFlags(args, flagSpec{long: "dir", short: "d"})
 	if err != nil {
 		return err
 	}
-	dir := f.vals["dir"]
+	dir := f.one("dir")
 	if dir == "" {
 		dir = "."
 	}
@@ -277,7 +244,7 @@ func cmdUser(args []string) error {
 		return errors.New("usage: vole user create|add-key|rm-key|list")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], "key")
+	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"})
 	if err != nil {
 		return err
 	}
@@ -302,7 +269,7 @@ func cmdUser(args []string) error {
 		if len(f.rest) != 1 {
 			return errors.New("usage: vole user add-key <name> [-key file|-]")
 		}
-		src := f.vals["key"]
+		src := f.one("key")
 		var line []byte
 		if src == "" || src == "-" {
 			line, err = io.ReadAll(os.Stdin)
@@ -356,7 +323,9 @@ func cmdRepo(args []string) error {
 		return errors.New("usage: vole repo create|list|rename|delete")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], "owner", "description")
+	f, err := parseFlags(args[1:], configFlag(),
+		flagSpec{long: "owner", short: "o"},
+		flagSpec{long: "description", short: "d"})
 	if err != nil {
 		return err
 	}
@@ -371,14 +340,14 @@ func cmdRepo(args []string) error {
 		if len(f.rest) != 1 {
 			return errors.New("usage: vole repo create <name> -owner <user>")
 		}
-		owner := f.vals["owner"]
+		owner := f.one("owner")
 		if owner == "" {
 			return errors.New("-owner is required: it becomes the repository's first admin")
 		}
 		if _, ok := st.ident.Snapshot().Users[owner]; !ok {
 			return fmt.Errorf("owner %q: %w", owner, errors.New("no such user"))
 		}
-		m, err := st.repos.Create(f.rest[0], owner, f.vals["description"])
+		m, err := st.repos.Create(f.rest[0], owner, f.one("description"))
 		if err != nil {
 			return err
 		}
@@ -446,7 +415,7 @@ func cmdACL(args []string) error {
 		return errors.New("usage: vole acl show|set|default|protect")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:])
+	f, err := parseFlags(args[1:], configFlag())
 	if err != nil {
 		return err
 	}
@@ -457,7 +426,7 @@ func cmdACL(args []string) error {
 	defer st.Close()
 
 	if len(f.rest) == 0 {
-		return errors.New("repository name required")
+		return usagef("repository name required")
 	}
 	m, err := st.repos.Open(f.rest[0])
 	if err != nil {
@@ -538,7 +507,7 @@ func cmdIndex(args []string) error {
 	if len(args) == 0 || args[0] != "rebuild" {
 		return errors.New("usage: vole index rebuild")
 	}
-	f, err := parseFlags(args[1:])
+	f, err := parseFlags(args[1:], configFlag())
 	if err != nil {
 		return err
 	}

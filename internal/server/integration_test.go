@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -337,7 +338,7 @@ func TestRebuildIndexAfterDelete(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(fmt.Sprintf("data_dir = %q\n", f.cfg.DataDir)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binPath, "index", "rebuild", "-config", cfgPath)
+	cmd := exec.Command(binPath, "index", "rebuild", "--config", cfgPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("rebuild: %v\n%s", err, out)
@@ -614,7 +615,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 		return out.String(), errb.String(), err
 	}
 
-	out, errs, err := run("issue", "new", "-title", "Filed from the CLI", "-body", "Body from the CLI.", "-label", "bug")
+	out, errs, err := run("issue", "new", "--title", "Filed from the CLI", "-m", "Body from the CLI.", "-l", "bug")
 	if err != nil {
 		t.Fatalf("issue new: %v\n%s", err, errs)
 	}
@@ -643,7 +644,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if out, errs, err := run("issue", "list"); err != nil || !strings.Contains(out, short) {
 		t.Fatalf("issue list did not show a usable id: %v %q %s", err, out, errs)
 	}
-	if _, errs, err := run("issue", "comment", short, "-body", "A reply from the CLI."); err != nil {
+	if _, errs, err := run("issue", "comment", "-m", "A reply from the CLI.", short); err != nil {
 		t.Fatalf("comment: %v\n%s", err, errs)
 	}
 	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "A reply from the CLI.") {
@@ -658,8 +659,25 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	}
 
 	// And a local validation failure never reaches the server.
-	if _, errs, err := run("issue", "new", "-title", "", "-body", "x"); err == nil {
+	if _, errs, err := run("issue", "new", "--title", "", "-m", "x"); err == nil {
 		t.Fatalf("empty title accepted by the CLI: %s", errs)
+	}
+
+	// CLI conventions: a usage mistake exits 129, and options must come first.
+	cmd := exec.Command(binPath, "issue", "comment", short, "-m", "late option")
+	cmd.Dir = clone
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	err = cmd.Run()
+	if err == nil {
+		t.Fatal("option after argument was accepted")
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() != 129 {
+		t.Fatalf("usage error exit code = %d, want 129 (%s)", ee.ExitCode(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "options must come before arguments") {
+		t.Fatalf("unhelpful usage error: %s", errb.String())
 	}
 }
 

@@ -23,6 +23,18 @@ type issueCLI struct {
 	author string
 }
 
+func issueUsage() string {
+	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]...
+   or: vole issue comment <id> [-m <text> | -F <file>]
+   or: vole issue close <id>
+   or: vole issue reopen <id>
+   or: vole issue list [--state <state>] [-l <label>]... [--format <fmt>]
+   or: vole issue show <id>
+
+Multiple -l options are allowed. --format understands %(id), %(shortid),
+%(state), %(author), %(title), %(labels) and %(created).`
+}
+
 func newIssueCLI(remote string) (*issueCLI, error) {
 	out, err := exec.Command("git", "rev-parse", "--absolute-git-dir").Output()
 	if err != nil {
@@ -39,17 +51,22 @@ func newIssueCLI(remote string) (*issueCLI, error) {
 		cmd := exec.Command("git", "fetch", "--quiet", remote,
 			"+refs/heads/issues:refs/heads/issues")
 		if err := cmd.Run(); err != nil {
-			// No issues branch on the server yet is the normal first-run case.
-			_ = err
+			_ = err // no issues branch on the server yet is the normal first run
 		}
 	}
 	return c, nil
 }
 
+// defaultAuthor prefers an explicit vole.author, then git's user.name, then $USER.
+// Vole usernames are lowercase ASCII, so the result is normalised to that.
 func defaultAuthor(gitDir string) string {
-	if out, err := exec.Command("git", "config", "user.name").Output(); err == nil {
-		if s := strings.TrimSpace(string(out)); s != "" {
-			return sanitizeAuthor(s)
+	for _, key := range []string{"vole.author", "user.name"} {
+		cmd := exec.Command("git", "config", "--get", key)
+		cmd.Dir = gitDir
+		if out, err := cmd.Output(); err == nil {
+			if s := sanitizeAuthor(string(out)); s != "" {
+				return s
+			}
 		}
 	}
 	return sanitizeAuthor(os.Getenv("USER"))
@@ -59,9 +76,10 @@ func sanitizeAuthor(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	var b strings.Builder
 	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_':
 			b.WriteRune(r)
-		} else if r == ' ' || r == '.' {
+		case r == ' ' || r == '.':
 			b.WriteRune('-')
 		}
 	}
@@ -76,11 +94,11 @@ func hasRemote(gitDir, name string) bool {
 
 func (c *issueCLI) push(noPush bool) error {
 	if noPush {
-		fmt.Println("committed locally; push with: git push " + c.remote + " issues:refs/heads/issues")
+		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s issues:refs/heads/issues\n", c.remote)
 		return nil
 	}
 	if !hasRemote(c.git.Dir, c.remote) {
-		fmt.Println("no remote named " + c.remote + "; committed locally")
+		fmt.Fprintf(os.Stderr, "no remote named %q; committed locally\n", c.remote)
 		return nil
 	}
 	cmd := exec.Command("git", "push", "--quiet", c.remote, "refs/heads/issues:refs/heads/issues")
@@ -104,7 +122,7 @@ func (c *issueCLI) load() ([]*issues.Issue, error) {
 func (c *issueCLI) resolveID(given string) (string, error) {
 	given = strings.ToUpper(strings.TrimSpace(given))
 	if given == "" {
-		return "", errors.New("an issue id is required")
+		return "", usagef("an issue id is required")
 	}
 	list, err := c.load()
 	if err != nil {
@@ -133,35 +151,59 @@ func (c *issueCLI) resolveID(given string) (string, error) {
 
 func cmdIssue(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole issue new|comment|close|reopen|list|show")
+		fmt.Fprint(os.Stderr, issueUsage()+"\n")
+		return usageErr{msg: "no issue subcommand given"}
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], "title", "body", "body-file", "label", "author", "state", "remote", "no-push")
+	specs := []flagSpec{
+		{long: "title", short: "t"},
+		{long: "message", short: "m"},
+		{long: "file", short: "F"},
+		{long: "label", short: "l"},
+		{long: "author"},
+		{long: "state"},
+		{long: "remote"},
+		{long: "format"},
+		{long: "no-push", boolean: true},
+	}
+	f, err := parseFlags(args[1:], specs...)
 	if err != nil {
 		return err
 	}
-	c, err := newIssueCLI(f.vals["remote"])
+	if f.help {
+		fmt.Fprintln(os.Stderr, issueUsage())
+		return nil
+	}
+
+	c, err := newIssueCLI(f.one("remote"))
 	if err != nil {
 		return err
 	}
-	author := f.vals["author"]
+	author := sanitizeAuthor(f.one("author"))
 	if author == "" {
 		author = c.author
+		// An explicit --author may legitimately be an unnormalisable string.
+		if f.one("author") != "" {
+			author = strings.TrimSpace(f.one("author"))
+		}
 	}
-	author = sanitizeAuthor(author)
-	noPush := f.vals["no-push"] != "" || hasFlag(args[1:], "no-push")
+	noPush := f.has("no-push")
 
 	switch sub {
 	case "new":
-		title := strings.TrimSpace(f.vals["title"])
+		title := strings.TrimSpace(f.one("title"))
 		if title == "" {
-			return errors.New(`usage: vole issue new -title "..." [-body text] [-label a,b]`)
+			return usagef("--title is required")
 		}
-		body, err := readBody(f.vals["body"], f.vals["body-file"])
+		body, err := readBody(f)
 		if err != nil {
 			return err
 		}
-		iss, err := issues.New(title, body, author, splitLabels(f.vals["label"]), time.Now())
+		labels := normalizeLabels(f.all("label"))
+		if len(labels) == 0 {
+			labels = nil
+		}
+		iss, err := issues.New(title, body, author, labels, time.Now())
 		if err != nil {
 			return err
 		}
@@ -173,18 +215,18 @@ func cmdIssue(args []string) error {
 
 	case "comment":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole issue comment <id> -body text")
-		}
-		body, err := readBody(f.vals["body"], f.vals["body-file"])
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(body) == "" {
-			return errors.New("a comment needs a body")
+			return usagef("usage: vole issue comment <id> [-m <text> | -F <file>]")
 		}
 		id, err := c.resolveID(f.rest[0])
 		if err != nil {
 			return err
+		}
+		body, err := readBody(f)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(body) == "" {
+			return usagef("a comment needs a body: use -m or -F")
 		}
 		cm, err := issues.NewComment(body, author, time.Now())
 		if err != nil {
@@ -193,12 +235,12 @@ func cmdIssue(args []string) error {
 		if err := issues.AddComment(c.git, id, cm, author); err != nil {
 			return err
 		}
-		fmt.Println("commented on", id)
+		fmt.Fprintf(os.Stderr, "commented on %s\n", id)
 		return c.push(noPush)
 
 	case "close", "reopen":
 		if len(f.rest) != 1 {
-			return fmt.Errorf("usage: vole issue %s <id>", sub)
+			return usagef("usage: vole issue %s <id>", sub)
 		}
 		id, err := c.resolveID(f.rest[0])
 		if err != nil {
@@ -219,31 +261,42 @@ func cmdIssue(args []string) error {
 		return c.push(noPush)
 
 	case "list":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		list, err := c.load()
 		if err != nil {
 			return err
 		}
-		state := f.vals["state"]
-		label := f.vals["label"]
+		state := f.one("state")
+		if state != "" && state != "open" && state != "closed" && state != "all" {
+			return usagef("--state must be open, closed or all")
+		}
+		labels := normalizeLabels(f.all("label"))
+		format := f.one("format")
 		shown := 0
 		for _, iss := range list {
 			if state != "" && state != "all" && iss.State != state {
 				continue
 			}
-			if label != "" && !hasLabel(iss, label) {
+			if !hasAllLabels(iss, labels) {
 				continue
 			}
-			fmt.Printf("%-8s %-28s %-6s %s\n", shortID(iss.ID), iss.State, iss.Author, iss.Title)
+			if format != "" {
+				fmt.Println(formatIssue(format, iss))
+			} else {
+				fmt.Printf("%-8s %-6s %-14s %s\n", shortID(iss.ID), iss.State, iss.Author, iss.Title)
+			}
 			shown++
 		}
-		if shown == 0 {
+		if shown == 0 && format == "" {
 			fmt.Fprintln(os.Stderr, "no matching issues")
 		}
 		return nil
 
 	case "show":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole issue show <id>")
+			return usagef("usage: vole issue show <id>")
 		}
 		id, err := c.resolveID(f.rest[0])
 		if err != nil {
@@ -265,48 +318,83 @@ func cmdIssue(args []string) error {
 			}
 			fmt.Printf("\n%s\n", strings.TrimRight(iss.Description, "\n"))
 			for _, cm := range iss.Comments {
-				fmt.Printf("\n--- %s (%s) ---\n%s", cm.Author, cm.Created.Format(time.RFC3339),
-					strings.TrimRight(cm.Body, "\n")+"\n")
+				fmt.Printf("\n--- %s (%s) ---\n%s", cm.Author,
+					cm.Created.Format(time.RFC3339), strings.TrimRight(cm.Body, "\n")+"\n")
 			}
 			return nil
 		}
 		return fmt.Errorf("no issue matching %q", id)
 	}
-	return fmt.Errorf("unknown issue subcommand %q", sub)
+	fmt.Fprint(os.Stderr, issueUsage()+"\n")
+	return usagef("unknown issue subcommand %q", sub)
 }
 
-func readBody(inline, file string) (string, error) {
+// readBody implements git's -m / -F pair: mutually exclusive, and -F - reads
+// standard input.
+func readBody(f *flags) (string, error) {
+	msg, file := f.one("message"), f.one("file")
+	if msg != "" && file != "" {
+		return "", usagef("options '-m' and '-F' cannot be used together")
+	}
 	switch {
 	case file == "-":
 		b, err := io.ReadAll(os.Stdin)
 		return string(b), err
 	case file != "":
 		b, err := os.ReadFile(file)
-		return string(b), err
-	case inline != "":
-		return inline + "\n", nil
+		if err != nil {
+			return "", fmt.Errorf("cannot read %s: %w", file, err)
+		}
+		return string(b), nil
+	case msg != "":
+		if !strings.HasSuffix(msg, "\n") {
+			msg += "\n"
+		}
+		return msg, nil
 	}
 	return "", nil
 }
 
-func splitLabels(s string) []string {
+func normalizeLabels(in []string) []string {
 	var out []string
-	for _, part := range strings.Split(s, ",") {
-		if l := strings.TrimSpace(part); l != "" {
-			out = append(out, l)
+	for _, v := range in {
+		for _, part := range strings.Split(v, ",") {
+			if l := strings.TrimSpace(part); l != "" {
+				out = append(out, l)
+			}
 		}
 	}
 	sort.Strings(out)
 	return out
 }
 
-func hasLabel(iss *issues.Issue, label string) bool {
+func hasAllLabels(iss *issues.Issue, want []string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	have := map[string]bool{}
 	for _, l := range iss.Labels {
-		if l == label {
-			return true
+		have[l] = true
+	}
+	for _, l := range want {
+		if !have[l] {
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+// formatIssue expands the placeholders documented in the usage text.
+func formatIssue(format string, iss *issues.Issue) string {
+	return strings.NewReplacer(
+		"%(id)", iss.ID,
+		"%(shortid)", shortID(iss.ID),
+		"%(state)", iss.State,
+		"%(author)", iss.Author,
+		"%(title)", iss.Title,
+		"%(labels)", strings.Join(iss.Labels, ","),
+		"%(created)", iss.Created.Format(time.RFC3339),
+	).Replace(format)
 }
 
 func shortID(id string) string {
@@ -316,11 +404,4 @@ func shortID(id string) string {
 	return id
 }
 
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if a == "-"+name || a == "--"+name {
-			return true
-		}
-	}
-	return false
-}
+var _ = errors.Is

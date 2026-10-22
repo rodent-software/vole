@@ -52,10 +52,10 @@ Not yet: change requests, CI, LFS, static sites, signature verification.
 ```sh
 go build -o vole ./cmd/vole
 
-./vole init -dir .                        # config + data/system.git
+./vole init --dir .                       # config + data/trusted_keys
 ./vole user create you
-./vole user add-key you -key ~/.ssh/id_ed25519.pub
-./vole repo create demo -owner you
+./vole user add-key you --key ~/.ssh/id_ed25519.pub
+./vole repo create demo --owner you
 ./vole acl default demo read              # publish: 404 until you do this
 ./vole serve                              # ssh :2222, http :8080
 ```
@@ -95,12 +95,18 @@ The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L
 Or use the CLI, which is the same thing with the paperwork done:
 
 ```sh
-vole issue new -title "Nothing renders on the docs page" -body "Steps..." -label bug
-vole issue comment 01M5JR2JK29KKMAA1T9MDNTPBP -body "Also affects search"
+vole issue new --title "Nothing renders on the docs page" -m "Steps..." -l bug
+vole issue comment -m "Also affects search" 01M5JR2JK29KKMAA1T9MDNTPBP
 vole issue close 01M5JR2JK29KKMAA1T9MDNTPBP
-vole issue list -state open -label bug
+vole issue list --state open -l bug --format '%(shortid) %(title)'
+
 vole issue show 01M5JR2JK29KKMAA1T9MDNTPBP     # a prefix is enough
 ```
+
+Options follow git's conventions: `--long value`, `--long=value`, `-o value`,
+`-ovalue`, repeatable `-l`, `--` to end option parsing, and `-h` for usage.
+Options come before arguments — `vole issue comment -m text <id>`, not the other
+way round — and a usage mistake exits 129, as git does.
 
 The CLI writes the files, commits to the `issues` branch, validates locally and
 pushes. `#<ulid>` in a body links to that issue, and commits whose message
