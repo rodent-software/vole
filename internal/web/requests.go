@@ -1,0 +1,112 @@
+package web
+
+import (
+	"html/template"
+	"net/http"
+	"sort"
+
+	"github.com/rodent-software/vole/internal/requests"
+)
+
+// Requests lists a repo's change requests. They are read straight from git: the
+// volume is small and the branch is authoritative, so there is no index to go
+// stale here.
+func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	list, err := requests.Load(m.Git(), requests.Ref)
+	if err != nil {
+		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	want := r.URL.Query().Get("state")
+	rows := make([]*requests.Request, 0, len(list))
+	open := 0
+	for _, req := range list {
+		if req.State == "open" {
+			open++
+		}
+		if want == "" || req.State == want {
+			rows = append(rows, req)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if (rows[i].State == "open") != (rows[j].State == "open") {
+			return rows[i].State == "open"
+		}
+		return rows[i].ID > rows[j].ID
+	})
+	w.render(rw, "requests", struct {
+		Page
+		Name  string
+		Rows  []*requests.Request
+		State string
+		Open  int
+		Total int
+	}{Page: w.base(m.Name + " · change requests"), Name: m.Name, Rows: rows, State: want, Open: open, Total: len(list)}, 0)
+}
+
+// RequestView renders one change request: what it would land, what changed, and
+// which approvals currently apply.
+type requestApproval struct {
+	requests.Approval
+	// Current is false when the approval names a commit or base that is no longer
+	// what the request asks for, which is the normal state after a force-push.
+	Current bool
+}
+
+func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	list, err := requests.Load(m.Git(), requests.Ref)
+	if err != nil {
+		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var req *requests.Request
+	for _, x := range list {
+		if x.ID == id {
+			req = x
+			break
+		}
+	}
+	if req == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	approvals := make([]requestApproval, 0, len(req.Approvals))
+	for _, a := range req.Approvals {
+		approvals = append(approvals, requestApproval{
+			Approval: a,
+			Current:  a.Head == req.Head && a.Base == req.Base,
+		})
+	}
+	// The diff is computed from git on every view: it is cheap for one branch and
+	// always matches what the approver is being asked to approve.
+	var changed []string
+	alreadyMerged := false
+	if req.Head != "" {
+		if files, err := m.Git().DiffNameStatus(req.Base, req.Head); err == nil {
+			changed = files
+		}
+		// An empty diff means one of two very different things, so say which.
+		if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
+			alreadyMerged = true
+		}
+	}
+	w.render(rw, "request", struct {
+		Page
+		Name          string
+		Request       *requests.Request
+		Description   template.HTML
+		Approvals     []requestApproval
+		Changed       []string
+		AlreadyMerged bool
+	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
+		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Changed: changed, AlreadyMerged: alreadyMerged}, 0)
+}

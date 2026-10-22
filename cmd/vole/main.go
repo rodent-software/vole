@@ -49,13 +49,13 @@ func usage() {
 Writes go over SSH, authenticated by your key. The web is read-only.
 
 Usage:
-  vole init [-dir path]
-  vole serve [-config path]
+  vole init [--dir path]
+  vole serve [--config path]
   vole user create <name>
-  vole user add-key <name> [-key file|-]
+  vole user add-key --key file <name>
   vole user rm-key <name> <fingerprint>
   vole user list
-  vole repo create <name> --owner user [--description text]
+  vole repo create --owner user <name> [--description text]
   vole repo list
   vole repo rename <old> <new>
   vole repo delete <name>
@@ -63,11 +63,18 @@ Usage:
   vole acl set <repo> <user> <none|read|write|admin>
   vole acl default <repo> <none|read|write|admin>
   vole acl protect <repo> <ref-pattern>...
+  vole acl approvals <repo> <n>
   vole issue new --title "..." [-m text | -F file] [-l label]...
   vole issue comment <id> [-m text | -F file]
   vole issue close|reopen <id>
   vole issue list [--state open|closed|all] [-l label]... [--format fmt]
   vole issue show <id>
+  vole request new --title "..." --base <branch> [--head rev] [-m text | -F file]
+  vole request list [--state open|closed]
+  vole request show <id>
+  vole request update <id> --head <rev>
+  vole request approve <id> [--as <user>]
+  vole request close|reopen <id>
 
 Options follow git convention: --long value, --long=value, -o value, -ovalue.
 Options come before arguments; -- ends option parsing.
@@ -97,6 +104,8 @@ func run(args []string) error {
 		return cmdIndex(args[1:])
 	case "issue":
 		return cmdIssue(args[1:])
+	case "request", "requests", "cr":
+		return cmdRequest(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
 	case "version", "-v", "--version":
@@ -496,6 +505,26 @@ func cmdACL(args []string) error {
 		}
 		_ = st.index.Upsert(m)
 		fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
+		return nil
+
+	case "approvals":
+		if len(f.rest) != 2 {
+			return errors.New("usage: vole acl approvals <repo> <n>")
+		}
+		n, err := strconv.Atoi(f.rest[1])
+		if err != nil || n < 0 {
+			return fmt.Errorf("%q is not a number of approvals", f.rest[1])
+		}
+		a.ApprovalsRequired = &n
+		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+			return err
+		}
+		_ = st.index.Upsert(m)
+		if n == 0 {
+			fmt.Println("approvals: 0 (protected branches are admin-only)")
+		} else {
+			fmt.Printf("approvals: %d required on protected branches\n", n)
+		}
 		return nil
 	}
 	return fmt.Errorf("unknown acl subcommand %q", sub)

@@ -107,6 +107,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 </div>
 
 <p><a href="/r/{{.Name}}/issues">Issues</a> <span class="muted">({{.IssueCount}})</span></p>
+<p><a href="/r/{{.Name}}/requests">Change requests</a></p>
 
 <h2>Files</h2>
 {{if .Entries}}
@@ -224,7 +225,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{else if .Filtered}}
 <p class="muted">No issues match that filter.</p>
 {{else}}
-<p class="muted">No issues yet. An issue is a directory on the <code>issues</code> branch:
+<p class="muted">No issues yet. An issue is a directory on the <code>vole</code> branch:
 <code>issues/&lt;ulid&gt;/meta.json</code> plus <code>description.md</code>.</p>
 {{end}}
 {{template "footer" .}}
@@ -268,6 +269,76 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <h1><a href="/r/{{.Name}}">{{.Name}}</a> · history</h1>
 <p class="crumbs"><span class="muted">{{.Ref}}</span></p>
 {{template "commitlist" .}}
+{{template "footer" .}}
+{{end}}
+
+
+{{define "requests"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · change requests</h1>
+<p class="muted">{{.Open}} open · {{.Total}} total</p>
+{{if .Rows}}
+<table>
+  <tr><th>ID</th><th>Title</th><th>Base</th><th>Head</th><th>Approvals</th><th>State</th><th>Age</th></tr>
+  {{range .Rows}}
+  <tr>
+    <td class="sha">{{short .ID}}</td>
+    <td><a href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a></td>
+    <td class="muted">{{.Base}}</td>
+    <td class="sha">{{short .Head}}</td>
+    <td class="muted">{{len .Approvals}}</td>
+    <td class="muted">{{.State}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No change requests. A request is a directory on the <code>vole</code> branch:
+<code>requests/&lt;ulid&gt;/meta.json</code> naming the <code>base</code> branch and the <code>head</code>
+commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "request"}}
+{{template "header" .}}
+<h1>{{.Request.Title}}</h1>
+<p class="muted">
+  {{.Request.State}} · <span class="sha">{{short .Request.ID}}</span> ·
+  by {{.Request.Author}} · {{since .Request.Created.Unix}}
+</p>
+<p>
+  <strong>{{.Request.Base}}</strong> ← <span class="sha">{{short .Request.Head}}</span>
+  {{if .Request.Head}}<a href="/r/{{.Name}}/commits/{{.Request.Base}}">history</a>{{end}}
+</p>
+{{if .Description}}<div class="markdown">{{.Description}}</div>{{end}}
+
+<h2>Approvals</h2>
+{{if .Approvals}}
+<table>
+  <tr><th>Approver</th><th>Head approved</th><th>Base</th><th>Status</th><th>When</th></tr>
+  {{range .Approvals}}
+  <tr>
+    <td>{{.Principal}}</td>
+    <td class="sha">{{short .Head}}</td>
+    <td class="muted">{{.Base}}</td>
+    <td class="muted">{{if .Current}}current{{else}}stale (head or base has changed){{end}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No approvals yet. An approval names one commit, so pushing a new head starts over.</p>
+{{end}}
+
+<h2>What would land</h2>
+{{if .AlreadyMerged}}
+<p class="muted">Already merged into {{.Request.Base}}.</p>
+{{else if .Changed}}
+<ul class="files">{{range .Changed}}<li class="sha">{{.}}</li>{{end}}</ul>
+{{else}}
+<p class="muted">No changes, or the head is not reachable from this repository yet.</p>
+{{end}}
 {{template "footer" .}}
 {{end}}
 `

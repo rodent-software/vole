@@ -178,19 +178,43 @@ named and the branch unmoved; deleting the index loses no issues.
 
 ### Phase 3 — Change requests
 
-- CR entity on `refs/vole/crs` referencing base branch + head branch + head SHA
-- Diff view (three-dot against merge base), file tree, per-file collapse for large diffs
-- Line-anchored review comments that survive force-pushes via `(path, blob-sha, line)` anchoring
-- Review states: comment / approve / request changes, on whichever surface the
-  open question above resolves to
-- Merge as a CAS update of the base ref from the reviewed head SHA; reject stale merges
-  rather than clobbering
-- Protected branches: required approvals, required status checks (wired in Phase 4)
-- Conflict detection surfaced before merge is attempted
+✅ **Done.** A change request is a directory on `refs/heads/vole`:
 
-**Exit criteria:** a full CR flow on a real repo with review comments that stay attached
-across a force-push; a merge raced by a concurrent push is rejected, not applied; a
-protected branch cannot be pushed by a non-owner even with a valid token.
+```
+requests/<ulid>/meta.json                 title, author, base branch, head commit, state
+requests/<ulid>/description.md
+requests/<ulid>/approvals/<principal>.json  base + head + created
+```
+
+- **Approvals are bound to one commit and one branch.** `git push` is the merge, so the
+  gate is `pre-receive` and there is no write surface to authenticate. An approval names
+  the exact head it reviewed; push a new head and the approvals stop matching.
+- **Two push shapes are accepted** for a protected branch: the new tip *is* the approved
+  head, or the new tip is a merge whose parents are the branch tip and the approved head
+  (either order). "Approved head is an ancestor of the new tip" is deliberately refused —
+  it would let anyone append unapproved commits and land them together.
+- **Admins bypass; everyone else needs the approvals.** `vole acl approvals <repo> <n>`
+  sets the count; `0` restores the old admin-only behaviour.
+- **An approval can only be written by the person it names.** Otherwise a writer could
+  commit `approvals/<someone-else>.json` and approve on their behalf; the hook rejects any
+  newly added approval whose name is not the pushing principal. Self-approval is refused
+  too, at the CLI and again in validation.
+- **View**: list and detail pages, current versus stale approvals, and the file list the
+  request would change.
+
+Deferred to later phases:
+
+- Line-anchored review comments anchored on `(path, blob-sha, line)` so they survive a
+  rewrite
+- A rendered, per-file collapsible diff (the detail page lists changed paths only)
+- Required status checks (Phase 4 wires these into the same gate)
+- Conflict detection surfaced before the push is attempted
+
+**Exit criteria:** met, except review comments and rendered diffs. Verified end to end: a
+writer cannot land on a protected branch without approvals, an amended head invalidates a
+prior approval, an approval for `main` cannot be repointed at another branch, a
+self-approval or impersonated approval is refused, an admin bypass works, and each merge
+is written to the audit log with the request id and approvers.
 
 ### Phase 4 — CI/CD
 
@@ -329,6 +353,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | CLI follows gitcli(7): `--long`, `-o`, options first, `--`, exit 129 | A tool that speaks git's dialect composes with git and with muscle memory |
 | 2026-10-22 | Issues and requests share `refs/heads/vole`; linear history, no merges | One ref, one push, atomic cross-cutting edits; entities are separate files so a re-apply never conflicts |
 | 2026-10-22 | Force-push to metadata is admin-only and audited | Redaction is a real need, but it must never be silent |
+| 2026-10-22 | Approvals name a commit and a branch; the merge is a push | A branch-moving head makes "approve once" meaningless, and a push needs no new write surface |
+| 2026-10-22 | Only the named principal may add an approval file | A filename is not authentication; the hook compares it to the SSH identity |
+| 2026-10-22 | CLI accepts options after arguments, as git does | Refusing them is a local dialect; `git commit -m x path` is the shape people type |
 
 ## Open questions
 

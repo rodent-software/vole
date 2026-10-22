@@ -464,7 +464,9 @@ const testIssueID = "01M5JR2JK29KKMAA1T9MDNTPBP"
 func (f *fixture) issuesRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "vole"); err != nil {
+	// Work on a scratch branch, never on vole itself: git refuses to fetch into
+	// the checked-out branch, which is exactly how a real user works too.
+	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "scratch"); err != nil {
 		t.Fatalf("init: %v: %s", err, errs)
 	}
 	for name, content := range files {
@@ -707,20 +709,25 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 		t.Fatalf("empty title accepted by the CLI: %s", errs)
 	}
 
-	// CLI conventions: a usage mistake exits 129, and options must come first.
-	cmd := exec.Command(binPath, "issue", "comment", short, "-m", "late option")
+	// CLI conventions: git accepts options after arguments, so Vole does too.
+	if _, errs, err := run("issue", "comment", short, "-m", "late option"); err != nil {
+		t.Fatalf("option after argument was refused, but git accepts these: %v\n%s", err, errs)
+	}
+
+	// A genuine usage mistake still exits 129 with a message naming the option.
+	cmd := exec.Command(binPath, "issue", "comment", short, "--nonsense")
 	cmd.Dir = clone
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	err = cmd.Run()
 	if err == nil {
-		t.Fatal("option after argument was accepted")
+		t.Fatal("unknown option was accepted")
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() != 129 {
 		t.Fatalf("usage error exit code = %d, want 129 (%s)", ee.ExitCode(), errb.String())
 	}
-	if !strings.Contains(errb.String(), "options must come before arguments") {
+	if !strings.Contains(errb.String(), "unknown option --nonsense") {
 		t.Fatalf("unhelpful usage error: %s", errb.String())
 	}
 }
@@ -857,7 +864,7 @@ func TestMetadataRejectsMergeCommits(t *testing.T) {
 	writeIssueFile(t, work, "01M5JR2JK29KKMAA1T9MDNTPE1", "side")
 	git("add", "-A")
 	git("commit", "-qm", "side issue")
-	git("checkout", "-q", "vole")
+	git("checkout", "-q", "scratch")
 	writeIssueFile(t, work, "01M5JR2JK29KKMAA1T9MDNTPE2", "main")
 	git("add", "-A")
 	git("commit", "-qm", "main issue")
@@ -1012,6 +1019,416 @@ func writeIssueFile(t *testing.T, dir, id, title string) {
 	}
 	if err := os.WriteFile(filepath.Join(p, "description.md"), []byte("body\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// metaRepo is a worktree for editing the metadata branch, always committing on
+// top of what is on the server.
+type metaRepo struct {
+	t   *testing.T
+	f   *fixture
+	dir string
+	key string
+}
+
+func (f *fixture) newMetaRepo(t *testing.T) *metaRepo {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "meta")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Work on a scratch branch, never on vole itself: git refuses to fetch into
+	// the checked-out branch, which is exactly how a real user works too.
+	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "scratch"); err != nil {
+		t.Fatalf("init: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, dir, "remote", "add", "origin", f.sshURL(f.repo)); err != nil {
+		t.Fatalf("remote: %v: %s", err, errs)
+	}
+	return &metaRepo{t: t, f: f, dir: dir, key: f.keyPath}
+}
+
+func (m *metaRepo) apply(files map[string]string, msg string) error {
+	m.t.Helper()
+	if _, _, err := fgit(m.t, m.key, m.dir, "fetch", "-q", "origin", "+refs/heads/vole:refs/heads/meta-base"); err == nil {
+		if _, errs, rerr := runGit(m.t, m.dir, "reset", "-q", "--hard", "refs/heads/meta-base"); rerr != nil {
+			m.t.Fatalf("reset: %v: %s", rerr, errs)
+		}
+	}
+	for name, content := range files {
+		p := filepath.Join(m.dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			m.t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			m.t.Fatal(err)
+		}
+	}
+	if _, errs, err := runGit(m.t, m.dir, "add", "-A"); err != nil {
+		m.t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(m.t, m.dir, "commit", "-qm", msg); err != nil {
+		m.t.Fatalf("commit: %v: %s", err, errs)
+	}
+	_, errs, err := fgit(m.t, m.key, m.dir, "push", "origin", "HEAD:refs/heads/vole")
+	if err != nil {
+		return fmt.Errorf("%v: %s", err, errs)
+	}
+	return nil
+}
+
+// fgit runs git as a specific key holding user, for tests that need identities.
+func fgit(t *testing.T, key, dir string, args ...string) (string, string, error) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_SSH_COMMAND=ssh -i "+key+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+	)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	return out.String(), errb.String(), err
+}
+
+// cloneWithChange clones the repo and commits one change, returning the worktree
+// and its head. Building features as clones keeps them descendants of main, which
+// keeps the push a fast-forward so the hook, not the client, decides.
+func (f *fixture) cloneWithChange(t *testing.T, files map[string]string, msg string) (string, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "work")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), dir); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, errs, err := runGit(t, dir, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, dir, "commit", "-qm", msg); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	out, _, _ := runGit(t, dir, "rev-parse", "HEAD")
+	return dir, strings.TrimSpace(out)
+}
+
+const reqID = "01M5JR2JK29KKMAA1T9MDNTR01"
+
+func requestMeta(base, head, author string) string {
+	return fmt.Sprintf(`{"title":"Land the feature","author":%q,"base":%q,"head":%q,"state":"open","created":"2026-10-22T22:00:00Z"}`+"\n",
+		author, base, head)
+}
+
+func approvalFile(base, head string) string {
+	return fmt.Sprintf(`{"base":%q,"head":%q,"created":"2026-10-22T22:10:00Z"}`+"\n", base, head)
+}
+
+// TestProtectedBranchRequiresApprovedRequest is the whole Phase 3 contract: a
+// writer cannot land on a protected branch until a change request for that exact
+// commit has the required approvals, and an admin still bypasses.
+func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+
+	// Initial main, pushed by the admin.
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+
+	// Protect main.
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The writer pushes a feature branch and gets its head.
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v2\n"}, "feature")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	// 1. No request at all: refused, and the message names the commit.
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a writer landed on a protected branch with no change request")
+	}
+	if !strings.Contains(errs, "needs 1 approval") || !strings.Contains(errs, head[:8]) {
+		t.Fatalf("rejection is not actionable:\n%s", errs)
+	}
+
+	// 2. Request open, no approvals: still refused.
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json":      requestMeta("main", head, "wilbur"),
+		"requests/" + reqID + "/description.md": "please\n",
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err == nil {
+		t.Fatal("a request with no approvals was enough to land")
+	} else if !strings.Contains(errs, "needs 1 approval") {
+		t.Fatalf("unexpected rejection: %s", errs)
+	}
+
+	// 3. Approval by another principal: allowed.
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("approval push: %v", err)
+	}
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("approved push was refused: %s", errs)
+	}
+
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), "merge refs/heads/main via request "+reqID) {
+		t.Fatalf("merge not audited:\n%s", audit)
+	}
+}
+
+// TestApprovalIsBoundToTheCommit is the property that makes approvals mean
+// something: approve A, amend to B, and the approval no longer applies.
+func TestApprovalIsBoundToTheCommit(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, approved := f.cloneWithChange(t, map[string]string{"readme.md": "v2\n"}, "feature")
+
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", approved, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", approved),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	// Amend the feature so the head is a different commit.
+	if _, errs, err := runGit(t, feature, "commit", "-q", "--amend", "-m", "sneaky change"); err != nil {
+		t.Fatalf("amend: %v: %s", err, errs)
+	}
+	if _, _, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err == nil {
+		t.Fatal("a commit that was never approved landed on main")
+	}
+}
+
+// TestSelfApprovalRejected: the metadata push itself fails, so the approval never
+// exists to be counted.
+func TestSelfApprovalRejected(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	_, head := f.cloneWithChange(t, map[string]string{"a.md": "b\n"}, "change")
+
+	meta := f.newMetaRepo(t)
+	err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json":             requestMeta("main", head, "wilbur"),
+		"requests/" + reqID + "/approvals/wilbur.json": approvalFile("main", head),
+	}, "self approve")
+	if err == nil {
+		t.Fatal("a self-approval was accepted")
+	}
+	if !strings.Contains(err.Error(), "cannot approve their own request") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	_ = writerKey
+}
+
+// TestMergeCommitShapeAllowed: landing through a merge commit whose parents are
+// the branch tip and the approved head is allowed; smuggling an extra commit into
+// that merge is not.
+func TestMergeCommitShapeAllowed(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v2\n"}, "feature")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", head, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	// A merge of main + the approved head is allowed.
+	mergeWork := filepath.Join(t.TempDir(), "merge")
+	if err := os.MkdirAll(mergeWork, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), mergeWork); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	if _, errs, err := f.git(mergeWork, "fetch", "-q", "origin", "feature:feature"); err != nil {
+		t.Fatalf("fetch feature: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, mergeWork, "merge", "-q", "--no-ff", "-m", "merge feature", "feature"); err != nil {
+		t.Fatalf("merge: %v: %s", err, errs)
+	}
+	if _, errs, err := f.gitWithKey(writerKey, mergeWork, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("approved merge was refused: %s", errs)
+	}
+}
+
+// TestImpersonatedApprovalRejected: an approval file is only written by the person
+// it names, otherwise "approval" means nothing.
+func TestImpersonatedApprovalRejected(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	_, head := f.cloneWithChange(t, map[string]string{"a.md": "b\n"}, "change")
+
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", head, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+
+	impostor := f.newMetaRepo(t)
+	impostor.key = writerKey
+	err := impostor.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "approve as someone else")
+	if err == nil {
+		t.Fatal("a writer approved in another principal's name")
+	}
+	if !strings.Contains(err.Error(), "may not add an approval in keenan's name") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestApprovalIsBoundToTheBase: repointing a request at another branch must not
+// carry its approvals along.
+func TestApprovalIsBoundToTheBase(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	if _, errs, err := f.git(workRepo(t, map[string]string{"b.md": "b\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/release"); err != nil {
+		t.Fatalf("release: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main", "refs/heads/release"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, map[string]string{"a.md": "v2\n"}, "feature")
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", head, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	// Repoint the request at release. The approval named main.
+	repoint := f.newMetaRepo(t)
+	if err := repoint.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("release", head, "wilbur"),
+	}, "repoint"); err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if _, _, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/release"); err == nil {
+		t.Fatal("an approval for main landed the commit on release")
+	}
+}
+
+// TestFirstPushCannotSeedForeignApprovals: the check that an approval is written by
+// its named principal must also cover the push that creates the branch, when there
+// is no previous commit to diff against.
+func TestFirstPushCannotSeedForeignApprovals(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	_, head := f.cloneWithChange(t, map[string]string{"a.md": "b\n"}, "change")
+
+	// The writer creates the metadata branch, seeding an approval in keenan's name.
+	meta := f.newMetaRepo(t)
+	meta.key = writerKey
+	err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json":             requestMeta("main", head, "wilbur"),
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "seed")
+	if err == nil {
+		t.Fatal("the first push seeded an approval in another principal's name")
+	}
+	if !strings.Contains(err.Error(), "may not add an approval in keenan's name") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

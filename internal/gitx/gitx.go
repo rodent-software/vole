@@ -338,6 +338,73 @@ func (r *Repo) Log(rev string, n int) ([]Commit, error) {
 	return parseCommits(out), nil
 }
 
+// RevParseFull resolves a revision to a full commit id. It refuses ambiguous
+// short ids rather than picking one.
+func (r *Repo) RevParseFull(rev string) (string, error) {
+	out, errs, err := r.run(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("rev-parse %s: %w: %s", rev, err, errs)
+	}
+	sha := strings.TrimSpace(string(out))
+	if len(sha) != 40 {
+		return "", fmt.Errorf("%q is not a commit", rev)
+	}
+	return sha, nil
+}
+
+// CurrentBranch returns the checked-out branch name, or "" when detached.
+func (r *Repo) CurrentBranch() (string, error) {
+	out, _, err := r.run(nil, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil {
+		return "", nil // detached or unborn: nothing is checked out by name
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// DiffNameStatus lists the paths a branch changes relative to from, using the
+// merge base so unrelated history on from does not show up as changes.
+func (r *Repo) DiffNameStatus(from, to string) ([]string, error) {
+	out, errs, err := r.run(nil, "diff", "--name-status", from+"..."+to)
+	if err != nil {
+		return nil, fmt.Errorf("diff %s...%s: %w: %s", from, to, err, errs)
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, strings.Replace(line, "\t", "  ", -1))
+		}
+	}
+	return lines, nil
+}
+
+// AddedPaths lists the paths added between two commits.
+func (r *Repo) AddedPaths(old, new string) ([]string, error) {
+	out, errs, err := r.run(nil, "diff-tree", "-r", "--no-commit-id", "--diff-filter=A", "--name-only", old, new)
+	if err != nil {
+		return nil, fmt.Errorf("diff-tree %s..%s: %w: %s", old, new, err, errs)
+	}
+	var paths []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	return paths, nil
+}
+
+// CommitParents returns a commit's parents, in order.
+func (r *Repo) CommitParents(sha string) ([]string, error) {
+	out, errs, err := r.run(nil, "rev-list", "--parents", "-n", "1", sha)
+	if err != nil {
+		return nil, fmt.Errorf("rev-list --parents %s: %w: %s", sha, err, errs)
+	}
+	f := strings.Fields(strings.TrimSpace(string(out)))
+	if len(f) == 0 {
+		return nil, fmt.Errorf("no such commit %s", sha)
+	}
+	return f[1:], nil
+}
+
 // IsAncestor reports whether ancestor is reachable from descendant. Used to tell
 // a fast-forward push from a rewrite.
 func (r *Repo) IsAncestor(ancestor, descendant string) (bool, error) {

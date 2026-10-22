@@ -15,6 +15,7 @@ import (
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/requests"
 )
 
 type Config struct {
@@ -111,17 +112,59 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
-		if a.IsProtected(c.ref) && !role.AtLeast(acl.Admin) {
-			problems = append(problems, fmt.Sprintf(
-				"%s is protected: %s may not push it directly (role: %s). Open a change request instead.",
-				c.ref, actor, role))
-			continue
+		if a.IsProtected(c.ref) {
+			// Admins keep the bypass they always had. Everyone else needs an
+			// approved request that names the exact commit they are landing.
+			if role.AtLeast(acl.Admin) {
+				continue
+			}
+			if a.RequiredApprovals() <= 0 {
+				problems = append(problems, fmt.Sprintf(
+					"%s is protected and this repository requires approvals_required=0, so only admins may push it (role: %s)",
+					c.ref, role))
+				continue
+			}
+			reqs, err := requests.Load(g, issues.Ref)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf(
+					"%s: cannot read change requests, refusing the push: %v", c.ref, err))
+				continue
+			}
+			branch := strings.TrimPrefix(c.ref, "refs/heads/")
+			m, err := requests.FindApprovedMatch(g, reqs, requests.ApprovalRequirement{
+				Branch:   branch,
+				NewTip:   c.new,
+				OldTip:   c.old,
+				Required: a.RequiredApprovals(),
+			})
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot evaluate approvals: %v", c.ref, err))
+				continue
+			}
+			if m == nil {
+				problems = append(problems, fmt.Sprintf(
+					"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
+						"Add requests/<ulid>/meta.json with base=%q and head=%s, then have an approver commit approvals/<their-name>.json naming that same head.",
+					c.ref, actor, a.RequiredApprovals(), short(c.new), branch, short(c.new)))
+				continue
+			}
+			auditLine(cfg.AuditPath, fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
+				c.ref, m.Request.ID, short(m.Request.Head), strings.Join(m.Approvers, ",")))
 		}
 		// The issues branch is user-authored content, so it is validated at the
 		// boundary: bad data never reaches the tree the web reads.
 		if c.ref == issues.Ref && c.new != gitx.ZeroSHA {
 			for _, prob := range issues.Validate(g, c.new) {
 				problems = append(problems, "issues: "+prob)
+			}
+			for _, prob := range requests.Validate(g, c.new) {
+				problems = append(problems, "requests: "+prob)
+			}
+			// An approval is a statement about the actor's own review, so the file
+			// name must be the actor's name. Without this, anyone with write access
+			// could commit approvals/<someone-else>.json and approve on their behalf.
+			for _, prob := range impostorApprovals(g, c, actor) {
+				problems = append(problems, prob)
 			}
 		}
 		if cfg.MaxBlobBytes > 0 && c.new != gitx.ZeroSHA {
@@ -180,6 +223,43 @@ func readChanges(r io.Reader) ([]change, error) {
 		out = append(out, change{old: f[0], new: f[1], ref: f[2]})
 	}
 	return out, sc.Err()
+}
+
+// impostorApprovals reports approvals added in this push that name someone other
+// than the pusher.
+func impostorApprovals(g *gitx.Repo, c change, actor string) []string {
+	// On the first push the branch has no old commit, so every approval in the
+	// tree is new and must be checked. Skipping that would let whoever creates the
+	// branch seed approvals in other people's names.
+	added := []string{}
+	if c.old == "" || c.old == gitx.ZeroSHA {
+		blobs, err := g.LsTreeR(c.new)
+		if err != nil {
+			return []string{fmt.Sprintf("requests: cannot verify approvals in this push: %v", err)}
+		}
+		for _, b := range blobs {
+			add := requests.ApprovalPath(b.Name)
+			if add != "" {
+				added = append(added, b.Name)
+			}
+		}
+	} else {
+		var err error
+		added, err = g.AddedPaths(c.old, c.new)
+		if err != nil {
+			return []string{fmt.Sprintf("requests: cannot verify approvals in this push: %v", err)}
+		}
+	}
+	var problems []string
+	for _, p := range added {
+		m := requests.ApprovalPath(p)
+		if m == "" || m == actor {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf(
+			"requests: %s: %s may not add an approval in %s's name; approvals must be committed by the approver", p, actor, m))
+	}
+	return problems
 }
 
 // auditLine is best-effort: failing to write the log must not change policy.

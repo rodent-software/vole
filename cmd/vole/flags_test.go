@@ -69,15 +69,19 @@ func TestBooleanFlag(t *testing.T) {
 	}
 }
 
-// TestOptionsBeforeArguments is the gitcli rule: options come first, and a
-// trailing option is a mistake rather than something to guess at.
-func TestOptionsBeforeArguments(t *testing.T) {
-	if _, err := parseFlags([]string{"01M5", "-m", "text"}, issueSpecs()...); err == nil {
-		t.Fatal("option after argument was accepted")
-	} else if !isUsageErr(err) {
-		t.Fatalf("not a usage error: %v", err)
+// TestOptionsAnywhere: git accepts options after arguments, so Vole does too.
+// Anything else is a local dialect, and `git commit -m msg path` is the shape
+// people already type.
+func TestOptionsAnywhere(t *testing.T) {
+	f, err := parseFlags([]string{"01M5", "-m", "text"}, issueSpecs()...)
+	if err != nil {
+		t.Fatalf("option after argument was refused: %v", err)
 	}
-	f, err := parseFlags([]string{"-m", "text", "01M5"}, issueSpecs()...)
+	if f.one("message") != "text" || len(f.rest) != 1 || f.rest[0] != "01M5" {
+		t.Fatalf("rest = %v, message = %q", f.rest, f.one("message"))
+	}
+
+	f, err = parseFlags([]string{"-m", "text", "01M5"}, issueSpecs()...)
 	if err != nil {
 		t.Fatalf("options first failed: %v", err)
 	}

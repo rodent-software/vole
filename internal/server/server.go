@@ -105,6 +105,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/commits/{ref}", w.Commits)
 	mux.HandleFunc("GET /r/{name}/issues", w.Issues)
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
+	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
+	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")

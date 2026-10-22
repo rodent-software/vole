@@ -1,0 +1,268 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/internal/requests"
+)
+
+func requestUsage() string {
+	return `usage: vole request <command> [options] [args]
+
+  new      --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
+  list     [--state open|closed]
+  show     <id>
+  update   <id> [--head <rev>] [-m <text> | -F <file>]
+  approve  <id> [--as <user>]
+  close    <id>
+
+--no-push commits locally without pushing; -- ends option parsing.`
+}
+
+// cmdRequest implements the change-request commands. A request is a promise to
+// land one specific commit; approving it approves that commit, not the branch.
+func cmdRequest(args []string) error {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, requestUsage()+"\n")
+		return usageErr{msg: "no request subcommand given"}
+	}
+	sub := args[0]
+	specs := []flagSpec{
+		{long: "title", short: "t"},
+		{long: "base", short: "b"},
+		{long: "head", short: "H"},
+		{long: "message", short: "m"},
+		{long: "file", short: "F"},
+		{long: "author"},
+		{long: "as"},
+		{long: "state"},
+		{long: "remote"},
+		{long: "format"},
+		{long: "no-push", boolean: true},
+	}
+	f, err := parseFlags(args[1:], specs...)
+	if err != nil {
+		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stderr, requestUsage())
+		return nil
+	}
+
+	c, err := newIssueCLI(f.one("remote"))
+	if err != nil {
+		return err
+	}
+	author := sanitizeAuthor(f.one("author"))
+	if author == "" {
+		author = c.author
+		if f.one("author") != "" {
+			author = strings.TrimSpace(f.one("author"))
+		}
+	}
+	noPush := f.has("no-push")
+
+	switch sub {
+	case "new":
+		title := strings.TrimSpace(f.one("title"))
+		if title == "" {
+			return usagef("--title is required")
+		}
+		base := strings.TrimSpace(f.one("base"))
+		if base == "" {
+			base = "main"
+		}
+		head, err := resolveHead(c, f.one("head"))
+		if err != nil {
+			return err
+		}
+		body, err := readBody(f)
+		if err != nil {
+			return err
+		}
+		r, err := requests.New(title, body, author, base, head, time.Now())
+		if err != nil {
+			return err
+		}
+		reapply := func() error { return requests.Create(c.git, r, author) }
+		if err := reapply(); err != nil {
+			return err
+		}
+		fmt.Printf("%s\t%s\t%s\t%s\n", r.ID, r.Base, shortID(r.Head), r.Title)
+		return c.commitAndPush(noPush, reapply)
+
+	case "list":
+		list, err := requests.Load(c.git, requests.Ref)
+		if err != nil {
+			return err
+		}
+		want := f.one("state")
+		format := f.one("format")
+		n := 0
+		for _, r := range list {
+			if want != "" && r.State != want {
+				continue
+			}
+			n++
+			switch format {
+			case "json":
+				fmt.Printf(`{"id":%q,"title":%q,"state":%q,"base":%q,"head":%q,"author":%q,"approvals":%d}`+"\n",
+					r.ID, r.Title, r.State, r.Base, r.Head, r.Author, len(r.Approvals))
+			default:
+				fmt.Printf("%s\t%s\t%s\t%d/%d\t%s\n", r.ID, r.State, r.Base, matchingApprovals(r), 1, r.Title)
+			}
+		}
+		if n == 0 {
+			fmt.Fprintln(os.Stderr, "no change requests")
+		}
+		return nil
+
+	case "show":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole request show <id>")
+		}
+		r, err := getRequest(c, f.rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("id:      %s\n", r.ID)
+		fmt.Printf("title:   %s\n", r.Title)
+		fmt.Printf("state:   %s\n", r.State)
+		fmt.Printf("author:  %s\n", r.Author)
+		fmt.Printf("base:    %s\n", r.Base)
+		fmt.Printf("head:    %s\n", r.Head)
+		if len(r.Approvals) == 0 {
+			fmt.Printf("approved: (none)\n")
+		}
+		for _, a := range r.Approvals {
+			mark := "stale"
+			if a.Head == r.Head && a.Base == r.Base {
+				mark = "current"
+			}
+			fmt.Printf("approved: %s (%s, head %s)\n", a.Principal, mark, shortID(a.Head))
+		}
+		if strings.TrimSpace(r.Description) != "" {
+			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
+		}
+		return nil
+
+	case "update":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole request update <id> [--head <rev>]")
+		}
+		r, err := getRequest(c, f.rest[0])
+		if err != nil {
+			return err
+		}
+		head := r.Head
+		if v := f.one("head"); v != "" {
+			head, err = resolveHead(c, v)
+			if err != nil {
+				return err
+			}
+		}
+		if head == r.Head {
+			return usagef("nothing to update: pass --head <rev>")
+		}
+		var out *requests.Request
+		reapply := func() error {
+			var uerr error
+			out, uerr = requests.SetHead(c.git, r.ID, head, time.Now(), author)
+			return uerr
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		fmt.Printf("%s\t%s\t%s\n", out.ID, shortID(out.Head), out.Title)
+		fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
+		return c.commitAndPush(noPush, reapply)
+
+	case "approve":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole request approve <id> [--as <user>]")
+		}
+		principal := sanitizeAuthor(f.one("as"))
+		if principal == "" {
+			principal = author
+		}
+		r, err := getRequest(c, f.rest[0])
+		if err != nil {
+			return err
+		}
+		var out *requests.Request
+		reapply := func() error {
+			var uerr error
+			out, uerr = requests.Approve(c.git, r.ID, principal, time.Now(), principal)
+			return uerr
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "approved %s at head %s as %s\n", out.ID, shortID(out.Head), principal)
+		return c.commitAndPush(noPush, reapply)
+
+	case "close", "reopen":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole request %s <id>", sub)
+		}
+		state := "closed"
+		if sub == "reopen" {
+			state = "open"
+		}
+		r, err := getRequest(c, f.rest[0])
+		if err != nil {
+			return err
+		}
+		var out *requests.Request
+		reapply := func() error {
+			var uerr error
+			out, uerr = requests.SetState(c.git, r.ID, state, time.Now(), author)
+			return uerr
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		fmt.Printf("%s\t%s\t%s\n", out.ID, out.State, out.Title)
+		return c.commitAndPush(noPush, reapply)
+	}
+	return usagef("unknown request subcommand %q", sub)
+}
+
+// resolveHead turns a branch, tag or commit into the full id the approval will
+// name. Ambiguous short ids are refused rather than guessed.
+func resolveHead(c *issueCLI, rev string) (string, error) {
+	if rev == "" {
+		rev = "HEAD"
+	}
+	out, err := c.git.RevParseFull(rev)
+	if err != nil || out == "" {
+		return "", fmt.Errorf("%q does not name a commit", rev)
+	}
+	return out, nil
+}
+
+func getRequest(c *issueCLI, id string) (*requests.Request, error) {
+	list, err := requests.Load(c.git, requests.Ref)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		if r.ID == id || (len(id) >= 4 && strings.HasPrefix(r.ID, strings.ToUpper(id))) {
+			return r, nil
+		}
+	}
+	return nil, fmt.Errorf("no change request matches %q", id)
+}
+
+func matchingApprovals(r *requests.Request) int {
+	n := 0
+	for _, a := range r.Approvals {
+		if a.Head == r.Head && a.Base == r.Base {
+			n++
+		}
+	}
+	return n
+}

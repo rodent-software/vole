@@ -57,8 +57,11 @@ func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
 		}
 	}
 
+	// Options may appear before or after arguments, as in git itself: `git commit
+	// -m msg path` is valid, so refusing `vole issue comment <id> -m msg` would be
+	// a local dialect rather than git's. A positional that begins with "-" needs a
+	// preceding `--`, which is also git's rule.
 	terminated := false
-	seenArg := ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 
@@ -82,9 +85,6 @@ func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
 			if !ok {
 				return nil, usagef("unknown option --%s", name)
 			}
-			if seenArg != "" {
-				return nil, usagef("option --%s follows argument %q; options must come before arguments", name, seenArg)
-			}
 			if s.boolean {
 				if hasVal {
 					return nil, usagef("option --%s takes no value", name)
@@ -106,9 +106,6 @@ func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
 			s, ok := byShort[name]
 			if !ok {
 				return nil, usagef("unknown option -%s", name)
-			}
-			if seenArg != "" {
-				return nil, usagef("option -%s follows argument %q; options must come before arguments", name, seenArg)
 			}
 			if s.boolean {
 				if len(a) > 2 {
@@ -133,9 +130,6 @@ func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
 			f.vals[s.long] = append(f.vals[s.long], val)
 
 		default:
-			if seenArg == "" {
-				seenArg = a
-			}
 			f.rest = append(f.rest, a)
 		}
 	}

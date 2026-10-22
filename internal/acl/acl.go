@@ -53,6 +53,18 @@ type ACL struct {
 	Default   string            `json:"default"`
 	Entries   map[string]string `json:"entries"`
 	Protected []string          `json:"protected,omitempty"`
+	// ApprovalsRequired is how many approvals a change request needs before it
+	// may be pushed to a protected branch. Nil means the default of 1; an
+	// explicit 0 means only admins may push, which is the pre-reviews behaviour.
+	ApprovalsRequired *int `json:"approvals_required,omitempty"`
+}
+
+// RequiredApprovals resolves the nil-means-default rule.
+func (a *ACL) RequiredApprovals() int {
+	if a.ApprovalsRequired == nil {
+		return 1
+	}
+	return *a.ApprovalsRequired
 }
 
 func Empty(owner string) *ACL {
@@ -76,6 +88,9 @@ func Parse(data []byte) (*ACL, error) {
 	}
 	if _, err := ParseRole(a.Default); err != nil {
 		return nil, err
+	}
+	if a.ApprovalsRequired != nil && *a.ApprovalsRequired < 0 {
+		return nil, fmt.Errorf("approvals_required cannot be negative")
 	}
 	for k, v := range a.Entries {
 		if _, err := ParseRole(v); err != nil {

@@ -47,6 +47,10 @@ func newIssueCLI(remote string) (*issueCLI, error) {
 		remote = "origin"
 	}
 	c := &issueCLI{git: gitx.Open(dir), remote: remote, author: defaultAuthor(dir)}
+	if cur, err := c.git.CurrentBranch(); err == nil && cur == "vole" {
+		return nil, fmt.Errorf("the vole branch is checked out here; git will not fetch into it. " +
+			"Switch to another branch (git switch main) and run the command again")
+	}
 	_ = c.fetch() // may legitimately fail on the first run: no branch yet
 	return c, nil
 }

@@ -38,8 +38,10 @@ Working today:
   every key added or revoked. A running instance re-reads the directory every few
   seconds, so `vole user add-key` — or an edit by hand — applies without a restart,
   and revocation takes effect the same way
-- Issues stored as files in the repository on the `vole` branch, validated at
-  push time and rendered read-only on the web
+- Issues and change requests stored as files in the repository on the `vole`
+  branch, validated at push time and rendered read-only on the web
+- Review as a git artifact: an approval names the exact commit it reviewed, and
+  `git push` is the merge, gated by `pre-receive`
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - An instance ed25519 key generated at first boot (used for metadata signing in
@@ -91,8 +93,8 @@ git add -A && git commit -m "issue: docs page blank" && git push origin vole
 
 That branch holds Vole's metadata and is deliberately narrow:
 
-- Only `issues/` (and `requests/`, once change requests land) may appear in it;
-  anything else is rejected at push.
+- Only `issues/` and `requests/` may appear in it; anything else is rejected at
+  push.
 - History must be linear. Merge commits are refused, so `git log vole` reads as
   a list of changes rather than a graph.
 - Force-pushing it requires repo admin and is written to `data/audit.log`, because
@@ -128,6 +130,40 @@ A comment is `issues/<id>/comments/<ulid>.md` with `author` and `created`
 frontmatter. Closing an issue is editing `state` to `closed`. The push is
 rejected with the offending path named if the tree does not match the format, and
 every issue is a normal commit you can `git log`, `git blame` and merge.
+
+## Reviewing a change
+
+Review is a git artifact, not a web session. An approval records the exact commit
+that was reviewed, so a branch that moves after approval is not approved any more.
+Because `git push` is the merge, the gate lives in `pre-receive` and there is no
+write surface to authenticate:
+
+```sh
+# the author pushes a branch and opens a request
+git push origin feature:refs/heads/feature
+vole request new --title "Retry on timeout" --base main --head feature -m "Rationale."
+
+# an approver reviews that commit and approves it
+vole request approve <id> --as <your-name>
+
+# the author lands it; the hook checks the approvals match the new tip
+git push origin feature:refs/heads/main
+```
+
+The push is refused unless the new tip *is* the approved commit, or is a merge
+whose parents are the branch tip and the approved commit. That second shape is why
+"merge, then push" works while "append a commit and call it approved" does not.
+
+```sh
+vole acl protect demo refs/heads/main   # protect a branch
+vole acl approvals demo 2               # require two approvals (default 1)
+vole acl approvals demo 0               # back to admin-only
+```
+
+Admins can push a protected branch directly. An approval can only be written by
+the person it names — the hook compares the file's name to the SSH identity — so
+`approvals/keenan.json` cannot be committed by anyone else. Every merge is
+recorded in `data/audit.log` with the request id and approvers.
 
 ## Backup
 
