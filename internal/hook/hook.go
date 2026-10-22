@@ -11,6 +11,7 @@ import (
 
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 )
 
@@ -81,6 +82,13 @@ func PreReceive(cfg Config) int {
 				"%s is protected: %s may not push it directly (role: %s). Open a change request instead.",
 				c.ref, actor, role))
 			continue
+		}
+		// The issues branch is user-authored content, so it is validated at the
+		// boundary: bad data never reaches the tree the web reads.
+		if c.ref == issues.Ref && c.new != gitx.ZeroSHA {
+			for _, prob := range issues.Validate(g, c.new) {
+				problems = append(problems, "issues: "+prob)
+			}
 		}
 		if cfg.MaxBlobBytes > 0 && c.new != gitx.ZeroSHA {
 			overs, err := oversizedBlobs(g, c, cfg.MaxBlobBytes)

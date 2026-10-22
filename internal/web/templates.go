@@ -36,6 +36,16 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 .crumbs{color:var(--muted);font-size:.9rem;margin-bottom:.75rem}
 .dir{color:var(--accent)}
 .sha{font-family:ui-monospace,monospace;font-size:.85rem;color:var(--muted)}
+.label{display:inline-block;margin-left:.4rem;padding:.05rem .4rem;border:1px solid var(--line);border-radius:10px;font-size:.75rem;color:var(--muted)}
+.md{line-height:1.6}
+.md h1,.md h2,.md h3{text-transform:none;letter-spacing:0;color:var(--fg);margin:1.1rem 0 .5rem}
+.md h1{font-size:1.25rem}.md h2{font-size:1.1rem}.md h3{font-size:1rem}
+.md p{margin:.6rem 0}
+.md code{background:var(--card)}
+.md pre{background:var(--card);border:1px solid var(--line)}
+.md blockquote{margin:.6rem 0;padding-left:.8rem;border-left:3px solid var(--line);color:var(--muted)}
+.md ul,.md ol{padding-left:1.4rem}
+.md table{width:auto}
 </style>
 </head>
 <body>
@@ -95,6 +105,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
     <p class="muted">{{.Count}} commit(s) · head <span class="sha">{{short .Commit}}</span></p>
   </div>
 </div>
+
+<p><a href="/r/{{.Name}}/issues">Issues</a> <span class="muted">({{.IssueCount}})</span></p>
 
 <h2>Files</h2>
 {{if .Entries}}
@@ -171,6 +183,51 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{else}}
 {{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}
 <pre>{{.Content}}</pre>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "issues"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · issues</h1>
+<p class="muted">{{.OpenCount}} open · {{.Total}} total</p>
+{{if .Issues}}
+<table>
+  <tr><th>ID</th><th>Title</th><th>State</th><th>Author</th><th>Replies</th><th>Age</th></tr>
+  {{range .Issues}}
+  <tr>
+    <td class="sha">{{short .ID}}</td>
+    <td><a href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>{{range .Labels}}<span class="label">{{.}}</span>{{end}}</td>
+    <td class="muted">{{.State}}</td>
+    <td class="muted">{{.Author}}</td>
+    <td class="muted">{{.Comments}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No issues yet. An issue is a directory on the <code>issues</code> branch:
+<code>issues/&lt;ulid&gt;/meta.json</code> plus <code>description.md</code>.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "issue"}}
+{{template "header" .}}
+<h1>{{.Issue.Title}}</h1>
+<p class="crumbs">
+  <span class="sha">{{.Issue.ID}}</span> · {{.Issue.State}} · opened by {{.Issue.Author}} {{since .Issue.Created.Unix}}
+  {{if .Labels}}<span class="label">{{.Labels}}</span>{{end}}
+</p>
+<article class="md">{{.Description}}</article>
+<h2>{{len .Comments}} comment(s)</h2>
+{{range .Comments}}
+<div class="card">
+  <p class="muted">{{.Author}} · {{since .Created.Unix}}</p>
+  <article class="md">{{.Body}}</article>
+</div>
+{{else}}
+<p class="muted">No comments yet.</p>
 {{end}}
 {{template "footer" .}}
 {{end}}

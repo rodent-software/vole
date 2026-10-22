@@ -24,6 +24,7 @@ import (
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/server"
 )
 
@@ -411,6 +412,191 @@ func TestRosterIsReloadable(t *testing.T) {
 	if !strings.Contains(string(audit), "identity.add-key") {
 		t.Fatalf("audit log missing the change:\n%s", audit)
 	}
+}
+
+const testIssueID = "01M5JR2JK29KKMAA1T9MDNTPBP"
+
+func (f *fixture) issuesRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "issues"); err != nil {
+		t.Fatalf("init: %v: %s", err, errs)
+	}
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, errs, err := runGit(t, dir, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, dir, "commit", "-qm", "issues"); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	return dir
+}
+
+func issueFiles(id, title, desc string) map[string]string {
+	return map[string]string{
+		"issues/" + id + "/meta.json": fmt.Sprintf(
+			`{"title":%q,"state":"open","author":"keenan","created":"2026-10-22T21:00:00Z","labels":["bug"]}`, title),
+		"issues/" + id + "/description.md": desc,
+	}
+}
+
+// TestIssuePushedThenRendered is the whole option-A loop: a user with an editor
+// and a key files a bug, and the read-only web shows it.
+func TestIssuePushedThenRendered(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	desc := "Steps:\n\n1. push an issue\n2. read it back\n\n**bold claim** and `code`\n"
+	work := f.issuesRepo(t, issueFiles(testIssueID, "Push-based issues work", desc))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("push issues: %v\n%s", err, errs)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/issues")
+	if code != 200 {
+		t.Fatalf("issue list: %d", code)
+	}
+	if !strings.Contains(body, "Push-based issues work") {
+		t.Fatalf("issue list missing the title:\n%s", body)
+	}
+	if !strings.Contains(body, "bug") {
+		t.Fatal("issue list missing the label")
+	}
+
+	code, body = f.get("/r/" + f.repo + "/issues/" + testIssueID)
+	if code != 200 {
+		t.Fatalf("issue view: %d", code)
+	}
+	if !strings.Contains(body, "<strong>bold claim</strong>") {
+		t.Fatalf("markdown was not rendered:\n%s", body)
+	}
+	if !strings.Contains(body, "<code>code</code>") {
+		t.Fatal("inline code was not rendered")
+	}
+	// The repo page advertises the count.
+	if _, body := f.get("/r/" + f.repo); !strings.Contains(body, "Issues") {
+		t.Fatal("repo page has no issues link")
+	}
+}
+
+// TestIssueMarkdownIsSanitised: issue bodies arrive by push, so an issue is
+// untrusted input rendered into a public page.
+func TestIssueMarkdownIsSanitised(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	desc := "hello\n\n<script>alert('xss')</script>\n\n[click](javascript:alert(1))\n"
+	work := f.issuesRepo(t, issueFiles(testIssueID, "XSS attempt", desc))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	code, body := f.get("/r/" + f.repo + "/issues/" + testIssueID)
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if strings.Contains(body, "<script>alert") {
+		t.Fatal("script tag survived sanitisation")
+	}
+	if strings.Contains(body, "javascript:alert") {
+		t.Fatal("javascript: URL survived sanitisation")
+	}
+}
+
+// TestInvalidIssuePushRejected proves validation happens at the boundary: the
+// push fails, the message says why, and the branch does not move.
+func TestInvalidIssuePushRejected(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	good := f.issuesRepo(t, issueFiles(testIssueID, "fine", "body\n"))
+	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("good push: %s", errs)
+	}
+	before, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+
+	// Same history, but with a title-less issue added.
+	bad := issueFiles("01M5JR2JK29KKMAA1T9MDNTPBZ", "", "no title\n")
+	p := filepath.Join(good, "issues", "01M5JR2JK29KKMAA1T9MDNTPBZ")
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range bad {
+		if err := os.WriteFile(filepath.Join(good, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, errs, err := runGit(t, good, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, good, "commit", "-qm", "bad issue"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	_, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues")
+	if err == nil {
+		t.Fatal("push with a title-less issue was accepted")
+	}
+	if !strings.Contains(errs, "title is required") {
+		t.Fatalf("rejection did not explain why:\n%s", errs)
+	}
+	after, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+	if strings.TrimSpace(before) != strings.TrimSpace(after) {
+		t.Fatalf("issues branch moved on a rejected push: %s -> %s", before, after)
+	}
+}
+
+// TestIssuesSurviveIndexRebuild: issue rows are derived, so deleting the index
+// must not lose them.
+func TestIssuesSurviveIndexRebuild(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := f.issuesRepo(t, issueFiles(testIssueID, "persisted", "body\n"))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if err := f.srv.Index.EnsureIssues(mustRepo(t, f)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.srv.Index.Issues(repoID(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 1 {
+		t.Fatalf("indexed issues = %d, want 1", len(before))
+	}
+
+	if _, err := f.srv.RebuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.srv.Index.Issues(repoID(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 1 || after[0].Title != before[0].Title || after[0].ID != before[0].ID {
+		t.Fatalf("rebuild lost issues: %+v vs %+v", before, after)
+	}
+}
+
+func mustRepo(t *testing.T, f *fixture) *repo.Meta {
+	t.Helper()
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func repoID(t *testing.T, f *fixture) string {
+	t.Helper()
+	return mustRepo(t, f).ID
 }
 
 func TestHealthzReportsUsers(t *testing.T) {

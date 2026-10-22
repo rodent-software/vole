@@ -38,12 +38,14 @@ Working today:
   every key added or revoked. A running instance re-reads the directory every few
   seconds, so `vole user add-key` — or an edit by hand — applies without a restart,
   and revocation takes effect the same way
+- Issues stored as files in the repository on the `issues` branch, validated at
+  push time and rendered read-only on the web
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: issues, change requests, CI, LFS, static sites, signature verification.
+Not yet: change requests, CI, LFS, static sites, signature verification.
 
 ## Try it
 
@@ -67,6 +69,34 @@ git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 
 Repositories are private by default. A private repo is a `404` on the web and
 over HTTP — not a `403` — so the read-only surface never confirms that it exists.
+
+## Filing an issue
+
+An issue is a directory on the `issues` branch. No client tooling is required:
+
+```sh
+git switch --orphan issues
+ID=01M5JR2JK29KKMAA1T9MDNTPBP                 # any 26-char ULID; unique per issue
+mkdir -p issues/$ID
+cat > issues/$ID/meta.json <<'JSON'
+{"title": "Nothing renders on the docs page",
+ "state": "open",
+ "author": "you",
+ "created": "2026-10-22T21:30:00Z",
+ "labels": ["bug"]}
+JSON
+printf 'Steps to reproduce...\n' > issues/$ID/description.md
+git add -A && git commit -m "issue: docs page blank" && git push origin issues
+```
+
+The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L`,
+`O` or `U`). A UUID is not one and will be rejected. Any ULID generator works, or
+`vole issue new` once that lands.
+
+A comment is `issues/<id>/comments/<ulid>.md` with `author` and `created`
+frontmatter. Closing an issue is editing `state` to `closed`. The push is
+rejected with the offending path named if the tree does not match the format, and
+every issue is a normal commit you can `git log`, `git blame` and merge.
 
 ## Backup
 

@@ -126,6 +126,10 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		commits, _ = g.Log(commit, 10)
 		count, _ = g.CountCommits(commit)
 	}
+	issueCount := 0
+	if err := w.Index.EnsureIssues(m); err == nil {
+		issueCount, _ = w.Index.IssueCount(m.ID)
+	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
 	for k := range branches {
@@ -143,6 +147,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Commit      string
 		Count       int
 		Branches    []string
+		IssueCount  int
 	}{
 		Page:        w.base(m.Name),
 		Name:        m.Name,
@@ -155,6 +160,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Commit:      commit,
 		Count:       count,
 		Branches:    names,
+		IssueCount:  issueCount,
 	}, 0)
 }
 

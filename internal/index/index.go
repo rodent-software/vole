@@ -49,7 +49,39 @@ CREATE TABLE IF NOT EXISTS repos (
 		db.Close()
 		return nil, err
 	}
+	// Added after the first release of the index; the table is disposable, so a
+	// failed ALTER (already present) is not an error.
+	_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN issues_sha TEXT NOT NULL DEFAULT ''`)
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS issues (
+  repo_id  TEXT NOT NULL,
+  id       TEXT NOT NULL,
+  title    TEXT NOT NULL,
+  state    TEXT NOT NULL,
+  author   TEXT NOT NULL,
+  created  INTEGER NOT NULL,
+  updated  INTEGER NOT NULL,
+  labels   TEXT NOT NULL DEFAULT '',
+  comments INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, id)
+);`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// IssueRow is the indexed view of an issue: enough to list and link, not enough
+// to render. The detail page reads the issue from git so bodies are never stale.
+type IssueRow struct {
+	ID       string
+	Title    string
+	State    string
+	Author   string
+	Created  time.Time
+	Updated  time.Time
+	Labels   []string
+	Comments int
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -80,6 +112,13 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
+	}
+	// Issue rows are indexed per repo after the repo rows exist, because the
+	// issues table is keyed by repo id.
+	for _, m := range repos {
+		if err := s.IndexIssues(m); err != nil {
+			return 0, err
+		}
 	}
 	return len(repos), nil
 }
