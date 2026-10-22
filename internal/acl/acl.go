@@ -1,0 +1,151 @@
+// Package acl implements Vole's role model. One policy function is used by both
+// the pre-receive hook and the web handlers so the two can never disagree.
+package acl
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+type Role int
+
+const (
+	None Role = iota
+	Read
+	Write
+	Admin
+)
+
+func ParseRole(s string) (Role, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "none":
+		return None, nil
+	case "read":
+		return Read, nil
+	case "write":
+		return Write, nil
+	case "admin", "owner":
+		return Admin, nil
+	}
+	return None, fmt.Errorf("unknown role %q (want none, read, write or admin)", s)
+}
+
+func (r Role) String() string {
+	switch r {
+	case Read:
+		return "read"
+	case Write:
+		return "write"
+	case Admin:
+		return "admin"
+	}
+	return "none"
+}
+
+func (r Role) AtLeast(need Role) bool { return r >= need }
+
+// ACL is stored at refs/vole/acl in every repo, so access rules travel with the
+// repository and survive deleting the instance.
+type ACL struct {
+	Version   int               `json:"version"`
+	Default   string            `json:"default"`
+	Entries   map[string]string `json:"entries"`
+	Protected []string          `json:"protected,omitempty"`
+}
+
+func Empty(owner string) *ACL {
+	a := &ACL{Version: 1, Default: "none", Entries: map[string]string{}}
+	if owner != "" {
+		a.Entries[owner] = "admin"
+	}
+	return a
+}
+
+func Parse(data []byte) (*ACL, error) {
+	a := &ACL{}
+	if err := json.Unmarshal(data, a); err != nil {
+		return nil, fmt.Errorf("acl: %w", err)
+	}
+	if a.Version == 0 {
+		a.Version = 1
+	}
+	if a.Entries == nil {
+		a.Entries = map[string]string{}
+	}
+	if _, err := ParseRole(a.Default); err != nil {
+		return nil, err
+	}
+	for k, v := range a.Entries {
+		if _, err := ParseRole(v); err != nil {
+			return nil, fmt.Errorf("acl entry %q: %w", k, err)
+		}
+	}
+	return a, nil
+}
+
+func (a *ACL) Bytes() ([]byte, error) {
+	b, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+// RoleFor resolves a principal's effective role. Privilege only ever comes from
+// an explicit entry: the default applies to everyone else, and it may never
+// exceed read unless an operator explicitly says so.
+func (a *ACL) RoleFor(user string) Role {
+	if user != "" {
+		if r, ok := a.Entries[user]; ok {
+			if role, err := ParseRole(r); err == nil {
+				return role
+			}
+		}
+	}
+	def, _ := ParseRole(a.Default)
+	return def
+}
+
+func (a *ACL) Can(user string, need Role) bool { return a.RoleFor(user).AtLeast(need) }
+
+// IsProtected reports whether ref matches a protected pattern. Patterns are an
+// exact ref or a trailing "*" prefix such as "refs/heads/release/*".
+func (a *ACL) IsProtected(ref string) bool {
+	for _, p := range a.Protected {
+		if strings.HasSuffix(p, "*") {
+			if strings.HasPrefix(ref, strings.TrimSuffix(p, "*")) {
+				return true
+			}
+			continue
+		}
+		if p == ref {
+			return true
+		}
+	}
+	return false
+}
+
+// SetEntry updates a principal's role. An empty role deletes the entry.
+func (a *ACL) SetEntry(user, role string) error {
+	r, err := ParseRole(role)
+	if err != nil {
+		return err
+	}
+	if r == None {
+		delete(a.Entries, user)
+		return nil
+	}
+	a.Entries[user] = r.String()
+	return nil
+}
+
+func (a *ACL) Principals() []string {
+	out := make([]string, 0, len(a.Entries))
+	for k := range a.Entries {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

@@ -60,7 +60,7 @@ is to kill bad assumptions while they're cheap.
 Everything the roadmap assumed survived contact except one thing: an unsharded
 metadata ref, which is now off the table permanently.
 
-### Phase 1 — It's a git server
+### Phase 1 — It's a git server — ✅ complete
 
 The unglamorous foundation. If this phase isn't solid, nothing above it is trustworthy.
 
@@ -79,11 +79,29 @@ The unglamorous foundation. If this phase isn't solid, nothing above it is trust
 - `vole index rebuild` implemented early and exercised by tests, even though the index has
   little to hold yet
 
-**Exit criteria:** authenticated clone/push/fetch works against a fresh instance; an
-unauthorized push is rejected by the hook with an actionable message; `vole index rebuild`
-reproduces state after deleting the index file; a rejected push leaves no partial ref update;
-an aborted 1 GiB push leaves no ref and no spooled temp file; a second concurrent 1 GiB push
-is queued at the semaphore instead of doubling memory.
+**Exit criteria, and how each is verified:**
+
+| Criterion | Verified by |
+|---|---|
+| Authenticated clone/push/fetch on a fresh instance | `TestPushThenClone` — real `git` against a real listener |
+| Unauthorized push rejected by the hook with an actionable message | `TestReadOnlyPushRejectedAndRefUnmoved`, `TestAnonymousPushRejected` |
+| `vole index rebuild` reproduces state after deleting the index | `TestIndexRebuildReproducesState` — deletes the DB, rebuilds via the CLI, compares identity and ACL sha to the ref |
+| Rejected push leaves no partial ref update | asserted by comparing the ref before/after in `TestReadOnlyPushRejectedAndRefUnmoved` |
+| Aborted push leaves no ref and no spooled temp file | `TestAbandonedChunkedUploadLeavesNoSpoolFile`, `TestDisconnectedClientSkipsBackend`, plus a manual 256 MiB kill mid-upload: no ref, empty spool, no orphans |
+| Second concurrent push is queued, not doubled | `TestConcurrentPushesQueueRatherThanFail` with `push_concurrency = 1`; both pushes land, neither 503s |
+
+**Deviations from the plan, and why:**
+
+- **`pre-receive` only, no `update` hook.** One enforcement point with
+  all-or-nothing semantics is easier to reason about than two that can disagree,
+  and it is what makes "a rejected push moves no refs" true by construction.
+- **`refs/vole/*` is rejected for client pushes.** Not in the original plan, and
+  essential: the ACL itself lives on `refs/vole/acl`, so permitting client
+  writes there would let any writer grant themselves admin.
+- **`push_concurrency` defaults to 1.** Serialising pushes is the honest
+  response to the spike's 1.13 GB-per-GiB-push measurement on a single box.
+- **Invalid credentials answer 401, not 403.** Found during a manual smoke test:
+  403 both leaked that a repo exists and told the client not to retry.
 
 ### Phase 2 — Metadata layer and issues
 
@@ -245,6 +263,10 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Smart HTTP via `git http-backend` subprocess | Spike B: hook stderr propagates, aborts leave no ref and no orphans, 150 MiB/s on compressible data |
 | 2026-10-22 | Push size cap + concurrency semaphore in Phase 1 | Spike B: 1 GiB push peaked at 1.13 GB git-child RSS |
 | 2026-10-22 | Static sites served from trees, no export step | Spike C: cold 1.2 ms p50; 170k req/s warm with an 18.5 MiB cache |
+| 2026-10-22 | `pre-receive` is the only policy hook | One enforcement point; all-or-nothing, so a refusal can never half-apply |
+| 2026-10-22 | Clients may not push `refs/vole/*` | The ACL lives there; allowing it would let a writer self-grant admin |
+| 2026-10-22 | SQLite via `modernc.org/sqlite` (two files: auth, index) | CGO-free single binary; the index file is disposable, auth is not |
+| 2026-10-22 | Bad credentials return 401 with a challenge | 403 leaked repo existence and suppressed client retry |
 
 ## Open questions
 

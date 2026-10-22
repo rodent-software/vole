@@ -1,0 +1,329 @@
+// Package gitx wraps the git binary. Vole shells out rather than reimplementing
+// git: hooks, pack handling, and compare-and-swap ref updates all come from the
+// real thing.
+package gitx
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const ZeroSHA = "0000000000000000000000000000000000000000"
+
+// Entry is one record from `git ls-tree` or one line of `git mktree` input.
+type Entry struct {
+	Mode string
+	Type string
+	SHA  string
+	Name string
+}
+
+type Repo struct {
+	Dir string
+}
+
+func Open(dir string) *Repo { return &Repo{Dir: dir} }
+
+func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Env = append(os.Environ(),
+		"GIT_DIR="+r.Dir,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=vole", "GIT_AUTHOR_EMAIL=vole@localhost",
+		"GIT_COMMITTER_NAME=vole", "GIT_COMMITTER_EMAIL=vole@localhost",
+	)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	err := cmd.Run()
+	return out.Bytes(), strings.TrimSpace(errb.String()), err
+}
+
+// Run exposes raw git invocation for callers that need it.
+func (r *Repo) Run(stdin []byte, args ...string) ([]byte, error) {
+	out, errs, err := r.run(stdin, args...)
+	if err != nil {
+		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, errs)
+	}
+	return out, nil
+}
+
+// InitBare creates a bare repo at dir with the given default branch.
+func InitBare(dir, branch string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cmd := exec.Command("git", "init", "--bare", "-q", "--initial-branch="+branch, dir)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git init: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	return nil
+}
+
+// RevParse resolves a revision to a commit SHA, returning "" when it does not
+// exist (an unborn branch is not an error).
+func (r *Repo) RevParse(rev string) (string, error) {
+	out, _, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// ResolveAny resolves a rev to an object of any type (tree, blob, commit).
+func (r *Repo) ResolveAny(rev string) (string, string, error) {
+	out, errs, err := r.run(nil, "cat-file", "-t", rev)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve %q: %w: %s", rev, err, errs)
+	}
+	sha, err := r.RevParseAny(rev)
+	if err != nil {
+		return "", "", err
+	}
+	return sha, strings.TrimSpace(string(out)), nil
+}
+
+func (r *Repo) RevParseAny(rev string) (string, error) {
+	out, errs, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev)
+	if err != nil {
+		return "", fmt.Errorf("rev-parse %q: %w: %s", rev, err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (r *Repo) Exists() bool {
+	st, err := os.Stat(r.Dir)
+	return err == nil && st.IsDir()
+}
+
+// LsTree lists the entries at treeish (a commit, a tree, or commit:path).
+func (r *Repo) LsTree(treeish string) ([]Entry, error) {
+	out, errs, err := r.run(nil, "ls-tree", "-z", treeish)
+	if err != nil {
+		return nil, fmt.Errorf("ls-tree %q: %w: %s", treeish, err, errs)
+	}
+	var es []Entry
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		if len(rec) == 0 {
+			continue
+		}
+		tab := bytes.IndexByte(rec, '\t')
+		if tab < 0 {
+			return nil, fmt.Errorf("bad ls-tree record %q", rec)
+		}
+		f := strings.Fields(string(rec[:tab]))
+		if len(f) != 3 {
+			return nil, fmt.Errorf("bad ls-tree fields %q", rec)
+		}
+		es = append(es, Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])})
+	}
+	return es, nil
+}
+
+func (r *Repo) MkTree(es []Entry) (string, error) {
+	sorted := make([]Entry, len(es))
+	copy(sorted, es)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	var buf bytes.Buffer
+	for _, e := range sorted {
+		fmt.Fprintf(&buf, "%s %s %s\t%s\x00", e.Mode, e.Type, e.SHA, e.Name)
+	}
+	out, errs, err := r.run(buf.Bytes(), "mktree", "-z")
+	if err != nil {
+		return "", fmt.Errorf("mktree: %w: %s", err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (r *Repo) HashObject(payload []byte) (string, error) {
+	out, errs, err := r.run(payload, "hash-object", "-w", "--stdin")
+	if err != nil {
+		return "", fmt.Errorf("hash-object: %w: %s", err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (r *Repo) CommitTree(tree, parent, msg string) (string, error) {
+	args := []string{"commit-tree", tree}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	out, errs, err := r.run([]byte(msg), args...)
+	if err != nil {
+		return "", fmt.Errorf("commit-tree: %w: %s", err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// UpdateRefCAS moves ref from old to new. Returns false when another writer won
+// the race, which the caller retries. An empty old means "must not exist".
+func (r *Repo) UpdateRefCAS(ref, new, old string) (bool, error) {
+	if old == "" {
+		old = ZeroSHA
+	}
+	_, errs, err := r.run(nil, "update-ref", ref, new, old)
+	if err == nil {
+		return true, nil
+	}
+	if strings.Contains(errs, "cannot lock ref") ||
+		strings.Contains(errs, "is at") ||
+		strings.Contains(errs, "unable to resolve") ||
+		strings.Contains(errs, "reference already exists") {
+		return false, nil
+	}
+	return false, fmt.Errorf("update-ref %s: %w: %s", ref, err, errs)
+}
+
+func (r *Repo) UpdateRef(ref, new string) error {
+	_, err := r.Run(nil, "update-ref", ref, new)
+	return err
+}
+
+func (r *Repo) DeleteRef(ref string) error {
+	_, err := r.Run(nil, "update-ref", "-d", ref)
+	return err
+}
+
+func (r *Repo) ListRefs(prefix string) (map[string]string, error) {
+	out, err := r.Run(nil, "for-each-ref", "--format=%(refname)%1f%(objectname)", prefix)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.SplitN(line, "\x1f", 2)
+		if len(f) == 2 {
+			m[f[0]] = f[1]
+		}
+	}
+	return m, nil
+}
+
+// BlobAt returns the contents of a blob at commit:path.
+func (r *Repo) BlobAt(commit, path string) ([]byte, error) {
+	out, errs, err := r.run(nil, "cat-file", "blob", commit+":"+path)
+	if err != nil {
+		return nil, fmt.Errorf("cat-file %s:%s: %w: %s", commit, path, err, errs)
+	}
+	return out, nil
+}
+
+func (r *Repo) ObjectType(rev string) (string, error) {
+	out, _, err := r.run(nil, "cat-file", "-t", rev)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Symref returns the branch HEAD points at, if any.
+func (r *Repo) Symref() string {
+	out, _, err := r.run(nil, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+type Commit struct {
+	SHA     string
+	Author  string
+	Email   string
+	When    int64
+	Subject string
+}
+
+// Log returns up to n commits from rev.
+func (r *Repo) Log(rev string, n int) ([]Commit, error) {
+	out, errs, err := r.run(nil, "log", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s",
+		"-n", strconv.Itoa(n), rev, "--")
+	if err != nil {
+		return nil, fmt.Errorf("log %q: %w: %s", rev, err, errs)
+	}
+	var cs []Commit
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.SplitN(line, "\x1f", 5)
+		if len(f) != 5 {
+			continue
+		}
+		ts, _ := strconv.ParseInt(f[3], 10, 64)
+		cs = append(cs, Commit{SHA: f[0], Author: f[1], Email: f[2], When: ts, Subject: f[4]})
+	}
+	return cs, nil
+}
+
+func (r *Repo) CountCommits(rev string) (int, error) {
+	out, _, err := r.run(nil, "rev-list", "--count", rev)
+	if err != nil {
+		return 0, nil // unborrn branch
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n, nil
+}
+
+// NewBlobSizes returns the size of every blob reachable from new but not from
+// old. Used by the pre-receive hook to enforce object size limits without
+// walking the entire history.
+func (r *Repo) NewBlobSizes(old, new string) (map[string]int64, error) {
+	args := []string{"rev-list", "--objects", new}
+	// A brand-new ref reports the zero SHA as its old value; passing that to
+	// --not would make git error out and silently skip the size check.
+	if old != "" && old != ZeroSHA {
+		args = append(args, "--not", old)
+	}
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("rev-list: %w: %s", err, errs)
+	}
+	var shas []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		sha := line
+		if i := strings.IndexByte(line, ' '); i > 0 {
+			sha = line[:i]
+		}
+		shas = append(shas, sha)
+	}
+	if len(shas) == 0 {
+		return map[string]int64{}, nil
+	}
+	var in bytes.Buffer
+	for _, s := range shas {
+		in.WriteString(s + "\n")
+	}
+	bo, errs2, err := r.run(in.Bytes(), "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+	if err != nil {
+		return nil, fmt.Errorf("cat-file --batch-check: %w: %s", err, errs2)
+	}
+	sizes := map[string]int64{}
+	for _, line := range strings.Split(strings.TrimSpace(string(bo)), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 || f[1] != "blob" {
+			continue
+		}
+		n, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			continue
+		}
+		sizes[f[0]] = n
+	}
+	return sizes, nil
+}

@@ -1,0 +1,15 @@
+# Build output
+/vole
+
+# Instance data: repos, databases, spool files, instance key
+/data/
+vole.toml
+
+# SQLite sidecars
+*.db
+*.db-wal
+*.db-shm
+
+# Editor and OS noise
+.DS_Store
+*.swp

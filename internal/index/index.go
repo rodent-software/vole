@@ -1,0 +1,169 @@
+// Package index holds the derived read model. Everything in it can be thrown
+// away and rebuilt from the repos on disk, which is why it is safe for it to be
+// the layer that knows about SQL.
+package index
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/rodent-software/vole/internal/repo"
+)
+
+type Entry struct {
+	ID            string
+	Name          string
+	Description   string
+	DefaultBranch string
+	Created       time.Time
+	ACLSHA        string
+	ACLPrincipals int
+	ACLDefault    string
+}
+
+type Store struct{ db *sql.DB }
+
+func Open(path string) (*Store, error) {
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	s := &Store{db: db}
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS repos (
+  id             TEXT PRIMARY KEY,
+  name           TEXT NOT NULL UNIQUE,
+  description    TEXT NOT NULL DEFAULT '',
+  default_branch TEXT NOT NULL DEFAULT 'main',
+  created        INTEGER NOT NULL,
+  acl_sha        TEXT NOT NULL DEFAULT '',
+  acl_principals INTEGER NOT NULL DEFAULT 0,
+  acl_default    TEXT NOT NULL DEFAULT 'none'
+);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// Rebuild discards the index and reconstructs it from the repo store. This is
+// the operation that proves the index is derived and not authoritative.
+func (s *Store) Rebuild(st *repo.Store) (int, error) {
+	repos, err := st.List()
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM repos`); err != nil {
+		return 0, err
+	}
+	for _, m := range repos {
+		e, err := entryFor(m)
+		if err != nil {
+			return 0, err
+		}
+		if err := insert(tx, e); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(repos), nil
+}
+
+// Upsert refreshes one repo without a full rebuild.
+func (s *Store) Upsert(m *repo.Meta) error {
+	e, err := entryFor(m)
+	if err != nil {
+		return err
+	}
+	return insert(s.db, e)
+}
+
+func (s *Store) Remove(id string) error {
+	_, err := s.db.Exec(`DELETE FROM repos WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) List() ([]Entry, error) {
+	rows, err := s.db.Query(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default FROM repos ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		var e Entry
+		var created int64
+		if err := rows.Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault); err != nil {
+			return nil, err
+		}
+		e.Created = time.Unix(created, 0).UTC()
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Get(name string) (*Entry, error) {
+	var e Entry
+	var created int64
+	err := s.db.QueryRow(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default FROM repos WHERE name=?`, name).
+		Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, osErrNotExist
+	}
+	if err != nil {
+		return nil, err
+	}
+	e.Created = time.Unix(created, 0).UTC()
+	return &e, nil
+}
+
+var osErrNotExist = fmt.Errorf("index: repo not found")
+
+func entryFor(m *repo.Meta) (Entry, error) {
+	e := Entry{
+		ID:            m.ID,
+		Name:          m.Name,
+		Description:   m.Description,
+		DefaultBranch: m.DefaultBranch,
+		Created:       m.Created,
+	}
+	a, err := m.ACL()
+	if err != nil {
+		return e, err
+	}
+	e.ACLDefault = a.Default
+	e.ACLPrincipals = len(a.Entries)
+	if sha, err := m.Git().RevParse(repo.ACLRef); err == nil {
+		e.ACLSHA = sha
+	}
+	return e, nil
+}
+
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insert(x execer, e Entry) error {
+	_, err := x.Exec(`INSERT INTO repos(id, name, description, default_branch, created, acl_sha, acl_principals, acl_default)
+VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET
+  name=excluded.name, description=excluded.description, default_branch=excluded.default_branch,
+  acl_sha=excluded.acl_sha, acl_principals=excluded.acl_principals, acl_default=excluded.acl_default`,
+		e.ID, e.Name, e.Description, e.DefaultBranch, e.Created.Unix(), e.ACLSHA, e.ACLPrincipals, e.ACLDefault)
+	return err
+}
