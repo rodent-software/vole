@@ -12,3 +12,7 @@ Vole turns a git repo into a fully functional software forge.
 - Every repo is a hosted website for landing pages and docs
 - Asymmetric keys and digital signatures keep every change auditable
 
+## Roadmap
+
+See [docs/roadmap.md](docs/roadmap.md) for the phased implementation plan.
+
