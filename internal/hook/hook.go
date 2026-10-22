@@ -13,6 +13,7 @@ import (
 
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/requests"
@@ -22,6 +23,12 @@ type Config struct {
 	RepoDir      string
 	Actor        string
 	MaxBlobBytes int64
+	// ActorID is the account id resolved at the SSH handshake. ACL entries and
+	// approvals are keyed by it.
+	ActorID string
+	// SystemRepo, when set, is the roster repository, used only to render account
+	// ids as names in messages.
+	SystemRepo string
 	// AuditPath receives lines about privileged metadata operations. Empty means
 	// no audit sink, which is only acceptable for tests.
 	AuditPath string
@@ -41,7 +48,9 @@ func PreReceive(cfg Config) int {
 	if cfg.In == nil {
 		cfg.In = strings.NewReader("")
 	}
-	m := &repo.Meta{Name: filepath.Base(cfg.RepoDir), Dir: cfg.RepoDir}
+	// Clean first: receive-pack passes a path with a trailing separator, and
+	// filepath.Base("/x/y.git/") is ".".
+	m := &repo.Meta{Name: filepath.Base(filepath.Clean(cfg.RepoDir)), Dir: cfg.RepoDir}
 	a, err := m.ACL()
 	if err != nil {
 		reject(cfg.Out, "cannot read repository access rules: %v", err)
@@ -49,11 +58,22 @@ func PreReceive(cfg Config) int {
 	}
 
 	actor := strings.TrimSpace(cfg.Actor)
+	// The account id is the authorization identity; the name is only for
+	// messages. ACL entries and approval files are keyed by id, so a rename
+	// changes nothing about what a person may do.
+	actorID := strings.TrimSpace(cfg.ActorID)
+	if actorID == "" {
+		actorID = actor // tolerate callers that only set a name (tests, manual runs)
+	}
 	if actor == "" {
 		reject(cfg.Out, "pushes must be authenticated; no user was supplied")
 		return 1
 	}
-	role := a.RoleFor(actor)
+	// Names are a courtesy for the person reading the rejection; ids decide.
+	names := openNames(cfg.SystemRepo)
+	who := func(accountID string) string { return names(accountID) }
+
+	role := a.RoleFor(actorID)
 	if !role.AtLeast(acl.Write) {
 		reject(cfg.Out, "%s does not have write access to %s (role: %s)", actor, m.Name, role)
 		return 1
@@ -69,6 +89,17 @@ func PreReceive(cfg Config) int {
 	}
 
 	g := gitx.Open(cfg.RepoDir)
+	// receive-pack reveals the pushed objects through a quarantine: it points
+	// GIT_OBJECT_DIRECTORY at the temporary object directory and lists the real
+	// one in the alternates. gitx scrubs those variables so commands against other
+	// repositories are not redirected, so they are restored here for this one.
+	if os.Getenv("GIT_QUARANTINE_PATH") != "" {
+		for _, k := range []string{"GIT_QUARANTINE_PATH", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"} {
+			if v := os.Getenv(k); v != "" {
+				g.ExtraEnv = append(g.ExtraEnv, k+"="+v)
+			}
+		}
+	}
 	var problems []string
 	for _, c := range changes {
 		// Metadata refs belong to the server. Letting a client write refs/vole/*
@@ -161,9 +192,10 @@ func PreReceive(cfg Config) int {
 				problems = append(problems, "requests: "+prob)
 			}
 			// An approval is a statement about the actor's own review, so the file
-			// name must be the actor's name. Without this, anyone with write access
-			// could commit approvals/<someone-else>.json and approve on their behalf.
-			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath) {
+			// name must be the actor's account id. Without this, anyone with write
+			// access could commit approvals/<someone-else>.json and approve on their
+			// behalf.
+			for _, prob := range approvalOwnership(g, c, actor, actorID, role, cfg.AuditPath, who) {
 				problems = append(problems, prob)
 			}
 		}
@@ -233,7 +265,7 @@ func readChanges(r io.Reader) ([]change, error) {
 // Every write counts: added, modified, renamed, retyped. Checking only additions
 // is not enough, because a file that already exists can simply be edited to name
 // a different commit.
-func approvalOwnership(g *gitx.Repo, c change, actor string, role acl.Role, auditPath string) []string {
+func approvalOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.Role, auditPath string, who func(string) string) []string {
 	// On the first push the branch has no old commit, so every approval in the
 	// tree is new and must be checked. Skipping that would let whoever creates the
 	// branch seed approvals in other people's names.
@@ -244,10 +276,9 @@ func approvalOwnership(g *gitx.Repo, c change, actor string, role acl.Role, audi
 		}
 		var problems []string
 		for _, b := range blobs {
-			if owner := requests.ApprovalPath(b.Name); owner != "" && owner != actor {
+			if owner := requests.ApprovalPath(b.Name); owner != "" && owner != actorID {
 				problems = append(problems, fmt.Sprintf(
-					"requests: %s: %s may not create an approval in %s's name; only %s can approve as %s",
-					b.Name, actor, owner, owner, owner))
+					"requests: %s: %s may not create an approval for %s", b.Name, actor, who(owner)))
 			}
 		}
 		return problems
@@ -260,7 +291,7 @@ func approvalOwnership(g *gitx.Repo, c change, actor string, role acl.Role, audi
 	var problems []string
 	for path, st := range status {
 		owner := requests.ApprovalPath(path)
-		if owner == "" || owner == actor {
+		if owner == "" || owner == actorID {
 			continue
 		}
 		if st == "D" {
@@ -271,17 +302,31 @@ func approvalOwnership(g *gitx.Repo, c change, actor string, role acl.Role, audi
 			if !role.AtLeast(acl.Admin) {
 				problems = append(problems, fmt.Sprintf(
 					"requests: %s: %s may not delete %s's approval; only %s can withdraw it",
-					path, actor, owner, owner))
+					path, actor, who(owner), who(owner)))
 			} else {
 				auditLine(auditPath, fmt.Sprintf("approval-removed %s by admin %s", path, actor))
 			}
 			continue
 		}
 		problems = append(problems, fmt.Sprintf(
-			"requests: %s: %s may not add or change %s's approval; only %s can approve as %s",
-			path, actor, owner, owner, owner))
+			"requests: %s: %s may not add or change %s's approval; only that account can approve",
+			path, actor, who(owner)))
 	}
 	return problems
+}
+
+// openNames returns a function rendering account ids as names, falling back to
+// the id when the roster is unavailable. Display only: nothing is authorized by
+// the result.
+func openNames(systemRepo string) func(string) string {
+	if systemRepo == "" {
+		return func(accountID string) string { return accountID }
+	}
+	store, err := identity.Open(systemRepo)
+	if err != nil {
+		return func(accountID string) string { return accountID }
+	}
+	return store.Name
 }
 
 // auditLine is best-effort: failing to write the log must not change policy.

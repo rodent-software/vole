@@ -72,21 +72,26 @@ func newHarness(t *testing.T) *harness {
 	writer, writerPub := keypair(t, filepath.Join(dir, "writer"))
 	reader, readerPub := keypair(t, filepath.Join(dir, "reader"))
 
+	var writerID string
 	for _, u := range []struct{ name, pub string }{
 		{"writer", writerPub},
 		{"reader", readerPub},
 	} {
-		if err := ident.Create(u.name); err != nil {
+		acct, err := ident.Create(u.name, "test")
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ident.AddKey(u.name, u.pub, "test"); err != nil {
+		if _, err := ident.AddKey(acct.ID, u.pub, "test"); err != nil {
 			t.Fatal(err)
+		}
+		if u.name == "writer" {
+			writerID = acct.ID
 		}
 	}
 
 	rs := repo.New(filepath.Join(dir, "repos"), binPath)
 	rs.MaxInputBytes = 1 << 20
-	m, err := rs.Create("demo", "writer", "")
+	m, err := rs.Create("demo", writerID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

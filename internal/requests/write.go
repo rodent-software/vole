@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/internal/gitx"
+	voleid "github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/issues"
 )
 
 // New builds a request with a fresh ULID. Nothing is assigned server-side, so
 // concurrent authors never contend.
-func New(title, body, author, base, head string, now time.Time) (*Request, error) {
+func New(title, body, author, authorID, base, head string, now time.Time) (*Request, error) {
 	id, err := issues.NewULID(now)
 	if err != nil {
 		return nil, err
@@ -20,6 +21,7 @@ func New(title, body, author, base, head string, now time.Time) (*Request, error
 		ID:          id,
 		Title:       title,
 		Author:      author,
+		AuthorID:    authorID,
 		Base:        base,
 		Head:        head,
 		State:       "open",
@@ -42,6 +44,9 @@ func validateForWrite(r *Request) error {
 	if r.Author == "" {
 		return fmt.Errorf("requests: author is required")
 	}
+	if !voleid.Valid(r.AuthorID) {
+		return fmt.Errorf("requests: author_id must be the author's account id")
+	}
 	if !branchNameRE.MatchString(r.Base) {
 		return fmt.Errorf("requests: base %q is not a branch name", r.Base)
 	}
@@ -53,12 +58,13 @@ func validateForWrite(r *Request) error {
 
 func marshalMeta(r *Request) ([]byte, error) {
 	m := meta{
-		Title:   r.Title,
-		Author:  r.Author,
-		Base:    r.Base,
-		Head:    r.Head,
-		State:   r.State,
-		Created: r.Created.UTC().Format(time.RFC3339),
+		Title:    r.Title,
+		Author:   r.Author,
+		AuthorID: r.AuthorID,
+		Base:     r.Base,
+		Head:     r.Head,
+		State:    r.State,
+		Created:  r.Created.UTC().Format(time.RFC3339),
 	}
 	if !r.Updated.IsZero() {
 		m.Updated = r.Updated.UTC().Format(time.RFC3339)
@@ -133,8 +139,8 @@ func SetHead(g *gitx.Repo, id, head string, now time.Time, actor string) (*Reque
 
 // Approve records principal's approval of the request's current head and base.
 func Approve(g *gitx.Repo, id, principal string, now time.Time, actor string) (*Request, error) {
-	if !userNameRE.MatchString(principal) {
-		return nil, fmt.Errorf("requests: %q is not a valid Vole user name", principal)
+	if !voleid.Valid(principal) {
+		return nil, fmt.Errorf("requests: %q is not an account id", principal)
 	}
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", Dir, id)
@@ -143,8 +149,8 @@ func Approve(g *gitx.Repo, id, principal string, now time.Time, actor string) (*
 		if err != nil {
 			return err
 		}
-		if r.Author == principal {
-			return fmt.Errorf("requests: %s cannot approve their own request", principal)
+		if r.AuthorID == principal {
+			return fmt.Errorf("requests: the author cannot approve their own request")
 		}
 		if r.Head == "" {
 			return fmt.Errorf("requests: %s has no head commit to approve", id)

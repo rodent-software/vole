@@ -18,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/repo"
 )
@@ -25,12 +26,13 @@ import (
 type Web struct {
 	Repos  *repo.Store
 	Index  *index.Store
+	Ident  *identity.Store
 	Cfg    *config.Config
 	Tmpl   *template.Template
 	Logger func(format string, args ...any)
 }
 
-func New(repos *repo.Store, ix *index.Store, cfg *config.Config) (*Web, error) {
+func New(repos *repo.Store, ix *index.Store, ident *identity.Store, cfg *config.Config) (*Web, error) {
 	t, err := template.New("vole").Funcs(template.FuncMap{
 		"since": humanSince,
 		"short": shortSHA,
@@ -39,7 +41,7 @@ func New(repos *repo.Store, ix *index.Store, cfg *config.Config) (*Web, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Web{Repos: repos, Index: ix, Cfg: cfg, Tmpl: t}
+	w := &Web{Repos: repos, Index: ix, Ident: ident, Cfg: cfg, Tmpl: t}
 	w.Logger = func(string, ...any) {}
 	return w, nil
 }

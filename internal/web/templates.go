@@ -319,7 +319,7 @@ commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver
   <tr><th>Approver</th><th>Head approved</th><th>Base</th><th>Status</th><th>When</th></tr>
   {{range .Approvals}}
   <tr>
-    <td>{{.Principal}}</td>
+    <td>{{.Name}}</td>
     <td class="sha">{{short .Head}}</td>
     <td class="muted">{{.Base}}</td>
     <td class="muted">{{if .Current}}current{{else}}stale (head or base has changed){{end}}</td>

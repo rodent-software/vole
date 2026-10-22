@@ -53,10 +53,11 @@ func Load(path string) (*Config, error) {
 
 func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
-// TrustedKeysDir holds the user roster: one <user>.keys file per user.
-func (c *Config) TrustedKeysDir() string { return filepath.Join(c.DataDir, "trusted_keys") }
+// SystemRepo is the instance repository: the user roster lives on its main
+// branch, and later the instance's landing page will live there too.
+func (c *Config) SystemRepo() string { return filepath.Join(c.DataDir, "system.git") }
 
-// AuditLog records roster changes, replacing what git history used to provide.
+// AuditLog records privileged operations. Roster history also lives in git.
 func (c *Config) AuditLog() string    { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string     { return filepath.Join(c.DataDir, "index.db") }
 func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }

@@ -221,6 +221,21 @@ prior approval, an approval for `main` cannot be repointed at another branch, a
 self-approval or impersonated approval is refused, an admin bypass works, and each merge
 is written to the audit log with the request id and approvers.
 
+### Phase 3.5 — the system repository
+
+✅ **Done.** `data/system.git` is the instance repository. Its `main` branch holds
+the user roster (`users/<ulid>/meta.json`: name, status, keys, former names).
+
+- Accounts have a stable id; names are mutable, and a name is never issued twice, so
+  a new account cannot inherit a retired one's ACL entries or approvals.
+- ACL entries and approval files are keyed by account id, so `vole user rename` is a
+  one-file change that disturbs nothing else.
+- The roster is polled every five seconds, so `add-key` and `retire` take effect
+  without a restart.
+- Planned, not built: the instance landing page served from the same repository
+  (`pages/` on `main`), and exposing the roster read-only over SSH/web so a reader
+  can verify it without server access.
+
 ### Phase 4 — CI/CD
 
 - `.vole/workflows/*.yaml` parsed and validated at push time; invalid workflows fail loudly
@@ -361,6 +376,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Approvals name a commit and a branch; the merge is a push | A branch-moving head makes "approve once" meaningless, and a push needs no new write surface |
 | 2026-10-22 | Only the named principal may write their own approval file | A filename is not authentication; the hook compares it to the SSH identity resolved at handshake |
 | 2026-10-22 | Approval ownership checks cover modify/rename, not just add | A file that already exists can be edited to name a different commit; `--diff-filter=A` alone is bypassable |
+| 2026-10-22 | Accounts have a stable id; names are mutable and never reissued | A name is not an identity: renaming broke ACLs and orphaned approvals, and reusing a name would hand over someone's access |
+| 2026-10-22 | The roster lives in `data/system.git` on `refs/heads/main` | One authoritative copy, portable and auditable with plain git; per-repository copies would make revocation non-atomic |
+| 2026-10-22 | `gitx` scrubs git's repository-scoped environment | pre-receive sets `GIT_OBJECT_DIRECTORY`/quarantine for the pushed repo, which silently redirected a hook's git calls for other repositories |
 | 2026-10-22 | CLI accepts options after arguments, as git does | Refusing them is a local dialect; `git commit -m x path` is the shape people type |
 
 ## Open questions

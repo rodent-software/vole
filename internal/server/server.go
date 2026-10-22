@@ -42,7 +42,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.TrustedKeysDir())
+	ident, err := identity.Open(cfg.SystemRepo())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` to create the instance", err)
 	}
@@ -79,7 +79,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)
 	}
-	wp, err := web.New(rs, ix, cfg)
+	wp, err := web.New(rs, ix, ident, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
-		fmt.Fprintf(rw, "ok\nkey=%s\nusers=%d\n", s.Key.Fingerprint(), len(s.Identity.Snapshot().Users))
+		fmt.Fprintf(rw, "ok\nkey=%s\nusers=%d\n", s.Key.Fingerprint(), s.Identity.Snapshot().Count)
 	})
 
 	// Anonymous, read-only git. Registered without a method so git's POSTs reach it.
@@ -150,7 +150,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}()
 
 	s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
-		"data", s.Cfg.DataDir, "users", len(s.Identity.Snapshot().Users))
+		"data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
 
 	// The roster is a directory of files, so an operator may edit it directly.
 	// Polling makes "drop a key in and it works" true without a restart. A
@@ -180,12 +180,12 @@ func (s *Server) watchRoster(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			before := len(s.Identity.Snapshot().ByFingerprint)
+			before := s.Identity.Snapshot().Count
 			if err := s.Identity.Reload(); err != nil {
 				s.Log.Error("roster reload failed; keeping the previous snapshot", "err", err)
 				continue
 			}
-			if after := len(s.Identity.Snapshot().ByFingerprint); after != before {
+			if after := s.Identity.Snapshot().Count; after != before {
 				s.Log.Info("roster reloaded", "keys", after)
 			}
 		}

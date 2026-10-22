@@ -52,6 +52,8 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 // which approvals currently apply.
 type requestApproval struct {
 	requests.Approval
+	// Name is the approver's current name; the file itself is keyed by account id.
+	Name string
 	// Current is false when the approval names a commit or base that is no longer
 	// what the request asks for, which is the normal state after a force-push.
 	Current bool
@@ -81,8 +83,13 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	}
 	approvals := make([]requestApproval, 0, len(req.Approvals))
 	for _, a := range req.Approvals {
+		name := a.Principal
+		if w.Ident != nil {
+			name = w.Ident.Name(a.Principal)
+		}
 		approvals = append(approvals, requestApproval{
 			Approval: a,
+			Name:     name,
 			Current:  a.Head == req.Head && a.Base == req.Base,
 		})
 	}

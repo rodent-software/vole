@@ -64,6 +64,10 @@ func cmdRequest(args []string) error {
 		}
 	}
 	noPush := f.has("no-push")
+	// Names are typed on the command line; ids are what gets stored. The roster
+	// travels in git, so the client can resolve one to the other without asking
+	// the server anything.
+	ros, rosterErr := loadRoster(c.git.Dir, c.remote)
 
 	switch sub {
 	case "new":
@@ -83,7 +87,14 @@ func cmdRequest(args []string) error {
 		if err != nil {
 			return err
 		}
-		r, err := requests.New(title, body, author, base, head, time.Now())
+		if rosterErr != nil {
+			return rosterErr
+		}
+		authorID, err := ros.idFor(author)
+		if err != nil {
+			return err
+		}
+		r, err := requests.New(title, body, author, authorID, base, head, time.Now())
 		if err != nil {
 			return err
 		}
@@ -142,7 +153,11 @@ func cmdRequest(args []string) error {
 			if a.Head == r.Head && a.Base == r.Base {
 				mark = "current"
 			}
-			fmt.Printf("approved: %s (%s, head %s)\n", a.Principal, mark, shortID(a.Head))
+			who := a.Principal
+			if ros != nil {
+				who = ros.nameFor(a.Principal)
+			}
+			fmt.Printf("approved: %s (%s, head %s)\n", who, mark, shortID(a.Head))
 		}
 		if strings.TrimSpace(r.Description) != "" {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
@@ -188,6 +203,13 @@ func cmdRequest(args []string) error {
 		if principal == "" {
 			principal = author
 		}
+		if rosterErr != nil {
+			return rosterErr
+		}
+		principalID, err := ros.idFor(principal)
+		if err != nil {
+			return err
+		}
 		r, err := getRequest(c, f.rest[0])
 		if err != nil {
 			return err
@@ -195,7 +217,7 @@ func cmdRequest(args []string) error {
 		var out *requests.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.Approve(c.git, r.ID, principal, time.Now(), principal)
+			out, uerr = requests.Approve(c.git, r.ID, principalID, time.Now(), principal)
 			return uerr
 		}
 		if err := reapply(); err != nil {

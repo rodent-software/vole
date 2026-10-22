@@ -25,6 +25,11 @@ type Entry struct {
 
 type Repo struct {
 	Dir string
+	// ExtraEnv is appended to every git invocation. It exists for the one case
+	// where a repository-scoped variable must survive the scrub below: a hook
+	// inspecting the very repository being pushed, whose new objects are only
+	// visible through GIT_QUARANTINE_PATH.
+	ExtraEnv []string
 }
 
 func Open(dir string) *Repo { return &Repo{Dir: dir} }
@@ -38,12 +43,13 @@ func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
 // for a duplicated key, which is what makes the override reliable.
 func (r *Repo) runEnv(extra []string, stdin []byte, args ...string) ([]byte, string, error) {
 	cmd := exec.Command("git", args...)
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(scrubbedEnv(),
 		"GIT_DIR="+r.Dir,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_AUTHOR_NAME=vole", "GIT_AUTHOR_EMAIL=vole@localhost",
 		"GIT_COMMITTER_NAME=vole", "GIT_COMMITTER_EMAIL=vole@localhost",
 	)
+	cmd.Env = append(cmd.Env, r.ExtraEnv...)
 	cmd.Env = append(cmd.Env, extra...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -326,6 +332,40 @@ type Commit struct {
 	Email   string
 	When    int64
 	Subject string
+}
+
+// repositoryEnv lists the variables git sets to point at a specific repository.
+// They are inherited by hooks: pre-receive runs with GIT_QUARANTINE_PATH and
+// friends set for the repository being pushed, so a hook that shells out to git
+// for a *different* repository (the roster, for instance) would silently read the
+// pushed one instead. Every command we run names its repository explicitly, so
+// these are always dropped.
+var repositoryEnv = map[string]bool{
+	"GIT_DIR":                          true,
+	"GIT_WORK_TREE":                    true,
+	"GIT_COMMON_DIR":                   true,
+	"GIT_INDEX_FILE":                   true,
+	"GIT_OBJECT_DIRECTORY":             true,
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+	"GIT_QUARANTINE_PATH":              true,
+	"GIT_NAMESPACE":                    true,
+	"GIT_PREFIX":                       true,
+}
+
+func scrubbedEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			name = kv[:i]
+		}
+		if repositoryEnv[name] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // Log returns up to n commits from rev.

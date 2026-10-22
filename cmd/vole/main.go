@@ -150,7 +150,7 @@ func cmdServe(args []string) error {
 	defer srv.Close()
 
 	log.Info("instance key", "fingerprint", srv.Key.Fingerprint())
-	if n := len(srv.Identity.Snapshot().Users); n == 0 {
+	if n := srv.Identity.Snapshot().Count; n == 0 {
 		log.Warn("no users yet; add one with: vole user create <name> && vole user add-key <name>")
 	}
 
@@ -199,7 +199,7 @@ func cmdInit(args []string) error {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return err
 	}
-	if err := identity.Init(cfg.TrustedKeysDir()); err != nil {
+	if err := identity.Init(cfg.SystemRepo()); err != nil {
 		return err
 	}
 
@@ -221,7 +221,7 @@ func openStores(cfgPath string) (*stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.TrustedKeysDir())
+	ident, err := identity.Open(cfg.SystemRepo())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
 	}
@@ -250,7 +250,7 @@ func (s *stores) Close() {
 
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole user create|add-key|rm-key|list")
+		return errors.New("usage: vole user create|add-key|rm-key|rename|retire|list")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"})
@@ -262,21 +262,24 @@ func cmdUser(args []string) error {
 		return err
 	}
 	defer st.Close()
+	actor := os.Getenv("USER")
 
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
 			return errors.New("usage: vole user create <name>")
 		}
-		if err := st.ident.Create(f.rest[0]); err != nil {
+		a, err := st.ident.Create(f.rest[0], actor)
+		if err != nil {
 			return err
 		}
-		fmt.Printf("created %s (no keys yet: they cannot authenticate until you add one)\n", f.rest[0])
+		fmt.Printf("%s\t%s\n", a.Name, a.ID)
+		fmt.Fprintln(os.Stderr, "no keys yet: this account cannot authenticate until you add one")
 		return nil
 
 	case "add-key":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user add-key <name> [-key file|-]")
+			return errors.New("usage: vole user add-key --key <file|-> <name|id>")
 		}
 		src := f.one("key")
 		var line []byte
@@ -288,35 +291,62 @@ func cmdUser(args []string) error {
 		if err != nil {
 			return err
 		}
-		actor := os.Getenv("USER")
 		fp, err := st.ident.AddKey(f.rest[0], string(line), actor)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("added key %s for %s\n", fp, f.rest[0])
+		a, _ := st.ident.Find(f.rest[0])
+		fmt.Printf("added key %s for %s\n", fp, a.Name)
 		return nil
 
 	case "rm-key":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole user rm-key <name> <fingerprint>")
+			return errors.New("usage: vole user rm-key <name|id> <fingerprint>")
 		}
-		if err := st.ident.RemoveKey(f.rest[0], f.rest[1], os.Getenv("USER")); err != nil {
+		if err := st.ident.RemoveKey(f.rest[0], f.rest[1], actor); err != nil {
 			return err
 		}
-		fmt.Printf("revoked %s from %s\n", f.rest[1], f.rest[0])
+		fmt.Printf("revoked %s\n", f.rest[1])
+		return nil
+
+	case "rename":
+		if len(f.rest) != 2 {
+			return errors.New("usage: vole user rename <name|id> <new-name>")
+		}
+		a, err := st.ident.Rename(f.rest[0], f.rest[1], actor)
+		if err != nil {
+			return err
+		}
+		// Access and approvals follow the id, so nothing else needs rewriting.
+		fmt.Printf("%s\t%s\n", a.Name, a.ID)
+		fmt.Fprintln(os.Stderr, "ACL entries and approvals refer to this id and are unaffected")
+		return nil
+
+	case "retire", "rm", "delete":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole user retire <name|id>")
+		}
+		a, err := st.ident.Retire(f.rest[0], actor)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("retired %s\t%s\n", a.Name, a.ID)
+		fmt.Fprintln(os.Stderr, "keys stop working within 5s; the name is never reissued")
 		return nil
 
 	case "list":
-		snap := st.ident.Snapshot()
-		names := snap.Names()
-		if len(names) == 0 {
+		all := st.ident.All()
+		if len(all) == 0 {
 			fmt.Println("no users")
 			return nil
 		}
-		for _, n := range names {
-			u := snap.Users[n]
-			fmt.Printf("%-16s keys=%d\n", n, len(u.Keys))
-			for _, k := range u.Keys {
+		for _, a := range all {
+			status := a.Status
+			if len(a.Former) > 0 {
+				status += ", formerly " + strings.Join(a.Former, ", ")
+			}
+			fmt.Printf("%-16s %s  %-28s keys=%d\n", a.Name, a.ID, status, len(a.Keys))
+			for _, k := range a.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
 		}
@@ -351,12 +381,18 @@ func cmdRepo(args []string) error {
 		}
 		owner := f.one("owner")
 		if owner == "" {
-			return errors.New("-owner is required: it becomes the repository's first admin")
+			return errors.New("--owner is required: it becomes the repository's first admin")
 		}
-		if _, ok := st.ident.Snapshot().Users[owner]; !ok {
-			return fmt.Errorf("owner %q: %w", owner, errors.New("no such user"))
+		// ACLs are keyed by account id, so the owner is resolved once here and the
+		// id is what gets stored; renaming the owner later changes nothing.
+		ownerAccount, err := st.ident.Find(owner)
+		if err != nil {
+			return err
 		}
-		m, err := st.repos.Create(f.rest[0], owner, f.one("description"))
+		if !ownerAccount.Active() {
+			return fmt.Errorf("owner %q is retired", ownerAccount.Name)
+		}
+		m, err := st.repos.Create(f.rest[0], ownerAccount.ID, f.one("description"))
 		if err != nil {
 			return err
 		}
@@ -455,7 +491,13 @@ func cmdACL(args []string) error {
 		fmt.Printf("repo:    %s (%s)\n", m.Name, vis)
 		fmt.Printf("default: %s\n", a.Default)
 		for _, p := range a.Principals() {
-			fmt.Printf("  %-24s %s\n", p, a.Entries[p])
+			// Entries are account ids; render the current name beside them so a
+			// rename is visible without decoding ULIDs by hand.
+			name := p
+			if a2, err := st.ident.Find(p); err == nil {
+				name = a2.Name
+			}
+			fmt.Printf("  %-16s %-28s %s\n", name, p, a.Entries[p])
 		}
 		if len(a.Protected) > 0 {
 			fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
@@ -466,14 +508,21 @@ func cmdACL(args []string) error {
 		if len(f.rest) != 3 {
 			return errors.New("usage: vole acl set <repo> <user> <none|read|write|admin>")
 		}
-		if err := a.SetEntry(f.rest[1], f.rest[2]); err != nil {
+		if _, err := acl.ParseRole(f.rest[2]); err != nil {
+			return err
+		}
+		account, err := st.ident.Find(f.rest[1])
+		if err != nil {
+			return err
+		}
+		if err := a.SetEntry(account.ID, strings.ToLower(f.rest[2])); err != nil {
 			return err
 		}
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
 			return err
 		}
 		_ = st.index.Upsert(m)
-		fmt.Printf("%s: %s\n", f.rest[1], strings.ToLower(f.rest[2]))
+		fmt.Printf("%s: %s\n", account.Name, strings.ToLower(f.rest[2]))
 		return nil
 
 	case "default":
@@ -574,8 +623,10 @@ func cmdHook(args []string) error {
 	code := hook.PreReceive(hook.Config{
 		RepoDir:      dir,
 		Actor:        os.Getenv("VOLE_ACTOR"),
+		ActorID:      os.Getenv("VOLE_ACTOR_ID"),
 		MaxBlobBytes: maxBlob,
 		AuditPath:    os.Getenv("VOLE_AUDIT"),
+		SystemRepo:   os.Getenv("VOLE_SYSTEM_REPO"),
 		In:           os.Stdin,
 		Out:          os.Stderr,
 	})

@@ -64,13 +64,14 @@ func New(cfg Config) (*Server, error) {
 		MaxAuthTries:  6,
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			fp := ssh.FingerprintSHA256(key)
-			name, ok := cfg.Identity.Lookup(fp)
+			accountID, name, ok := cfg.Identity.Lookup(fp)
 			if !ok {
 				cfg.Log.Warn("ssh: unknown key", "fingerprint", fp, "remote", c.RemoteAddr().String())
 				return nil, fmt.Errorf("key not registered")
 			}
 			return &ssh.Permissions{Extensions: map[string]string{
 				"user":        name,
+				"account":     accountID,
 				"fingerprint": fp,
 			}}, nil
 		},
@@ -123,6 +124,9 @@ func (s *Server) handleConn(c net.Conn) {
 	go ssh.DiscardRequests(reqs)
 
 	user := sconn.Permissions.Extensions["user"]
+	// The account id is the authorization identity. The name is only ever used
+	// for messages, so renaming somebody cannot change what they may do.
+	accountID := sconn.Permissions.Extensions["account"]
 	fp := sconn.Permissions.Extensions["fingerprint"]
 	s.cfg.Log.Info("ssh connect", "user", user, "remote", sconn.RemoteAddr().String())
 
@@ -135,18 +139,18 @@ func (s *Server) handleConn(c net.Conn) {
 		if err != nil {
 			continue
 		}
-		go s.handleSession(ch, chReqs, user, fp)
+		go s.handleSession(ch, chReqs, user, accountID, fp)
 	}
 }
 
-func (s *Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request, user, fp string) {
+func (s *Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request, user, accountID, fp string) {
 	defer ch.Close()
 	for req := range reqs {
 		switch req.Type {
 		case "exec":
 			var payload struct{ Command string }
 			ssh.Unmarshal(req.Payload, &payload)
-			s.exec(ch, req, payload.Command, user, fp)
+			s.exec(ch, req, payload.Command, user, accountID, fp)
 			return
 		case "shell", "pty-req", "subsystem":
 			req.Reply(false, nil)
@@ -162,7 +166,7 @@ func (s *Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request, user, f
 	}
 }
 
-func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, fp string) {
+func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID, fp string) {
 	// A refusal is still answered on the channel rather than at the request
 	// layer: replying false makes the client print "exec request failed on
 	// channel 0" and the reason is lost. Nothing is ever executed on these
@@ -194,6 +198,40 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, fp string
 		refuse("invalid repository path")
 		return
 	}
+	// The instance roster is served read-only at system.git, so a client holding
+	// a clone can read who its accounts are and resolve a name to an account id
+	// without a separate endpoint. It is never writable over SSH: the roster is
+	// changed with `vole user`, by an operator on the instance.
+	if name == "system" || name == "system.git" {
+		if verb != "git-upload-pack" {
+			s.cfg.Log.Warn("ssh: refused write to the system repository", "user", user)
+			refuse("the instance roster is read-only; change it with `vole user` on the server")
+			return
+		}
+		if err := req.Reply(true, nil); err != nil {
+			return
+		}
+		sysDir := s.cfg.Identity.Dir()
+		cmd := exec.Command("git", "upload-pack", sysDir)
+		cmd.Env = append(os.Environ(), "GIT_DIR="+sysDir, "GIT_TERMINAL_PROMPT=0")
+		cmd.Stdin = struct{ io.Reader }{ch}
+		cmd.Stdout = struct{ io.Writer }{ch}
+		cmd.Stderr = struct{ io.Writer }{ch.Stderr()}
+		start := time.Now()
+		runErr := cmd.Run()
+		code := 0
+		if runErr != nil {
+			code = 1
+			if ee, ok := runErr.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			}
+		}
+		s.cfg.Log.Info("ssh git", "user", user, "verb", "upload-pack",
+			"repo", "system", "exit", code, "duration", time.Since(start).String())
+		exit(ch, code)
+		return
+	}
+
 	m, err := s.cfg.Repos.Open(name)
 	if err != nil {
 		refuse("repository %q not found", name)
@@ -207,10 +245,12 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, fp string
 	cmd.Env = append(os.Environ(),
 		"GIT_DIR="+m.Dir,
 		"VOLE_ACTOR="+user,
+		"VOLE_ACTOR_ID="+accountID,
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
 		"VOLE_AUDIT="+s.cfg.AuditPath,
+		"VOLE_SYSTEM_REPO="+s.cfg.Identity.Dir(),
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}
 	cmd.Stdout = struct{ io.Writer }{ch}

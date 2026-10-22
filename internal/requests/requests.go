@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/issues"
 )
 
@@ -43,15 +44,15 @@ const (
 var (
 	ulidRE       = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(meta\.json|description\.md)|/approvals/([a-z0-9_-]{2,32})\.json)$`)
-	userNameRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(meta\.json|description\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.json)$`)
 	branchNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
 type Request struct {
 	ID          string
 	Title       string
-	Author      string
+	Author      string // display name at the time of writing
+	AuthorID    string // account id: what the approval gate compares against
 	Base        string // branch name, e.g. "main"
 	Head        string // commit sha under review
 	State       string // open | merged | closed
@@ -84,13 +85,14 @@ func (r *Request) ApprovedBy(principal string) bool {
 }
 
 type meta struct {
-	Title   string `json:"title"`
-	Author  string `json:"author"`
-	Base    string `json:"base"`
-	Head    string `json:"head"`
-	State   string `json:"state"`
-	Created string `json:"created"`
-	Updated string `json:"updated,omitempty"`
+	Title    string `json:"title"`
+	Author   string `json:"author"`
+	AuthorID string `json:"author_id"`
+	Base     string `json:"base"`
+	Head     string `json:"head"`
+	State    string `json:"state"`
+	Created  string `json:"created"`
+	Updated  string `json:"updated,omitempty"`
 }
 
 // Load reads and validates every request on the metadata branch.
@@ -170,9 +172,9 @@ func Parse(contents map[string]string) ([]*Request, error) {
 		// Self-approval is not an approval. Catching it here rather than at the
 		// gate means the author learns immediately instead of after a rejection.
 		for _, a := range req.Approvals {
-			if a.Principal == req.Author {
+			if a.Principal == req.AuthorID {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/%s/%s.json: %s cannot approve their own request", Dir, req.ID, approvalDir, a.Principal, a.Principal))
+					"%s/%s/%s/%s.json: the author cannot approve their own request", Dir, req.ID, approvalDir, a.Principal))
 			}
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
@@ -201,6 +203,11 @@ func applyMeta(req *Request, raw, path string, problems *[]string) {
 	req.Author = strings.TrimSpace(m.Author)
 	if req.Author == "" {
 		*problems = append(*problems, fmt.Sprintf("%s: author is required", path))
+	}
+	req.AuthorID = strings.TrimSpace(m.AuthorID)
+	if !id.Valid(req.AuthorID) {
+		*problems = append(*problems, fmt.Sprintf(
+			"%s: author_id must be the author's account id (a 26-character ULID), not their name; it is what blocks self-approval", path))
 	}
 	req.Base = strings.TrimSpace(m.Base)
 	if !branchNameRE.MatchString(req.Base) {
@@ -235,8 +242,8 @@ func applyMeta(req *Request, raw, path string, problems *[]string) {
 
 func parseApproval(principal, raw, path string) (Approval, string) {
 	a := Approval{Principal: principal}
-	if !userNameRE.MatchString(principal) {
-		return a, fmt.Sprintf("%s: %q is not a valid principal name", path, principal)
+	if !id.Valid(principal) {
+		return a, fmt.Sprintf("%s: the file name must be the approver's account id (a 26-character ULID)", path)
 	}
 	var body struct {
 		Base    string `json:"base"`
