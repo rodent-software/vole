@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -11,24 +12,53 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 
+	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/issues"
+	"github.com/rodent-software/vole/internal/repo"
 )
 
 var (
 	markdown  = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Typographer))
 	sanitizer = bluemonday.UGCPolicy()
+	xrefRE    = regexp.MustCompile(`#([0-9A-HJKMNP-TV-Z]{26})\b`)
 )
 
 // renderMarkdown converts untrusted commit content into HTML that is safe to put
 // in a page. Issues are authored by pushes, so this is the boundary where a
 // <script> tag stops being text.
-func renderMarkdown(src string) template.HTML {
+//
+// `#<ulid>` becomes a link to the issue. That is done on the markdown source
+// rather than on the HTML, and fenced code blocks are skipped so a reference
+// inside a code sample stays literal.
+func (w *Web) renderMarkdown(repoName, src string) template.HTML {
+	src = linkCrossReferences(repoName, src)
 	var buf bytes.Buffer
 	if err := markdown.Convert([]byte(src), &buf); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
 	}
 	return template.HTML(sanitizer.SanitizeBytes(buf.Bytes()))
+}
+
+func linkCrossReferences(repoName, src string) string {
+	var out strings.Builder
+	inFence := false
+	for _, line := range strings.SplitAfter(src, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			out.WriteString(line)
+			continue
+		}
+		if inFence {
+			out.WriteString(line)
+			continue
+		}
+		out.WriteString(xrefRE.ReplaceAllStringFunc(line, func(m string) string {
+			id := strings.TrimPrefix(m, "#")
+			return "[#" + id + "](/r/" + repoName + "/issues/" + id + ")"
+		}))
+	}
+	return out.String()
 }
 
 // Issues lists a repo's issues from the index, refreshing it if the issues branch
@@ -42,7 +72,12 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "issue index unavailable: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	rows, err := w.Index.Issues(m.ID)
+	filter := index.Filter{
+		State: strings.TrimSpace(r.URL.Query().Get("state")),
+		Label: strings.TrimSpace(r.URL.Query().Get("label")),
+		Query: strings.TrimSpace(r.URL.Query().Get("q")),
+	}
+	rows, err := w.Index.Issues(m.ID, filter)
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 		return
@@ -54,19 +89,36 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].ID > rows[j].ID
 	})
-	openCount := 0
+	labels, err := w.Index.Labels(m.ID)
+	if err != nil {
+		labels = nil
+	}
+	total, _ := w.Index.IssueCount(m.ID)
+	open := 0
 	for _, row := range rows {
 		if row.State == "open" {
-			openCount++
+			open++
 		}
 	}
 	w.render(rw, "issues", struct {
 		Page
-		Name      string
-		Issues    []index.IssueRow
-		OpenCount int
-		Total     int
-	}{w.base(m.Name + " · issues"), m.Name, rows, openCount, len(rows)}, 0)
+		Name     string
+		Issues   []index.IssueRow
+		Labels   []string
+		Filter   index.Filter
+		Total    int
+		Open     int
+		Filtered bool
+	}{
+		Page:     w.base(m.Name + " · issues"),
+		Name:     m.Name,
+		Issues:   rows,
+		Labels:   labels,
+		Filter:   filter,
+		Total:    total,
+		Open:     open,
+		Filtered: filter.State != "" || filter.Label != "" || filter.Query != "",
+	}, 0)
 }
 
 // IssueView renders one issue and its thread. The issue is read from git rather
@@ -92,7 +144,7 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 	}
 	comments := make([]rendered, 0, len(iss.Comments))
 	for _, c := range iss.Comments {
-		comments = append(comments, rendered{Comment: c, Body: renderMarkdown(c.Body)})
+		comments = append(comments, rendered{Comment: c, Body: w.renderMarkdown(m.Name, c.Body)})
 	}
 	w.render(rw, "issue", struct {
 		Page
@@ -101,6 +153,27 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		Description template.HTML
 		Comments    []rendered
 		Labels      string
-	}{w.base(m.Name + " · " + iss.Title), m.Name, iss, renderMarkdown(iss.Description), comments,
-		strings.Join(iss.Labels, ", ")}, 0)
+		Backlinks   []gitx.Commit
+	}{
+		Page:        w.base(m.Name + " · " + iss.Title),
+		Name:        m.Name,
+		Issue:       iss,
+		Description: w.renderMarkdown(m.Name, iss.Description),
+		Comments:    comments,
+		Labels:      strings.Join(iss.Labels, ", "),
+		Backlinks:   w.backlinks(m, iss.ID),
+	}, 0)
+}
+
+// backlinks finds commits whose message mentions the issue. git does the search,
+// so there is no second index to keep in sync.
+func (w *Web) backlinks(m *repo.Meta, id string) []gitx.Commit {
+	if m.DefaultBranch == "" {
+		return nil
+	}
+	commits, err := m.Git().LogGrep(m.DefaultBranch, id, 10)
+	if err != nil {
+		return nil
+	}
+	return commits
 }

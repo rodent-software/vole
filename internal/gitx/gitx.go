@@ -30,6 +30,13 @@ type Repo struct {
 func Open(dir string) *Repo { return &Repo{Dir: dir} }
 
 func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
+	return r.runEnv(nil, stdin, args...)
+}
+
+// runEnv is run with extra environment entries appended, so a single call can
+// carry an author without mutating process state. os/exec keeps the last value
+// for a duplicated key, which is what makes the override reliable.
+func (r *Repo) runEnv(extra []string, stdin []byte, args ...string) ([]byte, string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Env = append(os.Environ(),
 		"GIT_DIR="+r.Dir,
@@ -37,6 +44,7 @@ func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
 		"GIT_AUTHOR_NAME=vole", "GIT_AUTHOR_EMAIL=vole@localhost",
 		"GIT_COMMITTER_NAME=vole", "GIT_COMMITTER_EMAIL=vole@localhost",
 	)
+	cmd.Env = append(cmd.Env, extra...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -206,6 +214,27 @@ func (r *Repo) HashObject(payload []byte) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// CommitTreeAs commits with a specific author, which is the audit record for a
+// metadata change.
+func (r *Repo) CommitTreeAs(tree, parent, msg, author string) (string, error) {
+	args := []string{"commit-tree", tree}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	env := []string{}
+	if strings.TrimSpace(author) != "" {
+		name := strings.TrimSpace(author)
+		env = append(env,
+			"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+name+"@vole",
+			"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+name+"@vole")
+	}
+	out, errs, err := r.runEnv(env, []byte(msg), args...)
+	if err != nil {
+		return "", fmt.Errorf("commit-tree: %w: %s", err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func (r *Repo) CommitTree(tree, parent, msg string) (string, error) {
 	args := []string{"commit-tree", tree}
 	if parent != "" {
@@ -306,6 +335,22 @@ func (r *Repo) Log(rev string, n int) ([]Commit, error) {
 	if err != nil {
 		return nil, fmt.Errorf("log %q: %w: %s", rev, err, errs)
 	}
+	return parseCommits(out), nil
+}
+
+// LogGrep returns commits whose message mentions pattern. Used for issue
+// backlinks, so the search happens in git rather than in a second index.
+func (r *Repo) LogGrep(rev, pattern string, n int) ([]Commit, error) {
+	out, errs, err := r.run(nil, "log",
+		"--grep="+pattern, "--fixed-strings", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s",
+		"-n", strconv.Itoa(n), rev, "--")
+	if err != nil {
+		return nil, fmt.Errorf("log --grep %q: %w: %s", pattern, err, errs)
+	}
+	return parseCommits(out), nil
+}
+
+func parseCommits(out []byte) []Commit {
 	var cs []Commit
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -318,7 +363,7 @@ func (r *Repo) Log(rev string, n int) ([]Commit, error) {
 		ts, _ := strconv.ParseInt(f[3], 10, 64)
 		cs = append(cs, Commit{SHA: f[0], Author: f[1], Email: f[2], When: ts, Subject: f[4]})
 	}
-	return cs, nil
+	return cs
 }
 
 func (r *Repo) CountCommits(rev string) (int, error) {

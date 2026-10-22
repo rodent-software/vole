@@ -47,18 +47,29 @@ func (s *Store) IndexIssues(m *repo.Meta) error {
 	if _, err := tx.Exec(`DELETE FROM issues WHERE repo_id=?`, m.ID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM issue_labels WHERE repo_id=?`, m.ID); err != nil {
+		return err
+	}
 	for _, iss := range list {
 		updated := iss.Updated
 		if updated.IsZero() {
 			updated = iss.Created
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO issues(repo_id, id, title, state, author, created, updated, labels, comments)
-			 VALUES(?,?,?,?,?,?,?,?,?)`,
+			`INSERT INTO issues(repo_id, id, title, state, author, created, updated, labels, comments, body)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			m.ID, iss.ID, iss.Title, iss.State, iss.Author,
 			iss.Created.Unix(), updated.Unix(), strings.Join(iss.Labels, "\x1f"), len(iss.Comments),
+			iss.Description,
 		); err != nil {
 			return err
+		}
+		for _, l := range iss.Labels {
+			if _, err := tx.Exec(
+				`INSERT OR IGNORE INTO issue_labels(repo_id, issue_id, label) VALUES(?,?,?)`,
+				m.ID, iss.ID, l); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, sha, m.ID); err != nil {
@@ -75,10 +86,33 @@ func unixTime(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-func (s *Store) Issues(repoID string) ([]IssueRow, error) {
-	rows, err := s.db.Query(
-		`SELECT id, title, state, author, created, updated, labels, comments
-		 FROM issues WHERE repo_id=? ORDER BY id DESC`, repoID)
+// Filter narrows an issue list. Empty fields are ignored.
+type Filter struct {
+	State string
+	Label string
+	Query string
+}
+
+func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
+	q := `SELECT id, title, state, author, created, updated, labels, comments
+	      FROM issues WHERE repo_id=?`
+	args := []any{repoID}
+	if f.State != "" && f.State != "all" {
+		q += ` AND state=?`
+		args = append(args, f.State)
+	}
+	if f.Label != "" {
+		q += ` AND id IN (SELECT issue_id FROM issue_labels WHERE repo_id=? AND label=?)`
+		args = append(args, repoID, f.Label)
+	}
+	if term := strings.TrimSpace(f.Query); term != "" {
+		q += ` AND (title LIKE ? OR body LIKE ?)`
+		like := "%" + term + "%"
+		args = append(args, like, like)
+	}
+	q += ` ORDER BY id DESC`
+
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +155,25 @@ var ErrNotFound = errNotFound{}
 type errNotFound struct{}
 
 func (errNotFound) Error() string { return "not found" }
+
+// Labels returns the labels in use for a repo, for the filter UI.
+func (s *Store) Labels(repoID string) ([]string, error) {
+	rows, err := s.db.Query(
+		`SELECT DISTINCT label FROM issue_labels WHERE repo_id=? ORDER BY label`, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var l string
+		if err := rows.Scan(&l); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
 
 // IssueCount is used by the repo page.
 func (s *Store) IssueCount(repoID string) (int, error) {

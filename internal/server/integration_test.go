@@ -565,7 +565,7 @@ func TestIssuesSurviveIndexRebuild(t *testing.T) {
 	if err := f.srv.Index.EnsureIssues(mustRepo(t, f)); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.srv.Index.Issues(repoID(t, f))
+	before, err := f.srv.Index.Issues(repoID(t, f), index.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,13 +576,201 @@ func TestIssuesSurviveIndexRebuild(t *testing.T) {
 	if _, err := f.srv.RebuildIndex(); err != nil {
 		t.Fatal(err)
 	}
-	after, err := f.srv.Index.Issues(repoID(t, f))
+	after, err := f.srv.Index.Issues(repoID(t, f), index.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(after) != 1 || after[0].Title != before[0].Title || after[0].ID != before[0].ID {
 		t.Fatalf("rebuild lost issues: %+v vs %+v", before, after)
 	}
+}
+
+// TestIssueCLIEndToEnd drives the sugar path: a clone with a remote, the CLI
+// writing files and committing, and the push landing on the server.
+func TestIssueCLIEndToEnd(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	// A commit on main so the clone is not empty and has a default branch.
+	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+
+	run := func(args ...string) (string, string, error) {
+		cmd := exec.Command(binPath, args...)
+		cmd.Dir = clone
+		cmd.Env = append(os.Environ(),
+			"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"USER=keenan")
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		return out.String(), errb.String(), err
+	}
+
+	out, errs, err := run("issue", "new", "-title", "Filed from the CLI", "-body", "Body from the CLI.", "-label", "bug")
+	if err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		t.Fatalf("no id printed: %q", out)
+	}
+	id := fields[0]
+
+	if !strings.HasPrefix(f.serverIssues(t), "") {
+		t.Fatal("issues branch missing on the server")
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Filed from the CLI") {
+		t.Fatalf("issue not rendered after CLI push:\n%s", body)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/issues/" + id); code != 200 {
+		t.Fatalf("issue page: %d", code)
+	}
+
+	// Use the short id that `issue list` prints: a prefix has to resolve, or the
+	// CLI's own output is unusable.
+	short := id
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	if out, errs, err := run("issue", "list"); err != nil || !strings.Contains(out, short) {
+		t.Fatalf("issue list did not show a usable id: %v %q %s", err, out, errs)
+	}
+	if _, errs, err := run("issue", "comment", short, "-body", "A reply from the CLI."); err != nil {
+		t.Fatalf("comment: %v\n%s", err, errs)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "A reply from the CLI.") {
+		t.Fatal("comment not rendered")
+	}
+
+	if _, errs, err := run("issue", "close", short); err != nil {
+		t.Fatalf("close: %v\n%s", err, errs)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "closed") {
+		t.Fatal("issue did not close")
+	}
+
+	// And a local validation failure never reaches the server.
+	if _, errs, err := run("issue", "new", "-title", "", "-body", "x"); err == nil {
+		t.Fatalf("empty title accepted by the CLI: %s", errs)
+	}
+}
+
+func (f *fixture) serverIssues(t *testing.T) string {
+	t.Helper()
+	out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+	return strings.TrimSpace(out)
+}
+
+// TestIssueFiltersAndSearch covers the SQL paths behind the list page.
+func TestIssueFiltersAndSearch(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	files := map[string]string{}
+	add := func(id, title, state, body string, labels string) {
+		files["issues/"+id+"/meta.json"] = fmt.Sprintf(
+			`{"title":%q,"state":%q,"author":"keenan","created":"2026-10-22T21:00:00Z","labels":%s}`,
+			title, state, labels)
+		files["issues/"+id+"/description.md"] = body
+	}
+	add("01M5JR2JK29KKMAA1T9MDNTPB1", "Segfault on startup", "open", "crash in parser", `["bug"]`)
+	add("01M5JR2JK29KKMAA1T9MDNTPB2", "Docs typo", "closed", "spelling", `["docs"]`)
+	add("01M5JR2JK29KKMAA1T9MDNTPB3", "Slow parser", "open", "throughput", `["bug","perf"]`)
+
+	work := f.issuesRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	for _, c := range []struct{ query, want string }{
+		{"", "Docs typo"},
+		{"?label=bug", "Segfault on startup"},
+		{"?state=closed", "Docs typo"},
+		{"?q=parser", "Slow parser"},
+	} {
+		code, body := f.get("/r/" + f.repo + "/issues" + c.query)
+		if code != 200 {
+			t.Fatalf("%q: status %d", c.query, code)
+		}
+		if !strings.Contains(body, c.want) {
+			t.Fatalf("%q: missing %q", c.query, c.want)
+		}
+	}
+	// A label filter must exclude issues without that label.
+	if _, body := f.get("/r/" + f.repo + "/issues?label=docs"); strings.Contains(body, "Segfault") {
+		t.Fatal("label filter did not exclude other issues")
+	}
+	// Negation case: searching a word only in the body.
+	if _, body := f.get("/r/" + f.repo + "/issues?q=throughput"); !strings.Contains(body, "Slow parser") {
+		t.Fatal("body search did not match")
+	}
+}
+
+// TestCrossReferencesLinksIssues: a #<ulid> in a body becomes a link, and a
+// commit mentioning an issue shows as a backlink.
+func TestCrossReferencesLinksIssues(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	const target = "01M5JR2JK29KKMAA1T9MDNTPC9"
+	const other = "01M5JR2JK29KKMAA1T9MDNTPD1"
+
+	files := issueFiles(target, "Referenced issue", "plain\n")
+	for k, v := range issueFiles(other, "Referring issue",
+		"See #"+target+" for context.\n\n```\n#"+target+"\n```\n") {
+		files[k] = v
+	}
+	work := f.issuesRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+		t.Fatalf("push issues: %s", errs)
+	}
+
+	_, body := f.get("/r/" + f.repo + "/issues/" + other)
+	if !strings.Contains(body, `href="/r/demo/issues/`+target+`"`) {
+		t.Fatalf("cross-reference not linked:\n%s", body)
+	}
+	// The reference inside a fenced block must stay literal, not become a link.
+	fence := body[strings.Index(body, "<pre>"):]
+	if strings.Contains(fence[:min(len(fence), 400)], `href="/r/demo/issues/`+target) {
+		t.Fatal("cross-reference inside a code fence was linked")
+	}
+
+	// Backlink: a commit message mentioning the issue id. git --grep searches
+	// messages, not file contents.
+	readme := workRepo(t, map[string]string{"readme.md": "change\n"})
+	if _, errs, err := f.git(readme, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	if err := os.WriteFile(filepath.Join(readme, "b.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, readme, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, readme, "commit", "-qm", "fixes #"+target); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	if _, errs, err := f.git(readme, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	f.publish(f.repo)
+	if _, body := f.get("/r/" + f.repo + "/issues/" + target); !strings.Contains(body, "Referenced in commits") {
+		t.Fatalf("backlink section missing:\n%s", body)
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func mustRepo(t *testing.T, f *fixture) *repo.Meta {

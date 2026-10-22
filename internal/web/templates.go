@@ -190,7 +190,23 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{define "issues"}}
 {{template "header" .}}
 <h1><a href="/r/{{.Name}}">{{.Name}}</a> · issues</h1>
-<p class="muted">{{.OpenCount}} open · {{.Total}} total</p>
+<form method="get" action="/r/{{.Name}}/issues" class="filters">
+  <input name="q" type="text" placeholder="search title and body" value="{{.Filter.Query}}">
+  <select name="state">
+    <option value="">all states</option>
+    <option value="open"{{if eq .Filter.State "open"}} selected{{end}}>open</option>
+    <option value="closed"{{if eq .Filter.State "closed"}} selected{{end}}>closed</option>
+  </select>
+  <input type="hidden" name="label" value="{{.Filter.Label}}">
+  <button type="submit">Filter</button>
+  {{if .Filtered}}<a href="/r/{{.Name}}/issues">clear</a>{{end}}
+</form>
+<p class="muted">{{.Open}} open · {{.Total}} total</p>
+{{if .Labels}}
+<p class="muted">Labels:
+  {{range .Labels}}<a class="label" href="/r/{{$.Name}}/issues?label={{.}}">{{.}}</a>{{end}}
+</p>
+{{end}}
 {{if .Issues}}
 <table>
   <tr><th>ID</th><th>Title</th><th>State</th><th>Author</th><th>Replies</th><th>Age</th></tr>
@@ -205,6 +221,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
   </tr>
   {{end}}
 </table>
+{{else if .Filtered}}
+<p class="muted">No issues match that filter.</p>
 {{else}}
 <p class="muted">No issues yet. An issue is a directory on the <code>issues</code> branch:
 <code>issues/&lt;ulid&gt;/meta.json</code> plus <code>description.md</code>.</p>
@@ -228,6 +246,19 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 </div>
 {{else}}
 <p class="muted">No comments yet.</p>
+{{end}}
+{{if .Backlinks}}
+<h2>Referenced in commits</h2>
+<table>
+  {{range .Backlinks}}
+  <tr>
+    <td><span class="sha">{{short .SHA}}</span></td>
+    <td>{{.Subject}}</td>
+    <td class="muted">{{.Author}}</td>
+    <td class="muted">{{since .When}}</td>
+  </tr>
+  {{end}}
+</table>
 {{end}}
 {{template "footer" .}}
 {{end}}

@@ -146,14 +146,26 @@ Shipped:
   existing full rebuild. The detail page reads from git so bodies are never stale.
 - **Read-only rendering**: list, thread, GFM markdown sanitised with bluemonday —
   issue bodies arrive by push, so they are untrusted input on a public page.
+- **`vole issue new|comment|close|reopen|list|show`**: sugar over the same tree.
+  It fetches the issues branch first so its commit is a fast-forward, validates
+  locally so a bad issue never costs a round trip, then pushes.
+- **Cross-references**: `#<ulid>` renders as a link, except inside fenced code.
+- **Backlinks**: commits whose message mentions an id are listed on the issue,
+  via `git log --grep`. No second index to keep in sync.
+- **Filtering and search**: state, label, and a LIKE search over title and body,
+  backed by an `issue_labels` table and an indexed `body` column.
 
 Remaining:
 
-- `vole issue` CLI as sugar: allocate a ULID, scaffold the files, commit, push
-- State changes are hand edits today (closing an issue is editing `state`)
-- Cross-references (`#<ulid>`) and backlinks from commits
-- Filtering by label/assignee and search over the derived index
-- Notifications: in-app first, then email
+- **Notifications are deliberately not built.** There is no user identity on a
+  read-only web, so "in-app" has nobody to notify, and email needs subscriptions
+  that would themselves need a store. The natural fit for this architecture is a
+  per-repo Atom feed of issue and commit activity, which needs no auth — worth
+  doing when someone asks, instead of building a notification system nobody can
+  log into.
+- Assignees are in `meta.json` but not rendered or filterable yet
+- Comment editing and deletion (today: append another comment, or rewrite
+  history and force-push)
 
 Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path

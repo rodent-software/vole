@@ -68,6 +68,19 @@ CREATE TABLE IF NOT EXISTS issues (
 		db.Close()
 		return nil, err
 	}
+	// Body text is indexed so search does not have to touch git per query.
+	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN body TEXT NOT NULL DEFAULT ''`)
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS issue_labels (
+  repo_id  TEXT NOT NULL,
+  issue_id TEXT NOT NULL,
+  label    TEXT NOT NULL,
+  PRIMARY KEY (repo_id, issue_id, label)
+);
+CREATE INDEX IF NOT EXISTS issue_labels_lookup ON issue_labels(repo_id, label);`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 

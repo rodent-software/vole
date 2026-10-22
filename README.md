@@ -90,8 +90,22 @@ git add -A && git commit -m "issue: docs page blank" && git push origin issues
 ```
 
 The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L`,
-`O` or `U`). A UUID is not one and will be rejected. Any ULID generator works, or
-`vole issue new` once that lands.
+`O` or `U`). A UUID is not one and will be rejected.
+
+Or use the CLI, which is the same thing with the paperwork done:
+
+```sh
+vole issue new -title "Nothing renders on the docs page" -body "Steps..." -label bug
+vole issue comment 01M5JR2JK29KKMAA1T9MDNTPBP -body "Also affects search"
+vole issue close 01M5JR2JK29KKMAA1T9MDNTPBP
+vole issue list -state open -label bug
+vole issue show 01M5JR2JK29KKMAA1T9MDNTPBP     # a prefix is enough
+```
+
+The CLI writes the files, commits to the `issues` branch, validates locally and
+pushes. `#<ulid>` in a body links to that issue, and commits whose message
+mentions an id are listed as backlinks on the issue. The list page filters by
+state and label and searches titles and bodies.
 
 A comment is `issues/<id>/comments/<ulid>.md` with `author` and `created`
 frontmatter. Closing an issue is editing `state` to `closed`. The push is

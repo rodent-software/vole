@@ -57,6 +57,11 @@ Usage:
   vole acl set <repo> <user> <none|read|write|admin>
   vole acl default <repo> <none|read|write|admin>
   vole acl protect <repo> <ref-pattern>...
+  vole issue new -title "..." [-body text] [-label a,b]
+  vole issue comment <id> -body text
+  vole issue close|reopen <id>
+  vole issue list [-state open|closed|all] [-label l]
+  vole issue show <id>
   vole index rebuild
   vole hook pre-receive
   vole version
@@ -81,6 +86,8 @@ func run(args []string) error {
 		return cmdACL(args[1:])
 	case "index":
 		return cmdIndex(args[1:])
+	case "issue":
+		return cmdIssue(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
 	case "version", "-v", "--version":
@@ -118,6 +125,8 @@ func parseFlags(args []string, known ...string) (*flags, error) {
 		val := ""
 		if k, v, ok := strings.Cut(name, "="); ok {
 			name, val = k, v
+		} else if strings.HasPrefix(name, "no-") {
+			val = "1" // boolean flag: never consumes the next argument
 		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 			val = args[i+1]
 			i++
