@@ -124,7 +124,7 @@ Deviations from the original plan, and why:
 - **Exec refusals are answered on the channel**, not by rejecting the request,
   so the client can read the reason instead of `exec request failed on channel 0`.
 
-### Phase 2 — Metadata layer and issues — 🚧 first slice shipped
+### Phase 2 — Metadata layer and issues — ✅ complete
 
 **The design changed before building.** Phase 2 was written around server-side
 writers: sharded metadata refs, batched CAS, counters assigned by the server.
@@ -160,7 +160,7 @@ Shipped:
 - **Filtering and search**: state, label, and a LIKE search over title and body,
   backed by an `issue_labels` table and an indexed `body` column.
 
-Remaining:
+Three follow-ups, none of them blocking:
 
 - **Notifications are deliberately not built.** There is no user identity on a
   read-only web, so "in-app" has nobody to notify, and email needs subscriptions
@@ -168,15 +168,15 @@ Remaining:
   per-repo Atom feed of issue and commit activity, which needs no auth — worth
   doing when someone asks, instead of building a notification system nobody can
   log into.
-- Assignees are in `meta.json` but not rendered or filterable yet
-- Comment editing and deletion (today: append another comment, or rewrite
-  history and force-push)
+- Assignees are in `meta.json` but not rendered or filterable
+- Comment editing and deletion (today: append another comment, or rewrite history
+  and force-push)
 
 Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path
 named and the branch unmoved; deleting the index loses no issues.
 
-### Phase 3 — Change requests
+### Phase 3 — Change requests — ✅ complete (review comments and diffs deferred)
 
 ✅ **Done.** A change request is a directory on `refs/heads/vole`:
 
