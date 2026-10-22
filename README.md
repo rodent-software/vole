@@ -160,10 +160,15 @@ vole acl approvals demo 2               # require two approvals (default 1)
 vole acl approvals demo 0               # back to admin-only
 ```
 
-Admins can push a protected branch directly. An approval can only be written by
-the person it names — the hook compares the file's name to the SSH identity — so
-`approvals/keenan.json` cannot be committed by anyone else. Every merge is
-recorded in `data/audit.log` with the request id and approvers.
+Admins can push a protected branch directly. Every merge is recorded in
+`data/audit.log` with the request id and approvers.
+
+An approval can only be written by the person it names: the hook compares the path
+to the SSH identity the server resolved from your key, so `approvals/keenan.json`
+cannot be created *or edited* by anyone else, and only keenan can withdraw it (an
+admin can, and that is audited). The names in `meta.json` — `author` on an issue or
+request — are display fields and carry no authority; the approval path is the only
+name that decides who may land a commit.
 
 ## Backup
 

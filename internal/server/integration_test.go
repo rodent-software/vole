@@ -1048,13 +1048,19 @@ func (f *fixture) newMetaRepo(t *testing.T) *metaRepo {
 	return &metaRepo{t: t, f: f, dir: dir, key: f.keyPath}
 }
 
-func (m *metaRepo) apply(files map[string]string, msg string) error {
+// sync brings the worktree to the server's metadata tip.
+func (m *metaRepo) sync() {
 	m.t.Helper()
 	if _, _, err := fgit(m.t, m.key, m.dir, "fetch", "-q", "origin", "+refs/heads/vole:refs/heads/meta-base"); err == nil {
 		if _, errs, rerr := runGit(m.t, m.dir, "reset", "-q", "--hard", "refs/heads/meta-base"); rerr != nil {
 			m.t.Fatalf("reset: %v: %s", rerr, errs)
 		}
 	}
+}
+
+func (m *metaRepo) apply(files map[string]string, msg string) error {
+	m.t.Helper()
+	m.sync()
 	for name, content := range files {
 		p := filepath.Join(m.dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -1352,8 +1358,8 @@ func TestImpersonatedApprovalRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("a writer approved in another principal's name")
 	}
-	if !strings.Contains(err.Error(), "may not add an approval in keenan's name") {
-		t.Fatalf("unexpected error: %v", err)
+	if !strings.Contains(err.Error(), "keenan's approval") && !strings.Contains(err.Error(), "in keenan's name") {
+		t.Fatalf("rejection does not name the impersonated principal: %v", err)
 	}
 }
 
@@ -1427,8 +1433,130 @@ func TestFirstPushCannotSeedForeignApprovals(t *testing.T) {
 	if err == nil {
 		t.Fatal("the first push seeded an approval in another principal's name")
 	}
-	if !strings.Contains(err.Error(), "may not add an approval in keenan's name") {
-		t.Fatalf("unexpected error: %v", err)
+	if !strings.Contains(err.Error(), "keenan's approval") && !strings.Contains(err.Error(), "in keenan's name") {
+		t.Fatalf("rejection does not name the impersonated principal: %v", err)
+	}
+}
+
+// TestModifiedApprovalCannotBeForged: an approval file that already exists can be
+// *edited* rather than added, so a check that only inspects added paths misses it.
+// This is the exploit: approve commit A, then rewrite the approval to name B.
+func TestModifiedApprovalCannotBeForged(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, approvedHead := f.cloneWithChange(t, map[string]string{"readme.md": "v2\n"}, "feature")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", approvedHead, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", approvedHead),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	// wilbur amends the feature to a commit keenan never saw.
+	if _, errs, err := runGit(t, feature, "commit", "-q", "--amend", "-m", "unreviewed"); err != nil {
+		t.Fatalf("amend: %v: %s", err, errs)
+	}
+	out, _, _ := runGit(t, feature, "rev-parse", "HEAD")
+	sneaky := strings.TrimSpace(out)
+
+	// He repoints both his request and keenan's approval at it.
+	forger := f.newMetaRepo(t)
+	forger.key = writerKey
+	err := forger.apply(map[string]string{
+		"requests/" + reqID + "/meta.json":             requestMeta("main", sneaky, "wilbur"),
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", sneaky),
+	}, "repoint approval")
+	if err == nil {
+		t.Fatal("a writer rewrote another principal's approval and the push was accepted")
+	}
+	if !strings.Contains(err.Error(), "keenan") {
+		t.Fatalf("rejection does not name the impersonated principal: %v", err)
+	}
+}
+
+// TestApprovalDeletionIsOwnerOrAdmin: deleting a file forges nothing, but it
+// erases someone else's statement, so a writer may not do it to another person.
+func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	_, head := f.cloneWithChange(t, map[string]string{"a.md": "b\n"}, "change")
+
+	// wilbur authors the request; keenan approves it.
+	meta := f.newMetaRepo(t)
+	meta.key = writerKey
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", head, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/keenan.json": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+
+	// wilbur erases keenan's approval.
+	deleter := f.newMetaRepo(t)
+	deleter.key = writerKey
+	deleter.sync()
+	if err := os.Remove(filepath.Join(deleter.dir, "requests", reqID, "approvals", "keenan.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, deleter.dir, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, deleter.dir, "commit", "-qm", "drop approval"); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	_, errs, err := fgit(t, writerKey, deleter.dir, "push", "origin", "HEAD:refs/heads/vole")
+	if err == nil {
+		t.Fatal("a writer deleted another principal's approval")
+	}
+	if !strings.Contains(errs, "may not delete keenan's approval") {
+		t.Fatalf("unexpected rejection: %s", errs)
+	}
+
+	// keenan withdraws his own.
+	own := f.newMetaRepo(t)
+	own.sync()
+	if err := os.Remove(filepath.Join(own.dir, "requests", reqID, "approvals", "keenan.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, cerr := runGit(t, own.dir, "add", "-A"); cerr != nil {
+		t.Fatalf("add: %v: %s", cerr, errs)
+	}
+	if _, errs, cerr := runGit(t, own.dir, "commit", "-qm", "withdraw my approval"); cerr != nil {
+		t.Fatalf("commit: %v: %s", cerr, errs)
+	}
+	if _, errs, cerr := fgit(t, f.keyPath, own.dir, "push", "origin", "HEAD:refs/heads/vole"); cerr != nil {
+		t.Fatalf("owner could not withdraw their own approval: %s", errs)
 	}
 }
 

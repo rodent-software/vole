@@ -201,6 +201,11 @@ requests/<ulid>/approvals/<principal>.json  base + head + created
   too, at the CLI and again in validation.
 - **View**: list and detail pages, current versus stale approvals, and the file list the
   request would change.
+- **Limitation, stated plainly**: ownership is enforced at push time, not verifiable at
+  read time. Someone holding a clone can see that `approvals/keenan.json` exists but not
+  prove the server saw keenan write it; that rests on `data/audit.log` and on the gate
+  having refused forgeries. Publishing signed attestations (Phase 7) is what would make
+  it verifiable offline.
 
 Deferred to later phases:
 
@@ -354,7 +359,8 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Issues and requests share `refs/heads/vole`; linear history, no merges | One ref, one push, atomic cross-cutting edits; entities are separate files so a re-apply never conflicts |
 | 2026-10-22 | Force-push to metadata is admin-only and audited | Redaction is a real need, but it must never be silent |
 | 2026-10-22 | Approvals name a commit and a branch; the merge is a push | A branch-moving head makes "approve once" meaningless, and a push needs no new write surface |
-| 2026-10-22 | Only the named principal may add an approval file | A filename is not authentication; the hook compares it to the SSH identity |
+| 2026-10-22 | Only the named principal may write their own approval file | A filename is not authentication; the hook compares it to the SSH identity resolved at handshake |
+| 2026-10-22 | Approval ownership checks cover modify/rename, not just add | A file that already exists can be edited to name a different commit; `--diff-filter=A` alone is bypassable |
 | 2026-10-22 | CLI accepts options after arguments, as git does | Refusing them is a local dialect; `git commit -m x path` is the shape people type |
 
 ## Open questions

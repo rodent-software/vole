@@ -377,19 +377,30 @@ func (r *Repo) DiffNameStatus(from, to string) ([]string, error) {
 	return lines, nil
 }
 
-// AddedPaths lists the paths added between two commits.
-func (r *Repo) AddedPaths(old, new string) ([]string, error) {
-	out, errs, err := r.run(nil, "diff-tree", "-r", "--no-commit-id", "--diff-filter=A", "--name-only", old, new)
+// DiffStatus returns the change status of each path between two commits, as the
+// single letter git uses: A added, M modified, D deleted, T type changed, R
+// renamed, C copied. Callers that guard a path must treat every status except D
+// as a write, or a check that only looks at additions can be walked past by
+// editing a file that already exists.
+func (r *Repo) DiffStatus(old, new string) (map[string]string, error) {
+	out, errs, err := r.run(nil, "diff-tree", "-r", "--no-commit-id", "--name-status", old, new)
 	if err != nil {
 		return nil, fmt.Errorf("diff-tree %s..%s: %w: %s", old, new, err, errs)
 	}
-	var paths []string
+	status := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			paths = append(paths, line)
+		if line == "" {
+			continue
 		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		// Rename and copy entries carry two paths; the destination is the one that
+		// matters for a write check.
+		status[strings.TrimSpace(parts[1])] = strings.TrimSpace(parts[0])[:1]
 	}
-	return paths, nil
+	return status, nil
 }
 
 // CommitParents returns a commit's parents, in order.

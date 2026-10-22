@@ -163,7 +163,7 @@ func PreReceive(cfg Config) int {
 			// An approval is a statement about the actor's own review, so the file
 			// name must be the actor's name. Without this, anyone with write access
 			// could commit approvals/<someone-else>.json and approve on their behalf.
-			for _, prob := range impostorApprovals(g, c, actor) {
+			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath) {
 				problems = append(problems, prob)
 			}
 		}
@@ -225,39 +225,61 @@ func readChanges(r io.Reader) ([]change, error) {
 	return out, sc.Err()
 }
 
-// impostorApprovals reports approvals added in this push that name someone other
-// than the pusher.
-func impostorApprovals(g *gitx.Repo, c change, actor string) []string {
+// approvalOwnership enforces that an approval is written by the principal it
+// names. The file name is how the tree records "who approved", so it has to be
+// backed by the SSH identity the server resolved, not by anything the pusher
+// chose to type.
+//
+// Every write counts: added, modified, renamed, retyped. Checking only additions
+// is not enough, because a file that already exists can simply be edited to name
+// a different commit.
+func approvalOwnership(g *gitx.Repo, c change, actor string, role acl.Role, auditPath string) []string {
 	// On the first push the branch has no old commit, so every approval in the
 	// tree is new and must be checked. Skipping that would let whoever creates the
 	// branch seed approvals in other people's names.
-	added := []string{}
 	if c.old == "" || c.old == gitx.ZeroSHA {
 		blobs, err := g.LsTreeR(c.new)
 		if err != nil {
 			return []string{fmt.Sprintf("requests: cannot verify approvals in this push: %v", err)}
 		}
+		var problems []string
 		for _, b := range blobs {
-			add := requests.ApprovalPath(b.Name)
-			if add != "" {
-				added = append(added, b.Name)
+			if owner := requests.ApprovalPath(b.Name); owner != "" && owner != actor {
+				problems = append(problems, fmt.Sprintf(
+					"requests: %s: %s may not create an approval in %s's name; only %s can approve as %s",
+					b.Name, actor, owner, owner, owner))
 			}
 		}
-	} else {
-		var err error
-		added, err = g.AddedPaths(c.old, c.new)
-		if err != nil {
-			return []string{fmt.Sprintf("requests: cannot verify approvals in this push: %v", err)}
-		}
+		return problems
+	}
+
+	status, err := g.DiffStatus(c.old, c.new)
+	if err != nil {
+		return []string{fmt.Sprintf("requests: cannot verify approvals in this push: %v", err)}
 	}
 	var problems []string
-	for _, p := range added {
-		m := requests.ApprovalPath(p)
-		if m == "" || m == actor {
+	for path, st := range status {
+		owner := requests.ApprovalPath(path)
+		if owner == "" || owner == actor {
+			continue
+		}
+		if st == "D" {
+			// Removing someone else's approval forges nothing, but it erases their
+			// statement. The owner may withdraw; an admin may clean up, because the
+			// alternative (force-push) is heavier for a one-line fix. Neither is
+			// silent: the admin path is audited.
+			if !role.AtLeast(acl.Admin) {
+				problems = append(problems, fmt.Sprintf(
+					"requests: %s: %s may not delete %s's approval; only %s can withdraw it",
+					path, actor, owner, owner))
+			} else {
+				auditLine(auditPath, fmt.Sprintf("approval-removed %s by admin %s", path, actor))
+			}
 			continue
 		}
 		problems = append(problems, fmt.Sprintf(
-			"requests: %s: %s may not add an approval in %s's name; approvals must be committed by the approver", p, actor, m))
+			"requests: %s: %s may not add or change %s's approval; only %s can approve as %s",
+			path, actor, owner, owner, owner))
 	}
 	return problems
 }
