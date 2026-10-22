@@ -46,26 +46,19 @@ Explicitly **not** built. Each is additive later; none is load-bearing for the c
 Each phase ends with something runnable and a measurement that proves it, not a checklist
 of merged PRs.
 
-### Phase 0 — Spikes and decisions (~1 week)
+### Phase 0 — Spikes and decisions — ✅ complete
 
-Throwaway code. Nothing merges. The point is to kill bad assumptions while they're cheap.
+Throwaway code in [`docs/spikes/`](spikes/README.md). Nothing merges. The point
+is to kill bad assumptions while they're cheap.
 
-**Spike A — metadata write path.** Drive `git update-ref --stdin` from N concurrent Go
-writers committing to a metadata tree. Measure commits/sec and CAS-retry rate with (a) a
-single unsharded ref and (b) 256 hash-sharded refs. Also measure batched commits (coalescing
-N entity writes into one commit) against per-entity commits.
+| Spike | Result | Decision |
+|---|---|---|
+| [`ref-cas`](spikes/ref-cas/README.md) | Sharded + batched metadata writes: 6,966/s at 2k entities, 25,637/s at 20k, zero lost writes. One shared ref: **30/s** with 22 CAS retries per write, decaying to 511/s at 20k. | Metadata refs are **sharded (256)** and writes are **batched**. Non-negotiable. |
+| [`smart-http`](spikes/smart-http/README.md) | Push 1 GiB at 36 MiB/s (incompressible) or 150 MiB/s (compressible); clone 118 MiB/s. Hook stderr propagates; abort leaves no ref, no orphans. Peak git RSS **1.13 GB** per 1 GiB push. | `git http-backend` subprocess confirmed. Push **size cap + concurrency semaphore** required. |
+| [`tree-serving`](spikes/tree-serving/README.md) | Cold git read 1.19 ms p50 (12k req/s); warm cache 0.075 ms p50 (170k req/s) holding an 18.5 MiB site. | Serve **straight from trees**, no export step. Cache is required. |
 
-**Spike B — smart HTTP through Go.** Proxy `git http-backend` as a subprocess, set the CGI
-env correctly, run a 1 GB push, a `pre-receive` rejection, and a client abort mid-transfer.
-Confirm hook stderr reaches the client and no orphaned `receive-pack` processes survive.
-
-**Spike C — serving files from git trees.** Render a 10k-file tree as static pages with a
-read-through cache. Record p50/p99 and memory for cold and warm cache.
-
-**Exit criteria:** commits/sec at the 95th percentile under 32 writers with retry rate
-recorded; a 1 GB push succeeds and a rejected push reports a real reason to the client;
-p99 for a warm static file served from a 10k-file tree. Decisions written into the
-[decision log](#decision-log).
+Everything the roadmap assumed survived contact except one thing: an unsharded
+metadata ref, which is now off the table permanently.
 
 ### Phase 1 — It's a git server
 
@@ -73,6 +66,11 @@ The unglamorous foundation. If this phase isn't solid, nothing above it is trust
 
 - Bare-repo store on disk with a stable repo identity; create/rename/delete via CLI and web
 - Smart HTTP read and write, auth via HTTP basic + personal access tokens
+- Chunked request handling: spool to temp, set `CONTENT_LENGTH`, clean up on
+  error *and* abort, plus a startup janitor for orphans (spike B: git's default
+  client config produces a chunked request on any large push)
+- Push size cap (default 1 GiB) and a push concurrency semaphore — a 1 GiB push
+  peaks at ~1.13 GB of git-child RSS, so this is a memory bound, not politeness
 - Users, sessions, PATs (hashed at rest, scoped, revocable)
 - ACL v1: owner / write / read, stored on `refs/vole/acl`
 - `pre-receive` + `update` hooks enforcing ACLs, protected branches, and object size limits
@@ -83,15 +81,19 @@ The unglamorous foundation. If this phase isn't solid, nothing above it is trust
 
 **Exit criteria:** authenticated clone/push/fetch works against a fresh instance; an
 unauthorized push is rejected by the hook with an actionable message; `vole index rebuild`
-reproduces state after deleting the index file; a rejected push leaves no partial ref update.
+reproduces state after deleting the index file; a rejected push leaves no partial ref update;
+an aborted 1 GiB push leaves no ref and no spooled temp file; a second concurrent 1 GiB push
+is queued at the semaphore instead of doubling memory.
 
 ### Phase 2 — Metadata layer and issues
 
 The phase where the core bet is either proven or abandoned.
 
-- Metadata tree schema: file-per-entity, sharded directories, stable IDs generated as
-  monotonic counters committed alongside the entities
-- CAS commit helper shared by all metadata writers, with retry and a bounded write queue
+- Metadata tree schema: file-per-entity, **256 hash-sharded refs** (spike A), stable IDs
+  generated as monotonic counters committed alongside the entities
+- One CAS commit helper that every metadata writer goes through: shard-local batching on a
+  short timer, retry with jitter on a lost race, and a bounded write queue. No other code
+  path may move a metadata ref
 - Derived index with incremental update on ref change and full rebuild; every query path
   works from a cold index
 - Issues: create, comment, edit, close/reopen, labels, assignees, cross-references
@@ -99,10 +101,11 @@ The phase where the core bet is either proven or abandoned.
 - Markdown rendering with HTML sanitization
 - Notifications: in-app first, email via SMTP config second
 
-**Exit criteria:** deleting the SQLite file and running `vole index rebuild` reproduces
-every issue byte-for-byte (diffed, not eyeballed); 32 concurrent commenters lose zero
-comments; `git fetch 'refs/vole/*:refs/vole/*'` on a fresh clone yields a browsable issue
-history with `git log`.
+**Exit criteria:** deleting the SQLite file and running `vole index rebuild` reproduces every
+issue byte-for-byte (diffed, not eyeballed); 32 concurrent commenters lose zero comments;
+`git fetch 'refs/vole/*:refs/vole/*'` on a fresh clone yields a browsable issue history with
+`git log`; sustained ≥500 writes/s at 100k entities **including the index update** — spike A
+measured the ref path alone, so the index is the unmeasured half and must be proven.
 
 ### Phase 3 — Change requests
 
@@ -152,11 +155,15 @@ from a live ref.
 
 ### Phase 6 — Site hosting
 
-- A designated pages ref per repo, served as static files directly from the git tree
+- A designated pages ref per repo, served as static files directly from the git tree — no
+  export step (spike C). A pool of `git cat-file --batch` processes (default 4; 1→4 doubled
+  throughput) with a read-through in-memory blob cache keyed by `(commit, path)`
+- Cache is **required, not an optimisation**: cold git reads are ~1.2 ms p50, warm is
+  0.075 ms. LRU eviction keyed by commit, since a busy pages ref would otherwise grow it
 - Per-repo hostname (`<repo>.<instance-domain>`) plus optional custom domain
 - Automatic TLS via ACME when a domain is configured, with DNS-01 for wildcards
 - ETag/`Last-Modified` from blob SHAs; correct `Content-Type` from extension and content sniff
-- Cache invalidation on push to the pages ref, without a full rebuild
+- Cache invalidation keyed by commit, so there is no rebuild step to drift
 
 **Exit criteria:** a pushed doc tree is live in under 5 seconds; conditional requests return
 `304`; a custom domain gets a certificate with no manual steps; serving a repo with a
@@ -194,11 +201,22 @@ instance with one command on a clean box.
 
 ## Risks
 
-**Metadata writes are ref CAS on a shared ref.** The whole state model rides on
-`git update-ref` throughput, which is roughly hundreds of writes/sec per ref before retry
-storms. Mitigations, in order of preference: shard refs (Spike A measures the gain),
-coalesce writes into batched commits, and only then consider a write-ahead log in front of
-the ref. This is settled in Phase 0, *before* the schema is built around per-entity commits.
+**Metadata writes: measured, resolved.** Spike A closed this. Sharded + batched refs sustain
+6,966/s at 2k entities and 25,637/s at 20k with zero lost writes; the unsharded alternative
+is 30/s and decays quadratically. The decision is made and Phase 2 just has to implement it
+correctly. The remaining unknown is the **derived-index cost**, which spike A deliberately
+excluded — hence the ≥500 writes/s-at-100k criterion in Phase 2.
+
+**Push memory is bounded by client behaviour, not by us.** A single 1 GiB push peaked at
+1.13 GB of git-child RSS. Three concurrent 1 GiB pushes would OOM a 4 GB box. Mitigation:
+size cap plus concurrency semaphore in Phase 1, both verified by test, not by configuration
+review.
+
+**Chunked uploads consume temp disk per concurrent push.** git's default client config sends
+chunked requests, which must be spooled to learn `CONTENT_LENGTH`. Observed 48.9 MiB for a
+1 GiB push, but the quantity scales with what the client sends and with concurrency.
+Mitigation: spool size cap, cleanup on error and abort, and a startup janitor for files
+orphaned by a hard crash.
 
 **Derived index can silently drift from refs.** Any path that writes refs without updating
 the index is a bug that shows up as missing data. Mitigation: the index is never written
@@ -210,9 +228,9 @@ server-initiated ref updates must route through the same validation as `pre-rece
 the ACL model has two implementations that will disagree. Mitigation: one policy function,
 called from both, with a shared test fixture table.
 
-**Diffs and file serving get expensive at scale before anything else does.** Static serving
-straight from a tree is elegant and fast until it isn't. Spike C exists to find the cliff
-before Phase 6 discovers it.
+**Large diffs remain unmeasured.** Spike C covered static file serving, not three-dot diffs
+on a CR with thousands of changed files. Phase 3 should measure that before the diff viewer
+is designed around an assumption.
 
 ## Decision log
 
@@ -220,8 +238,13 @@ Filled in as phases land. Append; don't rewrite.
 
 | Date | Decision | Rationale |
 |---|---|---|
-| — | Single-tenant, no federation | Keeps scope finite; removes global IDs, peer protocol, and multi-writer storage |
-| — | Git authoritative, SQLite derived | Rebuildability makes the storage choice reversible |
+| 2026-10-22 | Single-tenant, no federation | Keeps scope finite; removes global IDs, peer protocol, and multi-writer storage |
+| 2026-10-22 | Git authoritative, SQLite derived | Rebuildability makes the storage choice reversible |
+| 2026-10-22 | Metadata refs sharded 256 ways, writes batched | Spike A: 30/s unsharded (and decaying) vs 6,966/s at 2k and 25,637/s at 20k sharded+batched |
+| 2026-10-22 | CAS ref updates as the only write primitive | Spike A: zero lost writes in every configuration, including 32 writers on one ref |
+| 2026-10-22 | Smart HTTP via `git http-backend` subprocess | Spike B: hook stderr propagates, aborts leave no ref and no orphans, 150 MiB/s on compressible data |
+| 2026-10-22 | Push size cap + concurrency semaphore in Phase 1 | Spike B: 1 GiB push peaked at 1.13 GB git-child RSS |
+| 2026-10-22 | Static sites served from trees, no export step | Spike C: cold 1.2 ms p50; 170k req/s warm with an 18.5 MiB cache |
 
 ## Open questions
 

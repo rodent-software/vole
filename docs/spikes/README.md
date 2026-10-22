@@ -1,0 +1,30 @@
+# Spikes
+
+Throwaway experiments that settle a question before the design depends on it.
+Each has its own `main.go` and a README with method, measurements, and the
+decision it produced. Nothing here ships; the code exists to be re-run.
+
+| Spike | Question | Verdict |
+|---|---|---|
+| [ref-cas](ref-cas/README.md) | Can metadata be commits on sidecar refs, and at what rate? | Yes. Sharded + batched: 6,966/s at 2k entities, 25,637/s at 20k. A single ref is 30/s and decays. |
+| [smart-http](smart-http/README.md) | Is `git http-backend` as a subprocess correct and fast enough? | Yes. Hook messages propagate, aborts are clean. 1 GiB push peaks 1.13 GB RSS — needs a size cap. |
+| [tree-serving](tree-serving/README.md) | Can sites be served straight from git trees? | Yes. Cold 1.2 ms p50 from git; 170k req/s warm with an 18 MiB cache. No export step needed. |
+
+Run any of them with:
+
+```sh
+go run ./ref-cas -n 2000
+go run ./smart-http -sizemb 1024
+go run ./tree-serving -files 10000 -conc 16 -reqs 4000
+```
+
+Shared conventions worth keeping if these are ever rewritten:
+
+- **Verify, don't trust the throughput number.** Every spike ends with a pass
+  that counts what actually landed in the repo. That check caught a harness bug
+  that silently dropped 83% of writes in ref-cas.
+- **A scenario that can't fail is not a test.** Two smart-http scenarios
+  initially reused objects already on the server, so nothing transferred and the
+  numbers were meaningless. Push to a fresh repo when measuring transfer.
+- **Label measured vs inferred.** The READMEs say which numbers came from a
+  counter and which are explanations.
