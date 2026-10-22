@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,6 +46,10 @@ func ValidateName(name string) error {
 type Store struct {
 	Root    string
 	BinPath string
+	// MaxInputBytes is written into each repo as git's receive.maxInputSize, so
+	// git enforces the push cap on every transport instead of the proxy
+	// buffering to count bytes.
+	MaxInputBytes int64
 }
 
 func New(root, binPath string) *Store { return &Store{Root: root, BinPath: binPath} }
@@ -72,6 +77,17 @@ func (s *Store) Create(name, owner, description string) (*Meta, error) {
 		return nil, fmt.Errorf("repo %q already exists", name)
 	}
 	if err := gitx.InitBare(dir, "main"); err != nil {
+		return nil, err
+	}
+	g := gitx.Open(dir)
+	if s.MaxInputBytes > 0 {
+		if err := g.SetConfig("receive.maxInputSize", strconv.FormatInt(s.MaxInputBytes, 10)); err != nil {
+			return nil, err
+		}
+	}
+	// http-backend refuses receive-pack unless told otherwise; our own hook is
+	// the actual gate, and HTTP writes are refused in the transport anyway.
+	if err := g.SetConfig("http.receivepack", "false"); err != nil {
 		return nil, err
 	}
 	id, err := newID()

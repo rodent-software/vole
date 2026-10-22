@@ -5,98 +5,76 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
-	DataDir         string   `toml:"data_dir"`
-	Addr            string   `toml:"addr"`
-	AdminUsers      []string `toml:"admin_users"`
-	MaxPushBytes    int64    `toml:"max_push_bytes"`
-	PushConcurrency int      `toml:"push_concurrency"`
-	QueueTimeout    string   `toml:"queue_timeout"`
-	MaxBlobBytes    int64    `toml:"max_blob_bytes"`
-	SessionTTL      string   `toml:"session_ttl"`
+	DataDir string `toml:"data_dir"`
+	// HTTPAddr serves the read-only web UI and anonymous git clone.
+	HTTPAddr string `toml:"http_addr"`
+	// SSHAddr is the only write transport.
+	SSHAddr string `toml:"ssh_addr"`
+	// MaxBlobBytes rejects individual objects in pre-receive.
+	MaxBlobBytes int64 `toml:"max_blob_bytes"`
+	// ReceiveMaxBytes caps a whole push, enforced by git's own
+	// receive.maxInputSize in each repo rather than by buffering in the proxy.
+	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
 
-	// Derived, not serialised.
-	QueueTimeoutDur time.Duration `toml:"-"`
-	SessionTTLDur   time.Duration `toml:"-"`
-	Path            string        `toml:"-"`
+	Path string `toml:"-"`
 }
 
 func defaults() *Config {
 	return &Config{
 		DataDir:         "./data",
-		Addr:            "127.0.0.1:8080",
-		MaxPushBytes:    1 << 30, // 1 GiB: a 1 GiB push peaks at ~1.13 GB of git RSS
-		PushConcurrency: 1,
-		QueueTimeout:    "5m",
+		HTTPAddr:        "127.0.0.1:8080",
+		SSHAddr:         "127.0.0.1:2222",
 		MaxBlobBytes:    100 << 20, // 100 MiB per blob
-		SessionTTL:      "720h",
+		ReceiveMaxBytes: 1 << 30,   // 1 GiB per push
 	}
 }
 
 // Load reads path, filling in defaults for anything absent. A missing file is
-// not an error: a bare `vole serve` works out of the box.
+// not an error: `vole serve` works out of the box.
 func Load(path string) (*Config, error) {
 	c := defaults()
 	c.Path = path
 	if path != "" {
-		st, err := os.Stat(path)
-		switch {
-		case err == nil && st.Size() > 0:
+		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
 			if _, err := toml.DecodeFile(path, c); err != nil {
 				return nil, fmt.Errorf("config %s: %w", path, err)
 			}
-		case err != nil && !os.IsNotExist(err):
+		} else if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
-	}
-	var err error
-	if c.QueueTimeoutDur, err = time.ParseDuration(c.QueueTimeout); err != nil {
-		return nil, fmt.Errorf("queue_timeout: %w", err)
-	}
-	if c.SessionTTLDur, err = time.ParseDuration(c.SessionTTL); err != nil {
-		return nil, fmt.Errorf("session_ttl: %w", err)
 	}
 	return c, nil
 }
 
 func (c *Config) ReposDir() string    { return filepath.Join(c.DataDir, "repos") }
-func (c *Config) AuthDB() string      { return filepath.Join(c.DataDir, "auth.db") }
+func (c *Config) SystemRepo() string  { return filepath.Join(c.DataDir, "system.git") }
 func (c *Config) IndexDB() string     { return filepath.Join(c.DataDir, "index.db") }
-func (c *Config) SpoolDir() string    { return filepath.Join(c.DataDir, "spool") }
 func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }
-
-func (c *Config) IsAdmin(user string) bool {
-	for _, a := range c.AdminUsers {
-		if a == user {
-			return true
-		}
-	}
-	return false
-}
+func (c *Config) SSHHostKey() string  { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
 
 // Sample renders a starter config for `vole init`.
 func Sample() string {
 	return `# Vole configuration
 data_dir = "./data"
-addr = "127.0.0.1:8080"
 
-# Users listed here may create and delete repositories.
-admin_users = []
+# Read-only: the web UI and anonymous git clone.
+http_addr = "127.0.0.1:8080"
 
-# A 1 GiB push peaks at about 1.13 GB of git RSS, so the cap and the concurrency
-# limit are memory guards, not politeness.
-max_push_bytes = 1073741824
-push_concurrency = 1
-queue_timeout = "5m"
+# The only write transport. Identity is the SSH key presented at handshake.
+ssh_addr = "127.0.0.1:2222"
 
-# Reject individual blobs above this size. Point people at git-lfs instead.
+# Reject individual blobs above this size (pre-receive). Point people at
+# git-lfs instead.
 max_blob_bytes = 104857600
 
-session_ttl = "720h"
+# Cap a whole push. Enforced by git's receive.maxInputSize in each repo, because
+# receive-pack indexes a pack in memory and a large push costs its own size in
+# RSS.
+receive_max_bytes = 1073741824
 `
 }

@@ -22,12 +22,15 @@ throughout; see [Non-goals](#non-goals) for what they rule out.
 |---|---|---|
 | State model | Git is authoritative; SQLite is a derived read model | Rebuildable index means storage is a swappable detail |
 | Git integration | Shell out to the `git` binary | Hooks, CAS ref updates, and full `receive-pack` semantics for free; go-git lacks all three |
-| Transport | Smart HTTP via `git http-backend` | Battle-tested; SSH transport deferred |
+| Transport | SSH for writes (embedded server), smart HTTP for anonymous reads | One authenticated write path; `git` already speaks it, keys already exist |
 | Metadata storage | Sharded sidecar refs (`refs/vole/issues/<shard>`, `refs/vole/crs`, `refs/vole/acl`) | Parallel writers, no single-ref contention, still fetchable as one glob |
 | Metadata writes | Compare-and-swap ref updates, retry on loss | No lock server, no lost updates |
-| ACL enforcement | `pre-receive` hook, mirrored in web handlers | Web-only gating makes `git push` the bypass |
+| ACL enforcement | `pre-receive` only | One enforcement point; the web has no writes to gate |
 | Binary layout | One static CGO-free binary, three modes (`serve`, `runner`, `hook`) | Drop-anywhere deployment |
 | Index store | SQLite via `modernc.org/sqlite` | CGO-free; rebuildable, so swapping engines later is cheap |
+| Identity | User roster in `data/system.git` on `refs/heads/main` | Public keys only, so a clone is a complete backup that leaks nothing |
+| Web authentication | None: the web is read-only | No password store, no login, no session tokens |
+| Secrets | Instance key + SSH host key, `0600` on disk | A private key in a repo would be cloned and eventually pushed
 | Config | TOML on disk, no database-backed settings | One box, one file, greppable |
 
 ## Non-goals
@@ -83,25 +86,40 @@ The unglamorous foundation. If this phase isn't solid, nothing above it is trust
 
 | Criterion | Verified by |
 |---|---|
-| Authenticated clone/push/fetch on a fresh instance | `TestPushThenClone` — real `git` against a real listener |
-| Unauthorized push rejected by the hook with an actionable message | `TestReadOnlyPushRejectedAndRefUnmoved`, `TestAnonymousPushRejected` |
-| `vole index rebuild` reproduces state after deleting the index | `TestIndexRebuildReproducesState` — deletes the DB, rebuilds via the CLI, compares identity and ACL sha to the ref |
-| Rejected push leaves no partial ref update | asserted by comparing the ref before/after in `TestReadOnlyPushRejectedAndRefUnmoved` |
-| Aborted push leaves no ref and no spooled temp file | `TestAbandonedChunkedUploadLeavesNoSpoolFile`, `TestDisconnectedClientSkipsBackend`, plus a manual 256 MiB kill mid-upload: no ref, empty spool, no orphans |
-| Second concurrent push is queued, not doubled | `TestConcurrentPushesQueueRatherThanFail` with `push_concurrency = 1`; both pushes land, neither 503s |
+| Authenticated push/fetch/clone over SSH | `TestPushAndCloneOverSSH`, `TestPushOverSSHThenReadOverBothTransports` |
+| Unauthorized push rejected, with the SSH identity named | `TestReadOnlyUserCannotPush` — the message names the user, proving the key reached `pre-receive` |
+| Rejected push leaves no partial ref update | ref compared before/after in `TestReadOnlyUserCannotPush` |
+| A session cannot be used as a shell | `TestExecWhitelistRefusesShell` (incl. `sh -c`), `TestShellRequestRefused`, `TestRepoOutsideTheStoreIsRefused` |
+| Unregistered key cannot connect | `TestUnknownKeyRejected` |
+| `vole index rebuild` reproduces state after deleting the index | `TestRebuildIndexAfterDelete` |
+| Identity survives without a side database | `TestIdentitySurvivesWithoutSideDatabase` — a plain clone of `system.git` is the whole roster |
+| Private repos are invisible, not forbidden | `TestPrivateRepoIsInvisible` — 404 on web and HTTP, absent from the index, still cloneable over SSH |
 
-**Deviations from the plan, and why:**
+**Revision after Phase 1 shipped.** The first cut authenticated HTTP with
+passwords and PATs, and the web had logins and settings pages. That was
+replaced, not extended: passwords were dropped, writes moved to SSH, and the web
+became read-only. The result is smaller than what it replaced — the push path
+over HTTP (chunked spooling, spool janitor, push semaphore, byte cap), the auth
+package, and every web mutation handler were deleted. Two things replaced the
+push cap honestly: `receive.maxInputSize` in each repo, and the per-blob check
+that was already in `pre-receive`.
+
+Deviations from the original plan, and why:
 
 - **`pre-receive` only, no `update` hook.** One enforcement point with
-  all-or-nothing semantics is easier to reason about than two that can disagree,
-  and it is what makes "a rejected push moves no refs" true by construction.
-- **`refs/vole/*` is rejected for client pushes.** Not in the original plan, and
-  essential: the ACL itself lives on `refs/vole/acl`, so permitting client
-  writes there would let any writer grant themselves admin.
-- **`push_concurrency` defaults to 1.** Serialising pushes is the honest
-  response to the spike's 1.13 GB-per-GiB-push measurement on a single box.
-- **Invalid credentials answer 401, not 403.** Found during a manual smoke test:
-  403 both leaked that a repo exists and told the client not to retry.
+  all-or-nothing semantics; it is what makes "a rejected push moves no refs"
+  true by construction.
+- **`refs/vole/*` is rejected for client pushes.** The ACL lives there, so
+  permitting client writes would let a writer self-grant admin.
+- **The roster lives on `refs/heads/main`, not `refs/vole/users`.** A custom
+  namespace is invisible to `git clone`, which only mirrors `refs/heads/*` — the
+  obvious backup command silently produced an instance with no users. The system
+  repo is never pushed to, so it gains nothing from a reserved namespace.
+- **No WebAuthn.** It requires a secure context, which would have pulled TLS
+  forward from Phase 6 to authenticate a web surface that no longer accepts
+  writes.
+- **Exec refusals are answered on the channel**, not by rejecting the request,
+  so the client can read the reason instead of `exec request failed on channel 0`.
 
 ### Phase 2 — Metadata layer and issues
 
@@ -130,7 +148,8 @@ measured the ref path alone, so the index is the unmeasured half and must be pro
 - CR entity on `refs/vole/crs` referencing base branch + head branch + head SHA
 - Diff view (three-dot against merge base), file tree, per-file collapse for large diffs
 - Line-anchored review comments that survive force-pushes via `(path, blob-sha, line)` anchoring
-- Review states: comment / approve / request changes
+- Review states: comment / approve / request changes, on whichever surface the
+  open question above resolves to
 - Merge as a CAS update of the base ref from the reviewed head SHA; reject stale merges
   rather than clobbering
 - Protected branches: required approvals, required status checks (wired in Phase 4)
@@ -267,6 +286,10 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Clients may not push `refs/vole/*` | The ACL lives there; allowing it would let a writer self-grant admin |
 | 2026-10-22 | SQLite via `modernc.org/sqlite` (two files: auth, index) | CGO-free single binary; the index file is disposable, auth is not |
 | 2026-10-22 | Bad credentials return 401 with a challenge | 403 leaked repo existence and suppressed client retry |
+| 2026-10-22 | Writes move to SSH; HTTP becomes anonymous read-only | Removes password storage, login, sessions and the token table outright |
+| 2026-10-22 | Web authentication dropped; the web is read-only | Read-only content is exactly what an anonymous principal may see |
+| 2026-10-22 | Identity in `system.git`, roster on `refs/heads/main` | Public keys only; a plain clone is a complete, non-leaking backup |
+| 2026-10-22 | `receive.maxInputSize` replaces the HTTP byte cap | git enforces it on both transports; the proxy never buffers a pack |
 
 ## Open questions
 
@@ -277,3 +300,8 @@ Filled in as phases land. Append; don't rewrite.
   being sufficient. Defer until someone actually complains.
 - Email deliverability: rely on operator SMTP, or bundle a fallback? Leaning operator SMTP
   only, with a loud warning when unconfigured.
+- **Change-request approvals need an authenticated write surface**, which the
+  read-only web cannot provide. Either review moves to the CLI over SSH
+  (`vole review approve 12`, authenticated by the same key, updating a CR ref),
+  or authentication returns for that one surface in Phase 3. Decide before
+  designing the review UI.

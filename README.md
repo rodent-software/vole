@@ -18,17 +18,24 @@ See [docs/roadmap.md](docs/roadmap.md) for the phased implementation plan.
 
 ## Status
 
-**Phase 1 is implemented.** Vole is a working git remote with access control.
+**Phase 1 is implemented.** Vole is a working forge: writes go over SSH and are
+authenticated by your key; reads are open.
 
 Working today:
 
-- Smart HTTP clone / push / fetch with a stock `git` client
-- Users, personal access tokens, and web sessions
+- `git push` / `fetch` / `clone` over SSH, authenticated by a registered SSH key.
+  There is no password, token, or session anywhere in the system
+- A read-only web interface for public repositories, with no login
+- Anonymous HTTP clone for public repositories (useful for CI, or a network that
+  blocks port 22)
 - Per-repo roles (read / write / admin) stored *in the repository* at
   `refs/vole/acl`, so access rules travel with a clone
 - Policy enforced in `pre-receive`, so a rejected push moves no refs at all
-- Protected refs, per-blob size limits, push size cap, push concurrency limit
-- Repo create / rename / delete, and a web browser for files and history
+- Protected refs, per-blob size limits, and a push cap enforced by git's own
+  `receive.maxInputSize`
+- The user roster is public keys in `data/system.git`: cloning that repo is a
+  complete backup of every user and key, and `git log` there is the audit trail
+- Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
@@ -40,26 +47,37 @@ Not yet: issues, change requests, CI, LFS, static sites, signature verification.
 ```sh
 go build -o vole ./cmd/vole
 
-./vole init -dir .                      # writes vole.toml
-VOLE_PASSWORD=correct-horse ./vole user create you
+./vole init -dir .                        # config + data/system.git
+./vole user create you
+./vole user add-key you -key ~/.ssh/id_ed25519.pub
 ./vole repo create demo -owner you
-./vole serve                            # http://127.0.0.1:8080
+./vole acl default demo read              # publish: 404 until you do this
+./vole serve                              # ssh :2222, http :8080
 ```
 
-Create a token to use as your git password:
+Then push with your key, and read without one:
 
 ```sh
-./vole user token you -scope write
-git clone http://you:<token>@127.0.0.1:8080/git/demo.git
+git clone ssh://git@127.0.0.1:2222/demo.git     # read/write, key required
+git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 ```
 
-A single-user instance treats that user as the instance admin, so a fresh
-install is usable without editing config. On a multi-user instance, list
-admins under `admin_users` in `vole.toml`.
+Repositories are private by default. A private repo is a `404` on the web and
+over HTTP — not a `403` — so the read-only surface never confirms that it exists.
+
+## Backup
+
+Two things, and both are small:
+
+```sh
+git clone --bare data/system.git backup/system.git   # users, keys, history
+cp data/instance.key data/ssh_host_ed25519_key backup/ # the two secrets
+```
+
+Losing the key files means re-issuing them, not losing data.
 
 Run everything before pushing:
 
 ```sh
 ./scripts/ci.sh
 ```
-

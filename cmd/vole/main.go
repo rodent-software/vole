@@ -1,32 +1,34 @@
 // Command vole is a small software forge built on git.
 //
-// One binary, several modes: `serve` runs the forge, `runner` (phase 4) runs
-// jobs, and `hook` is invoked by git itself on the server side.
+// Writes go over SSH and are authenticated by the key presented at handshake.
+// The HTTP surface is read-only, so there is no password to store and no login
+// to build. Administration is the CLI: if you can run vole on the box, you are
+// the operator.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
-	"github.com/rodent-software/vole/internal/auth"
+	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/hook"
+	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/server"
 )
 
-const version = "0.1.0-phase1"
+const version = "0.2.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -38,15 +40,16 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `vole - a small software forge built on git
 
+Writes go over SSH, authenticated by your key. The web is read-only.
+
 Usage:
-  vole serve [-config path] [-addr host:port]
   vole init [-dir path]
-  vole user create <username> [-password pw]
+  vole serve [-config path]
+  vole user create <name>
+  vole user add-key <name> [-key file|-]
+  vole user rm-key <name> <fingerprint>
   vole user list
-  vole user token <username> [-name n] [-scope read|write] [-ttl 720h]
-  vole user tokens <username>
-  vole user revoke <username> <token-id>
-  vole repo create <name> [-owner user] [-description text]
+  vole repo create <name> -owner user [-description text]
   vole repo list
   vole repo rename <old> <new>
   vole repo delete <name>
@@ -134,16 +137,13 @@ func parseFlags(args []string, known ...string) (*flags, error) {
 // ---------- serve ----------
 
 func cmdServe(args []string) error {
-	f, err := parseFlags(args, "addr", "log")
+	f, err := parseFlags(args, "log")
 	if err != nil {
 		return err
 	}
 	cfg, err := config.Load(f.cfgPath)
 	if err != nil {
 		return err
-	}
-	if a := f.vals["addr"]; a != "" {
-		cfg.Addr = a
 	}
 	level := slog.LevelInfo
 	if f.vals["log"] == "debug" {
@@ -165,53 +165,13 @@ func cmdServe(args []string) error {
 	defer srv.Close()
 
 	log.Info("instance key", "fingerprint", srv.Key.Fingerprint())
-	if n, err := srv.Auth.CountUsers(); err == nil && n == 0 {
-		log.Warn("no users yet; create one with: vole user create <name>")
+	if n := len(srv.Identity.Snapshot().Users); n == 0 {
+		log.Warn("no users yet; add one with: vole user create <name> && vole user add-key <name>")
 	}
 
-	// Spool files can only be orphaned by a crash, so a sweep at startup and a
-	// slow sweep afterwards is enough.
-	if n, err := srv.Proxy.Janitor(); err != nil {
-		log.Warn("spool janitor", "err", err)
-	} else if n > 0 {
-		log.Info("removed orphaned spool files", "count", n)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		t := time.NewTicker(10 * time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if n, err := srv.Proxy.Janitor(); err == nil && n > 0 {
-					log.Info("spool janitor", "removed", n)
-				}
-			}
-		}
-	}()
-
-	hs := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	go func() {
-		<-ctx.Done()
-		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		hs.Shutdown(sh)
-	}()
-
-	log.Info("listening", "addr", cfg.Addr, "data", cfg.DataDir)
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	log.Info("stopped")
-	return nil
+	return srv.Run(ctx)
 }
 
 // ---------- init ----------
@@ -225,17 +185,40 @@ func cmdInit(args []string) error {
 	if dir == "" {
 		dir = "."
 	}
-	path := filepath.Join(dir, "vole.toml")
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("%s already exists", path)
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(config.Sample()), 0o644); err != nil {
+	path := filepath.Join(dir, "vole.toml")
+	dataDir := filepath.Join(dir, "data")
+	if _, err := os.Stat(path); err == nil {
+		fmt.Printf("%s already exists, leaving it alone\n", path)
+	} else {
+		// Write an absolute data_dir so `serve` works from any working directory.
+		body := strings.Replace(config.Sample(),
+			`data_dir = "./data"`, fmt.Sprintf("data_dir = %q", dataDir), 1)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			return err
+		}
+	}
+
+	// The instance lives in three places, and init creates all of them: config,
+	// the system repo holding the user roster, and the repos directory.
+	cfg, err := config.Load(path)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s\n\nNext:\n  vole user create admin\n  vole serve\n", path)
+	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
+		return err
+	}
+	if err := identity.Init(cfg.SystemRepo()); err != nil {
+		return err
+	}
+
+	fmt.Printf("initialised in %s\n\nNext:\n  vole user create <you>\n  vole user add-key <you> -key ~/.ssh/id_ed25519.pub\n  vole repo create demo -owner <you>\n  vole serve\n", dir)
 	return nil
 }
 
@@ -244,7 +227,7 @@ func cmdInit(args []string) error {
 type stores struct {
 	cfg   *config.Config
 	repos *repo.Store
-	auth  *auth.Store
+	ident *identity.Store
 	index *index.Store
 }
 
@@ -253,31 +236,25 @@ func openStores(cfgPath string) (*stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
-		return nil, err
-	}
-	as, err := auth.Open(cfg.AuthDB())
+	ident, err := identity.Open(cfg.SystemRepo())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
 	}
 	ix, err := index.Open(cfg.IndexDB())
 	if err != nil {
-		as.Close()
 		return nil, err
 	}
 	bin, err := os.Executable()
 	if err != nil {
-		as.Close()
 		ix.Close()
 		return nil, err
 	}
-	return &stores{cfg: cfg, repos: repo.New(cfg.ReposDir(), bin), auth: as, index: ix}, nil
+	rs := repo.New(cfg.ReposDir(), bin)
+	rs.MaxInputBytes = cfg.ReceiveMaxBytes
+	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix}, nil
 }
 
 func (s *stores) Close() {
-	if s.auth != nil {
-		s.auth.Close()
-	}
 	if s.index != nil {
 		s.index.Close()
 	}
@@ -287,10 +264,10 @@ func (s *stores) Close() {
 
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole user create|list|token|tokens|revoke")
+		return errors.New("usage: vole user create|add-key|rm-key|list")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], "password", "name", "scope", "ttl")
+	f, err := parseFlags(args[1:], "key")
 	if err != nil {
 		return err
 	}
@@ -303,107 +280,60 @@ func cmdUser(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user create <username>")
+			return errors.New("usage: vole user create <name>")
 		}
-		pw := f.vals["password"]
-		if pw == "" {
-			pw = os.Getenv("VOLE_PASSWORD")
-		}
-		if pw == "" {
-			return errors.New("provide a password with -password or VOLE_PASSWORD")
-		}
-		if _, err := st.auth.CreateUser(f.rest[0], pw); err != nil {
+		if err := st.ident.Create(f.rest[0]); err != nil {
 			return err
 		}
-		if st.cfg.IsAdmin(f.rest[0]) {
-			fmt.Printf("created %s (instance admin)\n", f.rest[0])
-		} else {
-			fmt.Printf("created %s\n", f.rest[0])
+		fmt.Printf("created %s (no keys yet: they cannot authenticate until you add one)\n", f.rest[0])
+		return nil
+
+	case "add-key":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole user add-key <name> [-key file|-]")
 		}
+		src := f.vals["key"]
+		var line []byte
+		if src == "" || src == "-" {
+			line, err = io.ReadAll(os.Stdin)
+		} else {
+			line, err = os.ReadFile(src)
+		}
+		if err != nil {
+			return err
+		}
+		actor := os.Getenv("USER")
+		fp, err := st.ident.AddKey(f.rest[0], string(line), actor)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("added key %s for %s\n", fp, f.rest[0])
+		return nil
+
+	case "rm-key":
+		if len(f.rest) != 2 {
+			return errors.New("usage: vole user rm-key <name> <fingerprint>")
+		}
+		if err := st.ident.RemoveKey(f.rest[0], f.rest[1], os.Getenv("USER")); err != nil {
+			return err
+		}
+		fmt.Printf("revoked %s from %s\n", f.rest[1], f.rest[0])
 		return nil
 
 	case "list":
-		users, err := st.auth.ListUsers()
-		if err != nil {
-			return err
+		snap := st.ident.Snapshot()
+		names := snap.Names()
+		if len(names) == 0 {
+			fmt.Println("no users")
+			return nil
 		}
-		for _, u := range users {
-			tag := ""
-			if st.cfg.IsAdmin(u.Username) {
-				tag = " (admin)"
-			}
-			if u.Disabled {
-				tag += " (disabled)"
-			}
-			fmt.Printf("%-24s %s%s\n", u.Username, u.Created.Format(time.RFC3339), tag)
-		}
-		return nil
-
-	case "token":
-		if len(f.rest) != 1 {
-			return errors.New("usage: vole user token <username> [-name n] [-scope read|write] [-ttl 720h]")
-		}
-		u, err := st.auth.UserByName(f.rest[0])
-		if err != nil {
-			return err
-		}
-		scope := f.vals["scope"]
-		if scope == "" {
-			scope = "write"
-		}
-		name := f.vals["name"]
-		if name == "" {
-			name = "default"
-		}
-		var ttl time.Duration
-		if v := f.vals["ttl"]; v != "" {
-			ttl, err = time.ParseDuration(v)
-			if err != nil {
-				return fmt.Errorf("ttl: %w", err)
+		for _, n := range names {
+			u := snap.Users[n]
+			fmt.Printf("%-16s id=%s keys=%d\n", n, u.ID, len(u.Keys))
+			for _, k := range u.Keys {
+				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
 		}
-		plain, tok, err := st.auth.CreateToken(u.ID, name, scope, ttl)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("token: %s\n", plain)
-		fmt.Printf("id:    %s (scope %s)\n", tok.ID, tok.Scope)
-		fmt.Println("\nThis is the only time the token is shown. Use it as the password when pushing.")
-		return nil
-
-	case "tokens":
-		if len(f.rest) != 1 {
-			return errors.New("usage: vole user tokens <username>")
-		}
-		u, err := st.auth.UserByName(f.rest[0])
-		if err != nil {
-			return err
-		}
-		toks, err := st.auth.ListTokens(u.ID)
-		if err != nil {
-			return err
-		}
-		for _, t := range toks {
-			exp := "never"
-			if t.Expires != nil {
-				exp = t.Expires.Format(time.RFC3339)
-			}
-			fmt.Printf("%-24s %-8s exp=%-20s %s\n", t.ID, t.Scope, exp, t.Name)
-		}
-		return nil
-
-	case "revoke":
-		if len(f.rest) != 2 {
-			return errors.New("usage: vole user revoke <username> <token-id>")
-		}
-		u, err := st.auth.UserByName(f.rest[0])
-		if err != nil {
-			return err
-		}
-		if err := st.auth.RevokeToken(u.ID, f.rest[1]); err != nil {
-			return err
-		}
-		fmt.Println("revoked")
 		return nil
 	}
 	return fmt.Errorf("unknown user subcommand %q", sub)
@@ -435,8 +365,8 @@ func cmdRepo(args []string) error {
 		if owner == "" {
 			return errors.New("-owner is required: it becomes the repository's first admin")
 		}
-		if _, err := st.auth.UserByName(owner); err != nil {
-			return fmt.Errorf("owner %q: %w", owner, err)
+		if _, ok := st.ident.Snapshot().Users[owner]; !ok {
+			return fmt.Errorf("owner %q: %w", owner, errors.New("no such user"))
 		}
 		m, err := st.repos.Create(f.rest[0], owner, f.vals["description"])
 		if err != nil {
@@ -446,6 +376,7 @@ func cmdRepo(args []string) error {
 			return err
 		}
 		fmt.Printf("created %s (id %s)\n", m.Name, m.ID)
+		fmt.Printf("  new repos are private; publish with: vole acl default %s read\n", m.Name)
 		return nil
 
 	case "list":
@@ -455,7 +386,11 @@ func cmdRepo(args []string) error {
 		}
 		for _, m := range repos {
 			a, _ := m.ACL()
-			fmt.Printf("%-32s id=%s principals=%d default=%s\n", m.Name, m.ID, len(a.Entries), a.Default)
+			vis := "private"
+			if a.Can("", acl.Read) {
+				vis = "public"
+			}
+			fmt.Printf("%-32s id=%s principals=%d %s\n", m.Name, m.ID, len(a.Entries), vis)
 		}
 		return nil
 
@@ -481,10 +416,11 @@ func cmdRepo(args []string) error {
 		if len(f.rest) != 1 {
 			return errors.New("usage: vole repo delete <name>")
 		}
+		e, _ := st.index.Get(f.rest[0])
 		if err := st.repos.Delete(f.rest[0]); err != nil {
 			return err
 		}
-		if e, err := st.index.Get(f.rest[0]); err == nil {
+		if e != nil {
 			_ = st.index.Remove(e.ID)
 		}
 		fmt.Println("deleted")
@@ -524,7 +460,11 @@ func cmdACL(args []string) error {
 
 	switch sub {
 	case "show":
-		fmt.Printf("repo:    %s\n", m.Name)
+		vis := "private"
+		if a.Can("", acl.Read) {
+			vis = "public"
+		}
+		fmt.Printf("repo:    %s (%s)\n", m.Name, vis)
 		fmt.Printf("default: %s\n", a.Default)
 		for _, p := range a.Principals() {
 			fmt.Printf("  %-24s %s\n", p, a.Entries[p])
@@ -552,15 +492,19 @@ func cmdACL(args []string) error {
 		if len(f.rest) != 2 {
 			return errors.New("usage: vole acl default <repo> <none|read|write|admin>")
 		}
-		a.Default = strings.ToLower(f.rest[1])
-		if _, err := parseRoleOrErr(f.rest[1]); err != nil {
+		if _, err := acl.ParseRole(f.rest[1]); err != nil {
 			return err
 		}
+		a.Default = strings.ToLower(f.rest[1])
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
 			return err
 		}
 		_ = st.index.Upsert(m)
-		fmt.Printf("default: %s\n", a.Default)
+		if a.Can("", acl.Read) {
+			fmt.Printf("default: %s (repo is now public: web + anonymous HTTP clone)\n", a.Default)
+		} else {
+			fmt.Printf("default: %s (repo is private: 404 on the web and over HTTP)\n", a.Default)
+		}
 		return nil
 
 	case "protect":
@@ -576,14 +520,6 @@ func cmdACL(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown acl subcommand %q", sub)
-}
-
-func parseRoleOrErr(s string) (int, error) {
-	switch strings.ToLower(s) {
-	case "none", "read", "write", "admin":
-		return 0, nil
-	}
-	return 0, fmt.Errorf("unknown role %q", s)
 }
 
 // ---------- index ----------
@@ -614,11 +550,8 @@ func cmdIndex(args []string) error {
 // cmdHook runs inside a git push. It must never be optimistic: anything it
 // cannot verify is a rejection.
 func cmdHook(args []string) error {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] != "pre-receive" {
 		return errors.New("usage: vole hook pre-receive")
-	}
-	if args[0] != "pre-receive" {
-		return fmt.Errorf("unknown hook %q", args[0])
 	}
 	dir := os.Getenv("GIT_DIR")
 	if dir == "" {

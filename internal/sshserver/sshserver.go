@@ -1,0 +1,336 @@
+// Package sshserver is Vole's write transport. Identity comes from the SSH key
+// presented at handshake; the only thing a session may do is run git's own
+// upload-pack or receive-pack against a repository that exists in the store.
+//
+// The exec surface is a remote shell until it is made not one, so it is
+// whitelisted by exact command name and validated path, and everything else is
+// refused. A test asserts that `sh -c` cannot get through.
+package sshserver
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/rodent-software/vole/internal/identity"
+	"github.com/rodent-software/vole/internal/repo"
+)
+
+const serverVersion = "SSH-2.0-vole"
+
+type Config struct {
+	Identity     *identity.Store
+	Repos        *repo.Store
+	Log          *slog.Logger
+	HostKeyPath  string
+	MaxBlobBytes int64
+}
+
+type Server struct {
+	cfg    Config
+	sshCfg *ssh.ServerConfig
+	mu     sync.Mutex
+	ln     net.Listener
+}
+
+// New loads or creates the host key and prepares the SSH config.
+func New(cfg Config) (*Server, error) {
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	signer, err := loadOrCreateHostKey(cfg.HostKeyPath)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg}
+	s.sshCfg = &ssh.ServerConfig{
+		ServerVersion: serverVersion,
+		MaxAuthTries:  6,
+		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			fp := ssh.FingerprintSHA256(key)
+			name, ok := cfg.Identity.Lookup(fp)
+			if !ok {
+				cfg.Log.Warn("ssh: unknown key", "fingerprint", fp, "remote", c.RemoteAddr().String())
+				return nil, fmt.Errorf("key not registered")
+			}
+			return &ssh.Permissions{Extensions: map[string]string{
+				"user":        name,
+				"fingerprint": fp,
+			}}, nil
+		},
+	}
+	s.sshCfg.AddHostKey(signer)
+	return s, nil
+}
+
+func (s *Server) ListenAndServe(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return s.Serve(ln)
+}
+
+// Serve accepts connections until the listener is closed.
+func (s *Server) Serve(ln net.Listener) error {
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if strings.Contains(err.Error(), "use of closed") {
+				return nil
+			}
+			return err
+		}
+		go s.handleConn(conn)
+	}
+}
+
+func (s *Server) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln != nil {
+		return s.ln.Close()
+	}
+	return nil
+}
+
+func (s *Server) handleConn(c net.Conn) {
+	sconn, chans, reqs, err := ssh.NewServerConn(c, s.sshCfg)
+	if err != nil {
+		c.Close()
+		return
+	}
+	defer sconn.Close()
+	go ssh.DiscardRequests(reqs)
+
+	user := sconn.Permissions.Extensions["user"]
+	fp := sconn.Permissions.Extensions["fingerprint"]
+	s.cfg.Log.Info("ssh connect", "user", user, "remote", sconn.RemoteAddr().String())
+
+	for newCh := range chans {
+		if newCh.ChannelType() != "session" {
+			newCh.Reject(ssh.UnknownChannelType, "only session channels are supported")
+			continue
+		}
+		ch, chReqs, err := newCh.Accept()
+		if err != nil {
+			continue
+		}
+		go s.handleSession(ch, chReqs, user, fp)
+	}
+}
+
+func (s *Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request, user, fp string) {
+	defer ch.Close()
+	for req := range reqs {
+		switch req.Type {
+		case "exec":
+			var payload struct{ Command string }
+			ssh.Unmarshal(req.Payload, &payload)
+			s.exec(ch, req, payload.Command, user, fp)
+			return
+		case "shell", "pty-req", "subsystem":
+			req.Reply(false, nil)
+			fmt.Fprintf(ch, "vole: interactive shells are not available; push and fetch with git\n")
+			exit(ch, 1)
+			return
+		case "env":
+			// Accepting client env would let a session rewrite VOLE_ACTOR.
+			req.Reply(false, nil)
+		default:
+			req.Reply(false, nil)
+		}
+	}
+}
+
+func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, fp string) {
+	// A refusal is still answered on the channel rather than at the request
+	// layer: replying false makes the client print "exec request failed on
+	// channel 0" and the reason is lost. Nothing is ever executed on these
+	// paths — the message is the whole response.
+	refuse := func(format string, args ...any) {
+		req.Reply(true, nil)
+		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
+		exit(ch, 1)
+	}
+
+	argv, err := splitCommand(command)
+	if err != nil {
+		refuse("malformed command")
+		return
+	}
+	if len(argv) != 2 {
+		refuse("only git-upload-pack and git-receive-pack are available")
+		return
+	}
+	verb := argv[0]
+	if verb != "git-upload-pack" && verb != "git-receive-pack" {
+		s.cfg.Log.Warn("ssh: refused command", "user", user, "command", verb)
+		refuse("%q is not permitted; this server only runs git-upload-pack and git-receive-pack", verb)
+		return
+	}
+
+	name, ok := repoName(argv[1])
+	if !ok {
+		refuse("invalid repository path")
+		return
+	}
+	m, err := s.cfg.Repos.Open(name)
+	if err != nil {
+		refuse("repository %q not found", name)
+		return
+	}
+	if err := req.Reply(true, nil); err != nil {
+		return
+	}
+
+	cmd := exec.Command("git", strings.TrimPrefix(verb, "git-"), m.Dir)
+	cmd.Env = append(os.Environ(),
+		"GIT_DIR="+m.Dir,
+		"VOLE_ACTOR="+user,
+		"VOLE_KEY_ID="+fp,
+		"VOLE_REPO="+name,
+		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
+	)
+	cmd.Stdin = struct{ io.Reader }{ch}
+	cmd.Stdout = struct{ io.Writer }{ch}
+	cmd.Stderr = struct{ io.Writer }{ch.Stderr()}
+
+	start := time.Now()
+	runErr := cmd.Run()
+	code := 0
+	if runErr != nil {
+		code = 1
+		if ee, ok := runErr.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+	}
+	s.cfg.Log.Info("ssh git", "user", user, "verb", strings.TrimPrefix(verb, "git-"),
+		"repo", name, "exit", code, "duration", time.Since(start).String())
+	exit(ch, code)
+}
+
+// repoName turns a git SSH path argument into a repo name. git sends either
+// "/demo.git" (ssh:// URL) or "demo.git" (scp-like), and never anything we
+// should trust as a path — so the result is a validated name, not a path.
+func repoName(arg string) (string, bool) {
+	arg = strings.TrimPrefix(arg, "/")
+	arg = strings.TrimSuffix(arg, "/")
+	if !strings.HasSuffix(arg, ".git") {
+		return "", false
+	}
+	name := strings.TrimSuffix(arg, ".git")
+	if strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
+		return "", false
+	}
+	if err := repo.ValidateName(name); err != nil {
+		return "", false
+	}
+	return name, true
+}
+
+// splitCommand understands the quoting git uses: verb 'path'.
+func splitCommand(s string) ([]string, error) {
+	var out []string
+	var cur strings.Builder
+	inSingle, inDouble := false, false
+	started := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case inSingle:
+			if c == '\'' {
+				inSingle = false
+			} else {
+				cur.WriteByte(c)
+			}
+		case inDouble:
+			if c == '"' {
+				inDouble = false
+			} else if c == '\\' && i+1 < len(s) {
+				i++
+				cur.WriteByte(s[i])
+			} else {
+				cur.WriteByte(c)
+			}
+		case c == '\'':
+			inSingle, started = true, true
+		case c == '"':
+			inDouble, started = true, true
+		case c == '\\' && i+1 < len(s):
+			i++
+			cur.WriteByte(s[i])
+			started = true
+		case c == ' ' || c == '\t':
+			if started {
+				out = append(out, cur.String())
+				cur.Reset()
+				started = false
+			}
+		default:
+			cur.WriteByte(c)
+			started = true
+		}
+	}
+	if inSingle || inDouble {
+		return nil, fmt.Errorf("unterminated quote")
+	}
+	if started {
+		out = append(out, cur.String())
+	}
+	return out, nil
+}
+
+func exit(ch ssh.Channel, code int) {
+	ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(code)}))
+}
+
+func loadOrCreateHostKey(path string) (ssh.Signer, error) {
+	if data, err := os.ReadFile(path); err == nil {
+		blk, _ := pem.Decode(data)
+		if blk == nil {
+			return nil, fmt.Errorf("%s: not a PEM file", path)
+		}
+		key, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return ssh.NewSignerFromKey(key)
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	blk := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if err := os.WriteFile(path, blk, 0o600); err != nil {
+		return nil, err
+	}
+	return ssh.NewSignerFromKey(priv)
+}

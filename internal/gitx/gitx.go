@@ -80,6 +80,20 @@ func (r *Repo) RevParse(rev string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// RevParseRaw resolves a rev without peeling to a commit, returning "" when it
+// does not exist. Use this to detect a ref that points at the wrong object type.
+func (r *Repo) RevParseRaw(rev string) (string, error) {
+	out, errs, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev)
+	if err != nil {
+		return "", nil
+	}
+	sha := strings.TrimSpace(string(out))
+	if sha == "" {
+		return "", fmt.Errorf("rev-parse %q: empty result: %s", rev, errs)
+	}
+	return sha, nil
+}
+
 // ResolveAny resolves a rev to an object of any type (tree, blob, commit).
 func (r *Repo) ResolveAny(rev string) (string, string, error) {
 	out, errs, err := r.run(nil, "cat-file", "-t", rev)
@@ -128,6 +142,45 @@ func (r *Repo) LsTree(treeish string) ([]Entry, error) {
 		es = append(es, Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])})
 	}
 	return es, nil
+}
+
+// LsTreeR lists every blob under treeish recursively, with full paths.
+func (r *Repo) LsTreeR(treeish string) ([]Entry, error) {
+	out, errs, err := r.run(nil, "ls-tree", "-r", "-z", treeish)
+	if err != nil {
+		return nil, fmt.Errorf("ls-tree -r %q: %w: %s", treeish, err, errs)
+	}
+	var es []Entry
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		if len(rec) == 0 {
+			continue
+		}
+		tab := bytes.IndexByte(rec, '\t')
+		if tab < 0 {
+			return nil, fmt.Errorf("bad ls-tree record %q", rec)
+		}
+		f := strings.Fields(string(rec[:tab]))
+		if len(f) != 3 {
+			return nil, fmt.Errorf("bad ls-tree fields %q", rec)
+		}
+		es = append(es, Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])})
+	}
+	return es, nil
+}
+
+// BlobBySHA returns a blob's contents by object id.
+func (r *Repo) BlobBySHA(sha string) ([]byte, error) {
+	out, errs, err := r.run(nil, "cat-file", "blob", sha)
+	if err != nil {
+		return nil, fmt.Errorf("cat-file blob %s: %w: %s", sha, err, errs)
+	}
+	return out, nil
+}
+
+// SetConfig writes a repo-local git config value.
+func (r *Repo) SetConfig(key, value string) error {
+	_, err := r.Run(nil, "config", key, value)
+	return err
 }
 
 func (r *Repo) MkTree(es []Entry) (string, error) {
