@@ -42,10 +42,11 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.TrustedKeysDir())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` to create the instance", err)
 	}
+	ident.AuditPath = cfg.AuditLog()
 	ix, err := index.Open(cfg.IndexDB())
 	if err != nil {
 		return nil, fmt.Errorf("open index: %w", err)
@@ -146,6 +147,12 @@ func (s *Server) Run(ctx context.Context) error {
 	s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
 		"data", s.Cfg.DataDir, "users", len(s.Identity.Snapshot().Users))
 
+	// The roster is a directory of files, so an operator may edit it directly.
+	// Polling makes "drop a key in and it works" true without a restart. A
+	// failed reload keeps the previous snapshot and logs loudly rather than
+	// locking everyone out over a half-finished edit.
+	go s.watchRoster(ctx)
+
 	select {
 	case <-ctx.Done():
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -157,6 +164,26 @@ func (s *Server) Run(ctx context.Context) error {
 		s.SSH.Close()
 		hs.Close()
 		return err
+	}
+}
+
+func (s *Server) watchRoster(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			before := len(s.Identity.Snapshot().ByFingerprint)
+			if err := s.Identity.Reload(); err != nil {
+				s.Log.Error("roster reload failed; keeping the previous snapshot", "err", err)
+				continue
+			}
+			if after := len(s.Identity.Snapshot().ByFingerprint); after != before {
+				s.Log.Info("roster reloaded", "keys", after)
+			}
+		}
 	}
 }
 

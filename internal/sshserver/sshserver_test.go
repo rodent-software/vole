@@ -60,11 +60,11 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
-	sysRepo := filepath.Join(dir, "system.git")
-	if err := identity.Init(sysRepo); err != nil {
+	keysDir := filepath.Join(dir, "trusted_keys")
+	if err := identity.Init(keysDir); err != nil {
 		t.Fatal(err)
 	}
-	ident, err := identity.Open(sysRepo)
+	ident, err := identity.Open(keysDir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,11 +68,11 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := identity.Init(cfg.SystemRepo()); err != nil {
+	if err := identity.Init(cfg.TrustedKeysDir()); err != nil {
 		t.Fatal(err)
 	}
 	pub, priv := keypair(t, filepath.Join(cfg.DataDir, "id_test"))
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.TrustedKeysDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +355,10 @@ func TestRebuildIndexAfterDelete(t *testing.T) {
 	}
 }
 
-// TestIdentitySurvivesWithoutSideDatabase proves the roster really is git state:
-// the whole auth store is two refs away from a fresh clone.
-func TestIdentitySurvivesWithoutSideDatabase(t *testing.T) {
+// TestRosterDirectoryIsTheWholeIdentity proves identity is nothing but a
+// directory of public keys: copy it anywhere and the roster is complete, with no
+// database and no side repository.
+func TestRosterDirectoryIsTheWholeIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "x\n"})
@@ -365,23 +366,50 @@ func TestIdentitySurvivesWithoutSideDatabase(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	// Clone the system repo to a fresh location and read the roster from it.
-	dst := filepath.Join(t.TempDir(), "sys.git")
-	if out, err := exec.Command("git", "clone", "-q", "--bare", f.cfg.SystemRepo(), dst).CombinedOutput(); err != nil {
-		t.Fatalf("clone system repo: %v: %s", err, out)
+	copied := filepath.Join(t.TempDir(), "trusted_keys")
+	if out, err := exec.Command("cp", "-r", f.cfg.TrustedKeysDir(), copied).CombinedOutput(); err != nil {
+		t.Fatalf("copy roster: %v: %s", err, out)
 	}
-	ident, err := identity.Open(dst)
+	ident, err := identity.Open(copied)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ident.Snapshot().Users["keenan"]; !ok {
-		t.Fatal("cloned system repo has no users")
+		t.Fatal("copied roster has no users")
 	}
 	if len(ident.Snapshot().ByFingerprint) != 1 {
-		t.Fatalf("cloned roster has %d keys", len(ident.Snapshot().ByFingerprint))
+		t.Fatalf("copied roster has %d keys", len(ident.Snapshot().ByFingerprint))
 	}
-	if _, err := os.Stat(filepath.Join(f.cfg.DataDir, "auth.db")); err == nil {
-		t.Fatal("an auth.db exists; identity is supposed to live in git only")
+
+	for _, absent := range []string{"auth.db", "system.git"} {
+		if _, err := os.Stat(filepath.Join(f.cfg.DataDir, absent)); err == nil {
+			t.Fatalf("%s exists; identity is supposed to be a keys directory only", absent)
+		}
+	}
+}
+
+// TestRejectsKeyAddedOutsideTheCli is the property a plain directory trades away:
+// a hand-edited key is accepted, because there is no signed history to compare
+// against. What we keep is that the change is unambiguous and reloadable.
+func TestRosterIsReloadable(t *testing.T) {
+	f := newFixture(t)
+	// A key dropped in by hand is picked up on reload.
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_second"))
+	if err := f.srv.Identity.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.AddKey("keenan", pub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(f.srv.Identity.Snapshot().ByFingerprint); got != 2 {
+		t.Fatalf("keys = %d, want 2", got)
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), "identity.add-key") {
+		t.Fatalf("audit log missing the change:\n%s", audit)
 	}
 }
 

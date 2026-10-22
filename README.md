@@ -33,8 +33,11 @@ Working today:
 - Policy enforced in `pre-receive`, so a rejected push moves no refs at all
 - Protected refs, per-blob size limits, and a push cap enforced by git's own
   `receive.maxInputSize`
-- The user roster is public keys in `data/system.git`: cloning that repo is a
-  complete backup of every user and key, and `git log` there is the audit trail
+- The user roster is one file of SSH public keys per user in `data/trusted_keys/`
+  (plain `authorized_keys` format), with an append-only `data/audit.log` recording
+  every key added or revoked. A running instance re-reads the directory every few
+  seconds, so `vole user add-key` — or an edit by hand — applies without a restart,
+  and revocation takes effect the same way
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - An instance ed25519 key generated at first boot (used for metadata signing in
@@ -70,11 +73,13 @@ over HTTP — not a `403` — so the read-only surface never confirms that it ex
 Two things, and both are small:
 
 ```sh
-git clone --bare data/system.git backup/system.git   # users, keys, history
-cp data/instance.key data/ssh_host_ed25519_key backup/ # the two secrets
+rsync -a data/trusted_keys/ backup/trusted_keys/       # users and their keys
+cp data/instance.key data/ssh_host_ed25519_key backup/ # the only two secrets
+cp data/audit.log backup/ 2>/dev/null                 # who added what, when
 ```
 
-Losing the key files means re-issuing them, not losing data.
+Losing the key files means re-issuing them, not losing data — nothing in the
+roster is secret, so a copied directory leaks nothing.
 
 Run everything before pushing:
 

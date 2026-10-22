@@ -214,7 +214,7 @@ func cmdInit(args []string) error {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return err
 	}
-	if err := identity.Init(cfg.SystemRepo()); err != nil {
+	if err := identity.Init(cfg.TrustedKeysDir()); err != nil {
 		return err
 	}
 
@@ -236,10 +236,11 @@ func openStores(cfgPath string) (*stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.TrustedKeysDir())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
 	}
+	ident.AuditPath = cfg.AuditLog()
 	ix, err := index.Open(cfg.IndexDB())
 	if err != nil {
 		return nil, err
@@ -329,7 +330,7 @@ func cmdUser(args []string) error {
 		}
 		for _, n := range names {
 			u := snap.Users[n]
-			fmt.Printf("%-16s id=%s keys=%d\n", n, u.ID, len(u.Keys))
+			fmt.Printf("%-16s keys=%d\n", n, len(u.Keys))
 			for _, k := range u.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}

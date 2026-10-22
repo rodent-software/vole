@@ -51,8 +51,13 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
-func (c *Config) ReposDir() string    { return filepath.Join(c.DataDir, "repos") }
-func (c *Config) SystemRepo() string  { return filepath.Join(c.DataDir, "system.git") }
+func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
+
+// TrustedKeysDir holds the user roster: one <user>.keys file per user.
+func (c *Config) TrustedKeysDir() string { return filepath.Join(c.DataDir, "trusted_keys") }
+
+// AuditLog records roster changes, replacing what git history used to provide.
+func (c *Config) AuditLog() string    { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string     { return filepath.Join(c.DataDir, "index.db") }
 func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }
 func (c *Config) SSHHostKey() string  { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }

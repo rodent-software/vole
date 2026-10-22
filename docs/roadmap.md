@@ -28,7 +28,7 @@ throughout; see [Non-goals](#non-goals) for what they rule out.
 | ACL enforcement | `pre-receive` only | One enforcement point; the web has no writes to gate |
 | Binary layout | One static CGO-free binary, three modes (`serve`, `runner`, `hook`) | Drop-anywhere deployment |
 | Index store | SQLite via `modernc.org/sqlite` | CGO-free; rebuildable, so swapping engines later is cheap |
-| Identity | User roster in `data/system.git` on `refs/heads/main` | Public keys only, so a clone is a complete backup that leaks nothing |
+| Identity | Roster as `<user>.keys` files in `data/trusted_keys/` | `authorized_keys` format; nothing secret, ops-manageable, and ~280 lines less than a git-backed roster |
 | Web authentication | None: the web is read-only | No password store, no login, no session tokens |
 | Secrets | Instance key + SSH host key, `0600` on disk | A private key in a repo would be cloned and eventually pushed
 | Config | TOML on disk, no database-backed settings | One box, one file, greppable |
@@ -111,10 +111,13 @@ Deviations from the original plan, and why:
   true by construction.
 - **`refs/vole/*` is rejected for client pushes.** The ACL lives there, so
   permitting client writes would let a writer self-grant admin.
-- **The roster lives on `refs/heads/main`, not `refs/vole/users`.** A custom
-  namespace is invisible to `git clone`, which only mirrors `refs/heads/*` — the
-  obvious backup command silently produced an instance with no users. The system
-  repo is never pushed to, so it gains nothing from a reserved namespace.
+- **The roster is a trusted-keys directory, not a git repo.** It started on
+  `refs/heads/main` in `data/system.git` (a custom namespace is invisible to
+  `git clone`, so `refs/vole/users` would have produced empty backups). It was
+  then replaced outright by `data/trusted_keys/<user>.keys`: two of the three
+  fields in `meta.json` were unused — ACLs key on username, and nothing ever set
+  `disabled` — so the roster was really just `username -> authorized_keys lines`,
+  which is what sshd has always kept in a file. See the decision log.
 - **No WebAuthn.** It requires a secure context, which would have pulled TLS
   forward from Phase 6 to authenticate a web surface that no longer accepts
   writes.
@@ -289,6 +292,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Writes move to SSH; HTTP becomes anonymous read-only | Removes password storage, login, sessions and the token table outright |
 | 2026-10-22 | Web authentication dropped; the web is read-only | Read-only content is exactly what an anonymous principal may see |
 | 2026-10-22 | Identity in `system.git`, roster on `refs/heads/main` | Public keys only; a plain clone is a complete, non-leaking backup |
+| 2026-10-22 | Roster replaced by a `trusted_keys/` directory | The git-backed version carried unused fields and ~280 lines of CAS/tree machinery; the only real loss was audit, now `data/audit.log` |
 | 2026-10-22 | `receive.maxInputSize` replaces the HTTP byte cap | git enforces it on both transports; the proxy never buffers a pack |
 
 ## Open questions
