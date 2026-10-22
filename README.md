@@ -38,7 +38,7 @@ Working today:
   every key added or revoked. A running instance re-reads the directory every few
   seconds, so `vole user add-key` — or an edit by hand — applies without a restart,
   and revocation takes effect the same way
-- Issues stored as files in the repository on the `issues` branch, validated at
+- Issues stored as files in the repository on the `vole` branch, validated at
   push time and rendered read-only on the web
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
@@ -72,10 +72,10 @@ over HTTP — not a `403` — so the read-only surface never confirms that it ex
 
 ## Filing an issue
 
-An issue is a directory on the `issues` branch. No client tooling is required:
+An issue is a directory on the `vole` branch. No client tooling is required:
 
 ```sh
-git switch --orphan issues
+git switch --orphan vole
 ID=01M5JR2JK29KKMAA1T9MDNTPBP                 # any 26-char ULID; unique per issue
 mkdir -p issues/$ID
 cat > issues/$ID/meta.json <<'JSON'
@@ -86,8 +86,19 @@ cat > issues/$ID/meta.json <<'JSON'
  "labels": ["bug"]}
 JSON
 printf 'Steps to reproduce...\n' > issues/$ID/description.md
-git add -A && git commit -m "issue: docs page blank" && git push origin issues
+git add -A && git commit -m "issue: docs page blank" && git push origin vole
 ```
+
+That branch holds Vole's metadata and is deliberately narrow:
+
+- Only `issues/` (and `requests/`, once change requests land) may appear in it;
+  anything else is rejected at push.
+- History must be linear. Merge commits are refused, so `git log vole` reads as
+  a list of changes rather than a graph.
+- Force-pushing it requires repo admin and is written to `data/audit.log`, because
+  rewriting history is a redaction tool, not a normal operation.
+- If someone else pushes first, `vole issue new` re-applies your change on the new
+  tip and retries; you do not have to resolve anything by hand.
 
 The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L`,
 `O` or `U`). A UUID is not one and will be rejected.

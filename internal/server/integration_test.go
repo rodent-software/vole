@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -135,6 +136,49 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), path
+}
+
+// addWriter creates a second user with write access and returns their key path.
+func (f *fixture) addWriter(t *testing.T) string {
+	t.Helper()
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_writer"))
+	if err := f.srv.Identity.Create("wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.AddKey("wilbur", pub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry("wilbur", "write"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	return priv
+}
+
+// gitWithKey is f.git with a specific identity.
+func (f *fixture) gitWithKey(key, dir string, args ...string) (string, string, error) {
+	f.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_SSH_COMMAND=ssh -i "+key+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+	)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	return out.String(), errb.String(), err
 }
 
 func (f *fixture) sshURL(name string) string {
@@ -420,7 +464,7 @@ const testIssueID = "01M5JR2JK29KKMAA1T9MDNTPBP"
 func (f *fixture) issuesRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "issues"); err != nil {
+	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "vole"); err != nil {
 		t.Fatalf("init: %v: %s", err, errs)
 	}
 	for name, content := range files {
@@ -457,7 +501,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 
 	desc := "Steps:\n\n1. push an issue\n2. read it back\n\n**bold claim** and `code`\n"
 	work := f.issuesRepo(t, issueFiles(testIssueID, "Push-based issues work", desc))
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push issues: %v\n%s", err, errs)
 	}
 
@@ -495,7 +539,7 @@ func TestIssueMarkdownIsSanitised(t *testing.T) {
 	f.publish(f.repo)
 	desc := "hello\n\n<script>alert('xss')</script>\n\n[click](javascript:alert(1))\n"
 	work := f.issuesRepo(t, issueFiles(testIssueID, "XSS attempt", desc))
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
 	code, body := f.get("/r/" + f.repo + "/issues/" + testIssueID)
@@ -517,11 +561,11 @@ func TestInvalidIssuePushRejected(t *testing.T) {
 	f.publish(f.repo)
 
 	good := f.issuesRepo(t, issueFiles(testIssueID, "fine", "body\n"))
-	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("good push: %s", errs)
 	}
 	before, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+		"rev-parse", "--verify", "--quiet", "refs/heads/vole")
 
 	// Same history, but with a title-less issue added.
 	bad := issueFiles("01M5JR2JK29KKMAA1T9MDNTPBZ", "", "no title\n")
@@ -540,7 +584,7 @@ func TestInvalidIssuePushRejected(t *testing.T) {
 	if _, errs, err := runGit(t, good, "commit", "-qm", "bad issue"); err != nil {
 		t.Fatalf("commit: %s", errs)
 	}
-	_, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues")
+	_, errs, err := f.git(good, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole")
 	if err == nil {
 		t.Fatal("push with a title-less issue was accepted")
 	}
@@ -548,7 +592,7 @@ func TestInvalidIssuePushRejected(t *testing.T) {
 		t.Fatalf("rejection did not explain why:\n%s", errs)
 	}
 	after, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+		"rev-parse", "--verify", "--quiet", "refs/heads/vole")
 	if strings.TrimSpace(before) != strings.TrimSpace(after) {
 		t.Fatalf("issues branch moved on a rejected push: %s -> %s", before, after)
 	}
@@ -560,7 +604,7 @@ func TestIssuesSurviveIndexRebuild(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := f.issuesRepo(t, issueFiles(testIssueID, "persisted", "body\n"))
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
 	if err := f.srv.Index.EnsureIssues(mustRepo(t, f)); err != nil {
@@ -684,7 +728,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 func (f *fixture) serverIssues(t *testing.T) string {
 	t.Helper()
 	out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"rev-parse", "--verify", "--quiet", "refs/heads/issues")
+		"rev-parse", "--verify", "--quiet", "refs/heads/vole")
 	return strings.TrimSpace(out)
 }
 
@@ -704,7 +748,7 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 	add("01M5JR2JK29KKMAA1T9MDNTPB3", "Slow parser", "open", "throughput", `["bug","perf"]`)
 
 	work := f.issuesRepo(t, files)
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
 
@@ -746,7 +790,7 @@ func TestCrossReferencesLinksIssues(t *testing.T) {
 		files[k] = v
 	}
 	work := f.issuesRepo(t, files)
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/issues"); err != nil {
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push issues: %s", errs)
 	}
 
@@ -789,6 +833,186 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// TestMetadataRejectsMergeCommits: metadata history is linear by policy, so a
+// merge node is refused rather than quietly accepted.
+func TestMetadataRejectsMergeCommits(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	work := f.issuesRepo(t, issueFiles(testIssueID, "first", "body\n"))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("initial push: %s", errs)
+	}
+
+	// Two diverging commits, then a merge.
+	git := func(args ...string) {
+		t.Helper()
+		if _, errs, err := runGit(t, work, args...); err != nil {
+			t.Fatalf("%v: %v: %s", args, err, errs)
+		}
+	}
+	git("checkout", "-q", "-b", "side")
+	writeIssueFile(t, work, "01M5JR2JK29KKMAA1T9MDNTPE1", "side")
+	git("add", "-A")
+	git("commit", "-qm", "side issue")
+	git("checkout", "-q", "vole")
+	writeIssueFile(t, work, "01M5JR2JK29KKMAA1T9MDNTPE2", "main")
+	git("add", "-A")
+	git("commit", "-qm", "main issue")
+	git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+
+	_, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole")
+	if err == nil {
+		t.Fatal("a merge commit was accepted on the metadata branch")
+	}
+	if !strings.Contains(errs, "linear history") {
+		t.Fatalf("rejection did not explain the rule:\n%s", errs)
+	}
+}
+
+// TestMetadataForcePushIsAdminOnly: rewriting discussion content is a redaction
+// tool, not a normal operation.
+func TestMetadataForcePushIsAdminOnly(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	writerKey := f.addWriter(t)
+
+	work := f.issuesRepo(t, issueFiles(testIssueID, "first", "body\n"))
+	if _, errs, err := f.gitWithKey(writerKey, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("writer initial push: %s", errs)
+	}
+
+	// Amend in place: a new object for the same parent, which is a rewrite. Adding
+	// and resetting would leave the tip unchanged and the push a no-op that never
+	// reaches the hook.
+	if _, errs, err := runGit(t, work, "commit", "-q", "--amend", "-m", "rewritten"); err != nil {
+		t.Fatalf("amend: %v: %s", err, errs)
+	}
+
+	_, errs, err := f.gitWithKey(writerKey, work, "push", "--force", f.sshURL(f.repo), "HEAD:refs/heads/vole")
+	if err == nil {
+		t.Fatal("a non-admin force-pushed the metadata branch")
+	}
+	if !strings.Contains(errs, "requires admin") {
+		t.Fatalf("rejection did not name the rule:\n%s", errs)
+	}
+
+	// The admin may, and it is recorded.
+	if _, errs, err := f.git(work, "push", "--force", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("admin force-push refused: %s", errs)
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), "force-push refs/heads/vole") {
+		t.Fatalf("force-push not audited:\n%s", audit)
+	}
+}
+
+// TestMetadataRejectsUnknownTopLevel: the layout is closed, so a typo is caught
+// rather than silently ignored by the web.
+func TestMetadataRejectsUnknownTopLevel(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := t.TempDir()
+	if _, errs, err := runGit(t, work, "init", "-q", "-b", "vole"); err != nil {
+		t.Fatalf("init: %v: %s", err, errs)
+	}
+	if err := os.MkdirAll(filepath.Join(work, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "notes", "x.md"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "notes"); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	_, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole")
+	if err == nil {
+		t.Fatal("an unknown top-level directory was accepted")
+	}
+	if !strings.Contains(errs, "may only contain") {
+		t.Fatalf("rejection did not explain the layout:\n%s", errs)
+	}
+}
+
+// TestConcurrentCLIWritesAllLand: two people filing issues at once must both
+// succeed. The CLI re-applies on a lost race instead of failing.
+func TestConcurrentCLIWritesAllLand(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "hi\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+
+	const n = 6
+	clones := make([]string, n)
+	for i := range clones {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("clone%d", i))
+		if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), dir); err != nil {
+			t.Fatalf("clone: %s", errs)
+		}
+		clones[i] = dir
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			cmd := exec.Command(binPath, "issue", "new", "--title", fmt.Sprintf("concurrent %d", i))
+			cmd.Dir = clones[i]
+			cmd.Env = append(os.Environ(),
+				"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+				"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+				"USER=keenan", "GIT_AUTHOR_NAME=keenan", "GIT_AUTHOR_EMAIL=k@e")
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Run(); err != nil {
+				errs[i] = out.String()
+			}
+		}(i)
+	}
+	wg.Wait()
+	for i, e := range errs {
+		if e != "" {
+			t.Fatalf("writer %d failed:\n%s", i, e)
+		}
+	}
+
+	if err := f.srv.Index.EnsureIssues(mustRepo(t, f)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.srv.Index.Issues(repoID(t, f), index.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != n {
+		t.Fatalf("%d issues landed, want %d (a lost race dropped a write)", len(rows), n)
+	}
+}
+
+func writeIssueFile(t *testing.T, dir, id, title string) {
+	t.Helper()
+	p := filepath.Join(dir, "issues", id)
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	meta := fmt.Sprintf(`{"title":%q,"state":"open","author":"keenan","created":"2026-10-22T21:00:00Z"}`, title)
+	if err := os.WriteFile(filepath.Join(p, "meta.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, "description.md"), []byte("body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mustRepo(t *testing.T, f *fixture) *repo.Meta {

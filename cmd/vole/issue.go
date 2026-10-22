@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"sort"
@@ -45,16 +47,27 @@ func newIssueCLI(remote string) (*issueCLI, error) {
 		remote = "origin"
 	}
 	c := &issueCLI{git: gitx.Open(dir), remote: remote, author: defaultAuthor(dir)}
-	// The local branch may not exist yet, or may be behind. Fetching first keeps
-	// our commit a fast-forward, which is what the server will accept.
-	if hasRemote(dir, remote) {
-		cmd := exec.Command("git", "fetch", "--quiet", remote,
-			"+refs/heads/issues:refs/heads/issues")
-		if err := cmd.Run(); err != nil {
-			_ = err // no issues branch on the server yet is the normal first run
-		}
-	}
+	_ = c.fetch() // may legitimately fail on the first run: no branch yet
 	return c, nil
+}
+
+// fetch resets the local metadata branch to the remote's. It is called before a
+// write and again after a lost push race, where discarding our local commit and
+// re-applying the change on the new tip is cheaper than merging: every entity is
+// its own file, so re-applying cannot conflict.
+func (c *issueCLI) fetch() error {
+	if !hasRemote(c.git.Dir, c.remote) {
+		return nil
+	}
+	cmd := exec.Command("git", "fetch", "--quiet", c.remote,
+		"+refs/heads/vole:refs/heads/vole")
+	cmd.Dir = c.git.Dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("fetch %s: %w: %s", c.remote, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // defaultAuthor prefers an explicit vole.author, then git's user.name, then $USER.
@@ -92,22 +105,81 @@ func hasRemote(gitDir, name string) bool {
 	return cmd.Run() == nil
 }
 
-func (c *issueCLI) push(noPush bool) error {
+// commitAndPush pushes, and on a lost race re-applies the change on the new tip
+// and tries again. Two authors editing different entities is normal and must not
+// surface as an error the user has to resolve by hand; re-applying cannot
+// conflict because every entity is its own file.
+func (c *issueCLI) commitAndPush(noPush bool, reapply func() error) error {
 	if noPush {
-		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s issues:refs/heads/issues\n", c.remote)
+		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s vole:refs/heads/vole\n", c.remote)
 		return nil
 	}
 	if !hasRemote(c.git.Dir, c.remote) {
 		fmt.Fprintf(os.Stderr, "no remote named %q; committed locally\n", c.remote)
 		return nil
 	}
-	cmd := exec.Command("git", "push", "--quiet", c.remote, "refs/heads/issues:refs/heads/issues")
+
+	const attempts = 8
+	announced := false
+	for attempt := 1; ; attempt++ {
+		err := c.pushOnce()
+		if err == nil {
+			return nil
+		}
+		if !isLostRace(err) {
+			return err
+		}
+		if attempt == attempts {
+			return fmt.Errorf("metadata kept moving; gave up after %d attempts: %w", attempts, err)
+		}
+		if !announced {
+			fmt.Fprintln(os.Stderr, "metadata moved underneath us; re-applying on the new tip")
+			announced = true
+		}
+		// Jitter matters: without it, concurrent writers back off in lockstep and
+		// collide again on every round.
+		time.Sleep(time.Duration(attempt*10+rand.IntN(30)) * time.Millisecond)
+		if ferr := c.fetch(); ferr != nil {
+			return ferr
+		}
+		if rerr := reapply(); rerr != nil {
+			return fmt.Errorf("re-applying after a concurrent push failed: %w", rerr)
+		}
+	}
+}
+
+func (c *issueCLI) pushOnce() error {
+	cmd := exec.Command("git", "push", "--quiet", c.remote, "refs/heads/vole:refs/heads/vole")
 	cmd.Dir = c.git.Dir
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("push rejected: %w", err)
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
+}
+
+// isLostRace distinguishes a lost race, which is retryable, from a policy
+// rejection, which is not. A lost race has two shapes: our commit is no longer a
+// fast-forward, or our push command arrives after someone else moved the ref and
+// carries a stale old-oid ("incorrect old value provided"), or the branch is
+// created by two writers at once ("reference already exists").
+func isLostRace(err error) bool {
+	msg := err.Error()
+	for _, marker := range []string{
+		"non-fast-forward",
+		"fetch first",
+		"incorrect old value provided",
+		"reference already exists",
+		"stale info",
+		"Updates were rejected",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *issueCLI) load() ([]*issues.Issue, error) {
@@ -207,11 +279,12 @@ func cmdIssue(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := issues.Create(c.git, iss, author); err != nil {
+		reapply := func() error { return issues.Create(c.git, iss, author) }
+		if err := reapply(); err != nil {
 			return err
 		}
 		fmt.Printf("%s\t%s\n", iss.ID, iss.Title)
-		return c.push(noPush)
+		return c.commitAndPush(noPush, reapply)
 
 	case "comment":
 		if len(f.rest) != 1 {
@@ -232,11 +305,12 @@ func cmdIssue(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := issues.AddComment(c.git, id, cm, author); err != nil {
+		reapply := func() error { return issues.AddComment(c.git, id, cm, author) }
+		if err := reapply(); err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "commented on %s\n", id)
-		return c.push(noPush)
+		return c.commitAndPush(noPush, reapply)
 
 	case "close", "reopen":
 		if len(f.rest) != 1 {
@@ -250,15 +324,21 @@ func cmdIssue(args []string) error {
 		if sub == "reopen" {
 			state = "open"
 		}
-		iss, err := issues.Update(c.git, id, func(i *issues.Issue) error {
+		mutate := func(i *issues.Issue) error {
 			i.State = state
 			return nil
-		}, author)
-		if err != nil {
+		}
+		var updated *issues.Issue
+		reapply := func() error {
+			var uerr error
+			updated, uerr = issues.Update(c.git, id, mutate, author)
+			return uerr
+		}
+		if err := reapply(); err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%s\t%s\n", iss.ID, iss.State, iss.Title)
-		return c.push(noPush)
+		fmt.Printf("%s\t%s\t%s\n", updated.ID, updated.State, updated.Title)
+		return c.commitAndPush(noPush, reapply)
 
 	case "list":
 		if len(f.rest) > 0 {

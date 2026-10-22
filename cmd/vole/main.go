@@ -546,6 +546,7 @@ func cmdHook(args []string) error {
 		RepoDir:      dir,
 		Actor:        os.Getenv("VOLE_ACTOR"),
 		MaxBlobBytes: maxBlob,
+		AuditPath:    os.Getenv("VOLE_AUDIT"),
 		In:           os.Stdin,
 		Out:          os.Stderr,
 	})

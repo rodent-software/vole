@@ -338,6 +338,43 @@ func (r *Repo) Log(rev string, n int) ([]Commit, error) {
 	return parseCommits(out), nil
 }
 
+// IsAncestor reports whether ancestor is reachable from descendant. Used to tell
+// a fast-forward push from a rewrite.
+func (r *Repo) IsAncestor(ancestor, descendant string) (bool, error) {
+	if ancestor == "" || ancestor == ZeroSHA {
+		return true, nil // a new branch cannot rewrite anything
+	}
+	_, _, err := r.run(nil, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("merge-base --is-ancestor %s %s: %w", ancestor, descendant, err)
+}
+
+// CountMerges counts merge commits in old..new, or in all of new when old is the
+// zero SHA.
+func (r *Repo) CountMerges(old, new string) (int, error) {
+	args := []string{"rev-list", "--count", "--merges", new}
+	if old != "" && old != ZeroSHA {
+		args = []string{"rev-list", "--count", "--merges", old + ".." + new}
+	}
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		if strings.Contains(errs, "bad revision") || strings.Contains(errs, "unknown revision") {
+			return 0, nil // history we cannot read is not a merge we can prove
+		}
+		return 0, fmt.Errorf("rev-list --merges: %w: %s", err, errs)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, nil
+	}
+	return n, nil
+}
+
 // LogGrep returns commits whose message mentions pattern. Used for issue
 // backlinks, so the search happens in git rather than in a second index.
 func (r *Repo) LogGrep(rev, pattern string, n int) ([]Commit, error) {

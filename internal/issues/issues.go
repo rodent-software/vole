@@ -1,9 +1,16 @@
 // Package issues implements Vole's issue format: a tree of plain files on a
 // branch in the repository itself.
 //
-//	issues/<ulid>/meta.json
-//	issues/<ulid>/description.md
-//	issues/<ulid>/comments/<ulid>.md
+//	refs/heads/vole
+//	  issues/<ulid>/meta.json
+//	  issues/<ulid>/description.md
+//	  issues/<ulid>/comments/<ulid>.md
+//	  requests/...                     reserved for change requests
+//
+// Issues and change requests share one branch because they are both human-authored
+// and low-frequency, and because a single ref means one push, one fetch and one
+// validation path. Anything machine-written (CI runs, statuses) must NOT go here:
+// a high-frequency writer on this ref would collide with every human edit.
 //
 // The format is the contract, not any particular tool. Someone with an editor and
 // a push can file a bug without installing Vole; `vole issue` is sugar over the
@@ -28,10 +35,12 @@ import (
 )
 
 const (
-	// Ref is the branch carrying issue data.
-	Ref = "refs/heads/issues"
-	// Dir is the top-level directory inside that branch.
+	// Ref is the branch carrying Vole metadata: issues, and later change requests.
+	Ref = "refs/heads/vole"
+	// Dir is the issues subtree inside that branch.
 	Dir = "issues"
+	// RequestsDir is reserved for change requests.
+	RequestsDir = "requests"
 
 	metaName      = "meta.json"
 	descName      = "description.md"
@@ -285,33 +294,43 @@ func (e *ValidationError) Error() string {
 	return fmt.Sprintf("%d problems: %s", len(e.Problems), strings.Join(e.Problems, "; "))
 }
 
-// Validate checks the issues branch at commit and reports every problem.
+// Validate checks the metadata branch at commit and reports every problem. The
+// top-level layout is closed: only issues/ and requests/ may appear, so a typo in
+// a directory name is caught instead of silently ignored by the web.
 func Validate(g *gitx.Repo, commit string) []string {
 	if commit == "" || commit == gitx.ZeroSHA {
 		return nil // deleting the branch is allowed
 	}
 	blobs, err := g.LsTreeR(commit)
 	if err != nil {
-		return []string{fmt.Sprintf("cannot read the issues tree: %v", err)}
+		return []string{fmt.Sprintf("cannot read the metadata tree: %v", err)}
 	}
 	contents := map[string]string{}
+	var problems []string
 	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, Dir+"/") {
+		switch {
+		case strings.HasPrefix(e.Name, Dir+"/"):
+		case strings.HasPrefix(e.Name, RequestsDir+"/"):
+			// Reserved: change requests are validated by their own code when they
+			// land. Accepting the prefix now keeps the layout stable.
+		default:
+			problems = append(problems, fmt.Sprintf(
+				"%s: metadata may only contain %s/ and %s/", e.Name, Dir, RequestsDir))
 			continue
 		}
 		data, err := g.BlobBySHA(e.SHA)
 		if err != nil {
-			return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			return append(problems, fmt.Sprintf("cannot read %s: %v", e.Name, err))
 		}
 		contents[e.Name] = string(data)
 	}
 	if _, err := Parse(contents); err != nil {
 		if ve, ok := err.(*ValidationError); ok {
-			return ve.Problems
+			return append(problems, ve.Problems...)
 		}
-		return []string{err.Error()}
+		return append(problems, err.Error())
 	}
-	return nil
+	return problems
 }
 
 // NewULID is exported for the CLI: a sortable id with a millisecond timestamp

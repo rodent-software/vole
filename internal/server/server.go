@@ -74,6 +74,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Log:          log,
 		HostKeyPath:  cfg.SSHHostKey(),
 		MaxBlobBytes: cfg.MaxBlobBytes,
+		AuditPath:    cfg.AuditLog(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)

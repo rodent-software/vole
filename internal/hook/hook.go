@@ -6,8 +6,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
@@ -19,8 +21,11 @@ type Config struct {
 	RepoDir      string
 	Actor        string
 	MaxBlobBytes int64
-	Out          io.Writer
-	In           io.Reader
+	// AuditPath receives lines about privileged metadata operations. Empty means
+	// no audit sink, which is only acceptable for tests.
+	AuditPath string
+	Out       io.Writer
+	In        io.Reader
 }
 
 type change struct {
@@ -77,6 +82,35 @@ func PreReceive(cfg Config) int {
 				"%s: only refs/heads/* and refs/tags/* may be pushed", c.ref))
 			continue
 		}
+		// The metadata branch is append-only in shape: linear history, no merge
+		// commits. A merge node in metadata says nothing and makes the log harder
+		// to read than the change it describes.
+		if c.ref == issues.Ref {
+			if merges, err := g.CountMerges(c.old, c.new); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check history shape: %v", c.ref, err))
+			} else if merges > 0 {
+				problems = append(problems, fmt.Sprintf(
+					"%s: metadata must have linear history (%d merge commit(s) would be added); rebase instead of merging", c.ref, merges))
+			}
+		}
+
+		// A rewrite of the metadata branch is allowed, because discussion content
+		// sometimes has to be redacted, but only by an admin and never silently.
+		if c.old != "" && c.old != gitx.ZeroSHA && c.new != gitx.ZeroSHA {
+			ff, err := g.IsAncestor(c.old, c.new)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check fast-forward: %v", c.ref, err))
+			} else if !ff {
+				if !role.AtLeast(acl.Admin) {
+					problems = append(problems, fmt.Sprintf(
+						"%s: rewriting history requires admin access; %s is %s", c.ref, actor, role))
+				} else {
+					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
+						c.ref, short(c.old), short(c.new), actor, m.Name))
+				}
+			}
+		}
+
 		if a.IsProtected(c.ref) && !role.AtLeast(acl.Admin) {
 			problems = append(problems, fmt.Sprintf(
 				"%s is protected: %s may not push it directly (role: %s). Open a change request instead.",
@@ -146,6 +180,26 @@ func readChanges(r io.Reader) ([]change, error) {
 		out = append(out, change{old: f[0], new: f[1], ref: f[2]})
 	}
 	return out, sc.Err()
+}
+
+// auditLine is best-effort: failing to write the log must not change policy.
+func auditLine(path, line string) {
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s\t%s\n", time.Now().UTC().Format(time.RFC3339), line)
+	f.Close()
+}
+
+func short(sha string) string {
+	if len(sha) > 8 {
+		return sha[:8]
+	}
+	return sha
 }
 
 func reject(w io.Writer, format string, args ...any) {

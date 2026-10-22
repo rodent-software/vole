@@ -38,6 +38,8 @@ type Config struct {
 	Log          *slog.Logger
 	HostKeyPath  string
 	MaxBlobBytes int64
+	// AuditPath is handed to hooks so privileged operations can be recorded.
+	AuditPath string
 }
 
 type Server struct {
@@ -208,6 +210,7 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, fp string
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
+		"VOLE_AUDIT="+s.cfg.AuditPath,
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}
 	cmd.Stdout = struct{ io.Writer }{ch}
