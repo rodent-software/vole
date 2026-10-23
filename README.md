@@ -51,7 +51,10 @@ Working today:
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
   the shell steps, uploads the attempt's log and signs the result. A job can declare `artifacts:`
   (path patterns), which the runner uploads and the run page serves. Protected
-  branches can require green checks as well as approvals
+  branches can require green checks as well as approvals. One runner pool serves
+  every repository on the instance, an idle runner parks on the queue instead of
+  polling it, a newer push cancels the queued builds of the one it replaced, and
+  `/runners` shows who is connected, what each is building and how much is waiting
 - LFS: large files stay out of the git object database and live in one
   content-addressed store per instance. Uploads ride the SSH key
   (`git-lfs-transfer`); downloads come through the HTTP clone URL, anonymously for a
@@ -69,8 +72,9 @@ Working today:
   `<repo>.<pages_domain>`, straight out of git — no export step, ETags from blob
   shas, `304`s for unchanged pages. `vole pages deploy <dir>` publishes a build
   directory as a snapshot, `status` reports what is live, `unpublish` takes it down
-- An instance ed25519 key generated at first boot (used for metadata signing in
-  Phase 7)
+- One secret on disk: the SSH host key. There is no instance signing key, because a
+  statement only the box can check is worth nothing to a mirror — a run's result is
+  signed by the runner that produced it
 
 Not yet: LFS locking, and retention for run artifacts (they live as long as the run
 does).
@@ -328,6 +332,23 @@ the workflow file's blob, so editing the workflow afterwards cannot change what 
 queued run executes. `on.push.branches` filters branch pushes and `on.push.tags`
 filters tag pushes: a workflow with neither runs on every branch, and one that says
 `tags:` runs *only* on tags, because naming your trigger is naming it.
+
+The queue follows the refs, not just the push notification. A push is delivered by the
+hook in well under a second, and every 30 seconds the server also compares each branch
+and tag tip against the last tip it queued — so a push whose notification was lost (a
+crash between the ref update and the hook's write) still runs. Deleting `data/runs.db`
+loses the attempts that were in flight: the queue is rebuilt from the refs (each
+current tip is queued once, since the notes about what had been queued went with the
+file), and `vole index rebuild` brings the finished history back from the records on
+each repository's `vole` branch. Pushing again cancels the *queued* runs of the commit
+it replaced — never a running one — and one runner pool serves every repository: an
+idle runner parks on the lease instead of asking again, and the lease prefers the
+repository with the least work in flight.
+
+`/runners` is the page for "why has my build not started": the connected runners, the job
+each is building (or that it is waiting for one), and how much each repository has
+queued and running. It follows the same visibility rule as everything else, so a runner
+building a private repository is not shown.
 
 ### Releases built by CI
 

@@ -443,18 +443,77 @@ commit while an unsigned one was refused; a writer who is not a runner was refus
 `pre-receive` naming the allowlist; `runs.db` deleted, `vole index rebuild` restored
 the row, the attestation and the log object id.)
 
+✅ **Slice 7 — the queue follows the refs, and a lease waits instead of polls.** The
+push path used to be one statement: a spool file the hook writes after the refs move,
+which it is allowed to fail without failing the push. A crash or a full disk in that
+window left a live commit with no build and nothing that would ever notice, and
+`rm data/runs.db` lost every queued job while this package's own header claimed only
+in-flight work was lost. Both are now the same question with the same answer: a ref tip
+is the durable statement that a commit is live. `ref_cursors` records the tip each ref
+had when its work was queued, and `reconcileRefs` compares the refs against it once at
+startup and every 30 seconds. The spool stays what it should be — the sub-second path,
+not the promise. The trade is stated rather than discovered: a tip no cursor has
+recorded is work owed, so a queue that was deleted (or an instance upgrading onto this)
+queues its current tips once, and the unique index stops a tip that already ran from
+running twice once `vole index rebuild` has restored its row from the record on the
+branch.
+
+An idle runner also stopped costing anything. The lease takes a `wait` and the session
+parks on a wake-up channel that a committed enqueue closes — taken *before* the lease
+attempt, so a run queued in between cannot be missed — and the account's eligible
+repositories are reused for the roster's five-second window instead of being re-derived
+on every request, which was O(repos) per idle runner every two seconds.
+
+A newer tip cancels the queued builds of the older one (`StatusCanceled` finally has a
+writer, and only queued rows: a running job is never interrupted), and the lease orders
+by in-flight count per repository before age, so one repository's burst cannot occupy
+every runner while a quiet repository waits.
+
+(Measured: `TestReconcileQueuesATipTheQueueHasNeverSeen`,
+`TestReconcileRebuildsAQueueThatWasDeleted` — `runs.db` and its WAL deleted, the live
+tip queued again — `TestReconcileIgnoresTheMetadataBranch`,
+`TestReconcileDropsTheCursorOfADeletedBranch`,
+`TestALeaseWaitsForWorkInsteadOfPolling` (a lease parked for 30 s returns the job
+within 5 s of it being queued), `TestALeaseWithoutAWaitAnswersAtOnce`,
+`TestQueuingWorkWakesTheParked`,
+`TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef`,
+`TestLeaseServesTheLeastBusyRepoFirst`, `TestANewerTipCancelsTheQueuedBuildOfTheOlderOne`.)
+
+✅ **Slice 8 — runner status on the web.** `runner_sessions` is presence rather than
+history: one row per connected channel, written by events a runner already sends
+(connect, lease, heartbeat, finish), dropped when the channel closes and forgotten
+after ten silent minutes — the only trace a killed process leaves. `GET /runners` shows
+who is connected, what each is building (linked to the run) or "waiting for work", and
+the queue depth per repository, which is the page somebody needs when a build does not
+start. It follows the clone rule like every other page: a session building a private
+repository is not shown at all and that repository's queue is not counted, because
+naming either would confirm the repository exists.
+(Measured: `TestARunnerSessionIsVisibleWhileItIsConnected`,
+`TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth`,
+`TestRunnersPageKeepsAPrivateRepositoryOut`.)
+
 Remaining:
 
-- Push-event queue persisted in SQLite, with at-least-once delivery
 - Toolchain environment in the record (the runner's Go version, OS, architecture) — the
   record names the job, not the machine
+- A narrowing filter on the runner (`--repos`, labels) and job-level targeting
+  (`runs-on`): one instance-wide pool is right for identical machines and wrong for one
+  macOS runner in a Linux pool. The filter can only narrow what the allowlist grants,
+  never widen it
+- No per-repository in-flight cap. Fairness is ordering — least busy repository first —
+  which stops a burst taking the whole fleet without a knob to tune; a cap is what an
+  operator wants when they need to *bound* one repository's footprint, and that is a
+  config key to add when somebody asks for the bound rather than the ordering
 
 **Exit criteria:** a push runs a pipeline end-to-end ✅; killing a runner mid-job results in
 the job being requeued and completing on another runner ✅; a workflow that mutates its
 own definition mid-run still executes the version it was queued with ✅ (steps are pinned
 at enqueue); a run record can be verified against the SHA it claims ✅ (the runner signs
 the commit, `git verify-commit` accepts it under the roster afterwards, and the record
-is on the branch a plain clone carries, so the check needs no access to the instance).
+is on the branch a plain clone carries, so the check needs no access to the instance);
+a push whose spool file was never written still runs ✅ (the refs are reconciled, measured
+by `TestReconcileRebuildsAQueueThatWasDeleted`, which deletes the queue and its WAL and
+gets the live tip queued again).
 
 ### Phase 5 — LFS — ✅ complete (artifact uploads and locking deferred)
 
@@ -940,6 +999,10 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | Access rules live in `data/users.db`, not `refs/vole/acl` | The rules are configuration the instance owns: only the instance writes them, every request and every push reads them, and they are keyed by account id, so a copy in a clone cannot be read without this instance's roster. In git they cost a commit, a compare-and-swap retry and a rev-parse per read to store a handful of rows — the same argument that moved the roster out of `data/system.git`. What the ref did buy, surviving a deleted instance, a backup of one file does better. Existing instances import the ref once at startup (`repo.Store.ImportACLs`), and a change keeps its author in the row and a line in `data/audit.log`, which is what the commit message used to say |
 | 2026-10-23 | `runs.db` holds the queue; finished runs are rebuilt from the branch | A queued or leased run has no record because it has not happened, and that is exactly what a database is for. Once an attempt finishes, the record is the copy that matters, so `vole index rebuild` reconstructs the row, the attestation and the artifact list from git — the queue stops being the only place a result exists, which is what made run records non-portable |
 | 2026-10-23 | "Would this merge?" is answered in memory and surfaced, never gated | `merge-tree --write-tree` merges without a worktree or an index, so the cost is one git process on a page view; gating on it would be wrong because the base can move after an approval, and the roadmap asked for detection before the push rather than a second refusal. The exit status alone is ambiguous — 1 is both "conflicts" and "bad revision" — so the answer is believed only when the output starts with a tree id, and silence otherwise |
+| 2026-10-23 | The queue is reconciled from the refs, not persisted as a push-event log | The roadmap item asked for push events in SQLite, and a row there would not have been atomic with the ref update either: the hook is another process writing another file, so it shrinks the crash window instead of closing it, puts a database write into the path that must never fail a push, and dies with the same `rm data/runs.db` it was meant to survive. A ref tip is already the durable statement that a commit is live, so `ref_cursors` plus a 30-second pass answers the same question without a second copy of the fact — and the spool becomes a latency hint. The cost, accepted and written down: an emptied queue or a first start after an upgrade queues each current tip once |
+| 2026-10-23 | An idle lease parks on an in-process wake-up channel, and eligibility is cached for one poll window | The "long poll" was the client's own timer — the queue answered at once and the runner slept — and every ask re-derived the account's repositories by opening each one's rules, which is O(repos) per idle runner every two seconds. The wait is a hint and never a durability mechanism (the lease is still the database's decision), so a missed wake-up costs one poll interval; in-process is enough because one `vole serve` owns the queue, and a second process would have to ask the database anyway |
+| 2026-10-23 | A new tip cancels the queued runs of the same ref, and the lease serves the least busy repository first | Pushing twice in a minute built the first commit twice while `canceled` existed with no writer. The cancellation covers queued rows only: interrupting a running build is a different promise from not starting one. Fairness is ordering rather than a per-repository cap, because a cap is a number somebody has to tune and ordering needs none — a burst still runs, it just cannot take every runner |
+| 2026-10-23 | Runner presence is a queue row per channel, filtered by the clone rule | A runner was an SSH channel invisible to both the web and the queue, so "is my build waiting because nobody is listening" had no answer anywhere. Presence is derived rather than stored: written by connect, lease, heartbeat and finish, dropped when the channel closes, aged out after ten silent minutes. The web is anonymous, so a session appears only while the repository it is building is public — naming a private repository would confirm it exists |
 
 ## Open questions
 

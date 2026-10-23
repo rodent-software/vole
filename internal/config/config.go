@@ -97,8 +97,12 @@ func (c *Config) UsersDB() string { return filepath.Join(c.DataDir, "users.db") 
 func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
 
-// RunsDB holds the CI queue and finished runs. Unlike index.db it is not derived:
-// a run happened or it did not.
+// RunsDB holds the CI queue and finished runs. It is authoritative for work that has
+// not happened yet — a queued or leased job exists only there — while the finished
+// half is derived from the records on each repository's metadata branch, and pending
+// work is reconciled from the refs. Deleting it loses the attempts that were in
+// flight; the current tip of every ref is queued once and `vole index rebuild`
+// restores the finished history.
 func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
 
 // SpoolDir receives accepted push events from post-receive hooks.

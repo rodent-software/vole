@@ -4,7 +4,10 @@
 // waiting, leased or running exists only here, because it has not happened yet;
 // the moment one finishes, the durable copy is the record the server commits to
 // the metadata branch (see record.go), and the row here becomes a derived read
-// model that RestoreFinished can rebuild from git.
+// model that RestoreFinished can rebuild from git. Pending work is derived too,
+// from the refs: ref_cursors records the tip each ref had when its work was queued,
+// and the server queues whatever a ref names that the queue has not seen — so the
+// push spool is the fast path and the refs are the reconciliation.
 //
 // Delivery is at-least-once. A runner takes a lease, heartbeats while it works,
 // and finishes; a lease that expires means the runner died, and the job goes back

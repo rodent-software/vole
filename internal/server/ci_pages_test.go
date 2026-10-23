@@ -6,7 +6,9 @@ package server_test
 // an older commit would revert the site, so the runner refuses instead.
 
 import (
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +36,23 @@ jobs:
     steps:
       - name: build the site
         run: mkdir -p site && printf '` + headline + `\n' > site/index.html
+    pages:
+      path: site
+`)
+}
+
+// gatedSiteWorkflow is siteWorkflow with the build held until sentinel exists, so a
+// test can land a second commit while the first build is still running. A run that is
+// still queued when a newer tip arrives is now canceled outright (a superseded build
+// is not started), so the staleness guard has to be exercised by a build that is
+// already running — which is the case it is actually there for.
+func gatedSiteWorkflow(headline, sentinel string) map[string]string {
+	return workflowFile(`version: 1
+jobs:
+  site:
+    steps:
+      - name: build the site
+        run: while [ ! -f ` + sentinel + ` ]; do sleep 0.1; done; mkdir -p site && printf '` + headline + `\n' > site/index.html
     pages:
       path: site
 `)
@@ -82,20 +101,36 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 	}
 }
 
-// TestWorkflowRefusesAStaleSiteDeploy is the guard: two pushes queue two runs, the
-// older one is leased first, and its build is no longer the branch tip — so it must
-// not publish, or the site would go backwards.
+// TestWorkflowRefusesAStaleSiteDeploy is the guard: a build that is already running
+// when the branch moves must not publish, or the site would go backwards. The build is
+// held on a sentinel so the second commit lands while it is running — a run that is
+// still queued at that moment is canceled instead of started, which is a different
+// (and cheaper) answer.
 func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	f := pagesCIFixture(t)
 	f.publish(f.repo)
 
-	work := workRepo(t, siteWorkflow("<h1>first build</h1>"))
+	sentinel := filepath.Join(t.TempDir(), "release")
+	work := workRepo(t, gatedSiteWorkflow("<h1>first build</h1>", sentinel))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("first push: %s", errs)
 	}
 	first := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 
-	// A second commit lands before the first run is leased.
+	// Lease the first run and hold it in its step, so the second commit lands while the
+	// build is running rather than waiting.
+	held := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	held.Env = f.ciEnv()
+	held.Stderr = io.Discard
+	if err := held.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Process.Kill(); _ = held.Wait() })
+	f.waitForRun(t, 15*time.Second, func(r *runs.Run) bool {
+		return r.ID == first.ID && r.Status == runs.StatusRunning
+	})
+
+	// A second commit lands while the first build is still running.
 	if err := os.WriteFile(filepath.Join(work, "site-note.txt"), []byte("second\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +147,11 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 		return r.Status == runs.StatusQueued && r.SHA != first.SHA
 	})
 
-	// The oldest queued run is the stale build.
-	// Failure is the expected outcome here, so this waits without treating a
-	// failed run as a broken test.
-	f.runOnce(t)
-	stale := f.waitForRun(t, 15*time.Second, func(r *runs.Run) bool {
+	// Let the held build finish; it is now building a commit that is no longer the tip.
+	if err := os.WriteFile(sentinel, []byte("go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
 		return r.ID == first.ID && (r.Status == runs.StatusFailed || r.Status == runs.StatusSuccess)
 	})
 	if stale.Status != runs.StatusFailed {

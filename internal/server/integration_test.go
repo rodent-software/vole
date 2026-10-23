@@ -2854,23 +2854,40 @@ jobs:
 // TestQueuedRunUsesTheWorkflowItWasQueuedFrom: editing a workflow after a push
 // must not change what the already-queued run executes. The step list is pinned
 // when the run is created, from the blob that was pushed.
+//
+// The first run is held inside its step, so the second push lands while it is running.
+// A run still waiting when a newer tip arrives is canceled rather than started — the
+// pinning question only exists for a run that got as far as executing.
 func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
+	sentinel := filepath.Join(t.TempDir(), "release")
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
     steps:
-      - run: echo first-version
+      - run: while [ ! -f `+sentinel+` ]; do sleep 0.1; done; echo first-version
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push v1: %s", errs)
 	}
 	firstSHA := mustSHA(t, work)
-	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == firstSHA })
+	first := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == firstSHA })
 
-	// Second push rewrites the workflow.
+	// Lease the v1 run and hold it in its step.
+	held := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	held.Env = f.ciEnv()
+	held.Stderr = io.Discard
+	if err := held.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Process.Kill(); _ = held.Wait() })
+	f.waitForRun(t, 15*time.Second, func(r *runs.Run) bool {
+		return r.ID == first.ID && r.Status == runs.StatusRunning
+	})
+
+	// Second push rewrites the workflow, while the first run is executing.
 	if err := os.WriteFile(filepath.Join(work, ".vole/workflows/ci.yaml"),
 		[]byte("version: 1\njobs:\n  test:\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -2887,20 +2904,14 @@ jobs:
 	secondSHA := mustSHA(t, work)
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == secondSHA })
 
-	// Run both jobs.
-	for i := 0; i < 2; i++ {
-		cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
-		cmd.Env = f.ciEnv()
-		cmd.Stderr = io.Discard
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		_ = cmd.Wait()
+	// Release the held build, then run the job queued from v2.
+	if err := os.WriteFile(sentinel, []byte("go\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	first := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
+	first = f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
 		return r.SHA == firstSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
 	})
+	f.runOnce(t)
 	second := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
 		return r.SHA == secondSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
 	})
