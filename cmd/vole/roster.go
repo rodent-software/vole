@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,8 +9,11 @@ import (
 
 // roster is the client's read of the instance's user roster.
 //
-// The roster lives in git (system.git), so a client that can clone a repository
-// can also read who its accounts are — no server endpoint, no extra credentials.
+// The roster is a server-side SQLite database, so the CLI asks the instance for
+// the one view it needs — active account id and name — over the same
+// key-authenticated SSH channel it already pushes with (`ssh host vole-roster`).
+// No new endpoint, no second credential, and nothing the client can write.
+//
 // The CLI uses it to turn a name typed on the command line into the account id
 // that ACL entries and approvals actually store.
 type roster struct {
@@ -19,43 +21,35 @@ type roster struct {
 	byID   map[string]string // id -> current name
 }
 
-const rosterRef = "refs/remotes/vole-system/main"
-
-// loadRoster fetches the system repository into this clone and parses it.
+// loadRoster asks the instance for its roster and indexes it both ways.
 func loadRoster(gitDir, remote string) (*roster, error) {
-	url, err := systemURL(gitDir, remote)
+	raw, err := gitOut(gitDir, "remote", "get-url", remote)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("no remote named %q; pass --remote or add one", remote)
 	}
-	if err := gitRun(gitDir, "fetch", "--quiet", url, "+refs/heads/main:"+rosterRef); err != nil {
-		return nil, fmt.Errorf("cannot read the instance roster from %s: %w", url, err)
+	url := strings.TrimSpace(raw)
+	if strings.Contains(url, "://") && !strings.HasPrefix(url, "ssh://") {
+		return nil, fmt.Errorf("the roster is read over SSH, but %q is not an ssh remote; add one and pass --remote", url)
 	}
-	out, err := gitOut(gitDir, "ls-tree", "-r", "--name-only", rosterRef)
+	host, port, _, err := parseSSHRemote(url)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the instance roster: %w", err)
+	}
+	out, err := runRoster(host, port)
 	if err != nil {
 		return nil, err
 	}
 	r := &roster{byName: map[string]string{}, byID: map[string]string{}}
-	for _, p := range strings.Split(strings.TrimSpace(out), "\n") {
-		if !strings.HasPrefix(p, "users/") || !strings.HasSuffix(p, "/meta.json") {
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
 			continue
 		}
-		accountID := strings.TrimSuffix(strings.TrimPrefix(p, "users/"), "/meta.json")
-		raw, err := gitOut(gitDir, "show", rosterRef+":"+p)
-		if err != nil {
-			return nil, err
+		f := strings.SplitN(line, "\t", 2)
+		if len(f) != 2 || f[0] == "" || f[1] == "" {
+			return nil, fmt.Errorf("roster: cannot parse %q", line)
 		}
-		var m struct {
-			Name   string `json:"name"`
-			Status string `json:"status"`
-		}
-		if err := json.Unmarshal([]byte(raw), &m); err != nil {
-			return nil, fmt.Errorf("roster: %s: %w", p, err)
-		}
-		if m.Status != "" && m.Status != "active" {
-			continue
-		}
-		r.byName[m.Name] = accountID
-		r.byID[accountID] = m.Name
+		r.byName[f[1]] = f[0]
+		r.byID[f[0]] = f[1]
 	}
 	return r, nil
 }
@@ -79,40 +73,36 @@ func (r *roster) nameFor(accountID string) string {
 	return accountID
 }
 
-// systemURL derives the instance's system repository from the origin remote:
-// the roster sits beside the repositories it serves.
-func systemURL(gitDir, remote string) (string, error) {
-	raw, err := gitOut(gitDir, "remote", "get-url", remote)
-	if err != nil {
-		return "", fmt.Errorf("no remote named %q; pass --remote or add one", remote)
+// runRoster runs `vole-roster` on the instance. The ssh command mirrors the one
+// the push uses — GIT_SSH_COMMAND, then VOLE_SSH_COMMAND — so a key that makes
+// the push work also reads the roster.
+func runRoster(host, port string) (string, error) {
+	base := []string{"ssh"}
+	if v := strings.TrimSpace(os.Getenv("GIT_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
+	} else if v := strings.TrimSpace(os.Getenv("VOLE_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
 	}
-	u := strings.TrimSpace(raw)
-	cut := -1
-	for _, sep := range []byte{'/', ':'} {
-		if i := strings.LastIndexByte(u, sep); i > cut {
-			cut = i
-		}
+	args := append([]string{}, base[1:]...)
+	args = append(args, "-T", "-o", "BatchMode=yes")
+	if port != "" {
+		args = append(args, "-p", port)
 	}
-	if cut < 0 {
-		return "", fmt.Errorf("cannot derive the system repository from remote %q", u)
-	}
-	// Keep scp-style (git@host:path) and URL-style (ssh://host:port/path) shapes.
-	if strings.HasPrefix(u, "ssh://") || strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
-		return strings.TrimSuffix(u[:cut+1], "/") + "/system.git", nil
-	}
-	return u[:cut+1] + "system.git", nil
-}
+	args = append(args, host, "vole-roster")
 
-func gitRun(dir string, args ...string) error {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	cmd := exec.Command(base[0], args...)
+	var out, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		// A refusal is written to the channel by the server, so the useful reason
+		// is on stdout with a "vole:" prefix; ssh's own complaints are on stderr.
+		if reason, ok := strings.CutPrefix(strings.TrimSpace(out.String()), "vole:"); ok {
+			return "", fmt.Errorf("cannot read the instance roster: %s", strings.TrimSpace(reason))
+		}
+		return "", fmt.Errorf("cannot read the instance roster from %s: %w: %s", host,
+			err, strings.TrimSpace(stderr.String()))
 	}
-	return nil
+	return out.String(), nil
 }
 
 func gitOut(dir string, args ...string) (string, error) {

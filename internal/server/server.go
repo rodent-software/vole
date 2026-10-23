@@ -50,7 +50,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` to create the instance", err)
 	}
@@ -248,7 +248,7 @@ func (s *Server) watchRoster(ctx context.Context) {
 				continue
 			}
 			if after := s.Identity.Snapshot().Count; after != before {
-				s.Log.Info("roster reloaded", "keys", after)
+				s.Log.Info("roster reloaded", "accounts", after)
 			}
 		}
 	}
@@ -265,7 +265,12 @@ func (s *Server) Close() error {
 		_ = s.Runs.Close()
 	}
 	if s.Index != nil {
-		return s.Index.Close()
+		if err := s.Index.Close(); err != nil {
+			return err
+		}
+	}
+	if s.Identity != nil {
+		return s.Identity.Close()
 	}
 	return nil
 }

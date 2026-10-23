@@ -33,11 +33,13 @@ Working today:
 - Policy enforced in `pre-receive`, so a rejected push moves no refs at all
 - Protected refs, per-blob size limits, and a push cap enforced by git's own
   `receive.maxInputSize`
-- The user roster is one file of SSH public keys per user in `data/trusted_keys/`
-  (plain `authorized_keys` format), with an append-only `data/audit.log` recording
-  every key added or revoked. A running instance re-reads the directory every few
-  seconds, so `vole user add-key` — or an edit by hand — applies without a restart,
-  and revocation takes effect the same way
+- The user roster lives in one SQLite database, `data/users.db`: an account is a
+  stable id plus a mutable name, with its SSH public keys, and a retired name is
+  never issued twice. Nothing stored is secret. A running instance re-reads the
+  database every few seconds, so `vole user add-key` or `vole user retire` applies
+  without a restart and revocation takes effect the same way; an append-only
+  `data/audit.log` records every change. A clone has no copy of the roster — the
+  CLI reads the id/name map it needs over the same SSH key it pushes with
 - Issues and change requests stored as files in the repository on the `vole`
   branch, validated at push time and rendered read-only on the web
 - Review as a git artifact: an approval names the exact commit it reviewed, and
@@ -79,7 +81,7 @@ would restate it for a verifier this deployment does not have (see the roadmap).
 ```sh
 go build -o vole ./cmd/vole
 
-./vole init --dir .                       # config + data/trusted_keys
+./vole init --dir .                       # config + data/users.db
 ./vole user create you
 ./vole user add-key you --key ~/.ssh/id_ed25519.pub
 ./vole repo create demo --owner you
@@ -465,16 +467,18 @@ server {
 
 ## Backup
 
-Two things, and both are small:
+Three things, and all are small:
 
 ```sh
-rsync -a data/trusted_keys/ backup/trusted_keys/       # users and their keys
+./vole user backup backup/users.db                     # accounts and their keys
 cp data/instance.key data/ssh_host_ed25519_key backup/ # the only two secrets
-cp data/audit.log backup/ 2>/dev/null                 # who added what, when
+cp data/audit.log backup/ 2>/dev/null                  # who added what, when
 ```
 
-Losing the key files means re-issuing them, not losing data — nothing in the
-roster is secret, so a copied directory leaks nothing.
+`vole user backup` is a consistent copy taken through SQLite, so it is safe while
+the instance is running; copying `users.db` by hand can miss rows the database has
+not checkpointed yet. Losing the roster means re-adding keys, not losing
+repositories — nothing in it is secret, so a copied file leaks nothing.
 
 Run everything before pushing:
 

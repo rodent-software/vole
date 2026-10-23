@@ -29,9 +29,9 @@ type Config struct {
 	// ActorID is the account id resolved at the SSH handshake. ACL entries and
 	// approvals are keyed by it.
 	ActorID string
-	// SystemRepo, when set, is the roster repository, used only to render account
-	// ids as names in messages.
-	SystemRepo string
+	// UsersDB, when set, is the roster database, used only to render account ids
+	// as names in messages.
+	UsersDB string
 	// SpoolDir receives one file per accepted ref update, for the CI queue.
 	SpoolDir string
 	// RunsDB is the run queue, read here so required checks are enforced at the
@@ -82,7 +82,7 @@ func PreReceive(cfg Config) int {
 		return 1
 	}
 	// Names are a courtesy for the person reading the rejection; ids decide.
-	names := openNames(cfg.SystemRepo)
+	names := openNames(cfg.UsersDB)
 	who := func(accountID string) string { return names(accountID) }
 
 	role := a.RoleFor(actorID)
@@ -427,11 +427,11 @@ func repoNameFromDir(dir string) string {
 // openNames returns a function rendering account ids as names, falling back to
 // the id when the roster is unavailable. Display only: nothing is authorized by
 // the result.
-func openNames(systemRepo string) func(string) string {
-	if systemRepo == "" {
+func openNames(usersDB string) func(string) string {
+	if usersDB == "" {
 		return func(accountID string) string { return accountID }
 	}
-	store, err := identity.Open(systemRepo)
+	store, err := identity.Open(usersDB)
 	if err != nil {
 		return func(accountID string) string { return accountID }
 	}

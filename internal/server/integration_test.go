@@ -83,11 +83,11 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := identity.Init(cfg.SystemRepo()); err != nil {
+	if err := identity.Init(cfg.UsersDB()); err != nil {
 		t.Fatal(err)
 	}
 	pub, priv := keypair(t, filepath.Join(cfg.DataDir, "id_test"))
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,10 +427,10 @@ func TestRebuildIndexAfterDelete(t *testing.T) {
 	}
 }
 
-// TestRosterDirectoryIsTheWholeIdentity proves identity is nothing but a
-// directory of public keys: copy it anywhere and the roster is complete, with no
-// database and no side repository.
-func TestRosterDirectoryIsTheWholeIdentity(t *testing.T) {
+// TestRosterIsOneDatabaseFile proves the backup story end to end: the roster is
+// one SQLite file, a consistent copy of it is complete, and no system repository
+// or key directory exists beside it.
+func TestRosterIsOneDatabaseFile(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "x\n"})
@@ -438,14 +438,15 @@ func TestRosterDirectoryIsTheWholeIdentity(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	copied := filepath.Join(t.TempDir(), "trusted_keys")
-	if out, err := exec.Command("cp", "-r", f.cfg.SystemRepo(), copied).CombinedOutput(); err != nil {
-		t.Fatalf("copy roster: %v: %s", err, out)
+	copied := filepath.Join(t.TempDir(), "users.db")
+	if err := f.srv.Identity.Backup(copied); err != nil {
+		t.Fatal(err)
 	}
 	ident, err := identity.Open(copied)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer ident.Close()
 	if _, ok := ident.Snapshot().ByName["keenan"]; !ok {
 		t.Fatal("copied roster has no users")
 	}
@@ -453,9 +454,9 @@ func TestRosterDirectoryIsTheWholeIdentity(t *testing.T) {
 		t.Fatalf("copied roster has %d keys", len(ident.Snapshot().ByKey))
 	}
 
-	for _, absent := range []string{"auth.db", "trusted_keys"} {
+	for _, absent := range []string{"auth.db", "system.git", "trusted_keys"} {
 		if _, err := os.Stat(filepath.Join(f.cfg.DataDir, absent)); err == nil {
-			t.Fatalf("%s exists; identity is supposed to be a keys directory only", absent)
+			t.Fatalf("%s exists; the roster is supposed to be one database file", absent)
 		}
 	}
 }
@@ -755,6 +756,65 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "unknown option --nonsense") {
 		t.Fatalf("unhelpful usage error: %s", errb.String())
+	}
+}
+
+// TestRequestCLIResolvesNamesOverSSH: the roster is server-side SQLite, so a clone
+// has no copy of it to read. `vole request new --author <name>` has to ask the
+// instance over the SSH channel it pushes on, and the request it writes must carry
+// the account id the server authenticated rather than the name it was given.
+func TestRequestCLIResolvesNamesOverSSH(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+
+	run := func(args ...string) (string, string, error) {
+		cmd := exec.Command(binPath, args...)
+		cmd.Dir = clone
+		cmd.Env = append(os.Environ(),
+			"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"USER=keenan")
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		return out.String(), errb.String(), err
+	}
+
+	// A name the roster does not know fails before anything is pushed.
+	if _, errs, err := run("request", "new", "--title", "nobody", "-m", "x", "--author", "nobody"); err == nil {
+		t.Fatalf("an unknown author was accepted: %s", errs)
+	}
+
+	out, errs, err := run("request", "new", "--title", "Roster over SSH", "-m", "body", "--author", "keenan")
+	if err != nil {
+		t.Fatalf("request new: %v\n%s", err, errs)
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		t.Fatalf("no request id printed: %q", out)
+	}
+	id := fields[0]
+
+	// What landed on the server names the account id, so the name was resolved
+	// from the roster rather than passed through.
+	raw, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"show", "refs/heads/vole:requests/"+id+"/meta.json")
+	if err != nil {
+		t.Fatalf("read request from the server: %v\n%s", err, raw)
+	}
+	if !strings.Contains(raw, `"author": "keenan"`) {
+		t.Fatalf("request lost the author name:\n%s", raw)
+	}
+	if !strings.Contains(raw, `"author_id": "`+f.ownerID+`"`) {
+		t.Fatalf("request author_id is not the account id %s:\n%s", f.ownerID, raw)
 	}
 }
 

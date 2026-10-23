@@ -215,8 +215,22 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		s.serveLFS(ch, req, argv[1], argv[2], user, accountID)
 		return
 	}
+	// The client cannot see the server's database, so the roster is served
+	// read-only over the same key-authenticated channel it already uses for git:
+	// one tab-separated id/name line per active account. `vole request` uses it to
+	// turn a typed name into the account id that ACLs and approvals store, and it
+	// is the whole surface — nothing here is writable.
+	if len(argv) == 1 && argv[0] == "vole-roster" {
+		req.Reply(true, nil)
+		for _, a := range s.cfg.Identity.Roster() {
+			fmt.Fprintf(ch, "%s	%s\n", a.ID, a.Name)
+		}
+		s.cfg.Log.Info("ssh roster", "user", user, "accounts", s.cfg.Identity.Snapshot().Count)
+		exit(ch, 0)
+		return
+	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack and git-receive-pack are available")
+		refuse("only git-upload-pack, git-receive-pack and vole-roster are available")
 		return
 	}
 	verb := argv[0]
@@ -229,39 +243,6 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 	name, ok := repoName(argv[1])
 	if !ok {
 		refuse("invalid repository path")
-		return
-	}
-	// The instance roster is served read-only at system.git, so a client holding
-	// a clone can read who its accounts are and resolve a name to an account id
-	// without a separate endpoint. It is never writable over SSH: the roster is
-	// changed with `vole user`, by an operator on the instance.
-	if name == "system" || name == "system.git" {
-		if verb != "git-upload-pack" {
-			s.cfg.Log.Warn("ssh: refused write to the system repository", "user", user)
-			refuse("the instance roster is read-only; change it with `vole user` on the server")
-			return
-		}
-		if err := req.Reply(true, nil); err != nil {
-			return
-		}
-		sysDir := s.cfg.Identity.Dir()
-		cmd := exec.Command("git", "upload-pack", sysDir)
-		cmd.Env = append(os.Environ(), "GIT_DIR="+sysDir, "GIT_TERMINAL_PROMPT=0")
-		cmd.Stdin = struct{ io.Reader }{ch}
-		cmd.Stdout = struct{ io.Writer }{ch}
-		cmd.Stderr = struct{ io.Writer }{ch.Stderr()}
-		start := time.Now()
-		runErr := cmd.Run()
-		code := 0
-		if runErr != nil {
-			code = 1
-			if ee, ok := runErr.(*exec.ExitError); ok {
-				code = ee.ExitCode()
-			}
-		}
-		s.cfg.Log.Info("ssh git", "user", user, "verb", "upload-pack",
-			"repo", "system", "exit", code, "duration", time.Since(start).String())
-		exit(ch, code)
 		return
 	}
 
@@ -286,7 +267,7 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		"VOLE_LFS_MAX="+strconv.FormatInt(lfsMax(s.cfg.LFS), 10),
 		"VOLE_LFS_WARN="+strconv.FormatInt(s.cfg.LFSWarnBytes, 10),
 		"VOLE_AUDIT="+s.cfg.AuditPath,
-		"VOLE_SYSTEM_REPO="+s.cfg.Identity.Dir(),
+		"VOLE_USERS_DB="+s.cfg.Identity.Path(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,
 		"VOLE_RUNS_DB="+s.cfg.RunsDB,
 	)

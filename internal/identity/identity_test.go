@@ -3,31 +3,28 @@ package identity
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/id"
 	"golang.org/x/crypto/ssh"
 )
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "system.git")
-	if err := Init(dir); err != nil {
+	path := filepath.Join(t.TempDir(), "users.db")
+	if err := Init(path); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(dir)
+	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.AuditPath = filepath.Join(filepath.Dir(dir), "audit.log")
+	t.Cleanup(func() { s.Close() })
+	s.AuditPath = filepath.Join(filepath.Dir(path), "audit.log")
 	return s
 }
 
@@ -51,9 +48,9 @@ func TestEmptyRosterLoads(t *testing.T) {
 	}
 }
 
-func TestMissingRepositoryIsAnError(t *testing.T) {
-	if _, err := Open(filepath.Join(t.TempDir(), "nope")); err == nil {
-		t.Fatal("Open succeeded on a missing repository")
+func TestMissingDatabaseIsAnError(t *testing.T) {
+	if _, err := Open(filepath.Join(t.TempDir(), "nope.db")); err == nil {
+		t.Fatal("Open succeeded on a missing database")
 	}
 }
 
@@ -96,10 +93,11 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 		}
 		fps = append(fps, fp)
 	}
-	reopened, err := Open(s.Dir())
+	reopened, err := Open(s.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer reopened.Close()
 	if got := len(reopened.Snapshot().ByName["keenan"].Keys); got != 3 {
 		t.Fatalf("keys after reopen = %d, want 3", got)
 	}
@@ -131,33 +129,59 @@ func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 	}
 }
 
-// TestDuplicateKeyInGitFailsStartup covers a hand-written commit: two accounts
-// claiming one key is ambiguous, so the roster must refuse to load.
-func TestDuplicateKeyInGitFailsStartup(t *testing.T) {
+// TestOneKeyBelongsToOneAccount is now a database constraint rather than a
+// parse-time check: user_keys is keyed by fingerprint, so a hand-written second
+// row cannot exist.
+func TestOneKeyBelongsToOneAccount(t *testing.T) {
+	s := newStore(t)
+	for _, n := range []string{"alice", "bob"} {
+		if _, err := s.Create(n, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line, fp := pubLine(t)
+	if _, err := s.AddKey("alice", line, "test"); err != nil {
+		t.Fatal(err)
+	}
+	bob, err := s.Find("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := openDB(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line) VALUES(?,?,'ssh-ed25519',?)`,
+		fp, bob.ID, line); err == nil {
+		t.Fatal("a second account was allowed to claim a registered key")
+	}
+}
+
+// TestCorruptRosterFailsStartup: a roster that does not parse must refuse to
+// load, and a running store must keep its previous snapshot rather than boot
+// with a partial roster.
+func TestCorruptRosterFailsStartup(t *testing.T) {
 	s := newStore(t)
 	if _, err := s.Create("alice", "test"); err != nil {
 		t.Fatal(err)
 	}
-	line, _ := pubLine(t)
-	if _, err := s.AddKey("alice", line, "test"); err != nil {
-		t.Fatal(err)
-	}
-	// Commit a second account by hand, bypassing AddKey.
-	g := gitx.Open(s.Dir())
-	newID, err := id.New(time.Now())
+	raw, err := openDB(s.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := fmt.Sprintf(`{"name":"bob","status":"active","created":"2026-10-22T00:00:00Z","keys":[{"fingerprint":"%s","type":"ssh-ed25519","line":%q}]}`,
-		ssh.FingerprintSHA256(mustParse(t, line)), line)
-	if _, err := gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		files[Dir+"/"+newID+metaName] = []byte(bad)
-		return nil
-	}, "hand-written", "test"); err != nil {
+	if _, err := raw.Exec(`UPDATE users SET name='Not A Name'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(g.Dir); err == nil {
-		t.Fatal("ambiguous roster loaded; it must refuse to start")
+	raw.Close()
+	if _, err := Open(s.Path()); err == nil {
+		t.Fatal("a corrupt roster loaded; it must refuse to start")
+	}
+	if err := s.Reload(); err == nil {
+		t.Fatal("Reload accepted a corrupt roster")
+	}
+	if _, ok := s.Snapshot().ByName["alice"]; !ok {
+		t.Fatal("a failed reload discarded the working snapshot")
 	}
 }
 
@@ -270,8 +294,8 @@ func TestInvalidNamesRefused(t *testing.T) {
 	}
 }
 
-// TestConcurrentAddsAllLand exercises the CAS tree helper: the roster is a git
-// ref, so concurrent writers must retry rather than lose each other's keys.
+// TestConcurrentAddsAllLand: key adds from concurrent goroutines each commit their
+// own row, so none may be lost to a read-modify-write race.
 func TestConcurrentAddsAllLand(t *testing.T) {
 	s := newStore(t)
 	if _, err := s.Create("keenan", "test"); err != nil {
@@ -332,37 +356,57 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 	}
 }
 
-func TestRosterHistoryIsInGit(t *testing.T) {
+// TestRosterIsOneDatabaseFile proves the backup story: the roster is a single
+// SQLite file, and Backup takes a consistent copy of it without a system repo or
+// a directory of key files beside it.
+func TestRosterIsOneDatabaseFile(t *testing.T) {
 	s := newStore(t)
 	a, err := s.Create("keenan", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	line, fp := pubLine(t)
+	if _, err := s.AddKey(a.ID, line, "test"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Rename(a.ID, "robert", "test"); err != nil {
 		t.Fatal(err)
 	}
-	g := gitx.Open(s.Dir())
-	log, err := g.Log(Ref, 10)
+
+	copied := filepath.Join(t.TempDir(), "users.db")
+	if err := s.Backup(copied); err != nil {
+		t.Fatal(err)
+	}
+	other, err := Open(copied)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(log) < 2 {
-		t.Fatalf("commits = %d, want at least 2", len(log))
+	defer other.Close()
+	if got, ok := other.ResolveID("robert"); !ok || got != a.ID {
+		t.Fatalf("copied roster resolves robert to %q,%v; want %s", got, ok, a.ID)
 	}
-	// HEAD must be main, or `git log` in the roster shows an unborn branch.
-	if _, err := exec.Command("git", "-C", s.Dir(), "rev-parse", "--abbrev-ref", "HEAD").Output(); err != nil {
-		t.Fatalf("roster HEAD is not resolvable: %v", err)
+	if _, _, ok := other.Lookup(fp); !ok {
+		t.Fatal("copied roster lost the key")
 	}
-	if !strings.Contains(log[0].Subject, "rename") {
-		t.Fatalf("newest commit does not describe the rename: %q", log[0].Subject)
+	if want := []string{"keenan"}; !equal(other.Snapshot().ByID[a.ID].Former, want) {
+		t.Fatalf("copied roster former names = %v, want %v", other.Snapshot().ByID[a.ID].Former, want)
+	}
+
+	for _, absent := range []string{"system.git", "trusted_keys"} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(s.Path()), absent)); err == nil {
+			t.Fatalf("%s exists; the roster is supposed to be one database file", absent)
+		}
 	}
 }
 
-func mustParse(t *testing.T, line string) ssh.PublicKey {
-	t.Helper()
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
-	if err != nil {
-		t.Fatal(err)
+func equal(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
 	}
-	return pub
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }

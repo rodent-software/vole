@@ -37,10 +37,6 @@ func (s *Server) serveLFS(ch ssh.Channel, req *ssh.Request, pathArg, op, user, a
 		refuse("invalid repository path")
 		return
 	}
-	if name == "system" {
-		refuse("the instance roster has no LFS store")
-		return
-	}
 	m, err := s.cfg.Repos.Open(name)
 	if err != nil {
 		refuse("repository %q not found", name)

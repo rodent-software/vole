@@ -28,7 +28,7 @@ throughout; see [Non-goals](#non-goals) for what they rule out.
 | ACL enforcement | `pre-receive` only | One enforcement point; the web has no writes to gate |
 | Binary layout | One static CGO-free binary, three modes (`serve`, `runner`, `hook`) | Drop-anywhere deployment |
 | Index store | SQLite via `modernc.org/sqlite` | CGO-free; rebuildable, so swapping engines later is cheap |
-| Identity | Roster as `<user>.keys` files in `data/trusted_keys/` | `authorized_keys` format; nothing secret, ops-manageable, and ~280 lines less than a git-backed roster |
+| Identity | One roster database, `data/users.db`: accounts, every name held, public keys | Authoritative, not derived. SQLite enforces the two invariants that matter (a name is issued once, a key belongs to one account) and a backup is one file |
 | Web authentication | None: the web is read-only | No password store, no login, no session tokens |
 | Secrets | Instance key + SSH host key, `0600` on disk | A private key in a repo would be cloned and eventually pushed
 | Config | TOML on disk, no database-backed settings | One box, one file, greppable |
@@ -95,8 +95,12 @@ The unglamorous foundation. If this phase isn't solid, nothing above it is trust
 | A session cannot be used as a shell | `TestExecWhitelistRefusesShell` (incl. `sh -c`), `TestShellRequestRefused`, `TestRepoOutsideTheStoreIsRefused` |
 | Unregistered key cannot connect | `TestUnknownKeyRejected` |
 | `vole index rebuild` reproduces state after deleting the index | `TestRebuildIndexAfterDelete` |
-| Identity survives without a side database | `TestIdentitySurvivesWithoutSideDatabase` — a plain clone of `system.git` is the whole roster |
+| A roster backup is one consistent file | `TestRosterIsOneDatabaseFile` — a `VACUUM INTO` backup of a live instance opens as the same roster, with names, former names and keys |
 | Private repos are invisible, not forbidden | `TestPrivateRepoIsInvisible` — 404 on web and HTTP, absent from the index, still cloneable over SSH |
+
+**Withdrawn criterion:** "Identity survives without a side database". The roster is
+now exactly one database file (`data/users.db`); what it used to promise — that the
+roster is not lost with the index — is what the backup criterion above measures.
 
 **Revision after Phase 1 shipped.** The first cut authenticated HTTP with
 passwords and PATs, and the web had logins and settings pages. That was
@@ -114,13 +118,15 @@ Deviations from the original plan, and why:
   true by construction.
 - **`refs/vole/*` is rejected for client pushes.** The ACL lives there, so
   permitting client writes would let a writer self-grant admin.
-- **The roster is a trusted-keys directory, not a git repo.** It started on
-  `refs/heads/main` in `data/system.git` (a custom namespace is invisible to
-  `git clone`, so `refs/vole/users` would have produced empty backups). It was
-  then replaced outright by `data/trusted_keys/<user>.keys`: two of the three
-  fields in `meta.json` were unused — ACLs key on username, and nothing ever set
-  `disabled` — so the roster was really just `username -> authorized_keys lines`,
-  which is what sshd has always kept in a file. See the decision log.
+- **The roster is a SQLite database, not a repository and not a key directory.**
+  Its first shape was `refs/heads/main` in `data/system.git`; the second was
+  `data/trusted_keys/<user>.keys` files. The git version paid for a commit, a CAS
+  retry and a parse step per roster read to store a handful of rows, and the
+  directory version could not hold the stable account id that ACLs and approvals
+  key on without becoming a database in spirit. `data/users.db` holds the same
+  facts (id, name, every name ever held, status, keys) with the invariants as table
+  keys, and the client read that `system.git` provided is now the `vole-roster` SSH
+  verb. See the decision log.
 - **No WebAuthn.** It requires a secure context, which would have pulled TLS
   forward from Phase 6 to authenticate a web surface that no longer accepts
   writes.
@@ -224,20 +230,34 @@ prior approval, an approval for `main` cannot be repointed at another branch, a
 self-approval or impersonated approval is refused, an admin bypass works, and each merge
 is written to the audit log with the request id and approvers.
 
-### Phase 3.5 — the system repository
+### Phase 3.5 — the roster
 
-✅ **Done.** `data/system.git` is the instance repository. Its `main` branch holds
-the user roster (`users/<ulid>/meta.json`: name, status, keys, former names).
+✅ **Done.** `data/users.db` is the user roster: one account per row with a stable
+id, a mutable name, a status and its SSH public keys. `user_names` holds every name
+an account has ever held, so SQLite itself guarantees a name is issued once;
+`user_keys` is keyed by fingerprint, so a key cannot belong to two accounts.
 
 - Accounts have a stable id; names are mutable, and a name is never issued twice, so
   a new account cannot inherit a retired one's ACL entries or approvals.
 - ACL entries and approval files are keyed by account id, so `vole user rename` is a
-  one-file change that disturbs nothing else.
+  one-row change that disturbs nothing else.
 - The roster is polled every five seconds, so `add-key` and `retire` take effect
   without a restart.
-- Planned, not built: the instance landing page served from the same repository
-  (`pages/` on `main`), and exposing the roster read-only over SSH/web so a reader
-  can verify it without server access.
+- A clone has no copy of the roster. The CLI asks the instance for the id/name map
+  over the SSH key it already pushes with (`vole-roster`, one tab-separated line per
+  active account), so name resolution needs no endpoint and no second credential.
+- `vole user backup <path>` takes a consistent copy with `VACUUM INTO` — copying
+  `users.db` by hand while the instance runs can miss the `-wal`. Measured:
+  `TestRosterIsOneDatabaseFile` backs up a live instance's roster, opens the copy and
+  resolves a renamed account and its key from it.
+
+**The system repository was withdrawn, not deferred.** `data/system.git` held the
+roster on `refs/heads/main` with a per-account `users/<ulid>/meta.json`, plus
+git-served read access for clients. It earned none of its parts: every roster change
+was a commit on a second repository that existed only for this, the client read was a
+`git fetch` of a repo that held nothing else, and the same invariants (one name, one
+key) fell out of table keys instead of a parse step. The instance landing page it was
+also meant to host is served from trees by Phase 6, so nothing else depended on it.
 
 ### Phase 4 — CI/CD
 
@@ -539,7 +559,7 @@ tag marked annotated, the download returned the bytes, and `git log vole` read
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
-  account (the roster is readable over SSH at `system.git`), and `vole request approve`
+  account (the roster is one SSH verb away, `vole-roster`), and `vole request approve`
   stops requiring `--as`. The name someone types has to match their key anyway, so
   asking for it is a trap rather than a check.
 - Filing an issue or opening a request without a clone (`--remote ssh://…`), because
@@ -689,8 +709,8 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Bad credentials return 401 with a challenge | 403 leaked repo existence and suppressed client retry |
 | 2026-10-22 | Writes move to SSH; HTTP becomes anonymous read-only | Removes password storage, login, sessions and the token table outright |
 | 2026-10-22 | Web authentication dropped; the web is read-only | Read-only content is exactly what an anonymous principal may see |
-| 2026-10-22 | Identity in `system.git`, roster on `refs/heads/main` | Public keys only; a plain clone is a complete, non-leaking backup |
-| 2026-10-22 | Roster replaced by a `trusted_keys/` directory | The git-backed version carried unused fields and ~280 lines of CAS/tree machinery; the only real loss was audit, now `data/audit.log` |
+| 2026-10-22 | Identity in `system.git`, roster on `refs/heads/main` (superseded 2026-10-23) | Public keys only; a plain clone is a complete, non-leaking backup |
+| 2026-10-22 | Roster replaced by a `trusted_keys/` directory (superseded 2026-10-23) | The git-backed version carried unused fields and ~280 lines of CAS/tree machinery; the only real loss was audit, now `data/audit.log` |
 | 2026-10-22 | `receive.maxInputSize` replaces the HTTP byte cap | git enforces it on both transports; the proxy never buffers a pack |
 | 2026-10-22 | Issues are push-based on `refs/heads/issues`, IDs are client-generated ULIDs | No authenticated web write surface exists, and a branch makes issues travel with a clone |
 | 2026-10-22 | Issue trees validated in `pre-receive` | Reject bad data at the boundary instead of rendering it |
@@ -701,7 +721,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Only the named principal may write their own approval file | A filename is not authentication; the hook compares it to the SSH identity resolved at handshake |
 | 2026-10-22 | Approval ownership checks cover modify/rename, not just add | A file that already exists can be edited to name a different commit; `--diff-filter=A` alone is bypassable |
 | 2026-10-22 | Accounts have a stable id; names are mutable and never reissued | A name is not an identity: renaming broke ACLs and orphaned approvals, and reusing a name would hand over someone's access |
-| 2026-10-22 | The roster lives in `data/system.git` on `refs/heads/main` | One authoritative copy, portable and auditable with plain git; per-repository copies would make revocation non-atomic |
+| 2026-10-22 | The roster lives in `data/system.git` on `refs/heads/main` (superseded 2026-10-23) | One authoritative copy, portable and auditable with plain git; per-repository copies would make revocation non-atomic |
 | 2026-10-22 | `gitx` scrubs git's repository-scoped environment | pre-receive sets `GIT_OBJECT_DIRECTORY`/quarantine for the pushed repo, which silently redirected a hook's git calls for other repositories |
 | 2026-10-22 | CLI accepts options after arguments, as git does | Refusing them is a local dialect; `git commit -m x path` is the shape people type |
 | 2026-10-22 | Source tarballs are generated per request, never stored | Spike D: 54 ms plain / 221 ms gzipped for a real repo, byte-identical across runs and clones; plain `tar` is the default because gzip saves 32% on binaries for 13× the CPU and its level knob does nothing |
@@ -721,6 +741,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | A run's artifact list rides the finish message | Outputs and result are one fact: a separate call leaves a window where a successful run has no artifacts, or a failed one has some |
 | 2026-10-23 | `vole pages deploy` publishes a snapshot, not a merge | A site is a build directory: merging leaves deleted pages served forever. Snapshot is a normal commit on the tip, so protection and review still apply |
 | 2026-10-23 | Pages commands ask the server (`git ls-remote`), not the clone | A local branch outlives an unpublish, so the clone describes a site that 404s; the deploy said "already published" until it looked at the server |
+| 2026-10-23 | The roster is `data/users.db`; clients read it with the `vole-roster` SSH verb | Accounts are rows, not commits: SQLite enforces "a name is issued once" and "a key belongs to one account" as table keys, and a backup is one file. The client still needs an id/name map, so it asks over the key it already pushes with instead of cloning a repository that held nothing else. Supersedes both roster rows above |
 | 2026-10-22 | A published release is immutable, admin-overridable and audited | A link whose bytes can change is worse than no link; but refusing outright leaves a mistyped tag unrepairable, so the override follows the force-push precedent: admin only, always audited |
 
 ## Open questions

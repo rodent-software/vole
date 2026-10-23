@@ -8,19 +8,20 @@ import (
 )
 
 func TestOpenNamesResolves(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "system.git")
-	if err := identity.Init(dir); err != nil {
+	path := filepath.Join(t.TempDir(), "users.db")
+	if err := identity.Init(path); err != nil {
 		t.Fatal(err)
 	}
-	s, err := identity.Open(dir)
+	s, err := identity.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Close()
 	a, err := s.Create("keenan", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := openNames(dir)(a.ID)
+	got := openNames(path)(a.ID)
 	if got != "keenan" {
 		t.Fatalf("openNames = %q, want keenan (id %s)", got, a.ID)
 	}

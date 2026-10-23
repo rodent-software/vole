@@ -210,7 +210,7 @@ func cmdInit(args []string) error {
 	}
 
 	// The instance lives in three places, and init creates all of them: config,
-	// the system repo holding the user roster, and the repos directory.
+	// the user roster database, and the repos directory.
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
@@ -218,7 +218,7 @@ func cmdInit(args []string) error {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		return err
 	}
-	if err := identity.Init(cfg.SystemRepo()); err != nil {
+	if err := identity.Init(cfg.UsersDB()); err != nil {
 		return err
 	}
 
@@ -240,7 +240,7 @@ func openStores(cfgPath string) (*stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.SystemRepo())
+	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
 	}
@@ -263,13 +263,16 @@ func (s *stores) Close() {
 	if s.index != nil {
 		s.index.Close()
 	}
+	if s.ident != nil {
+		s.ident.Close()
+	}
 }
 
 // ---------- user ----------
 
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole user create|add-key|rm-key|rename|retire|list")
+		return errors.New("usage: vole user create|add-key|rm-key|rename|retire|list|backup")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"})
@@ -351,6 +354,18 @@ func cmdUser(args []string) error {
 		}
 		fmt.Printf("retired %s\t%s\n", a.Name, a.ID)
 		fmt.Fprintln(os.Stderr, "keys stop working within 5s; the name is never reissued")
+		return nil
+
+	case "backup":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole user backup <path>")
+		}
+		if err := st.ident.Backup(f.rest[0]); err != nil {
+			return err
+		}
+		// Safe against a running instance: VACUUM INTO takes a read transaction,
+		// so the copy cannot lose the rows still sitting in the -wal file.
+		fmt.Printf("wrote %s (every account and key; nothing in it is secret)\n", f.rest[0])
 		return nil
 
 	case "list":
@@ -684,7 +699,7 @@ func cmdHook(args []string) error {
 		LFS:          lfsFromEnv(),
 		LFSWarnBytes: envInt("VOLE_LFS_WARN"),
 		AuditPath:    os.Getenv("VOLE_AUDIT"),
-		SystemRepo:   os.Getenv("VOLE_SYSTEM_REPO"),
+		UsersDB:      os.Getenv("VOLE_USERS_DB"),
 		RunsDB:       os.Getenv("VOLE_RUNS_DB"),
 		In:           os.Stdin,
 		Out:          os.Stderr,

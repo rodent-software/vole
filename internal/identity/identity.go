@@ -1,8 +1,13 @@
-// Package identity stores the user roster in git.
+// Package identity stores the user roster in SQLite.
 //
-//	data/system.git
-//	  refs/heads/main
-//	    users/<ulid>/meta.json
+// It is the one authoritative database next to the derived index (index.db) and
+// the CI queue (runs.db). A roster is small and written by a handful of operator
+// commands, so the whole thing is a handful of rows:
+//
+//	users       one row per account: stable id, current name, status, created
+//	user_names  every name an account has ever held; the primary key is what
+//	            stops a name being handed out twice
+//	user_keys   one row per authorized key, unique by fingerprint
 //
 // An account has a stable id and a mutable name. The id is what ACL entries and
 // approvals refer to, so renaming somebody touches no repository state, and a
@@ -13,15 +18,16 @@
 // account id, and every authorization decision downstream uses that id rather
 // than a name somebody chose to type.
 //
-// Nothing stored here is secret, so the repository can be cloned, copied or put
-// under configuration management without leaking anything.
+// Nothing stored here is secret (public keys only), so the database file can be
+// copied as a backup. Copy it with Backup rather than cp: the database runs in
+// WAL mode, so the newest committed rows may still be in the -wal file.
 package identity
 
 import (
-	"encoding/json"
+	"database/sql"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -29,18 +35,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/rodent-software/vole/internal/gitx"
+	_ "modernc.org/sqlite"
+
 	"github.com/rodent-software/vole/internal/id"
 	"golang.org/x/crypto/ssh"
-)
-
-const (
-	// Ref is the branch of the system repository carrying the roster.
-	Ref = "refs/heads/main"
-	// Dir is the roster subtree.
-	Dir = "users"
-
-	metaName = "/meta.json"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
@@ -71,14 +69,6 @@ type Account struct {
 
 func (a *Account) Active() bool { return a.Status == "active" }
 
-type meta struct {
-	Name    string   `json:"name"`
-	Status  string   `json:"status"`
-	Created string   `json:"created"`
-	Former  []string `json:"former_names,omitempty"`
-	Keys    []Key    `json:"keys"`
-}
-
 // Snapshot is an immutable view of the roster, swapped atomically so the SSH
 // auth callback stays a map lookup.
 type Snapshot struct {
@@ -106,22 +96,57 @@ func (s *Snapshot) Lookup(fingerprint string) (string, bool) {
 type Store struct {
 	// AuditPath, when set, receives one line per roster change.
 	AuditPath string
-	repo      *gitx.Repo
+	db        *sql.DB
+	path      string
 	snap      atomic.Pointer[Snapshot]
 }
 
-// Init creates the system repository if it is missing.
-func Init(dir string) error {
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err == nil {
-		return nil
+const schema = `
+CREATE TABLE IF NOT EXISTS users (
+  id      TEXT PRIMARY KEY,
+  name    TEXT NOT NULL UNIQUE,
+  status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_names (
+  name    TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS user_keys (
+  fingerprint TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  line        TEXT NOT NULL,
+  comment     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS user_keys_owner ON user_keys(user_id);
+`
+
+func openDB(path string) (*sql.DB, error) {
+	// _txlock=immediate makes every write transaction take the write lock up
+	// front, so a second `vole user` process waits on busy_timeout instead of
+	// failing when it tries to upgrade a read lock mid-transaction.
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+	db.SetMaxOpenConns(4)
+	return db, nil
+}
+
+// Init creates the roster database if it is missing. Running it on an existing
+// roster only re-applies the schema, which is how an upgrade adds a table.
+func Init(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	// -b main so that `git log` in the roster repository shows the roster rather
-	// than an unborn master branch.
-	if out, err := exec.Command("git", "init", "--bare", "-q", "-b", "main", dir).CombinedOutput(); err != nil {
-		return fmt.Errorf("identity: git init --bare %s: %w: %s", dir, err, out)
+	db, err := openDB(path)
+	if err != nil {
+		return fmt.Errorf("identity: %w", err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(schema); err != nil {
+		return fmt.Errorf("identity: create roster: %w", err)
 	}
 	return nil
 }
@@ -129,39 +154,44 @@ func Init(dir string) error {
 // Open loads the roster. An empty roster is valid: it means nobody can write yet.
 // A roster that does not parse is a hard error, because booting with a partial
 // roster would silently change who can authenticate.
-func Open(dir string) (*Store, error) {
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
-		if _, err := os.Stat(dir); err != nil {
-			return nil, fmt.Errorf("identity: %s is missing; run vole init", dir)
-		}
+func Open(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("identity: %s is missing; run vole init", path)
 	}
-	s := &Store{repo: gitx.Open(dir)}
+	db, err := openDB(path)
+	if err != nil {
+		return nil, fmt.Errorf("identity: %w", err)
+	}
+	s := &Store{db: db, path: path}
 	if err := s.Reload(); err != nil {
+		db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
+func (s *Store) Close() error { return s.db.Close() }
+
 func (s *Store) Snapshot() *Snapshot { return s.snap.Load() }
 
-// Dir is the system repository's path.
-func (s *Store) Dir() string { return s.repo.Dir }
+// Path is the roster database's path.
+func (s *Store) Path() string { return s.path }
+
+// Backup writes a consistent copy of the roster to dst. VACUUM INTO takes a read
+// transaction, so it is safe against a running instance and the copy is one file
+// with no -wal to lose.
+func (s *Store) Backup(dst string) error {
+	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
+	return err
+}
 
 // Reload re-reads the roster, keeping the previous snapshot if the new one does
 // not parse: a half-finished edit must not lock everybody out.
 func (s *Store) Reload() error {
-	commit, err := s.repo.RevParse(Ref)
-	if err != nil {
-		return err
-	}
-	files := map[string][]byte{}
-	if commit != "" {
-		files, err = s.repo.FlatTree(commit)
-		if err != nil {
-			return err
-		}
-	}
-	snap, err := parse(files)
+	snap, err := s.load()
 	if err != nil {
 		return err
 	}
@@ -169,66 +199,113 @@ func (s *Store) Reload() error {
 	return nil
 }
 
-func parse(files map[string][]byte) (*Snapshot, error) {
+func (s *Store) load() (*Snapshot, error) {
 	snap := &Snapshot{
 		ByID:     map[string]*Account{},
 		ByKey:    map[string]string{},
 		ByName:   map[string]*Account{},
 		Reserved: map[string]string{},
 	}
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		if strings.HasPrefix(p, Dir+"/") && strings.HasSuffix(p, metaName) {
-			paths = append(paths, p)
+	rows, err := s.db.Query(`SELECT id, name, status, created FROM users ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read roster: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a Account
+		var status string
+		var created int64
+		if err := rows.Scan(&a.ID, &a.Name, &status, &created); err != nil {
+			return nil, fmt.Errorf("identity: read roster: %w", err)
+		}
+		if !id.Valid(a.ID) {
+			return nil, fmt.Errorf("identity: %q is not a valid account id", a.ID)
+		}
+		if err := ValidateName(a.Name); err != nil {
+			return nil, fmt.Errorf("identity: account %s: %w", a.ID, err)
+		}
+		switch status {
+		case "", "active":
+			status = "active"
+		case "retired":
+		default:
+			return nil, fmt.Errorf("identity: account %s: status must be active or retired", a.ID)
+		}
+		a.Status = status
+		a.Created = time.Unix(created, 0).UTC()
+		snap.ByID[a.ID] = &a
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Every name ever held, so both the current and former names stay reserved.
+	names, err := s.db.Query(`SELECT name, user_id FROM user_names`)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read roster: %w", err)
+	}
+	defer names.Close()
+	for names.Next() {
+		var name, owner string
+		if err := names.Scan(&name, &owner); err != nil {
+			return nil, fmt.Errorf("identity: read roster: %w", err)
+		}
+		a, ok := snap.ByID[owner]
+		if !ok {
+			return nil, fmt.Errorf("identity: the name %q points at unknown account %s", name, owner)
+		}
+		if other, taken := snap.Reserved[name]; taken && other != owner {
+			return nil, fmt.Errorf("identity: the name %q is claimed by both %s and %s", name, other, owner)
+		}
+		snap.Reserved[name] = owner
+		if name != a.Name {
+			a.Former = append(a.Former, name)
 		}
 	}
-	sort.Strings(paths)
-	for _, path := range paths {
-		accountID := strings.TrimSuffix(strings.TrimPrefix(path, Dir+"/"), metaName)
-		if strings.Contains(accountID, "/") || !id.Valid(accountID) {
-			return nil, fmt.Errorf("identity: %s: %q is not a valid account id", path, accountID)
+	if err := names.Err(); err != nil {
+		return nil, err
+	}
+
+	keys, err := s.db.Query(`SELECT fingerprint, user_id, type, line, comment FROM user_keys ORDER BY fingerprint`)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read roster: %w", err)
+	}
+	defer keys.Close()
+	for keys.Next() {
+		var k Key
+		var owner string
+		if err := keys.Scan(&k.Fingerprint, &owner, &k.Type, &k.Line, &k.Comment); err != nil {
+			return nil, fmt.Errorf("identity: read roster: %w", err)
 		}
-		var m meta
-		dec := json.NewDecoder(strings.NewReader(string(files[path])))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&m); err != nil {
-			return nil, fmt.Errorf("identity: %s: %w", path, err)
+		a, ok := snap.ByID[owner]
+		if !ok {
+			return nil, fmt.Errorf("identity: key %s belongs to unknown account %s", k.Fingerprint, owner)
 		}
-		if err := ValidateName(m.Name); err != nil {
-			return nil, fmt.Errorf("identity: %s: %w", path, err)
+		if other, taken := snap.ByKey[k.Fingerprint]; taken && other != owner {
+			return nil, fmt.Errorf("identity: key %s appears under both %s and %s", k.Fingerprint, other, owner)
 		}
-		switch m.Status {
-		case "":
-			m.Status = "active"
-		case "active", "retired":
-		default:
-			return nil, fmt.Errorf("identity: %s: status must be active or retired", path)
-		}
-		created, err := time.Parse(time.RFC3339, m.Created)
-		if err != nil {
-			return nil, fmt.Errorf("identity: %s: created must be RFC3339: %w", path, err)
-		}
-		a := &Account{ID: accountID, Name: m.Name, Status: m.Status, Former: m.Former, Keys: m.Keys, Created: created.UTC()}
+		a.Keys = append(a.Keys, k)
 		if a.Active() {
+			snap.ByKey[k.Fingerprint] = owner
+		}
+	}
+	if err := keys.Err(); err != nil {
+		return nil, err
+	}
+
+	for _, a := range snap.ByID {
+		sort.Strings(a.Former)
+		sort.Slice(a.Keys, func(i, j int) bool { return a.Keys[i].Fingerprint < a.Keys[j].Fingerprint })
+		if a.Active() {
+			if other, ok := snap.ByName[a.Name]; ok {
+				return nil, fmt.Errorf("identity: two active accounts are called %q (%s and %s)", a.Name, other.ID, a.ID)
+			}
 			snap.ByName[a.Name] = a
 			snap.Count++
 		}
-		for _, n := range append([]string{a.Name}, a.Former...) {
-			if other, taken := snap.Reserved[n]; taken && other != a.ID {
-				return nil, fmt.Errorf("identity: the name %q is claimed by both %s and %s", n, other, a.ID)
-			}
-			snap.Reserved[n] = a.ID
+		if _, ok := snap.Reserved[a.Name]; !ok {
+			return nil, fmt.Errorf("identity: account %s is called %q but reserves nothing", a.ID, a.Name)
 		}
-		for _, k := range a.Keys {
-			if other, ok := snap.ByKey[k.Fingerprint]; ok && other != a.ID {
-				return nil, fmt.Errorf("identity: key %s appears under both %s and %s", k.Fingerprint, other, a.ID)
-			}
-			if a.Active() {
-				snap.ByKey[k.Fingerprint] = a.ID
-			}
-		}
-		sort.Slice(a.Keys, func(i, j int) bool { return a.Keys[i].Fingerprint < a.Keys[j].Fingerprint })
-		snap.ByID[a.ID] = a
 	}
 	return snap, nil
 }
@@ -293,23 +370,42 @@ func (s *Store) All() []*Account {
 	return out
 }
 
+// Roster returns the active accounts as id/name pairs, sorted by name. The SSH
+// server serves this to authenticated clients so `vole request` can turn a name
+// into the account id that ACLs and approvals store.
+func (s *Store) Roster() []Account {
+	var out []Account
+	for _, a := range s.All() {
+		if a.Active() {
+			out = append(out, Account{ID: a.ID, Name: a.Name})
+		}
+	}
+	return out
+}
+
 // ---------- mutations ----------
 //
-// Every change is one commit on the system repository, so `git log users'`
-// answers who changed what and when without a separate audit trail.
+// Each change is one transaction, and SQLite enforces the two invariants that
+// matter: a name is issued once and a key belongs to one account. The audit log
+// is the only history — there is no commit trail behind the rows any more.
 
-func (s *Store) update(message, actor string, mutate func(files map[string][]byte, snap *Snapshot) error) error {
-	_, err := gitx.CommitFiles(s.repo, Ref, func(files map[string][]byte) error {
-		snap, err := parse(files)
-		if err != nil {
-			return err
-		}
-		return mutate(files, snap)
-	}, message, actor)
+func (s *Store) mutate(action, account, detail string, fn func(tx *sql.Tx) error) error {
+	tx, err := s.db.Begin()
 	if err != nil {
+		return fmt.Errorf("identity: %w", err)
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
 		return err
 	}
-	return s.Reload()
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("identity: %w", err)
+	}
+	if err := s.Reload(); err != nil {
+		return err
+	}
+	s.audit(action, account, detail)
+	return nil
 }
 
 // Create adds an account with a fresh id and no keys.
@@ -317,30 +413,30 @@ func (s *Store) Create(name, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
-	var created *Account
-	err := s.update("user: create "+name, actor, func(files map[string][]byte, snap *Snapshot) error {
-		if owner, taken := snap.Reserved[name]; taken {
+	now := time.Now().UTC()
+	accountID, err := id.New(now)
+	if err != nil {
+		return nil, err
+	}
+	err = s.mutate("identity.create", accountID, name, func(tx *sql.Tx) error {
+		if owner, err := reservedBy(tx, name); err != nil {
+			return err
+		} else if owner != "" {
 			return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a retired or former name is never handed out twice", name, owner)
 		}
-		now := time.Now().UTC()
-		accountID, err := id.New(now)
-		if err != nil {
-			return err
+		if _, err := tx.Exec(`INSERT INTO users(id, name, status, created) VALUES(?,?, 'active', ?)`,
+			accountID, name, now.Unix()); err != nil {
+			return fmt.Errorf("identity: create %s: %w", name, err)
 		}
-		a := &Account{ID: accountID, Name: name, Status: "active", Created: now}
-		raw, err := marshal(a)
-		if err != nil {
-			return err
+		if _, err := tx.Exec(`INSERT INTO user_names(name, user_id) VALUES(?,?)`, name, accountID); err != nil {
+			return fmt.Errorf("identity: create %s: %w", name, err)
 		}
-		files[Dir+"/"+accountID+metaName] = raw
-		created = a
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.audit("identity.create", created.ID, created.Name)
-	return created, nil
+	return s.Find(accountID)
 }
 
 // Rename changes the name on an account. The old name stays reserved forever, so
@@ -349,58 +445,57 @@ func (s *Store) Rename(idOrName, newName, actor string) (*Account, error) {
 	if err := ValidateName(newName); err != nil {
 		return nil, err
 	}
-	var renamed *Account
-	err := s.update("user: rename "+idOrName+" to "+newName, actor, func(files map[string][]byte, snap *Snapshot) error {
-		a, err := find(snap, idOrName)
+	var accountID string
+	err := s.mutate("identity.rename", idOrName, newName, func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
 		if a.Name == newName {
 			return fmt.Errorf("identity: %s is already called %q", a.ID, newName)
 		}
-		if owner, taken := snap.Reserved[newName]; taken && owner != a.ID {
+		if owner, err := reservedBy(tx, newName); err != nil {
+			return err
+		} else if owner != "" && owner != a.ID {
 			return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused", newName, owner)
 		}
-		a.Former = append(append([]string{}, a.Former...), a.Name)
-		a.Name = newName
-		raw, err := marshal(a)
-		if err != nil {
-			return err
+		if _, err := tx.Exec(`UPDATE users SET name=? WHERE id=?`, newName, a.ID); err != nil {
+			return fmt.Errorf("identity: rename %s: %w", a.ID, err)
 		}
-		files[Dir+"/"+a.ID+metaName] = raw
-		renamed = a
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO user_names(name, user_id) VALUES(?,?)`, newName, a.ID); err != nil {
+			return fmt.Errorf("identity: rename %s: %w", a.ID, err)
+		}
+		accountID = a.ID
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.audit("identity.rename", renamed.ID, renamed.Name)
-	return renamed, nil
+	return s.Find(accountID)
 }
 
 // Retire disables an account. Its keys stop authenticating at the next reload and
 // its name is never reissued.
 func (s *Store) Retire(idOrName, actor string) (*Account, error) {
-	var retired *Account
-	err := s.update("user: retire "+idOrName, actor, func(files map[string][]byte, snap *Snapshot) error {
-		a, err := find(snap, idOrName)
+	var accountID string
+	err := s.mutate("identity.retire", idOrName, "", func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
-		a.Status = "retired"
-		raw, err := marshal(a)
-		if err != nil {
-			return err
+		if a.Status == "retired" {
+			return fmt.Errorf("identity: %s is already retired", a.Name)
 		}
-		files[Dir+"/"+a.ID+metaName] = raw
-		retired = a
+		if _, err := tx.Exec(`UPDATE users SET status='retired' WHERE id=?`, a.ID); err != nil {
+			return fmt.Errorf("identity: retire %s: %w", a.ID, err)
+		}
+		accountID = a.ID
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.audit("identity.retire", retired.ID, retired.Name)
-	return retired, nil
+	return s.Find(accountID)
 }
 
 // AddKey attaches an authorized_keys line to an account and returns its
@@ -412,97 +507,107 @@ func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
 		return "", fmt.Errorf("identity: not an SSH public key: %w", err)
 	}
 	fp := ssh.FingerprintSHA256(pub)
-	err = s.update("user: add key "+fp, actor, func(files map[string][]byte, snap *Snapshot) error {
-		a, err := find(snap, idOrName)
+	err = s.mutate("identity.add-key", idOrName, fp+" "+comment, func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
-		if owner, taken := snap.ByKey[fp]; taken && owner != a.ID {
+		var owner string
+		err = tx.QueryRow(`SELECT u.name FROM user_keys k JOIN users u ON u.id=k.user_id WHERE k.fingerprint=?`, fp).Scan(&owner)
+		switch {
+		case err == nil && owner == a.Name:
+			return fmt.Errorf("identity: %s already has that key", a.Name)
+		case err == nil:
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("identity: read keys: %w", err)
 		}
-		for _, k := range a.Keys {
-			if k.Fingerprint == fp {
-				return fmt.Errorf("identity: %s already has that key", a.Name)
-			}
+		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line, comment) VALUES(?,?,?,?,?)`,
+			fp, a.ID, pub.Type(), line, comment); err != nil {
+			return fmt.Errorf("identity: add key: %w", err)
 		}
-		a.Keys = append(a.Keys, Key{Fingerprint: fp, Type: pub.Type(), Line: line, Comment: comment})
-		raw, err := marshal(a)
-		if err != nil {
-			return err
-		}
-		files[Dir+"/"+a.ID+metaName] = raw
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	s.audit("identity.add-key", idOrName, fp+" "+comment)
 	return fp, nil
 }
 
 // RemoveKey revokes one key. An exact fingerprint or a unique prefix is accepted.
 func (s *Store) RemoveKey(idOrName, fingerprint, actor string) error {
-	err := s.update("user: remove key "+fingerprint, actor, func(files map[string][]byte, snap *Snapshot) error {
-		a, err := find(snap, idOrName)
+	return s.mutate("identity.remove-key", idOrName, fingerprint, func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
-		var kept []Key
-		found := 0
-		for _, k := range a.Keys {
-			if k.Fingerprint == fingerprint || strings.HasPrefix(k.Fingerprint, fingerprint) {
-				found++
-				continue
+		rows, err := tx.Query(`SELECT fingerprint FROM user_keys WHERE user_id=?`, a.ID)
+		if err != nil {
+			return fmt.Errorf("identity: read keys: %w", err)
+		}
+		var matched []string
+		for rows.Next() {
+			var fp string
+			if err := rows.Scan(&fp); err != nil {
+				rows.Close()
+				return fmt.Errorf("identity: read keys: %w", err)
 			}
-			kept = append(kept, k)
+			if fp == fingerprint || strings.HasPrefix(fp, fingerprint) {
+				matched = append(matched, fp)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
 		}
 		switch {
-		case found == 0:
+		case len(matched) == 0:
 			return fmt.Errorf("identity: %s has no key %s", a.Name, fingerprint)
-		case found > 1:
-			return fmt.Errorf("identity: %q matches %d keys of %s; give more of the fingerprint", fingerprint, found, a.Name)
+		case len(matched) > 1:
+			return fmt.Errorf("identity: %q matches %d keys of %s; give more of the fingerprint", fingerprint, len(matched), a.Name)
 		}
-		a.Keys = kept
-		raw, err := marshal(a)
-		if err != nil {
-			return err
+		if _, err := tx.Exec(`DELETE FROM user_keys WHERE fingerprint=?`, matched[0]); err != nil {
+			return fmt.Errorf("identity: remove key: %w", err)
 		}
-		files[Dir+"/"+a.ID+metaName] = raw
 		return nil
 	})
+}
+
+// reservedBy returns the account id holding name, or "" when the name is unused.
+func reservedBy(tx *sql.Tx, name string) (string, error) {
+	var owner string
+	err := tx.QueryRow(`SELECT user_id FROM user_names WHERE name=?`, name).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
 	if err != nil {
-		return err
+		return "", fmt.Errorf("identity: read names: %w", err)
 	}
-	s.audit("identity.remove-key", idOrName, fingerprint)
-	return nil
+	return owner, nil
 }
 
-func find(snap *Snapshot, idOrName string) (*Account, error) {
-	if a, ok := snap.ByID[idOrName]; ok {
-		return a, nil
+// findTx resolves an id (any status) or an active name inside a transaction.
+func findTx(tx *sql.Tx, idOrName string) (*Account, error) {
+	var a Account
+	var created int64
+	err := tx.QueryRow(`SELECT id, name, status, created FROM users WHERE id=?`, idOrName).
+		Scan(&a.ID, &a.Name, &a.Status, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRow(`SELECT id, name, status, created FROM users WHERE name=? AND status='active'`, idOrName).
+			Scan(&a.ID, &a.Name, &a.Status, &created)
 	}
-	if a, ok := snap.ByName[idOrName]; ok {
-		return a, nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("identity: no active account %q", idOrName)
 	}
-	return nil, fmt.Errorf("identity: no active account %q", idOrName)
-}
-
-func marshal(a *Account) ([]byte, error) {
-	b, err := json.MarshalIndent(meta{
-		Name:    a.Name,
-		Status:  a.Status,
-		Created: a.Created.UTC().Format(time.RFC3339),
-		Former:  a.Former,
-		Keys:    a.Keys,
-	}, "", "  ")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
-	return append(b, '\n'), nil
+	a.Created = time.Unix(created, 0).UTC()
+	return &a, nil
 }
 
-// audit appends one line describing a roster change. The git history is the real
-// record; this is for operators grepping one file.
+// audit appends one line describing a roster change. The database holds the
+// roster; this file is the only record of who changed it and when.
 func (s *Store) audit(action, account, detail string) {
 	if s.AuditPath == "" {
 		return

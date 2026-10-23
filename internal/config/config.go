@@ -82,11 +82,11 @@ func Load(path string) (*Config, error) {
 
 func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
-// SystemRepo is the instance repository: the user roster lives on its main
-// branch, and later the instance's landing page will live there too.
-func (c *Config) SystemRepo() string { return filepath.Join(c.DataDir, "system.git") }
+// UsersDB is the authoritative user roster: accounts, the names they have ever
+// held, and their SSH keys. It is not derived and not rebuildable.
+func (c *Config) UsersDB() string { return filepath.Join(c.DataDir, "users.db") }
 
-// AuditLog records privileged operations. Roster history also lives in git.
+// AuditLog records privileged operations, including every roster change.
 func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
 
