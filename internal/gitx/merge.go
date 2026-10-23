@@ -69,3 +69,14 @@ func parseMergeTree(out string) []string {
 	}
 	return paths
 }
+
+// MergeBase is the commit where two histories diverged, which is the "old" side of
+// a three-dot review: what the branch changed relative to, not the tip it will be
+// merged onto.
+func (r *Repo) MergeBase(a, b string) (string, error) {
+	out, errs, err := r.run(nil, "merge-base", a, b)
+	if err != nil {
+		return "", fmt.Errorf("merge-base %s %s: %w: %s", a, b, err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}

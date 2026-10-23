@@ -1260,6 +1260,121 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	}
 }
 
+// TestReviewCommentAnchorsALine: a review comment can name the line it is about,
+// on either side of the diff, and it is glued to the *content* it saw — the blob
+// id — so it stays current while that file is untouched and is marked stale the
+// moment the file changes, instead of sliding to a line that now says something
+// else.
+func TestReviewCommentAnchorsALine(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"code.txt": "a\nb\nc\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"code.txt": "a\nFEATURE\nc\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "rationale\n"),
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+
+	// New side: the line in the head's copy of the file.
+	out, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "why FEATURE?",
+		"--path", "code.txt", "--line", "2")
+	if err != nil {
+		t.Fatalf("anchored comment: %v\n%s", err, errs)
+	}
+	newCm := strings.TrimSpace(out)
+	serverFile := func(path string) string {
+		text, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "show", "refs/heads/vole:"+path)
+		return text
+	}
+	wantBlob, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "rev-parse", head+":code.txt")
+	wantBlob = strings.TrimSpace(wantBlob)
+	got := serverFile("requests/" + reqID + "/comments/" + newCm + ".md")
+	for _, want := range []string{"path: code.txt", "side: new", "line: 2", "blob: " + wantBlob} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("the anchor is missing %q:\n%s", want, got)
+		}
+	}
+	// The page puts a marker on that line and labels the card with where it points.
+	_, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "keenan commented") || !strings.Contains(body, "#c-"+newCm) {
+		t.Fatalf("the diff has no marker for the comment:\n%s", body)
+	}
+	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") {
+		t.Fatalf("the comment card does not name its line:\n%s", body)
+	}
+
+	// Old side: a line of the file as it stood at the merge base.
+	out, errs, err = f.cli(clone, "request", "comment", reqID, "-m", "the old middle line",
+		"--path", "code.txt", "--line", "2", "--side", "old")
+	if err != nil {
+		t.Fatalf("anchored comment (old side): %v\n%s", err, errs)
+	}
+	oldCm := strings.TrimSpace(out)
+	mergeBase, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "merge-base", "refs/heads/main", head)
+	oldBlob, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"rev-parse", strings.TrimSpace(mergeBase)+":code.txt")
+	if got := serverFile("requests/" + reqID + "/comments/" + oldCm + ".md"); !strings.Contains(got, "blob: "+strings.TrimSpace(oldBlob)) {
+		t.Fatalf("the old side anchor does not name the merge-base blob:\n%s", got)
+	}
+
+	// A line that is not in the file is refused before anything is pushed.
+	before := f.serverIssues(t)
+	if _, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "past the end",
+		"--path", "code.txt", "--line", "99"); err == nil {
+		t.Fatal("a line past the end of the file was accepted")
+	} else if !strings.Contains(errs, "past the end") {
+		t.Fatalf("unhelpful refusal: %s", errs)
+	}
+	if f.serverIssues(t) != before {
+		t.Fatal("a refused anchor moved the branch")
+	}
+
+	// A new head changes that file, so the new-side comment is stale while the
+	// old-side one still points at content that has not moved.
+	next, nextHead := func() (string, string) {
+		if err := os.WriteFile(filepath.Join(feature, "code.txt"), []byte("a\nFEATURE v2\nc\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, errs, err := runGit(t, feature, "commit", "-qam", "v2"); err != nil {
+			t.Fatalf("commit: %s", errs)
+		}
+		if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+			t.Fatalf("push: %s", errs)
+		}
+		out, _, _ := runGit(t, feature, "rev-parse", "HEAD")
+		return feature, strings.TrimSpace(out)
+	}()
+	// The new commit reached the clone by pushing it from elsewhere, so fetch before
+	// naming it.
+	if _, errs, err := f.git(clone, "fetch", "-q", "origin", "feature"); err != nil {
+		t.Fatalf("fetch: %s", errs)
+	}
+	if _, errs, err := f.cli(clone, "request", "update", reqID, "--head", nextHead); err != nil {
+		t.Fatalf("request update: %v\n%s", err, errs)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "the file has changed since this comment") {
+		t.Fatalf("a moved file did not make the anchored comment stale:\n%s", body)
+	}
+	if strings.Contains(body, "#c-"+newCm+`">keenan commented`) {
+		t.Fatalf("the stale comment kept its marker:\n%s", body)
+	}
+	_ = next
+}
+
 func (f *fixture) serverIssues(t *testing.T) string {
 	t.Helper()
 	out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),

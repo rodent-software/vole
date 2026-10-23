@@ -62,6 +62,8 @@ var (
 	// typo rather than a new kind of label. Kept in step with
 	// identity.ValidateName by TestAssigneeRuleMatchesAccountNames.
 	assigneeRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+	// blobRE is a full git object id, which is what an anchor records.
+	blobRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 type Issue struct {
@@ -82,6 +84,26 @@ type Comment struct {
 	Author  string
 	Created time.Time
 	Body    string
+	// Anchor, when set, says which line of which file the comment is about. It is
+	// only meaningful on a review thread — the issue page ignores it — but it is
+	// part of the comment's file so that a comment and its subject travel together
+	// and one reader covers both.
+	Anchor *Anchor
+}
+
+// Anchor points a comment at one line of one file, as that file stood when the
+// comment was written. Blob is the id of the content reviewed, which is what makes
+// "has this changed since?" answerable without a second index: the same file at a
+// later head has the same blob id, so the comment stays current while the file is
+// untouched and is marked stale the moment it changes — rather than sliding to a
+// line that now says something else.
+type Anchor struct {
+	Path string
+	// Side is "new" for the head's copy of the file, "old" for the merge-base's:
+	// commenting on a deleted line is the point of reviewing a deletion.
+	Side string
+	Line int
+	Blob string
 }
 
 func (i *Issue) Open() bool { return i.State == "open" }
@@ -270,6 +292,10 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	var m struct {
 		Author  string `yaml:"author"`
 		Created string `yaml:"created"`
+		Path    string `yaml:"path"`
+		Side    string `yaml:"side"`
+		Line    int    `yaml:"line"`
+		Blob    string `yaml:"blob"`
 	}
 	if err := frontmatter.Decode(head, &m); err != nil {
 		return c, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
@@ -287,7 +313,37 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	}
 	c.Created = t.UTC()
 	c.Body = strings.TrimLeft(body, "\n")
+	if prob := applyAnchor(&c, m.Path, m.Side, m.Line, m.Blob, path); prob != "" {
+		return c, prob
+	}
 	return c, ""
+}
+
+// applyAnchor validates the four anchor fields as a set: an anchor is all of them
+// or none, and a half-written one is a mistake rather than a comment on line zero.
+func applyAnchor(c *Comment, path, side string, line int, blob, file string) string {
+	if path == "" {
+		if side != "" || line != 0 || blob != "" {
+			return fmt.Sprintf("%s: an anchor needs a path (path, side, line and blob go together)", file)
+		}
+		return ""
+	}
+	if strings.HasPrefix(path, "/") || strings.Contains(path, "..") || path != strings.TrimSpace(path) {
+		return fmt.Sprintf("%s: anchor path %q must be relative to the repository root", file, path)
+	}
+	switch side {
+	case "new", "old":
+	default:
+		return fmt.Sprintf("%s: anchor side must be \"new\" (the head) or \"old\" (the merge base), got %q", file, side)
+	}
+	if line < 1 {
+		return fmt.Sprintf("%s: anchor line must be 1 or more, got %d", file, line)
+	}
+	if !blobRE.MatchString(blob) {
+		return fmt.Sprintf("%s: anchor blob must be the full 40-character blob id of the content reviewed", file)
+	}
+	c.Anchor = &Anchor{Path: path, Side: side, Line: line, Blob: blob}
+	return ""
 }
 
 // ValidationError carries every problem found in one tree, so a push is rejected

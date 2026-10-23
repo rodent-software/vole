@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -228,6 +229,15 @@ func RenderComment(c *Comment) ([]byte, error) {
 	d := frontmatter.New()
 	d.Word("author", c.Author)
 	d.Word("created", c.Created.UTC().Format(time.RFC3339))
+	if c.Anchor != nil {
+		// The anchor goes after the header fields so a reader that only wants the
+		// thread still sees author and time first, and one added anchor is one
+		// added block rather than a rewritten line.
+		d.Word("path", c.Anchor.Path)
+		d.Word("side", c.Anchor.Side)
+		d.Word("line", strconv.Itoa(c.Anchor.Line))
+		d.Word("blob", c.Anchor.Blob)
+	}
 	return d.Bytes(strings.TrimRight(c.Body, "\n"))
 }
 

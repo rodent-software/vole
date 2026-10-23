@@ -203,6 +203,69 @@ func TestAssigneeRoundTrip(t *testing.T) {
 	}
 }
 
+// TestAnchorRoundTrips: an anchored comment is four extra fields on the same file
+// shape, and the writer and reader have to agree about all of them.
+func TestAnchorRoundTrips(t *testing.T) {
+	c := &Comment{
+		ID:      idB,
+		Author:  "keenan",
+		Created: time.Date(2026, 10, 23, 9, 0, 0, 0, time.UTC),
+		Body:    "this line is wrong\n",
+		Anchor: &Anchor{
+			Path: "internal/hook/hook.go",
+			Side: "new",
+			Line: 412,
+			Blob: "0123456789abcdef0123456789abcdef01234567",
+		},
+	}
+	raw, err := RenderComment(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, prob := ParseComment(idB, string(raw), "issues/"+idA+"/comments/"+idB+".md")
+	if prob != "" {
+		t.Fatalf("parse: %s\n%s", prob, raw)
+	}
+	if got.Anchor == nil {
+		t.Fatalf("the anchor was lost:\n%s", raw)
+	}
+	if *got.Anchor != *c.Anchor {
+		t.Fatalf("anchor = %+v, want %+v", *got.Anchor, *c.Anchor)
+	}
+	// A comment with no anchor stays a comment with no anchor.
+	plain, err := RenderComment(&Comment{ID: idC, Author: "keenan", Created: c.Created, Body: "hi\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), "path:") {
+		t.Fatalf("an anchorless comment grew an anchor:\n%s", plain)
+	}
+}
+
+// TestAnchorMustBeWhole: half an anchor, or one pointing outside the repository,
+// is a mistake that would render as a link to nowhere.
+func TestAnchorMustBeWhole(t *testing.T) {
+	const blob = "0123456789abcdef0123456789abcdef01234567"
+	cases := []struct{ name, head string }{
+		{"line alone", "author: keenan\ncreated: 2026-10-23T09:00:00Z\nline: 4\n"},
+		{"path without line", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: a.go\nside: new\n"},
+		{"bad side", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: a.go\nside: middle\nline: 4\nblob: " + blob + "\n"},
+		{"line zero", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: a.go\nside: new\nline: 0\nblob: " + blob + "\n"},
+		{"short blob", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: a.go\nside: new\nline: 4\nblob: abc123\n"},
+		{"absolute path", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: /etc/passwd\nside: new\nline: 4\nblob: " + blob + "\n"},
+		{"escaping path", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: ../secret\nside: new\nline: 4\nblob: " + blob + "\n"},
+	}
+	for _, c := range cases {
+		_, prob := ParseComment(idB, "---\n"+c.head+"---\nbody\n", "requests/"+idA+"/comments/"+idB+".md")
+		if prob == "" {
+			t.Fatalf("%s was accepted", c.name)
+		}
+		if !strings.Contains(prob, "comments/"+idB+".md") {
+			t.Fatalf("%s: refusal does not name the file: %s", c.name, prob)
+		}
+	}
+}
+
 // TestAuthorOfReadsAnyMetadataFile: the hook asks this before letting anybody
 // change a comment, so it has to read an author out of a file whose other fields
 // belong to a different entity — an issue file's title, state and labels are not

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ func requestUsage() string {
   new      --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
   list     [--state open|closed]
   show     <id>
-  comment  <id> [-m <text> | -F <file>]
+  comment  <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
   edit-comment | rm-comment <id> <comment-id> [-m <text> | -F <file>]
   update   <id> [--head <rev>] [-m <text> | -F <file>]
   approve  <id> [--as <user>]
@@ -41,6 +42,9 @@ func cmdRequest(args []string) error {
 		{long: "message", short: "m"},
 		{long: "file", short: "F"},
 		{long: "as"},
+		{long: "path"},
+		{long: "line"},
+		{long: "side"},
 		{long: "state"},
 		{long: "remote"},
 		{long: "format"},
@@ -143,10 +147,30 @@ func cmdRequest(args []string) error {
 		}
 
 		if sub == "comment" {
+			// An anchor is all of path, line and side; a half anchor is a mistake.
+			path := strings.TrimSpace(f.one("path"))
+			anchor := (*issues.Anchor)(nil)
+			if path != "" {
+				line, convErr := strconv.Atoi(f.one("line"))
+				if convErr != nil || line < 1 {
+					return usagef("--path needs --line <n> (the line the comment is about)")
+				}
+				side := f.one("side")
+				if side == "" {
+					side = "new"
+				}
+				anchor, err = anchorFor(c, r, path, line, side)
+				if err != nil {
+					return err
+				}
+			} else if f.given("line") || f.given("side") {
+				return usagef("--line and --side only mean something with --path")
+			}
 			cm, err := requests.NewComment(body, author, time.Now())
 			if err != nil {
 				return err
 			}
+			cm.Anchor = anchor
 			reapply := func() error { return requests.AddComment(c.git, r.ID, cm, author) }
 			if err := reapply(); err != nil {
 				return err
@@ -399,6 +423,55 @@ func resolveRequestCommentID(c *branchCLI, requestID, given string) (string, err
 	default:
 		return "", fmt.Errorf("%q matches %d comments: %s", given, len(matches), strings.Join(matches, ", "))
 	}
+}
+
+// anchorFor computes the anchor a review comment will carry: the blob of the file
+// on the side being reviewed, and a check that the line exists in it. It requires
+// the commits in the clone — the reviewer was looking at them — and says so rather
+// than writing an anchor it cannot compute.
+func anchorFor(c *branchCLI, r *requests.Request, path string, line int, side string) (*issues.Anchor, error) {
+	if side != "new" && side != "old" {
+		return nil, usagef("--side must be new (the head's file) or old (what it changed from)")
+	}
+	head, _ := c.git.RevParse(r.Head)
+	if head == "" {
+		return nil, fmt.Errorf("%s is not in this clone; git fetch %s before commenting on a line",
+			shortID(r.Head), c.remote)
+	}
+	commit := head
+	if side == "old" {
+		base := ""
+		for _, ref := range []string{"refs/remotes/" + c.remote + "/" + r.Base, "refs/heads/" + r.Base} {
+			if sha, _ := c.git.RevParse(ref); sha != "" {
+				base = sha
+				break
+			}
+		}
+		if base == "" {
+			return nil, fmt.Errorf("cannot find %s in this clone; it is the old side of the review (git fetch %s)", r.Base, c.remote)
+		}
+		mb, err := c.git.MergeBase(base, head)
+		if err != nil || mb == "" {
+			return nil, fmt.Errorf("cannot find where %s diverged from %s", r.Base, shortID(head))
+		}
+		commit = mb
+	}
+	blob, err := c.git.RevParseAny(commit + ":" + path)
+	if err != nil || blob == "" {
+		return nil, fmt.Errorf("%s does not exist on the %s side (%s)", path, side, shortID(commit))
+	}
+	content, err := c.git.BlobBySHA(blob)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Count(string(content), "\n")
+	if !strings.HasSuffix(string(content), "\n") && len(content) > 0 {
+		lines++
+	}
+	if line > lines {
+		return nil, fmt.Errorf("%s has %d line(s) on the %s side; --line %d is past the end", path, lines, side, line)
+	}
+	return &issues.Anchor{Path: path, Side: side, Line: line, Blob: blob}, nil
 }
 
 // resolveHead turns a branch, tag or commit into the full id the approval will

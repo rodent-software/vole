@@ -58,6 +58,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 .diff tr.del td.ln{color:var(--bad)}
 .conflict{color:var(--bad)}
 .diff tr.hunk td{color:var(--muted);background:var(--card);padding:.25rem .5rem;font-size:.78rem}
+.diff tr.note td{background:rgba(110,168,254,.07);padding:.15rem .5rem .3rem;font-size:.78rem}
+.diff tr.note a.label{color:var(--accent);border-color:var(--accent)}
 .diff .binary{padding:.7rem .8rem;color:var(--muted);font-size:.85rem}
 </style>
 </head>
@@ -226,6 +228,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
       <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
       <td class="code">{{.Text}}</td>
     </tr>
+    {{if .Comments}}<tr class="note"><td colspan="3">{{range .Comments}}<a class="label" href="#c-{{.ID}}">{{.Author}} commented</a>{{end}}</td></tr>{{end}}
     {{end}}
     {{end}}
   </table>
@@ -325,7 +328,10 @@ labels, then the body as markdown, which you can write with any editor.</p>
 <h2>{{len .Comments}} comment(s)</h2>
 {{range .Comments}}
 <div class="card" id="c-{{.ID}}">
-  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}</p>
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}
+  {{if .Anchor}}· on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)
+  {{if not .Current}}· <span class="conflict">the file has changed since this comment</span>{{end}}{{end}}
+  </p>
   <article class="md">{{.Body}}</article>
 </div>
 {{else}}
@@ -402,7 +408,10 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 <h2>Discussion</h2>
 {{range .Comments}}
 <div class="card" id="c-{{.ID}}">
-  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}</p>
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}
+  {{if .Anchor}}· on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)
+  {{if not .Current}}· <span class="conflict">the file has changed since this comment</span>{{end}}{{end}}
+  </p>
   <article class="md">{{.Body}}</article>
 </div>
 {{else}}

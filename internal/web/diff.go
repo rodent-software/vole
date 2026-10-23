@@ -40,6 +40,16 @@ type diffLine struct {
 	OldNo int
 	NewNo int
 	Text  string
+	// Comments are review comments anchored to this line, filled in by the request
+	// view rather than by the parser: a marker links to the thread, it does not
+	// duplicate it.
+	Comments []diffComment
+}
+
+// diffComment is the marker for a review comment on one line.
+type diffComment struct {
+	ID     string
+	Author string
 }
 
 var (

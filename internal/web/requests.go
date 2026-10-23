@@ -132,13 +132,80 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	}
 	// The review thread. Comments arrive by push, so they cross the same markdown
 	// boundary every other pushed body does — sanitised, never rendered raw.
+	//
+	// An anchored comment names a line and the blob it saw. Whether it is still
+	// about that content is answered here rather than trusted from the file: one
+	// rev-parse per distinct (side, path) is a handful for a review thread, and it
+	// is exact where the diff's abbreviated ids would need prefix matching.
 	type renderedComment struct {
 		requests.Comment
 		Body template.HTML
+		// Current reports whether the file still holds the content this comment was
+		// written about. A stale comment keeps its place in the thread and loses its
+		// marker on the diff, because a marker on a line that has changed points at
+		// something the comment never saw.
+		Current bool
+	}
+	head := req.Head
+	baseTip := ""
+	if req.Base != "" {
+		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil {
+			baseTip = tip
+		}
+	}
+	mergeBase := ""
+	if baseTip != "" && head != "" {
+		if mb, err := m.Git().MergeBase(baseTip, head); err == nil {
+			mergeBase = mb
+		}
+	}
+	blobs := map[string]string{}
+	currentBlob := func(side, path string) string {
+		key := side + "|" + path
+		if blob, ok := blobs[key]; ok {
+			return blob
+		}
+		commit := head
+		if side == "old" {
+			commit = mergeBase
+		}
+		blob := ""
+		if commit != "" {
+			blob, _ = m.Git().RevParseAny(commit + ":" + path)
+		}
+		blobs[key] = blob
+		return blob
 	}
 	comments := make([]renderedComment, 0, len(req.Comments))
 	for _, cm := range req.Comments {
-		comments = append(comments, renderedComment{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)})
+		rc := renderedComment{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)}
+		if cm.Anchor != nil {
+			rc.Current = currentBlob(cm.Anchor.Side, cm.Anchor.Path) == cm.Anchor.Blob
+		}
+		comments = append(comments, rc)
+	}
+	// A marker on the line each current anchored comment is about. The side decides
+	// which path and which line number: a comment on a deleted line belongs to the
+	// file as it stood at the merge base.
+	for i := range files {
+		f := &files[i]
+		for h := range f.Hunks {
+			lines := f.Hunks[h].Lines
+			for l := range lines {
+				for _, rc := range comments {
+					if rc.Anchor == nil || !rc.Current {
+						continue
+					}
+					path, no := f.NewPath, lines[l].NewNo
+					if rc.Anchor.Side == "old" {
+						path, no = f.OldPath, lines[l].OldNo
+					}
+					if path == rc.Anchor.Path && no == rc.Anchor.Line {
+						lines[l].Comments = append(lines[l].Comments, diffComment{ID: rc.ID, Author: rc.Author})
+					}
+				}
+			}
+		}
 	}
 	added, removed := diffSummary(files)
 

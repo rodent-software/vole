@@ -264,6 +264,20 @@ A comment belongs to whoever wrote it: only that account can change or delete it
 and an admin override is audited. The thread shows on the request page with an
 anchor per comment (`#c-<ulid>`), so a remark can be linked.
 
+A comment can also point at a line, on either side of the diff:
+
+```sh
+vole request comment <id> -m "this drops the check" --path internal/auth.go --line 88
+vole request comment <id> -m "and this was the old line" --path internal/auth.go --line 88 --side old
+```
+
+The anchor records the *content* that was reviewed (the blob id), not the line
+number, so the comment stays attached to what it was written about: the request page
+marks the line while the file is unchanged, and marks the comment "the file has
+changed since this comment" once it moves. The CLI needs the commits in the clone —
+it prints `git fetch` rather than writing an anchor it cannot compute, and it
+refuses a line past the end of the file.
+
 ```sh
 vole acl protect demo refs/heads/main   # protect a branch
 vole acl approvals demo 2               # require two approvals (default 1)
