@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -42,6 +43,12 @@ type Config struct {
 	// PagesCacheBytes caps the in-memory blob cache. The cache is required, not an
 	// optimisation: cold git reads are ~1.2 ms p50, warm ones 0.075 ms.
 	PagesCacheBytes int64 `toml:"pages_cache_bytes"`
+	// PublicURL is where this instance is reachable from a browser, when that is
+	// knowable: "https://forge.example.com" behind a proxy, or the listen address
+	// on a LAN. It is optional and used for one thing — telling a client where to
+	// read what it just wrote (the CLI prints the URL of an issue or comment it
+	// created). Empty means the CLI prints ids only, which it did before.
+	PublicURL string `toml:"public_url"`
 
 	Path string `toml:"-"`
 }
@@ -111,6 +118,10 @@ func (c *Config) Lease() time.Duration {
 func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }
 func (c *Config) SSHHostKey() string  { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
 
+// BaseURL is PublicURL without a trailing slash, so a caller can append
+// "/r/<repo>/issues/<id>" without thinking about it.
+func (c *Config) BaseURL() string { return strings.TrimRight(c.PublicURL, "/") }
+
 // Sample renders a starter config for `vole init`.
 func Sample() string {
 	return `# Vole configuration
@@ -123,6 +134,11 @@ http_addr = "127.0.0.1:8080"
 
 # The only write transport. Identity is the SSH key presented at handshake.
 ssh_addr = "127.0.0.1:2222"
+
+# Where a browser reads this instance, if that differs from http_addr — a proxy
+# endpoint, or a LAN address. Optional: the CLI uses it to print the page for
+# something it just created. Trailing slash is ignored.
+# public_url = "https://forge.example.com"
 
 # Reject individual blobs above this size (pre-receive). Point people at
 # git-lfs instead.

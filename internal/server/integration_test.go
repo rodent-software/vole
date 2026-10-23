@@ -303,6 +303,22 @@ func (f *fixture) get(path string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
+// cli runs the built binary in dir as the owner. A null global git config means
+// a developer's own identity cannot change what a test sees.
+func (f *fixture) cli(dir string, args ...string) (string, string, error) {
+	f.t.Helper()
+	cmd := exec.Command(binPath, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"USER=keenan")
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	return out.String(), errb.String(), err
+}
+
 // TestPushOverSSHThenReadOverBothTransports is the core loop: writes need a key,
 // reads do not.
 func TestPushOverSSHThenReadOverBothTransports(t *testing.T) {
@@ -553,6 +569,11 @@ func TestIssuePushedThenRendered(t *testing.T) {
 	}
 	if !strings.Contains(body, "<code>code</code>") {
 		t.Fatal("inline code was not rendered")
+	}
+	// An empty thread prints the command that fills it: the web is read-only, so
+	// telling somebody "no comments" and stopping is a dead end.
+	if !strings.Contains(body, "vole issue comment "+testIssueID) {
+		t.Fatalf("the empty comment state does not print the command:\n%s", body)
 	}
 	// The repo page advertises the count.
 	if _, body := f.get("/r/" + f.repo); !strings.Contains(body, "Issues") {
@@ -827,11 +848,88 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	}
 }
 
-// TestRequestCLIResolvesNamesOverSSH: the roster is server-side SQLite, so a clone
-// has no copy of it to read. `vole request new --author <name>` has to ask the
-// instance over the SSH channel it pushes on, and the request it writes must carry
-// the account id the server authenticated rather than the name it was given.
-func TestRequestCLIResolvesNamesOverSSH(t *testing.T) {
+// TestWhoAmIAnswersFromTheInstance is the fix for a name guessed from git config.
+// `user.name` on a real developer machine is "Keenan Nemetz", which sanitises to
+// `keenan-nemetz` — an account that does not exist — and the old CLI stamped that
+// on every issue it filed, silently. The key is the identity; the instance is the
+// only thing that knows which account it belongs to.
+func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.PublicURL = "http://forge.test" })
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	// The trap, exactly as it looks on a normal machine.
+	if _, errs, err := runGit(t, clone, "config", "user.name", "Keenan Nemetz"); err != nil {
+		t.Fatalf("config: %s", errs)
+	}
+
+	out, errs, err := f.cli(clone, "whoami")
+	if err != nil {
+		t.Fatalf("whoami: %v\n%s", err, errs)
+	}
+	if got := strings.TrimSpace(out); got != "keenan" {
+		t.Fatalf("whoami = %q, want the account name keenan", got)
+	}
+	out, _, err = f.cli(clone, "whoami", "--id")
+	if err != nil {
+		t.Fatalf("whoami --id: %v", err)
+	}
+	if got := strings.TrimSpace(out); got != f.ownerID {
+		t.Fatalf("whoami --id = %q, want %q", got, f.ownerID)
+	}
+
+	// A filed issue is authored by the account, not by the guess, and the command
+	// says where to read it.
+	out, errs, err = f.cli(clone, "issue", "new", "--title", "who am I")
+	if err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	id := strings.Fields(out)[0]
+	raw, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"show", "refs/heads/vole:issues/"+id+"/issue.md")
+	if err != nil {
+		t.Fatalf("read the issue from the server: %v\n%s", err, raw)
+	}
+	if !strings.Contains(raw, "author: keenan\n") {
+		t.Fatalf("the issue was not authored by the account:\n%s", raw)
+	}
+	if strings.Contains(raw, "keenan-nemetz") {
+		t.Fatalf("the git-config guess reached the branch:\n%s", raw)
+	}
+	want := "http://forge.test/r/" + f.repo + "/issues/" + id
+	if !strings.Contains(errs, want) {
+		t.Fatalf("the CLI did not print where to read it (%q):\n%s", want, errs)
+	}
+
+	// A comment prints a permalink that resolves: the page carries the anchor.
+	out, errs, err = f.cli(clone, "issue", "comment", id, "-m", "a reply")
+	if err != nil {
+		t.Fatalf("comment: %v\n%s", err, errs)
+	}
+	cid := strings.TrimSpace(out)
+	if !strings.Contains(errs, want+"#c-"+cid) {
+		t.Fatalf("the comment permalink is wrong:\n%s", errs)
+	}
+	_, page := f.get("/r/" + f.repo + "/issues/" + id)
+	if !strings.Contains(page, `id="c-`+cid+`"`) {
+		t.Fatalf("the page has no anchor for %s:\n%s", cid, page)
+	}
+
+	// The typed name is gone: a name you can type is a name you can get wrong.
+	if _, errs, err := f.cli(clone, "issue", "new", "--title", "x", "--author", "wilbur"); err == nil {
+		t.Fatalf("--author is still accepted: %s", errs)
+	}
+}
+
+// TestReadCommandsNeedNoIdentity: `issue list` and `issue show` read the branch,
+// so they must keep working where the instance cannot be reached at all.
+func TestReadCommandsNeedNoIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
@@ -842,26 +940,40 @@ func TestRequestCLIResolvesNamesOverSSH(t *testing.T) {
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
 		t.Fatalf("clone: %s", errs)
 	}
+	if out, errs, err := f.cli(clone, "issue", "new", "--title", "offline read", "-m", "body"); err != nil {
+		t.Fatalf("issue new: %v (%s)", err, errs)
+	} else if fields := strings.Fields(out); len(fields) > 0 {
+		// The instance goes away; the branch is still here.
+		f.srv.SSH.Close()
+		out, errs, err := f.cli(clone, "issue", "list")
+		if err != nil {
+			t.Fatalf("issue list needs the instance but should not: %v\n%s", err, errs)
+		}
+		if !strings.Contains(out, "offline read") {
+			t.Fatalf("issue list lost the issue:\n%s", out)
+		}
+	}
+}
 
-	run := func(args ...string) (string, string, error) {
-		cmd := exec.Command(binPath, args...)
-		cmd.Dir = clone
-		cmd.Env = append(os.Environ(),
-			"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
-			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-			"USER=keenan")
-		var out, errb bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errb
-		err := cmd.Run()
-		return out.String(), errb.String(), err
+// TestRequestAuthorComesFromTheKey: a request records the account that opened it,
+// and there is no flag for saying otherwise. `--author` was a name you could typo
+// into a round trip; the key already answers the question.
+func TestRequestAuthorComesFromTheKey(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	if _, errs, err := runGit(t, clone, "config", "user.name", "Keenan Nemetz"); err != nil {
+		t.Fatalf("config: %s", errs)
 	}
 
-	// A name the roster does not know fails before anything is pushed.
-	if _, errs, err := run("request", "new", "--title", "nobody", "-m", "x", "--author", "nobody"); err == nil {
-		t.Fatalf("an unknown author was accepted: %s", errs)
-	}
-
-	out, errs, err := run("request", "new", "--title", "Roster over SSH", "-m", "body", "--author", "keenan")
+	out, errs, err := f.cli(clone, "request", "new", "--title", "author from the key", "-m", "body")
 	if err != nil {
 		t.Fatalf("request new: %v\n%s", err, errs)
 	}
@@ -869,20 +981,73 @@ func TestRequestCLIResolvesNamesOverSSH(t *testing.T) {
 	if len(fields) == 0 {
 		t.Fatalf("no request id printed: %q", out)
 	}
-	id := fields[0]
-
-	// What landed on the server names the account id, so the name was resolved
-	// from the roster rather than passed through.
 	raw, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"show", "refs/heads/vole:requests/"+id+"/request.md")
+		"show", "refs/heads/vole:requests/"+fields[0]+"/request.md")
 	if err != nil {
 		t.Fatalf("read request from the server: %v\n%s", err, raw)
 	}
-	if !strings.Contains(raw, `author: keenan`) {
-		t.Fatalf("request lost the author name:\n%s", raw)
+	if !strings.Contains(raw, "author: keenan\n") {
+		t.Fatalf("request author is not the account:\n%s", raw)
 	}
-	if !strings.Contains(raw, `author_id: `+f.ownerID) {
+	if !strings.Contains(raw, "author_id: "+f.ownerID) {
 		t.Fatalf("request author_id is not the account id %s:\n%s", f.ownerID, raw)
+	}
+	if strings.Contains(raw, "keenan-nemetz") {
+		t.Fatalf("the git-config guess reached the request:\n%s", raw)
+	}
+	if _, errs, err := f.cli(clone, "request", "new", "--title", "x", "--author", "wilbur"); err == nil {
+		t.Fatalf("--author is still accepted: %s", errs)
+	}
+}
+
+// TestAURLRemoteIsFetchedBeforeWriting: `git init` plus `--remote ssh://…` is how
+// somebody reports a bug without cloning. It used to work once per repository and
+// then fail — the fetch was skipped for a URL, so the second writer pushed from a
+// tip it had never updated, and the retry reported a "lost race" that never
+// happened and re-applied onto the same stale base.
+func TestAURLRemoteIsFetchedBeforeWriting(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	fresh := func() string {
+		dir := t.TempDir()
+		if _, errs, err := runGit(t, dir, "init", "-q", "-b", "main"); err != nil {
+			t.Fatalf("init: %v: %s", err, errs)
+		}
+		return dir
+	}
+	url := f.sshURL(f.repo)
+	for i, dir := range []string{fresh(), fresh()} {
+		if _, errs, err := f.cli(dir, "issue", "new", "--title", fmt.Sprintf("from repo %d", i), "--remote", url); err != nil {
+			t.Fatalf("repo %d could not write through a URL: %v\n%s", i, err, errs)
+		}
+	}
+	// The second write only lands if it fetched first, so both being on the branch
+	// is the assertion.
+	_, body := f.get("/r/" + f.repo + "/issues")
+	for _, want := range []string{"from repo 0", "from repo 1"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("%q is missing from the branch:\n%s", want, body)
+		}
+	}
+}
+
+// TestEmptyStatesPrintAWorkingCommand: every empty page is somebody's first
+// minute with the instance, and four of the five things they might want to do are
+// writes the web cannot take. The page has to hand them the command.
+func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	for _, c := range []struct{ path, want string }{
+		{"/r/" + f.repo + "/issues", "vole issue new --title"},
+		{"/r/" + f.repo + "/requests", "vole request new --title"},
+	} {
+		code, body := f.get(c.path)
+		if code != 200 {
+			t.Fatalf("%s: %d", c.path, code)
+		}
+		if !strings.Contains(body, c.want) {
+			t.Fatalf("%s does not print %q:\n%s", c.path, c.want, body)
+		}
 	}
 }
 

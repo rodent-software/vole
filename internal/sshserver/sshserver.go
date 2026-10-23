@@ -57,6 +57,9 @@ type Config struct {
 	// PagesRef is the branch a site is served from. The runner needs it because the
 	// workflow cannot know instance configuration.
 	PagesRef string
+	// PublicURL is where a browser reads this instance, handed to `vole-whoami` so
+	// the CLI can print a link to what it just created. Empty is fine.
+	PublicURL string
 }
 
 type Server struct {
@@ -229,8 +232,20 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		exit(ch, 0)
 		return
 	}
+	// `vole whoami` asks the instance which account the presented key is. That
+	// mapping exists only here: a client's git config holds a name somebody typed,
+	// and guessing from it is how an issue ends up filed by an account that does
+	// not exist. The third field is where a browser reads this instance, empty
+	// when the operator has not set public_url — the caller that asks "who am I"
+	// is usually the same one that wants to print a link to what it just wrote.
+	if len(argv) == 1 && argv[0] == "vole-whoami" {
+		req.Reply(true, nil)
+		fmt.Fprintf(ch, "%s	%s	%s\n", accountID, s.cfg.Identity.Name(accountID), s.cfg.PublicURL)
+		exit(ch, 0)
+		return
+	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack and vole-roster are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-roster, vole-whoami and vole-runner are available")
 		return
 	}
 	verb := argv[0]

@@ -66,15 +66,21 @@ func newBranchCLI(remote, ref string) (*branchCLI, error) {
 	return c, nil
 }
 
-// fetch resets the local branch to the remote's. It is called before a
-// write and again after a lost push race, where discarding our local commit and
-// re-applying the change on the new tip is cheaper than merging: every entity is
-// its own file, so re-applying cannot conflict.
+// fetch resets the local branch to the remote's. It is called before a write and
+// again after a lost push race, where discarding our local commit and re-applying
+// the change on the new tip is cheaper than merging: every entity is its own
+// file, so re-applying cannot conflict.
+//
+// A URL is a remote in its own right. Skipping the fetch for one is what made
+// `--remote ssh://…` write on a branch that had never been brought up to date:
+// the push was then rejected as a lost race that had not happened, and the retry
+// re-applied onto the same stale tip and failed saying "already exists".
 func (c *branchCLI) fetch() error {
-	if !hasRemote(c.git.Dir, c.remote) {
-		return nil
+	target := c.remote
+	if !isRemoteURL(target) && !hasRemote(c.git.Dir, target) {
+		return nil // nothing named to fetch from; the commit stays local
 	}
-	cmd := exec.Command("git", "fetch", "--quiet", c.remote,
+	cmd := exec.Command("git", "fetch", "--quiet", target,
 		"+"+c.ref+":"+c.ref)
 	cmd.Dir = c.git.Dir
 	var stderr bytes.Buffer
@@ -137,7 +143,8 @@ func (c *branchCLI) commitAndPush(noPush bool, reapply func() error) error {
 	// A URL is a remote in its own right: a CI runner pushes to one without the clone
 	// having configured it as a named remote.
 	if !isRemoteURL(c.remote) && !hasRemote(c.git.Dir, c.remote) {
-		fmt.Fprintf(os.Stderr, "no remote named %q; committed locally\n", c.remote)
+		fmt.Fprintf(os.Stderr, "no remote named %q; committed locally. Push with: git push <remote> %s\n",
+			c.remote, c.ref)
 		return nil
 	}
 
@@ -322,7 +329,6 @@ func cmdIssue(args []string) error {
 		{long: "assign", short: "a"},
 		{long: "unassign"},
 		{long: "assignee"},
-		{long: "author"},
 		{long: "state"},
 		{long: "remote"},
 		{long: "format"},
@@ -341,13 +347,16 @@ func cmdIssue(args []string) error {
 	if err != nil {
 		return err
 	}
-	author := sanitizeAuthor(f.one("author"))
-	if author == "" {
-		author = c.author
-		// An explicit --author may legitimately be an unnormalisable string.
-		if f.one("author") != "" {
-			author = strings.TrimSpace(f.one("author"))
-		}
+	// Reading needs no identity: `issue list` and `issue show` work in a clone
+	// with no network. Writing does, because the author is the account the key
+	// resolves to — not a name guessed from git config.
+	var who *actor
+	if sub != "list" && sub != "show" {
+		who, _ = resolveActor(c)
+	}
+	author := ""
+	if who != nil {
+		author = who.Name
 	}
 	noPush := f.has("no-push")
 
@@ -374,8 +383,16 @@ func cmdIssue(args []string) error {
 		if err := reapply(); err != nil {
 			return err
 		}
+		// The id and the link are printed once the write has landed: announcing a
+		// page for a push that failed is worse than a slower confirmation.
+		if err := c.commitAndPush(noPush, reapply); err != nil {
+			return err
+		}
 		fmt.Printf("%s\t%s\n", iss.ID, iss.Title)
-		return c.commitAndPush(noPush, reapply)
+		if u := who.page("issues", iss.ID, ""); u != "" {
+			fmt.Fprintf(os.Stderr, "filed at %s\n", u)
+		}
+		return nil
 
 	case "comment":
 		if len(f.rest) != 1 {
@@ -400,10 +417,14 @@ func cmdIssue(args []string) error {
 		if err := reapply(); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "commented on %s\n", id)
 		if err := c.commitAndPush(noPush, reapply); err != nil {
 			return err
 		}
+		note := "commented on " + id
+		if u := who.page("issues", id, "c-"+cm.ID); u != "" {
+			note += " at " + u
+		}
+		fmt.Fprintln(os.Stderr, note)
 		// The id goes to stdout because `edit-comment` and `rm-comment` take one,
 		// and an id nobody can see is an id nobody can use.
 		fmt.Println(cm.ID)

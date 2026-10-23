@@ -303,9 +303,11 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{else if .Filtered}}
 <p class="muted">No issues match that filter.</p>
 {{else}}
-<p class="muted">No issues yet. An issue is one file on the <code>vole</code> branch:
+<p class="muted">No issues yet. From a clone of this repository:
+<code>vole issue new --title "..." -m "..."</code></p>
+<p class="muted">An issue is also just a file on the <code>vole</code> branch:
 <code>issues/&lt;ulid&gt;/issue.md</code> — a frontmatter block with the title, state and
-labels, then the body as markdown.</p>
+labels, then the body as markdown, which you can write with any editor.</p>
 {{end}}
 {{template "footer" .}}
 {{end}}
@@ -321,12 +323,13 @@ labels, then the body as markdown.</p>
 <article class="md">{{.Description}}</article>
 <h2>{{len .Comments}} comment(s)</h2>
 {{range .Comments}}
-<div class="card">
+<div class="card" id="c-{{.ID}}">
   <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}</p>
   <article class="md">{{.Body}}</article>
 </div>
 {{else}}
-<p class="muted">No comments yet.</p>
+<p class="muted">No comments yet. From a clone of this repository:
+<code>vole issue comment {{.Issue.ID}} -m "..."</code></p>
 {{end}}
 {{if .Backlinks}}
 <h2>Referenced in commits</h2>
@@ -373,7 +376,9 @@ labels, then the body as markdown.</p>
   {{end}}
 </table>
 {{else}}
-<p class="muted">No change requests. A request is a directory on the <code>vole</code> branch:
+<p class="muted">No change requests. From a clone of this repository:
+<code>vole request new --title "..." --base main</code></p>
+<p class="muted">A request is also just a directory on the <code>vole</code> branch:
 <code>requests/&lt;ulid&gt;/request.md</code> naming the <code>base</code> branch and the <code>head</code>
 commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each approver.</p>
 {{end}}

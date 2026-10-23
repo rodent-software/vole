@@ -585,14 +585,25 @@ tag marked annotated, the download returned the bytes, and `git log vole` read
 
 Planned:
 
-- Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
-  account (the roster is one SSH verb away, `vole-roster`), and `vole request approve`
-  stops requiring `--as`. The name someone types has to match their key anyway, so
-  asking for it is a trap rather than a check.
-- Filing an issue or opening a request without a clone (`--remote ssh://…`), because
-  "clone the repository to report a bug" is the roughest edge in the current flow.
-- Navigation and empty states: repo tabs with counts, breadcrumbs everywhere, and an
-  empty state that prints the exact command that fills it.
+- ✅ **Identity without ceremony.** `vole whoami` asks the instance which account
+  the key resolves to (`vole-whoami` over the same SSH channel), and `vole issue`
+  and `vole request` stamp that account's name on what they write. `--author` is
+  gone from both: a name you can type is a name you can get wrong, and the old
+  default — `git config user.name`, sanitised — turned "Keenan Nemetz" into
+  `keenan-nemetz`, an account that does not exist, silently. The fallback when the
+  instance cannot be reached is the git-config guess **with a warning**, because a
+  `--no-push` run on a train still has to commit something. `vole request approve
+  --as <user>` still exists; it is the one remaining place a name can be typed, and
+  the hook refuses a forged approval anyway.
+- ✅ **Filing an issue or opening a request without a clone** (`--remote ssh://…`).
+  It worked once per repository and then failed, because `fetch` skipped a URL:
+  the push came from a tip that had never been updated and the retry reported a
+  "lost race" that had not happened. A URL is now fetched like a named remote, so
+  `git init` in an empty directory plus a URL is a working filing path (measured by
+  two repositories that never clone, both landing).
+- ✅ **Empty states print the command that fills them**, and `new`/`comment` print
+  the page they wrote when `public_url` is set. Repo tabs with counts and
+  breadcrumbs everywhere are still open.
 - Per-file history (`/commits/<ref>/<path>`), so "when did this change" is one click.
 
 Releases: decisions and what is left. Design settled by
@@ -776,6 +787,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | An edit that changes nothing is not a commit | `vole issue assign` on an already-assigned person would otherwise add an empty commit to a linear branch, and a script that reruns has to be idempotent without growing the log. `Update` reports `ErrNoChange` and the branch does not move |
 | 2026-10-23 | A comment is edited in place, deleted by removing its file, and has no `edited` field | The file is the comment: keeping the path keeps the id, the thread order and one `git log -p -- <path>` that answers "what did it say". A deleted comment leaves its text in history, which is honest — redaction is still an admin force-push — and a flat ULID-keyed thread has no replies to orphan. `edited:` would repeat the argument that dropped `updated`: a line rewritten on every edit, when the commit already carries the time |
 | 2026-10-23 | Comment authorship is checked against the old blob, and only for comments | The old blob was validated when it landed; the new one is whatever the pusher wrote, so comparing it would let anyone adopt a comment by editing its author line in the same push. Restricting the rule to comments is deliberate: `state`, `labels` and `assignees` are shared fields and a maintainer who cannot close or assign someone else's issue has no triage. Admins may still repair a thread, audited |
+| 2026-10-23 | The author of a metadata write is the account the key resolves to, asked with `vole-whoami`; `--author` is gone | `git config user.name` is a name somebody typed for commits: "Keenan Nemetz" sanitises to `keenan-nemetz`, which is not an account, so every issue filed from a normal machine was attributed to nobody and nothing complained. The instance is the only place that maps a key to an account, and it is one SSH verb away on the connection already open. A fallback exists for `--no-push` with the instance unreachable, and it warns loudly rather than guessing silently |
+| 2026-10-23 | A remote given as an SSH URL is fetched like a named one | Skipping the fetch for a URL is what made `--remote ssh://…` write on a branch that had never been updated: the first write in a fresh repository succeeded (nothing to fast-forward from) and every later one failed as a "lost race" that never happened, re-applying on the same stale tip and reporting "already exists". `git init` plus a URL is now the real no-clone filing path |
+| 2026-10-23 | The instance tells the client where it is served (`public_url`), so a command can print the page it wrote | A command that answers with an id leaves the reader to assemble a URL, and the instance is the only party that knows its own address behind a proxy. Optional: unset means ids only, which is what it printed before |
 
 ## Open questions
 

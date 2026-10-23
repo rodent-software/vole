@@ -37,7 +37,6 @@ func cmdRequest(args []string) error {
 		{long: "head", short: "H"},
 		{long: "message", short: "m"},
 		{long: "file", short: "F"},
-		{long: "author"},
 		{long: "as"},
 		{long: "state"},
 		{long: "remote"},
@@ -57,17 +56,20 @@ func cmdRequest(args []string) error {
 	if err != nil {
 		return err
 	}
-	author := sanitizeAuthor(f.one("author"))
-	if author == "" {
-		author = c.author
-		if f.one("author") != "" {
-			author = strings.TrimSpace(f.one("author"))
-		}
+	// The author of a request is the account the key resolves to. Reading needs
+	// no identity; writing does.
+	var who *actor
+	var whoErr error
+	if sub != "list" && sub != "show" {
+		who, whoErr = resolveActor(c)
+	}
+	author := ""
+	if who != nil {
+		author = who.Name
 	}
 	noPush := f.has("no-push")
-	// Names are typed on the command line; ids are what gets stored. The roster
-	// travels in git, so the client can resolve one to the other without asking
-	// the server anything.
+	// Approvals are keyed by account id, so `approve --as` still needs the id for
+	// a name. The roster is one SSH verb away, on the same key.
 	ros, rosterErr := loadRoster(c.git.Dir, c.remote)
 
 	switch sub {
@@ -88,14 +90,10 @@ func cmdRequest(args []string) error {
 		if err != nil {
 			return err
 		}
-		if rosterErr != nil {
-			return rosterErr
+		if whoErr != nil {
+			return fmt.Errorf("cannot resolve your account for a change request: %w", whoErr)
 		}
-		authorID, err := ros.idFor(author)
-		if err != nil {
-			return err
-		}
-		r, err := requests.New(title, body, author, authorID, base, head, time.Now())
+		r, err := requests.New(title, body, author, who.ID, base, head, time.Now())
 		if err != nil {
 			return err
 		}
@@ -103,8 +101,14 @@ func cmdRequest(args []string) error {
 		if err := reapply(); err != nil {
 			return err
 		}
+		if err := c.commitAndPush(noPush, reapply); err != nil {
+			return err
+		}
 		fmt.Printf("%s\t%s\t%s\t%s\n", r.ID, r.Base, shortID(r.Head), r.Title)
-		return c.commitAndPush(noPush, reapply)
+		if u := who.page("requests", r.ID, ""); u != "" {
+			fmt.Fprintf(os.Stderr, "opened at %s\n", u)
+		}
+		return nil
 
 	case "list":
 		list, err := requests.Load(c.git, requests.Ref)

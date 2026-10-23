@@ -99,6 +99,13 @@ git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 Repositories are private by default. A private repo is a `404` on the web and
 over HTTP — not a `403` — so the read-only surface never confirms that it exists.
 
+Nothing in the configuration knows where the instance is reachable from outside,
+so tell it once if the web is served through a proxy or another address:
+
+```toml
+public_url = "https://forge.example.com"   # optional; the CLI prints links to it
+```
+
 ## Filing an issue
 
 An issue is one file on the `vole` branch. No client tooling is required:
@@ -145,6 +152,7 @@ The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L
 Or use the CLI, which is the same thing with the paperwork done:
 
 ```sh
+vole whoami                                   # which account your key is; no guessing
 vole issue new --title "Nothing renders on the docs page" -m "Steps..." -l bug -a wilbur
 vole issue comment -m "Also affects search" 01M5JR2JK29KKMAA1T9MDNTPBP   # prints the comment id
 vole issue edit-comment 01M5JR2JK29KKMAA1T9MDNTPBP 01M5N1PRC4GJPZNEEG8PR8J4D6 -m "Corrected."
@@ -171,9 +179,23 @@ Options come before arguments — `vole issue comment -m text <id>`, not the oth
 way round — and a usage mistake exits 129, as git does.
 
 The CLI writes the files, commits to the `issues` branch, validates locally and
-pushes. `#<ulid>` in a body links to that issue, and commits whose message
-mentions an id are listed as backlinks on the issue. The list page filters by
-state and label and searches titles and bodies.
+pushes. Its author is the account your key resolves to — the CLI asks the instance
+once (`vole-whoami`) instead of trusting `git config user.name`, which on a normal
+machine is a real name that is not an account name. There is no `--author` flag to
+get wrong.
+
+A repository with no configured remote works too: `git init` in an empty directory
+and pass the URL.
+
+```sh
+git init bug-report && cd bug-report
+vole issue new --title "the docs page is blank" --remote ssh://git@forge.example.com/demo.git
+```
+
+`#<ulid>` in a body links to that issue, and commits whose message mentions an id
+are listed as backlinks on the issue. The list page filters by state, label and
+assignee, and searches titles and bodies. When `public_url` is set, `new` and
+`comment` print the page they wrote, and the comment link lands on that comment.
 
 A comment is `issues/<id>/comments/<ulid>.md` with `author` and `created`
 frontmatter. Closing an issue is editing `state` to `closed`. The push is

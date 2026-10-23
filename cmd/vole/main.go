@@ -82,6 +82,7 @@ Usage:
   vole release attach <tag> <file>...
   vole pages deploy|status|unpublish [--branch <name>]
   vole gc [--dry-run] [--grace duration]
+  vole whoami [--id] [--remote <name>]
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
   vole runner --remote ssh://git@host:port
@@ -130,6 +131,8 @@ func run(args []string) error {
 		return cmdPages(args[1:])
 	case "gc":
 		return cmdGC(args[1:])
+	case "whoami":
+		return cmdWhoami(args[1:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 		return nil

@@ -95,6 +95,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Runs:         runStore,
 		Lease:        cfg.Lease(),
 		PagesRef:     cfg.PagesRef,
+		PublicURL:    cfg.BaseURL(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)
