@@ -81,7 +81,8 @@ func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 	if _, err := f.srv.Runs.Enqueue(running); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.srv.Runs.Lease(f.ownerID, []string{f.repo}, time.Minute, 1, now); err != nil {
+	if _, err := f.srv.Runs.Lease(runs.LeaseRequest{Owner: f.ownerID,
+		Repos: []string{f.repo}, TTL: time.Minute, MaxPerRepo: 1}, now); err != nil {
 		t.Fatal(err)
 	}
 	waiting := queuedRun("01WAITINGRUN00000000000000", f.repo, "waiting", now)

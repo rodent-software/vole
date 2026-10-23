@@ -34,6 +34,7 @@ const leaseWait = 25 * time.Second
 
 func runnerUsage() string {
 	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path] [--key path]
+                     [--repos name]...
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
@@ -51,7 +52,10 @@ repository's runner allowlist (vole acl runners) cannot report at all.
   --once   run one job, then exit (useful for a container that is scheduled per job)
   --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
   --key    private key to sign results with (default: -i from $VOLE_SSH_COMMAND or
-           $GIT_SSH_COMMAND, else ~/.ssh/id_ed25519)`
+           $GIT_SSH_COMMAND, else ~/.ssh/id_ed25519)
+  --repos  only take jobs for these repositories (repeatable). It narrows what the
+           account's runner allowlist grants; it can never add to it. Without it a
+           runner takes any repository it is allowed to run.`
 }
 
 type runnerStep struct {
@@ -106,6 +110,9 @@ type runnerArtifact struct {
 type runnerRequest struct {
 	Op  string `json:"op"`
 	Run string `json:"run"`
+	// Repos is the --repos filter, sent with every lease. The server intersects it
+	// with what the account's allowlists grant, so it can only narrow.
+	Repos []string `json:"repos,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do"; the server caps it. It is what makes an idle runner cost a parked channel
 	// rather than a query every couple of seconds.
@@ -124,6 +131,10 @@ type runnerReply struct {
 	Account string   `json:"account,omitempty"`
 	Name    string   `json:"name,omitempty"`
 	Keys    []string `json:"keys,omitempty"`
+	// Repos are the repositories this account may run jobs for. A runner answers the
+	// "ping" with these so a --repos filter can be checked against them at startup:
+	// a filter that matches nothing would otherwise look exactly like a quiet instance.
+	Repos []string `json:"repos,omitempty"`
 }
 
 // cmdRunner leases and executes CI jobs. The protocol runs over an SSH channel
@@ -131,7 +142,7 @@ type runnerReply struct {
 // is: no separate credential, nothing stored.
 func cmdRunner(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
-		flagSpec{long: "key"}, flagSpec{long: "once", boolean: true})
+		flagSpec{long: "key"}, flagSpec{long: "repos"}, flagSpec{long: "once", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -180,15 +191,28 @@ func cmdRunner(args []string) error {
 	if err := checkSigningKey(who, fingerprint); err != nil {
 		return err
 	}
+	// --repos narrows the account's grant. Check it against the grant now: a filter that
+	// matches nothing is indistinguishable from a quiet instance, so it would idle
+	// forever while looking healthy. This is the same class of refusal as the key check
+	// above — cheaper to find at startup than after a build that never arrives.
+	if err := checkRepoFilter(f.all("repos"), who); err != nil {
+		return err
+	}
 	sess.account, sess.name, sess.fingerprint = who.Account, who.Name, fingerprint
-	fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
-		who.Name, fingerprint)
+	sess.repos = f.all("repos")
+	if len(sess.repos) > 0 {
+		fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s, only taking %s; waiting for work\n",
+			who.Name, fingerprint, strings.Join(sess.repos, ", "))
+	} else {
+		fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
+			who.Name, fingerprint)
+	}
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
 		// runner instead of a query every couple of seconds. A one-shot runner asks
 		// once and leaves.
-		req := runnerRequest{Op: "lease"}
+		req := runnerRequest{Op: "lease", Repos: sess.repos}
 		if !f.has("once") {
 			req.Wait = int(leaseWait.Seconds())
 		}
@@ -241,6 +265,44 @@ type runnerSession struct {
 	// names it, and the gate refuses a record whose signer is not the pusher.
 	account string
 	name    string
+	// repos is the --repos filter, sent with every lease. It is what the operator
+	// asked for, not the effective list: the server intersects it with the grant on
+	// each request, so an allowlist edit takes effect without a restart.
+	repos []string
+}
+
+// checkRepoFilter refuses a --repos filter that can never match. A name the server
+// did not grant is dropped by the intersection rather than refused — an operator may
+// reasonably name a repository before it exists — but a filter whose names are *all*
+// outside the grant is a typo or a permissions problem, and it would otherwise present
+// as a runner that connected happily and never did anything.
+func checkRepoFilter(asked []string, who runnerReply) error {
+	if len(asked) == 0 {
+		if len(who.Repos) == 0 {
+			// Not an error: an allowlist nobody has written yet is a normal state, and it
+			// takes effect without a restart. Say so instead of idling silently.
+			fmt.Fprintf(os.Stderr, "vole runner: %s may not run jobs for any repository yet; "+
+				"waiting (an admin allows it with `vole acl runners <repo> --add %s`)\n",
+				who.Name, who.Name)
+		}
+		return nil
+	}
+	granted := make(map[string]bool, len(who.Repos))
+	for _, r := range who.Repos {
+		granted[r] = true
+	}
+	for _, r := range asked {
+		if granted[r] {
+			return nil
+		}
+	}
+	allowed := "none"
+	if len(who.Repos) > 0 {
+		allowed = strings.Join(who.Repos, ", ")
+	}
+	return fmt.Errorf("--repos %s matches nothing %s may run (allowed: %s); "+
+		"a runner can only narrow what its account is allowed",
+		strings.Join(asked, ", "), who.Name, allowed)
 }
 
 // checkSigningKey is the refusal that has to happen before work, not after it: the

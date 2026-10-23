@@ -47,6 +47,12 @@ const (
 type runnerRequest struct {
 	Op  string `json:"op"`
 	Run string `json:"run"`
+	// Repos narrows this session's leases to the repositories the runner was started
+	// for (--repos). It is applied as an intersection with what the account's runner
+	// allowlists grant, so it can only subtract: a runner cannot ask its way into a
+	// repository no allowlist names. Empty means "no narrowing", which keeps the list
+	// following allowlist edits instead of freezing it at connect time.
+	Repos []string `json:"repos,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
 	// run the job it was started for, not to wait for the next one.
@@ -110,6 +116,11 @@ type runnerReply struct {
 	Account string   `json:"account,omitempty"`
 	Name    string   `json:"name,omitempty"`
 	Keys    []string `json:"keys,omitempty"`
+	// Repos are the repositories this account may run jobs for, sent with "ping" so
+	// a runner started with --repos can find out at startup that its filter matches
+	// nothing — a typo it would otherwise discover as a permanently idle runner —
+	// instead of after the first build that never arrived.
+	Repos []string `json:"repos,omitempty"`
 }
 
 // serveRunner answers one runner session until it disconnects.
@@ -162,11 +173,16 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				}
 				repos, reposAt = list, now
 			}
+			// --repos narrows the grant. The intersection is computed here rather than
+			// trusted from the runner, so the worst a hostile client can do is ask for
+			// nothing — never for a repository no allowlist gave it.
+			want := narrow(repos, req.Repos)
 			// Take the wake-up before asking, so a run queued between the lease and the
 			// wait closes a channel somebody is holding. Asking first and waiting second
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
-			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, cfg.MaxJobsPerRepo, now)
+			lease := runs.LeaseRequest{Owner: owner, Repos: want, TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo}
+			run, err := cfg.Runs.Lease(lease, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 				continue
@@ -182,7 +198,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				}
 				// Ask again rather than assume: the wake-up may belong to a job another
 				// runner took first, and a lease is the only thing that hands work out.
-				run, err = cfg.Runs.Lease(owner, repos, cfg.Lease, cfg.MaxJobsPerRepo, time.Now().UTC())
+				run, err = cfg.Runs.Lease(lease, time.Now().UTC())
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 					continue
@@ -345,6 +361,13 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 					reply.Keys = append(reply.Keys, k.Fingerprint)
 				}
 			}
+			// What this account may run, so a runner started with --repos can say at
+			// startup that its filter matches nothing rather than idling in silence.
+			if granted, gerr := s.runnableRepos(accountID); gerr == nil {
+				reply.Repos = granted
+			} else {
+				cfg.Log.Warn("runner: cannot list runnable repositories", "user", user, "err", gerr)
+			}
 			_ = enc.Encode(reply)
 
 		default:
@@ -374,4 +397,31 @@ func (s *Server) runnableRepos(accountID string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// narrow keeps only the repositories a runner asked for, and is the whole of what
+// --repos is allowed to do. The granted list is what the account's runner allowlists
+// produce; the asked list comes from the client. Intersecting them means the worst a
+// client can do is run less than it was allowed to — the alternative, honouring the
+// client's list, would make an SSH flag an access-control decision.
+//
+// An empty asked list means "no narrowing" rather than "nothing": that is what a runner
+// without --repos sends, and it keeps such a runner following allowlist edits instead
+// of freezing its list at connect time. Asked names that were never granted simply
+// disappear, which the runner reports on startup because it can see both lists.
+func narrow(granted, asked []string) []string {
+	if len(asked) == 0 {
+		return granted
+	}
+	want := make(map[string]bool, len(asked))
+	for _, r := range asked {
+		want[r] = true
+	}
+	out := make([]string, 0, len(granted))
+	for _, r := range granted {
+		if want[r] {
+			out = append(out, r)
+		}
+	}
+	return out
 }

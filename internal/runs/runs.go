@@ -497,20 +497,39 @@ func (s *Store) ForgetRepo(repo string) error {
 	return err
 }
 
-// Lease takes the oldest queued run in one of repos and hands it to owner until
-// ttl elapses. It reports nil when there is nothing to do — the normal answer for
-// a long-polling runner.
-//
-// maxPerRepo bounds how many jobs one repository may have running at once; zero
-// means no bound. A repository at its cap is skipped rather than blocking the
-// lease, so the other repositories an account may run are still served, and nil
-// then means "work exists, but not for you yet" rather than "nothing to do" — the
-// distinction Finish's wake-up exists for.
-func (s *Store) Lease(owner string, repos []string, ttl time.Duration, maxPerRepo int, now time.Time) (*Run, error) {
-	if len(repos) == 0 {
+// LeaseRequest is what a runner asks the queue for. It is a struct rather than a
+// parameter list because it holds lists of names: two adjacent []string arguments
+// transposed positionally would silently change what a runner is willing to run,
+// and nothing would fail until somebody noticed the wrong machine was busy.
+type LeaseRequest struct {
+	// Owner is the account the SSH channel authenticated as. It is what a heartbeat
+	// and a finish are checked against, so a lease cannot be reported by a party
+	// that did not take it.
+	Owner string
+	// Repos are the repositories this runner asks to be given work for. It may only
+	// narrow: the caller intersects it with what the account's allowlists grant, so
+	// naming a repository here can never reach one the account may not run. Empty
+	// means "no narrowing", which is what a runner without --repos sends and what
+	// keeps its list following allowlist edits instead of freezing at connect time.
+	Repos []string
+	// TTL is how long the lease lasts without a heartbeat.
+	TTL time.Duration
+	// MaxPerRepo bounds how many jobs one repository may have running at once; zero
+	// means no bound. A repository at its cap is skipped rather than blocking the
+	// lease, so the other repositories a runner may take are still served, and nil
+	// then means "work exists, but not for you yet" rather than "nothing to do" —
+	// the distinction Finish's wake-up exists for.
+	MaxPerRepo int
+}
+
+// Lease takes the oldest queued run matching req and hands it to req.Owner until
+// req.TTL elapses. It reports nil when there is nothing to do — the normal answer
+// for a long-polling runner.
+func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
+	if len(req.Repos) == 0 {
 		return nil, nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(repos)), ",")
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(req.Repos)), ",")
 	// Two runners may pick the same candidate; the conditional update is what
 	// decides, so the loser simply retries against the next candidate.
 	for attempt := 0; attempt < 5; attempt++ {
@@ -530,12 +549,12 @@ func (s *Store) Lease(owner string, repos []string, ttl time.Duration, maxPerRep
 		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
 		        AND (? = 0 OR COALESCE(busy.n, 0) < ?)
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
-		sel := make([]any, 0, len(repos)+4)
+		sel := make([]any, 0, len(req.Repos)+4)
 		sel = append(sel, StatusRunning, StatusQueued)
-		for _, r := range repos {
-			sel = append(sel, r)
+		for _, repo := range req.Repos {
+			sel = append(sel, repo)
 		}
-		sel = append(sel, maxPerRepo, maxPerRepo)
+		sel = append(sel, req.MaxPerRepo, req.MaxPerRepo)
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -545,7 +564,7 @@ func (s *Store) Lease(owner string, repos []string, ttl time.Duration, maxPerRep
 		res, err := s.db.Exec(`UPDATE runs SET status = ?, lease_owner = ?, lease_until = ?,
 			attempts = attempts + 1, started = CASE WHEN started = 0 THEN ? ELSE started END
 			WHERE id = ? AND status = ?`,
-			StatusRunning, owner, now.Add(ttl).Unix(), now.Unix(), id, StatusQueued)
+			StatusRunning, req.Owner, now.Add(req.TTL).Unix(), now.Unix(), id, StatusQueued)
 		if err != nil {
 			return nil, err
 		}

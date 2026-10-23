@@ -89,7 +89,7 @@ func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
 	if _, err := s.Enqueue(running); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	old := jobRun("1", "demo", "old", now)
@@ -136,14 +136,14 @@ func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
 	}
 
 	repos := []string{"busy", "quiet"}
-	first, err := s.Lease("runner", repos, time.Minute, 0, t0.Add(3*time.Second))
+	first, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
 	if err != nil || first == nil {
 		t.Fatalf("first lease: %v %v", first, err)
 	}
 	if first.ID != "1" {
 		t.Fatalf("first lease took %s/%s, want the oldest job of the busiest-tied repository", first.Repo, first.ID)
 	}
-	second, err := s.Lease("runner", repos, time.Minute, 0, t0.Add(3*time.Second))
+	second, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
 	if err != nil || second == nil {
 		t.Fatalf("second lease: %v %v", second, err)
 	}
@@ -154,7 +154,7 @@ func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
 
 	// Without a cap, what is left is the busy repository's second job: ordering is the
 	// only fairness there is.
-	third, err := s.Lease("runner", repos, time.Minute, 0, t0.Add(3*time.Second))
+	third, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
 	if err != nil || third == nil || third.ID != "2" {
 		t.Fatalf("third lease = %+v, %v; want the busy repository's second job", third, err)
 	}
@@ -178,18 +178,18 @@ func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
 	repos := []string{"busy", "quiet"}
 	at := t0.Add(time.Second)
 
-	first, err := s.Lease("runner-a", repos, time.Minute, 1, at)
+	first, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at)
 	if err != nil || first == nil || first.Repo != "busy" {
 		t.Fatalf("first lease = %+v, %v; want the busy repository, which was queued first", first, err)
 	}
 	// The other repository is still served: a cap skips a saturated repository, it does
 	// not stop the lease dead.
-	second, err := s.Lease("runner-b", repos, time.Minute, 1, at)
+	second, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at)
 	if err != nil || second == nil || second.Repo != "quiet" {
 		t.Fatalf("second lease = %+v, %v; the quiet repository should be served", second, err)
 	}
 	// Both are at their cap, so a third runner gets nothing — even though two jobs wait.
-	if third, err := s.Lease("runner-c", repos, time.Minute, 1, at); err != nil {
+	if third, err := s.Lease(LeaseRequest{Owner: "runner-c", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at); err != nil {
 		t.Fatal(err)
 	} else if third != nil {
 		t.Fatalf("a third lease took %s/%s; both repositories are at the cap of 1", third.Repo, third.ID)
@@ -207,7 +207,7 @@ func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("finishing a job released a slot without waking the parked lease")
 	}
-	fourth, err := s.Lease("runner-c", repos, time.Minute, 1, at.Add(time.Second))
+	fourth, err := s.Lease(LeaseRequest{Owner: "runner-c", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at.Add(time.Second))
 	if err != nil || fourth == nil {
 		t.Fatalf("the freed slot was not leasable: %+v, %v", fourth, err)
 	}
@@ -251,7 +251,7 @@ func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now)
+	first, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now)
 	if err != nil || first == nil {
 		t.Fatalf("lease: %v %v", first, err)
 	}
@@ -259,7 +259,7 @@ func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 		t.Fatalf("leased run = %+v", first)
 	}
 	// Nothing left for a second runner.
-	second, err := s.Lease("runner-b", []string{"demo"}, time.Minute, 0, now)
+	second, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 		t.Fatalf("the same job was leased twice: %+v", second)
 	}
 	// A runner only sees repositories it was given.
-	if other, _ := s.Lease("runner-c", []string{"other"}, time.Minute, 0, now); other != nil {
+	if other, _ := s.Lease(LeaseRequest{Owner: "runner-c", Repos: []string{"other"}, TTL: time.Minute, MaxPerRepo: 0}, now); other != nil {
 		t.Fatalf("leased a job outside the runner's repositories: %+v", other)
 	}
 }
@@ -278,7 +278,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := s.Heartbeat("1", "runner-b", time.Minute, now); err != nil || ok {
@@ -320,7 +320,7 @@ func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Get("1"); got.OS != "" || got.Arch != "" {
@@ -363,7 +363,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := strings.Repeat("a1", 32)
-	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := s.RecordLog("1", "runner-a", first, 100, now); err != nil || !ok {
@@ -373,7 +373,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner-b", []string{"demo"}, time.Minute, 0, now.Add(2*time.Minute)); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	second := strings.Repeat("b2", 32)
@@ -414,7 +414,7 @@ func TestExpiredLeaseIsRequeued(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	// Before expiry nothing happens.
@@ -425,7 +425,7 @@ func TestExpiredLeaseIsRequeued(t *testing.T) {
 	if back, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil || back != 1 {
 		t.Fatalf("requeued %d, err %v", back, err)
 	}
-	again, err := s.Lease("runner-b", []string{"demo"}, time.Minute, 0, now.Add(2*time.Minute))
+	again, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute))
 	if err != nil || again == nil {
 		t.Fatalf("the requeued job was not leasable: %v %v", again, err)
 	}
@@ -444,7 +444,7 @@ func TestRunThatKeepsDyingIsFailed(t *testing.T) {
 	}
 	for i := 0; i < MaxAttempts; i++ {
 		at := now.Add(time.Duration(i) * time.Hour)
-		leased, err := s.Lease("runner", []string{"demo"}, time.Minute, 0, at)
+		leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, at)
 		if err != nil || leased == nil {
 			t.Fatalf("lease %d: %v %v", i, leased, err)
 		}
@@ -498,7 +498,7 @@ func TestArtifactsNeedTheLease(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, 0, now); err != nil {
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	arts := []Artifact{{Name: "tool-linux", OID: strings.Repeat("ab", 32), Size: 12}}

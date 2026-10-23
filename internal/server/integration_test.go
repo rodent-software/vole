@@ -2677,6 +2677,28 @@ jobs:
 	}
 }
 
+// A runner started with --repos for something its account may not run refuses at
+// startup. That is the whole point of checking it before the loop: a filter that
+// matches nothing looks exactly like a quiet instance, so a runner that started
+// happily and idled would be indistinguishable from a healthy one.
+func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+		"--dir", t.TempDir(), "--repos", "some-other-repo")
+	cmd.Env = f.ciEnv()
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("a runner whose --repos matches nothing started anyway:\n%s", out)
+	}
+	for _, want := range []string{"some-other-repo", "matches nothing", f.repo} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("the refusal does not mention %q:\n%s", want, out)
+		}
+	}
+}
+
 // TestRunRecordIsPortable is the promise the record makes: the result of a run is
 // on the metadata branch, so a plain clone carries it, and the queue's finished
 // half can be rebuilt from git after the database is deleted.
