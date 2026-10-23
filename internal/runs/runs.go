@@ -268,6 +268,21 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	return n > 0, nil
 }
 
+// CancelSuperseded retires the queued runs of a ref that a newer tip replaced. Only
+// waiting rows are touched: a job that is already running is not interrupted, because
+// a canceled build is a different promise from a build nobody started. The caller
+// decides when a push supersedes anything at all.
+func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, error) {
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?`,
+		StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
 // Cursors returns the tip each of a repository's refs had when its work was last
 // queued. A ref that is missing has never been reconciled, which is treated as work
 // owed rather than as "nothing to do": the refs are the only durable statement that
@@ -329,21 +344,25 @@ func (s *Store) Lease(owner string, repos []string, ttl time.Duration, now time.
 		return nil, nil
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(repos)), ",")
-	args := make([]any, 0, len(repos)+2)
-	for _, r := range repos {
-		args = append(args, r)
-	}
-	args = append(args, now.Unix())
-
 	// Two runners may pick the same candidate; the conditional update is what
 	// decides, so the loser simply retries against the next candidate.
 	for attempt := 0; attempt < 5; attempt++ {
 		var id string
-		// id breaks ties: ULIDs sort by creation, so two pushes in the same second
+		// Least busy repository first, then oldest run within it. Ordering by age alone
+		// lets one repository's push burst occupy every runner on the instance; ordering
+		// by in-flight count means a quiet repository is served while the busy one
+		// works. id breaks ties: ULIDs sort by creation, so two pushes in the same second
 		// are still handled oldest first.
-		q := `SELECT id FROM runs WHERE status = ? AND repo IN (` + placeholders + `)
-		      ORDER BY created, id LIMIT 1`
-		sel := append([]any{StatusQueued}, args...)
+		q := `SELECT r.id FROM runs r
+		      LEFT JOIN (SELECT repo, COUNT(*) AS n FROM runs WHERE status = ? GROUP BY repo) busy
+		        ON busy.repo = r.repo
+		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
+		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
+		sel := make([]any, 0, len(repos)+2)
+		sel = append(sel, StatusRunning, StatusQueued)
+		for _, r := range repos {
+			sel = append(sel, r)
+		}
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil

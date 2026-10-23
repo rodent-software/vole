@@ -70,6 +70,89 @@ func TestADuplicateEnqueueDoesNotWakeTheParked(t *testing.T) {
 	}
 }
 
+// jobRun is run() with the fields a lease test needs to tell two jobs apart.
+func jobRun(id, repo, job string, created time.Time) Run {
+	r := run(id, repo, created)
+	r.Job = job
+	return r
+}
+
+// A newer tip retires the queued builds of the older one, and nothing else: a job
+// that is already running keeps running, and another ref's queue is untouched.
+func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	// The running job, then the stale one and one on another ref. The lease takes the
+	// oldest, so the job that must survive cancellation is queued first.
+	running := jobRun("3", "demo", "running", now)
+	running.SHA = strings.Repeat("c", 40)
+	if _, err := s.Enqueue(running); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	old := jobRun("1", "demo", "old", now)
+	if _, err := s.Enqueue(old); err != nil {
+		t.Fatal(err)
+	}
+	other := jobRun("2", "demo", "other-ref", now)
+	other.Ref = "refs/heads/next"
+	if _, err := s.Enqueue(other); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.CancelSuperseded("demo", "refs/heads/main", strings.Repeat("b", 40), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("canceled %d run(s), want only the stale queued one", n)
+	}
+	if got, _ := s.Get("1"); got.Status != StatusCanceled {
+		t.Fatalf("the superseded run is %q, want %q", got.Status, StatusCanceled)
+	}
+	if got, _ := s.Get("2"); got.Status != StatusQueued {
+		t.Fatalf("a run on another ref was %q", got.Status)
+	}
+	if got, _ := s.Get("3"); got.Status != StatusRunning {
+		t.Fatalf("a running job was %q: canceling must not interrupt a build", got.Status)
+	}
+}
+
+// One repository's push burst must not occupy every runner on the instance: the lease
+// serves the repository with the least work in flight, then the oldest job in it.
+func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
+	s := newStore(t)
+	t0 := time.Now().UTC()
+	// The busy repository's jobs are older, so age alone would hand both out first.
+	for i, id := range []string{"1", "2"} {
+		if _, err := s.Enqueue(jobRun(id, "busy", "job"+id, t0.Add(time.Duration(i)*time.Second))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Enqueue(jobRun("3", "quiet", "job3", t0.Add(2*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	repos := []string{"busy", "quiet"}
+	first, err := s.Lease("runner", repos, time.Minute, t0.Add(3*time.Second))
+	if err != nil || first == nil {
+		t.Fatalf("first lease: %v %v", first, err)
+	}
+	if first.ID != "1" {
+		t.Fatalf("first lease took %s/%s, want the oldest job of the busiest-tied repository", first.Repo, first.ID)
+	}
+	second, err := s.Lease("runner", repos, time.Minute, t0.Add(3*time.Second))
+	if err != nil || second == nil {
+		t.Fatalf("second lease: %v %v", second, err)
+	}
+	if second.ID != "3" {
+		t.Fatalf("second lease took %s/%s; the quiet repository should be served while the busy one works",
+			second.Repo, second.ID)
+	}
+}
+
 func TestEnqueueIsIdempotent(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()

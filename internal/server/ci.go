@@ -98,6 +98,10 @@ func (s *Server) enqueue(ev runs.Event) {
 		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", ev.Repo, "problems", len(problems))
 		return
 	}
+	// What this push owes: one run per job of every workflow that applies to it. The
+	// list is built before anything is queued, because a push that owes nothing must
+	// not cancel the previous tip's builds.
+	var owing []runs.Run
 	for _, wf := range wfs {
 		switch {
 		case branch != "" && !wf.Applies(branch):
@@ -123,14 +127,29 @@ func (s *Server) enqueue(ev runs.Event) {
 				Created:          time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
-			created, err := s.Runs.Enqueue(run)
-			if err != nil {
-				s.Log.Warn("ci: cannot queue a run", "repo", ev.Repo, "job", job.ID, "err", err)
-				continue
-			}
-			if created {
-				s.Log.Info("ci: queued", "repo", ev.Repo, "job", job.ID, "sha", commit[:8], "run", run.ID)
-			}
+			owing = append(owing, run)
+		}
+	}
+	if len(owing) == 0 {
+		return
+	}
+	// A newer tip supersedes the queued builds of the older one: pushing twice in a
+	// minute must not build the first commit twice. Running jobs are left alone, and
+	// the cancellation is logged because a run that stopped for a reason nobody can
+	// find is the same as a run that vanished.
+	if n, err := s.Runs.CancelSuperseded(ev.Repo, ev.Ref, commit, time.Now().UTC()); err != nil {
+		s.Log.Warn("ci: cannot cancel superseded runs", "repo", ev.Repo, "ref", ev.Ref, "err", err)
+	} else if n > 0 {
+		s.Log.Info("ci: canceled superseded runs", "repo", ev.Repo, "ref", ev.Ref, "runs", n)
+	}
+	for _, run := range owing {
+		created, err := s.Runs.Enqueue(run)
+		if err != nil {
+			s.Log.Warn("ci: cannot queue a run", "repo", ev.Repo, "job", run.Job, "err", err)
+			continue
+		}
+		if created {
+			s.Log.Info("ci: queued", "repo", ev.Repo, "job", run.Job, "sha", commit[:8], "run", run.ID)
 		}
 	}
 }

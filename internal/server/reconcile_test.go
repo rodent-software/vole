@@ -2,6 +2,7 @@
 package server
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -19,6 +20,7 @@ import (
 // queue. Everything else the Server holds is for serving, not for deciding what work
 // is owed.
 type reconcileHarness struct {
+	n    int
 	s    *Server
 	repo *repo.Meta
 	runs *runs.Store
@@ -87,10 +89,11 @@ func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit, err := g.CommitTree(root, "", "work")
+	commit, err := g.CommitTree(root, "", fmt.Sprintf("work %d", h.n))
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.n++
 	if err := g.UpdateRef(ref, commit); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +180,32 @@ func TestReconcileIgnoresTheMetadataBranch(t *testing.T) {
 	h.s.reconcileRefs()
 	if n := h.queued(t); n != 1 {
 		t.Fatalf("queued %d run(s), want only the branch run and nothing for refs/heads/vole", n)
+	}
+}
+
+// Pushing twice must not leave the first commit's build queued behind the second's:
+// a new tip cancels what was waiting for the old one.
+func TestANewerTipCancelsTheQueuedBuildOfTheOlderOne(t *testing.T) {
+	h := newReconcileHarness(t)
+	first := h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	second := h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	bySHA := map[string]string{}
+	list, err := h.runs.Recent("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		bySHA[r.SHA] = r.Status
+	}
+	if got := bySHA[first]; got != runs.StatusCanceled {
+		t.Fatalf("the run for the replaced tip is %q, want %q", got, runs.StatusCanceled)
+	}
+	if got := bySHA[second]; got != runs.StatusQueued {
+		t.Fatalf("the run for the new tip is %q, want %q", got, runs.StatusQueued)
 	}
 }
 
