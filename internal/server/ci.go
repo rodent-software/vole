@@ -100,8 +100,14 @@ func (s *Server) enqueue(ev runs.Event) {
 	}
 	// What this push owes: one run per job of every workflow that applies to it. The
 	// list is built before anything is queued, because a push that owes nothing must
-	// not cancel the previous tip's builds.
-	var owing []runs.Run
+	// not cancel the previous tip's builds. A job's runs-on labels travel beside the
+	// run rather than inside it: they are lease policy, and Enqueue takes them as its
+	// own argument so a caller holding the job cannot forget them.
+	type owedRun struct {
+		run    runs.Run
+		labels []string
+	}
+	var owing []owedRun
 	for _, wf := range wfs {
 		switch {
 		case branch != "" && !wf.Applies(branch):
@@ -127,7 +133,7 @@ func (s *Server) enqueue(ev runs.Event) {
 				Created:          time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
-			owing = append(owing, run)
+			owing = append(owing, owedRun{run: run, labels: job.Labels})
 		}
 	}
 	if len(owing) == 0 {
@@ -142,8 +148,9 @@ func (s *Server) enqueue(ev runs.Event) {
 	} else if n > 0 {
 		s.Log.Info("ci: canceled superseded runs", "repo", ev.Repo, "ref", ev.Ref, "runs", n)
 	}
-	for _, run := range owing {
-		created, err := s.Runs.Enqueue(run)
+	for _, owed := range owing {
+		run := owed.run
+		created, err := s.Runs.Enqueue(run, owed.labels)
 		if err != nil {
 			s.Log.Warn("ci: cannot queue a run", "repo", ev.Repo, "job", run.Job, "err", err)
 			continue

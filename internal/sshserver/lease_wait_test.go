@@ -31,7 +31,7 @@ func (h *harness) enqueueJob(t *testing.T, jobName string) {
 		Job:         jobName,
 		Steps:       []runs.Step{{Name: "test", Run: "true"}},
 		Created:     time.Now().UTC(),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

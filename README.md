@@ -312,6 +312,7 @@ on:
     branches: [main]
 jobs:
   build:
+    runs-on: [linux, arm64]  # only a runner carrying both labels takes this job
     steps:
       - name: test
         run: go test ./...
@@ -343,12 +344,29 @@ file), and `vole index rebuild` brings the finished history back from the record
 each repository's `vole` branch. Pushing again cancels the *queued* runs of the commit
 it replaced — never a running one — and one runner pool serves every repository: an
 idle runner parks on the lease instead of asking again, and the lease prefers the
-repository with the least work in flight.
+repository with the least work in flight. `max_jobs_per_repo` bounds how much of the
+pool one repository may occupy, when ordering is not enough.
 
-`/runners` is the page for "why has my build not started": the connected runners, the job
-each is building (or that it is waiting for one), and how much each repository has
-queued and running. It follows the same visibility rule as everything else, so a runner
-building a private repository is not shown.
+`runs-on` names the machine a job needs, as one label or a list, and a job goes only to
+a runner that carries *every* label it asks for (extra labels on the runner are fine).
+A job with no `runs-on` runs anywhere, which is what every job did before targeting
+existed. The labels are a claim by the runner about itself, not a permission:
+
+```sh
+vole runner --remote ssh://git@host:2222 --label linux --label arm64
+vole runner --remote ssh://git@host:2222 --repos demo --repos docs   # only these
+```
+
+`--repos` is the other direction and is *not* a claim: it narrows what the account's
+runner allowlist already grants, and the server applies the intersection, so the worst a
+runner can do is take less work than it was allowed. A filter that matches nothing is
+refused at startup rather than presenting as a healthy idle runner.
+
+`/runners` is the page for "why has my build not started": the connected runners and
+what each takes, the job each is building (or that it is waiting for one), and how much
+each repository has queued and running — including whether it is at its
+`max_jobs_per_repo` cap. It follows the same visibility rule as everything else, so a
+runner building a private repository is not shown.
 
 ### Releases built by CI
 

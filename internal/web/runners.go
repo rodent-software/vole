@@ -16,6 +16,7 @@ package web
 import (
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,11 @@ type runnerView struct {
 	Job     string
 	Seen    time.Time
 	Idle    bool
+	// Labels are what the runner says it is, joined for display. They matter here
+	// because a job waiting for a machine that is not connected is invisible from the
+	// queue side: the depth says seven waiting, and only this says that nobody
+	// carrying the label the job asks for has ever connected.
+	Labels string
 }
 
 type queueView struct {
@@ -59,7 +65,10 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, s := range rows {
-			v := runnerView{Account: s.Account, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen, Idle: s.RunID == ""}
+			v := runnerView{
+				Account: s.Account, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
+				Idle: s.RunID == "", Labels: strings.Join(s.Labels, ", "),
+			}
 			if w.Ident != nil {
 				if name := w.Ident.Name(s.Account); name != "" {
 					v.Account = name

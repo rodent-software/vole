@@ -563,10 +563,11 @@ release a description; the tarball below works either way.</p>
 channel that is open and being refreshed is a runner, and it disappears when it closes.</p>
 {{if .Sessions}}
 <table>
-  <tr><th>Runner</th><th>State</th><th>Last seen</th></tr>
+  <tr><th>Runner</th><th>Takes</th><th>State</th><th>Last seen</th></tr>
   {{range .Sessions}}
   <tr>
     <td>{{.Account}}</td>
+    <td class="muted">{{if .Labels}}{{.Labels}}{{else}}<span class="muted">any job</span>{{end}}</td>
     <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/r/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/r/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
     <td class="muted">{{since .Seen.Unix}}</td>
   </tr>
@@ -574,7 +575,8 @@ channel that is open and being refreshed is a runner, and it disappears when it 
 </table>
 {{else}}
 <p class="muted">No runner is connected: none has been seen in the last {{.Window}}. Start one
-with <code>vole runner --remote ssh://git@&lt;host&gt;</code>.</p>
+with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with
+<code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
 {{end}}
 
 <h2>Queue</h2>

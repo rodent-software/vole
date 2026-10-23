@@ -53,6 +53,11 @@ type runnerRequest struct {
 	// repository no allowlist names. Empty means "no narrowing", which keeps the list
 	// following allowlist edits instead of freezing it at connect time.
 	Repos []string `json:"repos,omitempty"`
+	// Labels are what this machine is (--label), and a job is only leased to a runner
+	// carrying every label the job asked for with runs-on. They describe a machine, not
+	// a permission: a runner that claims a label it does not have only hurts itself,
+	// which is why this is a client claim where --repos is server-enforced.
+	Labels []string `json:"labels,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
 	// run the job it was started for, not to wait for the next one.
@@ -142,7 +147,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
 		return
 	}
-	if err := cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC()); err != nil {
+	if err := cfg.Runs.TouchSession(sessionID, accountID, nil, time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
 	defer cfg.Runs.DropSession(sessionID)
@@ -181,7 +186,10 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			// wait closes a channel somebody is holding. Asking first and waiting second
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
-			lease := runs.LeaseRequest{Owner: owner, Repos: want, TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo}
+			lease := runs.LeaseRequest{
+				Owner: owner, Repos: want, Labels: req.Labels,
+				TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
+			}
 			run, err := cfg.Runs.Lease(lease, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
@@ -206,8 +214,10 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			}
 			if run == nil {
 				// An idle runner is still connected: refresh its presence so the page can
-				// say "waiting for work" instead of showing a runner that vanished.
-				_ = cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC())
+				// say "waiting for work" instead of showing a runner that vanished. The
+				// labels ride along, because a runner waiting for the wrong kind of work
+				// is exactly what this row is for.
+				_ = cfg.Runs.TouchSession(sessionID, accountID, req.Labels, time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -235,7 +245,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 		case "heartbeat":
 			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
 			// here too, so a long build does not make its runner look gone.
-			_ = cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC())
+			_ = cfg.Runs.TouchSession(sessionID, accountID, nil, time.Now().UTC())
 			ok, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})

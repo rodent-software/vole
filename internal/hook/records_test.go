@@ -110,7 +110,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		WorkflowSHA: strings.Repeat("cd", 20), Job: "build",
 		Steps: []runs.Step{{Name: "test", Run: "true"}}, Created: time.Now().UTC(),
 	}
-	if _, err := queue.Enqueue(run); err != nil {
+	if _, err := queue.Enqueue(run, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The runner holds it, which is the only state in which a result may be reported.

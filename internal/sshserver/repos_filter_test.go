@@ -81,7 +81,7 @@ func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
 		SHA: strings.Repeat("ab", 20), Workflow: ".vole/workflows/ci.yaml",
 		WorkflowSHA: strings.Repeat("cd", 20), Job: "forbidden",
 		Steps: []runs.Step{{Name: "test", Run: "true"}}, Created: time.Now().UTC(),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,7 +141,7 @@ func TestARepoFilterTakesOnlyWhatItNames(t *testing.T) {
 			SHA: strings.Repeat("ab", 20), Workflow: ".vole/workflows/ci.yaml",
 			WorkflowSHA: strings.Repeat("cd", 20), Job: "job-" + name,
 			Steps: []runs.Step{{Name: "test", Run: "true"}}, Created: time.Now().UTC(),
-		}); err != nil {
+		}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

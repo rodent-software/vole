@@ -21,6 +21,7 @@ import (
 	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/releases"
 	"github.com/rodent-software/vole/internal/runs"
+	"github.com/rodent-software/vole/internal/workflow"
 	"golang.org/x/crypto/ssh"
 	"sync"
 	"syscall"
@@ -34,7 +35,7 @@ const leaseWait = 25 * time.Second
 
 func runnerUsage() string {
 	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path] [--key path]
-                     [--repos name]...
+                     [--repos name]... [--label name]...
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
@@ -55,7 +56,11 @@ repository's runner allowlist (vole acl runners) cannot report at all.
            $GIT_SSH_COMMAND, else ~/.ssh/id_ed25519)
   --repos  only take jobs for these repositories (repeatable). It narrows what the
            account's runner allowlist grants; it can never add to it. Without it a
-           runner takes any repository it is allowed to run.`
+           runner takes any repository it is allowed to run.
+  --label  what this machine is, e.g. linux or arm64 (repeatable). A workflow asks
+           for a machine with runs-on, and a job is only given to a runner carrying
+           every label it asks for. Without labels a runner only takes jobs that ask
+           for nothing, which is what every job did before runs-on existed.`
 }
 
 type runnerStep struct {
@@ -113,6 +118,9 @@ type runnerRequest struct {
 	// Repos is the --repos filter, sent with every lease. The server intersects it
 	// with what the account's allowlists grant, so it can only narrow.
 	Repos []string `json:"repos,omitempty"`
+	// Labels are what this machine is, sent with every lease so the server can match
+	// them against the runs-on a job asked for.
+	Labels []string `json:"labels,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do"; the server caps it. It is what makes an idle runner cost a parked channel
 	// rather than a query every couple of seconds.
@@ -142,7 +150,8 @@ type runnerReply struct {
 // is: no separate credential, nothing stored.
 func cmdRunner(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
-		flagSpec{long: "key"}, flagSpec{long: "repos"}, flagSpec{long: "once", boolean: true})
+		flagSpec{long: "key"}, flagSpec{long: "repos"}, flagSpec{long: "label"},
+		flagSpec{long: "once", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -164,6 +173,15 @@ func cmdRunner(args []string) error {
 	}
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return err
+	}
+
+	// A label has to be one the workflow validator would accept, or the machine would
+	// advertise something no job can ask for — a typo with no symptom at all.
+	labels := f.all("label")
+	for _, label := range labels {
+		if err := workflow.ValidLabel(label); err != nil {
+			return fmt.Errorf("--label %w", err)
+		}
 	}
 
 	sess, err := dialRunner(remote)
@@ -199,20 +217,14 @@ func cmdRunner(args []string) error {
 		return err
 	}
 	sess.account, sess.name, sess.fingerprint = who.Account, who.Name, fingerprint
-	sess.repos = f.all("repos")
-	if len(sess.repos) > 0 {
-		fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s, only taking %s; waiting for work\n",
-			who.Name, fingerprint, strings.Join(sess.repos, ", "))
-	} else {
-		fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
-			who.Name, fingerprint)
-	}
+	sess.repos, sess.labels = f.all("repos"), labels
+	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name, fingerprint))
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
 		// runner instead of a query every couple of seconds. A one-shot runner asks
 		// once and leaves.
-		req := runnerRequest{Op: "lease", Repos: sess.repos}
+		req := runnerRequest{Op: "lease", Repos: sess.repos, Labels: sess.labels}
 		if !f.has("once") {
 			req.Wait = int(leaseWait.Seconds())
 		}
@@ -269,6 +281,25 @@ type runnerSession struct {
 	// asked for, not the effective list: the server intersects it with the grant on
 	// each request, so an allowlist edit takes effect without a restart.
 	repos []string
+	// labels is what this machine is (--label). A job is only given to a runner that
+	// carries every label the job asked for, so an unlabelled runner only sees jobs
+	// that ask for nothing.
+	labels []string
+}
+
+// describe is the one line a runner prints when it starts work, because "why is
+// nothing running" is answered by reading what it says it will take. Both filters are
+// named when they are set and omitted when they are not, so the common case stays one
+// short line.
+func (s *runnerSession) describe(name, fingerprint string) string {
+	out := "connected as " + name + ", signing with " + fingerprint
+	if len(s.labels) > 0 {
+		out += ", taking jobs that ask for " + strings.Join(s.labels, ", ")
+	}
+	if len(s.repos) > 0 {
+		out += ", only in " + strings.Join(s.repos, ", ")
+	}
+	return out + "; waiting for work"
 }
 
 // checkRepoFilter refuses a --repos filter that can never match. A name the server

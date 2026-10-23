@@ -98,7 +98,7 @@ func (h *harness) leaseRun(t *testing.T, c *runnerConn, jobName string) (*runs.R
 	}
 	// The unique index on (repo, ref, sha, workflow, job) is what makes ingestion
 	// idempotent, so each case below is its own job.
-	if _, err := h.runs.Enqueue(run); err != nil {
+	if _, err := h.runs.Enqueue(run, nil); err != nil {
 		t.Fatal(err)
 	}
 	lease := c.call(runnerRequest{Op: "lease"})

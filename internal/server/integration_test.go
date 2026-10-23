@@ -3349,3 +3349,76 @@ func TestHealthzReportsUsers(t *testing.T) {
 }
 
 var _ = acl.Read
+
+// A job that names a machine with runs-on is only built by a runner that carries the
+// label. The end-to-end shape matters here: the whole point is that nothing runs, which
+// has to be distinguishable from "a runner started and failed".
+func TestRunsOnWaitsForARunnerThatCarriesTheLabel(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  build:
+    runs-on: [linux, fast]
+    steps:
+      - run: echo "on the right machine"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	if queued.Job != "build" {
+		t.Fatalf("queued run = %+v", queued)
+	}
+
+	// A one-shot runner carrying only one of the two labels must not take it.
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+		"--dir", t.TempDir(), "--label", "linux")
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	still, err := f.srv.Runs.Get(queued.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if still.Status != runs.StatusQueued {
+		t.Fatalf("a runner carrying only linux took a job that asks for linux and fast: run is %s", still.Status)
+	}
+
+	// The matching runner builds it.
+	cmd = exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+		"--dir", t.TempDir(), "--label", "linux", "--label", "fast")
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s", done.Status)
+	}
+	if code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log"); code != 200 ||
+		!strings.Contains(body, "on the right machine") {
+		t.Fatalf("run log = %d:\n%s", code, body)
+	}
+}
+
+// A label the workflow validator would reject is a command-line mistake, so a runner
+// refuses it before it dials. A machine advertising a label no workflow can ask for is
+// a typo with no symptom.
+func TestABadRunnerLabelIsRefusedBeforeConnecting(t *testing.T) {
+	f := newFixture(t)
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+		"--dir", t.TempDir(), "--label", "Linux")
+	cmd.Env = f.ciEnv()
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("a runner accepted --label Linux:\n%s", out)
+	}
+	if !strings.Contains(string(out), "not a runner label") {
+		t.Fatalf("the refusal does not explain the rule:\n%s", out)
+	}
+}

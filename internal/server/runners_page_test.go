@@ -29,16 +29,16 @@ func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 	now := time.Now().UTC()
 
 	waiting := queuedRun("01WAITINGRUN00000000000000", f.repo, "waiting", now)
-	if _, err := f.srv.Runs.Enqueue(waiting); err != nil {
+	if _, err := f.srv.Runs.Enqueue(waiting, nil); err != nil {
 		t.Fatal(err)
 	}
 	building := queuedRun("01BUILDINGRUN0000000000000", f.repo, "building", now)
-	if _, err := f.srv.Runs.Enqueue(building); err != nil {
+	if _, err := f.srv.Runs.Enqueue(building, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A runner connected as the owner, holding the second job — the state the page
 	// exists to show.
-	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Runs.SessionWorking("session-1", f.repo, building.ID, now); err != nil {
@@ -78,7 +78,7 @@ func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 
 	// One running (leased) and one waiting, with a cap of one.
 	running := queuedRun("01RUNNINGRUN00000000000000", f.repo, "running", now)
-	if _, err := f.srv.Runs.Enqueue(running); err != nil {
+	if _, err := f.srv.Runs.Enqueue(running, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.srv.Runs.Lease(runs.LeaseRequest{Owner: f.ownerID,
@@ -86,7 +86,7 @@ func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := queuedRun("01WAITINGRUN00000000000000", f.repo, "waiting", now)
-	if _, err := f.srv.Runs.Enqueue(waiting); err != nil {
+	if _, err := f.srv.Runs.Enqueue(waiting, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,10 +113,10 @@ func TestRunnersPageKeepsAPrivateRepositoryOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	private := queuedRun("01PRIVATERUN00000000000000", "secret", "private-job", now)
-	if _, err := f.srv.Runs.Enqueue(private); err != nil {
+	if _, err := f.srv.Runs.Enqueue(private, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.Runs.TouchSession("session-private", f.writerID, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-private", f.writerID, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Runs.SessionWorking("session-private", "secret", private.ID, now); err != nil {
@@ -131,5 +131,32 @@ func TestRunnersPageKeepsAPrivateRepositoryOut(t *testing.T) {
 		if strings.Contains(body, hidden) {
 			t.Errorf("the runners page shows %q, which belongs to a private repository:\n%s", hidden, body)
 		}
+	}
+}
+
+// A job waiting for a machine that is not connected is invisible from the queue side:
+// the depth says one is waiting, and nothing says why nobody took it. The runner's own
+// labels are the missing half, so the page shows them next to the runner.
+func TestRunnersPageShowsWhatEachRunnerTakes(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	now := time.Now().UTC()
+
+	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID, []string{"linux", "arm64"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := f.get("/runners")
+	if code != 200 {
+		t.Fatalf("GET /runners = %d\n%s", code, body)
+	}
+	if !strings.Contains(body, "linux, arm64") {
+		t.Fatalf("the page does not show the labels a runner carries:\n%s", body)
+	}
+	if !strings.Contains(body, "any job") {
+		t.Fatalf("the page does not say an unlabelled runner takes any job:\n%s", body)
 	}
 }

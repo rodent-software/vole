@@ -150,6 +150,15 @@ CREATE TABLE IF NOT EXISTS runs (
   arch         TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
+-- run_labels is the machine a queued job asks for, pinned at enqueue like the steps and
+-- the artifact patterns. It is queue state, not history: a finished run's requirement is
+-- recoverable from the pinned workflow blob, so nothing needs to rebuild these rows.
+CREATE TABLE IF NOT EXISTS run_labels (
+  run_id TEXT NOT NULL,
+  label  TEXT NOT NULL,
+  PRIMARY KEY (run_id, label)
+);
+CREATE INDEX IF NOT EXISTS run_labels_label ON run_labels(label);
 CREATE TABLE IF NOT EXISTS run_artifacts (
   run_id TEXT NOT NULL,
   name   TEXT NOT NULL,
@@ -198,6 +207,7 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   account   TEXT NOT NULL,
   repo      TEXT NOT NULL DEFAULT '',
   run_id    TEXT NOT NULL DEFAULT '',
+  labels    TEXT NOT NULL DEFAULT '[]',
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -218,6 +228,7 @@ CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);`)
 		`ALTER TABLE runs ADD COLUMN steps_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN os TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN arch TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
@@ -255,7 +266,14 @@ func (s *Store) notify() {
 // Enqueue adds a run, reporting false when an identical one already exists. The
 // unique index is what makes ingestion idempotent: the spool may be read twice
 // after a crash, and a push that was already queued must not run twice.
-func (s *Store) Enqueue(r Run) (bool, error) {
+//
+// labels are the `runs-on` labels the job requires, and they are a separate argument
+// rather than a field on Run because they are lease-time policy, not part of what a
+// run is: Run is what a reader sees, and every reader (a gate, a page, a record
+// rebuild) would be looking at a field that only a lease ever consulted. Passing them
+// explicitly also means the two callers that know them — the spool and the reconcile
+// pass, both holding the workflow job — cannot forget them silently.
+func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	steps, err := json.Marshal(r.Steps)
 	if err != nil {
 		return false, err
@@ -272,7 +290,14 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs
+	// The row and its labels are one fact: a run that exists with no labels would be
+	// leasable by a machine the job never asked for. Hence the transaction.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 		 artifacts, release_artifacts, pages_path, status, created)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -286,11 +311,24 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if n > 0 {
-		// New work is on the queue: wake the runners parked on the lease.
-		s.notify()
+	if n == 0 {
+		return false, nil // already queued; its labels are already pinned with it
 	}
-	return n > 0, nil
+	// Labels are pinned with the run rather than read from the workflow at lease time,
+	// for the same reason the steps and the artifact patterns are: a workflow edited
+	// after enqueue must not change where an already-queued job is allowed to run.
+	for _, label := range labels {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO run_labels(run_id, label) VALUES (?, ?)`,
+			r.ID, label); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	// New work is on the queue: wake the runners parked on the lease.
+	s.notify()
+	return true, nil
 }
 
 // RenameRepo moves a repository's queue rows to its new name. Queue rows are keyed by
@@ -343,15 +381,32 @@ type Session struct {
 	RunID     string
 	Connected time.Time
 	LastSeen  time.Time
+	// Labels are what this runner says it is (--label), so the page can answer the
+	// question targeting creates: a job waiting for a machine nobody connected has.
+	Labels []string
 }
 
 // TouchSession records that a runner is connected and alive. One row per channel, so
 // a pool of three runners on one account shows as three rows rather than one.
-func (s *Store) TouchSession(session, account string, now time.Time) error {
-	_, err := s.db.Exec(`INSERT INTO runner_sessions(session, account, connected, last_seen)
-		VALUES (?,?,?,?)
-		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen`,
-		session, account, now.Unix(), now.Unix())
+//
+// labels is the set the runner reports; nil leaves whatever the row already says, so
+// the paths that have no opinion (a heartbeat, the row created at connect) do not
+// erase what a lease request recorded. An empty but non-nil list clears them, which is
+// a runner that reported itself as unlabelled.
+func (s *Store) TouchSession(session, account string, labels []string, now time.Time) error {
+	var encoded any // nil means "leave it alone"
+	if labels != nil {
+		b, err := json.Marshal(labels)
+		if err != nil {
+			return err
+		}
+		encoded = string(b)
+	}
+	_, err := s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, connected, last_seen)
+		VALUES (?,?,COALESCE(?, '[]'),?,?)
+		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
+		  labels = COALESCE(?, runner_sessions.labels)`,
+		session, account, encoded, now.Unix(), now.Unix(), encoded)
 	return err
 }
 
@@ -380,7 +435,7 @@ func (s *Store) DropSession(session string) error {
 // Sessions lists the runners last heard from since the given time, busiest first —
 // somebody looking for "what is my CI doing" wants the working runners at the top.
 func (s *Store) Sessions(since time.Time) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT session, account, repo, run_id, connected, last_seen
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, connected, last_seen
 		FROM runner_sessions WHERE last_seen >= ?
 		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
 	if err != nil {
@@ -390,9 +445,15 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 	var out []Session
 	for rows.Next() {
 		var ses Session
+		var labels string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Account, &ses.Repo, &ses.RunID, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Account, &ses.Repo, &ses.RunID, &labels, &connected, &seen); err != nil {
 			return nil, err
+		}
+		if labels != "" {
+			if err := json.Unmarshal([]byte(labels), &ses.Labels); err != nil {
+				return nil, fmt.Errorf("runs: session %s: bad label list: %w", ses.ID, err)
+			}
 		}
 		ses.Connected = unix(connected)
 		ses.LastSeen = unix(seen)
@@ -489,6 +550,14 @@ func (s *Store) DropCursor(repo, ref string) error {
 // Finished history stays: it is derived from records that still exist in the
 // repository, should one be created under the same name.
 func (s *Store) ForgetRepo(repo string) error {
+	// Labels go with the rows: run_labels has no foreign key (SQLite only enforces them
+	// with a pragma, and one table is not worth turning that on globally), so the
+	// delete is explicit and takes the labels of the runs it removes.
+	if _, err := s.db.Exec(`DELETE FROM run_labels WHERE run_id IN
+		(SELECT id FROM runs WHERE repo = ? AND status IN (?, ?))`,
+		repo, StatusQueued, StatusRunning); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`DELETE FROM runs WHERE repo = ? AND status IN (?, ?)`,
 		repo, StatusQueued, StatusRunning); err != nil {
 		return err
@@ -514,6 +583,11 @@ type LeaseRequest struct {
 	Repos []string
 	// TTL is how long the lease lasts without a heartbeat.
 	TTL time.Duration
+	// Labels are what this runner carries. A job is only leased to a runner holding
+	// every label the job asked for with `runs-on`, so a runner that is not the kind of
+	// machine a job needs never sees it — the job waits for the right one instead.
+	// Empty means an unlabelled runner, which only matches jobs that ask for nothing.
+	Labels []string
 	// MaxPerRepo bounds how many jobs one repository may have running at once; zero
 	// means no bound. A repository at its cap is skipped rather than blocking the
 	// lease, so the other repositories a runner may take are still served, and nil
@@ -543,18 +617,33 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		// The cap is a bound on the same count the ordering uses, and it is written as
 		// `? = 0 OR ...` so "no cap" stays one query shape rather than two strings that
 		// can drift apart.
+		//
+		// The label condition is set difference, and it is a set difference rather than a
+		// preference: a job that asks for linux must not run on a machine that is not
+		// linux, so the job is excluded rather than ranked lower. `NOT EXISTS … NOT IN`
+		// says exactly "every label this run asks for is one this runner carries", and a
+		// run that asks for nothing matches every runner without a special case.
+		labelCond := `AND NOT EXISTS (SELECT 1 FROM run_labels l WHERE l.run_id = r.id)`
+		if len(req.Labels) > 0 {
+			labelCond = `AND NOT EXISTS (SELECT 1 FROM run_labels l WHERE l.run_id = r.id
+			              AND l.label NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(req.Labels)), ",") + `))`
+		}
 		q := `SELECT r.id FROM runs r
 		      LEFT JOIN (SELECT repo, COUNT(*) AS n FROM runs WHERE status = ? GROUP BY repo) busy
 		        ON busy.repo = r.repo
 		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
 		        AND (? = 0 OR COALESCE(busy.n, 0) < ?)
+		        ` + labelCond + `
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
-		sel := make([]any, 0, len(req.Repos)+4)
+		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+4)
 		sel = append(sel, StatusRunning, StatusQueued)
 		for _, repo := range req.Repos {
 			sel = append(sel, repo)
 		}
 		sel = append(sel, req.MaxPerRepo, req.MaxPerRepo)
+		for _, label := range req.Labels {
+			sel = append(sel, label)
+		}
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -988,6 +1077,7 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 		`DELETE FROM run_attestations WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
 		`DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
 		`DELETE FROM run_artifacts WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
+		`DELETE FROM run_labels WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
 		`DELETE FROM runs WHERE status NOT IN ('queued','running')`,
 	} {
 		if _, err := tx.Exec(stmt); err != nil {

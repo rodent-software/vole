@@ -33,7 +33,7 @@ func TestQueuingWorkWakesTheParked(t *testing.T) {
 	s := newStore(t)
 	wake := s.Work()
 
-	if _, err := s.Enqueue(run("1", "demo", time.Now().UTC())); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", time.Now().UTC()), nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -56,11 +56,11 @@ func TestQueuingWorkWakesTheParked(t *testing.T) {
 func TestADuplicateEnqueueDoesNotWakeTheParked(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	wake := s.Work()
-	if created, err := s.Enqueue(run("2", "demo", now)); err != nil || created {
+	if created, err := s.Enqueue(run("2", "demo", now), nil); err != nil || created {
 		t.Fatalf("a duplicate push was queued again: %v %v", created, err)
 	}
 	select {
@@ -86,19 +86,19 @@ func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
 	// oldest, so the job that must survive cancellation is queued first.
 	running := jobRun("3", "demo", "running", now)
 	running.SHA = strings.Repeat("c", 40)
-	if _, err := s.Enqueue(running); err != nil {
+	if _, err := s.Enqueue(running, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
 	old := jobRun("1", "demo", "old", now)
-	if _, err := s.Enqueue(old); err != nil {
+	if _, err := s.Enqueue(old, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := jobRun("2", "demo", "other-ref", now)
 	other.Ref = "refs/heads/next"
-	if _, err := s.Enqueue(other); err != nil {
+	if _, err := s.Enqueue(other, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,11 +127,11 @@ func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
 	t0 := time.Now().UTC()
 	// The busy repository's jobs are older, so age alone would hand both out first.
 	for i, id := range []string{"1", "2"} {
-		if _, err := s.Enqueue(jobRun(id, "busy", "job"+id, t0.Add(time.Duration(i)*time.Second))); err != nil {
+		if _, err := s.Enqueue(jobRun(id, "busy", "job"+id, t0.Add(time.Duration(i)*time.Second)), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Enqueue(jobRun("3", "quiet", "job3", t0.Add(2*time.Second))); err != nil {
+	if _, err := s.Enqueue(jobRun("3", "quiet", "job3", t0.Add(2*time.Second)), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -171,7 +171,7 @@ func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
 	for _, r := range []struct{ repo, id string }{
 		{"busy", "1"}, {"busy", "2"}, {"quiet", "3"}, {"quiet", "4"},
 	} {
-		if _, err := s.Enqueue(jobRun(r.id, r.repo, "job"+r.id, t0)); err != nil {
+		if _, err := s.Enqueue(jobRun(r.id, r.repo, "job"+r.id, t0), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -227,12 +227,12 @@ func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
 func TestEnqueueIsIdempotent(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	created, err := s.Enqueue(run("1", "demo", now))
+	created, err := s.Enqueue(run("1", "demo", now), nil)
 	if err != nil || !created {
 		t.Fatalf("first enqueue: %v %v", created, err)
 	}
 	// The spool can be read twice after a crash; the same push must not run twice.
-	created, err = s.Enqueue(run("2", "demo", now))
+	created, err = s.Enqueue(run("2", "demo", now), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestEnqueueIsIdempotent(t *testing.T) {
 func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	first, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now)
@@ -275,7 +275,7 @@ func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
@@ -317,7 +317,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
@@ -359,7 +359,7 @@ func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	first := strings.Repeat("a1", 32)
@@ -411,7 +411,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 func TestExpiredLeaseIsRequeued(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
@@ -439,7 +439,7 @@ func TestExpiredLeaseIsRequeued(t *testing.T) {
 func TestRunThatKeepsDyingIsFailed(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < MaxAttempts; i++ {
@@ -495,7 +495,7 @@ func TestSpoolIsOrderedAndConsumable(t *testing.T) {
 func TestArtifactsNeedTheLease(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
-	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
@@ -560,7 +560,7 @@ func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
 	tagRun.TagAnnotated = true
 
 	for _, r := range []Run{branchRun, tagRun} {
-		if _, err := s.Enqueue(r); err != nil {
+		if _, err := s.Enqueue(r, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -583,5 +583,124 @@ func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
 	}
 	if stored.Tag != "v1.0.0" || !stored.TagAnnotated || stored.Branch != "" {
 		t.Fatalf("stored tag run = %+v", stored)
+	}
+}
+
+// runs-on is a set difference, not a preference: a job that asks for linux must not run
+// on a machine that is not linux. These cases pin the four ways that can go — a job
+// with no requirement, an exact match, a runner missing one of several labels, and a
+// runner carrying labels the job never asked for (which is not a match problem).
+func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	// Two jobs in the same repository: one that asks for nothing, one that asks for two
+	// labels. Same repo, so only the labels can tell them apart.
+	anyJob := jobRun("1", "demo", "free", now)
+	anyJob.Created = now.Add(-time.Minute) // older, so it would be handed out first
+	if _, err := s.Enqueue(anyJob, nil); err != nil {
+		t.Fatal(err)
+	}
+	pinned := jobRun("2", "demo", "pinned", now)
+	if _, err := s.Enqueue(pinned, []string{"linux", "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A runner with no labels takes the job that asks for nothing, and only that one.
+	got, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || got == nil {
+		t.Fatalf("an unlabelled runner could not take a job that asks for nothing: %v %v", got, err)
+	}
+	if got.ID != anyJob.ID {
+		t.Fatalf("an unlabelled runner took %q, which asked for labels", got.Job)
+	}
+	if again, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
+		t.Fatal(err)
+	} else if again != nil {
+		t.Fatalf("an unlabelled runner took %q, which asked for linux and arm64", again.Job)
+	}
+
+	// One of the two labels is not enough.
+	if half, err := s.Lease(LeaseRequest{
+		Owner: "half", Repos: []string{"demo"}, Labels: []string{"linux"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if half != nil {
+		t.Fatalf("a runner with only linux took a job that also asks for arm64: %q", half.Job)
+	}
+
+	// The wrong label is not enough either, and carrying others does not help.
+	if wrong, err := s.Lease(LeaseRequest{
+		Owner: "wrong", Repos: []string{"demo"}, Labels: []string{"darwin", "x86_64"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if wrong != nil {
+		t.Fatalf("a runner with unrelated labels took a linux/arm64 job: %q", wrong.Job)
+	}
+
+	// Both labels, plus one the job never asked for: extra labels are not a mismatch.
+	right, err := s.Lease(LeaseRequest{
+		Owner: "right", Repos: []string{"demo"}, Labels: []string{"linux", "arm64", "ssd"},
+		TTL: time.Minute,
+	}, now)
+	if err != nil || right == nil {
+		t.Fatalf("a matching runner found nothing: %v %v", right, err)
+	}
+	if right.ID != pinned.ID {
+		t.Fatalf("a matching runner took %q, want the job that asked for its labels", right.Job)
+	}
+}
+
+// A newer tip and a rebuild must not lose what a job asked for: labels are pinned at
+// enqueue, so a queued job whose workflow is edited afterwards still needs the machine
+// it was queued for.
+func TestLabelsArePinnedAtEnqueue(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := jobRun("1", "demo", "pinned", now)
+	if _, err := s.Enqueue(r, []string{"linux"}); err != nil {
+		t.Fatal(err)
+	}
+	// The same push ingested twice (a spool read after a crash) must not duplicate or
+	// drop the labels.
+	if created, err := s.Enqueue(r, []string{"linux"}); err != nil || created {
+		t.Fatalf("a duplicate enqueue: created=%v err=%v", created, err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM run_labels WHERE run_id = ?`, r.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("%d label row(s) for one run, want 1", n)
+	}
+	// And the pin is what the lease consults, not anything re-read later.
+	if got, err := s.Lease(LeaseRequest{
+		Owner: "other", Repos: []string{"demo"}, Labels: []string{"darwin"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if got != nil {
+		t.Fatalf("a darwin runner took a job pinned to linux: %q", got.Job)
+	}
+}
+
+// Deleting a repository takes its queued runs' labels with it: run_labels has no foreign
+// key, so an explicit delete is the only thing standing between the table and orphans
+// that no row can ever name.
+func TestForgettingARepositoryDropsItsLabels(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := jobRun("1", "demo", "pinned", now)
+	if _, err := s.Enqueue(r, []string{"linux", "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetRepo("demo"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM run_labels WHERE run_id = ?`, r.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d label row(s) survived the repository being forgotten", n)
 	}
 }

@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestInvalidWorkflowsRejected(t *testing.T) {
 		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    steps:\n      - run: echo\n", "job names are"},
 		{"bad timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
 		{"huge timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
-		{"typo key", "version: 1\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: echo\n", "is not a known key"},
+		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    steps:\n      - run: echo\n", "is not a known key"},
 		{"empty", "", "empty"},
 		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    steps:\n      - run: echo\n", "not a branch pattern"},
 	}
@@ -294,5 +295,76 @@ jobs:
       - run: true
 `); len(problems) == 0 {
 		t.Fatal("a tag pattern with .. was accepted")
+	}
+}
+
+// runs-on names the machine a job needs. Both spellings are accepted, the labels are
+// normalised, and a label no runner could ever carry fails the push rather than
+// leaving the job queued forever behind an error nobody sees.
+func TestRunsOnLabelsAreParsedAndValidated(t *testing.T) {
+	// A job that says nothing keeps the pre-targeting behaviour: any runner.
+	wf, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if len(wf.Jobs[0].Labels) != 0 {
+		t.Fatalf("labels = %v, want none", wf.Jobs[0].Labels)
+	}
+
+	// One label as a scalar, several as a list.
+	for _, src := range []string{
+		"version: 1\njobs:\n  build:\n    runs-on: linux\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: [linux]\n    steps:\n      - run: true\n",
+	} {
+		wf, problems := Parse("ci.yaml", src)
+		if len(problems) > 0 {
+			t.Fatalf("problems for %q: %v", src, problems)
+		}
+		if len(wf.Jobs[0].Labels) != 1 || wf.Jobs[0].Labels[0] != "linux" {
+			t.Fatalf("labels = %v, want [linux]", wf.Jobs[0].Labels)
+		}
+	}
+
+	wf, problems = Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    runs-on: [linux, arm64, linux]
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	// A repeated label is asked for once.
+	if got := strings.Join(wf.Jobs[0].Labels, ","); got != "linux,arm64" {
+		t.Fatalf("labels = %q, want linux,arm64", got)
+	}
+
+	// A label that can never be a runner's label is refused, and the message names the
+	// rule rather than only the value.
+	for _, bad := range []string{"Linux", "-x", "a b", ""} {
+		src := "version: 1\njobs:\n  build:\n    runs-on: [" + strconv.Quote(bad) + "]\n" +
+			"    steps:\n      - run: true\n"
+		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+			t.Fatalf("runs-on label %q was accepted", bad)
+		} else if !strings.Contains(strings.Join(problems, " "), "runs-on") {
+			t.Fatalf("the problem does not name runs-on: %v", problems)
+		}
+	}
+
+	// Too many labels is describing a machine, which is what --repos is for.
+	many := make([]string, MaxLabels+1)
+	for i := range many {
+		many[i] = "l" + strconv.Itoa(i)
+	}
+	src := "version: 1\njobs:\n  build:\n    runs-on: [" + strings.Join(many, ", ") + "]\n" +
+		"    steps:\n      - run: true\n"
+	if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+		t.Fatal("a job with too many labels was accepted")
 	}
 }

@@ -31,6 +31,9 @@ const (
 	MaxJobs      = 50
 	MaxSteps     = 100
 	MaxArtifacts = 32
+	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
+	// describing a specific machine, which is what --repos and the allowlist are for.
+	MaxLabels = 8
 	// MaxArtifactPathBytes bounds one pattern. A declaration is a path, not a
 	// manifest: the files it matches are discovered when the job runs.
 	MaxArtifactPathBytes = 256
@@ -45,7 +48,22 @@ const (
 var (
 	jobIDRE    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	branchGlob = regexp.MustCompile(`^[A-Za-z0-9*?\[\]!._/-]+$`)
+	// labelRE is a runner label: what a workflow asks for with runs-on and what a
+	// runner says it is with --label. Lowercase because a label is an identity, and
+	// `Linux` and `linux` being different machines is a support question nobody wants.
+	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 )
+
+// ValidLabel reports whether s can be a runner label. It is exported so the runner
+// refuses a bad --label at startup with the same rule the workflow validator applies:
+// a label that can never be stored would otherwise be a machine that silently never
+// matches a job.
+func ValidLabel(s string) error {
+	if !labelRE.MatchString(s) {
+		return fmt.Errorf("%q is not a runner label (1-32 characters: lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)", s)
+	}
+	return nil
+}
 
 type Step struct {
 	Name    string
@@ -68,6 +86,11 @@ type Artifact struct {
 type Job struct {
 	ID    string
 	Steps []Step
+	// Labels are the runner labels this job requires (`runs-on`). Empty means any
+	// runner: a workflow that says nothing about where it runs keeps the behaviour it
+	// had before targeting existed. A job is only leased to a runner carrying every
+	// label here, so this is a filter on machines, not a preference among them.
+	Labels []string
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
 	// Pages, when set, publishes a directory as the repository's site. It is on the
@@ -132,8 +155,36 @@ type rawPages struct {
 
 type rawJob struct {
 	Steps     []rawStep     `yaml:"steps"`
+	RunsOn    rawLabels     `yaml:"runs-on"`
 	Artifacts []rawArtifact `yaml:"artifacts"`
 	Pages     *rawPages     `yaml:"pages"`
+}
+
+// rawLabels accepts both spellings of runs-on, because both are the obvious way to
+// write it: `runs-on: linux` when there is one label and `runs-on: [linux, arm64]`
+// when there are several. Making the scalar a decode error would be a dialect
+// difference with no purpose — the dialect is separate from GitHub's already, so it
+// should not also fail on the spelling a person guessed.
+type rawLabels []string
+
+func (l *rawLabels) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		var s string
+		if err := node.Decode(&s); err != nil {
+			return err
+		}
+		*l = []string{s}
+		return nil
+	case yaml.SequenceNode:
+		var v []string
+		if err := node.Decode(&v); err != nil {
+			return err
+		}
+		*l = v
+		return nil
+	}
+	return fmt.Errorf("runs-on takes a label or a list of labels (runs-on: linux, or runs-on: [linux, arm64])")
 }
 
 type rawWorkflow struct {
@@ -233,6 +284,29 @@ func Parse(file string, content string) (*Workflow, []string) {
 			bad("jobs.%s: %d steps, limit %d", id, len(jr.Steps), MaxSteps)
 		}
 		job := Job{ID: id}
+		// runs-on is validated here rather than at lease time: a label a job asks for and
+		// no runner can ever carry leaves the job queued forever, which looks like a busy
+		// pool rather than a mistake. A typo fails the push that introduced it.
+		if len(jr.RunsOn) > MaxLabels {
+			bad("jobs.%s: %d runs-on labels, limit %d", id, len(jr.RunsOn), MaxLabels)
+		}
+		seenLabels := map[string]bool{}
+		for _, raw := range jr.RunsOn {
+			label := strings.TrimSpace(raw)
+			if label == "" {
+				bad("jobs.%s.runs-on: an empty label names no runner", id)
+				continue
+			}
+			if err := ValidLabel(label); err != nil {
+				bad("jobs.%s.runs-on: %v", id, err)
+				continue
+			}
+			if seenLabels[label] {
+				continue // a repeated label asks for nothing more than one does
+			}
+			seenLabels[label] = true
+			job.Labels = append(job.Labels, label)
+		}
 		for i, sr := range jr.Steps {
 			where := fmt.Sprintf("jobs.%s.steps[%d]", id, i)
 			run := strings.TrimSpace(sr.Run)
