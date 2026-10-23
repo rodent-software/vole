@@ -28,15 +28,18 @@ type branchCLI struct {
 }
 
 func issueUsage() string {
-	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]...
+	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
    or: vole issue comment <id> [-m <text> | -F <file>]
+   or: vole issue assign <id> <user>...
+   or: vole issue unassign <id> <user>...
    or: vole issue close <id>
    or: vole issue reopen <id>
-   or: vole issue list [--state <state>] [-l <label>]... [--format <fmt>]
+   or: vole issue list [--state <state>] [-l <label>]... [--assignee <user>]... [--format <fmt>]
    or: vole issue show <id>
 
-Multiple -l options are allowed. --format understands %(id), %(shortid),
-%(state), %(author), %(title), %(labels) and %(created).`
+Multiple -l, -a and --assignee options are allowed. --format understands
+%(id), %(shortid), %(state), %(author), %(title), %(labels), %(assignees)
+and %(created).`
 }
 
 func newBranchCLI(remote, ref string) (*branchCLI, error) {
@@ -246,6 +249,8 @@ func cmdIssue(args []string) error {
 		{long: "message", short: "m"},
 		{long: "file", short: "F"},
 		{long: "label", short: "l"},
+		{long: "assign", short: "a"},
+		{long: "assignee"},
 		{long: "author"},
 		{long: "state"},
 		{long: "remote"},
@@ -289,7 +294,8 @@ func cmdIssue(args []string) error {
 		if len(labels) == 0 {
 			labels = nil
 		}
-		iss, err := issues.New(title, body, author, labels, time.Now())
+		assignees := normalizeAssignees(f.all("assign"))
+		iss, err := issues.New(title, body, author, labels, assignees, time.Now())
 		if err != nil {
 			return err
 		}
@@ -324,6 +330,59 @@ func cmdIssue(args []string) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "commented on %s\n", id)
+		return c.commitAndPush(noPush, reapply)
+
+	case "assign", "unassign":
+		if len(f.rest) < 2 {
+			return usagef("usage: vole issue %s <id> <user>...", sub)
+		}
+		id, err := c.resolveID(f.rest[0])
+		if err != nil {
+			return err
+		}
+		names := normalizeAssignees(f.rest[1:])
+		if len(names) == 0 {
+			return usagef("usage: vole issue %s <id> <user>...", sub)
+		}
+		add := sub == "assign"
+		var updated *issues.Issue
+		reapply := func() error {
+			var uerr error
+			updated, uerr = issues.Update(c.git, id, func(i *issues.Issue) error {
+				set := map[string]bool{}
+				for _, n := range i.Assignees {
+					set[n] = true
+				}
+				for _, n := range names {
+					if add {
+						set[n] = true
+					} else {
+						delete(set, n)
+					}
+				}
+				if sameNames(i.Assignees, set) {
+					// An assignment that changes nothing is not a commit: the
+					// branch stays where it is rather than gaining an empty entry.
+					return issues.ErrNoChange
+				}
+				i.Assignees = sortedNames(set)
+				return nil
+			}, author)
+			// On a retry the change may already be on the branch; that is the
+			// outcome the caller wanted, not a failure.
+			if errors.Is(uerr, issues.ErrNoChange) {
+				return nil
+			}
+			return uerr
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if updated == nil {
+			fmt.Fprintf(os.Stderr, "%s is already so\n", id)
+			return nil
+		}
+		fmt.Printf("%s	%s	%s\n", updated.ID, strings.Join(updated.Assignees, ","), updated.Title)
 		return c.commitAndPush(noPush, reapply)
 
 	case "close", "reopen":
@@ -367,6 +426,7 @@ func cmdIssue(args []string) error {
 			return usagef("--state must be open, closed or all")
 		}
 		labels := normalizeLabels(f.all("label"))
+		assignees := normalizeAssignees(f.all("assignee"))
 		format := f.one("format")
 		shown := 0
 		for _, iss := range list {
@@ -374,6 +434,9 @@ func cmdIssue(args []string) error {
 				continue
 			}
 			if !hasAllLabels(iss, labels) {
+				continue
+			}
+			if !hasAllAssignees(iss, assignees) {
 				continue
 			}
 			if format != "" {
@@ -409,6 +472,9 @@ func cmdIssue(args []string) error {
 				iss.State, iss.Author, iss.Created.Format(time.RFC3339))
 			if len(iss.Labels) > 0 {
 				fmt.Printf("labels: %s\n", strings.Join(iss.Labels, ", "))
+			}
+			if len(iss.Assignees) > 0 {
+				fmt.Printf("assignees: %s\n", strings.Join(iss.Assignees, ", "))
 			}
 			fmt.Printf("\n%s\n", strings.TrimRight(iss.Description, "\n"))
 			for _, cm := range iss.Comments {
@@ -462,16 +528,62 @@ func normalizeLabels(in []string) []string {
 	return out
 }
 
-func hasAllLabels(iss *issues.Issue, want []string) bool {
+func hasAllLabels(iss *issues.Issue, want []string) bool { return includesAll(iss.Labels, want) }
+
+func hasAllAssignees(iss *issues.Issue, want []string) bool { return includesAll(iss.Assignees, want) }
+
+func includesAll(have, want []string) bool {
 	if len(want) == 0 {
 		return true
 	}
-	have := map[string]bool{}
-	for _, l := range iss.Labels {
-		have[l] = true
+	present := map[string]bool{}
+	for _, v := range have {
+		present[v] = true
 	}
-	for _, l := range want {
-		if !have[l] {
+	for _, v := range want {
+		if !present[v] {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeAssignees accepts what people type: an optional leading @, a comma
+// separated list, or the option repeated. Names are returned sorted and unique so
+// the written file is the same regardless of argument order.
+func normalizeAssignees(in []string) []string {
+	seen := map[string]bool{}
+	for _, v := range in {
+		for _, part := range strings.Split(v, ",") {
+			n := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(part), "@"))
+			if n != "" {
+				seen[n] = true
+			}
+		}
+	}
+	return sortedNames(seen)
+}
+
+func sortedNames(set map[string]bool) []string {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// sameNames reports whether the issue's assignees are already exactly set, so a
+// command that changes nothing commits nothing.
+func sameNames(have []string, set map[string]bool) bool {
+	if len(have) != len(set) {
+		return false
+	}
+	for _, n := range have {
+		if !set[n] {
 			return false
 		}
 	}
@@ -487,6 +599,7 @@ func formatIssue(format string, iss *issues.Issue) string {
 		"%(author)", iss.Author,
 		"%(title)", iss.Title,
 		"%(labels)", strings.Join(iss.Labels, ","),
+		"%(assignees)", strings.Join(iss.Assignees, ","),
 		"%(created)", iss.Created.Format(time.RFC3339),
 	).Replace(format)
 }

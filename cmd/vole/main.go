@@ -66,10 +66,11 @@ Usage:
   vole acl protect <repo> <ref-pattern>...
   vole acl approvals <repo> <n>
   vole acl checks <repo> <on|off>
-  vole issue new --title "..." [-m text | -F file] [-l label]...
+  vole issue new --title "..." [-m text | -F file] [-l label]... [-a user]...
   vole issue comment <id> [-m text | -F file]
+  vole issue assign|unassign <id> <user>...
   vole issue close|reopen <id>
-  vole issue list [--state open|closed|all] [-l label]... [--format fmt]
+  vole issue list [--state open|closed|all] [-l label]... [--assignee user]... [--format fmt]
   vole issue show <id>
   vole request new --title "..." --base <branch> [--head rev] [-m text | -F file]
   vole request list [--state open|closed]

@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,8 +11,13 @@ import (
 	"github.com/rodent-software/vole/internal/gitx"
 )
 
+// ErrNoChange is returned by Update when a mutator decides the entity already
+// says what it would write. The branch does not move: an edit that changes
+// nothing is not a commit.
+var ErrNoChange = errors.New("no change")
+
 // New fills in the fields a caller should not have to get right.
-func New(title, body, author string, labels []string, now time.Time) (*Issue, error) {
+func New(title, body, author string, labels, assignees []string, now time.Time) (*Issue, error) {
 	id, err := NewULID(now)
 	if err != nil {
 		return nil, err
@@ -23,6 +29,7 @@ func New(title, body, author string, labels []string, now time.Time) (*Issue, er
 		Author:      strings.TrimSpace(author),
 		Created:     now.UTC(),
 		Labels:      labels,
+		Assignees:   assignees,
 		Description: body,
 	}, nil
 }
@@ -73,6 +80,9 @@ func Update(g *gitx.Repo, id string, mutate func(*Issue) error, actor string) (*
 		return nil, fmt.Errorf("issues: no issue %s", id)
 	}
 	if err := mutate(target); err != nil {
+		if errors.Is(err, ErrNoChange) {
+			return nil, ErrNoChange
+		}
 		return nil, err
 	}
 	if err := validateForWrite(target); err != nil {
@@ -152,7 +162,9 @@ func renderIssue(iss *Issue) ([]byte, error) {
 	labels := append([]string(nil), iss.Labels...)
 	sort.Strings(labels)
 	d.List("labels", labels)
-	d.List("assignees", iss.Assignees)
+	assignees := append([]string(nil), iss.Assignees...)
+	sort.Strings(assignees)
+	d.List("assignees", assignees)
 	return d.Bytes(strings.TrimRight(iss.Description, "\n"))
 }
 
@@ -175,6 +187,11 @@ func validateForWrite(iss *Issue) error {
 	for _, l := range iss.Labels {
 		if !labelRE.MatchString(l) {
 			problems = append(problems, fmt.Sprintf("invalid label %q", l))
+		}
+	}
+	for _, a := range iss.Assignees {
+		if !assigneeRE.MatchString(a) {
+			problems = append(problems, fmt.Sprintf("invalid assignee %q (an account name: lowercase letters, digits, dash, underscore)", a))
 		}
 	}
 	if len(problems) > 0 {

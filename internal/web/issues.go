@@ -73,9 +73,10 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := index.Filter{
-		State: strings.TrimSpace(r.URL.Query().Get("state")),
-		Label: strings.TrimSpace(r.URL.Query().Get("label")),
-		Query: strings.TrimSpace(r.URL.Query().Get("q")),
+		State:    strings.TrimSpace(r.URL.Query().Get("state")),
+		Label:    strings.TrimSpace(r.URL.Query().Get("label")),
+		Assignee: strings.TrimSpace(r.URL.Query().Get("assignee")),
+		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
 	}
 	rows, err := w.Index.Issues(m.ID, filter)
 	if err != nil {
@@ -93,6 +94,10 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		labels = nil
 	}
+	assignees, err := w.Index.Assignees(m.ID)
+	if err != nil {
+		assignees = nil
+	}
 	total, _ := w.Index.IssueCount(m.ID)
 	open := 0
 	for _, row := range rows {
@@ -102,22 +107,24 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.render(rw, "issues", struct {
 		Page
-		Name     string
-		Issues   []index.IssueRow
-		Labels   []string
-		Filter   index.Filter
-		Total    int
-		Open     int
-		Filtered bool
+		Name      string
+		Issues    []index.IssueRow
+		Labels    []string
+		Assignees []string
+		Filter    index.Filter
+		Total     int
+		Open      int
+		Filtered  bool
 	}{
-		Page:     w.base(m.Name + " · issues"),
-		Name:     m.Name,
-		Issues:   rows,
-		Labels:   labels,
-		Filter:   filter,
-		Total:    total,
-		Open:     open,
-		Filtered: filter.State != "" || filter.Label != "" || filter.Query != "",
+		Page:      w.base(m.Name + " · issues"),
+		Name:      m.Name,
+		Issues:    rows,
+		Labels:    labels,
+		Assignees: assignees,
+		Filter:    filter,
+		Total:     total,
+		Open:      open,
+		Filtered:  filter.State != "" || filter.Label != "" || filter.Assignee != "" || filter.Query != "",
 	}, 0)
 }
 

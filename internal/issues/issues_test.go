@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rodent-software/vole/internal/frontmatter"
+	"github.com/rodent-software/vole/internal/identity"
 )
 
 const (
@@ -114,6 +117,89 @@ func TestRenderParseRoundTrip(t *testing.T) {
 		if len(got[0].Labels) != 2 || got[0].Labels[1] != "null" {
 			t.Fatalf("%q: labels = %v", title, got[0].Labels)
 		}
+	}
+}
+
+// TestAssigneesAreAccountNames: an assignee names a person, so the value has to
+// be something the roster could issue. Anything else — a capital, a dot, a
+// leading @ — is a typo that would render as a filter link to nobody.
+func TestAssigneesAreAccountNames(t *testing.T) {
+	// Build the files the way a writer would, so the validator is what refuses
+	// rather than YAML refusing to parse the line first.
+	mk := func(assignees ...string) map[string]string {
+		d := frontmatter.New()
+		d.Text("title", "assigned")
+		d.Word("state", "open")
+		d.Word("author", "keenan")
+		d.Word("created", "2026-10-22T21:00:00Z")
+		d.List("assignees", assignees)
+		raw, err := d.Bytes("body\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := validContents()
+		c["issues/"+idA+"/issue.md"] = string(raw)
+		return c
+	}
+
+	list, err := Parse(mk("wilbur", "keenan"))
+	if err != nil {
+		t.Fatalf("valid assignees refused: %v", err)
+	}
+	if got := list[0].Assignees; len(got) != 2 || got[0] != "keenan" || got[1] != "wilbur" {
+		t.Fatalf("assignees = %v, want sorted [keenan wilbur]", got)
+	}
+
+	for _, bad := range []string{"Wilbur", "wil.bur", "@wilbur", "w", strings.Repeat("a", 33), "wil bur"} {
+		_, err := Parse(mk(bad))
+		ve, ok := err.(*ValidationError)
+		if !ok {
+			t.Fatalf("%q was accepted: %v", bad, err)
+		}
+		if !strings.Contains(ve.Problems[0], "invalid assignee") || !strings.Contains(ve.Problems[0], bad) {
+			t.Fatalf("%q: unhelpful refusal: %v", bad, ve.Problems)
+		}
+	}
+}
+
+// TestAssigneeRuleMatchesAccountNames keeps the format's copy of the roster's
+// name rule honest. A name the roster would accept but an issue would reject
+// (or the reverse) is a bug that only shows up as a rejected push.
+func TestAssigneeRuleMatchesAccountNames(t *testing.T) {
+	for _, s := range []string{"keenan", "wilbur-2", "a_b", "x1", "@keenan", "Keenan", "a.b",
+		"a", strings.Repeat("a", 32), strings.Repeat("a", 33), "with space"} {
+		want := identity.ValidateName(s) == nil
+		if got := assigneeRE.MatchString(s); got != want {
+			t.Fatalf("%q: issue format says %v, roster says %v", s, got, want)
+		}
+	}
+}
+
+// TestAssigneeRoundTrip: what the writer emits is what the reader reads, and the
+// list is written sorted so an assignment is one added line.
+func TestAssigneeRoundTrip(t *testing.T) {
+	iss := &Issue{
+		ID:          idA,
+		Title:       "assigned",
+		State:       "open",
+		Author:      "keenan",
+		Created:     time.Date(2026, 10, 22, 21, 0, 0, 0, time.UTC),
+		Assignees:   []string{"wilbur", "keenan"},
+		Description: "body\n",
+	}
+	raw, err := renderIssue(iss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "assignees:\n  - keenan\n  - wilbur\n") {
+		t.Fatalf("assignees not written sorted, one per line:\n%s", raw)
+	}
+	got, err := Parse(map[string]string{"issues/" + idA + "/issue.md": string(raw)})
+	if err != nil {
+		t.Fatalf("parse: %v\n%s", raw, err)
+	}
+	if len(got[0].Assignees) != 2 || got[0].Assignees[0] != "keenan" || got[0].Assignees[1] != "wilbur" {
+		t.Fatalf("assignees came back as %v", got[0].Assignees)
 	}
 }
 

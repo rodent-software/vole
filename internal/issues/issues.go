@@ -57,6 +57,11 @@ var (
 	ulidRE  = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	pathRE  = regexp.MustCompile(`^issues/([0-9A-HJKMNP-TV-Z]{26})(?:/(issue\.md)|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	// assigneeRE is the roster's account-name rule, not the label rule: an
+	// assignee is a person, and a value that could never be an account name is a
+	// typo rather than a new kind of label. Kept in step with
+	// identity.ValidateName by TestAssigneeRuleMatchesAccountNames.
+	assigneeRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 )
 
 type Issue struct {
@@ -237,9 +242,20 @@ func applyIssue(iss *Issue, raw, path string, problems *[]string) {
 		}
 		iss.Labels = append(iss.Labels, l)
 	}
-	iss.Assignees = m.Assignees
+	// An assignee names an account, so a value that could never be one is
+	// reported here rather than rendering as a filter link to nothing. Stored as
+	// written: names are never reissued, so an assignment keeps resolving to the
+	// same person after a rename, exactly as the author field does.
+	for _, a := range m.Assignees {
+		if !assigneeRE.MatchString(a) {
+			*problems = append(*problems, fmt.Sprintf("%s: invalid assignee %q (an account name: lowercase letters, digits, dash, underscore)", path, a))
+			continue
+		}
+		iss.Assignees = append(iss.Assignees, a)
+	}
 	iss.Description = body
 	sort.Strings(iss.Labels)
+	sort.Strings(iss.Assignees)
 }
 
 // parseComment reads the frontmatter block a comment carries. Comments share the

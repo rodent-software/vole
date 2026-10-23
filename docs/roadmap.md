@@ -170,17 +170,30 @@ Shipped:
 - **Filtering and search**: state, label, and a LIKE search over title and body,
   backed by an `issue_labels` table and an indexed `body` column.
 
-Three follow-ups, none of them blocking:
+Follow-ups:
 
 - **Notifications are deliberately not built.** There is no user identity on a
   read-only web, so "in-app" has nobody to notify, and email needs subscriptions
   that would themselves need a store. The natural fit for this architecture is a
   per-repo Atom feed of issue and commit activity, which needs no auth — worth
   doing when someone asks, instead of building a notification system nobody can
-  log into.
-- Assignees are in the frontmatter but not rendered or filterable
+  log into. The shape it should take when it is wanted: one feed per repo over
+  tags *and* issues/comments, because the audience with no alternative is the
+  person consuming artifacts, not the person who already has a clone.
+- ✅ **Assignees are first-class.** `assignees:` in the frontmatter was parsed and
+  written but went nowhere; it is now validated, filterable and clickable. An
+  assignee is held to the roster's account-name rule rather than the label rule —
+  it names a person, and a value that could never be an account is a typo, not a
+  new kind of label — but it is **not** roster-checked at push time: the hook has
+  no business failing a push because an assignment names somebody who has not been
+  created yet, and a name in frontmatter is a claim in the same way `author` is.
+  It is stored as written rather than resolved to an account id, so the file stays
+  readable in a plain clone and an assignment keeps meaning the same person after
+  a rename, since names are never reissued. `vole issue new -a`, `assign`,
+  `unassign`, `list --assignee`, `%(assignees)`, the index's `issue_assignees`
+  table and the web's filter links all read that one field.
 - Comment editing and deletion (today: append another comment, or rewrite history
-  and force-push)
+  and force-push).
 
 Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path
@@ -744,6 +757,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | The roster is `data/users.db`; clients read it with the `vole-roster` SSH verb | Accounts are rows, not commits: SQLite enforces "a name is issued once" and "a key belongs to one account" as table keys, and a backup is one file. The client still needs an id/name map, so it asks over the key it already pushes with instead of cloning a repository that held nothing else. Supersedes both roster rows above |
 | 2026-10-23 | Metadata on `refs/heads/vole` is frontmatter markdown, not JSON | [Spike](spikes/issue-frontmatter/README.md): the same six edits cost 25 changed lines as `meta.json` and 10 as frontmatter. A JSON array rewrites its neighbour to add a comma; one label per line is one added line, and one file per entity means one path to diff, blame and log. Always quoting free text turns the YAML edge cases into a writer concern instead of a title-restriction list, and the validator only has to refuse an unquoted title the parser read differently. The `updated` field was dropped: it was 11 of the 21 frontmatter lines, and the commit already carries the time |
 | 2026-10-22 | A published release is immutable, admin-overridable and audited | A link whose bytes can change is worse than no link; but refusing outright leaves a mistyped tag unrepairable, so the override follows the force-push precedent: admin only, always audited |
+| 2026-10-23 | An assignee is a name held to the account-name rule, not roster-checked at push | It names a person, so the label rule (which allows dots) would accept a value no account can have — but resolving it against the roster at the gate would fail a push written offline, or for someone added after the assignment. A name in frontmatter is a claim on the same footing as `author`; the web shows it and the filter links by it. Stored as written, so a rename never rewrites history (names are never reissued) and the file stays readable in a clone |
+| 2026-10-23 | The index carries a schema version; a bump empties the derived rows | A new table and column would leave existing instances serving rows derived from the old shape until the next push touched each repo. The index is disposable, so the honest migration is "delete and let the next read rebuild from git" — a stale row is worse than a rebuild, and the version stops a half-applied schema from being read as if it were complete |
+| 2026-10-23 | An edit that changes nothing is not a commit | `vole issue assign` on an already-assigned person would otherwise add an empty commit to a linear branch, and a script that reruns has to be idempotent without growing the log. `Update` reports `ErrNoChange` and the branch does not move |
 
 ## Open questions
 

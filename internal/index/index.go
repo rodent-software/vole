@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS issues (
 	}
 	// Body text is indexed so search does not have to touch git per query.
 	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN body TEXT NOT NULL DEFAULT ''`)
+	// Assignees are denormalised onto the row the way labels are: the list page
+	// shows them without a join, and the filter table below is what queries use.
+	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN assignees TEXT NOT NULL DEFAULT ''`)
 	// The metadata format dropped its updated field (the commit carries the
 	// time), so the index has no column for it either. The index is derived: if
 	// this fails on some older file the table is rebuilt from the repos.
@@ -80,23 +83,61 @@ CREATE TABLE IF NOT EXISTS issue_labels (
   label    TEXT NOT NULL,
   PRIMARY KEY (repo_id, issue_id, label)
 );
-CREATE INDEX IF NOT EXISTS issue_labels_lookup ON issue_labels(repo_id, label);`); err != nil {
+CREATE INDEX IF NOT EXISTS issue_labels_lookup ON issue_labels(repo_id, label);
+CREATE TABLE IF NOT EXISTS issue_assignees (
+  repo_id  TEXT NOT NULL,
+  issue_id TEXT NOT NULL,
+  assignee TEXT NOT NULL,
+  PRIMARY KEY (repo_id, issue_id, assignee)
+);
+CREATE INDEX IF NOT EXISTS issue_assignees_lookup ON issue_assignees(repo_id, assignee);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
+// schemaVersion is the shape the rows in this file were derived from. It is not
+// a migration chain: the index is disposable, so a bump drops the issue rows and
+// leaves every repo with an empty issues_sha, which makes the next read rebuild
+// that repo from git. A stale row is worse than a rebuild, and a rebuild is the
+// operation the index already has to survive.
+const schemaVersion = 2
+
+func (s *Store) migrate() error {
+	var v int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v == schemaVersion {
+		return nil
+	}
+	if _, err := s.db.Exec(`
+DELETE FROM issues;
+DELETE FROM issue_labels;
+DELETE FROM issue_assignees;
+UPDATE repos SET issues_sha = '';`); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+	return err
+}
+
 // IssueRow is the indexed view of an issue: enough to list and link, not enough
 // to render. The detail page reads the issue from git so bodies are never stale.
 type IssueRow struct {
-	ID       string
-	Title    string
-	State    string
-	Author   string
-	Created  time.Time
-	Labels   []string
-	Comments int
+	ID        string
+	Title     string
+	State     string
+	Author    string
+	Created   time.Time
+	Labels    []string
+	Assignees []string
+	Comments  int
 }
 
 func (s *Store) Close() error { return s.db.Close() }

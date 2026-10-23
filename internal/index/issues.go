@@ -50,13 +50,16 @@ func (s *Store) IndexIssues(m *repo.Meta) error {
 	if _, err := tx.Exec(`DELETE FROM issue_labels WHERE repo_id=?`, m.ID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM issue_assignees WHERE repo_id=?`, m.ID); err != nil {
+		return err
+	}
 	for _, iss := range list {
 		if _, err := tx.Exec(
-			`INSERT INTO issues(repo_id, id, title, state, author, created, labels, comments, body)
-			 VALUES(?,?,?,?,?,?,?,?,?)`,
+			`INSERT INTO issues(repo_id, id, title, state, author, created, labels, assignees, comments, body)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			m.ID, iss.ID, iss.Title, iss.State, iss.Author,
-			iss.Created.Unix(), strings.Join(iss.Labels, "\x1f"), len(iss.Comments),
-			iss.Description,
+			iss.Created.Unix(), strings.Join(iss.Labels, "\x1f"), strings.Join(iss.Assignees, "\x1f"),
+			len(iss.Comments), iss.Description,
 		); err != nil {
 			return err
 		}
@@ -64,6 +67,13 @@ func (s *Store) IndexIssues(m *repo.Meta) error {
 			if _, err := tx.Exec(
 				`INSERT OR IGNORE INTO issue_labels(repo_id, issue_id, label) VALUES(?,?,?)`,
 				m.ID, iss.ID, l); err != nil {
+				return err
+			}
+		}
+		for _, a := range iss.Assignees {
+			if _, err := tx.Exec(
+				`INSERT OR IGNORE INTO issue_assignees(repo_id, issue_id, assignee) VALUES(?,?,?)`,
+				m.ID, iss.ID, a); err != nil {
 				return err
 			}
 		}
@@ -84,13 +94,14 @@ func unixTime(sec int64) time.Time {
 
 // Filter narrows an issue list. Empty fields are ignored.
 type Filter struct {
-	State string
-	Label string
-	Query string
+	State    string
+	Label    string
+	Assignee string
+	Query    string
 }
 
 func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
-	q := `SELECT id, title, state, author, created, labels, comments
+	q := `SELECT id, title, state, author, created, labels, assignees, comments
 	      FROM issues WHERE repo_id=?`
 	args := []any{repoID}
 	if f.State != "" && f.State != "all" {
@@ -100,6 +111,10 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 	if f.Label != "" {
 		q += ` AND id IN (SELECT issue_id FROM issue_labels WHERE repo_id=? AND label=?)`
 		args = append(args, repoID, f.Label)
+	}
+	if f.Assignee != "" {
+		q += ` AND id IN (SELECT issue_id FROM issue_assignees WHERE repo_id=? AND assignee=?)`
+		args = append(args, repoID, f.Assignee)
 	}
 	if term := strings.TrimSpace(f.Query); term != "" {
 		q += ` AND (title LIKE ? OR body LIKE ?)`
@@ -117,13 +132,16 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 	for rows.Next() {
 		var r IssueRow
 		var created int64
-		var labels string
-		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &r.Comments); err != nil {
+		var labels, assignees string
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &assignees, &r.Comments); err != nil {
 			return nil, err
 		}
 		r.Created = unixTime(created)
 		if labels != "" {
 			r.Labels = strings.Split(labels, "\x1f")
+		}
+		if assignees != "" {
+			r.Assignees = strings.Split(assignees, "\x1f")
 		}
 		out = append(out, r)
 	}
@@ -166,6 +184,25 @@ func (s *Store) Labels(repoID string) ([]string, error) {
 			return nil, err
 		}
 		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// Assignees returns the assignees in use for a repo, for the filter UI.
+func (s *Store) Assignees(repoID string) ([]string, error) {
+	rows, err := s.db.Query(
+		`SELECT DISTINCT assignee FROM issue_assignees WHERE repo_id=? ORDER BY assignee`, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }

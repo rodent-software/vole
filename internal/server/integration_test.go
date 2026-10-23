@@ -687,7 +687,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 		return out.String(), errb.String(), err
 	}
 
-	out, errs, err := run("issue", "new", "--title", "Filed from the CLI", "-m", "Body from the CLI.", "-l", "bug")
+	out, errs, err := run("issue", "new", "--title", "Filed from the CLI", "-m", "Body from the CLI.", "-l", "bug", "-a", "keenan")
 	if err != nil {
 		t.Fatalf("issue new: %v\n%s", err, errs)
 	}
@@ -696,6 +696,41 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 		t.Fatalf("no id printed: %q", out)
 	}
 	id := fields[0]
+
+	// The assignment is in the file the server holds, not only in the local
+	// commit: this is the format the web reads.
+	serverFile := func(path string) string {
+		out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "show", "refs/heads/vole:"+path)
+		return out
+	}
+	if got := serverFile("issues/" + id + "/issue.md"); !strings.Contains(got, "assignees:\n  - keenan\n") {
+		t.Fatalf("assignment did not reach the branch:\n%s", got)
+	}
+	// Assign and unassign are normal edits of the same file. An assignment that
+	// changes nothing is not a commit: a rerun must leave the tip alone.
+	tip := f.serverIssues(t)
+	if _, errs, err := run("issue", "assign", id, "keenan"); err != nil {
+		t.Fatalf("assign (already assigned): %v\n%s", err, errs)
+	}
+	if f.serverIssues(t) != tip {
+		t.Fatal("re-assigning the same person moved the branch (empty commit)")
+	}
+	if _, errs, err := run("issue", "unassign", id, "keenan"); err != nil {
+		t.Fatalf("unassign: %v\n%s", err, errs)
+	}
+	if got := serverFile("issues/" + id + "/issue.md"); strings.Contains(got, "assignees:") {
+		t.Fatalf("unassign left the assignee behind:\n%s", got)
+	}
+	// A typed @ is accepted the way people write it.
+	if _, errs, err := run("issue", "assign", id, "@wilbur"); err != nil {
+		t.Fatalf("assign @wilbur: %v\n%s", err, errs)
+	}
+	if got := serverFile("issues/" + id + "/issue.md"); !strings.Contains(got, "  - wilbur") {
+		t.Fatalf("@ was not stripped:\n%s", got)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues?assignee=wilbur"); !strings.Contains(body, "Filed from the CLI") {
+		t.Fatal("the assignment is not filterable on the web")
+	}
 
 	if !strings.HasPrefix(f.serverIssues(t), "") {
 		t.Fatal("issues branch missing on the server")
@@ -862,6 +897,77 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 	// Negation case: searching a word only in the body.
 	if _, body := f.get("/r/" + f.repo + "/issues?q=throughput"); !strings.Contains(body, "Slow parser") {
 		t.Fatal("body search did not match")
+	}
+}
+
+// TestIssueAssigneesRenderedFilteredAndValidated: an assignee is a name you can
+// click, a filter that narrows the list, and — because it names a person — a
+// value the push boundary refuses when it could never be an account.
+func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	const (
+		assigned   = "01M5JR2JK29KKMAA1T9MDNTPC1"
+		unassigned = "01M5JR2JK29KKMAA1T9MDNTPC2"
+	)
+	files := map[string]string{
+		"issues/" + assigned + "/issue.md": issueFile("assigned bug", "keenan", "open",
+			"2026-10-22T21:00:00Z", []string{"bug"}, "body\n", "wilbur"),
+		"issues/" + unassigned + "/issue.md": issueFile("unassigned bug", "keenan", "open",
+			"2026-10-22T21:00:00Z", []string{"bug"}, "body\n"),
+	}
+	work := f.issuesRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	// The detail page shows the assignee as a link that filters.
+	code, body := f.get("/r/" + f.repo + "/issues/" + assigned)
+	if code != 200 {
+		t.Fatalf("issue page: %d", code)
+	}
+	if !strings.Contains(body, "@wilbur") || !strings.Contains(body, "issues?assignee=wilbur") {
+		t.Fatalf("assignee is not rendered as a filter link:\n%s", body)
+	}
+	// The list page offers the assignee as a filter and shows it on the row.
+	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignees:") {
+		t.Fatalf("list has no assignee filters:\n%s", body)
+	}
+	// And the filter excludes issues with a different assignee.
+	_, body = f.get("/r/" + f.repo + "/issues?assignee=wilbur")
+	if !strings.Contains(body, "assigned bug") {
+		t.Fatalf("assignee filter dropped the assigned issue:\n%s", body)
+	}
+	if strings.Contains(body, "unassigned bug") {
+		t.Fatal("assignee filter did not exclude other issues")
+	}
+
+	// A value that could never be an account name is refused at the boundary,
+	// and the refusal names the path and the value.
+	before := f.serverIssues(t)
+	badPath := filepath.Join(work, "issues", "01M5JR2JK29KKMAA1T9MDNTPC3")
+	if err := os.MkdirAll(badPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bad := issueFile("typo", "keenan", "open", "2026-10-22T21:00:00Z", nil, "body\n", "Wilbur")
+	if err := os.WriteFile(filepath.Join(badPath, "issue.md"), []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "typo"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	_, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole")
+	if err == nil {
+		t.Fatalf("push with an impossible assignee was accepted")
+	}
+	if !strings.Contains(errs, "invalid assignee") || !strings.Contains(errs, "01M5JR2JK29KKMAA1T9MDNTPC3") {
+		t.Fatalf("refusal did not name the path and the value:\n%s", errs)
+	}
+	if after := f.serverIssues(t); after != before {
+		t.Fatalf("issues branch moved on a rejected push: %s -> %s", before, after)
 	}
 }
 
@@ -1245,13 +1351,14 @@ func approvalFile(base, head string) string {
 }
 
 // issueFile renders issues/<id>/issue.md for fixtures.
-func issueFile(title, author, state, created string, labels []string, body string) string {
+func issueFile(title, author, state, created string, labels []string, body string, assignees ...string) string {
 	d := frontmatter.New()
 	d.Text("title", title)
 	d.Word("state", state)
 	d.Word("author", author)
 	d.Word("created", created)
 	d.List("labels", labels)
+	d.List("assignees", assignees)
 	out, err := d.Bytes(body)
 	if err != nil {
 		panic(err)

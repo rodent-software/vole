@@ -271,6 +271,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
     <option value="closed"{{if eq .Filter.State "closed"}} selected{{end}}>closed</option>
   </select>
   <input type="hidden" name="label" value="{{.Filter.Label}}">
+  <input type="hidden" name="assignee" value="{{.Filter.Assignee}}">
   <button type="submit">Filter</button>
   {{if .Filtered}}<a href="/r/{{.Name}}/issues">clear</a>{{end}}
 </form>
@@ -280,13 +281,18 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
   {{range .Labels}}<a class="label" href="/r/{{$.Name}}/issues?label={{.}}">{{.}}</a>{{end}}
 </p>
 {{end}}
+{{if .Assignees}}
+<p class="muted">Assignees:
+  {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{.}}">@{{.}}</a>{{end}}
+</p>
+{{end}}
 {{if .Issues}}
 <table>
   <tr><th>ID</th><th>Title</th><th>State</th><th>Author</th><th>Replies</th><th>Age</th></tr>
   {{range .Issues}}
   <tr>
     <td class="sha">{{short .ID}}</td>
-    <td><a href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>{{range .Labels}}<span class="label">{{.}}</span>{{end}}</td>
+    <td><a href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>{{range .Labels}}<span class="label">{{.}}</span>{{end}}{{range .Assignees}} <a class="label" href="/r/{{$.Name}}/issues?assignee={{.}}">@{{.}}</a>{{end}}</td>
     <td class="muted">{{.State}}</td>
     <td class="muted">{{.Author}}</td>
     <td class="muted">{{.Comments}}</td>
@@ -310,6 +316,7 @@ labels, then the body as markdown.</p>
 <p class="crumbs">
   <span class="sha">{{.Issue.ID}}</span> · {{.Issue.State}} · opened by {{.Issue.Author}} {{since .Issue.Created.Unix}}
   {{if .Labels}}<span class="label">{{.Labels}}</span>{{end}}
+  {{range .Issue.Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{.}}">@{{.}}</a>{{end}}
 </p>
 <article class="md">{{.Description}}</article>
 <h2>{{len .Comments}} comment(s)</h2>

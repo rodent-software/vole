@@ -145,13 +145,22 @@ The id must be a ULID (26 characters, Crockford base32 — uppercase, no `I`, `L
 Or use the CLI, which is the same thing with the paperwork done:
 
 ```sh
-vole issue new --title "Nothing renders on the docs page" -m "Steps..." -l bug
+vole issue new --title "Nothing renders on the docs page" -m "Steps..." -l bug -a wilbur
 vole issue comment -m "Also affects search" 01M5JR2JK29KKMAA1T9MDNTPBP
+vole issue assign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
+vole issue unassign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
 vole issue close 01M5JR2JK29KKMAA1T9MDNTPBP
-vole issue list --state open -l bug --format '%(shortid) %(title)'
+vole issue list --state open -l bug --assignee wilbur --format '%(shortid) %(title)'
 
 vole issue show 01M5JR2JK29KKMAA1T9MDNTPBP     # a prefix is enough
 ```
+
+An assignee is a roster account name, so it is held to the same rule an account
+name is (lowercase letters, digits, `-` and `_`) and a value that could never be
+one fails the push that introduced it. The name is stored as written rather than
+resolved to an account id: names are never reissued, so an assignment keeps
+meaning the same person after a rename, and the file stays readable in a plain
+clone.
 
 Options follow git's conventions: `--long value`, `--long=value`, `-o value`,
 `-ovalue`, repeatable `-l`, `--` to end option parsing, and `-h` for usage.
