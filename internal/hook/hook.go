@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/requests"
+	"github.com/rodent-software/vole/internal/workflow"
 )
 
 type Config struct {
@@ -140,6 +141,17 @@ func PreReceive(cfg Config) int {
 					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
 						c.ref, short(c.old), short(c.new), actor, m.Name))
 				}
+			}
+		}
+
+		// Workflows are executable policy for the CI phase, so the version being
+		// pushed is validated here rather than when a runner picks it up.
+		if strings.HasPrefix(c.ref, "refs/heads/") && c.new != "" && c.new != gitx.ZeroSHA {
+			touches, err := touchesWorkflows(g, c)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check %s: %v", c.ref, workflow.Dir, err))
+			} else if touches {
+				problems = append(problems, workflow.ValidateTree(g, c.new)...)
 			}
 		}
 
@@ -313,6 +325,33 @@ func approvalOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.R
 			path, actor, who(owner)))
 	}
 	return problems
+}
+
+// touchesWorkflows reports whether this push changes anything under the workflow
+// directory, so repositories without CI pay one diff and no more.
+func touchesWorkflows(g *gitx.Repo, c change) (bool, error) {
+	if c.old == "" || c.old == gitx.ZeroSHA {
+		blobs, err := g.LsTreeR(c.new)
+		if err != nil {
+			return false, err
+		}
+		for _, b := range blobs {
+			if strings.HasPrefix(b.Name, workflow.Dir+"/") {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	status, err := g.DiffStatus(c.old, c.new)
+	if err != nil {
+		return false, err
+	}
+	for p := range status {
+		if strings.HasPrefix(p, workflow.Dir+"/") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // openNames returns a function rendering account ids as names, falling back to

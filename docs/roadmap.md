@@ -238,8 +238,16 @@ the user roster (`users/<ulid>/meta.json`: name, status, keys, former names).
 
 ### Phase 4 — CI/CD
 
-- `.vole/workflows/*.yaml` parsed and validated at push time; invalid workflows fail loudly
-  on the CR rather than silently doing nothing
+✅ **Slice 1 — workflow format and validation.** `.vole/workflows/*.yaml` is parsed and
+validated in `pre-receive` for any push that touches it, so an invalid file fails the
+push that introduced it with every problem named: unknown keys, missing `run`, bad job
+names, timeouts beyond the cap, files in subdirectories, non-YAML names. `vole workflow
+check` runs the same validator locally. Workflows carry `version`, branch filters
+(globs, default all) and jobs of shell steps with per-step timeouts.
+
+Remaining:
+
+- Queue and runner (next slice, below)
 - Push-event queue persisted in SQLite, with at-least-once delivery
 - Runner protocol: `vole runner` registers, long-polls for work, leases a job, heartbeats;
   an expired lease requeues the job

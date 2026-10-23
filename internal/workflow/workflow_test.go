@@ -1,0 +1,124 @@
+package workflow
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+const validCI = `version: 1
+on:
+  push:
+    branches: [main, "release/*"]
+jobs:
+  test:
+    steps:
+      - name: build
+        run: go build ./...
+      - run: go test ./...
+        timeout: 20m
+`
+
+func TestValidWorkflowParses(t *testing.T) {
+	wf, problems := Parse(".vole/workflows/ci.yaml", validCI)
+	if len(problems) > 0 {
+		t.Fatalf("valid workflow rejected: %v", problems)
+	}
+	if len(wf.Jobs) != 1 || wf.Jobs[0].ID != "test" {
+		t.Fatalf("jobs = %+v", wf.Jobs)
+	}
+	if got := len(wf.Jobs[0].Steps); got != 2 {
+		t.Fatalf("steps = %d, want 2", got)
+	}
+	if wf.Jobs[0].Steps[0].Timeout != DefaultTimeout {
+		t.Fatalf("default timeout = %s", wf.Jobs[0].Steps[0].Timeout)
+	}
+	if wf.Jobs[0].Steps[1].Timeout != 20*time.Minute {
+		t.Fatalf("explicit timeout = %s", wf.Jobs[0].Steps[1].Timeout)
+	}
+	// A step with no run text of its own gets a readable label from the command.
+	if !strings.Contains(wf.Jobs[0].Steps[1].Name, "go test") {
+		t.Fatalf("step name = %q", wf.Jobs[0].Steps[1].Name)
+	}
+	if !wf.Applies("main") || !wf.Applies("release/1.2") {
+		t.Fatal("branch filters not applied")
+	}
+	if wf.Applies("feature/x") {
+		t.Fatal("branches filter matched an excluded branch")
+	}
+}
+
+func TestBranchesDefaultToAll(t *testing.T) {
+	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo hi\n")
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	if !wf.Applies("anything") {
+		t.Fatal("a workflow without branch filters should run everywhere")
+	}
+}
+
+func TestInvalidWorkflowsRejected(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"no version", "jobs:\n  j:\n    steps:\n      - run: echo\n", "version is required"},
+		{"bad version", "version: 2\njobs:\n  j:\n    steps:\n      - run: echo\n", "not supported"},
+		{"no jobs", "version: 1\njobs: {}\n", "at least one job"},
+		{"no steps", "version: 1\njobs:\n  j:\n    steps: []\n", "at least one step"},
+		{"no run", "version: 1\njobs:\n  j:\n    steps:\n      - name: x\n", "run is required"},
+		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    steps:\n      - run: echo\n", "job names are"},
+		{"bad timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
+		{"huge timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
+		{"typo key", "version: 1\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: echo\n", "is not a known key"},
+		{"empty", "", "empty"},
+		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    steps:\n      - run: echo\n", "not a branch pattern"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Parse(".vole/workflows/x.yaml", tc.src)
+			if len(problems) == 0 {
+				t.Fatalf("accepted invalid workflow:\n%s", tc.src)
+			}
+			joined := strings.Join(problems, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems do not mention %q:\n%s", tc.want, joined)
+			}
+			if !strings.Contains(joined, ".vole/workflows/x.yaml") {
+				t.Fatalf("problem does not name the file:\n%s", joined)
+			}
+		})
+	}
+}
+
+func TestCheckRejectsLayoutMistakes(t *testing.T) {
+	_, problems := Check(map[string]string{
+		".vole/workflows/nested/deep.yaml": "version: 1\n",
+		".vole/workflows/notes.txt":        "hello\n",
+	})
+	joined := strings.Join(problems, "\n")
+	if !strings.Contains(joined, "not in subdirectories") {
+		t.Fatalf("subdirectory accepted:\n%s", joined)
+	}
+	if !strings.Contains(joined, "must end in .yaml or .yml") {
+		t.Fatalf("non-yaml file accepted:\n%s", joined)
+	}
+}
+
+// TestEveryProblemIsReported: one rejection should list everything wrong, so a
+// person fixes the file once instead of one error per push.
+func TestEveryProblemIsReported(t *testing.T) {
+	_, problems := Parse(".vole/workflows/x.yaml", `version: 2
+jobs:
+  A:
+    steps:
+      - name: no command
+      - run: echo
+        timeout: 9h
+`)
+	if len(problems) < 4 {
+		t.Fatalf("%d problems reported, want 4+:\n%s", len(problems), strings.Join(problems, "\n"))
+	}
+}

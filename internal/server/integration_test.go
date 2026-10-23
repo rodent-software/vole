@@ -1664,6 +1664,35 @@ func TestRetiredNameCannotBeReissued(t *testing.T) {
 	}
 }
 
+// TestInvalidWorkflowRejectedAtPush: a broken workflow fails the push that
+// introduced it, naming the file and the reason, instead of sitting in the tree
+// and never running.
+func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	broken := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    steps:\n      - name: forgot the command\n",
+	})
+	_, errs, err := f.git(broken, "push", f.sshURL(f.repo), "main:refs/heads/main")
+	if err == nil {
+		t.Fatal("a workflow with a step that runs nothing was accepted")
+	}
+	for _, want := range []string{".vole/workflows/ci.yaml", "run is required"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("rejection does not mention %q:\n%s", want, errs)
+		}
+	}
+
+	// The same push with a valid file is accepted.
+	good := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    steps:\n      - run: go test ./...\n",
+	})
+	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("valid workflow rejected: %s", errs)
+	}
+}
+
 func mustRepo(t *testing.T, f *fixture) *repo.Meta {
 	t.Helper()
 	m, err := f.srv.Repos.Open(f.repo)

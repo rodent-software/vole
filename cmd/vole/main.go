@@ -75,6 +75,8 @@ Usage:
   vole request update <id> --head <rev>
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
+  vole workflow check [--dir path]
+  vole workflow list [--dir path]
 
 Options follow git convention: --long value, --long=value, -o value, -ovalue.
 Options come before arguments; -- ends option parsing.
@@ -106,6 +108,8 @@ func run(args []string) error {
 		return cmdIssue(args[1:])
 	case "request", "requests", "cr":
 		return cmdRequest(args[1:])
+	case "workflow":
+		return cmdWorkflow(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
 	case "version", "-v", "--version":
