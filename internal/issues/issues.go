@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/releases"
 )
 
 const (
@@ -313,9 +314,14 @@ func Validate(g *gitx.Repo, commit string) []string {
 		case strings.HasPrefix(e.Name, RequestsDir+"/"):
 			// Reserved: change requests are validated by their own code when they
 			// land. Accepting the prefix now keeps the layout stable.
+		case strings.HasPrefix(e.Name, releases.Dir+"/"):
+			// Release artifacts: their own validator runs below, and they are not
+			// part of the entity set this function parses.
+			continue
 		default:
 			problems = append(problems, fmt.Sprintf(
-				"%s: metadata may only contain %s/ and %s/", e.Name, Dir, RequestsDir))
+				"%s: metadata may only contain %s/, %s/ and %s/",
+				e.Name, Dir, RequestsDir, releases.Dir))
 			continue
 		}
 		data, err := g.BlobBySHA(e.SHA)
@@ -324,6 +330,7 @@ func Validate(g *gitx.Repo, commit string) []string {
 		}
 		contents[e.Name] = string(data)
 	}
+	problems = append(problems, releases.Problems(g, commit)...)
 	if _, err := Parse(contents); err != nil {
 		if ve, ok := err.(*ValidationError); ok {
 			return append(problems, ve.Problems...)

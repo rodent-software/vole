@@ -18,6 +18,7 @@ import (
 
 func releaseUsage() string {
 	return `usage: vole release create <tag> (-m <text> | -F <file|->)
+   or: vole release attach <tag> <file>... [--remote <name>]
 
 A release is an annotated tag: its message is the release notes and its tree is
 the source tarball, so both travel with any clone. This writes the tag in the
@@ -33,6 +34,8 @@ func cmdRelease(args []string) error {
 	switch args[0] {
 	case "create":
 		return cmdReleaseCreate(args[1:])
+	case "attach":
+		return cmdReleaseAttach(args[1:])
 	case "-h", "--help", "help":
 		fmt.Println(releaseUsage())
 		return nil

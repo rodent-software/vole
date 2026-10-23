@@ -475,6 +475,28 @@ release a description; the tarball below works either way.</p>
 {{end}}
 
 <div class="card">
+  <h2>Artifacts</h2>
+  {{if .Artifacts}}
+  <table>
+    <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+    {{range .Artifacts}}
+    <tr>
+      <td><a href="/r/{{$.Name}}/releases/{{$.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+      <td class="muted">{{.Size}}</td>
+      <td class="muted"><code>{{short .OID}}</code></td>
+      <td><a href="/r/{{$.Name}}/releases/{{$.Tag.Name}}/artifacts/{{.Name}}">download</a></td>
+    </tr>
+    {{end}}
+  </table>
+  <p class="muted">Bytes live once in the instance's content-addressed store, so the same
+  file on two releases costs one copy.</p>
+  {{else}}
+  <p class="muted">No artifacts attached. Push the tag first, then:</p>
+  <pre>vole release attach {{.Tag.Name}} dist/*</pre>
+  {{end}}
+</div>
+
+<div class="card">
   <h2>Source</h2>
   <p><a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar">Download .tar</a>
      · <a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>

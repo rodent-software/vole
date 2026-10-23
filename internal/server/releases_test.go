@@ -8,12 +8,16 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/internal/gc"
 )
 
 // releaseFixture builds a repository with one commit tagged v0.9.0 and a second
@@ -301,4 +305,162 @@ func tarContents(t *testing.T, r io.Reader, gzipped bool) map[string]string {
 		t.Fatal("tarball is empty")
 	}
 	return out
+}
+
+// attachArtifact publishes one file as a release artifact the way the CLI does:
+// upload the bytes to the store, then push a pointer that names them. The order
+// matters, and the hook enforces it — see the ordering test below.
+func attachArtifact(t *testing.T, f *fixture, tag, name string, data []byte) (string, string) {
+	t.Helper()
+	oid, err := f.srv.LFS.PutBytes(data)
+	if err != nil {
+		t.Fatalf("store the artifact: %v", err)
+	}
+	meta := f.newMetaRepo(t)
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(data))
+	if err := meta.apply(map[string]string{"releases/" + tag + "/" + name: pointer}, "attach "+name); err != nil {
+		t.Fatalf("push the pointer: %v", err)
+	}
+	return oid, pointer
+}
+
+func TestReleaseArtifactDownload(t *testing.T) {
+	f := releaseFixture(t)
+	data := []byte("a release binary, not source code\n")
+	oid, _ := attachArtifact(t, f, "v1.0.0", "tool-linux-amd64", data)
+
+	// The page names the artifact and links to it, so a reader never has to guess
+	// a URL or hold a sha256.
+	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	if code != 200 {
+		t.Fatalf("release page = %d", code)
+	}
+	for _, want := range []string{"tool-linux-amd64", "/artifacts/tool-linux-amd64", "SHA-256"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("release page does not show %q:\n%s", want, page)
+		}
+	}
+
+	url := f.http.URL + "/r/" + f.repo + "/releases/v1.0.0/artifacts/tool-linux-amd64"
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("artifact download = %d", resp.StatusCode)
+	}
+	if !bytes.Equal(body, data) {
+		t.Fatalf("downloaded %q, want %q", body, data)
+	}
+	// The validator is the content id, and the disposition is always an
+	// attachment: an artifact must never render on this origin.
+	if got, want := resp.Header.Get("ETag"), `"`+oid+`"`; got != want {
+		t.Fatalf("ETag = %q, want %q", got, want)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("Content-Disposition = %q", cd)
+	}
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("artifact is served without nosniff")
+	}
+
+	// A conditional request costs no bytes.
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set("If-None-Match", `"`+oid+`"`)
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional artifact request = %d, want 304", again.StatusCode)
+	}
+
+	// Range support is what makes a large artifact resumable.
+	req, _ = http.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	part, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sliced, _ := io.ReadAll(part.Body)
+	part.Body.Close()
+	if part.StatusCode != http.StatusPartialContent || string(sliced) != string(data[:4]) {
+		t.Fatalf("range request = %d %q, want 206 %q", part.StatusCode, sliced, data[:4])
+	}
+
+	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/nope"); code != 404 {
+		t.Fatalf("unknown artifact = %d, want 404", code)
+	}
+}
+
+// TestReleasePointerWithoutObjectIsRefused is the reason attach uploads first.
+// receive-pack cannot notice — the bytes were never in the pack — so the hook has
+// to read the pointer and check the store, or the release would advertise a
+// download that 404s.
+func TestReleasePointerWithoutObjectIsRefused(t *testing.T) {
+	f := releaseFixture(t)
+	meta := f.newMetaRepo(t)
+	missing := strings.Repeat("ab", 32)
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize 10\n", missing)
+	err := meta.apply(map[string]string{"releases/v1.0.0/ghost": pointer}, "attach a ghost")
+	if err == nil {
+		t.Fatal("the push accepted a pointer whose object was never uploaded")
+	}
+	if !strings.Contains(err.Error(), missing[:12]) {
+		t.Fatalf("the refusal does not name the missing object: %v", err)
+	}
+	// And the release page does not show it, because the ref never moved.
+	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/ghost"); code != 404 {
+		t.Fatalf("ghost artifact = %d, want 404", code)
+	}
+}
+
+// TestGCCountsReleaseArtifactsAsReachable pins the design decision that made the
+// pointer the whole record: the sweep marks objects named by pointer blobs in any
+// tree reachable from any ref, and the metadata branch is one of those refs.
+func TestGCCountsReleaseArtifactsAsReachable(t *testing.T) {
+	f := releaseFixture(t)
+	keep := []byte("published artifact")
+	drop := []byte("an upload nobody referenced")
+	keepOID, _ := attachArtifact(t, f, "v1.0.0", "keep.bin", keep)
+	dropOID, err := f.srv.LFS.PutBytes(drop)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := gc.Run(gc.Options{
+		Repos: []string{filepath.Join(f.cfg.ReposDir(), f.repo+".git")},
+		Store: f.srv.LFS,
+		// Far enough ahead that the grace period protects nothing.
+		Now: time.Now().Add(48 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("gc: %v", err)
+	}
+	if !f.srv.LFS.Has(keepOID) {
+		t.Fatalf("gc swept the published artifact (%+v)", res)
+	}
+	if f.srv.LFS.Has(dropOID) {
+		t.Fatalf("gc kept an object nothing reaches (%+v)", res)
+	}
+}
+
+func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
+	f := newFixture(t)
+	work := workRepo(t, map[string]string{"readme.md": "secret\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "notes\n"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/anything"); code != 404 {
+		t.Fatalf("private artifact = %d, want 404", code)
+	}
 }

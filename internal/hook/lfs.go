@@ -74,7 +74,9 @@ func pointerProblem(store *lfs.Store, p lfs.Pointer, path string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf(
 			"%s points at LFS object %s (%s), which is not on this server. "+
-				"Upload it first: git lfs push origin <ref>", path, oidShort(p.OID), humanSize(p.Size))}
+				"Upload it first: git lfs push origin <ref> for a tracked file, "+
+				"or vole release attach <tag> <file> for a release artifact",
+			path, oidShort(p.OID), humanSize(p.Size))}
 	}
 	if p.Size > 0 && size != p.Size {
 		return []string{fmt.Sprintf(

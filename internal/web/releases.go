@@ -8,10 +8,14 @@ package web
 import (
 	"fmt"
 	"html/template"
+	"mime"
 	"net/http"
+	"path"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/releases"
 )
 
 // archiveConc bounds concurrent compressed archives. Plain tar streams at
@@ -74,6 +78,14 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 	commits, _ := g.CommitsBetween(from, t.Commit, maxReleaseCommits)
 	count, _ := g.CountBetween(from, t.Commit)
 
+	// The artifact list is the pointer directory on the metadata branch, not a
+	// stored manifest: the same pointers the sweep marks and the hook validates.
+	artifacts, _ := releases.List(g, t.Name)
+	var artifactBytes int64
+	for _, a := range artifacts {
+		artifactBytes += a.Size
+	}
+
 	// git archive copies LFS pointer files verbatim (measured in spike D), so a
 	// tarball of an LFS repository holds shopping lists where the reader expects
 	// bytes. Saying so is cheaper than resolving pointers, and a silent pointer is
@@ -89,27 +101,102 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 
 	w.render(rw, "release", struct {
 		Page
-		Name        string
-		Tag         gitx.Tag
-		Notes       template.HTML
-		Prev        string
-		Count       int
-		Commits     []gitx.Commit
-		Capped      bool
-		CappedAt    int
-		LFSPointers bool
+		Name          string
+		Tag           gitx.Tag
+		Notes         template.HTML
+		Prev          string
+		Count         int
+		Commits       []gitx.Commit
+		Capped        bool
+		CappedAt      int
+		LFSPointers   bool
+		Artifacts     []releases.Artifact
+		ArtifactBytes int64
 	}{
-		Page:        w.base(m.Name + " · " + t.Name),
-		Name:        m.Name,
-		Tag:         t,
-		Notes:       notes,
-		Prev:        prevName,
-		Count:       count,
-		Commits:     commits,
-		Capped:      count > len(commits),
-		CappedAt:    maxReleaseCommits,
-		LFSPointers: lfsPointers,
+		Page:          w.base(m.Name + " · " + t.Name),
+		Name:          m.Name,
+		Tag:           t,
+		Notes:         notes,
+		Prev:          prevName,
+		Count:         count,
+		Commits:       commits,
+		Capped:        count > len(commits),
+		CappedAt:      maxReleaseCommits,
+		LFSPointers:   lfsPointers,
+		Artifacts:     artifacts,
+		ArtifactBytes: artifactBytes,
 	}, 0)
+}
+
+// ReleaseArtifact serves one attached file out of the object store. The read
+// rule is the clone rule, so a private repository's artifacts are 404 like
+// everything else it has, and the bytes come from the same store LFS uses — an
+// artifact is not copied anywhere to be downloadable.
+func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	g := m.Git()
+	t, err := g.Tag(r.PathValue("tag"))
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	name := r.PathValue("artifact")
+	artifacts, err := releases.List(g, t.Name)
+	if err != nil {
+		http.Error(rw, "vole: cannot read that release", http.StatusInternalServerError)
+		return
+	}
+	var art *releases.Artifact
+	for i := range artifacts {
+		if artifacts[i].Name == name {
+			art = &artifacts[i]
+			break
+		}
+	}
+	if art == nil || w.LFS == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	f, size, err := w.LFS.Open(art.OID)
+	if err != nil {
+		// A pointer whose object is gone is a store that lost bytes, not a
+		// client mistake; it still cannot be served.
+		w.Logger("artifact %s/%s/%s: %v", m.Name, t.Name, name, err)
+		http.NotFound(rw, r)
+		return
+	}
+	defer f.Close()
+
+	// The object id is the content, so it is the validator: the same bytes can
+	// never arrive under a different ETag, and a re-uploaded name cannot serve
+	// stale content.
+	rw.Header().Set("ETag", `"`+art.OID+`"`)
+	rw.Header().Set("Content-Type", artifactType(name))
+	rw.Header().Set("X-Content-Type-Options", "nosniff")
+	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q",
+		releaseSafe(name)))
+	rw.Header().Set("Cache-Control", "public, max-age=300")
+	// ServeContent handles Range and the conditional request against the ETag
+	// above, which is what makes a 100 MiB artifact resumable.
+	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
+	_ = size
+}
+
+// artifactType names the type from the extension and refuses to guess HTML: an
+// artifact is downloaded, never rendered on this origin, so a wrong type costs
+// nothing while a right one saves the reader a step.
+func artifactType(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".html", ".htm", ".svg", ".xml":
+		return "application/octet-stream"
+	}
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		return t
+	}
+	return "application/octet-stream"
 }
 
 func (w *Web) ReleaseTar(rw http.ResponseWriter, r *http.Request) {

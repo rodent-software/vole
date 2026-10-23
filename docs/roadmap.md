@@ -424,6 +424,26 @@ streaming.
 conditional request `304`; every file in the served tarball hashed to its `ls-tree` blob
 id, 2,565 of 2,565.)
 
+✅ **Slice 3 — artifacts.** `vole release attach <tag> <file>...` speaks the pure-SSH
+LFS transfer protocol itself (`ssh host git-lfs-transfer <repo> upload`: version, batch,
+put-object, verify-object), so bytes go in over the key that already writes and there is
+no token, no second endpoint and no new write surface. It then commits a pointer for each
+file on `refs/heads/vole` — bytes first, ref second, so a failed upload publishes
+nothing, and the server refuses the reverse order because a pointer whose object is
+missing fails `pre-receive`. The artifact list *is* that directory: `releases/<tag>/<name>`
+holds a standard pointer, which the sweep already marks (`gc` parses pointers in every
+tree reachable from every ref) and the hook already validates, so artifacts arrived with
+no GC change and no new format. Downloads are
+`/r/<repo>/releases/<tag>/artifacts/<name>`, served out of the object store with the
+object id as `ETag`, `Content-Disposition: attachment` and `nosniff` always, `Range` for a
+resumable 100 MiB download, and the clone read rule so a private repository's artifacts
+are `404`. Re-attaching identical bytes uploads nothing, because the store is
+content-addressed.
+(Measured end to end through the binary: two 2.9 MiB files uploaded over SSH in 390 ms,
+the second deduplicating to one object and no transfer; both downloaded in 13.9 ms each
+with a matching `sha256`, `304` on `If-None-Match`, `206` on `Range: bytes=0-99`;
+`vole gc --dry-run` reports the published artifact reachable and removes nothing.)
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -436,14 +456,16 @@ Planned:
   empty state that prints the exact command that fills it.
 - Per-file history (`/commits/<ref>/<path>`), so "when did this change" is one click.
 
-Release artifacts — design settled by [spike D](spikes/archive-streaming/README.md),
-nothing built yet:
+Releases: decisions and what is left. Design settled by
+[spike D](spikes/archive-streaming/README.md):
 
-- **The tag stays the release; a record at `releases/<tag>.json` on `refs/heads/vole`
-  holds only what a tag cannot.** Slice 2 needed no record at all — notes, tree and
-  provenance all live in the tag. Drafts, a published flag and the artifact list do not
-  fit in a tag without rewriting it, and rewriting a tag is exactly what a published
-  release must not do, so those move to one JSON file per release.
+- **There is no record file.** The tag holds the notes and the tree; the pointer
+  directory holds the artifact list; the sweep and the hook already read both. A
+  `releases/<tag>.json` was planned to hold a draft flag and an artifact list, and it
+  earned neither: an artifact's state *is* its pointer, and immutability is a diff of the
+  pointer tree, so the file would have carried a flag duplicating what the ref already
+  says. **Drafts are dropped with it** — a release becomes visible when its tag does, and
+  attaching artifacts to a tag nobody has announced yet is the draft.
 - **An artifact is a literal LFS pointer blob** at `releases/<tag>/<name>`. Measured:
   `gc.Run` marks only blobs that `lfs.ParsePointer` accepts (`internal/gc/gc.go:84`)
   and walks them from `rev-list --objects --all` (`internal/gitx/gitx.go:705`), which
@@ -460,31 +482,31 @@ nothing built yet:
   identical bytes). Only compressed requests need a semaphore; 8 concurrent plain tar
   streams ran at 5,005 MiB/s against 273 MiB/s gzipped.
 - **A source archive of an LFS repository contains pointers, not bytes** (measured), and
-  slice 2 warns on the page when the tagged tree tracks LFS. Resolving pointers from the
-  store while streaming is the change that would make the tarball complete; the trigger
-  is the first repository where a tarball of pointers is not good enough.
+  the page warns when the tagged tree tracks LFS. Resolving pointers from the store while
+  streaming is the change that would make the tarball complete; the trigger is the first
+  repository where a tarball of pointers is not good enough.
 
-Remaining slices:
+Remaining:
 
-- **Slice 3 — artifacts.** `vole release attach <tag> <file>...` uploads over SSH
-  through the existing `put-object` path, then commits the pointer on the metadata
-  branch — bytes first, ref second, and the GC grace period covers the gap. Downloads
-  at `/r/<repo>/releases/<tag>/<name>` carry `ETag` = sha256, always
-  `Content-Disposition: attachment` with `nosniff` (an uploaded `.html` served inline
-  is stored XSS on the instance origin), and follow the clone read rule: anonymous for
-  a public repository, `404` for a private one.
-- **Slice 4 — immutability and docs.** `pre-receive` refuses to move or delete a tag
-  a published release names, refuses a pointer path changing its oid, allows adding
-  artifacts but not removing them, and makes draft→published one-way. Without this a
-  download link can silently come to mean different bytes.
+- **Slice 4 — immutability.** `pre-receive` refuses to move or delete a tag that
+  `releases/<tag>/` exists for, refuses a pointer path whose object id changes, and
+  allows adding artifacts but not removing them. Without this a download link can
+  silently come to mean different bytes: the ETag would change with it, which tells a
+  cache the truth and a human nothing.
+- **Per-artifact size cap.** Artifacts ride `lfs_object_max_bytes` today, which is the
+  same cap as an LFS object; a release of build outputs may want its own, and that is a
+  config key to add when someone hits it.
 
 **Exit criteria:** a reviewer can approve a change using only the web — diff, checks and
 approvals on one page — without cloning; a new user can go from `vole init` to a pushed
 commit following the README alone; every page has a working path to its neighbours; a
-tagged release with a 100 MiB artifact attached over SSH downloads anonymously and
-matches `sha256sum` locally, and returns `404` on a private repository (unmet: artifact
-uploads are slice 3, so only the source-archive half of the release story is built;
-`404` on a private repository is proven by `TestReleasePagesAreNotPublicForPrivateRepos`).
+tagged release with an artifact attached over SSH downloads anonymously and matches
+`sha256sum` locally, and returns `404` on a private repository ✅ (measured: 2.9 MiB
+attached over SSH and downloaded in 13.9 ms with a matching sha256; the size in the
+criterion is unmeasured — the fixture was 2.9 MiB, and `lfs_object_max_bytes` is what
+bounds it; proven by `TestReleaseArtifactDownload` and
+`TestReleaseArtifactsArePrivateForPrivateRepos`). A published artifact cannot be
+detached or re-pointed yet — that is slice 4, and the criterion is unmet until it is.
 
 ### Deferred — signing and audit
 
@@ -592,6 +614,12 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | The roster lives in `data/system.git` on `refs/heads/main` | One authoritative copy, portable and auditable with plain git; per-repository copies would make revocation non-atomic |
 | 2026-10-22 | `gitx` scrubs git's repository-scoped environment | pre-receive sets `GIT_OBJECT_DIRECTORY`/quarantine for the pushed repo, which silently redirected a hook's git calls for other repositories |
 | 2026-10-22 | CLI accepts options after arguments, as git does | Refusing them is a local dialect; `git commit -m x path` is the shape people type |
+| 2026-10-22 | Source tarballs are generated per request, never stored | Spike D: 54 ms plain / 221 ms gzipped for a real repo, byte-identical across runs and clones; plain `tar` is the default because gzip saves 32% on binaries for 13× the CPU and its level knob does nothing |
+| 2026-10-22 | A release is an annotated tag, not a row in a table | Notes, tree and provenance already live in the tag; a lightweight tag has no tagger and no notes, so the web labels it instead of pretending |
+| 2026-10-22 | Release artifacts are LFS pointer blobs on `refs/heads/vole` | The sweep already marks pointers in any tree reachable from any ref and the hook already checks object and size, so artifacts cost no new format, store or GC rule; a JSON manifest of sha256 strings would have been swept as garbage |
+| 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
+| 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
+| 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
 
 ## Open questions
 

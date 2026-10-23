@@ -76,6 +76,7 @@ Usage:
   vole request show <id>
   vole request update <id> --head <rev>
   vole release create <tag> (-m <text> | -F <file|->)
+  vole release attach <tag> <file>...
   vole gc [--dry-run] [--grace duration]
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>

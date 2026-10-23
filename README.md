@@ -52,10 +52,12 @@ Working today:
   (`git-lfs-transfer`); downloads come through the HTTP clone URL, anonymously for a
   public repository. A pointer whose object is missing fails the push that introduced
   it, and `vole gc` sweeps what nothing reaches
-- Releases are tags: the tag message is the notes and `.tar` / `.tar.gz` are generated
-  from the tagged tree per request, with an `ETag` from the tag object and a `304` for
-  repeat downloads. `vole release create` writes the annotated tag; `git tag -a` does
-  the same thing without the CLI
+- Releases are tags: the tag message is the notes, `.tar` / `.tar.gz` are generated from
+  the tagged tree per request (with an `ETag` from the tag object and a `304` for repeat
+  downloads), and binaries travel as LFS pointers on the `vole` branch — `vole release
+  attach` uploads them over the same SSH key and the store keeps one copy of identical
+  bytes. `vole release create` writes the annotated tag; `git tag -a` does the same thing
+  without the CLI
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - Static sites: a repository's `pages` branch is served as a website at
@@ -64,8 +66,8 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: release artifacts (binaries attached to a release), workflow artifact uploads,
-LFS locking.
+Not yet: workflow artifact uploads, LFS locking, and release immutability (a tag that has
+artifacts can still be moved until Phase 7's last slice lands).
 Signature verification is deferred,
 not planned: the SSH handshake already establishes who pushed, so signing approvals
 would restate it for a verifier this deployment does not have (see the roadmap).
@@ -253,8 +255,30 @@ tag object id, `If-None-Match` gets a `304`, and the same tag yields the same by
 every instance. Measured on an 11.6 MiB, 2,566-file repository: 54 ms for `.tar`, 218 ms
 for `.tar.gz`, and every extracted file checks out against the tree. A repository that
 tracks files with Git LFS gets a warning on the page, because `git archive` copies
-pointers rather than their contents. Binaries attached to a release are not built yet
-(see the roadmap).
+pointers rather than their contents.
+
+Binaries attach to the release the same way large files move everywhere else — over SSH,
+into the content-addressed store, with a pointer committed for them:
+
+```sh
+vole release attach v1.0.0 dist/vole-linux-amd64 dist/vole-darwin-arm64
+curl -O http://host/r/demo/releases/v1.0.0/artifacts/vole-linux-amd64
+sha256sum vole-linux-amd64
+```
+
+Attaching byte-identical files twice stores one object and transfers nothing the second
+time. Downloads carry the object id as `ETag` (so `304` works), `Content-Disposition:
+attachment` with `nosniff` (an artifact never renders on the forge's origin), and Range
+support, so a 100 MiB download resumes. The read rule is the clone rule: artifacts of a
+private repository are `404`. Attach *after* pushing the tag, not before: the pointer is
+what publishes the bytes, and a pointer whose object was never uploaded is refused by
+`pre-receive` rather than advertised as a download.
+
+Artifacts are reachable by `vole gc` because the pointers live on the `vole` branch:
+
+```sh
+vole gc --dry-run          # the published artifact is a reachable root
+```
 
 ## Hosting a site
 
