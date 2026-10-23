@@ -30,6 +30,13 @@ type Config struct {
 	// LeaseSeconds is how long a runner may hold a job without a heartbeat before
 	// the job is handed to somebody else.
 	LeaseSeconds int `toml:"lease_seconds"`
+	// MaxJobsPerRepo bounds how many jobs one repository may have running at once.
+	// Zero means no bound: fairness is then ordering alone (the lease serves the
+	// least busy repository first), which stops a burst taking the whole fleet but
+	// does not limit one repository's footprint. A cap is what an operator wants
+	// when they need the bound itself — one repository's build saturating every
+	// runner on the instance — and it applies per repository, not per account.
+	MaxJobsPerRepo int `toml:"max_jobs_per_repo"`
 	// PagesDomain is the suffix a repository's site is served under:
 	// <repo>.<pages_domain>. Empty disables site hosting entirely.
 	PagesDomain string `toml:"pages_domain"`
@@ -154,6 +161,13 @@ lfs_object_max_bytes = 2147483648
 # A push that commits a binary bigger than this, and is not already an LFS
 # pointer, gets a warning naming the git lfs track command. Zero disables it.
 lfs_warn_bytes = 5242880
+
+# How many jobs one repository may have running at once. Zero disables the bound,
+# which leaves fairness as ordering alone: the lease serves the least busy
+# repository first, so a burst cannot take the whole fleet, but nothing limits how
+# much of it one repository uses. Set it when one repository's build saturates the
+# instance and the ordering is not enough.
+# max_jobs_per_repo = 4
 
 # Static sites: a repository's pages branch is served at
 # <repo>.<pages_domain>. Leave empty to serve no sites at all.

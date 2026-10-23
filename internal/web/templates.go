@@ -585,7 +585,7 @@ with <code>vole runner --remote ssh://git@&lt;host&gt;</code>.</p>
   <tr>
     <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
     <td class="muted">{{.Queued}}</td>
-    <td class="muted">{{.Running}}</td>
+    <td class="muted">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
   </tr>
   {{end}}
 </table>

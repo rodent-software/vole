@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/runs"
 )
 
@@ -60,6 +61,40 @@ func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 	}
 	if strings.Contains(body, "No runner is connected") {
 		t.Error("the page says no runner is connected while one is holding a job")
+	}
+	// No cap is configured, so the depth is a plain count with nothing to bound it.
+	if strings.Contains(body, " of 1") {
+		t.Errorf("the queue shows a cap that is not configured:\n%s", body)
+	}
+}
+
+// A repository at its per-repository cap is the case where a waiting job has a
+// reason, and the page is where that reason has to be readable: "7 waiting, 4 running"
+// is a mystery, "4 of 4 (at the cap)" is not.
+func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.MaxJobsPerRepo = 1 })
+	f.publish(f.repo)
+	now := time.Now().UTC()
+
+	// One running (leased) and one waiting, with a cap of one.
+	running := queuedRun("01RUNNINGRUN00000000000000", f.repo, "running", now)
+	if _, err := f.srv.Runs.Enqueue(running); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Runs.Lease(f.ownerID, []string{f.repo}, time.Minute, 1, now); err != nil {
+		t.Fatal(err)
+	}
+	waiting := queuedRun("01WAITINGRUN00000000000000", f.repo, "waiting", now)
+	if _, err := f.srv.Runs.Enqueue(waiting); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := f.get("/runners")
+	if code != 200 {
+		t.Fatalf("GET /runners = %d\n%s", code, body)
+	}
+	if !strings.Contains(body, "1 of 1") || !strings.Contains(body, "at the cap") {
+		t.Fatalf("the page does not say the repository is at its cap of 1:\n%s", body)
 	}
 }
 

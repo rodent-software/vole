@@ -166,7 +166,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			// wait closes a channel somebody is holding. Asking first and waiting second
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
-			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, now)
+			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, cfg.MaxJobsPerRepo, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 				continue
@@ -182,7 +182,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				}
 				// Ask again rather than assume: the wake-up may belong to a job another
 				// runner took first, and a lease is the only thing that hands work out.
-				run, err = cfg.Runs.Lease(owner, repos, cfg.Lease, time.Now().UTC())
+				run, err = cfg.Runs.Lease(owner, repos, cfg.Lease, cfg.MaxJobsPerRepo, time.Now().UTC())
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 					continue

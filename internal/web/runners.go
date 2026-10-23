@@ -37,6 +37,11 @@ type queueView struct {
 	Name    string
 	Queued  int
 	Running int
+	// Cap is the per-repository bound on running jobs, 0 when there is none. It is
+	// shown beside the depth because a queue that is full and not draining is the
+	// question this page exists to answer, and "running 4 of 4" answers it in one
+	// line where "4 running, 7 waiting" leaves the reader guessing.
+	Cap int
 }
 
 // RunnersPage serves GET /runners: who is connected, what they are building, and how
@@ -76,12 +81,16 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			w.Logger("runners page: queue depth: %v", err)
 		}
+		perRepoCap := 0
+		if w.Cfg != nil {
+			perRepoCap = w.Cfg.MaxJobsPerRepo
+		}
 		for name, d := range depths {
 			m, err := w.Repos.Open(name)
 			if err != nil || !w.public(m) {
 				continue
 			}
-			queue = append(queue, queueView{Name: name, Queued: d.Queued, Running: d.Running})
+			queue = append(queue, queueView{Name: name, Queued: d.Queued, Running: d.Running, Cap: perRepoCap})
 		}
 		sort.Slice(queue, func(i, j int) bool { return queue[i].Name < queue[j].Name })
 	}

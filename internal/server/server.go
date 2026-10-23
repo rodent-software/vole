@@ -89,20 +89,21 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	})
 	lfsStore := lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes)
 	ssh, err := sshserver.New(sshserver.Config{
-		Identity:     ident,
-		Repos:        rs,
-		LFS:          lfsStore,
-		LFSWarnBytes: cfg.LFSWarnBytes,
-		Log:          log,
-		HostKeyPath:  cfg.SSHHostKey(),
-		MaxBlobBytes: cfg.MaxBlobBytes,
-		AuditPath:    cfg.AuditLog(),
-		SpoolDir:     cfg.SpoolDir(),
-		RunsDB:       cfg.RunsDB(),
-		Runs:         runStore,
-		Lease:        cfg.Lease(),
-		PagesRef:     cfg.PagesRef,
-		PublicURL:    cfg.BaseURL(),
+		Identity:       ident,
+		Repos:          rs,
+		LFS:            lfsStore,
+		LFSWarnBytes:   cfg.LFSWarnBytes,
+		Log:            log,
+		HostKeyPath:    cfg.SSHHostKey(),
+		MaxBlobBytes:   cfg.MaxBlobBytes,
+		AuditPath:      cfg.AuditLog(),
+		SpoolDir:       cfg.SpoolDir(),
+		RunsDB:         cfg.RunsDB(),
+		Runs:           runStore,
+		Lease:          cfg.Lease(),
+		MaxJobsPerRepo: cfg.MaxJobsPerRepo,
+		PagesRef:       cfg.PagesRef,
+		PublicURL:      cfg.BaseURL(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)

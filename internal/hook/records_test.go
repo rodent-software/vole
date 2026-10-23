@@ -114,7 +114,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		t.Fatal(err)
 	}
 	// The runner holds it, which is the only state in which a result may be reported.
-	leased, err := queue.Lease(f.runnerID, []string{"demo"}, time.Minute, time.Now().UTC())
+	leased, err := queue.Lease(f.runnerID, []string{"demo"}, time.Minute, 0, time.Now().UTC())
 	if err != nil || leased == nil {
 		t.Fatalf("leasing: %v %v", leased, err)
 	}

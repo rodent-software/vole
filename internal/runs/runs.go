@@ -500,7 +500,13 @@ func (s *Store) ForgetRepo(repo string) error {
 // Lease takes the oldest queued run in one of repos and hands it to owner until
 // ttl elapses. It reports nil when there is nothing to do — the normal answer for
 // a long-polling runner.
-func (s *Store) Lease(owner string, repos []string, ttl time.Duration, now time.Time) (*Run, error) {
+//
+// maxPerRepo bounds how many jobs one repository may have running at once; zero
+// means no bound. A repository at its cap is skipped rather than blocking the
+// lease, so the other repositories an account may run are still served, and nil
+// then means "work exists, but not for you yet" rather than "nothing to do" — the
+// distinction Finish's wake-up exists for.
+func (s *Store) Lease(owner string, repos []string, ttl time.Duration, maxPerRepo int, now time.Time) (*Run, error) {
 	if len(repos) == 0 {
 		return nil, nil
 	}
@@ -514,16 +520,22 @@ func (s *Store) Lease(owner string, repos []string, ttl time.Duration, now time.
 		// by in-flight count means a quiet repository is served while the busy one
 		// works. id breaks ties: ULIDs sort by creation, so two pushes in the same second
 		// are still handled oldest first.
+		//
+		// The cap is a bound on the same count the ordering uses, and it is written as
+		// `? = 0 OR ...` so "no cap" stays one query shape rather than two strings that
+		// can drift apart.
 		q := `SELECT r.id FROM runs r
 		      LEFT JOIN (SELECT repo, COUNT(*) AS n FROM runs WHERE status = ? GROUP BY repo) busy
 		        ON busy.repo = r.repo
 		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
+		        AND (? = 0 OR COALESCE(busy.n, 0) < ?)
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
-		sel := make([]any, 0, len(repos)+2)
+		sel := make([]any, 0, len(repos)+4)
 		sel = append(sel, StatusRunning, StatusQueued)
 		for _, r := range repos {
 			sel = append(sel, r)
 		}
+		sel = append(sel, maxPerRepo, maxPerRepo)
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -576,7 +588,17 @@ func (s *Store) Finish(id, owner string, exit int, now time.Time) (bool, error) 
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		// A finished job frees a slot, and a slot is exactly what a repository at its
+		// per-repository cap is waiting for. Without this wake-up a runner parked on
+		// the cap would sit until its wait expired, even though the work is leasable
+		// the moment this statement lands.
+		s.notify()
+	}
+	return n > 0, nil
 }
 
 // LogRef is one attempt's log, as a pointer: the bytes live in the object store
