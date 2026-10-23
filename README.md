@@ -60,7 +60,8 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: workflow artifact uploads, LFS locking. Signature verification is deferred,
+Not yet: releases and release artifacts, workflow artifact uploads, LFS locking.
+Signature verification is deferred,
 not planned: the SSH handshake already establishes who pushed, so signing approvals
 would restate it for a verifier this deployment does not have (see the roadmap).
 

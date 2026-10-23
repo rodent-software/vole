@@ -414,9 +414,58 @@ Planned:
   empty state that prints the exact command that fills it.
 - Per-file history (`/commits/<ref>/<path>`), so "when did this change" is one click.
 
+Releases and artifacts — design settled by [spike D](spikes/archive-streaming/README.md),
+nothing built yet:
+
+- **A release is an annotated tag; its record is `releases/<tag>.json` on
+  `refs/heads/vole`.** The tag is the authority — immutable, visible to every clone,
+  `git show v1.2.0` works — and the record carries what a tag cannot: draft versus
+  published, artifact names, and an edit history. A lightweight tag is refused for a
+  release, because a tag with no tagger has nobody to attribute it to.
+- **An artifact is a literal LFS pointer blob** at `releases/<tag>/<name>`. Measured:
+  `gc.Run` marks only blobs that `lfs.ParsePointer` accepts (`internal/gc/gc.go:84`)
+  and walks them from `rev-list --objects --all` (`internal/gitx/gitx.go:705`), which
+  includes `refs/heads/vole` — so published artifacts are reachable with **no GC
+  change** — and `pre-receive` pointer hygiene already checks the oid and the size at
+  the boundary. A JSON array of sha256 strings would parse as no pointer, count as
+  unreachable, and be swept once the grace period passed.
+- **Source archives are generated per request, never stored.** Spike D: a real
+  11.6 MiB repository archives in 54 ms plain and 221 ms gzipped, byte-identical
+  across runs and from a fresh clone, first byte at 4 ms. `ETag` is the tag object id
+  plus the format, so even a cache could not serve a stale byte — and none is needed.
+  Plain `tar` is the default: the 100 MiB binary fixture gzips 119.2 MiB to 80.4 MiB
+  for 13× the CPU, and `core.compression` is inert (levels 1, 6 and 9 produce
+  identical bytes). Only compressed requests need a semaphore; 8 concurrent plain tar
+  streams ran at 5,005 MiB/s against 273 MiB/s gzipped.
+- **A source archive of an LFS repository contains pointers, not bytes** (measured),
+  so the download says so. Resolving pointers from the store while streaming is the
+  change that would make the tarball complete, and the trigger to do it is the first
+  repository where a tarball of pointers is not acceptable.
+
+Slices:
+
+- **Slice 2 — release from a tag.** Annotated tags listed on the repository page and
+  shown at `/r/<repo>/releases/<tag>` with the tag message as notes, commits since the
+  previous tag, and a streamed source archive; `vole release create <tag> -F <file>`.
+  Does not touch artifacts.
+- **Slice 3 — artifacts.** `vole release attach <tag> <file>...` uploads over SSH
+  through the existing `put-object` path, then commits the pointer on the metadata
+  branch — bytes first, ref second, and the GC grace period covers the gap. Downloads
+  at `/r/<repo>/releases/<tag>/<name>` carry `ETag` = sha256, always
+  `Content-Disposition: attachment` with `nosniff` (an uploaded `.html` served inline
+  is stored XSS on the instance origin), and follow the clone read rule: anonymous for
+  a public repository, `404` for a private one.
+- **Slice 4 — immutability and docs.** `pre-receive` refuses to move or delete a tag
+  a published release names, refuses a pointer path changing its oid, allows adding
+  artifacts but not removing them, and makes draft→published one-way. Without this a
+  download link can silently come to mean different bytes.
+
 **Exit criteria:** a reviewer can approve a change using only the web — diff, checks and
 approvals on one page — without cloning; a new user can go from `vole init` to a pushed
-commit following the README alone; every page has a working path to its neighbours.
+commit following the README alone; every page has a working path to its neighbours; a
+tagged release with a 100 MiB artifact attached over SSH downloads anonymously and
+matches `sha256sum` locally, and returns `404` on a private repository (unmet: the
+release slices are not built, so this criterion is unmeasured).
 
 ### Deferred — signing and audit
 
