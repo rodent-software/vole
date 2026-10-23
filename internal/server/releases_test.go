@@ -1,0 +1,304 @@
+package server_test
+
+// A release is an annotated tag, so these tests push tags the way a user would
+// and then read the web: the list, the notes, the commits since the previous
+// release, and the tarball generated from the tag.
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// releaseFixture builds a repository with one commit tagged v0.9.0 and a second
+// commit tagged v1.0.0, both pushed, so "since the previous release" has a
+// previous release to point at.
+func releaseFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{"readme.md": "first\n", "main.go": "package main\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v0.9.0", "-m", "beta\n"); err != nil {
+		t.Fatalf("tag v0.9.0: %s", errs)
+	}
+
+	if err := os.WriteFile(filepath.Join(work, "readme.md"), []byte("first\nsecond\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "add the second line"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("second push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "First stable release\n\nHighlights:\n- the second line\n"); err != nil {
+		t.Fatalf("tag v1.0.0: %s", errs)
+	}
+	// A lightweight tag is not a release; it must still be listed and downloadable.
+	if _, errs, err := runGit(t, work, "tag", "scratch-tag"); err != nil {
+		t.Fatalf("lightweight tag: %s", errs)
+	}
+	for _, tag := range []string{"v0.9.0", "v1.0.0", "scratch-tag"} {
+		if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/"+tag+":refs/tags/"+tag); err != nil {
+			t.Fatalf("push tag %s: %s", tag, errs)
+		}
+	}
+	return f
+}
+
+func TestReleaseListAndNotes(t *testing.T) {
+	f := releaseFixture(t)
+
+	code, body := f.get("/r/" + f.repo + "/releases")
+	if code != 200 {
+		t.Fatalf("releases page = %d", code)
+	}
+	for _, want := range []string{"v1.0.0", "v0.9.0", "First stable release", "beta"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("releases page does not show %q:\n%s", want, body)
+		}
+	}
+	// The lightweight tag is listed but labelled, because it is not a release.
+	if !strings.Contains(body, "lightweight") {
+		t.Fatalf("releases page does not label the lightweight tag:\n%s", body)
+	}
+	// The repository page counts releases, and counts only the annotated ones.
+	if _, repoPage := f.get("/r/" + f.repo); !strings.Contains(repoPage, "/releases") {
+		t.Fatalf("repository page does not link to releases:\n%s", repoPage)
+	}
+
+	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	if code != 200 {
+		t.Fatalf("release page = %d", code)
+	}
+	for _, want := range []string{
+		"First stable release",
+		"the second line", // the notes body is rendered, not just the subject
+		"1 commit(s) since v0.9.0",
+		"add the second line", // the commit the release contains
+		"archive.tar", "archive.tar.gz",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("release page does not show %q:\n%s", want, page)
+		}
+	}
+	// A repository with no LFS attributes gets no LFS warning.
+	if strings.Contains(page, "pointer files") {
+		t.Fatalf("release page warns about LFS in a repository that does not use it:\n%s", page)
+	}
+	// The first release has no previous tag to range over, and still renders.
+	if code, first := f.get("/r/" + f.repo + "/releases/v0.9.0"); code != 200 || !strings.Contains(first, "beta") {
+		t.Fatalf("first release page = %d, notes missing", code)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/releases/nope"); code != 404 {
+		t.Fatalf("unknown tag = %d, want 404", code)
+	}
+}
+
+// TestReleaseNotesAreSanitised matters because the notes are somebody's markdown:
+// a tag message is pushed content, so it goes through the same renderer as every
+// other pushed body.
+func TestReleaseNotesAreSanitised(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "x\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	notes := "<script>alert(1)</script>\n\nand *some* markdown\n"
+	if _, errs, err := runGit(t, work, "tag", "-a", "v2.0.0", "-m", notes); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v2.0.0:refs/tags/v2.0.0"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+
+	_, page := f.get("/r/" + f.repo + "/releases/v2.0.0")
+	if strings.Contains(page, "<script>alert(1)</script>") {
+		t.Fatalf("release notes execute as markup:\n%s", page)
+	}
+	if !strings.Contains(page, "<em>some</em>") {
+		t.Fatalf("release notes are not rendered as markdown:\n%s", page)
+	}
+}
+
+// TestReleasePageWarnsAboutLFSPointers pins the finding from spike D: git archive
+// copies pointer files verbatim, so a tarball of an LFS repository is not the
+// bytes the reader expects. The page has to say so.
+func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+		"readme.md":      "x\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "with lfs\n"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+
+	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	if code != 200 {
+		t.Fatalf("release page = %d", code)
+	}
+	if !strings.Contains(page, "pointer files") {
+		t.Fatalf("release page does not warn about LFS pointers:\n%s", page)
+	}
+
+}
+
+func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
+	f := releaseFixture(t)
+
+	code, body := f.get("/r/" + f.repo + "/releases/v1.0.0/archive.tar")
+	if code != 200 {
+		t.Fatalf("archive.tar = %d", code)
+	}
+	files := tarContents(t, strings.NewReader(body), false)
+	if got := files[f.repo+"-v1.0.0/readme.md"]; got != "first\nsecond\n" {
+		t.Fatalf("tarball readme = %q, want the second commit's content", got)
+	}
+	// The prefix is one directory, so extracting does not scatter the tree.
+	for name := range files {
+		if !strings.HasPrefix(name, f.repo+"-v1.0.0/") {
+			t.Fatalf("tarball entry %q is not under the release prefix", name)
+		}
+	}
+
+	// The first tag's tarball has the older content: this is what proves the
+	// archive is built from the tag rather than from the branch head.
+	_, older := f.get("/r/" + f.repo + "/releases/v0.9.0/archive.tar")
+	if got := tarContents(t, strings.NewReader(older), false)[f.repo+"-v0.9.0/readme.md"]; got != "first\n" {
+		t.Fatalf("v0.9.0 tarball readme = %q", got)
+	}
+
+	// A gzipped variant, decoded, holds the same file.
+	code, gz := f.get("/r/" + f.repo + "/releases/v1.0.0/archive.tar.gz")
+	if code != 200 {
+		t.Fatalf("archive.tar.gz = %d", code)
+	}
+	if got := tarContents(t, strings.NewReader(gz), true)[f.repo+"-v1.0.0/readme.md"]; got != "first\nsecond\n" {
+		t.Fatalf("gzipped tarball readme = %q", got)
+	}
+
+	// A lightweight tag has a tarball too: the archive is the tree, and the
+	// absence of notes does not change what the tree is.
+	if code, _ := f.get("/r/" + f.repo + "/releases/scratch-tag/archive.tar"); code != 200 {
+		t.Fatalf("lightweight tag archive = %d", code)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/releases/nope/archive.tar"); code != 404 {
+		t.Fatalf("unknown tag archive = %d, want 404", code)
+	}
+}
+
+// TestReleaseArchiveValidators checks the two headers that make a generated
+// tarball cacheable without a store behind it: an ETag derived from the tag
+// object, and a 304 when the client already has those bytes.
+func TestReleaseArchiveValidators(t *testing.T) {
+	f := releaseFixture(t)
+
+	url := f.http.URL + "/r/" + f.repo + "/releases/v1.0.0/archive.tar"
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	etag := resp.Header.Get("ETag")
+	if etag == "" {
+		t.Fatal("archive has no ETag")
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("archive Content-Disposition = %q, want attachment", cd)
+	}
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("archive is served without nosniff")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("If-None-Match", etag)
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional archive request = %d, want 304", again.StatusCode)
+	}
+}
+
+func TestReleasePagesAreNotPublicForPrivateRepos(t *testing.T) {
+	f := newFixture(t)
+	// Deliberately not published: an anonymous reader may not see it exists.
+	work := workRepo(t, map[string]string{"readme.md": "secret\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	for _, path := range []string{
+		"/r/" + f.repo + "/releases",
+		"/r/" + f.repo + "/releases/main",
+		"/r/" + f.repo + "/releases/main/archive.tar",
+	} {
+		if code, _ := f.get(path); code != 404 {
+			t.Fatalf("%s on a private repo = %d, want 404", path, code)
+		}
+	}
+}
+
+// tarContents reads a tar stream into path -> body. Paths keep their prefix, so
+// the caller can assert on the extraction directory too.
+func tarContents(t *testing.T, r io.Reader, gzipped bool) map[string]string {
+	t.Helper()
+	if gzipped {
+		zr, err := gzip.NewReader(r)
+		if err != nil {
+			t.Fatalf("gzip: %v", err)
+		}
+		defer zr.Close()
+		r = zr
+	}
+	out := map[string]string{}
+	tr := tar.NewReader(r)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("tar: %v", err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		var buf bytes.Buffer
+		if _, err := io.Copy(&buf, tr); err != nil {
+			t.Fatalf("tar body %s: %v", hdr.Name, err)
+		}
+		out[hdr.Name] = buf.String()
+	}
+	if len(out) == 0 {
+		t.Fatal("tarball is empty")
+	}
+	return out
+}

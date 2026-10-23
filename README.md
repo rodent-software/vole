@@ -52,6 +52,10 @@ Working today:
   (`git-lfs-transfer`); downloads come through the HTTP clone URL, anonymously for a
   public repository. A pointer whose object is missing fails the push that introduced
   it, and `vole gc` sweeps what nothing reaches
+- Releases are tags: the tag message is the notes and `.tar` / `.tar.gz` are generated
+  from the tagged tree per request, with an `ETag` from the tag object and a `304` for
+  repeat downloads. `vole release create` writes the annotated tag; `git tag -a` does
+  the same thing without the CLI
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - Static sites: a repository's `pages` branch is served as a website at
@@ -60,7 +64,8 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: releases and release artifacts, workflow artifact uploads, LFS locking.
+Not yet: release artifacts (binaries attached to a release), workflow artifact uploads,
+LFS locking.
 Signature verification is deferred,
 not planned: the SSH handshake already establishes who pushed, so signing approvals
 would restate it for a verifier this deployment does not have (see the roadmap).
@@ -220,6 +225,36 @@ only when nothing reaches them:
 vole gc --dry-run          # mark from every ref, report what is unreachable
 vole gc                    # remove it (objects younger than --grace stay)
 ```
+
+## Releases
+
+A release is an annotated tag: the message is the notes and the tree is the source
+tarball, so both travel with any clone and there is no release table to drift.
+
+```sh
+vole release create v1.0.0 -F notes.md
+git push --follow-tags
+
+# plain git does the same thing, which is the point
+git tag -a v1.0.0 -F notes.md && git push --follow-tags
+```
+
+`/r/<repo>/releases` lists every tag and marks the lightweight ones, because a tag with
+no tagger has no notes to show. The release page carries the notes, the commits since the
+previous release, and two downloads:
+
+```sh
+curl -O  http://host/r/demo/releases/v1.0.0/archive.tar
+curl -OJ http://host/r/demo/releases/v1.0.0/archive.tar.gz
+```
+
+Both are produced from the tag when you ask, so nothing can go stale: the `ETag` is the
+tag object id, `If-None-Match` gets a `304`, and the same tag yields the same bytes on
+every instance. Measured on an 11.6 MiB, 2,566-file repository: 54 ms for `.tar`, 218 ms
+for `.tar.gz`, and every extracted file checks out against the tree. A repository that
+tracks files with Git LFS gets a warning on the page, because `git archive` copies
+pointers rather than their contents. Binaries attached to a release are not built yet
+(see the roadmap).
 
 ## Hosting a site
 

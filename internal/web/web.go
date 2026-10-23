@@ -34,6 +34,9 @@ type Web struct {
 	Cfg    *config.Config
 	Tmpl   *template.Template
 	Logger func(format string, args ...any)
+
+	// sem bounds compressed archive streams; see releases.go.
+	sem chan struct{}
 }
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
@@ -45,7 +48,8 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	if err != nil {
 		return nil, err
 	}
-	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg, Tmpl: t}
+	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg, Tmpl: t,
+		sem: make(chan struct{}, archiveConc)}
 	w.Logger = func(string, ...any) {}
 	return w, nil
 }
@@ -157,6 +161,16 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	if w.Cfg.PagesDomain != "" {
 		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
 	}
+	// A release is an annotated tag, so the count comes from the tag list rather
+	// than from anything the web has to maintain.
+	releaseCount := 0
+	if tags, err := g.Tags(); err == nil {
+		for _, t := range tags {
+			if t.Annotated {
+				releaseCount++
+			}
+		}
+	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
 	for k := range branches {
@@ -164,36 +178,38 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.render(rw, "repo", struct {
 		Page
-		Name        string
-		Description string
-		Ref         string
-		CloneURL    string
-		SSHURL      string
-		Entries     []gitx.Entry
-		Commits     []gitx.Commit
-		Commit      string
-		Count       int
-		Branches    []string
-		IssueCount  int
-		Site        string
-		Readme      template.HTML
-		Runs        []*runs.Run
+		Name         string
+		Description  string
+		Ref          string
+		CloneURL     string
+		SSHURL       string
+		Entries      []gitx.Entry
+		Commits      []gitx.Commit
+		Commit       string
+		Count        int
+		Branches     []string
+		IssueCount   int
+		ReleaseCount int
+		Site         string
+		Readme       template.HTML
+		Runs         []*runs.Run
 	}{
-		Page:        w.base(m.Name),
-		Name:        m.Name,
-		Description: m.Description,
-		Ref:         ref,
-		CloneURL:    cloneURL(r, m.Name),
-		SSHURL:      sshURL(w.Cfg.SSHAddr, m.Name),
-		Entries:     entries,
-		Commits:     commits,
-		Commit:      commit,
-		Count:       count,
-		Branches:    names,
-		IssueCount:  issueCount,
-		Site:        site,
-		Readme:      readme,
-		Runs:        recentRuns,
+		Page:         w.base(m.Name),
+		Name:         m.Name,
+		Description:  m.Description,
+		Ref:          ref,
+		CloneURL:     cloneURL(r, m.Name),
+		SSHURL:       sshURL(w.Cfg.SSHAddr, m.Name),
+		Entries:      entries,
+		Commits:      commits,
+		Commit:       commit,
+		Count:        count,
+		Branches:     names,
+		IssueCount:   issueCount,
+		ReleaseCount: releaseCount,
+		Site:         site,
+		Readme:       readme,
+		Runs:         recentRuns,
 	}, 0)
 }
 

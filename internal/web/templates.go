@@ -141,6 +141,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 
 <p><a href="/r/{{.Name}}/issues">Issues</a> <span class="muted">({{.IssueCount}})</span></p>
 <p><a href="/r/{{.Name}}/requests">Change requests</a></p>
+<p><a href="/r/{{.Name}}/releases">Releases</a> <span class="muted">({{.ReleaseCount}})</span></p>
 
 <h2>Files</h2>
 {{if .Entries}}
@@ -425,6 +426,68 @@ commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver
 {{else}}
 <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
 {{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "releases"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · releases</h1>
+{{if .Tags}}
+<table>
+  <tr><th>Tag</th><th>Notes</th><th>Tagger</th><th>Age</th><th>Source</th></tr>
+  {{range .Tags}}
+  <tr>
+    <td><a href="/r/{{$.Name}}/releases/{{.Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
+    <td class="muted">{{.Subject}}</td>
+    <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
+    <td class="muted">{{since .When}}</td>
+    <td><a href="/r/{{$.Name}}/releases/{{.Name}}/archive.tar">tar</a> · <a href="/r/{{$.Name}}/releases/{{.Name}}/archive.tar.gz">tar.gz</a></td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No releases yet. A release is an annotated tag, so this is the whole flow:</p>
+<pre>git tag -a v1.0.0 -F notes.md
+git push --follow-tags</pre>
+{{end}}
+{{if .Lightweight}}
+<p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
+records a tagger and a message, which is what makes a tag a release.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "release"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · {{.Tag.Name}}</h1>
+<p class="muted">
+  {{if .Tag.Annotated}}annotated tag{{else}}lightweight tag{{end}}
+  {{if .Tag.Tagger}}by {{.Tag.Tagger}}{{end}}
+  · {{since .Tag.When}}
+  · commit <a class="sha" href="/r/{{.Name}}/commit/{{.Tag.Commit}}">{{short .Tag.Commit}}</a>
+</p>
+
+{{if .Notes}}
+<div class="md">{{.Notes}}</div>
+{{else if not .Tag.Annotated}}
+<p class="muted">A lightweight tag has no notes. Annotate it (<code>git tag -a</code>) to give this
+release a description; the tarball below works either way.</p>
+{{end}}
+
+<div class="card">
+  <h2>Source</h2>
+  <p><a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar">Download .tar</a>
+     · <a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
+  <p class="muted">Generated from the tag when you ask for it, not stored — the same bytes on
+  every request, so a cached copy cannot go stale.</p>
+  {{if .LFSPointers}}<p class="muted">This repository tracks files with Git LFS: those files appear
+  in the tarball as pointer files, not their contents. Clone with <code>git lfs</code> for the
+  real bytes.</p>{{end}}
+</div>
+
+<h2>{{if .Prev}}{{.Count}} commit(s) since {{.Prev}}{{else}}{{.Count}} commit(s){{end}}</h2>
+{{template "commitlist" .}}
+{{if .Capped}}<p class="muted">Showing the first {{.CappedAt}}; the rest are in the history.</p>{{end}}
 {{template "footer" .}}
 {{end}}
 `

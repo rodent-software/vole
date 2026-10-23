@@ -365,6 +365,11 @@ func (r *Repo) Symref() string {
 	return strings.TrimSpace(string(out))
 }
 
+// commitFormat is one line per commit: sha, author, email, epoch, subject.
+// %x1f is a unit separator, which cannot appear in a subject the way a tab or a
+// newline can.
+const commitFormat = "%H%x1f%an%x1f%ae%x1f%at%x1f%s"
+
 type Commit struct {
 	SHA     string
 	Author  string
@@ -409,7 +414,7 @@ func scrubbedEnv() []string {
 
 // Log returns up to n commits from rev.
 func (r *Repo) Log(rev string, n int) ([]Commit, error) {
-	out, errs, err := r.run(nil, "log", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s",
+	out, errs, err := r.run(nil, "log", "--format="+commitFormat,
 		"-n", strconv.Itoa(n), rev, "--")
 	if err != nil {
 		return nil, fmt.Errorf("log %q: %w: %s", rev, err, errs)
@@ -536,7 +541,7 @@ func (r *Repo) CountMerges(old, new string) (int, error) {
 // backlinks, so the search happens in git rather than in a second index.
 func (r *Repo) LogGrep(rev, pattern string, n int) ([]Commit, error) {
 	out, errs, err := r.run(nil, "log",
-		"--grep="+pattern, "--fixed-strings", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s",
+		"--grep="+pattern, "--fixed-strings", "--format="+commitFormat,
 		"-n", strconv.Itoa(n), rev, "--")
 	if err != nil {
 		return nil, fmt.Errorf("log --grep %q: %w: %s", pattern, err, errs)

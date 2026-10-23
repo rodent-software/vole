@@ -75,6 +75,7 @@ Usage:
   vole request list [--state open|closed]
   vole request show <id>
   vole request update <id> --head <rev>
+  vole release create <tag> (-m <text> | -F <file|->)
   vole gc [--dry-run] [--grace duration]
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
@@ -118,6 +119,8 @@ func run(args []string) error {
 		return cmdRunner(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
+	case "release":
+		return cmdRelease(args[1:])
 	case "gc":
 		return cmdGC(args[1:])
 	case "version", "-v", "--version":

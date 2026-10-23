@@ -402,6 +402,28 @@ when they are cut, binary files are named rather than faked, and every line is e
 execute. A repository's README renders on its home page, and markdown blobs render as
 markdown, through the same sanitiser issues use.
 
+✅ **Slice 2 — releases are tags, on the web.** `internal/gitx/tags.go` lists
+`refs/tags` peeled to the commits they name, and `internal/web/releases.go` renders
+them: `/r/<repo>/releases` lists every tag and labels the lightweight ones, and
+`/r/<repo>/releases/<tag>` shows the tag message as notes (through the same markdown
+sanitiser as every other pushed body), the commits since the previous release, and two
+downloads. Tarballs are generated per request by `git archive` and never stored, so a
+tarball cannot disagree with its tag; the `ETag` is the tag object id plus the format,
+and a conditional request gets a `304`. `vole release create <tag> -m|-F` writes the
+annotated tag and refuses the two mistakes that produce a release page with nothing on
+it: an empty message and an existing tag. "Since the previous release" is
+`git describe --abbrev=0 <tag>^` rather than the next row in the tag list, because two
+tags created in the same second sort arbitrarily and a page that changes its baseline
+between requests is worse than one with no baseline. Compressed archives queue behind a
+semaphore of 4; plain `tar` does not, because it streamed at 5,005 MiB/s under 8
+concurrent requests. `git archive` copies LFS pointers verbatim, so the page warns when
+the tagged tree tracks LFS, which is the honest alternative to resolving pointers while
+streaming.
+(Measured on an 11.6 MiB, 2,566-file repository served by the binary: release list
+6.1 ms, release page 12.6 ms, `.tar` 53.7 ms / 13.7 MiB, `.tar.gz` 218 ms / 1.8 MiB,
+conditional request `304`; every file in the served tarball hashed to its `ls-tree` blob
+id, 2,565 of 2,565.)
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -414,14 +436,14 @@ Planned:
   empty state that prints the exact command that fills it.
 - Per-file history (`/commits/<ref>/<path>`), so "when did this change" is one click.
 
-Releases and artifacts — design settled by [spike D](spikes/archive-streaming/README.md),
+Release artifacts — design settled by [spike D](spikes/archive-streaming/README.md),
 nothing built yet:
 
-- **A release is an annotated tag; its record is `releases/<tag>.json` on
-  `refs/heads/vole`.** The tag is the authority — immutable, visible to every clone,
-  `git show v1.2.0` works — and the record carries what a tag cannot: draft versus
-  published, artifact names, and an edit history. A lightweight tag is refused for a
-  release, because a tag with no tagger has nobody to attribute it to.
+- **The tag stays the release; a record at `releases/<tag>.json` on `refs/heads/vole`
+  holds only what a tag cannot.** Slice 2 needed no record at all — notes, tree and
+  provenance all live in the tag. Drafts, a published flag and the artifact list do not
+  fit in a tag without rewriting it, and rewriting a tag is exactly what a published
+  release must not do, so those move to one JSON file per release.
 - **An artifact is a literal LFS pointer blob** at `releases/<tag>/<name>`. Measured:
   `gc.Run` marks only blobs that `lfs.ParsePointer` accepts (`internal/gc/gc.go:84`)
   and walks them from `rev-list --objects --all` (`internal/gitx/gitx.go:705`), which
@@ -437,17 +459,13 @@ nothing built yet:
   for 13× the CPU, and `core.compression` is inert (levels 1, 6 and 9 produce
   identical bytes). Only compressed requests need a semaphore; 8 concurrent plain tar
   streams ran at 5,005 MiB/s against 273 MiB/s gzipped.
-- **A source archive of an LFS repository contains pointers, not bytes** (measured),
-  so the download says so. Resolving pointers from the store while streaming is the
-  change that would make the tarball complete, and the trigger to do it is the first
-  repository where a tarball of pointers is not acceptable.
+- **A source archive of an LFS repository contains pointers, not bytes** (measured), and
+  slice 2 warns on the page when the tagged tree tracks LFS. Resolving pointers from the
+  store while streaming is the change that would make the tarball complete; the trigger
+  is the first repository where a tarball of pointers is not good enough.
 
-Slices:
+Remaining slices:
 
-- **Slice 2 — release from a tag.** Annotated tags listed on the repository page and
-  shown at `/r/<repo>/releases/<tag>` with the tag message as notes, commits since the
-  previous tag, and a streamed source archive; `vole release create <tag> -F <file>`.
-  Does not touch artifacts.
 - **Slice 3 — artifacts.** `vole release attach <tag> <file>...` uploads over SSH
   through the existing `put-object` path, then commits the pointer on the metadata
   branch — bytes first, ref second, and the GC grace period covers the gap. Downloads
@@ -464,8 +482,9 @@ Slices:
 approvals on one page — without cloning; a new user can go from `vole init` to a pushed
 commit following the README alone; every page has a working path to its neighbours; a
 tagged release with a 100 MiB artifact attached over SSH downloads anonymously and
-matches `sha256sum` locally, and returns `404` on a private repository (unmet: the
-release slices are not built, so this criterion is unmeasured).
+matches `sha256sum` locally, and returns `404` on a private repository (unmet: artifact
+uploads are slice 3, so only the source-archive half of the release story is built;
+`404` on a private repository is proven by `TestReleasePagesAreNotPublicForPrivateRepos`).
 
 ### Deferred — signing and audit
 

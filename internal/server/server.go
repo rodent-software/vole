@@ -146,6 +146,12 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
 	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
+	// A tag may contain "/", so the detail route takes the rest of the path; the
+	// two archive routes are more specific and win for their suffixes.
+	mux.HandleFunc("GET /r/{name}/releases", w.Releases)
+	mux.HandleFunc("GET /r/{name}/releases/{tag...}", w.ReleaseView)
+	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)
+	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /r/{name}/runs/{id}/log", w.RunLog)
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
