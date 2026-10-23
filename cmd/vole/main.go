@@ -503,6 +503,13 @@ func cmdRepo(args []string) error {
 		if m, err := st.repos.Open(f.rest[1]); err == nil {
 			_ = st.index.Upsert(m)
 		}
+		// The queue keys its rows by repository name, so it has to follow the rename or
+		// the jobs become unleaseable and the cursors forget which tips were built.
+		if st.runs != nil {
+			if err := st.runs.RenameRepo(f.rest[0], f.rest[1]); err != nil {
+				return err
+			}
+		}
 		fmt.Printf("renamed %s -> %s\n", f.rest[0], f.rest[1])
 		return nil
 

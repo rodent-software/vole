@@ -209,6 +209,46 @@ func TestANewerTipCancelsTheQueuedBuildOfTheOlderOne(t *testing.T) {
 	}
 }
 
+// A rename must carry the queue with it. Rows are keyed by repository name, so a
+// stranded job is one no runner is ever told about — the lease filters by the names an
+// account may run, and the old name no longer exists — and a stranded cursor makes the
+// next reconciliation build the current tip a second time.
+func TestRenamingARepositoryCarriesItsQueue(t *testing.T) {
+	h := newReconcileHarness(t)
+	h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	if err := h.s.Repos.Rename("demo", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.runs.RenameRepo("demo", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := h.runs.Recent("demo", 10); err != nil {
+		t.Fatal(err)
+	} else if len(old) != 0 {
+		t.Fatalf("%d run(s) stayed under the old name", len(old))
+	}
+	kept, err := h.runs.Recent("renamed", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 1 {
+		t.Fatalf("%d run(s) under the new name, want the queued one to have moved", len(kept))
+	}
+
+	// The cursor came along, so the sweep has nothing new to queue.
+	h.s.reconcileRefs()
+	after, err := h.runs.Recent("renamed", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(kept) {
+		t.Fatalf("the sweep queued %d more run(s) after the rename: the cursor did not follow",
+			len(after)-len(kept))
+	}
+}
+
 // A deleted branch drops its cursor, so the branch coming back at a new tip is work
 // owed rather than work suppressed by a note about a branch that no longer exists.
 func TestReconcileDropsTheCursorOfADeletedBranch(t *testing.T) {
