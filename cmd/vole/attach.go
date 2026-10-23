@@ -58,7 +58,7 @@ func cmdReleaseAttach(args []string) error {
 	}
 	tag, paths := f.rest[0], f.rest[1:]
 
-	c, err := newIssueCLI(f.one("remote"))
+	c, err := newBranchCLI(f.one("remote"), issues.Ref)
 	if err != nil {
 		return err
 	}

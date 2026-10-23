@@ -455,6 +455,25 @@ changes bytes is broken whoever pushed it — but an admin may override, with a 
 tested against a writer account: moved tag, deleted tag, removed pointer, re-pointed
 pointer; and the audit line for the admin override.
 
+✅ **Slice 5 — pages from a build directory.** `vole pages deploy [<dir>]` publishes
+a directory as the site branch: the branch's tree becomes exactly those files, so a
+page deleted from the build stops being served instead of living on until someone
+notices. It is a normal commit on top of the tip (no force, no history rewrite), so a
+protected `pages` branch still goes through review, and re-applying after a lost push
+race is re-running the snapshot rather than merging two builds. `vole pages status`
+reports the tip, the commit, the file count and the bytes; `vole pages unpublish`
+deletes the branch, which is what makes the site 404. `--dry-run` prints the
+added/changed/removed counts, and a deploy whose files match the published tree pushes
+nothing — a build that reruns on every commit must not add an empty commit per run.
+(Written as it was used: the local branch and the server's ref are two different
+things. Both `status` and `deploy` ask the server with `git ls-remote` rather than
+reading the clone, because a local branch outlives an unpublish — the first version
+reported "already published" for a site that was 404ing, and a test caught it.)
+(Measured through the binary against a real instance with `pages_domain` set: 3 files
+deployed and served at `demo.pages.test` within the one-second window; a deleted file
+404d after the next deploy; re-deploy after unpublish took 325 ms; `vole pages status`
+reported `3 file(s), 19 B`; unpublish twice is a no-op.)
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -629,6 +648,8 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
 | 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
 | 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
+| 2026-10-23 | `vole pages deploy` publishes a snapshot, not a merge | A site is a build directory: merging leaves deleted pages served forever. Snapshot is a normal commit on the tip, so protection and review still apply |
+| 2026-10-23 | Pages commands ask the server (`git ls-remote`), not the clone | A local branch outlives an unpublish, so the clone describes a site that 404s; the deploy said "already published" until it looked at the server |
 | 2026-10-22 | A published release is immutable, admin-overridable and audited | A link whose bytes can change is worse than no link; but refusing outright leaves a mistyped tag unrepairable, so the override follows the force-push precedent: admin only, always audited |
 
 ## Open questions

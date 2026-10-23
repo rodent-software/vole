@@ -16,13 +16,15 @@ import (
 	"github.com/rodent-software/vole/internal/issues"
 )
 
-// issueCLI operates on the clone in the current directory. It is sugar over the
-// same format anyone can produce with an editor: allocate a ULID, write the
-// files, commit, push. Nothing here is required to file an issue.
-type issueCLI struct {
+// branchCLI operates on the clone in the current directory: one branch, one
+// remote, one author. Issue commands use it for the metadata branch; pages
+// commands use the same plumbing for the site branch, because a write over SSH is
+// a write over SSH whichever ref it moves.
+type branchCLI struct {
 	git    *gitx.Repo
 	remote string
 	author string
+	ref    string
 }
 
 func issueUsage() string {
@@ -37,7 +39,7 @@ Multiple -l options are allowed. --format understands %(id), %(shortid),
 %(state), %(author), %(title), %(labels) and %(created).`
 }
 
-func newIssueCLI(remote string) (*issueCLI, error) {
+func newBranchCLI(remote, ref string) (*branchCLI, error) {
 	out, err := exec.Command("git", "rev-parse", "--absolute-git-dir").Output()
 	if err != nil {
 		return nil, fmt.Errorf("not inside a git repository")
@@ -46,25 +48,26 @@ func newIssueCLI(remote string) (*issueCLI, error) {
 	if remote == "" {
 		remote = "origin"
 	}
-	c := &issueCLI{git: gitx.Open(dir), remote: remote, author: defaultAuthor(dir)}
-	if cur, err := c.git.CurrentBranch(); err == nil && cur == "vole" {
-		return nil, fmt.Errorf("the vole branch is checked out here; git will not fetch into it. " +
-			"Switch to another branch (git switch main) and run the command again")
+	c := &branchCLI{git: gitx.Open(dir), remote: remote, author: defaultAuthor(dir), ref: ref}
+	branch := strings.TrimPrefix(ref, "refs/heads/")
+	if cur, err := c.git.CurrentBranch(); err == nil && cur == branch {
+		return nil, fmt.Errorf("the %s branch is checked out here; git will not fetch into it. "+
+			"Switch to another branch (git switch main) and run the command again", branch)
 	}
 	_ = c.fetch() // may legitimately fail on the first run: no branch yet
 	return c, nil
 }
 
-// fetch resets the local metadata branch to the remote's. It is called before a
+// fetch resets the local branch to the remote's. It is called before a
 // write and again after a lost push race, where discarding our local commit and
 // re-applying the change on the new tip is cheaper than merging: every entity is
 // its own file, so re-applying cannot conflict.
-func (c *issueCLI) fetch() error {
+func (c *branchCLI) fetch() error {
 	if !hasRemote(c.git.Dir, c.remote) {
 		return nil
 	}
 	cmd := exec.Command("git", "fetch", "--quiet", c.remote,
-		"+refs/heads/vole:refs/heads/vole")
+		"+"+c.ref+":"+c.ref)
 	cmd.Dir = c.git.Dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -113,9 +116,9 @@ func hasRemote(gitDir, name string) bool {
 // and tries again. Two authors editing different entities is normal and must not
 // surface as an error the user has to resolve by hand; re-applying cannot
 // conflict because every entity is its own file.
-func (c *issueCLI) commitAndPush(noPush bool, reapply func() error) error {
+func (c *branchCLI) commitAndPush(noPush bool, reapply func() error) error {
 	if noPush {
-		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s vole:refs/heads/vole\n", c.remote)
+		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s %s\n", c.remote, c.ref)
 		return nil
 	}
 	if !hasRemote(c.git.Dir, c.remote) {
@@ -152,8 +155,8 @@ func (c *issueCLI) commitAndPush(noPush bool, reapply func() error) error {
 	}
 }
 
-func (c *issueCLI) pushOnce() error {
-	cmd := exec.Command("git", "push", "--quiet", c.remote, "refs/heads/vole:refs/heads/vole")
+func (c *branchCLI) pushOnce() error {
+	cmd := exec.Command("git", "push", "--quiet", c.remote, c.ref+":"+c.ref)
 	cmd.Dir = c.git.Dir
 	var stderr bytes.Buffer
 	cmd.Stdout = os.Stdout
@@ -186,7 +189,7 @@ func isLostRace(err error) bool {
 	return false
 }
 
-func (c *issueCLI) load() ([]*issues.Issue, error) {
+func (c *branchCLI) load() ([]*issues.Issue, error) {
 	if sha, err := c.git.RevParse(issues.Ref); err == nil && sha == "" {
 		return nil, nil
 	}
@@ -195,7 +198,7 @@ func (c *issueCLI) load() ([]*issues.Issue, error) {
 
 // resolveID turns what a human typed into a full id. `list` prints short ids, so
 // every id-taking command has to accept a prefix or the output is not usable.
-func (c *issueCLI) resolveID(given string) (string, error) {
+func (c *branchCLI) resolveID(given string) (string, error) {
 	given = strings.ToUpper(strings.TrimSpace(given))
 	if given == "" {
 		return "", usagef("an issue id is required")
@@ -251,7 +254,7 @@ func cmdIssue(args []string) error {
 		return nil
 	}
 
-	c, err := newIssueCLI(f.one("remote"))
+	c, err := newBranchCLI(f.one("remote"), issues.Ref)
 	if err != nil {
 		return err
 	}

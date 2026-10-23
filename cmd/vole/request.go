@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/requests"
 )
 
@@ -52,7 +53,7 @@ func cmdRequest(args []string) error {
 		return nil
 	}
 
-	c, err := newIssueCLI(f.one("remote"))
+	c, err := newBranchCLI(f.one("remote"), issues.Ref)
 	if err != nil {
 		return err
 	}
@@ -255,7 +256,7 @@ func cmdRequest(args []string) error {
 
 // resolveHead turns a branch, tag or commit into the full id the approval will
 // name. Ambiguous short ids are refused rather than guessed.
-func resolveHead(c *issueCLI, rev string) (string, error) {
+func resolveHead(c *branchCLI, rev string) (string, error) {
 	if rev == "" {
 		rev = "HEAD"
 	}
@@ -266,7 +267,7 @@ func resolveHead(c *issueCLI, rev string) (string, error) {
 	return out, nil
 }
 
-func getRequest(c *issueCLI, id string) (*requests.Request, error) {
+func getRequest(c *branchCLI, id string) (*requests.Request, error) {
 	list, err := requests.Load(c.git, requests.Ref)
 	if err != nil {
 		return nil, err

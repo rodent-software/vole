@@ -62,7 +62,8 @@ Working today:
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - Static sites: a repository's `pages` branch is served as a website at
   `<repo>.<pages_domain>`, straight out of git — no export step, ETags from blob
-  shas, `304`s for unchanged pages
+  shas, `304`s for unchanged pages. `vole pages deploy <dir>` publishes a build
+  directory as a snapshot, `status` reports what is live, `unpublish` takes it down
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
@@ -289,6 +290,26 @@ override is written to `data/audit.log`.
 
 A repository's `pages` branch is a website at `<repo>.<pages_domain>`. Nothing is
 built or exported: the push moves the branch, and the next request reads the new tree.
+
+A site is usually a build directory, so the CLI publishes one as a snapshot — the
+branch's tree becomes exactly those files, which is what makes a deleted page stop
+being served:
+
+```sh
+npm run build
+vole pages deploy dist              # publishes dist/ to the pages branch
+vole pages deploy dist --dry-run    # 12 added, 3 changed, 1 removed, nothing pushed
+vole pages status                   # branch tip, commit, file count, total bytes
+vole pages unpublish                # site answers 404 within a second
+```
+
+Dotfiles are published (`.nojekyll`, `.well-known/`), `.git` is skipped, and symlinks
+are skipped rather than followed — a site is bytes, and a link out of the directory
+would publish something the author never chose. Deploying identical bytes twice pushes
+nothing. `--branch` names a different branch, which is what you pass if the operator
+changed `pages_ref`.
+
+Plain git is the same thing, for a hand-written page:
 
 ```sh
 git switch --orphan pages
