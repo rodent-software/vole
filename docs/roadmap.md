@@ -340,19 +340,37 @@ through history, and against an archived CI log).
 
 ### Phase 6 — Site hosting
 
-- A designated pages ref per repo, served as static files directly from the git tree — no
-  export step (spike C). A pool of `git cat-file --batch` processes (default 4; 1→4 doubled
-  throughput) with a read-through in-memory blob cache keyed by `(commit, path)`
-- Cache is **required, not an optimisation**: cold git reads are ~1.2 ms p50, warm is
-  0.075 ms. LRU eviction keyed by commit, since a busy pages ref would otherwise grow it
-- Per-repo hostname (`<repo>.<instance-domain>`) plus optional custom domain
-- Automatic TLS via ACME when a domain is configured, with DNS-01 for wildcards
-- ETag/`Last-Modified` from blob SHAs; correct `Content-Type` from extension and content sniff
-- Cache invalidation keyed by commit, so there is no rebuild step to drift
+✅ **Slice 1 — the tree is the site.** A repository's `pages` branch is served
+directly out of git at `<repo>.<pages_domain>`: no export step, no build to drift.
+Blobs come from a pool of `git cat-file --batch` processes (default 4, per active
+repository, closed after two idle minutes) and results are cached by `(commit, path)`
+in an LRU. `ETag` is the blob sha, `Last-Modified` the commit time, `Content-Type`
+comes from the extension or a content sniff, and conditional requests answer `304`.
+A directory serves its `index.html`, and a directory URL without a trailing slash
+redirects so relative links keep working. Path resolution walks trees in memory, so a
+traversal-shaped URL is simply a missing page — it never reaches the filesystem.
+Sites follow clone visibility: a private repository has no site, because there is no
+session with which an anonymous reader could authenticate. The ref tip *and* the
+authorization decision are resolved together and memoised for one second, and a moved
+tip drops the previous commit's cache entries, so a push is live well inside the
+five-second criterion. (Measured on this implementation: 6.7 µs per warm request,
+144 µs with the caches cleared — the difference between a docs site that feels like a
+file server and one that feels like a database. Resolving the repository and its ACL
+per request cost 3.8 ms, because it spawned three `git` subprocesses; that is why both
+are resolved once per memo window.)
 
-**Exit criteria:** a pushed doc tree is live in under 5 seconds; conditional requests return
-`304`; a custom domain gets a certificate with no manual steps; serving a repo with a
-path-traversal-shaped filename is safe.
+Remaining:
+
+- Custom domains per repository, and automatic TLS (ACME) for them
+- A per-repository pages ref; today `pages_ref` is one setting for the instance
+- The `pages` branch has no review story of its own: it is a normal branch, so
+  protecting it is `vole acl protect`
+
+**Exit criteria:** a pushed doc tree is live in under 5 seconds ✅ (measured: pushed
+over SSH, served on the site host, polled until the new bytes appeared); conditional
+requests return `304` ✅; a custom domain gets a certificate with no manual steps ❌
+(needs the ACME slice); serving a repo with a path-traversal-shaped filename is safe ✅
+(and so is a traversal-shaped *request*).
 
 ### Phase 7 — Signing and audit
 

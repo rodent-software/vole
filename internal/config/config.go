@@ -29,6 +29,19 @@ type Config struct {
 	// LeaseSeconds is how long a runner may hold a job without a heartbeat before
 	// the job is handed to somebody else.
 	LeaseSeconds int `toml:"lease_seconds"`
+	// PagesDomain is the suffix a repository's site is served under:
+	// <repo>.<pages_domain>. Empty disables site hosting entirely.
+	PagesDomain string `toml:"pages_domain"`
+	// PagesRef is the branch a site is read from. It is a normal branch, pushed
+	// and reviewed like any other, so there is no export step to drift.
+	PagesRef string `toml:"pages_ref"`
+	// PagesProcs is how many `git cat-file --batch` processes serve blobs.
+	// Reads parallelise across processes: the Phase 0 spike measured 12.1k req/s
+	// with one and 24.8k with four.
+	PagesProcs int `toml:"pages_procs"`
+	// PagesCacheBytes caps the in-memory blob cache. The cache is required, not an
+	// optimisation: cold git reads are ~1.2 ms p50, warm ones 0.075 ms.
+	PagesCacheBytes int64 `toml:"pages_cache_bytes"`
 
 	Path string `toml:"-"`
 }
@@ -43,6 +56,10 @@ func defaults() *Config {
 
 		LFSObjectMaxBytes: 2 << 30, // 2 GiB per LFS object
 		LFSWarnBytes:      5 << 20, // flag binaries over 5 MiB that are not in LFS
+
+		PagesRef:        "pages",
+		PagesProcs:      4,
+		PagesCacheBytes: 32 << 20, // 32 MiB holds several 10k-file sites
 	}
 }
 
@@ -116,6 +133,13 @@ lfs_object_max_bytes = 2147483648
 # A push that commits a binary bigger than this, and is not already an LFS
 # pointer, gets a warning naming the git lfs track command. Zero disables it.
 lfs_warn_bytes = 5242880
+
+# Static sites: a repository's pages branch is served at
+# <repo>.<pages_domain>. Leave empty to serve no sites at all.
+# pages_domain = "pages.example.com"
+# pages_ref = "pages"
+# pages_procs = 4
+# pages_cache_bytes = 33554432
 
 # Cap a whole push. Enforced by git's receive.maxInputSize in each repo, because
 # receive-pack indexes a pack in memory and a large push costs its own size in

@@ -106,6 +106,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{template "header" .}}
 <h1>{{.Name}}</h1>
 {{if .Description}}<p class="muted">{{.Description}}</p>{{end}}
+{{if .Site}}<p class="muted">Site: <a href="{{.Site}}">{{.Site}}</a></p>{{end}}
 
 <div class="row">
   <div>

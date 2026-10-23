@@ -140,6 +140,12 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	if w.Runs != nil {
 		recentRuns, _ = w.Runs.Recent(m.Name, 8)
 	}
+	// A site is a branch, so the page can link to it whether or not the branch
+	// exists yet: pushing it makes the link true, and until then it 404s.
+	site := ""
+	if w.Cfg.PagesDomain != "" {
+		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
+	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
 	for k := range branches {
@@ -158,6 +164,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Count       int
 		Branches    []string
 		IssueCount  int
+		Site        string
 		Runs        []*runs.Run
 	}{
 		Page:        w.base(m.Name),
@@ -172,6 +179,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Count:       count,
 		Branches:    names,
 		IssueCount:  issueCount,
+		Site:        site,
 		Runs:        recentRuns,
 	}, 0)
 }

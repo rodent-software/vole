@@ -53,11 +53,14 @@ Working today:
   it, and `vole gc` sweeps what nothing reaches
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
+- Static sites: a repository's `pages` branch is served as a website at
+  `<repo>.<pages_domain>`, straight out of git — no export step, ETags from blob
+  shas, `304`s for unchanged pages
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: workflow artifact uploads, static site hosting, signature verification, LFS
-locking.
+Not yet: custom site domains and their TLS certificates, workflow artifact uploads,
+signature verification, LFS locking.
 
 ## Try it
 
@@ -212,6 +215,34 @@ only when nothing reaches them:
 vole gc --dry-run          # mark from every ref, report what is unreachable
 vole gc                    # remove it (objects younger than --grace stay)
 ```
+
+## Hosting a site
+
+A repository's `pages` branch is a website at `<repo>.<pages_domain>`. Nothing is
+built or exported: the push moves the branch, and the next request reads the new tree.
+
+```sh
+git switch --orphan pages
+printf '<h1>hello</h1>\n' > index.html
+git add index.html && git commit -m "site"
+git push origin pages        # live at https://demo.pages.example.com/
+```
+
+Turn it on in `vole.toml`:
+
+```toml
+pages_domain      = "pages.example.com"   # <repo>.pages.example.com
+pages_ref         = "pages"               # the branch to serve
+pages_procs       = 4                     # cat-file processes per active site
+pages_cache_bytes = 33554432              # 32 MiB of blobs, `(commit, path)` keyed
+```
+
+A directory serves its `index.html`; a directory URL without a trailing slash
+redirects. Responses carry the blob sha as `ETag` and the commit time as
+`Last-Modified`, so unchanged pages cost a `304`. A private repository has no site:
+there is no session for an anonymous reader to authenticate with, so it answers `404`
+exactly like its clone URL does. Visibility and the branch tip are re-read once a
+second, so publishing or unpublishing a site takes effect within that window.
 
 ## Backup
 

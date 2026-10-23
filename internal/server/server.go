@@ -16,6 +16,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/pages"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/signing"
@@ -33,6 +34,7 @@ type Server struct {
 	Runs     *runs.Store
 	Index    *index.Store
 	LFS      *lfs.Store
+	Pages    *pages.Server
 	Proxy    *transport.Proxy
 	SSH      *sshserver.Server
 	Key      *signing.Key
@@ -107,6 +109,17 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix, LFS: lfsStore,
 		Proxy: proxy, SSH: ssh, Key: key, Web: wp, Log: log,
 	}
+	// Sites are opt-in: without a pages domain there is no host to serve them on,
+	// and an instance that never wanted them pays no processes for the idea.
+	if cfg.PagesDomain != "" {
+		s.Pages = pages.New(pages.Config{
+			Domain:     cfg.PagesDomain,
+			Ref:        cfg.PagesRef,
+			Procs:      cfg.PagesProcs,
+			CacheBytes: cfg.PagesCacheBytes,
+			Log:        log,
+		}, rs)
+	}
 	s.mux = s.routes()
 	// Background loops start here rather than in Run: a caller that serves the
 	// listeners itself (the tests, an embedder) must still get roster reloads,
@@ -149,7 +162,20 @@ func (s *Server) routes() *http.ServeMux {
 	return mux
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+// Handler returns the HTTP surface. Site hosts are dispatched first: a request
+// for <repo>.<pages_domain> is a page, and everything else is the forge UI.
+func (s *Server) Handler() http.Handler {
+	if s.Pages == nil {
+		return s.mux
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.Pages.Host(r.Host); ok {
+			s.Pages.ServeHTTP(w, r)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+}
 
 // Run starts both listeners and blocks until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
@@ -220,6 +246,9 @@ func (s *Server) watchRoster(ctx context.Context) {
 func (s *Server) Close() error {
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.Pages != nil {
+		s.Pages.Close()
 	}
 	if s.Runs != nil {
 		_ = s.Runs.Close()
