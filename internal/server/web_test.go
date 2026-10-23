@@ -75,8 +75,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/meta.json":      requestMeta("main", head, "keenan", f.ownerID),
-		"requests/" + reqID + "/description.md": "why this change\n",
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "why this change\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}

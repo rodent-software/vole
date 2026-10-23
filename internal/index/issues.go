@@ -51,15 +51,11 @@ func (s *Store) IndexIssues(m *repo.Meta) error {
 		return err
 	}
 	for _, iss := range list {
-		updated := iss.Updated
-		if updated.IsZero() {
-			updated = iss.Created
-		}
 		if _, err := tx.Exec(
-			`INSERT INTO issues(repo_id, id, title, state, author, created, updated, labels, comments, body)
-			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			`INSERT INTO issues(repo_id, id, title, state, author, created, labels, comments, body)
+			 VALUES(?,?,?,?,?,?,?,?,?)`,
 			m.ID, iss.ID, iss.Title, iss.State, iss.Author,
-			iss.Created.Unix(), updated.Unix(), strings.Join(iss.Labels, "\x1f"), len(iss.Comments),
+			iss.Created.Unix(), strings.Join(iss.Labels, "\x1f"), len(iss.Comments),
 			iss.Description,
 		); err != nil {
 			return err
@@ -94,7 +90,7 @@ type Filter struct {
 }
 
 func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
-	q := `SELECT id, title, state, author, created, updated, labels, comments
+	q := `SELECT id, title, state, author, created, labels, comments
 	      FROM issues WHERE repo_id=?`
 	args := []any{repoID}
 	if f.State != "" && f.State != "all" {
@@ -120,13 +116,12 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 	var out []IssueRow
 	for rows.Next() {
 		var r IssueRow
-		var created, updated int64
+		var created int64
 		var labels string
-		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &updated, &labels, &r.Comments); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &r.Comments); err != nil {
 			return nil, err
 		}
 		r.Created = unixTime(created)
-		r.Updated = unixTime(updated)
 		if labels != "" {
 			r.Labels = strings.Split(labels, "\x1f")
 		}

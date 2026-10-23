@@ -1,10 +1,11 @@
 package requests
 
 import (
-	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/frontmatter"
 	"github.com/rodent-software/vole/internal/gitx"
 	voleid "github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/issues"
@@ -19,8 +20,8 @@ func New(title, body, author, authorID, base, head string, now time.Time) (*Requ
 	}
 	r := &Request{
 		ID:          id,
-		Title:       title,
-		Author:      author,
+		Title:       strings.TrimSpace(title),
+		Author:      strings.TrimSpace(author),
 		AuthorID:    authorID,
 		Base:        base,
 		Head:        head,
@@ -56,24 +57,27 @@ func validateForWrite(r *Request) error {
 	return nil
 }
 
-func marshalMeta(r *Request) ([]byte, error) {
-	m := meta{
-		Title:    r.Title,
-		Author:   r.Author,
-		AuthorID: r.AuthorID,
-		Base:     r.Base,
-		Head:     r.Head,
-		State:    r.State,
-		Created:  r.Created.UTC().Format(time.RFC3339),
-	}
-	if !r.Updated.IsZero() {
-		m.Updated = r.Updated.UTC().Format(time.RFC3339)
-	}
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+// renderRequest writes a request as one file: the head names the branch and the
+// commit under review, the body says why.
+func renderRequest(r *Request) ([]byte, error) {
+	d := frontmatter.New()
+	d.Text("title", r.Title)
+	d.Word("state", r.State)
+	d.Word("author", r.Author)
+	d.Word("author_id", r.AuthorID)
+	d.Word("base", r.Base)
+	d.Word("head", r.Head)
+	d.Word("created", r.Created.UTC().Format(time.RFC3339))
+	return d.Bytes(strings.TrimRight(r.Description, "\n"))
+}
+
+// renderApproval writes an approval: three constrained fields and no body.
+func renderApproval(a Approval) ([]byte, error) {
+	d := frontmatter.New()
+	d.Word("base", a.Base)
+	d.Word("head", a.Head)
+	d.Word("created", a.Created.UTC().Format(time.RFC3339))
+	return d.Bytes("")
 }
 
 // Create writes a new request onto the metadata branch.
@@ -81,17 +85,16 @@ func Create(g *gitx.Repo, r *Request, actor string) error {
 	if err := validateForWrite(r); err != nil {
 		return err
 	}
-	raw, err := marshalMeta(r)
+	raw, err := renderRequest(r)
 	if err != nil {
 		return err
 	}
 	base := fmt.Sprintf("%s/%s/", Dir, r.ID)
 	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, exists := files[base+metaName]; exists {
+		if _, exists := files[base+requestName]; exists {
 			return fmt.Errorf("requests: %s already exists", r.ID)
 		}
-		files[base+metaName] = raw
-		files[base+descName] = []byte(r.Description)
+		files[base+requestName] = raw
 		return nil
 	}, fmt.Sprintf("request: %s (%s)", r.Title, r.ID), actor)
 	return err
@@ -113,7 +116,7 @@ func Get(g *gitx.Repo, id string) (*Request, error) {
 
 // SetHead repoints a request at a new commit. The approvals stay in the tree but
 // stop matching, because they name the commit they reviewed.
-func SetHead(g *gitx.Repo, id, head string, now time.Time, actor string) (*Request, error) {
+func SetHead(g *gitx.Repo, id, head, actor string) (*Request, error) {
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", Dir, id)
 	_, err := gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
@@ -122,15 +125,14 @@ func SetHead(g *gitx.Repo, id, head string, now time.Time, actor string) (*Reque
 			return err
 		}
 		r.Head = head
-		r.Updated = now.UTC()
 		if err := validateForWrite(r); err != nil {
 			return err
 		}
-		raw, err := marshalMeta(r)
+		raw, err := renderRequest(r)
 		if err != nil {
 			return err
 		}
-		files[base+metaName] = raw
+		files[base+requestName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s head -> %s", id, shortSHA(head)), actor)
@@ -155,15 +157,16 @@ func Approve(g *gitx.Repo, id, principal string, now time.Time, actor string) (*
 		if r.Head == "" {
 			return fmt.Errorf("requests: %s has no head commit to approve", id)
 		}
-		body, err := json.MarshalIndent(struct {
-			Base    string `json:"base"`
-			Head    string `json:"head"`
-			Created string `json:"created"`
-		}{r.Base, r.Head, now.UTC().Format(time.RFC3339)}, "", "  ")
+		raw, err := renderApproval(Approval{
+			Principal: principal,
+			Base:      r.Base,
+			Head:      r.Head,
+			Created:   now.UTC(),
+		})
 		if err != nil {
 			return err
 		}
-		files[fmt.Sprintf("%s%s/%s.json", base, approvalDir, principal)] = append(body, '\n')
+		files[fmt.Sprintf("%s%s/%s.md", base, approvalDir, principal)] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("approve: %s by %s", id, principal), actor)
@@ -171,7 +174,7 @@ func Approve(g *gitx.Repo, id, principal string, now time.Time, actor string) (*
 }
 
 // SetState moves a request between open and closed.
-func SetState(g *gitx.Repo, id, state string, now time.Time, actor string) (*Request, error) {
+func SetState(g *gitx.Repo, id, state, actor string) (*Request, error) {
 	switch state {
 	case "open", "merged", "closed":
 	default:
@@ -185,12 +188,11 @@ func SetState(g *gitx.Repo, id, state string, now time.Time, actor string) (*Req
 			return err
 		}
 		r.State = state
-		r.Updated = now.UTC()
-		raw, err := marshalMeta(r)
+		raw, err := renderRequest(r)
 		if err != nil {
 			return err
 		}
-		files[base+metaName] = raw
+		files[base+requestName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s %s", id, state), actor)

@@ -239,7 +239,7 @@ func PreReceive(cfg Config) int {
 			if m == nil {
 				problems = append(problems, fmt.Sprintf(
 					"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
-						"Add requests/<ulid>/meta.json with base=%q and head=%s, then have an approver commit approvals/<their-name>.json naming that same head.",
+						"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-account-id>.md naming that same head.",
 					c.ref, actor, a.RequiredApprovals(), short(c.new), branch, short(c.new)))
 				continue
 			}

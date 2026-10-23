@@ -297,8 +297,9 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{else if .Filtered}}
 <p class="muted">No issues match that filter.</p>
 {{else}}
-<p class="muted">No issues yet. An issue is a directory on the <code>vole</code> branch:
-<code>issues/&lt;ulid&gt;/meta.json</code> plus <code>description.md</code>.</p>
+<p class="muted">No issues yet. An issue is one file on the <code>vole</code> branch:
+<code>issues/&lt;ulid&gt;/issue.md</code> — a frontmatter block with the title, state and
+labels, then the body as markdown.</p>
 {{end}}
 {{template "footer" .}}
 {{end}}
@@ -366,8 +367,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 </table>
 {{else}}
 <p class="muted">No change requests. A request is a directory on the <code>vole</code> branch:
-<code>requests/&lt;ulid&gt;/meta.json</code> naming the <code>base</code> branch and the <code>head</code>
-commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver.</p>
+<code>requests/&lt;ulid&gt;/request.md</code> naming the <code>base</code> branch and the <code>head</code>
+commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each approver.</p>
 {{end}}
 {{template "footer" .}}
 {{end}}

@@ -2,9 +2,12 @@
 // plus the approvals that allow it through.
 //
 //	refs/heads/vole
-//	  requests/<ulid>/meta.json
-//	  requests/<ulid>/description.md
-//	  requests/<ulid>/approvals/<principal>.json
+//	  requests/<ulid>/request.md              frontmatter + body
+//	  requests/<ulid>/approvals/<principal>.md frontmatter, no body
+//
+// Every file on the metadata branch is frontmatter markdown, so one reader and
+// one writer cover issues, change requests, comments and approvals. A record
+// with no prose (an approval) ends at the closing fence.
 //
 // An approval names the exact commit it reviewed. That is the whole point: a
 // general "I approve this request" is worthless, because the head can move
@@ -17,13 +20,13 @@
 package requests
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/frontmatter"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/issues"
@@ -35,8 +38,7 @@ const (
 	// Ref is the metadata branch, shared with issues.
 	Ref = issues.Ref
 
-	metaName    = "meta.json"
-	descName    = "description.md"
+	requestName = "request.md"
 	approvalDir = "approvals"
 	maxTitleLen = 200
 )
@@ -44,7 +46,7 @@ const (
 var (
 	ulidRE       = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(meta\.json|description\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.json)$`)
+	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 	branchNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
@@ -57,7 +59,6 @@ type Request struct {
 	Head        string // commit sha under review
 	State       string // open | merged | closed
 	Created     time.Time
-	Updated     time.Time
 	Description string
 	Approvals   []Approval
 }
@@ -84,15 +85,16 @@ func (r *Request) ApprovedBy(principal string) bool {
 	return false
 }
 
+// meta is the frontmatter head of request.md. Field names are part of the
+// public format. There is no updated field: the commit carries the time.
 type meta struct {
-	Title    string `json:"title"`
-	Author   string `json:"author"`
-	AuthorID string `json:"author_id"`
-	Base     string `json:"base"`
-	Head     string `json:"head"`
-	State    string `json:"state"`
-	Created  string `json:"created"`
-	Updated  string `json:"updated,omitempty"`
+	Title    string `yaml:"title"`
+	Author   string `yaml:"author"`
+	AuthorID string `yaml:"author_id"`
+	Base     string `yaml:"base"`
+	Head     string `yaml:"head"`
+	State    string `yaml:"state"`
+	Created  string `yaml:"created"`
 }
 
 // Load reads and validates every request on the metadata branch.
@@ -140,7 +142,7 @@ func Parse(contents map[string]string) ([]*Request, error) {
 		m := pathRE.FindStringSubmatch(path)
 		if m == nil {
 			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the request format (expected requests/<ulid>/meta.json, description.md or approvals/<user>.json)", path))
+				"%s: not part of the request format (expected requests/<ulid>/request.md or approvals/<account>.md)", path))
 			continue
 		}
 		id := m[1]
@@ -150,10 +152,8 @@ func Parse(contents map[string]string) ([]*Request, error) {
 			byID[id] = req
 		}
 		switch {
-		case m[2] == metaName:
-			applyMeta(req, contents[path], path, &problems)
-		case m[2] == descName:
-			req.Description = contents[path]
+		case m[2] == requestName:
+			applyRequest(req, contents[path], path, &problems)
 		case m[3] != "":
 			a, prob := parseApproval(m[3], contents[path], path)
 			if prob != "" {
@@ -167,14 +167,14 @@ func Parse(contents map[string]string) ([]*Request, error) {
 	out := make([]*Request, 0, len(byID))
 	for _, req := range byID {
 		if req.Title == "" {
-			problems = append(problems, fmt.Sprintf("%s/%s/%s: title is required", Dir, req.ID, metaName))
+			problems = append(problems, fmt.Sprintf("%s/%s/%s: title is required", Dir, req.ID, requestName))
 		}
 		// Self-approval is not an approval. Catching it here rather than at the
 		// gate means the author learns immediately instead of after a rejection.
 		for _, a := range req.Approvals {
 			if a.Principal == req.AuthorID {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/%s/%s.json: the author cannot approve their own request", Dir, req.ID, approvalDir, a.Principal))
+					"%s/%s/%s/%s.md: the author cannot approve their own request", Dir, req.ID, approvalDir, a.Principal))
 			}
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
@@ -188,13 +188,22 @@ func Parse(contents map[string]string) ([]*Request, error) {
 	return out, nil
 }
 
-func applyMeta(req *Request, raw, path string, problems *[]string) {
-	var m meta
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		*problems = append(*problems, fmt.Sprintf("%s: cannot parse: %v", path, err))
+func applyRequest(req *Request, raw, path string, problems *[]string) {
+	head, body, err := frontmatter.Split([]byte(raw))
+	if err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: %v", path, err))
 		return
+	}
+	var m meta
+	if err := frontmatter.Decode(head, &m); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err))
+		return
+	}
+	if err := frontmatter.Text(head, "title", m.Title); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: title: %v", path, err))
+	}
+	if err := frontmatter.Text(head, "author", m.Author); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: author: %v", path, err))
 	}
 	req.Title = strings.TrimSpace(m.Title)
 	if len(req.Title) > maxTitleLen {
@@ -233,11 +242,7 @@ func applyMeta(req *Request, raw, path string, problems *[]string) {
 	} else {
 		req.Created = t.UTC()
 	}
-	if m.Updated != "" {
-		if t, err := time.Parse(time.RFC3339, m.Updated); err == nil {
-			req.Updated = t.UTC()
-		}
-	}
+	req.Description = body
 }
 
 func parseApproval(principal, raw, path string) (Approval, string) {
@@ -245,25 +250,27 @@ func parseApproval(principal, raw, path string) (Approval, string) {
 	if !id.Valid(principal) {
 		return a, fmt.Sprintf("%s: the file name must be the approver's account id (a 26-character ULID)", path)
 	}
-	var body struct {
-		Base    string `json:"base"`
-		Head    string `json:"head"`
-		Created string `json:"created"`
+	head, _, err := frontmatter.Split([]byte(raw))
+	if err != nil {
+		return a, fmt.Sprintf("%s: %v", path, err)
 	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		return a, fmt.Sprintf("%s: cannot parse: %v", path, err)
+	var m struct {
+		Base    string `yaml:"base"`
+		Head    string `yaml:"head"`
+		Created string `yaml:"created"`
 	}
-	if !shaRE.MatchString(body.Head) {
+	if err := frontmatter.Decode(head, &m); err != nil {
+		return a, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
+	}
+	if !shaRE.MatchString(m.Head) {
 		return a, fmt.Sprintf("%s: head must be the full commit id that was reviewed", path)
 	}
-	a.Head = body.Head
-	if !branchNameRE.MatchString(body.Base) {
+	a.Head = m.Head
+	if !branchNameRE.MatchString(m.Base) {
 		return a, fmt.Sprintf("%s: base must name the branch you approved (e.g. \"main\")", path)
 	}
-	a.Base = body.Base
-	t, err := time.Parse(time.RFC3339, body.Created)
+	a.Base = m.Base
+	t, err := time.Parse(time.RFC3339, m.Created)
 	if err != nil {
 		return a, fmt.Sprintf("%s: created must be RFC3339: %v", path, err)
 	}

@@ -101,22 +101,32 @@ over HTTP — not a `403` — so the read-only surface never confirms that it ex
 
 ## Filing an issue
 
-An issue is a directory on the `vole` branch. No client tooling is required:
+An issue is one file on the `vole` branch. No client tooling is required:
 
 ```sh
 git switch --orphan vole
 ID=01M5JR2JK29KKMAA1T9MDNTPBP                 # any 26-char ULID; unique per issue
 mkdir -p issues/$ID
-cat > issues/$ID/meta.json <<'JSON'
-{"title": "Nothing renders on the docs page",
- "state": "open",
- "author": "you",
- "created": "2026-10-22T21:30:00Z",
- "labels": ["bug"]}
-JSON
-printf 'Steps to reproduce...\n' > issues/$ID/description.md
+cat > issues/$ID/issue.md <<'MD'
+---
+title: "Nothing renders on the docs page"
+state: open
+author: you
+created: 2026-10-22T21:30:00Z
+labels:
+  - bug
+---
+Steps to reproduce...
+MD
 git add -A && git commit -m "issue: docs page blank" && git push origin vole
 ```
+
+The head is frontmatter, the rest is the body. That shape is the reason the
+format exists: closing an issue changes one line, adding a label adds one line,
+and `git blame` still attributes the title to whoever wrote it. Free text
+(`title`) is always double-quoted, so a `#` or a leading `-` cannot change what
+it means; a title typed without quotes that YAML would read differently is
+refused by name rather than stored as something shorter.
 
 That branch holds Vole's metadata and is deliberately narrow:
 
@@ -195,9 +205,9 @@ Admins can push a protected branch directly. Every merge is recorded in
 An approval can only be written by the person it names: the hook compares the path
 to the SSH identity the server resolved from your key, so `approvals/keenan.json`
 cannot be created *or edited* by anyone else, and only keenan can withdraw it (an
-admin can, and that is audited). The names in `meta.json` — `author` on an issue or
-request — are display fields and carry no authority; the approval path is the only
-name that decides who may land a commit.
+admin can, and that is audited). The names in the frontmatter — `author` on an
+issue or request — are display fields and carry no authority; the approval path is
+the only name that decides who may land a commit.
 
 ## CI
 

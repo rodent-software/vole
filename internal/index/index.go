@@ -60,7 +60,6 @@ CREATE TABLE IF NOT EXISTS issues (
   state    TEXT NOT NULL,
   author   TEXT NOT NULL,
   created  INTEGER NOT NULL,
-  updated  INTEGER NOT NULL,
   labels   TEXT NOT NULL DEFAULT '',
   comments INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, id)
@@ -70,6 +69,10 @@ CREATE TABLE IF NOT EXISTS issues (
 	}
 	// Body text is indexed so search does not have to touch git per query.
 	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN body TEXT NOT NULL DEFAULT ''`)
+	// The metadata format dropped its updated field (the commit carries the
+	// time), so the index has no column for it either. The index is derived: if
+	// this fails on some older file the table is rebuilt from the repos.
+	_, _ = db.Exec(`ALTER TABLE issues DROP COLUMN updated`)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS issue_labels (
   repo_id  TEXT NOT NULL,
@@ -92,7 +95,6 @@ type IssueRow struct {
 	State    string
 	Author   string
 	Created  time.Time
-	Updated  time.Time
 	Labels   []string
 	Comments int
 }

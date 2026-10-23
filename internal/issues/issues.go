@@ -2,10 +2,14 @@
 // branch in the repository itself.
 //
 //	refs/heads/vole
-//	  issues/<ulid>/meta.json
-//	  issues/<ulid>/description.md
-//	  issues/<ulid>/comments/<ulid>.md
+//	  issues/<ulid>/issue.md           frontmatter + body
+//	  issues/<ulid>/comments/<ulid>.md frontmatter + body
 //	  requests/...                     reserved for change requests
+//
+// Metadata is frontmatter markdown rather than JSON because the diffs are the
+// interface: one field per line, one label per line, so closing an issue changes
+// one line and adding a label adds one. A JSON array rewrites its neighbour to
+// add a comma, which is how a one-word change becomes a four-line diff.
 //
 // Issues and change requests share one branch because they are both human-authored
 // and low-frequency, and because a single ref means one push, one fetch and one
@@ -24,13 +28,13 @@ package issues
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/frontmatter"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/releases"
 )
@@ -43,8 +47,7 @@ const (
 	// RequestsDir is reserved for change requests.
 	RequestsDir = "requests"
 
-	metaName      = "meta.json"
-	descName      = "description.md"
+	issueName     = "issue.md"
 	commentsDir   = "comments"
 	maxTitleLen   = 200
 	maxIssuesScan = 20000
@@ -52,7 +55,7 @@ const (
 
 var (
 	ulidRE  = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
-	pathRE  = regexp.MustCompile(`^issues/([0-9A-HJKMNP-TV-Z]{26})(?:/(meta\.json|description\.md)|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	pathRE  = regexp.MustCompile(`^issues/([0-9A-HJKMNP-TV-Z]{26})(?:/(issue\.md)|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 )
 
@@ -62,7 +65,6 @@ type Issue struct {
 	State       string
 	Author      string
 	Created     time.Time
-	Updated     time.Time
 	Labels      []string
 	Assignees   []string
 	Description string
@@ -79,15 +81,19 @@ type Comment struct {
 
 func (i *Issue) Open() bool { return i.State == "open" }
 
-// meta is the on-disk JSON. Field names are part of the public format.
+// meta is the frontmatter head of issue.md. Field names are part of the public
+// format.
+//
+// There is no updated field. The commit that changed the file already carries
+// the time, `git log -- issues/<id>` answers it per issue, and writing it here
+// cost a changed line on every single edit — more than half the diff volume.
 type meta struct {
-	Title     string   `json:"title"`
-	State     string   `json:"state"`
-	Author    string   `json:"author"`
-	Created   string   `json:"created"`
-	Updated   string   `json:"updated,omitempty"`
-	Labels    []string `json:"labels,omitempty"`
-	Assignees []string `json:"assignees,omitempty"`
+	Title     string   `yaml:"title"`
+	State     string   `yaml:"state"`
+	Author    string   `yaml:"author"`
+	Created   string   `yaml:"created"`
+	Labels    []string `yaml:"labels,omitempty"`
+	Assignees []string `yaml:"assignees,omitempty"`
 }
 
 // Load reads every issue at ref. It validates as it goes, so a malformed tree
@@ -140,7 +146,7 @@ func Parse(contents map[string]string) ([]*Issue, error) {
 		}
 		m := pathRE.FindStringSubmatch(path)
 		if m == nil {
-			problems = append(problems, fmt.Sprintf("%s: not part of the issue format (expected issues/<ulid>/meta.json, description.md or comments/<ulid>.md)", path))
+			problems = append(problems, fmt.Sprintf("%s: not part of the issue format (expected issues/<ulid>/issue.md or comments/<ulid>.md)", path))
 			continue
 		}
 		id := m[1]
@@ -150,12 +156,8 @@ func Parse(contents map[string]string) ([]*Issue, error) {
 			byID[id] = iss
 		}
 		switch {
-		case m[2] == metaName:
-			if err := applyMeta(iss, contents[path], path, &problems); err != nil {
-				return nil, err
-			}
-		case m[2] == descName:
-			iss.Description = contents[path]
+		case m[2] == issueName:
+			applyIssue(iss, contents[path], path, &problems)
 		case m[3] != "":
 			c, prob := parseComment(m[3], contents[path], path)
 			if prob != "" {
@@ -169,8 +171,8 @@ func Parse(contents map[string]string) ([]*Issue, error) {
 	out := make([]*Issue, 0, len(byID))
 	for _, iss := range byID {
 		if iss.Title == "" {
-			if _, ok := contents[iss.Path+"/"+metaName]; !ok {
-				problems = append(problems, fmt.Sprintf("%s: missing %s (an issue needs a title)", iss.Path, metaName))
+			if _, ok := contents[iss.Path+"/"+issueName]; !ok {
+				problems = append(problems, fmt.Sprintf("%s: missing %s (an issue needs a title)", iss.Path, issueName))
 			}
 		}
 		sort.Slice(iss.Comments, func(a, b int) bool { return iss.Comments[a].ID < iss.Comments[b].ID })
@@ -184,13 +186,24 @@ func Parse(contents map[string]string) ([]*Issue, error) {
 	return out, nil
 }
 
-func applyMeta(iss *Issue, raw, path string, problems *[]string) error {
+func applyIssue(iss *Issue, raw, path string, problems *[]string) {
+	head, body, err := frontmatter.Split([]byte(raw))
+	if err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: %v", path, err))
+		return
+	}
 	var m meta
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		*problems = append(*problems, fmt.Sprintf("%s: cannot parse: %v", path, err))
-		return nil
+	if err := frontmatter.Decode(head, &m); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err))
+		return
+	}
+	// A title that holds " # " truncates to the text before it unless it is
+	// quoted, and a truncated title is worse than a rejected push.
+	if err := frontmatter.Text(head, "title", m.Title); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: title: %v", path, err))
+	}
+	if err := frontmatter.Text(head, "author", m.Author); err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s: author: %v", path, err))
 	}
 	iss.Title = strings.TrimSpace(m.Title)
 	switch {
@@ -217,11 +230,6 @@ func applyMeta(iss *Issue, raw, path string, problems *[]string) error {
 	} else {
 		iss.Created = t.UTC()
 	}
-	if m.Updated != "" {
-		if t, err := time.Parse(time.RFC3339, m.Updated); err == nil {
-			iss.Updated = t.UTC()
-		}
-	}
 	for _, l := range m.Labels {
 		if !labelRE.MatchString(l) {
 			*problems = append(*problems, fmt.Sprintf("%s: invalid label %q (lowercase letters, digits, dot, dash, underscore)", path, l))
@@ -230,54 +238,37 @@ func applyMeta(iss *Issue, raw, path string, problems *[]string) error {
 		iss.Labels = append(iss.Labels, l)
 	}
 	iss.Assignees = m.Assignees
+	iss.Description = body
 	sort.Strings(iss.Labels)
-	return nil
 }
 
-// parseComment reads the small frontmatter block comments carry.
+// parseComment reads the frontmatter block a comment carries. Comments share the
+// issue format so the whole branch has one reader.
 func parseComment(id, raw, path string) (Comment, string) {
 	c := Comment{ID: id}
-	body := raw
-	if strings.HasPrefix(raw, "---\n") {
-		rest := raw[4:]
-		end := strings.Index(rest, "\n---\n")
-		if end < 0 {
-			return c, fmt.Sprintf("%s: unterminated frontmatter", path)
-		}
-		head := rest[:end]
-		body = rest[end+5:]
-		for _, line := range strings.Split(head, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			k, v, ok := strings.Cut(line, ":")
-			if !ok {
-				return c, fmt.Sprintf("%s: frontmatter line %q is not key: value", path, line)
-			}
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-			switch k {
-			case "author":
-				c.Author = v
-			case "created":
-				t, err := time.Parse(time.RFC3339, v)
-				if err != nil {
-					return c, fmt.Sprintf("%s: created must be RFC3339: %v", path, err)
-				}
-				c.Created = t.UTC()
-			default:
-				return c, fmt.Sprintf("%s: unknown frontmatter field %q", path, k)
-			}
-		}
-	} else {
-		return c, fmt.Sprintf("%s: comment needs frontmatter with author and created", path)
+	head, body, err := frontmatter.Split([]byte(raw))
+	if err != nil {
+		return c, fmt.Sprintf("%s: %v (a comment is frontmatter with author and created)", path, err)
 	}
+	var m struct {
+		Author  string `yaml:"author"`
+		Created string `yaml:"created"`
+	}
+	if err := frontmatter.Decode(head, &m); err != nil {
+		return c, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
+	}
+	if err := frontmatter.Text(head, "author", m.Author); err != nil {
+		return c, fmt.Sprintf("%s: author: %v", path, err)
+	}
+	c.Author = strings.TrimSpace(m.Author)
 	if c.Author == "" {
 		return c, fmt.Sprintf("%s: author is required", path)
 	}
-	if c.Created.IsZero() {
-		return c, fmt.Sprintf("%s: created is required", path)
+	t, err := time.Parse(time.RFC3339, m.Created)
+	if err != nil {
+		return c, fmt.Sprintf("%s: created is required and must be RFC3339: %v", path, err)
 	}
+	c.Created = t.UTC()
 	c.Body = strings.TrimLeft(body, "\n")
 	return c, ""
 }

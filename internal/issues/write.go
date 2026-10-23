@@ -1,11 +1,12 @@
 package issues
 
 import (
-	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/frontmatter"
 	"github.com/rodent-software/vole/internal/gitx"
 )
 
@@ -40,17 +41,16 @@ func Create(g *gitx.Repo, iss *Issue, author string) error {
 	if err := validateForWrite(iss); err != nil {
 		return err
 	}
-	meta, err := marshalMeta(iss)
+	raw, err := renderIssue(iss)
 	if err != nil {
 		return err
 	}
 	base := fmt.Sprintf("%s/%s/", Dir, iss.ID)
 	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, exists := files[base+"meta.json"]; exists {
+		if _, exists := files[base+issueName]; exists {
 			return fmt.Errorf("issues: %s already exists", iss.ID)
 		}
-		files[base+"meta.json"] = meta
-		files[base+"description.md"] = []byte(iss.Description)
+		files[base+issueName] = raw
 		return nil
 	}, fmt.Sprintf("issue: %s (%s)", iss.Title, iss.ID), actorOr(author, iss.Author))
 	return err
@@ -75,18 +75,16 @@ func Update(g *gitx.Repo, id string, mutate func(*Issue) error, actor string) (*
 	if err := mutate(target); err != nil {
 		return nil, err
 	}
-	target.Updated = time.Now().UTC()
 	if err := validateForWrite(target); err != nil {
 		return nil, err
 	}
-	meta, err := marshalMeta(target)
+	raw, err := renderIssue(target)
 	if err != nil {
 		return nil, err
 	}
 	base := fmt.Sprintf("%s/%s/", Dir, target.ID)
 	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		files[base+"meta.json"] = meta
-		files[base+"description.md"] = []byte(target.Description)
+		files[base+issueName] = raw
 		return nil
 	}, fmt.Sprintf("issue: update %s", target.ID), actorOr(actor, target.Author))
 	if err != nil {
@@ -120,47 +118,42 @@ func AddComment(g *gitx.Repo, id string, c *Comment, actor string) error {
 	if c.Created.IsZero() {
 		c.Created = time.Now().UTC()
 	}
+	raw, err := renderCommentFile(c)
+	if err != nil {
+		return err
+	}
 	path := fmt.Sprintf("%s/%s/%s/%s.md", Dir, id, commentsDir, c.ID)
 	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		if _, exists := files[path]; exists {
 			return fmt.Errorf("issues: comment %s already exists", c.ID)
 		}
-		files[path] = []byte(renderCommentFile(c))
+		files[path] = raw
 		return nil
 	}, fmt.Sprintf("issue: comment on %s", id), c.Author)
 	return err
 }
 
-func renderCommentFile(c *Comment) string {
-	var b strings.Builder
-	b.WriteString("---\n")
-	fmt.Fprintf(&b, "author: %s\n", c.Author)
-	fmt.Fprintf(&b, "created: %s\n", c.Created.UTC().Format(time.RFC3339))
-	b.WriteString("---\n")
-	b.WriteString(c.Body)
-	if !strings.HasSuffix(c.Body, "\n") {
-		b.WriteString("\n")
-	}
-	return b.String()
+func renderCommentFile(c *Comment) ([]byte, error) {
+	d := frontmatter.New()
+	d.Word("author", c.Author)
+	d.Word("created", c.Created.UTC().Format(time.RFC3339))
+	return d.Bytes(strings.TrimRight(c.Body, "\n"))
 }
 
-func marshalMeta(iss *Issue) ([]byte, error) {
-	m := meta{
-		Title:     iss.Title,
-		State:     iss.State,
-		Author:    iss.Author,
-		Created:   iss.Created.UTC().Format(time.RFC3339),
-		Labels:    iss.Labels,
-		Assignees: iss.Assignees,
-	}
-	if !iss.Updated.IsZero() {
-		m.Updated = iss.Updated.UTC().Format(time.RFC3339)
-	}
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(b, '\n'), nil
+// renderIssue writes an issue as one file: the frontmatter head, then the
+// description as the body. One path per issue means one file to diff, blame or
+// log, and no way for the two halves to disagree.
+func renderIssue(iss *Issue) ([]byte, error) {
+	d := frontmatter.New()
+	d.Text("title", iss.Title)
+	d.Word("state", iss.State)
+	d.Word("author", iss.Author)
+	d.Word("created", iss.Created.UTC().Format(time.RFC3339))
+	labels := append([]string(nil), iss.Labels...)
+	sort.Strings(labels)
+	d.List("labels", labels)
+	d.List("assignees", iss.Assignees)
+	return d.Bytes(strings.TrimRight(iss.Description, "\n"))
 }
 
 // validateForWrite runs the same checks the push boundary applies, so the CLI

@@ -186,7 +186,7 @@ func cmdRequest(args []string) error {
 		var out *requests.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.SetHead(c.git, r.ID, head, time.Now(), author)
+			out, uerr = requests.SetHead(c.git, r.ID, head, author)
 			return uerr
 		}
 		if err := reapply(); err != nil {
@@ -242,7 +242,7 @@ func cmdRequest(args []string) error {
 		var out *requests.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.SetState(c.git, r.ID, state, time.Now(), author)
+			out, uerr = requests.SetState(c.git, r.ID, state, author)
 			return uerr
 		}
 		if err := reapply(); err != nil {
