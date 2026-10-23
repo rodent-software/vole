@@ -28,6 +28,7 @@ index 3333333..0000000
 `
 
 func TestParseDiff(t *testing.T) {
+	t.Parallel()
 	files := parseDiff(patchTwoFiles)
 	if len(files) != 2 {
 		t.Fatalf("parsed %d files, want 2: %+v", len(files), files)
@@ -62,6 +63,7 @@ func TestParseDiff(t *testing.T) {
 }
 
 func TestParseDiffOfABinaryFile(t *testing.T) {
+	t.Parallel()
 	files := parseDiff(`diff --git a/logo.png b/logo.png
 index 4444444..5555555 100644
 Binary files a/logo.png and b/logo.png differ
@@ -72,6 +74,7 @@ Binary files a/logo.png and b/logo.png differ
 }
 
 func TestParseDiffOfANewFile(t *testing.T) {
+	t.Parallel()
 	files := parseDiff(`diff --git a/new.txt b/new.txt
 new file mode 100644
 index 0000000..6666666
@@ -91,6 +94,7 @@ index 0000000..6666666
 }
 
 func TestParseDiffOfARename(t *testing.T) {
+	t.Parallel()
 	files := parseDiff(`diff --git a/old.md b/new.md
 similarity index 100%
 rename from old.md
@@ -107,6 +111,7 @@ rename to new.md
 }
 
 func TestParseDiffIgnoresPlumbing(t *testing.T) {
+	t.Parallel()
 	files := parseDiff(`diff --git a/app.go b/app.go
 index aaa..bbb 100644
 --- a/app.go
@@ -128,6 +133,7 @@ index aaa..bbb 100644
 }
 
 func TestParseDiffToleratesATruncatedPatch(t *testing.T) {
+	t.Parallel()
 	// A cut patch ends mid-hunk: it must render what it has, not panic or claim
 	// the missing lines were unchanged.
 	files := parseDiff(`diff --git a/big.txt b/big.txt
@@ -145,6 +151,7 @@ func TestParseDiffToleratesATruncatedPatch(t *testing.T) {
 }
 
 func TestDiffSummary(t *testing.T) {
+	t.Parallel()
 	added, removed := diffSummary(parseDiff(patchTwoFiles))
 	if added != 2 || removed != 3 {
 		t.Fatalf("summary = +%d −%d, want +2 −3", added, removed)

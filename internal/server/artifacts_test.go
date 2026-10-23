@@ -31,6 +31,7 @@ jobs:
 }
 
 func TestWorkflowArtifactsArePublished(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
@@ -104,6 +105,7 @@ func TestWorkflowArtifactsArePublished(t *testing.T) {
 // TestRunArtifactsSurviveTheSweep pins the reachability rule: nothing in git names
 // a build output, so the run queue is the only thing keeping it.
 func TestRunArtifactsSurviveTheSweep(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 	work := workRepo(t, artifactWorkflow())
@@ -139,6 +141,7 @@ func TestRunArtifactsSurviveTheSweep(t *testing.T) {
 }
 
 func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	// Deliberately not published: an anonymous reader may not see it exists.
 	work := workRepo(t, artifactWorkflow())

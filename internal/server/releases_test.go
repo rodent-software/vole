@@ -64,6 +64,7 @@ func releaseFixture(t *testing.T) *fixture {
 }
 
 func TestReleaseListAndNotes(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 
 	code, body := f.get("/r/" + f.repo + "/releases")
@@ -116,6 +117,7 @@ func TestReleaseListAndNotes(t *testing.T) {
 // a tag message is pushed content, so it goes through the same renderer as every
 // other pushed body.
 func TestReleaseNotesAreSanitised(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "x\n"})
@@ -143,6 +145,7 @@ func TestReleaseNotesAreSanitised(t *testing.T) {
 // copies pointer files verbatim, so a tarball of an LFS repository is not the
 // bytes the reader expects. The page has to say so.
 func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{
@@ -170,6 +173,7 @@ func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
 }
 
 func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 
 	code, body := f.get("/r/" + f.repo + "/releases/v1.0.0/archive.tar")
@@ -217,6 +221,7 @@ func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
 // tarball cacheable without a store behind it: an ETag derived from the tag
 // object, and a 304 when the client already has those bytes.
 func TestReleaseArchiveValidators(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 
 	url := f.http.URL + "/r/" + f.repo + "/releases/v1.0.0/archive.tar"
@@ -253,6 +258,7 @@ func TestReleaseArchiveValidators(t *testing.T) {
 }
 
 func TestReleasePagesAreNotPublicForPrivateRepos(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// Deliberately not published: an anonymous reader may not see it exists.
 	work := workRepo(t, map[string]string{"readme.md": "secret\n"})
@@ -325,6 +331,7 @@ func attachArtifact(t *testing.T, f *fixture, tag, name string, data []byte) (st
 }
 
 func TestReleaseArtifactDownload(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 	data := []byte("a release binary, not source code\n")
 	oid, _ := attachArtifact(t, f, "v1.0.0", "tool-linux-amd64", data)
@@ -401,6 +408,7 @@ func TestReleaseArtifactDownload(t *testing.T) {
 // to read the pointer and check the store, or the release would advertise a
 // download that 404s.
 func TestReleasePointerWithoutObjectIsRefused(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 	meta := f.newMetaRepo(t)
 	missing := strings.Repeat("ab", 32)
@@ -422,6 +430,7 @@ func TestReleasePointerWithoutObjectIsRefused(t *testing.T) {
 // pointer the whole record: the sweep marks objects named by pointer blobs in any
 // tree reachable from any ref, and the metadata branch is one of those refs.
 func TestGCCountsReleaseArtifactsAsReachable(t *testing.T) {
+	t.Parallel()
 	f := releaseFixture(t)
 	keep := []byte("published artifact")
 	drop := []byte("an upload nobody referenced")
@@ -449,6 +458,7 @@ func TestGCCountsReleaseArtifactsAsReachable(t *testing.T) {
 }
 
 func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	work := workRepo(t, map[string]string{"readme.md": "secret\n"})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -509,6 +519,7 @@ func pointerFor(t *testing.T, f *fixture, data []byte) string {
 // pointer cannot be re-pointed. A link that can change bytes is worse than no
 // link, and a writer is the person most likely to do it by accident.
 func TestPublishedReleaseIsImmutable(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"a.txt": "one\n"})
@@ -576,6 +587,7 @@ func TestPublishedReleaseIsImmutable(t *testing.T) {
 // mistyped tag unrepairable, and an unaudited override leaves no trace of the
 // bytes that changed under somebody's link.
 func TestAdminCanRepairARelease(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"a.txt": "one\n"})

@@ -11,6 +11,7 @@ import (
 )
 
 func TestCommitPageShowsThePatch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -60,6 +61,7 @@ func TestCommitPageShowsThePatch(t *testing.T) {
 }
 
 func TestRequestPageShowsWhatWouldLand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -98,6 +100,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 // TestCommitPageEscapesFileContent matters because the web renders other people's
 // commits: a diff that executes a tag is an XSS, not a syntax error.
 func TestCommitPageEscapesFileContent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"evil.html": "safe\n"})
@@ -128,6 +131,7 @@ func TestCommitPageEscapesFileContent(t *testing.T) {
 // TestReadmeIsTheRepoFrontPage: a forge that shows a bare file list is a
 // filesystem, not a project page.
 func TestReadmeIsTheRepoFrontPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{
@@ -156,6 +160,7 @@ func TestReadmeIsTheRepoFrontPage(t *testing.T) {
 // TestReadmeIsSanitised: a README is pushed content, so it crosses the same
 // boundary as an issue body.
 func TestReadmeIsSanitised(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{

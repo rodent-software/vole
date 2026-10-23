@@ -45,6 +45,7 @@ func lfsRepo(t *testing.T, f *fixture) string {
 // real objects through the HTTP proxy, and the push that put them there happened
 // over SSH with no token of any kind.
 func TestLFSClientPushThenClone(t *testing.T) {
+	t.Parallel()
 	needGitLFS(t)
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -100,6 +101,7 @@ func TestLFSClientPushThenClone(t *testing.T) {
 // skips the client's own pre-push check, which is the only way to test the
 // server's rule: the pointer is committed and pushed, its object never uploaded.
 func TestLFSPointerWithoutObjectIsRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -141,6 +143,7 @@ func TestLFSPointerWithoutObjectIsRejected(t *testing.T) {
 // TestLFSBatchProtocol covers the JSON side without a client, including the two
 // refusals that keep the read-only-web / SSH-write split intact.
 func TestLFSBatchProtocol(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -218,6 +221,7 @@ func TestLFSBatchProtocol(t *testing.T) {
 // TestLFSIsHiddenInPrivateRepos mirrors the clone rule: a private repository
 // answers 404 for LFS too, so the read surface never confirms that it exists.
 func TestLFSIsHiddenInPrivateRepos(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t) // deliberately not published
 	oid, err := f.srv.LFS.PutBytes([]byte("private artifact"))
 	if err != nil {

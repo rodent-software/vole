@@ -8,6 +8,7 @@ package acl
 import "testing"
 
 func TestOnlyRunnersAndAdminsCount(t *testing.T) {
+	t.Parallel()
 	a := Empty("owner-id")
 	a.Entries["writer-id"] = "write"
 	a.Entries["reader-id"] = "read"
@@ -34,6 +35,7 @@ func TestOnlyRunnersAndAdminsCount(t *testing.T) {
 // An empty list is not "nobody can report": it is "nobody beyond the admins", and the
 // distinction matters because every repository starts with an empty list.
 func TestAnEmptyRunnerListStillLetsAdminsReport(t *testing.T) {
+	t.Parallel()
 	a := Empty("owner-id")
 	if !a.CanReport("owner-id") {
 		t.Fatal("the owner of a new repository cannot report CI results")
@@ -44,6 +46,7 @@ func TestAnEmptyRunnerListStillLetsAdminsReport(t *testing.T) {
 }
 
 func TestRunnerListIsNormalised(t *testing.T) {
+	t.Parallel()
 	a := Empty("owner-id")
 	a.SetRunners([]string{"b", "  a  ", "a", "", "c"})
 	if len(a.Runners) != 3 || a.Runners[0] != "a" || a.Runners[1] != "b" || a.Runners[2] != "c" {
@@ -64,6 +67,7 @@ func TestRunnerListIsNormalised(t *testing.T) {
 // The list has to survive a round trip through the ref it is stored on, since that is
 // the only copy.
 func TestRunnerListRoundTrips(t *testing.T) {
+	t.Parallel()
 	a := Empty("owner-id")
 	a.SetRunners([]string{"ci-runner"})
 	a.Protected = []string{"refs/heads/main"}

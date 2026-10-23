@@ -8,6 +8,7 @@ package runs
 import "testing"
 
 func TestStepDigestFollowsTheSteps(t *testing.T) {
+	t.Parallel()
 	a := StepDigest(`[{"name":"test","run":"go test ./..."}]`)
 	b := StepDigest(`[{"name":"test","run":"go test ./... && rm -rf /"}]`)
 	if a == b || len(a) != 64 {

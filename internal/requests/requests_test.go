@@ -37,6 +37,7 @@ const (
 )
 
 func TestParseReadsTheDiscussion(t *testing.T) {
+	t.Parallel()
 	list, err := Parse(map[string]string{
 		Dir + "/" + idA + "/request.md":                             requestBody(headSHA),
 		Dir + "/" + idA + "/comments/" + idB + ".md":                "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nOne question.\n",
@@ -67,6 +68,7 @@ func TestParseReadsTheDiscussion(t *testing.T) {
 }
 
 func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, body, want string }{
 		{"no author", "---\ncreated: 2026-10-22T23:00:00Z\n---\ntext\n", "author is required"},
 		{"no created", "---\nauthor: wilbur\n---\ntext\n", "created is required"},
@@ -93,6 +95,7 @@ func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
 // note saved under the wrong name is a rejection with both shapes named, not a
 // file the web silently ignores.
 func TestUnknownFileInARequestIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := Parse(map[string]string{
 		Dir + "/" + idA + "/request.md": requestBody(headSHA),
 		Dir + "/" + idA + "/review.md":  "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nnote\n",
@@ -110,6 +113,7 @@ func TestUnknownFileInARequestIsRefused(t *testing.T) {
 }
 
 func TestCommentPaths(t *testing.T) {
+	t.Parallel()
 	path := CommentPath(idA, idB)
 	if path != "requests/"+idA+"/comments/"+idB+".md" {
 		t.Fatalf("path = %q", path)

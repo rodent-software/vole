@@ -8,6 +8,7 @@ import (
 )
 
 func TestOpenNamesResolves(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "users.db")
 	if err := identity.Init(path); err != nil {
 		t.Fatal(err)

@@ -137,6 +137,7 @@ func (h *harness) publishRecord(t *testing.T, job *runnerJob, attempt int, signe
 // A finish cannot invent a result: without a record on the branch it is refused, and
 // with one it mirrors what the runner already published.
 func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 

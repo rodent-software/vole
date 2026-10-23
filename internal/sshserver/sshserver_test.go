@@ -237,6 +237,7 @@ func (h *harness) serverRef() string {
 }
 
 func TestPushAndCloneOverSSH(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	work := workRepo(t)
 
@@ -263,6 +264,7 @@ func TestPushAndCloneOverSSH(t *testing.T) {
 // TestReadOnlyUserCannotPush proves the hook sees the SSH identity: the
 // rejection has to name the user, not just fail.
 func TestReadOnlyUserCannotPush(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	work := workRepo(t)
 	if _, errs, err := h.git(work, h.keyPath, "push", h.url(), "main:refs/heads/main"); err != nil {
@@ -295,6 +297,7 @@ func TestReadOnlyUserCannotPush(t *testing.T) {
 // TestExecWhitelistRefusesShell is the security test for this transport. A
 // session that can exec arbitrary commands is a remote shell.
 func TestExecWhitelistRefusesShell(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	client := h.dial(t, h.keyPath)
 
@@ -322,6 +325,7 @@ func TestExecWhitelistRefusesShell(t *testing.T) {
 }
 
 func TestShellRequestRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	client := h.dial(t, h.keyPath)
 	sess, err := client.NewSession()
@@ -335,6 +339,7 @@ func TestShellRequestRefused(t *testing.T) {
 }
 
 func TestUnknownKeyRejected(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	stranger, _ := keypair(t, filepath.Join(h.dir, "stranger"))
 	if _, err := ssh.Dial("tcp", h.addr, &ssh.ClientConfig{
@@ -348,6 +353,7 @@ func TestUnknownKeyRejected(t *testing.T) {
 }
 
 func TestRepoOutsideTheStoreIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	client := h.dial(t, h.keyPath)
 	for _, arg := range []string{
@@ -404,6 +410,7 @@ func publicKey(t *testing.T, path string) ssh.AuthMethod {
 }
 
 func TestSplitCommand(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		want []string
@@ -434,6 +441,7 @@ func TestSplitCommand(t *testing.T) {
 }
 
 func TestRepoNameValidation(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in, want string
 		ok       bool

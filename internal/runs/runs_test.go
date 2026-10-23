@@ -30,6 +30,7 @@ func run(id, repo string, created time.Time) Run {
 // A parked lease is woken by a queue write, not by asking again: the channel closes
 // after the row is committed, so the waiter that loses the race still sees the work.
 func TestQueuingWorkWakesTheParked(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	wake := s.Work()
 
@@ -54,6 +55,7 @@ func TestQueuingWorkWakesTheParked(t *testing.T) {
 
 // A duplicate enqueue adds no work, so it must not wake anyone.
 func TestADuplicateEnqueueDoesNotWakeTheParked(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -80,6 +82,7 @@ func jobRun(id, repo, job string, created time.Time) Run {
 // A newer tip retires the queued builds of the older one, and nothing else: a job
 // that is already running keeps running, and another ref's queue is untouched.
 func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	// The running job, then the stale one and one on another ref. The lease takes the
@@ -123,6 +126,7 @@ func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
 // One repository's push burst must not occupy every runner on the instance: the lease
 // serves the repository with the least work in flight, then the oldest job in it.
 func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	t0 := time.Now().UTC()
 	// The busy repository's jobs are older, so age alone would hand both out first.
@@ -164,6 +168,7 @@ func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
 // Ordering already stops a burst taking the whole fleet; the cap is for when the bound
 // itself is what an operator wants.
 func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	t0 := time.Now().UTC()
 	// Two jobs in each repository, so a cap of 1 leaves work waiting on both sides and
@@ -225,6 +230,7 @@ func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
 }
 
 func TestEnqueueIsIdempotent(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	created, err := s.Enqueue(run("1", "demo", now), nil)
@@ -246,6 +252,7 @@ func TestEnqueueIsIdempotent(t *testing.T) {
 }
 
 func TestLeaseHandsOutEachJobOnce(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -273,6 +280,7 @@ func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 }
 
 func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -315,6 +323,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 // finished run takes nothing. An empty pair is accepted, because a record written by a
 // build that does not know the machine is still a valid record.
 func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -357,6 +366,7 @@ func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 // per attempt, the newest one is what a reader gets by default, and the sweep sees
 // every one of them.
 func TestLogsAreRecordedPerAttempt(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -409,6 +419,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 // TestExpiredLeaseIsRequeued is the recovery path: the runner died, so the job goes
 // back for somebody else rather than sitting in "running" forever.
 func TestExpiredLeaseIsRequeued(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -437,6 +448,7 @@ func TestExpiredLeaseIsRequeued(t *testing.T) {
 // TestRunThatKeepsDyingIsFailed: a job that kills every runner must not cycle
 // forever.
 func TestRunThatKeepsDyingIsFailed(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -462,6 +474,7 @@ func TestRunThatKeepsDyingIsFailed(t *testing.T) {
 }
 
 func TestSpoolIsOrderedAndConsumable(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "spool")
 	for _, repo := range []string{"a", "b", "c"} {
 		if err := WriteSpool(dir, Event{Repo: repo, Ref: "refs/heads/main", New: "aaaa"}); err != nil {
@@ -493,6 +506,7 @@ func TestSpoolIsOrderedAndConsumable(t *testing.T) {
 // TestArtifactsNeedTheLease pins the rule that an output belongs to the attempt
 // that is still running: a runner that lost the job must not attach files to it.
 func TestArtifactsNeedTheLease(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
@@ -549,6 +563,7 @@ func TestArtifactsNeedTheLease(t *testing.T) {
 // same sha. If ForSHA counted it, a release build could satisfy — or break — the
 // required checks of the branch that was pushed.
 func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	branchRun := run("1", "demo", now)
@@ -591,6 +606,7 @@ func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
 // with no requirement, an exact match, a runner missing one of several labels, and a
 // runner carrying labels the job never asked for (which is not a match problem).
 func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 
@@ -655,6 +671,7 @@ func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
 // enqueue, so a queued job whose workflow is edited afterwards still needs the machine
 // it was queued for.
 func TestLabelsArePinnedAtEnqueue(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	r := jobRun("1", "demo", "pinned", now)
@@ -687,6 +704,7 @@ func TestLabelsArePinnedAtEnqueue(t *testing.T) {
 // key, so an explicit delete is the only thing standing between the table and orphans
 // that no row can ever name.
 func TestForgettingARepositoryDropsItsLabels(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
 	r := jobRun("1", "demo", "pinned", now)

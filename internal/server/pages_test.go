@@ -66,6 +66,7 @@ func (f *fixture) pushPages(t *testing.T, files map[string]string) {
 }
 
 func TestSiteIsServedFromThePushedBranch(t *testing.T) {
+	t.Parallel()
 	f := pagesFixture(t)
 	f.publish(f.repo)
 	f.pushPages(t, map[string]string{
@@ -109,6 +110,7 @@ func TestSiteIsServedFromThePushedBranch(t *testing.T) {
 // TestSitePushIsLiveWithinFiveSeconds is the phase's first exit criterion, and it
 // is measured rather than assumed: push, then poll the site.
 func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {
+	t.Parallel()
 	f := pagesFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"index.html": "version one\n"})
@@ -150,6 +152,7 @@ func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {
 }
 
 func TestSiteConditionalRequests(t *testing.T) {
+	t.Parallel()
 	f := pagesFixture(t)
 	f.publish(f.repo)
 	f.pushPages(t, map[string]string{"index.html": "conditional\n"})
@@ -171,6 +174,7 @@ func TestSiteConditionalRequests(t *testing.T) {
 }
 
 func TestSiteIsNotAnEscapeHatch(t *testing.T) {
+	t.Parallel()
 	f := pagesFixture(t)
 	f.publish(f.repo)
 	f.pushPages(t, map[string]string{"index.html": "safe\n"})
@@ -188,6 +192,7 @@ func TestSiteIsNotAnEscapeHatch(t *testing.T) {
 }
 
 func TestSiteNeedsAPublicRepositoryAndAReferencedBranch(t *testing.T) {
+	t.Parallel()
 	f := pagesFixture(t)
 	// Published, but no pages branch yet.
 	f.publish(f.repo)

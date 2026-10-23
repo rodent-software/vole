@@ -108,6 +108,7 @@ func (f *fixture) setACL(mut func(*acl.ACL)) {
 }
 
 func TestOwnerCanPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "hello\n")
 	if code, out := f.run("owner", "refs/heads/main", 0); code != 0 {
 		t.Fatalf("owner push rejected: %s", out)
@@ -118,6 +119,7 @@ func TestOwnerCanPush(t *testing.T) {
 }
 
 func TestReadOnlyCannotPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "hello\n")
 	code, out := f.run("reader", "refs/heads/main", 0)
 	if code == 0 {
@@ -132,6 +134,7 @@ func TestReadOnlyCannotPush(t *testing.T) {
 }
 
 func TestAnonymousCannotPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "hello\n")
 	code, out := f.run("", "refs/heads/main", 0)
 	if code == 0 {
@@ -143,6 +146,7 @@ func TestAnonymousCannotPush(t *testing.T) {
 }
 
 func TestProtectedBranch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "hello\n")
 	f.setACL(func(a *acl.ACL) { a.Protected = []string{"refs/heads/main"} })
 
@@ -160,6 +164,7 @@ func TestProtectedBranch(t *testing.T) {
 }
 
 func TestOversizedBlobRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, strings.Repeat("x", 4096))
 	code, out := f.run("owner", "refs/heads/main", 1024)
 	if code == 0 {
@@ -174,6 +179,7 @@ func TestOversizedBlobRejected(t *testing.T) {
 }
 
 func TestArbitraryRefsRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "hello\n")
 	// refs/vole is no longer server state (access rules moved into the database), but it
 	// is still not a branch or a tag, so it is refused by the same rule as any other

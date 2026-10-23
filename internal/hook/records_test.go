@@ -193,6 +193,7 @@ func (f *recordFixture) preReceive(actor, actorID, old, new string) (int, string
 }
 
 func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 
 	// The allowed runner reports its attempt: accepted, because the record is signed by
@@ -216,6 +217,7 @@ func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
 }
 
 func TestARecordMustBeSignedByTheAccountThatReportsIt(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 
 	// Signed by the other account's key while claiming to be the runner: the signature
@@ -259,6 +261,7 @@ func TestARecordMustBeSignedByTheAccountThatReportsIt(t *testing.T) {
 }
 
 func TestAnUnsignedRecordIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 	g := f.repo.Git()
 	files, err := f.record(1, f.runnerID, f.runKey).Files()
@@ -286,6 +289,7 @@ func TestAnUnsignedRecordIsRefused(t *testing.T) {
 }
 
 func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 	g := f.repo.Git()
 	f.push(f.record(1, f.runnerID, f.runKey), f.runKey+".pub")
@@ -318,6 +322,7 @@ func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
 }
 
 func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 
 	// An attempt number the queue is not on: a runner cannot invent attempt 99 for a
@@ -345,6 +350,7 @@ func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
 // that *last touched* them is the one whose signature has to verify — an edit hidden
 // behind a signed add is exactly the forgery a signature is supposed to stop.
 func TestARecordEditedAfterASignedAddIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newRecordFixture(t)
 	g := f.repo.Git()
 	rec := f.record(1, f.runnerID, f.runKey)

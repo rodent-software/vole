@@ -21,6 +21,7 @@ jobs:
 `
 
 func TestValidWorkflowParses(t *testing.T) {
+	t.Parallel()
 	wf, problems := Parse(".vole/workflows/ci.yaml", validCI)
 	if len(problems) > 0 {
 		t.Fatalf("valid workflow rejected: %v", problems)
@@ -50,6 +51,7 @@ func TestValidWorkflowParses(t *testing.T) {
 }
 
 func TestBranchesDefaultToAll(t *testing.T) {
+	t.Parallel()
 	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo hi\n")
 	if len(problems) > 0 {
 		t.Fatalf("rejected: %v", problems)
@@ -60,6 +62,7 @@ func TestBranchesDefaultToAll(t *testing.T) {
 }
 
 func TestInvalidWorkflowsRejected(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		src  string
@@ -95,6 +98,7 @@ func TestInvalidWorkflowsRejected(t *testing.T) {
 }
 
 func TestCheckRejectsLayoutMistakes(t *testing.T) {
+	t.Parallel()
 	_, problems := Check(map[string]string{
 		".vole/workflows/nested/deep.yaml": "version: 1\n",
 		".vole/workflows/notes.txt":        "hello\n",
@@ -111,6 +115,7 @@ func TestCheckRejectsLayoutMistakes(t *testing.T) {
 // TestEveryProblemIsReported: one rejection should list everything wrong, so a
 // person fixes the file once instead of one error per push.
 func TestEveryProblemIsReported(t *testing.T) {
+	t.Parallel()
 	_, problems := Parse(".vole/workflows/x.yaml", `version: 2
 jobs:
   A:
@@ -128,6 +133,7 @@ jobs:
 // run as a shell command: a bad path fails the push that introduced it, not a job
 // hours later.
 func TestArtifactsAreValidatedAtPush(t *testing.T) {
+	t.Parallel()
 	ok := `version: 1
 jobs:
   build:
@@ -166,6 +172,7 @@ jobs:
 // one job per workflow, and nothing that would make "which tree is the site" a
 // question.
 func TestPagesDeclarationIsValidated(t *testing.T) {
+	t.Parallel()
 	ok := `version: 1
 jobs:
   site:
@@ -218,6 +225,7 @@ jobs:
 // TestTagTriggers are the rules a release build depends on: tags have no default,
 // and saying "tags:" means you said what the workflow triggers on.
 func TestTagTriggers(t *testing.T) {
+	t.Parallel()
 	// Tag-only: no branch triggers, because the workflow said what it runs on.
 	tagOnly, problems := Parse("ci.yaml", `version: 1
 on:
@@ -302,6 +310,7 @@ jobs:
 // normalised, and a label no runner could ever carry fails the push rather than
 // leaving the job queued forever behind an error nobody sees.
 func TestRunsOnLabelsAreParsedAndValidated(t *testing.T) {
+	t.Parallel()
 	// A job that says nothing keeps the pre-targeting behaviour: any runner.
 	wf, problems := Parse("ci.yaml", `version: 1
 jobs:

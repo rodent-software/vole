@@ -7,6 +7,7 @@ import "testing"
 // hook silently stopped recognising pointers — the whole gate went quiet, and only
 // the end-to-end test noticed.
 func TestParsePointerFromARealClient(t *testing.T) {
+	t.Parallel()
 	text := "version https://git-lfs.github.com/spec/v1\n" +
 		"oid sha256:6c82914b2d961ffcbbe375c41515e962207893b7207bfd293d37e5cf58bb752b\n" +
 		"size 30\n"

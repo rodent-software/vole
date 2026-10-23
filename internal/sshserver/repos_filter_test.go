@@ -17,6 +17,7 @@ import (
 )
 
 func TestNarrowCanOnlySubtract(t *testing.T) {
+	t.Parallel()
 	granted := []string{"a", "b", "c"}
 	cases := []struct {
 		name  string
@@ -49,6 +50,7 @@ func TestNarrowCanOnlySubtract(t *testing.T) {
 // rather than that repository. The allowlist is what decides; the flag only filters
 // what it produced.
 func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {
@@ -109,6 +111,7 @@ func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
 
 // A filter naming one repository takes that repository's jobs and leaves the rest.
 func TestARepoFilterTakesOnlyWhatItNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {

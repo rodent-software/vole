@@ -59,6 +59,7 @@ jobs:
 }
 
 func TestWorkflowDeploysTheSite(t *testing.T) {
+	t.Parallel()
 	f := pagesCIFixture(t)
 	f.publish(f.repo)
 
@@ -107,6 +108,7 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 // still queued at that moment is canceled instead of started, which is a different
 // (and cheaper) answer.
 func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
+	t.Parallel()
 	f := pagesCIFixture(t)
 	f.publish(f.repo)
 

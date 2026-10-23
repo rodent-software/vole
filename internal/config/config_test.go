@@ -10,6 +10,7 @@ import (
 // default applies, which is invisible until somebody's cap does nothing. So the one
 // setting whose absence is a *silent* policy change is pinned here.
 func TestMaxJobsPerRepoLoads(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "vole.toml")
 	if err := os.WriteFile(path, []byte("max_jobs_per_repo = 3\n"), 0o644); err != nil {
 		t.Fatal(err)

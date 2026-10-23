@@ -120,6 +120,7 @@ jobs:
 // A ref tip no cursor has recorded is work owed — that is the whole reason the queue
 // is reconciled from git rather than from the spool file a crash may have eaten.
 func TestReconcileQueuesATipTheQueueHasNeverSeen(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.commit(t, "refs/heads/main", testWorkflow)
 
@@ -139,6 +140,7 @@ func TestReconcileQueuesATipTheQueueHasNeverSeen(t *testing.T) {
 // The promise this buys: deleting the queue loses at most the job that was running.
 // The refs still say what is live, so the work comes back.
 func TestReconcileRebuildsAQueueThatWasDeleted(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()
@@ -171,6 +173,7 @@ func TestReconcileRebuildsAQueueThatWasDeleted(t *testing.T) {
 // The metadata branch is full of entities and run records; a build must never be
 // queued for it, however its tip moves.
 func TestReconcileIgnoresTheMetadataBranch(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	commit := h.commit(t, "refs/heads/main", testWorkflow)
 	if err := h.repo.Git().UpdateRef("refs/heads/vole", commit); err != nil {
@@ -186,6 +189,7 @@ func TestReconcileIgnoresTheMetadataBranch(t *testing.T) {
 // Pushing twice must not leave the first commit's build queued behind the second's:
 // a new tip cancels what was waiting for the old one.
 func TestANewerTipCancelsTheQueuedBuildOfTheOlderOne(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	first := h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()
@@ -214,6 +218,7 @@ func TestANewerTipCancelsTheQueuedBuildOfTheOlderOne(t *testing.T) {
 // account may run, and the old name no longer exists — and a stranded cursor makes the
 // next reconciliation build the current tip a second time.
 func TestRenamingARepositoryCarriesItsQueue(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()
@@ -252,6 +257,7 @@ func TestRenamingARepositoryCarriesItsQueue(t *testing.T) {
 // A deleted branch drops its cursor, so the branch coming back at a new tip is work
 // owed rather than work suppressed by a note about a branch that no longer exists.
 func TestReconcileDropsTheCursorOfADeletedBranch(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()

@@ -3,6 +3,7 @@ package acl
 import "testing"
 
 func TestRoleOrdering(t *testing.T) {
+	t.Parallel()
 	if !Admin.AtLeast(Write) || !Write.AtLeast(Read) || Read.AtLeast(Write) {
 		t.Fatal("role ordering is wrong")
 	}
@@ -31,6 +32,7 @@ func TestRoleOrdering(t *testing.T) {
 }
 
 func TestRoleFor(t *testing.T) {
+	t.Parallel()
 	a := &ACL{Default: "none", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read",
 	}}
@@ -49,6 +51,7 @@ func TestRoleFor(t *testing.T) {
 }
 
 func TestDefaultAppliesToUnknownUsers(t *testing.T) {
+	t.Parallel()
 	a := &ACL{Default: "read", Entries: map[string]string{"owner": "admin"}}
 	if !a.Can("anyone", Read) {
 		t.Fatal("default read should grant read to an unknown user")
@@ -62,6 +65,7 @@ func TestDefaultAppliesToUnknownUsers(t *testing.T) {
 }
 
 func TestIsProtected(t *testing.T) {
+	t.Parallel()
 	a := &ACL{Protected: []string{"refs/heads/main", "refs/heads/release/*"}}
 	for ref, want := range map[string]bool{
 		"refs/heads/main":        true,
@@ -77,6 +81,7 @@ func TestIsProtected(t *testing.T) {
 }
 
 func TestJSONRoundTrip(t *testing.T) {
+	t.Parallel()
 	a := Empty("keenan")
 	a.Protected = []string{"refs/heads/main"}
 	b, err := a.Bytes()
@@ -96,6 +101,7 @@ func TestJSONRoundTrip(t *testing.T) {
 }
 
 func TestParseRejectsBadRoles(t *testing.T) {
+	t.Parallel()
 	if _, err := Parse([]byte(`{"version":1,"default":"root"}`)); err == nil {
 		t.Fatal("expected error for unknown default role")
 	}

@@ -42,6 +42,7 @@ func pubLine(t *testing.T) (string, string) {
 }
 
 func TestEmptyRosterLoads(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if got := s.Snapshot().Count; got != 0 {
 		t.Fatalf("count = %d, want 0", got)
@@ -49,12 +50,14 @@ func TestEmptyRosterLoads(t *testing.T) {
 }
 
 func TestMissingDatabaseIsAnError(t *testing.T) {
+	t.Parallel()
 	if _, err := Open(filepath.Join(t.TempDir(), "nope.db")); err == nil {
 		t.Fatal("Open succeeded on a missing database")
 	}
 }
 
 func TestCreateAccountAndAddKey(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	a, err := s.Create("keenan", "test")
 	if err != nil {
@@ -81,6 +84,7 @@ func TestCreateAccountAndAddKey(t *testing.T) {
 }
 
 func TestMultipleKeysPerAccount(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if _, err := s.Create("keenan", "test"); err != nil {
 		t.Fatal(err)
@@ -112,6 +116,7 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 }
 
 func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for _, n := range []string{"alice", "bob"} {
 		if _, err := s.Create(n, "test"); err != nil {
@@ -133,6 +138,7 @@ func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 // parse-time check: user_keys is keyed by fingerprint, so a hand-written second
 // row cannot exist.
 func TestOneKeyBelongsToOneAccount(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for _, n := range []string{"alice", "bob"} {
 		if _, err := s.Create(n, "test"); err != nil {
@@ -162,6 +168,7 @@ func TestOneKeyBelongsToOneAccount(t *testing.T) {
 // load, and a running store must keep its previous snapshot rather than boot
 // with a partial roster.
 func TestCorruptRosterFailsStartup(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if _, err := s.Create("alice", "test"); err != nil {
 		t.Fatal(err)
@@ -186,6 +193,7 @@ func TestCorruptRosterFailsStartup(t *testing.T) {
 }
 
 func TestRemoveKey(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if _, err := s.Create("keenan", "test"); err != nil {
 		t.Fatal(err)
@@ -211,6 +219,7 @@ func TestRemoveKey(t *testing.T) {
 // TestRetireStopsAuthenticationAndReservesTheName is the property that stops a
 // new person inheriting a departed one's access.
 func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	a, err := s.Create("wilbur", "test")
 	if err != nil {
@@ -243,6 +252,7 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 // TestRenameKeepsTheIdAndReservesBothNames: the id is what ACLs and approvals
 // hold, so a rename must not disturb it, and neither name may be reused.
 func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	a, err := s.Create("wilbur", "test")
 	if err != nil {
@@ -286,6 +296,7 @@ func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
 }
 
 func TestInvalidNamesRefused(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for _, name := range []string{"Keenan", "has space", "a", "with/slash", "trailing."} {
 		if _, err := s.Create(name, "test"); err == nil {
@@ -297,6 +308,7 @@ func TestInvalidNamesRefused(t *testing.T) {
 // TestConcurrentAddsAllLand: key adds from concurrent goroutines each commit their
 // own row, so none may be lost to a read-modify-write race.
 func TestConcurrentAddsAllLand(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if _, err := s.Create("keenan", "test"); err != nil {
 		t.Fatal(err)
@@ -330,6 +342,7 @@ func TestConcurrentAddsAllLand(t *testing.T) {
 }
 
 func TestAuditLogRecordsChanges(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	if _, err := s.Create("keenan", "test"); err != nil {
 		t.Fatal(err)
@@ -360,6 +373,7 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 // SQLite file, and Backup takes a consistent copy of it without a system repo or
 // a directory of key files beside it.
 func TestRosterIsOneDatabaseFile(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	a, err := s.Create("keenan", "test")
 	if err != nil {

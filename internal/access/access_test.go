@@ -27,6 +27,7 @@ func open(t *testing.T) (*Store, string) {
 }
 
 func TestRulesRoundTripAndReplace(t *testing.T) {
+	t.Parallel()
 	s, _ := open(t)
 	if a, err := s.Get("repo-1"); err != nil || a != nil {
 		t.Fatalf("a repository with no rules returned %+v, %v", a, err)
@@ -75,6 +76,7 @@ func TestRulesRoundTripAndReplace(t *testing.T) {
 // An access change is the one administrative act that has to leave a trace: the copy
 // that lived in git kept it in the commit message.
 func TestChangesAreAudited(t *testing.T) {
+	t.Parallel()
 	s, dir := open(t)
 	audit := filepath.Join(dir, "audit.log")
 	s.AuditPath = audit

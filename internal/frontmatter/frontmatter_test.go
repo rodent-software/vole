@@ -6,6 +6,7 @@ import (
 )
 
 func TestSplit(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, raw, head, body string
 		wantErr               bool
@@ -52,6 +53,7 @@ func TestSplit(t *testing.T) {
 }
 
 func TestDecodeRefusesUnknownFields(t *testing.T) {
+	t.Parallel()
 	var v struct {
 		Title string `yaml:"title"`
 	}
@@ -71,6 +73,7 @@ func TestDecodeRefusesUnknownFields(t *testing.T) {
 }
 
 func TestRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, head, got string
 		wantErr         bool
@@ -94,6 +97,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestText(t *testing.T) {
+	t.Parallel()
 	// A free-text field arrives intact.
 	if err := Text(`title: "fix #12 crash"`, "title", "fix #12 crash"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -113,6 +117,7 @@ func TestText(t *testing.T) {
 }
 
 func TestDoc(t *testing.T) {
+	t.Parallel()
 	d := New()
 	d.Text("title", `fix "quoted" #12`)
 	d.Word("state", "open")
@@ -148,6 +153,7 @@ func TestDoc(t *testing.T) {
 }
 
 func TestDocRefusesControlCharacters(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"two\nlines", "tab\there", "del\x7f"} {
 		d := New()
 		d.Text("title", value)
@@ -158,6 +164,7 @@ func TestDocRefusesControlCharacters(t *testing.T) {
 }
 
 func TestValidText(t *testing.T) {
+	t.Parallel()
 	if err := ValidText("crash on a<b> & c"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -169,6 +176,7 @@ func TestValidText(t *testing.T) {
 }
 
 func TestPlain(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		want bool

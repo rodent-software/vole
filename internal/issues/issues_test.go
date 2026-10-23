@@ -33,6 +33,7 @@ func validContents() map[string]string {
 }
 
 func TestParseValid(t *testing.T) {
+	t.Parallel()
 	list, err := Parse(validContents())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -63,6 +64,7 @@ func TestParseValid(t *testing.T) {
 }
 
 func TestParseIgnoresUnrelatedFiles(t *testing.T) {
+	t.Parallel()
 	c := validContents()
 	c["README.md"] = "notes about the issues branch\n"
 	if _, err := Parse(c); err != nil {
@@ -75,6 +77,7 @@ func TestParseIgnoresUnrelatedFiles(t *testing.T) {
 // unquoted `#` truncates, a leading `-` reads as a sequence, `null` reads as
 // nothing — which is why free text is always quoted.
 func TestRenderParseRoundTrip(t *testing.T) {
+	t.Parallel()
 	titles := []string{
 		"crash on startup",
 		"crash on a<b> & c",
@@ -124,6 +127,7 @@ func TestRenderParseRoundTrip(t *testing.T) {
 // be something the roster could issue. Anything else — a capital, a dot, a
 // leading @ — is a typo that would render as a filter link to nobody.
 func TestAssigneesAreAccountNames(t *testing.T) {
+	t.Parallel()
 	// Build the files the way a writer would, so the validator is what refuses
 	// rather than YAML refusing to parse the line first.
 	mk := func(assignees ...string) map[string]string {
@@ -166,6 +170,7 @@ func TestAssigneesAreAccountNames(t *testing.T) {
 // name rule honest. A name the roster would accept but an issue would reject
 // (or the reverse) is a bug that only shows up as a rejected push.
 func TestAssigneeRuleMatchesAccountNames(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"keenan", "wilbur-2", "a_b", "x1", "@keenan", "Keenan", "a.b",
 		"a", strings.Repeat("a", 32), strings.Repeat("a", 33), "with space"} {
 		want := identity.ValidateName(s) == nil
@@ -178,6 +183,7 @@ func TestAssigneeRuleMatchesAccountNames(t *testing.T) {
 // TestAssigneeRoundTrip: what the writer emits is what the reader reads, and the
 // list is written sorted so an assignment is one added line.
 func TestAssigneeRoundTrip(t *testing.T) {
+	t.Parallel()
 	iss := &Issue{
 		ID:          idA,
 		Title:       "assigned",
@@ -206,6 +212,7 @@ func TestAssigneeRoundTrip(t *testing.T) {
 // TestAnchorRoundTrips: an anchored comment is four extra fields on the same file
 // shape, and the writer and reader have to agree about all of them.
 func TestAnchorRoundTrips(t *testing.T) {
+	t.Parallel()
 	c := &Comment{
 		ID:      idB,
 		Author:  "keenan",
@@ -245,6 +252,7 @@ func TestAnchorRoundTrips(t *testing.T) {
 // TestAnchorMustBeWhole: half an anchor, or one pointing outside the repository,
 // is a mistake that would render as a link to nowhere.
 func TestAnchorMustBeWhole(t *testing.T) {
+	t.Parallel()
 	const blob = "0123456789abcdef0123456789abcdef01234567"
 	cases := []struct{ name, head string }{
 		{"line alone", "author: keenan\ncreated: 2026-10-23T09:00:00Z\nline: 4\n"},
@@ -271,6 +279,7 @@ func TestAnchorMustBeWhole(t *testing.T) {
 // belong to a different entity — an issue file's title, state and labels are not
 // the reader's business.
 func TestAuthorOfReadsAnyMetadataFile(t *testing.T) {
+	t.Parallel()
 	comment := "---\nauthor: wilbur\ncreated: 2026-10-22T21:01:00Z\n---\nwords\n"
 	if got, err := AuthorOf([]byte(comment)); err != nil || got != "wilbur" {
 		t.Fatalf("comment author = %q, %v", got, err)
@@ -291,6 +300,7 @@ func TestAuthorOfReadsAnyMetadataFile(t *testing.T) {
 // TestCommentPathMatchesTheReader: the writer and the validator have to agree
 // about where a comment lives, or an edit commits to a path nobody reads.
 func TestCommentPathMatchesTheReader(t *testing.T) {
+	t.Parallel()
 	path := CommentPath(idA, idB)
 	if path != "issues/"+idA+"/comments/"+idB+".md" {
 		t.Fatalf("path = %q", path)
@@ -309,6 +319,7 @@ func TestCommentPathMatchesTheReader(t *testing.T) {
 // TestUnquotedTitleIsRefused: a hand-edit that drops the quotes on a title with
 // " # " would otherwise store a shorter title and say nothing.
 func TestUnquotedTitleIsRefused(t *testing.T) {
+	t.Parallel()
 	c := validContents()
 	c["issues/"+idA+"/issue.md"] = "---\ntitle: fix #12 crash\nstate: open\nauthor: keenan\n" +
 		"created: 2026-10-22T21:00:00Z\n---\nbody\n"
@@ -325,6 +336,7 @@ func TestUnquotedTitleIsRefused(t *testing.T) {
 // TestTitleOnOneLine: the writer refuses control characters, so the reader must
 // too — otherwise a tree the server accepts is a tree nobody can edit again.
 func TestTitleOnOneLine(t *testing.T) {
+	t.Parallel()
 	c := validContents()
 	c["issues/"+idA+"/issue.md"] = "---\ntitle: \"two\\nlines\"\nstate: open\nauthor: keenan\n" +
 		"created: 2026-10-22T21:00:00Z\n---\nbody\n"
@@ -334,6 +346,7 @@ func TestTitleOnOneLine(t *testing.T) {
 }
 
 func TestValidationFailures(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(map[string]string){
 		"bad ulid directory": func(c map[string]string) {
 			c["issues/not-a-ulid/issue.md"] = "---\ntitle: \"x\"\nstate: open\nauthor: k\ncreated: 2026-10-22T21:00:00Z\n---\n"
@@ -397,6 +410,7 @@ func TestValidationFailures(t *testing.T) {
 }
 
 func TestAllProblemsReported(t *testing.T) {
+	t.Parallel()
 	c := validContents()
 	c["issues/"+idA+"/issue.md"] = "---\ntitle: \"\"\nstate: nope\nauthor: \"\"\ncreated: \"\"\n---\n"
 	_, err := Parse(c)
@@ -410,6 +424,7 @@ func TestAllProblemsReported(t *testing.T) {
 }
 
 func TestULIDAndOrdering(t *testing.T) {
+	t.Parallel()
 	a, err := NewULID(time.Unix(1700000000, 0))
 	if err != nil {
 		t.Fatal(err)

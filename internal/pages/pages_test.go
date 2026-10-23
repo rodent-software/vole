@@ -93,6 +93,7 @@ func (f *fixture) get(host, path string, headers ...[2]string) *httptest.Respons
 }
 
 func TestHostNamesTheRepository(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	cases := []struct {
 		host string
@@ -117,6 +118,7 @@ func TestHostNamesTheRepository(t *testing.T) {
 }
 
 func TestServesTheBranchAsASite(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	commit := f.publish(map[string][]byte{
 		"index.html":          []byte("<!doctype html><title>home</title>\n"),
@@ -180,6 +182,7 @@ func TestServesTheBranchAsASite(t *testing.T) {
 }
 
 func TestConditionalRequestsDoNotResendTheBody(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(map[string][]byte{"index.html": []byte("<h1>hello</h1>\n")})
 
@@ -212,6 +215,7 @@ func TestConditionalRequestsDoNotResendTheBody(t *testing.T) {
 }
 
 func TestPathTraversalIsJustAMissingPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(map[string][]byte{
 		"index.html":    []byte("home\n"),
@@ -242,6 +246,7 @@ func TestPathTraversalIsJustAMissingPage(t *testing.T) {
 }
 
 func TestNoSiteNoPages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// No pages branch at all.
 	if rec := f.get("site."+domain, "/"); rec.Code != http.StatusNotFound {
@@ -299,6 +304,7 @@ func TestNoSiteNoPages(t *testing.T) {
 }
 
 func TestNewCommitIsLiveAfterTheTipTTL(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(map[string][]byte{"index.html": []byte("version one\n")})
 	if body := f.get("site."+domain, "/").Body.String(); !strings.Contains(body, "version one") {
@@ -323,6 +329,7 @@ func mustDir(t testing.TB, f *fixture) string {
 }
 
 func TestCacheEvictsAndDropsCommits(t *testing.T) {
+	t.Parallel()
 	c := newLRU(1024) // maxEntry is an eighth of that: 128 bytes
 	for i := 0; i < 12; i++ {
 		c.put(&cacheEntry{key: "k" + strconv.Itoa(i), commit: "c1", body: make([]byte, 100)})

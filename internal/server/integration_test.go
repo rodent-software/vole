@@ -38,8 +38,24 @@ import (
 	"github.com/rodent-software/vole/internal/server"
 )
 
+// binPath is the binary under test, built once by TestMain. It is read by every test
+// and written by none, which is what makes it safe for them to run concurrently.
 var binPath string
 
+// Every test here calls t.Parallel(). These are integration tests: each one starts a
+// server, pushes over SSH and runs `git` subprocesses, so it spends almost all of its
+// time waiting on child processes and almost none of it on CPU. Serially that is ~150
+// seconds; sixteen at a time it is ~16. Anything added here must keep that possible:
+//
+//   - no t.Setenv — it panics in a parallel test, and it is the wrong tool anyway.
+//     Pass environment through cmd.Env (see ciEnv) so tests cannot see each other.
+//   - no fixed paths. t.TempDir() and 127.0.0.1:0 give each test its own instance.
+//   - no shared package-level state beyond the read-only binPath.
+//   - no ordering assumptions between tests. `go test -shuffle=on` must pass.
+//
+// A genuinely slow *wait* is the one thing parallelism cannot hide, because it sets the
+// floor for the whole package: prefer the shortest sleep a fixture can get away with,
+// and say in a comment what it is waiting for.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "vole-int-bin-")
 	if err != nil {
@@ -326,6 +342,7 @@ func (f *fixture) cli(dir string, args ...string) (string, string, error) {
 // TestPushOverSSHThenReadOverBothTransports is the core loop: writes need a key,
 // reads do not.
 func TestPushOverSSHThenReadOverBothTransports(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -362,6 +379,7 @@ func TestPushOverSSHThenReadOverBothTransports(t *testing.T) {
 // TestPrivateRepoIsInvisible covers the visibility rule: private means absent,
 // not forbidden.
 func TestPrivateRepoIsInvisible(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	work := workRepo(t, map[string]string{"secret.md": "classified\n"})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -397,6 +415,7 @@ func TestPrivateRepoIsInvisible(t *testing.T) {
 }
 
 func TestPushOverHTTPRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"a.txt": "a\n"})
@@ -406,6 +425,7 @@ func TestPushOverHTTPRefused(t *testing.T) {
 }
 
 func TestRebuildIndexAfterDelete(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	before, err := f.srv.Index.List()
@@ -452,6 +472,7 @@ func TestRebuildIndexAfterDelete(t *testing.T) {
 // one SQLite file, a consistent copy of it is complete, and no system repository
 // or key directory exists beside it.
 func TestRosterIsOneDatabaseFile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "x\n"})
@@ -486,6 +507,7 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 // a hand-edited key is accepted, because there is no signed history to compare
 // against. What we keep is that the change is unambiguous and reloadable.
 func TestRosterIsReloadable(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// A key dropped in by hand is picked up on reload.
 	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_second"))
@@ -544,6 +566,7 @@ func issueFiles(id, title, desc string) map[string]string {
 // TestIssuePushedThenRendered is the whole option-A loop: a user with an editor
 // and a key files a bug, and the read-only web shows it.
 func TestIssuePushedThenRendered(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -588,6 +611,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 // TestIssueMarkdownIsSanitised: issue bodies arrive by push, so an issue is
 // untrusted input rendered into a public page.
 func TestIssueMarkdownIsSanitised(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	desc := "hello\n\n<script>alert('xss')</script>\n\n[click](javascript:alert(1))\n"
@@ -610,6 +634,7 @@ func TestIssueMarkdownIsSanitised(t *testing.T) {
 // TestInvalidIssuePushRejected proves validation happens at the boundary: the
 // push fails, the message says why, and the branch does not move.
 func TestInvalidIssuePushRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -654,6 +679,7 @@ func TestInvalidIssuePushRejected(t *testing.T) {
 // TestIssuesSurviveIndexRebuild: issue rows are derived, so deleting the index
 // must not lose them.
 func TestIssuesSurviveIndexRebuild(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := f.issuesRepo(t, issueFiles(testIssueID, "persisted", "body\n"))
@@ -686,6 +712,7 @@ func TestIssuesSurviveIndexRebuild(t *testing.T) {
 // TestIssueCLIEndToEnd drives the sugar path: a clone with a remote, the CLI
 // writing files and committing, and the push landing on the server.
 func TestIssueCLIEndToEnd(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	// A commit on main so the clone is not empty and has a default branch.
@@ -858,6 +885,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 // on every issue it filed, silently. The key is the identity; the instance is the
 // only thing that knows which account it belongs to.
 func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.PublicURL = "http://forge.test" })
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
@@ -934,6 +962,7 @@ func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
 // TestReadCommandsNeedNoIdentity: `issue list` and `issue show` read the branch,
 // so they must keep working where the instance cannot be reached at all.
 func TestReadCommandsNeedNoIdentity(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
@@ -963,6 +992,7 @@ func TestReadCommandsNeedNoIdentity(t *testing.T) {
 // and there is no flag for saying otherwise. `--author` was a name you could typo
 // into a round trip; the key already answers the question.
 func TestRequestAuthorComesFromTheKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
@@ -1010,6 +1040,7 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 // tip it had never updated, and the retry reported a "lost race" that never
 // happened and re-applied onto the same stale base.
 func TestAURLRemoteIsFetchedBeforeWriting(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	fresh := func() string {
@@ -1039,6 +1070,7 @@ func TestAURLRemoteIsFetchedBeforeWriting(t *testing.T) {
 // minute with the instance, and four of the five things they might want to do are
 // writes the web cannot take. The page has to hand them the command.
 func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	for _, c := range []struct{ path, want string }{
@@ -1060,6 +1092,7 @@ func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 // answer comes from `git merge-tree` in the repository — nothing is written — and
 // it is only claimed when the question could actually be asked.
 func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -1171,6 +1204,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 // at the boundary, and owned by whoever wrote it. Without this, the only ways to
 // say something about a request are editing its body or approving it.
 func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t) // wilbur: write access, not admin
 	f.publish(f.repo)
@@ -1270,6 +1304,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 // moment the file changes, instead of sliding to a line that now says something
 // else.
 func TestReviewCommentAnchorsALine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -1388,6 +1423,7 @@ func (f *fixture) serverIssues(t *testing.T) string {
 
 // TestIssueFiltersAndSearch covers the SQL paths behind the list page.
 func TestIssueFiltersAndSearch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	files := map[string]string{}
@@ -1431,6 +1467,7 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 // click, a filter that narrows the list, and — because it names a person — a
 // value the push boundary refuses when it could never be an account.
 func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	const (
@@ -1519,6 +1556,7 @@ func commentFile(author, created, body string) string {
 // file. Closing and relabelling somebody else's issue is triage, not authorship,
 // and refusing it would make the shared fields useless.
 func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t) // wilbur: write access, not admin
 	f.publish(f.repo)
@@ -1603,6 +1641,7 @@ func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 // TestCrossReferencesLinksIssues: a #<ulid> in a body becomes a link, and a
 // commit mentioning an issue shows as a backlink.
 func TestCrossReferencesLinksIssues(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	const target = "01M5JR2JK29KKMAA1T9MDNTPC9"
@@ -1662,6 +1701,7 @@ func min(a, b int) int {
 // TestMetadataRejectsMergeCommits: metadata history is linear by policy, so a
 // merge node is refused rather than quietly accepted.
 func TestMetadataRejectsMergeCommits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -1699,6 +1739,7 @@ func TestMetadataRejectsMergeCommits(t *testing.T) {
 // TestMetadataForcePushIsAdminOnly: rewriting discussion content is a redaction
 // tool, not a normal operation.
 func TestMetadataForcePushIsAdminOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	writerKey := f.addWriter(t)
@@ -1739,6 +1780,7 @@ func TestMetadataForcePushIsAdminOnly(t *testing.T) {
 // TestMetadataRejectsUnknownTopLevel: the layout is closed, so a typo is caught
 // rather than silently ignored by the web.
 func TestMetadataRejectsUnknownTopLevel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := t.TempDir()
@@ -1769,6 +1811,7 @@ func TestMetadataRejectsUnknownTopLevel(t *testing.T) {
 // TestConcurrentCLIWritesAllLand: two people filing issues at once must both
 // succeed. The CLI re-applies on a lost race instead of failing.
 func TestConcurrentCLIWritesAllLand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "hi\n"}),
@@ -2022,6 +2065,7 @@ func issueFile(title, author, state, created string, labels []string, body strin
 // writer cannot land on a protected branch until a change request for that exact
 // commit has the required approvals, and an admin still bypasses.
 func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2091,6 +2135,7 @@ func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
 // TestApprovalIsBoundToTheCommit is the property that makes approvals mean
 // something: approve A, amend to B, and the approval no longer applies.
 func TestApprovalIsBoundToTheCommit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2132,6 +2177,7 @@ func TestApprovalIsBoundToTheCommit(t *testing.T) {
 // TestSelfApprovalRejected: the metadata push itself fails, so the approval never
 // exists to be counted.
 func TestSelfApprovalRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2159,6 +2205,7 @@ func TestSelfApprovalRejected(t *testing.T) {
 // the branch tip and the approved head is allowed; smuggling an extra commit into
 // that merge is not.
 func TestMergeCommitShapeAllowed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2212,6 +2259,7 @@ func TestMergeCommitShapeAllowed(t *testing.T) {
 // TestImpersonatedApprovalRejected: an approval file is only written by the person
 // it names, otherwise "approval" means nothing.
 func TestImpersonatedApprovalRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2244,6 +2292,7 @@ func TestImpersonatedApprovalRejected(t *testing.T) {
 // TestApprovalIsBoundToTheBase: repointing a request at another branch must not
 // carry its approvals along.
 func TestApprovalIsBoundToTheBase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2292,6 +2341,7 @@ func TestApprovalIsBoundToTheBase(t *testing.T) {
 // its named principal must also cover the push that creates the branch, when there
 // is no previous commit to diff against.
 func TestFirstPushCannotSeedForeignApprovals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2320,6 +2370,7 @@ func TestFirstPushCannotSeedForeignApprovals(t *testing.T) {
 // *edited* rather than added, so a check that only inspects added paths misses it.
 // This is the exploit: approve commit A, then rewrite the approval to name B.
 func TestModifiedApprovalCannotBeForged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2376,6 +2427,7 @@ func TestModifiedApprovalCannotBeForged(t *testing.T) {
 // TestApprovalDeletionIsOwnerOrAdmin: deleting a file forges nothing, but it
 // erases someone else's statement, so a writer may not do it to another person.
 func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2443,6 +2495,7 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 // changing a person's name must not change what they may do, nor who owns their
 // past approvals.
 func TestRenameKeepsAccessAndApprovalOwnership(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2506,6 +2559,7 @@ func TestRenameKeepsAccessAndApprovalOwnership(t *testing.T) {
 // TestRetiredNameCannotBeReissued: a departure must not hand someone a retired
 // person's access and approvals.
 func TestRetiredNameCannotBeReissued(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -2530,6 +2584,7 @@ func TestRetiredNameCannotBeReissued(t *testing.T) {
 // introduced it, naming the file and the reason, instead of sitting in the tree
 // and never running.
 func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -2596,6 +2651,7 @@ func workflowFile(body string) map[string]string {
 // TestPushRunsWorkflow is the end-to-end criterion: a push queues a job, a runner
 // leases it, executes the pinned steps and reports the log.
 func TestPushRunsWorkflow(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
 
@@ -2682,6 +2738,7 @@ jobs:
 // matches nothing looks exactly like a quiet instance, so a runner that started
 // happily and idled would be indistinguishable from a healthy one.
 func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
@@ -2703,6 +2760,7 @@ func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
 // on the metadata branch, so a plain clone carries it, and the queue's finished
 // half can be rebuilt from git after the database is deleted.
 func TestRunRecordIsPortable(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
 
@@ -2830,6 +2888,7 @@ jobs:
 // TestKilledRunnerIsRequeued is the other half of the contract: killing a runner
 // mid-job returns the job to the queue and another runner finishes it.
 func TestKilledRunnerIsRequeued(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("waits for a lease to expire and a janitor tick; slow under -race")
 	}
@@ -2841,7 +2900,11 @@ jobs:
   slow:
     steps:
       - name: hold the lease
-        run: sleep 8
+        # Long enough that the runner is certainly still working when it is killed
+        # (the kill happens as soon as the lease is visible, so the margin is the whole
+        # step), and no longer: this same step also runs on the retry, so every second
+        # here is a second added to the test.
+        run: sleep 3
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
@@ -2893,6 +2956,7 @@ jobs:
 // A run still waiting when a newer tip arrives is canceled rather than started — the
 // pinning question only exists for a run that got as far as executing.
 func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
@@ -3046,6 +3110,7 @@ func (f *fixture) openAndApprove(t *testing.T, head, author string) {
 // TestProtectedBranchRequiresGreenChecks: approvals say a person read the change,
 // checks say it works, and a protected branch wants both.
 func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -3080,6 +3145,7 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 // the account that reported it. A required check is a claim about a commit, and
 // without this rule any writer could satisfy it by running CI on their own machine.
 func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
 	wilbur := f.accountID("wilbur")
@@ -3157,6 +3223,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 // TestACLRunnersEditsTheList: three shapes, because replacing a list to add a sixth
 // name is how a list gets shortened by mistake.
 func TestACLRunnersEditsTheList(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addWriter(t)
 	f.publish(f.repo)
@@ -3248,6 +3315,7 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 
 // TestFailingCheckBlocksTheMerge: a green approval does not outvote a red build.
 func TestFailingCheckBlocksTheMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -3285,6 +3353,7 @@ func TestFailingCheckBlocksTheMerge(t *testing.T) {
 // TestMissingRunBlocksWithAHint: a workflow that only runs on main can never
 // produce a result for a feature branch, and the message has to say so.
 func TestMissingRunBlocksWithAHint(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
@@ -3338,6 +3407,7 @@ func repoID(t *testing.T, f *fixture) string {
 }
 
 func TestHealthzReportsUsers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	code, body := f.get("/healthz")
 	if code != 200 {
@@ -3354,6 +3424,7 @@ var _ = acl.Read
 // label. The end-to-end shape matters here: the whole point is that nothing runs, which
 // has to be distinguishable from "a runner started and failed".
 func TestRunsOnWaitsForARunnerThatCarriesTheLabel(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
@@ -3410,6 +3481,7 @@ jobs:
 // refuses it before it dials. A machine advertising a label no workflow can ask for is
 // a typo with no symptom.
 func TestABadRunnerLabelIsRefusedBeforeConnecting(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
 		"--dir", t.TempDir(), "--label", "Linux")

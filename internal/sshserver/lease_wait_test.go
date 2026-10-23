@@ -39,6 +39,7 @@ func (h *harness) enqueueJob(t *testing.T, jobName string) {
 // A connected runner is a row the page can show, and the row says what it is doing.
 // Nothing else records that a runner exists, so this is the only proof it is visible.
 func TestARunnerSessionIsVisibleWhileItIsConnected(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {
@@ -77,6 +78,7 @@ func TestARunnerSessionIsVisibleWhileItIsConnected(t *testing.T) {
 // The reply to a parked lease arrives because a job was queued, not because the wait
 // ran out: the wait is 30 seconds and the assertion is five, so a poll would fail it.
 func TestALeaseWaitsForWorkInsteadOfPolling(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {
@@ -122,6 +124,7 @@ func TestALeaseWaitsForWorkInsteadOfPolling(t *testing.T) {
 // A one-shot runner is here for the job it was started for, so it must never park: an
 // empty queue answers at once.
 func TestALeaseWithoutAWaitAnswersAtOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 

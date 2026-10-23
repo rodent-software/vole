@@ -18,6 +18,7 @@ func oidOf(b []byte) string {
 }
 
 func TestPointerRoundTrip(t *testing.T) {
+	t.Parallel()
 	data := bytes.Repeat([]byte("x"), 1234)
 	p := Pointer{OID: oidOf(data), Size: int64(len(data))}
 	got, ok := ParsePointer(p.Encode())
@@ -30,6 +31,7 @@ func TestPointerRoundTrip(t *testing.T) {
 }
 
 func TestPointerIsStrictAboutWhatItNames(t *testing.T) {
+	t.Parallel()
 	good := string(Pointer{OID: strings.Repeat("a", 64), Size: 5}.Encode())
 	cases := map[string]string{
 		"wrong version":  strings.Replace(good, PointerVersion, "https://example.com/v1", 1),
@@ -54,6 +56,7 @@ func TestPointerIsStrictAboutWhatItNames(t *testing.T) {
 }
 
 func TestStorePutOpenDedupe(t *testing.T) {
+	t.Parallel()
 	s := New(t.TempDir(), 1<<20)
 	data := []byte("some bytes worth storing")
 	oid := oidOf(data)
@@ -95,6 +98,7 @@ func TestStorePutOpenDedupe(t *testing.T) {
 }
 
 func TestStoreRefusesWhatDoesNotMatchItsKey(t *testing.T) {
+	t.Parallel()
 	s := New(t.TempDir(), 1<<20)
 	data := []byte("real content")
 	oid := oidOf([]byte("different content"))
@@ -126,6 +130,7 @@ func TestStoreRefusesWhatDoesNotMatchItsKey(t *testing.T) {
 }
 
 func TestStoreWalkFindsShardedObjects(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	s := New(root, 1<<20)
 	var want []string

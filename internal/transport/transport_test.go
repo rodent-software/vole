@@ -16,6 +16,7 @@ import (
 )
 
 func TestRoute(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		path, name, rest string
 		ok               bool
@@ -33,6 +34,7 @@ func TestRoute(t *testing.T) {
 }
 
 func TestIsPush(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		rest, query string
 		want        bool
@@ -105,6 +107,7 @@ func newProxy(t *testing.T, public bool) *Proxy {
 }
 
 func TestPrivateRepoIs404(t *testing.T) {
+	t.Parallel()
 	p := newProxy(t, false)
 	req := httptest.NewRequest(http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack", nil)
 	rec := httptest.NewRecorder()
@@ -115,6 +118,7 @@ func TestPrivateRepoIs404(t *testing.T) {
 }
 
 func TestPublicRepoServesUploadPack(t *testing.T) {
+	t.Parallel()
 	p := newProxy(t, true)
 	req := httptest.NewRequest(http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack", nil)
 	rec := httptest.NewRecorder()
@@ -128,6 +132,7 @@ func TestPublicRepoServesUploadPack(t *testing.T) {
 }
 
 func TestPushOverHTTPRefused(t *testing.T) {
+	t.Parallel()
 	p := newProxy(t, true)
 	for _, target := range []string{
 		"/git/demo.git/info/refs?service=git-receive-pack",
@@ -150,6 +155,7 @@ func TestPushOverHTTPRefused(t *testing.T) {
 }
 
 func TestChunkedReadBodyRefused(t *testing.T) {
+	t.Parallel()
 	p := newProxy(t, true)
 	req := httptest.NewRequest(http.MethodPost, "/git/demo.git/git-upload-pack", strings.NewReader("want x"))
 	req.ContentLength = -1
@@ -161,6 +167,7 @@ func TestChunkedReadBodyRefused(t *testing.T) {
 }
 
 func TestDumbHTTPRefused(t *testing.T) {
+	t.Parallel()
 	p := newProxy(t, true)
 	for _, target := range []string{"/git/demo.git/HEAD", "/git/demo.git/objects/info/packs"} {
 		req := httptest.NewRequest(http.MethodGet, target, nil)

@@ -53,6 +53,7 @@ func legacyWriteACL(t *testing.T, m *Meta, a *acl.ACL) {
 }
 
 func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
+	t.Parallel()
 	st, acls := withACLs(t)
 	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
 	if err != nil {
@@ -96,6 +97,7 @@ func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 }
 
 func TestImportACLsLeavesRepositoriesWithoutTheRefAlone(t *testing.T) {
+	t.Parallel()
 	st, acls := withACLs(t)
 	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
 	if err != nil {
@@ -119,6 +121,7 @@ func TestImportACLsLeavesRepositoriesWithoutTheRefAlone(t *testing.T) {
 }
 
 func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
+	t.Parallel()
 	st, acls := withACLs(t)
 	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
 	if err != nil {

@@ -31,6 +31,7 @@ jobs:
 }
 
 func TestTagPushBuildsARelease(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
@@ -106,6 +107,7 @@ func TestTagPushBuildsARelease(t *testing.T) {
 // TestTagPushRefusesALightweightTag: a lightweight tag has no notes and no tagger, so
 // it cannot name a release. The build still runs — the failure is at the publish.
 func TestTagPushRefusesALightweightTag(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 	work := workRepo(t, tagWorkflow())

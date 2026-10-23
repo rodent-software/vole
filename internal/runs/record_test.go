@@ -87,6 +87,7 @@ func testRecord(t *testing.T, fingerprint string) Record {
 // the runner: that signature is the whole attestation, so it is checked here the way
 // `pre-receive` checks it.
 func TestRecordRoundTripsAsASignedCommit(t *testing.T) {
+	t.Parallel()
 	g := bareRepo(t)
 	_, pub, fp := ciKey(t)
 	want := testRecord(t, fp)
@@ -154,6 +155,7 @@ func TestRecordRoundTripsAsASignedCommit(t *testing.T) {
 // An unsigned record is a claim nobody can check, so it is never written in the first
 // place.
 func TestRecordMustBeSigned(t *testing.T) {
+	t.Parallel()
 	g := bareRepo(t)
 	_, _, fp := ciKey(t)
 	if _, err := WriteRecord(g, testRef, testRecord(t, fp), "keenan", "", nil); err == nil {
@@ -168,6 +170,7 @@ func TestRecordMustBeSigned(t *testing.T) {
 // predates a field has to stay readable, and a writer with nothing to say about the
 // machine writes no keys at all rather than empty ones.
 func TestRecordWithoutMachineStillReads(t *testing.T) {
+	t.Parallel()
 	g := bareRepo(t)
 	_, pub, fp := ciKey(t)
 	rec := testRecord(t, fp)
@@ -218,6 +221,7 @@ func TestRecordWithoutMachineStillReads(t *testing.T) {
 // A record is evidence, so it is never rewritten — but re-applying the same bytes,
 // which is what a retried push does after a lost race, is not a rewrite.
 func TestRecordIsNeverRewrittenButMayBeReapplied(t *testing.T) {
+	t.Parallel()
 	g := bareRepo(t)
 	_, pub, fp := ciKey(t)
 	rec := testRecord(t, fp)
@@ -248,6 +252,7 @@ func TestRecordIsNeverRewrittenButMayBeReapplied(t *testing.T) {
 // The gate refuses a push that edits a record, and says nothing about one that leaves
 // the records alone.
 func TestCheckPushIsAppendOnly(t *testing.T) {
+	t.Parallel()
 	g := bareRepo(t)
 	_, pub, fp := ciKey(t)
 	commit, err := WriteRecord(g, testRef, testRecord(t, fp), "keenan", pub, nil)

@@ -72,6 +72,7 @@ func storeWith(t *testing.T, blobs ...[]byte) (*lfs.Store, []string) {
 }
 
 func TestReachableThroughHistorySurvivesAndGarbageDoesNot(t *testing.T) {
+	t.Parallel()
 	kept := []byte("the release artifact")
 	garbage := []byte("nobody points at this")
 	store, oids := storeWith(t, kept, garbage)
@@ -99,6 +100,7 @@ func TestReachableThroughHistorySurvivesAndGarbageDoesNot(t *testing.T) {
 }
 
 func TestGraceProtectsAFreshUpload(t *testing.T) {
+	t.Parallel()
 	kept := []byte("the release artifact")
 	fresh := []byte("uploaded a moment ago")
 	store, oids := storeWith(t, kept, fresh)
@@ -131,6 +133,7 @@ func TestGraceProtectsAFreshUpload(t *testing.T) {
 }
 
 func TestArchivedLogIsARoot(t *testing.T) {
+	t.Parallel()
 	log := []byte("$ go test ./...\nok\n")
 	store, oids := storeWith(t, log)
 
@@ -153,6 +156,7 @@ func TestArchivedLogIsARoot(t *testing.T) {
 }
 
 func TestDryRunRemovesNothing(t *testing.T) {
+	t.Parallel()
 	store, oids := storeWith(t, []byte("garbage"))
 	res, err := Run(Options{Store: store, Grace: 0, DryRun: true, Now: time.Now().Add(time.Hour)})
 	if err != nil {

@@ -56,6 +56,7 @@ func pointerFor(content []byte) (lfs.Pointer, []byte) {
 func testStore(t *testing.T) *lfs.Store { return lfs.New(t.TempDir(), 1<<20) }
 
 func TestPointerWithoutObjectIsAProblem(t *testing.T) {
+	t.Parallel()
 	p, pointer := pointerFor([]byte("artifact bytes nobody uploaded"))
 	f := filesFixture(t, map[string][]byte{"artifact.bin": pointer})
 
@@ -71,6 +72,7 @@ func TestPointerWithoutObjectIsAProblem(t *testing.T) {
 }
 
 func TestPointerWithObjectIsAccepted(t *testing.T) {
+	t.Parallel()
 	content := []byte("artifact bytes that were uploaded")
 	p, pointer := pointerFor(content)
 	store := testStore(t)
@@ -85,6 +87,7 @@ func TestPointerWithObjectIsAccepted(t *testing.T) {
 }
 
 func TestPointerSizeMismatchIsAProblem(t *testing.T) {
+	t.Parallel()
 	content := []byte("artifact bytes that were uploaded")
 	p, _ := pointerFor(content)
 	store := testStore(t)
@@ -106,6 +109,7 @@ func TestPointerSizeMismatchIsAProblem(t *testing.T) {
 }
 
 func TestLargeBinaryIsWarnedAboutNotRejected(t *testing.T) {
+	t.Parallel()
 	binary := append(bytes.Repeat([]byte{0x00, 0x01, 0x02, 0x03}, 2000), 0xff)
 	f := filesFixture(t, map[string][]byte{
 		"assets/logo.png": binary,
@@ -124,6 +128,7 @@ func TestLargeBinaryIsWarnedAboutNotRejected(t *testing.T) {
 }
 
 func TestTextFileIsNotWarnedAbout(t *testing.T) {
+	t.Parallel()
 	text := []byte(strings.Repeat("a line of prose\n", 500))
 	f := filesFixture(t, map[string][]byte{"notes.md": text})
 	code, out := f.runWith(Config{Actor: "writer", LFS: testStore(t), LFSWarnBytes: 1024}, "refs/heads/main")
@@ -136,6 +141,7 @@ func TestTextFileIsNotWarnedAbout(t *testing.T) {
 }
 
 func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
+	t.Parallel()
 	// A broken pointer already in the tree must be removable; otherwise the only
 	// way out of the mistake is rewriting history.
 	root := t.TempDir()

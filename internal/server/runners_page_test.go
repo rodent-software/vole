@@ -24,6 +24,7 @@ func queuedRun(id, repo, job string, created time.Time) runs.Run {
 }
 
 func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	now := time.Now().UTC()
@@ -72,6 +73,7 @@ func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 // reason, and the page is where that reason has to be readable: "7 waiting, 4 running"
 // is a mystery, "4 of 4 (at the cap)" is not.
 func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.MaxJobsPerRepo = 1 })
 	f.publish(f.repo)
 	now := time.Now().UTC()
@@ -100,6 +102,7 @@ func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 }
 
 func TestRunnersPageKeepsAPrivateRepositoryOut(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	now := time.Now().UTC()
@@ -138,6 +141,7 @@ func TestRunnersPageKeepsAPrivateRepositoryOut(t *testing.T) {
 // the depth says one is waiting, and nothing says why nobody took it. The runner's own
 // labels are the missing half, so the page shows them next to the runner.
 func TestRunnersPageShowsWhatEachRunnerTakes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	now := time.Now().UTC()

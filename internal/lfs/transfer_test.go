@@ -172,6 +172,7 @@ func contains(list []string, want string) bool {
 }
 
 func TestTransferUploadThenDownload(t *testing.T) {
+	t.Parallel()
 	store := New(t.TempDir(), 1<<20)
 	data := []byte("a release artifact that is not source code")
 	sum := sha256.Sum256(data)
@@ -239,6 +240,7 @@ func TestTransferUploadThenDownload(t *testing.T) {
 }
 
 func TestTransferRefusesUploadsWithoutWriteAccess(t *testing.T) {
+	t.Parallel()
 	store := New(t.TempDir(), 1<<20)
 	data := []byte("nope")
 	oid := oidOf(data)
@@ -257,6 +259,7 @@ func TestTransferRefusesUploadsWithoutWriteAccess(t *testing.T) {
 }
 
 func TestTransferRejectsContentThatDoesNotMatchItsID(t *testing.T) {
+	t.Parallel()
 	store := New(t.TempDir(), 1<<20)
 	claimed := oidOf([]byte("what the client says it sent"))
 	actual := []byte("what the client actually sent")
@@ -285,6 +288,7 @@ func TestTransferRejectsContentThatDoesNotMatchItsID(t *testing.T) {
 }
 
 func TestTransferMissingObjectIs404(t *testing.T) {
+	t.Parallel()
 	store := New(t.TempDir(), 1<<20)
 	tr := &Transfer{Store: store, Repo: "demo", CanRead: true, CanWrite: true}
 	c, done := session(t, tr, "download")
@@ -297,6 +301,7 @@ func TestTransferMissingObjectIs404(t *testing.T) {
 }
 
 func TestTransferBatchReportsNoopForObjectsItAlreadyHas(t *testing.T) {
+	t.Parallel()
 	store := New(t.TempDir(), 1<<20)
 	data := []byte("already uploaded")
 	oid := oidOf(data)

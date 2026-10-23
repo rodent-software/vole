@@ -11,6 +11,7 @@ import (
 )
 
 func TestSchemaVersionDropsRowsFromAnOlderShape(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "index.db")
 	s, err := Open(path)
 	if err != nil {
