@@ -4,7 +4,9 @@
 package index
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -243,8 +245,11 @@ func entryFor(m *repo.Meta) (Entry, error) {
 	}
 	e.ACLDefault = a.Default
 	e.ACLPrincipals = len(a.Entries)
-	if sha, err := m.Git().RevParse(repo.ACLRef); err == nil {
-		e.ACLSHA = sha
+	// A digest rather than a commit id: the rules live in the instance database now, so
+	// the thing worth recording is which version of them this row was built from.
+	if raw, err := a.Bytes(); err == nil {
+		sum := sha256.Sum256(raw)
+		e.ACLSHA = hex.EncodeToString(sum[:])
 	}
 	return e, nil
 }

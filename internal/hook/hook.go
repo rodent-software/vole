@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/identity"
@@ -62,7 +63,33 @@ func PreReceive(cfg Config) int {
 	if cfg.In == nil {
 		cfg.In = strings.NewReader("")
 	}
-	m := &repo.Meta{Name: repoNameFromDir(cfg.RepoDir), Dir: cfg.RepoDir}
+	// Access rules are in the instance database, keyed by the repository's stable id,
+	// so the gate has to open the repository the same way the server does rather than
+	// assume a directory is a repository.
+	var (
+		acls *access.Store
+		err  error
+	)
+	if cfg.UsersDB != "" {
+		acls, err = access.Open(cfg.UsersDB)
+		if err != nil {
+			reject(cfg.Out, "cannot open the access rules: %v", err)
+			return 1
+		}
+		defer acls.Close()
+	}
+	// GIT_DIR may be "." — that is what git hands a hook — so the directory is made
+	// absolute before anything is derived from it.
+	dir, err := filepath.Abs(cfg.RepoDir)
+	if err != nil {
+		reject(cfg.Out, "cannot resolve %s: %v", cfg.RepoDir, err)
+		return 1
+	}
+	m, mErr := repo.New(filepath.Dir(dir), "", acls).Open(repoNameFromDir(dir))
+	if mErr != nil {
+		reject(cfg.Out, "cannot open %s: %v", dir, mErr)
+		return 1
+	}
 	a, err := m.ACL()
 	if err != nil {
 		reject(cfg.Out, "cannot read repository access rules: %v", err)

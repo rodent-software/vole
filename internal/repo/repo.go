@@ -14,16 +14,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 )
 
 const (
-	ACLRef      = "refs/vole/acl"
-	ACLPath     = "acl.json"
-	idFile      = "vole-id"
-	descFile    = "description"
-	maxCASRetry = 32
+	ACLRef   = "refs/vole/acl"
+	ACLPath  = "acl.json"
+	idFile   = "vole-id"
+	descFile = "description"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -50,9 +50,15 @@ type Store struct {
 	// git enforces the push cap on every transport instead of the proxy
 	// buffering to count bytes.
 	MaxInputBytes int64
+	// ACLs is where access rules live. They are not in the repository: they are
+	// configuration the instance owns, keyed by account id, read on every push and
+	// every request (see the access package).
+	ACLs *access.Store
 }
 
-func New(root, binPath string) *Store { return &Store{Root: root, BinPath: binPath} }
+func New(root, binPath string, acls *access.Store) *Store {
+	return &Store{Root: root, BinPath: binPath, ACLs: acls}
+}
 
 // Meta is a repository's identity plus the facts the web layer needs.
 type Meta struct {
@@ -62,6 +68,9 @@ type Meta struct {
 	Created       time.Time
 	Description   string
 	DefaultBranch string
+	// ACLs is the store this repository's rules are read from. It is copied in from
+	// the Store so a Meta always knows where its rules live.
+	ACLs *access.Store
 }
 
 func (s *Store) path(name string) string { return filepath.Join(s.Root, name+".git") }
@@ -102,7 +111,8 @@ func (s *Store) Create(name, owner, description string) (*Meta, error) {
 			return nil, err
 		}
 	}
-	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: description, DefaultBranch: "main"}
+	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: description,
+		DefaultBranch: "main", ACLs: s.ACLs}
 	if err := m.SetACL(acl.Empty(owner), owner); err != nil {
 		return nil, err
 	}
@@ -126,7 +136,7 @@ func (s *Store) Open(name string) (*Meta, error) {
 	if err != nil {
 		return nil, fmt.Errorf("repo %q is not a Vole repository (no %s)", name, idFile)
 	}
-	m := &Meta{ID: strings.TrimSpace(string(idb)), Name: name, Dir: dir, DefaultBranch: "main"}
+	m := &Meta{ID: strings.TrimSpace(string(idb)), Name: name, Dir: dir, DefaultBranch: "main", ACLs: s.ACLs}
 	if st, err := os.Stat(dir); err == nil {
 		m.Created = st.ModTime().UTC()
 	}
@@ -183,77 +193,90 @@ func (s *Store) Rename(oldName, newName string) error {
 }
 
 func (s *Store) Delete(name string) error {
-	dir := s.path(name)
-	if _, err := os.Stat(dir); err != nil {
+	m, err := s.Open(name)
+	if err != nil {
 		return fmt.Errorf("repo %q not found", name)
 	}
-	return os.RemoveAll(dir)
+	if err := os.RemoveAll(m.Dir); err != nil {
+		return err
+	}
+	// The rules go with the repository, and only after it is gone: a row without a
+	// repository is unreachable, while a repository without its row would deny
+	// everybody until somebody noticed.
+	if s.ACLs != nil {
+		return s.ACLs.Delete(m.ID)
+	}
+	return nil
 }
 
 func (m *Meta) Git() *gitx.Repo { return gitx.Open(m.Dir) }
 
-// ACL reads the repo's access rules from refs/vole/acl. A repo with no ACL ref
-// gets a deny-by-default ACL with no principals.
+// ACL reads the repo's access rules from the instance database. A repository with no
+// row gets a deny-by-default ACL with no principals, which is also what a repository
+// whose rules were never written looks like.
 func (m *Meta) ACL() (*acl.ACL, error) {
-	g := m.Git()
-	commit, err := g.RevParse(ACLRef)
+	if m.ACLs == nil {
+		return nil, fmt.Errorf("repo %q has no access store wired, so its rules cannot be read", m.Name)
+	}
+	a, err := m.ACLs.Get(m.ID)
 	if err != nil {
 		return nil, err
 	}
-	if commit == "" {
+	if a == nil {
 		return acl.Empty(""), nil
 	}
-	data, err := g.BlobAt(commit, ACLPath)
-	if err != nil {
-		return nil, fmt.Errorf("read acl: %w", err)
-	}
-	return acl.Parse(data)
+	return a, nil
 }
 
-// SetACL writes the ACL as a commit on refs/vole/acl with a compare-and-swap ref
-// update, so two concurrent edits cannot silently lose one another.
+// SetACL replaces the repo's access rules. It is one row now, so two concurrent edits
+// are ordered by SQLite instead of by a compare-and-swap retry, and the old copy's
+// commit message (who changed what) is kept in the row and the audit log.
 func (m *Meta) SetACL(a *acl.ACL, actor string) error {
-	payload, err := a.Bytes()
+	if m.ACLs == nil {
+		return fmt.Errorf("repo %q has no access store wired, so its rules cannot be written", m.Name)
+	}
+	return m.ACLs.Set(m.ID, a, actor, time.Now().UTC())
+}
+
+// ImportACLs reads rules from refs/vole/acl in every repository that has them and no
+// row yet, which is how an instance that stored them in git keeps them across the
+// upgrade. It is idempotent and reports how many repositories it took rules from.
+func (s *Store) ImportACLs() (int, error) {
+	if s.ACLs == nil {
+		return 0, fmt.Errorf("no access store is wired")
+	}
+	repos, err := s.List()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	g := m.Git()
-	blob, err := g.HashObject(payload)
-	if err != nil {
-		return err
+	imported := 0
+	for _, m := range repos {
+		have, err := s.ACLs.Get(m.ID)
+		if err != nil {
+			return imported, err
+		}
+		if have != nil {
+			continue
+		}
+		g := m.Git()
+		commit, err := g.RevParse(ACLRef)
+		if err != nil || commit == "" {
+			continue // nothing to import: a repository with no rules is deny-all
+		}
+		data, err := g.BlobAt(commit, ACLPath)
+		if err != nil {
+			return imported, fmt.Errorf("%s: read %s: %w", m.Name, ACLRef, err)
+		}
+		a, err := acl.Parse(data)
+		if err != nil {
+			return imported, fmt.Errorf("%s: %w", m.Name, err)
+		}
+		if err := s.ACLs.Set(m.ID, a, "import from "+ACLRef, time.Now().UTC()); err != nil {
+			return imported, err
+		}
+		imported++
 	}
-	var lastErr error
-	for attempt := 0; attempt < maxCASRetry; attempt++ {
-		old, err := g.RevParse(ACLRef)
-		if err != nil {
-			return err
-		}
-		var entries []gitx.Entry
-		if old != "" {
-			entries, err = g.LsTree(old)
-			if err != nil {
-				return err
-			}
-		}
-		entries = upsert(entries, gitx.Entry{Mode: "100644", Type: "blob", SHA: blob, Name: ACLPath})
-		tree, err := g.MkTree(entries)
-		if err != nil {
-			return err
-		}
-		commit, err := g.CommitTree(tree, old, fmt.Sprintf("acl: update by %s", actorOr(actor)))
-		if err != nil {
-			return err
-		}
-		ok, err := g.UpdateRefCAS(ACLRef, commit, old)
-		if err != nil {
-			return err
-		}
-		if ok {
-			return nil
-		}
-		lastErr = fmt.Errorf("acl: lost %d ref races", attempt+1)
-	}
-	return lastErr
+	return imported, nil
 }
 
 // InstallHooks writes the server-side hook that enforces policy. It is
@@ -293,23 +316,6 @@ func (s *Store) InstallAllHooks() (int, error) {
 
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func upsert(es []gitx.Entry, add gitx.Entry) []gitx.Entry {
-	for i := range es {
-		if es[i].Name == add.Name {
-			es[i] = add
-			return es
-		}
-	}
-	return append(es, add)
-}
-
-func actorOr(a string) string {
-	if strings.TrimSpace(a) == "" {
-		return "unknown"
-	}
-	return a
 }
 
 func newID() (string, error) {

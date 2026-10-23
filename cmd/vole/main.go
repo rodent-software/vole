@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/hook"
@@ -241,6 +242,7 @@ type stores struct {
 	ident *identity.Store
 	index *index.Store
 	runs  *runs.Store
+	acls  *access.Store
 }
 
 func openStores(cfgPath string) (*stores, error) {
@@ -262,17 +264,35 @@ func openStores(cfgPath string) (*stores, error) {
 		ix.Close()
 		return nil, err
 	}
-	rs := repo.New(cfg.ReposDir(), bin)
-	rs.MaxInputBytes = cfg.ReceiveMaxBytes
-	rn, err := runs.Open(cfg.RunsDB())
+	acls, err := access.Open(cfg.UsersDB())
 	if err != nil {
 		ix.Close()
 		return nil, err
 	}
-	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix, runs: rn}, nil
+	acls.AuditPath = cfg.AuditLog()
+	rs := repo.New(cfg.ReposDir(), bin, acls)
+	rs.MaxInputBytes = cfg.ReceiveMaxBytes
+	// An instance that stored its rules in refs/vole/acl keeps them: the CLI is often
+	// the first thing run on a box after an upgrade, and `vole acl` reading nothing
+	// would look like everybody lost access.
+	if _, err := rs.ImportACLs(); err != nil {
+		acls.Close()
+		ix.Close()
+		return nil, err
+	}
+	rn, err := runs.Open(cfg.RunsDB())
+	if err != nil {
+		acls.Close()
+		ix.Close()
+		return nil, err
+	}
+	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix, runs: rn, acls: acls}, nil
 }
 
 func (s *stores) Close() {
+	if s.acls != nil {
+		s.acls.Close()
+	}
 	if s.runs != nil {
 		s.runs.Close()
 	}

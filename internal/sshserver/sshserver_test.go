@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/lfs"
@@ -94,7 +95,12 @@ func newHarness(t *testing.T) *harness {
 		}
 	}
 
-	rs := repo.New(filepath.Join(dir, "repos"), binPath)
+	acls, err := access.Open(usersDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	rs := repo.New(filepath.Join(dir, "repos"), binPath, acls)
 	rs.MaxInputBytes = 1 << 20
 	m, err := rs.Create("demo", writerID, "")
 	if err != nil {

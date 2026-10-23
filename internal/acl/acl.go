@@ -46,8 +46,10 @@ func (r Role) String() string {
 
 func (r Role) AtLeast(need Role) bool { return r >= need }
 
-// ACL is stored at refs/vole/acl in every repo, so access rules travel with the
-// repository and survive deleting the instance.
+// ACL is one repository's rules. They live in the instance database beside the roster
+// (see the access package), not inside the repository: they are configuration the
+// instance owns, and they are keyed by account id, so a copy in a clone would mean
+// nothing without the roster that gives those ids names.
 type ACL struct {
 	Version   int               `json:"version"`
 	Default   string            `json:"default"`

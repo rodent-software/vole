@@ -28,14 +28,16 @@ Working today:
 - A read-only web interface for public repositories, with no login
 - Anonymous HTTP clone for public repositories (useful for CI, or a network that
   blocks port 22)
-- Per-repo roles (read / write / admin) stored *in the repository* at
-  `refs/vole/acl`, so access rules travel with a clone
+- Per-repo roles (read / write / admin) stored in the instance database beside the
+  roster, keyed by account id, so a rename or a re-import does not disturb them and
+  the one backup that holds the accounts holds the rules that name them
 - Policy enforced in `pre-receive`, so a rejected push moves no refs at all
 - Protected refs, per-blob size limits, and a push cap enforced by git's own
   `receive.maxInputSize`
 - The user roster lives in one SQLite database, `data/users.db`: an account is a
   stable id plus a mutable name, with its SSH public keys, and a retired name is
-  never issued twice. Nothing stored is secret. A running instance re-reads the
+  never issued twice. The same file holds each repository's access rules, keyed by
+  account id — they are names for accounts, so they belong with the accounts. Nothing stored is secret. A running instance re-reads the
   database every few seconds, so `vole user add-key` or `vole user retire` applies
   without a restart and revocation takes effect the same way; an append-only
   `data/audit.log` records every change. A clone has no copy of the roster — the

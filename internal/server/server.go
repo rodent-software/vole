@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
@@ -61,8 +62,21 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("open run queue: %w", err)
 	}
-	rs := repo.New(cfg.ReposDir(), binPath)
+	// Access rules live in the instance database beside the roster: only the instance
+	// writes them, and they are keyed by account id, so a copy inside a repository
+	// would be unreadable anyway.
+	acls, err := access.Open(cfg.UsersDB())
+	if err != nil {
+		return nil, fmt.Errorf("open access rules: %w", err)
+	}
+	acls.AuditPath = cfg.AuditLog()
+	rs := repo.New(cfg.ReposDir(), binPath, acls)
 	rs.MaxInputBytes = cfg.ReceiveMaxBytes
+	if n, err := rs.ImportACLs(); err != nil {
+		log.Warn("import access rules from refs/vole/acl", "err", err)
+	} else if n > 0 {
+		log.Info("access rules imported", "repos", n)
+	}
 	if n, err := rs.InstallAllHooks(); err != nil {
 		log.Warn("install hooks", "err", err)
 	} else if n > 0 {

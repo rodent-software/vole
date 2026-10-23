@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/identity"
@@ -71,7 +72,12 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		*u.into, *u.key = acct.ID, keyPath
 	}
 
-	st := repo.New(filepath.Join(dir, "repos"), "/bin/true")
+	acls, err := access.Open(usersDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	st := repo.New(filepath.Join(dir, "repos"), "/bin/true", acls)
 	m, err := st.Create("demo", f.runnerID, "")
 	if err != nil {
 		t.Fatal(err)

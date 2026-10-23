@@ -3,11 +3,13 @@ package pages
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/repo"
@@ -25,7 +27,13 @@ type fixture struct {
 func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	root := t.TempDir()
-	repos := repo.New(root, "/bin/true")
+	// Access rules live in the instance database; a site's visibility is one of them.
+	acls, err := access.Open(filepath.Join(root, "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	repos := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
 	m, err := repos.Create("site", "owner", "a site")
 	if err != nil {
 		t.Fatal(err)

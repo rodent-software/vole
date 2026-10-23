@@ -52,7 +52,8 @@ func cmdGC(args []string) error {
 	if err != nil {
 		return err
 	}
-	repos, err := repo.New(cfg.ReposDir(), "").List()
+	// A sweep only needs the directories and the refs; it never reads access rules.
+	repos, err := repo.New(cfg.ReposDir(), "", nil).List()
 	if err != nil {
 		return err
 	}

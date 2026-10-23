@@ -2,24 +2,30 @@ package hook
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/repo"
 )
 
 type fixture struct {
-	t    *testing.T
-	m    *repo.Meta
-	head string
+	t       *testing.T
+	m       *repo.Meta
+	head    string
+	usersDB string
 }
 
 func newFixture(t *testing.T, blob string) *fixture {
 	t.Helper()
 	root := t.TempDir()
-	st := repo.New(root, "/bin/true")
+	// Access rules live in the instance database, so a fixture that pushes has to give
+	// the gate the same file the repository's rules were written to.
+	acls := testACLs(t, root)
+	st := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
 	m, err := st.Create("demo", "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +57,21 @@ func newFixture(t *testing.T, blob string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, m: m, head: commit}
+	return &fixture{t: t, m: m, head: commit, usersDB: testUsersDB(root)}
+}
+
+// testUsersDB is the instance database a test fixture uses: one file holding the
+// roster and the access rules, which is what the server has.
+func testUsersDB(root string) string { return filepath.Join(root, "users.db") }
+
+func testACLs(t *testing.T, root string) *access.Store {
+	t.Helper()
+	acls, err := access.Open(testUsersDB(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	return acls
 }
 
 func (f *fixture) run(actor, ref string, maxBlob int64) (int, string) {
@@ -66,6 +86,9 @@ func (f *fixture) run(actor, ref string, maxBlob int64) (int, string) {
 func (f *fixture) runWith(cfg Config, ref string) (int, string) {
 	f.t.Helper()
 	cfg.RepoDir = f.m.Dir
+	if cfg.UsersDB == "" {
+		cfg.UsersDB = f.usersDB
+	}
 	var out bytes.Buffer
 	cfg.In = strings.NewReader(gitx.ZeroSHA + " " + f.head + " " + ref + "\n")
 	cfg.Out = &out

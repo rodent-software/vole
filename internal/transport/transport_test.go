@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rodent-software/vole/internal/access"
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/repo"
@@ -48,9 +49,9 @@ func TestIsPush(t *testing.T) {
 }
 
 // makeRepo creates a repo with one commit and returns its name.
-func makeRepo(t *testing.T, root string, public bool) string {
+func makeRepo(t *testing.T, root string, public bool, acls *access.Store) string {
 	t.Helper()
-	st := repo.New(root, "/bin/true")
+	st := repo.New(root, "/bin/true", acls)
 	m, err := st.Create("demo", "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +88,15 @@ func makeRepo(t *testing.T, root string, public bool) string {
 func newProxy(t *testing.T, public bool) *Proxy {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "repos")
-	makeRepo(t, root, public)
-	st := repo.New(root, "/bin/true")
+	// The creator and the proxy are two Store values over one root, so they have to
+	// share the database the rules were written to.
+	acls, err := access.Open(filepath.Join(filepath.Dir(root), "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	makeRepo(t, root, public, acls)
+	st := repo.New(root, "/bin/true", acls)
 	return New(Config{
 		Root: root,
 		Open: st.Open,

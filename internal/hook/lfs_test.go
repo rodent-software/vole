@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,7 +18,8 @@ import (
 // is enough to test what pre-receive sees at a pushed tip.
 func filesFixture(t *testing.T, files map[string][]byte) *fixture {
 	t.Helper()
-	st := repo.New(t.TempDir(), "/bin/true")
+	root := t.TempDir()
+	st := repo.New(filepath.Join(root, "repos"), "/bin/true", testACLs(t, root))
 	m, err := st.Create("demo", "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +44,7 @@ func filesFixture(t *testing.T, files map[string][]byte) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, m: m, head: commit}
+	return &fixture{t: t, m: m, head: commit, usersDB: testUsersDB(root)}
 }
 
 func pointerFor(content []byte) (lfs.Pointer, []byte) {
@@ -136,7 +138,8 @@ func TestTextFileIsNotWarnedAbout(t *testing.T) {
 func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
 	// A broken pointer already in the tree must be removable; otherwise the only
 	// way out of the mistake is rewriting history.
-	st := repo.New(t.TempDir(), "/bin/true")
+	root := t.TempDir()
+	st := repo.New(filepath.Join(root, "repos"), "/bin/true", testACLs(t, root))
 	m, err := st.Create("demo", "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +191,9 @@ func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
 		RepoDir: m.Dir,
 		Actor:   "writer",
 		LFS:     testStore(t),
+		// The rules live in the instance database, so the gate needs it even when a
+		// test is only about pointers.
+		UsersDB: testUsersDB(root),
 		In:      strings.NewReader(gitx.ZeroSHA + " " + c2 + " refs/heads/main\n"),
 		Out:     &out,
 	})
