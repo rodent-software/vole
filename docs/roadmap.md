@@ -273,7 +273,7 @@ Remaining:
 - Run records pin SHA + workflow file hash + toolchain env; signed with the instance key
 - Statuses surfaced on CRs and satisfying required-check gating from Phase 3
 - Log and artifact storage onto the content-addressed store (shared with Phase 5).
-  Logs moved in Phase 5 slice 4; workflow artifact uploads are still open
+  Logs moved in Phase 5 slice 4; workflow artifacts landed in Phase 7 slice 6
 
 **Exit criteria:** a push runs a pipeline end-to-end ✅; killing a runner mid-job results in
 the job being requeued and completing on another runner ✅; a workflow that mutates its
@@ -321,8 +321,9 @@ because an upload that has not been pushed yet is not garbage.
 
 Remaining:
 
-- Artifact uploads from workflows. Logs are the only CI output today; there is no
-  `artifact:` step and no download endpoint for one.
+- (Artifact uploads from workflows landed in Phase 7 as run artifacts: a job declares
+  `artifacts:`, the runner publishes the matches to the object store, and the run page
+  serves them. See Phase 7 slice 6.)
 - Per-repository object scoping. The store is instance-wide, so an object is fetchable
   from any repository whose read rule you pass, if you know its id. Acceptable for
   release artifacts, worth revisiting if repositories ever need to be isolated from
@@ -473,6 +474,29 @@ reported "already published" for a site that was 404ing, and a test caught it.)
 deployed and served at `demo.pages.test` within the one-second window; a deleted file
 404d after the next deploy; re-deploy after unpublish took 325 ms; `vole pages status`
 reported `3 file(s), 19 B`; unpublish twice is a no-op.)
+
+✅ **Slice 6 — run artifacts.** A job declares outputs rather than shelling out to a
+CLI: `artifacts: [{path: dist/*}]`, validated at push (relative, no `..`, no `**`, a
+glob that parses), so a typo fails the push that introduces it instead of a job hours
+later. The patterns are pinned into the queued run next to the pinned steps, expanded
+by the runner in its checkout after the steps pass, and uploaded over SSH through the
+same object transfer git-lfs uses — the runner holds no other credential, and the
+store is the authority on whether the bytes exist, so a claim it cannot serve is
+refused. The list rides the **finish** message rather than a separate call: a run's
+outputs and its result are one fact, so there is no window in which a success has no
+artifacts or a failure has some. Run artifacts live in the object store and are named
+by a `run_artifacts` table, **not** on the metadata branch: a build output is
+machine-written state, and the run queue is the only index it should have. They are
+downloadable at `/r/<repo>/runs/<id>/artifacts/<name>` with the object id as `ETag`,
+`Content-Disposition: attachment`, `nosniff` and `Range` — the same rules as release
+artifacts, because it is the same kind of byte — and `vole gc` marks them from the
+queue the way it marks archived logs. A pattern that matches nothing fails the job,
+and two files with one base name are refused, because a silent empty artifact is the
+failure people find a week later.
+(Measured through the binary against a real instance: a two-file `dist/*` declaration
+ran on a real runner, uploaded both over SSH, and the run page served them with a
+matching `sha256`; `vole gc --dry-run` reported 3 objects and 3 reachable roots — the
+log and both artifacts — removing nothing.)
 
 Planned:
 
@@ -648,6 +672,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
 | 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
 | 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
+| 2026-10-23 | Workflow outputs are declared (`artifacts:`), not CLI calls in steps | A workflow is validated at push, so a bad path fails the push; a step calling the CLI fails at run time, needs the binary on the runner's PATH, and gets idempotency wrong under retries |
+| 2026-10-23 | Run artifacts are named by the run queue, not by a ref | A build output is machine-written state; the metadata branch is for human-authored entities, and the sweep already takes extra roots from the queue for logs |
+| 2026-10-23 | A run's artifact list rides the finish message | Outputs and result are one fact: a separate call leaves a window where a successful run has no artifacts, or a failed one has some |
 | 2026-10-23 | `vole pages deploy` publishes a snapshot, not a merge | A site is a build directory: merging leaves deleted pages served forever. Snapshot is a normal commit on the tip, so protection and review still apply |
 | 2026-10-23 | Pages commands ask the server (`git ls-remote`), not the clone | A local branch outlives an unpublish, so the clone describes a site that 404s; the deploy said "already published" until it looked at the server |
 | 2026-10-22 | A published release is immutable, admin-overridable and audited | A link whose bytes can change is worse than no link; but refusing outright leaves a mistyped tag unrepairable, so the override follows the force-push precedent: admin only, always audited |

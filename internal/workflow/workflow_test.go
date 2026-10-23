@@ -122,3 +122,41 @@ jobs:
 		t.Fatalf("%d problems reported, want 4+:\n%s", len(problems), strings.Join(problems, "\n"))
 	}
 }
+
+// TestArtifactsAreValidatedAtPush is the reason artifacts are declared rather than
+// run as a shell command: a bad path fails the push that introduced it, not a job
+// hours later.
+func TestArtifactsAreValidatedAtPush(t *testing.T) {
+	ok := `version: 1
+jobs:
+  build:
+    steps:
+      - run: make dist
+    artifacts:
+      - path: dist/*
+      - path: bin/tool-*
+`
+	wf, problems := Parse("ci.yaml", ok)
+	if len(problems) > 0 {
+		t.Fatalf("a valid declaration was refused: %v", problems)
+	}
+	if got := wf.Jobs[0].Artifacts; len(got) != 2 || got[0].Path != "dist/*" || got[1].Path != "bin/tool-*" {
+		t.Fatalf("artifacts = %+v", got)
+	}
+
+	bad := []string{
+		"      - path: \"\"\n",         // empty
+		"      - path: /etc/passwd\n",  // absolute
+		"      - path: ../outside/*\n", // climbs out
+		"      - path: dist/\n",        // a directory
+		"      - path: dist/**\n",      // a glob people expect to recurse
+		"      - path: dist/[\n",       // not a glob
+		"      - pathx: dist/*\n",      // unknown key
+	}
+	for _, decl := range bad {
+		body := "version: 1\njobs:\n  build:\n    steps:\n      - run: true\n    artifacts:\n" + decl
+		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
+			t.Errorf("declaration %q was accepted", strings.TrimSpace(decl))
+		}
+	}
+}

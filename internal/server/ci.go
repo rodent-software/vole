@@ -89,6 +89,7 @@ func (s *Server) enqueue(ev runs.Event) {
 				WorkflowSHA: wf.BlobSHA,
 				Job:         job.ID,
 				Steps:       steps(job),
+				Artifacts:   artifactPaths(job),
 				Created:     time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
@@ -110,6 +111,17 @@ func steps(job workflow.Job) []runs.Step {
 		// The step list is pinned at enqueue time, so editing the workflow after the
 		// push cannot change what an already-queued run executes.
 		out = append(out, runs.Step{Name: st.Name, Run: st.Run, Timeout: st.Timeout.String()})
+	}
+	return out
+}
+
+// artifactPaths pins the declared patterns into the queued run, next to the pinned
+// steps: a workflow edited after the push must not change what an already-queued
+// run publishes.
+func artifactPaths(job workflow.Job) []string {
+	out := make([]string, 0, len(job.Artifacts))
+	for _, a := range job.Artifacts {
+		out = append(out, a.Path)
 	}
 	return out
 }

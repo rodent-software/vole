@@ -10,8 +10,9 @@
 //
 //   - Pointer files in any tree reachable from any ref, in any repository. A
 //     pointer names one object by sha256; that is the whole reference.
-//   - Archived CI logs recorded in the run queue. No git ref reaches them, so a
-//     sweep that only marked git would delete every finished log.
+//   - Objects named by the run queue: archived CI logs and published run
+//     artifacts. No git ref reaches them, so a sweep that only marked git would
+//     delete every finished log and every build output a run published.
 //
 // Anything unmarked and younger than the grace period is kept: an upload that
 // lands while the sweep is marking is not reachable yet, but is not garbage
@@ -30,8 +31,10 @@ type Options struct {
 	// Repos are bare repository directories.
 	Repos []string
 	Store *lfs.Store
-	// LogOIDs are objects referenced by run records.
-	LogOIDs []string
+	// RunOIDs are objects named by the run queue: archived logs and published run
+	// artifacts. Neither is reachable from a git ref, so a sweep that only marked
+	// git would delete every finished log and every build output a run published.
+	RunOIDs []string
 	// Grace protects recent objects that a concurrent upload has not made
 	// reachable yet.
 	Grace  time.Duration
@@ -61,7 +64,7 @@ func Run(opts Options) (Result, error) {
 		opts.Now = time.Now()
 	}
 	marked := map[string]bool{}
-	for _, oid := range opts.LogOIDs {
+	for _, oid := range opts.RunOIDs {
 		marked[oid] = true
 	}
 

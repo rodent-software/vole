@@ -38,6 +38,16 @@ type Step struct {
 	Timeout string `json:"timeout"`
 }
 
+// Artifact is one file a finished run published. The bytes live in the object
+// store and are named here rather than on a branch: a run artifact is a build
+// output, and machine-written state never goes on the metadata branch. Reachability
+// comes from this table, the same way archived logs do.
+type Artifact struct {
+	Name string `json:"name"`
+	OID  string `json:"oid"`
+	Size int64  `json:"size"`
+}
+
 type Run struct {
 	ID          string
 	Repo        string
@@ -48,15 +58,19 @@ type Run struct {
 	WorkflowSHA string
 	Job         string
 	Steps       []Step
-	Status      string
-	Attempts    int
-	LeaseOwner  string
-	LeaseUntil  time.Time
-	Created     time.Time
-	Started     time.Time
-	Finished    time.Time
-	ExitCode    int
-	Log         string
+	// Artifacts are the path patterns the run's job declared, pinned when the run
+	// was queued so editing the workflow afterwards cannot change what a queued
+	// run publishes.
+	Artifacts  []string
+	Status     string
+	Attempts   int
+	LeaseOwner string
+	LeaseUntil time.Time
+	Created    time.Time
+	Started    time.Time
+	Finished   time.Time
+	ExitCode   int
+	Log        string
 	// LogOID is the finished log archived in the LFS store. Once set, Log is
 	// empty: a log is written once and never appended to again, so it may as
 	// well be content-addressed like everything else that does not change.
@@ -95,17 +109,30 @@ CREATE TABLE IF NOT EXISTS runs (
   log          TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
+CREATE TABLE IF NOT EXISTS run_artifacts (
+  run_id TEXT NOT NULL,
+  name   TEXT NOT NULL,
+  oid    TEXT NOT NULL,
+  size   INTEGER NOT NULL,
+  PRIMARY KEY (run_id, name)
+);
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
 CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil {
 		db.Close()
 		return nil, err
 	}
-	// Older databases predate the archived log. Adding the column here keeps the
-	// queue usable without a migration step an operator has to remember.
-	if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column name") {
-		db.Close()
-		return nil, err
+	// Older databases predate the archived log and the artifact declarations.
+	// Adding columns here keeps the queue usable without a migration step an
+	// operator has to remember.
+	for _, alter := range []string{
+		`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
+	} {
+		if _, err := db.Exec(alter); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -123,10 +150,14 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	if r.Status == "" {
 		r.Status = StatusQueued
 	}
+	arts, err := json.Marshal(r.Artifacts)
+	if err != nil {
+		return false, err
+	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.Repo, r.Ref, r.Branch, r.SHA, r.Workflow, r.WorkflowSHA, r.Job, string(steps), r.Status, r.Created.Unix())
+		(id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, artifacts, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.Repo, r.Ref, r.Branch, r.SHA, r.Workflow, r.WorkflowSHA, r.Job, string(steps), string(arts), r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -229,6 +260,96 @@ func (s *Store) FinishAndArchive(id, owner string, exit int, logOID string, now 
 	return n > 0, err
 }
 
+// ValidArtifactName rejects a name that is not one downloadable filename. It is the
+// same rule release artifacts use, kept here because a run artifact is named by a
+// runner rather than by a person: the name becomes a URL segment and a
+// Content-Disposition filename, so a slash or a control character is a bug in the
+// caller, not a format to support.
+func ValidArtifactName(name string) error {
+	switch {
+	case name == "":
+		return fmt.Errorf("an artifact needs a name")
+	case name == "." || name == "..":
+		return fmt.Errorf("%q is not a filename", name)
+	case strings.ContainsAny(name, "/\\"):
+		return fmt.Errorf("artifact name %q contains a path separator", name)
+	case len(name) > 200:
+		return fmt.Errorf("artifact name is %d bytes, limit 200", len(name))
+	case strings.ContainsAny(name, "\x00\n\r\t"):
+		return fmt.Errorf("artifact name %q contains a control character", name)
+	}
+	return nil
+}
+
+// RecordArtifacts attaches a run's published files. The row is written only while
+// this runner still holds the lease, so a runner that lost the job cannot attach
+// outputs nobody will look at; the primary key makes a retry of the same attempt
+// idempotent.
+func (s *Store) RecordArtifacts(id, owner string, arts []Artifact) (bool, error) {
+	if len(arts) == 0 {
+		return true, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var status, leaseOwner string
+	if err := tx.QueryRow(`SELECT status, lease_owner FROM runs WHERE id = ?`, id).
+		Scan(&status, &leaseOwner); err != nil {
+		return false, err
+	}
+	if status != StatusRunning || leaseOwner != owner {
+		return false, nil // the lease is gone: report nothing
+	}
+	for _, a := range arts {
+		if _, err := tx.Exec(`INSERT INTO run_artifacts (run_id, name, oid, size) VALUES (?, ?, ?, ?)
+			ON CONFLICT(run_id, name) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
+			id, a.Name, a.OID, a.Size); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+// Artifacts lists what a run published, by name.
+func (s *Store) Artifacts(id string) ([]Artifact, error) {
+	rows, err := s.db.Query(`SELECT name, oid, size FROM run_artifacts WHERE run_id = ? ORDER BY name`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Artifact
+	for rows.Next() {
+		var a Artifact
+		if err := rows.Scan(&a.Name, &a.OID, &a.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ArtifactOIDs names every object a run artifact points at, for the sweep. An
+// artifact is reachable because a row says so, not because a ref does: the queue
+// is the only index a build output has.
+func (s *Store) ArtifactOIDs() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT oid FROM run_artifacts`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var oid string
+		if err := rows.Scan(&oid); err != nil {
+			return nil, err
+		}
+		out = append(out, oid)
+	}
+	return out, rows.Err()
+}
+
 // RequeueExpired returns jobs whose runner went away to the queue. A job that
 // keeps dying is failed instead of cycling forever.
 func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) {
@@ -252,7 +373,7 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -261,7 +382,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -285,7 +406,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -341,15 +462,20 @@ func (s *Store) LogOIDs() ([]string, error) {
 
 func scanRun(row scannable) (*Run, error) {
 	var r Run
-	var steps string
+	var steps, artifacts string
 	var leaseUntil, created, started, finished int64
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
-		&r.Job, &steps, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
+		&r.Job, &steps, &artifacts, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(steps), &r.Steps); err != nil {
 		return nil, fmt.Errorf("runs: %s: bad step list: %w", r.ID, err)
+	}
+	if artifacts != "" {
+		if err := json.Unmarshal([]byte(artifacts), &r.Artifacts); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad artifact list: %w", r.ID, err)
+		}
 	}
 	r.LeaseUntil = unix(leaseUntil)
 	r.Created = unix(created)

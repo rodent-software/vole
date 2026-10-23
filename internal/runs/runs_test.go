@@ -2,6 +2,7 @@ package runs
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -185,5 +186,59 @@ func TestSpoolIsOrderedAndConsumable(t *testing.T) {
 	}
 	if left, _ := Next(dir); len(left) != 0 {
 		t.Fatalf("%d entries left after Done", len(left))
+	}
+}
+
+// TestArtifactsNeedTheLease pins the rule that an output belongs to the attempt
+// that is still running: a runner that lost the job must not attach files to it.
+func TestArtifactsNeedTheLease(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	arts := []Artifact{{Name: "tool-linux", OID: strings.Repeat("ab", 32), Size: 12}}
+
+	ok, err := s.RecordArtifacts("1", "runner-b", arts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatal("a runner that does not hold the lease recorded artifacts")
+	}
+	ok, err = s.RecordArtifacts("1", "runner-a", arts)
+	if err != nil || !ok {
+		t.Fatalf("the lease holder could not record artifacts: %v %v", ok, err)
+	}
+
+	got, err := s.Artifacts("1")
+	if err != nil || len(got) != 1 || got[0].Name != "tool-linux" || got[0].Size != 12 {
+		t.Fatalf("artifacts = %+v, %v", got, err)
+	}
+	// The sweep asks for every object a run names.
+	oids, err := s.ArtifactOIDs()
+	if err != nil || len(oids) != 1 || oids[0] != arts[0].OID {
+		t.Fatalf("artifact oids = %v, %v", oids, err)
+	}
+
+	// A retry of the same name replaces the row rather than duplicating it.
+	if _, err := s.RecordArtifacts("1", "runner-a",
+		[]Artifact{{Name: "tool-linux", OID: strings.Repeat("cd", 32), Size: 99}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Artifacts("1")
+	if len(got) != 1 || got[0].Size != 99 {
+		t.Fatalf("after a retry: %+v", got)
+	}
+
+	// Once the run is finished the lease is gone, so nothing may be attached.
+	if _, err := s.Finish("1", "runner-a", 0, "done", now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RecordArtifacts("1", "runner-a", arts); err != nil || ok {
+		t.Fatalf("a finished run accepted artifacts: %v %v", ok, err)
 	}
 }

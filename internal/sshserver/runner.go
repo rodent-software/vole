@@ -2,11 +2,18 @@ package sshserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/rodent-software/vole/internal/acl"
+	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/runs"
 	"golang.org/x/crypto/ssh"
 )
+
+// maxRunArtifacts bounds one run's output list. It is a page of downloads, not a
+// package index.
+const maxRunArtifacts = 64
 
 // The runner protocol.
 //
@@ -27,6 +34,16 @@ type runnerRequest struct {
 	Run  string `json:"run"`
 	Log  string `json:"log"`
 	Exit int    `json:"exit"`
+	// Artifacts arrive with the finish, not as a separate call: a job's outputs
+	// and its result are one fact, so there is no window in which a successful run
+	// has no artifacts or a failed one has some.
+	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
+}
+
+type runnerArtifact struct {
+	Name string `json:"name"`
+	OID  string `json:"oid"`
+	Size int64  `json:"size"`
 }
 
 type runnerStep struct {
@@ -43,6 +60,9 @@ type runnerJob struct {
 	Workflow string       `json:"workflow"`
 	Job      string       `json:"job"`
 	Steps    []runnerStep `json:"steps"`
+	// Artifacts are the declared patterns the runner expands and uploads after the
+	// steps succeed.
+	Artifacts []string `json:"artifacts,omitempty"`
 }
 
 type runnerReply struct {
@@ -92,7 +112,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			}
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Branch: run.Branch,
-				Workflow: run.Workflow, Job: run.Job,
+				Workflow: run.Workflow, Job: run.Job, Artifacts: run.Artifacts,
 			}
 			for _, st := range run.Steps {
 				job.Steps = append(job.Steps, runnerStep{Name: st.Name, Run: st.Run, Timeout: st.Timeout})
@@ -110,6 +130,26 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
 
 		case "finish":
+			// Artifacts are recorded while the lease is still held, and only if the
+			// objects are really in the store: a runner naming bytes it never
+			// uploaded would otherwise produce a download that 404s.
+			if len(req.Artifacts) > 0 {
+				arts, err := s.checkArtifacts(req.Artifacts)
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
+				}
+				ok, err := cfg.Runs.RecordArtifacts(req.Run, owner, arts)
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
+				}
+				if !ok {
+					// The lease moved: report nothing, exactly like a lost finish.
+					_ = enc.Encode(runnerReply{Op: "finish", OK: false})
+					continue
+				}
+			}
 			// A finished log never changes again, so it becomes a content-addressed
 			// object and the queue row stops carrying text. The object is written
 			// first: if this runner has lost the lease, the row is left alone and
@@ -149,6 +189,43 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: req.Op, Error: "unknown op"})
 		}
 	}
+}
+
+// checkArtifacts validates what a runner claims it uploaded. The store is the
+// authority on whether the bytes exist; this only refuses claims that are not
+// downloadable at all.
+func (s *Server) checkArtifacts(in []runnerArtifact) ([]runs.Artifact, error) {
+	if len(in) > maxRunArtifacts {
+		return nil, fmt.Errorf("%d artifacts, limit %d", len(in), maxRunArtifacts)
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]runs.Artifact, 0, len(in))
+	for _, a := range in {
+		if err := runs.ValidArtifactName(a.Name); err != nil {
+			return nil, err
+		}
+		if seen[a.Name] {
+			return nil, fmt.Errorf("two artifacts are named %q", a.Name)
+		}
+		seen[a.Name] = true
+		if !lfs.ValidOID(a.OID) {
+			return nil, fmt.Errorf("artifact %q: %q is not a sha256 object id", a.Name, a.OID)
+		}
+		if s.cfg.LFS == nil {
+			return nil, fmt.Errorf("this instance has no object store, so artifacts cannot be published")
+		}
+		n, err := s.cfg.LFS.Stat(a.OID)
+		if err != nil {
+			return nil, fmt.Errorf("artifact %q names object %s, which is not in the store: "+
+				"upload it before finishing the run", a.Name, a.OID[:12])
+		}
+		if a.Size != n {
+			return nil, fmt.Errorf("artifact %q says %d bytes but the stored object is %d",
+				a.Name, a.Size, n)
+		}
+		out = append(out, runs.Artifact{Name: a.Name, OID: a.OID, Size: n})
+	}
+	return out, nil
 }
 
 // runnableRepos lists the repositories this account may execute jobs for.

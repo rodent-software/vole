@@ -137,7 +137,7 @@ func TestArchivedLogIsARoot(t *testing.T) {
 	res, err := Run(Options{
 		Repos:   nil,
 		Store:   store,
-		LogOIDs: oids,
+		RunOIDs: oids,
 		Grace:   0,
 		Now:     time.Now().Add(time.Hour),
 	})

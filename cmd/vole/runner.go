@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,6 +43,14 @@ type runnerJob struct {
 	Workflow string       `json:"workflow"`
 	Job      string       `json:"job"`
 	Steps    []runnerStep `json:"steps"`
+	// Artifacts are path patterns, expanded in the checkout after the steps pass.
+	Artifacts []string `json:"artifacts,omitempty"`
+}
+
+type runnerArtifact struct {
+	Name string `json:"name"`
+	OID  string `json:"oid"`
+	Size int64  `json:"size"`
 }
 
 type runnerRequest struct {
@@ -48,6 +58,8 @@ type runnerRequest struct {
 	Run  string `json:"run"`
 	Log  string `json:"log"`
 	Exit int    `json:"exit"`
+	// Artifacts ride the finish so the result and the outputs are one message.
+	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
 }
 
 type runnerReply struct {
@@ -234,7 +246,122 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			return
 		}
 	}
-	_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 0, Log: log.String()})
+	arts, err := publishArtifacts(remote, work, job, log)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
+	_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 0, Log: log.String(), Artifacts: arts})
+}
+
+// publishArtifacts expands the job's declared patterns in the checkout and uploads
+// what they match through the same SSH object transfer git-lfs uses. The bytes go
+// in before the finish, so the server can refuse a claim it cannot serve.
+func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder) ([]runnerArtifact, error) {
+	if len(job.Artifacts) == 0 {
+		return nil, nil
+	}
+	files, err := collectArtifactFiles(work, job.Artifacts)
+	if err != nil {
+		return nil, err
+	}
+	url, err := repoURL(remote, job.Repo)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := dialTransfer(url, "upload")
+	if err != nil {
+		return nil, fmt.Errorf("connect to publish %d artifact(s): %w", len(files), err)
+	}
+	defer tx.Close()
+
+	out := make([]runnerArtifact, 0, len(files))
+	for _, f := range files {
+		ptr, err := tx.Upload(filepath.Join(work, filepath.FromSlash(f.Path)))
+		if err != nil {
+			return nil, fmt.Errorf("upload %s: %w", f.Path, err)
+		}
+		fmt.Fprintf(log, "\nartifact %s (%s) sha256:%s\n", f.Name, humanSize(ptr.Size), ptr.OID)
+		out = append(out, runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size})
+	}
+	return out, nil
+}
+
+// artifactFile is one matched output.
+type artifactFile struct {
+	Path string // slash-separated, relative to the checkout
+	Name string // the download name: the file's base name
+}
+
+// collectArtifactFiles expands patterns against a checkout. A pattern that matches
+// nothing is an error rather than an empty artifact list: a build that stopped
+// producing the file is the failure a declaration is supposed to catch, and a
+// silent publish of nothing is how that goes unnoticed for a week.
+func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error) {
+	matched := make([]int, len(patterns))
+	var files []artifactFile
+	byName := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		for i, pat := range patterns {
+			if ok, err := path.Match(pat, rel); err != nil || !ok {
+				continue
+			}
+			matched[i]++
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return nil // a symlink or device: not an artifact
+			}
+			name := path.Base(rel)
+			if prev, dup := byName[name]; dup {
+				return fmt.Errorf("two files would be published as %q (%s and %s); rename one "+
+					"or narrow the patterns", name, prev, rel)
+			}
+			byName[name] = rel
+			files = append(files, artifactFile{Path: rel, Name: name})
+			return nil
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i, n := range matched {
+		if n == 0 {
+			return nil, fmt.Errorf("artifact pattern %q matched nothing in the checkout", patterns[i])
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	return files, nil
+}
+
+// repoURL builds the SSH URL for one repository from the instance base, so the
+// upload lands where the job's push would.
+func repoURL(remote, repo string) (string, error) {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "ssh" || u.Host == "" {
+		return "", fmt.Errorf("%q is not an ssh URL (expected ssh://user@host:port)", remote)
+	}
+	return fmt.Sprintf("%s://%s/%s.git", u.Scheme, u.Host, repo), nil
 }
 
 // chunkWriter collects a step's output so it can be shipped on the next heartbeat
@@ -325,11 +452,10 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 // prepareWorktree fetches the commit to run and checks it out, from a cache that
 // persists between jobs so a second run of the same repository is cheap.
 func prepareWorktree(remote, cache, repo, sha string) (string, error) {
-	u, err := url.Parse(remote)
+	cloneURL, err := repoURL(remote, repo)
 	if err != nil {
 		return "", err
 	}
-	cloneURL := fmt.Sprintf("%s://%s/%s.git", u.Scheme, u.Host, repo)
 	dir := filepath.Join(cache, repo)
 
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {

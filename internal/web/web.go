@@ -44,6 +44,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		"since": humanSince,
 		"short": shortSHA,
 		"esc":   url.PathEscape,
+		"bytes": humanBytes,
 	}).Parse(templates)
 	if err != nil {
 		return nil, err
@@ -399,6 +400,18 @@ func shortSHA(s string) string {
 		return s[:8]
 	}
 	return s
+}
+
+// humanBytes renders a size for a table cell. A reader comparing two artifacts
+// wants "1.4 MiB", not 1468006.
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
 }
 
 func humanSince(t int64) string {

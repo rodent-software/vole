@@ -102,7 +102,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
   <tr><th>Job</th><th>Commit</th><th>Status</th><th>Attempts</th><th>Age</th></tr>
   {{range .Runs}}
   <tr>
-    <td>{{.Job}} <span class="muted">{{.Workflow}}</span></td>
+    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
     <td class="sha">{{short .SHA}}</td>
     <td class="muted">{{.Status}}{{if eq .Status "failed"}} (exit {{.ExitCode}}){{end}}</td>
     <td class="muted">{{.Attempts}}</td>
@@ -409,7 +409,7 @@ commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver
   <tr><th>Job</th><th>Status</th></tr>
   {{range .Checks}}
   <tr>
-    <td>{{.Job}} <span class="muted">{{.Workflow}}</span></td>
+    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
     <td class="muted">{{.Status}}{{if eq .Status "failed"}} (exit {{.Exit}}){{end}}</td>
   </tr>
   {{end}}
@@ -510,6 +510,38 @@ release a description; the tarball below works either way.</p>
 <h2>{{if .Prev}}{{.Count}} commit(s) since {{.Prev}}{{else}}{{.Count}} commit(s){{end}}</h2>
 {{template "commitlist" .}}
 {{if .Capped}}<p class="muted">Showing the first {{.CappedAt}}; the rest are in the history.</p>{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "run"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · run {{.Run.Job}}</h1>
+<p class="muted">
+  {{.Run.Workflow}} · {{.Run.Branch}} at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
+  · {{.Run.Status}}{{if eq .Run.Status "failed"}} (exit {{.Run.ExitCode}}){{end}}
+  · attempt {{.Run.Attempts}}
+  · {{since .Run.Created.Unix}}
+</p>
+{{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a></p>{{end}}
+
+<h2>Artifacts</h2>
+{{if .Artifacts}}
+<table>
+  <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+  {{range .Artifacts}}
+  <tr>
+    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{bytes .Size}}</td>
+    <td class="muted"><code>{{short .OID}}</code></td>
+    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
+  </tr>
+  {{end}}
+</table>
+<p class="muted">Built from {{short .Run.SHA}} by this run. The bytes live once in the
+instance's content-addressed store, and are swept only when nothing names them.</p>
+{{else}}
+<p class="muted">No artifacts published by this run.</p>
+{{end}}
 {{template "footer" .}}
 {{end}}
 `

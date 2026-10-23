@@ -30,6 +30,10 @@ const (
 	MaxStepBytes = 64 << 10
 	MaxJobs      = 50
 	MaxSteps     = 100
+	MaxArtifacts = 32
+	// MaxArtifactPathBytes bounds one pattern. A declaration is a path, not a
+	// manifest: the files it matches are discovered when the job runs.
+	MaxArtifactPathBytes = 256
 	// DefaultTimeout applies to a step that does not set one. A hung step must not
 	// hold a runner forever.
 	DefaultTimeout = 10 * time.Minute
@@ -49,9 +53,18 @@ type Step struct {
 	Timeout time.Duration
 }
 
+// Artifact declares an output of a job: a path pattern whose matches are uploaded
+// when the steps succeed. It is a declaration rather than a step that calls the
+// CLI, because a workflow is validated when it is pushed — a typo here fails the
+// push, while a shell command would fail at run time, possibly much later.
+type Artifact struct {
+	Path string
+}
+
 type Job struct {
-	ID    string
-	Steps []Step
+	ID        string
+	Steps     []Step
+	Artifacts []Artifact
 }
 
 type Workflow struct {
@@ -80,8 +93,13 @@ type rawStep struct {
 	Timeout string `yaml:"timeout"`
 }
 
+type rawArtifact struct {
+	Path string `yaml:"path"`
+}
+
 type rawJob struct {
-	Steps []rawStep `yaml:"steps"`
+	Steps     []rawStep     `yaml:"steps"`
+	Artifacts []rawArtifact `yaml:"artifacts"`
 }
 
 type rawWorkflow struct {
@@ -188,6 +206,39 @@ func Parse(file string, content string) (*Workflow, []string) {
 				step.Name = firstLine(run)
 			}
 			job.Steps = append(job.Steps, step)
+		}
+		if len(jr.Artifacts) > MaxArtifacts {
+			bad("jobs.%s: %d artifact declarations, limit %d", id, len(jr.Artifacts), MaxArtifacts)
+		}
+		for i, ar := range jr.Artifacts {
+			where := fmt.Sprintf("jobs.%s.artifacts[%d]", id, i)
+			p := strings.TrimSpace(ar.Path)
+			switch {
+			case p == "":
+				bad("%s: path is required (a glob relative to the checkout, e.g. dist/*)", where)
+				continue
+			case len(p) > MaxArtifactPathBytes:
+				bad("%s: path is %d bytes, limit %d", where, len(p), MaxArtifactPathBytes)
+				continue
+			case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
+				bad("%s: %q must be relative to the checkout", where, p)
+				continue
+			case strings.Contains("/"+p+"/", "/../") || p == "..":
+				bad("%s: %q climbs out of the checkout", where, p)
+				continue
+			case strings.HasSuffix(p, "/"):
+				bad("%s: %q names a directory; declare the files, e.g. %s*", where, p, p)
+				continue
+			case strings.Contains(p, "**"):
+				bad("%s: %q uses **, which does not mean what it does elsewhere; use %s*",
+					where, p, strings.SplitN(p, "**", 2)[0])
+				continue
+			}
+			if _, err := path.Match(p, "probe"); err != nil {
+				bad("%s: %q is not a glob", where, p)
+				continue
+			}
+			job.Artifacts = append(job.Artifacts, Artifact{Path: p})
 		}
 		wf.Jobs = append(wf.Jobs, job)
 	}

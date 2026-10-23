@@ -45,8 +45,9 @@ Working today:
   page with its patch, and a change request with the diff that would land
 - CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
-  the shell steps, heartbeats and reports the log. Protected branches can require
-  green checks as well as approvals
+  the shell steps, heartbeats and reports the log. A job can declare `artifacts:`
+  (path patterns), which the runner uploads and the run page serves. Protected
+  branches can require green checks as well as approvals
 - LFS: large files stay out of the git object database and live in one
   content-addressed store per instance. Uploads ride the SSH key
   (`git-lfs-transfer`); downloads come through the HTTP clone URL, anonymously for a
@@ -67,7 +68,8 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: workflow artifact uploads, LFS locking.
+Not yet: LFS locking, and retention for run artifacts (they live as long as the run
+does).
 Signature verification is deferred,
 not planned: the SSH handshake already establishes who pushed, so signing approvals
 would restate it for a verifier this deployment does not have (see the roadmap).
@@ -194,6 +196,59 @@ cannot be created *or edited* by anyone else, and only keenan can withdraw it (a
 admin can, and that is audited). The names in `meta.json` — `author` on an issue or
 request — are display fields and carry no authority; the approval path is the only
 name that decides who may land a commit.
+
+## CI
+
+Workflows live in `.vole/workflows/*.yaml`, are validated by the push that introduces
+them, and run on a runner you start anywhere:
+
+```yaml
+version: 1
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    steps:
+      - name: test
+        run: go test ./...
+      - name: build
+        run: make dist
+    artifacts:
+      - path: dist/*
+```
+
+```sh
+vole runner --remote ssh://git@host:2222      # long-poll; --once runs one job
+```
+
+A push that touches a workflow queues one run per job, pinned to the commit *and* to
+the workflow file's blob, so editing the workflow afterwards cannot change what a
+queued run executes. The runner leases a job over the same SSH key you push with,
+checks out the commit, runs the steps with per-step timeouts, heartbeats while it
+works, and reports the exit code and log. A runner that disappears has its job
+requeued; after five attempts the job fails instead of cycling forever. Protected
+branches can require green checks as well as approvals.
+
+`artifacts:` declares the files a run publishes. The patterns are expanded in the
+checkout after the steps pass, uploaded over SSH into the same content-addressed
+store that holds LFS objects and CI logs, and listed on the run page with a download
+each:
+
+```sh
+curl -OJ http://host/r/demo/runs/01M5.../artifacts/tool-linux
+sha256sum tool-linux
+```
+
+A pattern that matches nothing **fails the job** rather than publishing nothing — a
+build that stopped producing the file is exactly what the declaration is there to
+catch. Two matches with the same base name are refused too, so nothing is published
+under a name nobody chose. The bytes are kept while the run is in the queue: `vole gc`
+marks them from the queue, since nothing in git names a build output.
+
+An artifact of a run is not a release artifact. It belongs to the run that built it,
+and publishing it to a release is a separate, deliberate step (`vole release attach`),
+so "latest build" and "the bytes v1.0.0 ships" are never the same link.
 
 ## Large files
 

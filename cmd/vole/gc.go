@@ -18,8 +18,8 @@ import (
 
 const gcUsage = `usage: vole gc [--dry-run] [--grace duration]
 
-Marks LFS objects reachable from any ref in any repository, and from archived
-CI logs in the run queue, then removes the rest. Objects younger than --grace
+Marks LFS objects reachable from any ref in any repository, and from archived CI
+logs and published artifacts in the run queue, then removes the rest. Objects younger than --grace
 (default 1h) are kept: an upload that has not been pushed yet is not garbage.
 `
 
@@ -63,22 +63,28 @@ func cmdGC(args []string) error {
 
 	// Archived logs are roots too. The queue is opened only if it exists, so gc
 	// works on an instance whose CI has never run.
-	var logs []string
+	var runOIDs []string
 	if _, err := os.Stat(cfg.RunsDB()); err == nil {
 		rs, err := runs.Open(cfg.RunsDB())
 		if err != nil {
 			return fmt.Errorf("open run queue: %w", err)
 		}
 		defer rs.Close()
-		if logs, err = rs.LogOIDs(); err != nil {
+		logs, err := rs.LogOIDs()
+		if err != nil {
 			return fmt.Errorf("list archived logs: %w", err)
 		}
+		arts, err := rs.ArtifactOIDs()
+		if err != nil {
+			return fmt.Errorf("list run artifacts: %w", err)
+		}
+		runOIDs = append(logs, arts...)
 	}
 
 	res, err := gc.Run(gc.Options{
 		Repos:   dirs,
 		Store:   lfs.New(cfg.LFSDir(), 0), // no cap: gc reads, it does not accept
-		LogOIDs: logs,
+		RunOIDs: runOIDs,
 		Grace:   grace,
 		DryRun:  dryRun,
 	})
