@@ -1,0 +1,189 @@
+package runs
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "runs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func run(id, repo string, created time.Time) Run {
+	return Run{
+		ID: id, Repo: repo, Ref: "refs/heads/main", Branch: "main",
+		SHA:      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Workflow: ".vole/workflows/ci.yaml", WorkflowSHA: "bbbb",
+		Job: "test", Created: created,
+		Steps: []Step{{Name: "build", Run: "true", Timeout: "1m0s"}},
+	}
+}
+
+func TestEnqueueIsIdempotent(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	created, err := s.Enqueue(run("1", "demo", now))
+	if err != nil || !created {
+		t.Fatalf("first enqueue: %v %v", created, err)
+	}
+	// The spool can be read twice after a crash; the same push must not run twice.
+	created, err = s.Enqueue(run("2", "demo", now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created {
+		t.Fatal("a duplicate push event queued a second run")
+	}
+	list, _ := s.Recent("demo", 10)
+	if len(list) != 1 {
+		t.Fatalf("%d runs, want 1", len(list))
+	}
+}
+
+func TestLeaseHandsOutEachJobOnce(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now)
+	if err != nil || first == nil {
+		t.Fatalf("lease: %v %v", first, err)
+	}
+	if first.Attempts != 1 || first.Status != StatusRunning {
+		t.Fatalf("leased run = %+v", first)
+	}
+	// Nothing left for a second runner.
+	second, err := s.Lease("runner-b", []string{"demo"}, time.Minute, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != nil {
+		t.Fatalf("the same job was leased twice: %+v", second)
+	}
+	// A runner only sees repositories it was given.
+	if other, _ := s.Lease("runner-c", []string{"other"}, time.Minute, now); other != nil {
+		t.Fatalf("leased a job outside the runner's repositories: %+v", other)
+	}
+}
+
+func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Heartbeat("1", "runner-b", "stolen", time.Minute, now); err != nil || ok {
+		t.Fatalf("a stranger extended the lease: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Finish("1", "runner-b", 0, "stolen", now); err != nil || ok {
+		t.Fatalf("a stranger finished the run: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Heartbeat("1", "runner-a", "working\n", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
+		t.Fatalf("the owner could not heartbeat: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Finish("1", "runner-a", 3, "failed\n", now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("the owner could not finish: ok=%v err=%v", ok, err)
+	}
+	got, _ := s.Get("1")
+	if got.Status != StatusFailed || got.ExitCode != 3 {
+		t.Fatalf("finished run = %+v", got)
+	}
+	if got.Log != "working\nfailed\n" {
+		t.Fatalf("log = %q", got.Log)
+	}
+}
+
+// TestExpiredLeaseIsRequeued is the recovery path: the runner died, so the job goes
+// back for somebody else rather than sitting in "running" forever.
+func TestExpiredLeaseIsRequeued(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	// Before expiry nothing happens.
+	if back, failed, err := s.RequeueExpired(now.Add(30 * time.Second)); err != nil || back != 0 || failed != 0 {
+		t.Fatalf("requeued %d, failed %d, err %v", back, failed, err)
+	}
+	// After expiry the job is queued again.
+	if back, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil || back != 1 {
+		t.Fatalf("requeued %d, err %v", back, err)
+	}
+	again, err := s.Lease("runner-b", []string{"demo"}, time.Minute, now.Add(2*time.Minute))
+	if err != nil || again == nil {
+		t.Fatalf("the requeued job was not leasable: %v %v", again, err)
+	}
+	if again.Attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", again.Attempts)
+	}
+}
+
+// TestRunThatKeepsDyingIsFailed: a job that kills every runner must not cycle
+// forever.
+func TestRunThatKeepsDyingIsFailed(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxAttempts; i++ {
+		at := now.Add(time.Duration(i) * time.Hour)
+		leased, err := s.Lease("runner", []string{"demo"}, time.Minute, at)
+		if err != nil || leased == nil {
+			t.Fatalf("lease %d: %v %v", i, leased, err)
+		}
+		if _, _, err := s.RequeueExpired(at.Add(10 * time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := s.Get("1")
+	if got.Status != StatusFailed {
+		t.Fatalf("status after %d deaths = %s, want failed", MaxAttempts, got.Status)
+	}
+	if got.Attempts != MaxAttempts {
+		t.Fatalf("attempts = %d", got.Attempts)
+	}
+}
+
+func TestSpoolIsOrderedAndConsumable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	for _, repo := range []string{"a", "b", "c"} {
+		if err := WriteSpool(dir, Event{Repo: repo, Ref: "refs/heads/main", New: "aaaa"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := Next(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("%d entries, want 3", len(entries))
+	}
+	for i, want := range []string{"a", "b", "c"} {
+		if entries[i].Event.Repo != want {
+			t.Fatalf("entry %d = %q, want %q", i, entries[i].Event.Repo, want)
+		}
+	}
+	for _, e := range entries {
+		if err := Done(e.Path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, _ := Next(dir); len(left) != 0 {
+		t.Fatalf("%d entries left after Done", len(left))
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -20,6 +21,9 @@ type Config struct {
 	// ReceiveMaxBytes caps a whole push, enforced by git's own
 	// receive.maxInputSize in each repo rather than by buffering in the proxy.
 	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
+	// LeaseSeconds is how long a runner may hold a job without a heartbeat before
+	// the job is handed to somebody else.
+	LeaseSeconds int `toml:"lease_seconds"`
 
 	Path string `toml:"-"`
 }
@@ -58,8 +62,23 @@ func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 func (c *Config) SystemRepo() string { return filepath.Join(c.DataDir, "system.git") }
 
 // AuditLog records privileged operations. Roster history also lives in git.
-func (c *Config) AuditLog() string    { return filepath.Join(c.DataDir, "audit.log") }
-func (c *Config) IndexDB() string     { return filepath.Join(c.DataDir, "index.db") }
+func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
+func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
+
+// RunsDB holds the CI queue and finished runs. Unlike index.db it is not derived:
+// a run happened or it did not.
+func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
+
+// SpoolDir receives accepted push events from post-receive hooks.
+func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "spool") }
+
+// Lease returns how long a runner may hold a job without a heartbeat.
+func (c *Config) Lease() time.Duration {
+	if c.LeaseSeconds <= 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(c.LeaseSeconds) * time.Second
+}
 func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }
 func (c *Config) SSHHostKey() string  { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
 

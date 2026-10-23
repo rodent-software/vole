@@ -1,0 +1,137 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/internal/id"
+	"github.com/rodent-software/vole/internal/runs"
+	"github.com/rodent-software/vole/internal/workflow"
+)
+
+// watchSpool turns accepted pushes into queued CI runs.
+//
+// The hook cannot write to the database — it runs inside a push and must not hold
+// a lock or fail a commit — so it drops one file per ref update and this loop
+// consumes them. Ingestion is idempotent: a spool file read twice enqueues the
+// same (repo, ref, sha, workflow, job) once, because the queue has a unique index
+// on exactly that tuple.
+func (s *Server) watchSpool(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			entries, err := runs.Next(s.Cfg.SpoolDir())
+			if err != nil {
+				s.Log.Warn("ci: cannot read the push spool", "err", err)
+				continue
+			}
+			for _, e := range entries {
+				if e.Err != nil {
+					s.Log.Warn("ci: dropping an unreadable spool entry", "path", e.Path, "err", e.Err)
+				} else {
+					s.enqueue(e.Event)
+				}
+				if err := runs.Done(e.Path); err != nil {
+					s.Log.Warn("ci: cannot clear a spool entry", "path", e.Path, "err", err)
+				}
+			}
+		}
+	}
+}
+
+// enqueue creates one run per job of every workflow that matches the pushed
+// branch, pinned to the commit and the workflow blob that were pushed.
+func (s *Server) enqueue(ev runs.Event) {
+	if !strings.HasPrefix(ev.Ref, "refs/heads/") {
+		return // tags and the metadata branch do not run CI
+	}
+	if ev.New == "" || strings.HasPrefix(ev.New, "0000000000000000000000000000000000000000") {
+		return // a branch deletion
+	}
+	m, err := s.Repos.Open(ev.Repo)
+	if err != nil {
+		s.Log.Warn("ci: cannot open the pushed repository", "repo", ev.Repo, "err", err)
+		return
+	}
+	// Trust the ref, not the spool: a push that lost a race may have left an event
+	// whose new commit never became the tip.
+	tip, err := m.Git().RevParse(ev.Ref)
+	if err != nil || tip != ev.New {
+		s.Log.Debug("ci: skipping a spool entry whose ref has moved", "repo", ev.Repo, "ref", ev.Ref)
+		return
+	}
+	wfs, problems := workflow.At(m.Git(), ev.New)
+	s.Log.Debug("ci: examined push", "repo", ev.Repo, "ref", ev.Ref, "workflows", len(wfs), "problems", len(problems))
+	if len(problems) > 0 {
+		// pre-receive rejects these, so reaching here means a workflow was already
+		// broken: queue nothing rather than guess.
+		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", ev.Repo, "problems", len(problems))
+		return
+	}
+	branch := strings.TrimPrefix(ev.Ref, "refs/heads/")
+	for _, wf := range wfs {
+		if !wf.Applies(branch) {
+			continue
+		}
+		for _, job := range wf.Jobs {
+			run := runs.Run{
+				Repo:        ev.Repo,
+				Ref:         ev.Ref,
+				Branch:      branch,
+				SHA:         ev.New,
+				Workflow:    wf.Path,
+				WorkflowSHA: wf.BlobSHA,
+				Job:         job.ID,
+				Steps:       steps(job),
+				Created:     time.Now().UTC(),
+			}
+			run.ID, _ = id.New(time.Now())
+			created, err := s.Runs.Enqueue(run)
+			if err != nil {
+				s.Log.Warn("ci: cannot queue a run", "repo", ev.Repo, "job", job.ID, "err", err)
+				continue
+			}
+			if created {
+				s.Log.Info("ci: queued", "repo", ev.Repo, "job", job.ID, "sha", ev.New[:8], "run", run.ID)
+			}
+		}
+	}
+}
+
+func steps(job workflow.Job) []runs.Step {
+	out := make([]runs.Step, 0, len(job.Steps))
+	for _, st := range job.Steps {
+		// The step list is pinned at enqueue time, so editing the workflow after the
+		// push cannot change what an already-queued run executes.
+		out = append(out, runs.Step{Name: st.Name, Run: st.Run, Timeout: st.Timeout.String()})
+	}
+	return out
+}
+
+// watchLeases hands jobs from dead runners back to the queue.
+func (s *Server) watchLeases(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			back, failed, err := s.Runs.RequeueExpired(time.Now().UTC())
+			if err != nil {
+				s.Log.Warn("ci: cannot requeue expired leases", "err", err)
+				continue
+			}
+			if back > 0 || failed > 0 {
+				s.Log.Warn(fmt.Sprintf("ci: %d job(s) returned to the queue, %d failed after %d attempts",
+					back, failed, runs.MaxAttempts))
+			}
+		}
+	}
+}

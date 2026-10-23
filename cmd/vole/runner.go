@@ -1,0 +1,377 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+func runnerUsage() string {
+	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path]
+
+Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
+you would push with, so there is no token to configure. A runner may only run jobs
+for repositories where its account has admin.
+
+  --once   run one job, then exit (useful for a container that is scheduled per job)
+  --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)`
+}
+
+type runnerStep struct {
+	Name    string `json:"name"`
+	Run     string `json:"run"`
+	Timeout string `json:"timeout"`
+}
+
+type runnerJob struct {
+	ID       string       `json:"id"`
+	Repo     string       `json:"repo"`
+	SHA      string       `json:"sha"`
+	Branch   string       `json:"branch"`
+	Workflow string       `json:"workflow"`
+	Job      string       `json:"job"`
+	Steps    []runnerStep `json:"steps"`
+}
+
+type runnerRequest struct {
+	Op   string `json:"op"`
+	Run  string `json:"run"`
+	Log  string `json:"log"`
+	Exit int    `json:"exit"`
+}
+
+type runnerReply struct {
+	Op    string     `json:"op"`
+	Error string     `json:"error,omitempty"`
+	Run   *runnerJob `json:"run,omitempty"`
+	OK    bool       `json:"ok"`
+	Lease int        `json:"lease,omitempty"`
+}
+
+// cmdRunner leases and executes CI jobs. The protocol runs over an SSH channel
+// opened with the user's own key, so a runner is identified exactly the way a push
+// is: no separate credential, nothing stored.
+func cmdRunner(args []string) error {
+	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
+		flagSpec{long: "once", boolean: true})
+	if err != nil {
+		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stderr, runnerUsage())
+		return nil
+	}
+	remote := f.one("remote")
+	if remote == "" {
+		return usagef("--remote is required, e.g. --remote ssh://git@example.com:2222")
+	}
+	cache := f.one("dir")
+	if cache == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			base = os.TempDir()
+		}
+		cache = filepath.Join(base, "vole-runner")
+	}
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return err
+	}
+
+	sess, err := dialRunner(remote)
+	if err != nil {
+		return err
+	}
+	defer sess.close()
+
+	fmt.Fprintf(os.Stderr, "vole runner: connected to %s, waiting for work\n", remote)
+	for {
+		rep, err := sess.call(runnerRequest{Op: "lease"})
+		if err != nil {
+			return err
+		}
+		if rep.Error != "" {
+			return errors.New(rep.Error)
+		}
+		if rep.Run == nil {
+			if f.has("once") {
+				return nil
+			}
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		lease := time.Duration(rep.Lease) * time.Second
+		if lease <= 0 {
+			lease = 60 * time.Second
+		}
+		sess.run(remote, cache, rep.Run, lease)
+		if f.has("once") {
+			return nil
+		}
+	}
+}
+
+// ---------- connection ----------
+
+type runnerSession struct {
+	cmd *exec.Cmd
+	in  *bufio.Writer
+	out *bufio.Reader
+	enc *json.Encoder
+	dec *json.Decoder
+	mu  sync.Mutex
+}
+
+func dialRunner(remote string) (*runnerSession, error) {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return nil, fmt.Errorf("%q is not an ssh URL: %w", remote, err)
+	}
+	if u.Scheme != "ssh" || u.Hostname() == "" {
+		return nil, fmt.Errorf("%q is not an ssh URL (expected ssh://user@host:port)", remote)
+	}
+	user := u.User.Username()
+	if user == "" {
+		user = "git"
+	}
+	// VOLE_SSH_COMMAND mirrors GIT_SSH_COMMAND so a runner can point at a
+	// specific key without an ssh config; git operations read GIT_SSH_COMMAND.
+	base := []string{"ssh"}
+	if v := os.Getenv("VOLE_SSH_COMMAND"); strings.TrimSpace(v) != "" {
+		base = strings.Fields(v)
+	}
+	args := append([]string{}, base[1:]...)
+	args = append(args, "-T", "-o", "BatchMode=yes")
+	if p := u.Port(); p != "" {
+		args = append(args, "-p", p)
+	}
+	args = append(args, user+"@"+u.Hostname(), "vole-runner")
+
+	cmd := exec.Command(base[0], args...)
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start ssh: %w", err)
+	}
+	s := &runnerSession{cmd: cmd, in: bufio.NewWriter(stdin), out: bufio.NewReader(stdout)}
+	s.enc = json.NewEncoder(s.in)
+	s.dec = json.NewDecoder(s.out)
+	return s, nil
+}
+
+func (s *runnerSession) call(req runnerRequest) (runnerReply, error) {
+	var rep runnerReply
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.enc.Encode(req); err != nil {
+		return rep, fmt.Errorf("connection lost: %w", err)
+	}
+	if err := s.in.Flush(); err != nil {
+		return rep, fmt.Errorf("connection lost: %w", err)
+	}
+	if err := s.dec.Decode(&rep); err != nil {
+		return rep, fmt.Errorf("connection lost: %w", err)
+	}
+	return rep, nil
+}
+
+func (s *runnerSession) close() {
+	s.mu.Lock()
+	_ = s.enc.Encode(runnerRequest{Op: "bye"})
+	_ = s.in.Flush()
+	s.mu.Unlock()
+	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	_ = s.cmd.Wait()
+}
+
+// ---------- execution ----------
+
+// run executes a leased job and reports the outcome. A lost lease ends the job
+// without reporting a result: another runner owns it now.
+func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration) {
+	log := &strings.Builder{}
+	fail := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
+		fmt.Fprintf(log, "\n%s\n", msg)
+		_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 1, Log: log.String()})
+	}
+
+	work, err := prepareWorktree(remote, cache, job.Repo, job.SHA)
+	if err != nil {
+		fail("cannot prepare a checkout of %s at %s: %v", job.Repo, shortSHA(job.SHA), err)
+		return
+	}
+	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, shortSHA(job.SHA))
+
+	for _, step := range job.Steps {
+		fmt.Fprintf(log, "\n--- %s\n", step.Name)
+		code, chunk, lost := s.execStep(job.ID, work, step, lease)
+		log.WriteString(chunk)
+		if lost {
+			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
+			return // no finish: the queue already gave it to somebody else
+		}
+		if code != 0 {
+			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
+			_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: code, Log: log.String()})
+			return
+		}
+	}
+	_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 0, Log: log.String()})
+}
+
+// chunkWriter collects a step's output so it can be shipped on the next heartbeat
+// and also kept for the final log.
+type chunkWriter struct {
+	mu  sync.Mutex
+	cur strings.Builder
+}
+
+func (w *chunkWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cur.Write(p)
+}
+
+func (w *chunkWriter) take() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := w.cur.String()
+	w.cur.Reset()
+	return s
+}
+
+// execStep runs one shell step, heartbeating while it works. It returns the exit
+// code, the output produced, and whether the lease was lost.
+func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time.Duration) (int, string, bool) {
+	timeout := 10 * time.Minute
+	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
+		timeout = d
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "sh", "-c", step.Run)
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "CI=true", "VOLE_CI=1")
+	// Own process group: a step that spawns children must not outlive its timeout.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	w := &chunkWriter{}
+	cmd.Stdout, cmd.Stderr = w, w
+
+	if err := cmd.Start(); err != nil {
+		return 1, fmt.Sprintf("cannot start: %v\n", err), false
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	interval := lease / 3
+	if interval < time.Second {
+		interval = time.Second
+	}
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+
+	for {
+		select {
+		case err := <-done:
+			chunk := w.take()
+			if ctx.Err() == context.DeadlineExceeded {
+				// The heartbeat will have extended the lease this far; report the
+				// timeout as a failure rather than leaving the job hanging.
+				return 1, chunk + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
+			}
+			if err == nil {
+				return 0, chunk, false
+			}
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				return ee.ExitCode(), chunk, false
+			}
+			return 1, chunk + fmt.Sprintf("\n%v\n", err), false
+		case <-ctx.Done():
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+			// Wait for the reader goroutine before returning the output.
+			<-done
+			return 1, w.take() + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
+		case <-tick.C:
+			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID, Log: w.take()})
+			if err != nil || !rep.OK {
+				return 1, "", true
+			}
+		}
+	}
+}
+
+// prepareWorktree fetches the commit to run and checks it out, from a cache that
+// persists between jobs so a second run of the same repository is cheap.
+func prepareWorktree(remote, cache, repo, sha string) (string, error) {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return "", err
+	}
+	cloneURL := fmt.Sprintf("%s://%s/%s.git", u.Scheme, u.Host, repo)
+	dir := filepath.Join(cache, repo)
+
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		if err := os.RemoveAll(dir); err != nil {
+			return "", err
+		}
+		if out, err := exec.Command("git", "clone", "--quiet", cloneURL, dir).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("git clone: %v: %s", err, out)
+		}
+	} else {
+		cmd := exec.Command("git", "-C", dir, "fetch", "--quiet", "--prune", "origin",
+			"+refs/heads/*:refs/remotes/origin/*")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("git fetch: %v: %s", err, out)
+		}
+	}
+	// Start from the exact commit, with no leftovers from a previous run.
+	for _, args := range [][]string{
+		{"checkout", "--quiet", "--force", "--detach", sha},
+		{"clean", "-qffdx"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			// The commit may not be reachable from any branch yet: fetch it by id.
+			if args[0] == "checkout" {
+				if out2, err2 := exec.Command("git", "-C", dir, "fetch", "--quiet", "origin", sha).CombinedOutput(); err2 == nil {
+					if out3, err3 := exec.Command("git", "-C", dir, "checkout", "--quiet", "--force", "--detach", sha).CombinedOutput(); err3 == nil {
+						_ = out2
+						_ = out3
+						continue
+					}
+				}
+			}
+			return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	return dir, nil
+}
+
+func shortSHA(s string) string {
+	if len(s) > 8 {
+		return s[:8]
+	}
+	return s
+}

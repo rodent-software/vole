@@ -16,6 +16,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/signing"
 	"github.com/rodent-software/vole/internal/sshserver"
 	"github.com/rodent-software/vole/internal/transport"
@@ -23,9 +24,12 @@ import (
 )
 
 type Server struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
 	Cfg      *config.Config
 	Repos    *repo.Store
 	Identity *identity.Store
+	Runs     *runs.Store
 	Index    *index.Store
 	Proxy    *transport.Proxy
 	SSH      *sshserver.Server
@@ -51,6 +55,10 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("open index: %w", err)
 	}
+	runStore, err := runs.Open(cfg.RunsDB())
+	if err != nil {
+		return nil, fmt.Errorf("open run queue: %w", err)
+	}
 	rs := repo.New(cfg.ReposDir(), binPath)
 	rs.MaxInputBytes = cfg.ReceiveMaxBytes
 	if n, err := rs.InstallAllHooks(); err != nil {
@@ -75,6 +83,9 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		HostKeyPath:  cfg.SSHHostKey(),
 		MaxBlobBytes: cfg.MaxBlobBytes,
 		AuditPath:    cfg.AuditLog(),
+		SpoolDir:     cfg.SpoolDir(),
+		Runs:         runStore,
+		Lease:        cfg.Lease(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)
@@ -86,10 +97,17 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 
 	s := &Server{
-		Cfg: cfg, Repos: rs, Identity: ident, Index: ix,
+		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix,
 		Proxy: proxy, SSH: ssh, Key: key, Web: wp, Log: log,
 	}
 	s.mux = s.routes()
+	// Background loops start here rather than in Run: a caller that serves the
+	// listeners itself (the tests, an embedder) must still get roster reloads,
+	// queue ingestion and lease expiry.
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	go s.watchRoster(s.ctx)
+	go s.watchSpool(s.ctx)
+	go s.watchLeases(s.ctx)
 	return s, nil
 }
 
@@ -152,12 +170,6 @@ func (s *Server) Run(ctx context.Context) error {
 	s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
 		"data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
 
-	// The roster is a directory of files, so an operator may edit it directly.
-	// Polling makes "drop a key in and it works" true without a restart. A
-	// failed reload keeps the previous snapshot and logs loudly rather than
-	// locking everyone out over a half-finished edit.
-	go s.watchRoster(ctx)
-
 	select {
 	case <-ctx.Done():
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -193,6 +205,12 @@ func (s *Server) watchRoster(ctx context.Context) {
 }
 
 func (s *Server) Close() error {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.Runs != nil {
+		_ = s.Runs.Close()
+	}
 	if s.Index != nil {
 		return s.Index.Close()
 	}

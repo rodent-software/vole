@@ -18,7 +18,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/server"
 )
 
@@ -63,13 +66,20 @@ type fixture struct {
 	writerID string
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureWith(t, nil) }
+
+// newFixtureWith allows a test to adjust configuration before the server starts,
+// which is how the CI tests get a short lease.
+func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	t.Helper()
 	cfg, err := config.Load("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.DataDir = t.TempDir()
+	if tweak != nil {
+		tweak(cfg)
+	}
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1691,6 +1701,209 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("valid workflow rejected: %s", errs)
 	}
+}
+
+// ---------- CI ----------
+
+// ciEnv is the environment a runner needs: the same key git would push with.
+func (f *fixture) ciEnv() []string {
+	sshCmd := "ssh -i " + f.keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+	return append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+}
+
+func (f *fixture) sshBase() string { return "ssh://git@" + f.sshAddr }
+
+// waitForRun polls the queue until a run matches, because ingestion is a ticker.
+func (f *fixture) waitForRun(t *testing.T, within time.Duration, match func(*runs.Run) bool) *runs.Run {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	var last []*runs.Run
+	for time.Now().Before(deadline) {
+		list, err := f.srv.Runs.Recent(f.repo, 20)
+		if err == nil {
+			last = list
+			for _, r := range list {
+				if match(r) {
+					return r
+				}
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("no matching run after %s; saw %d run(s): %+v", within, len(last), last)
+	return nil
+}
+
+func workflowFile(body string) map[string]string {
+	return map[string]string{".vole/workflows/ci.yaml": body}
+}
+
+// TestPushRunsWorkflow is the end-to-end criterion: a push queues a job, a runner
+// leases it, executes the pinned steps and reports the log.
+func TestPushRunsWorkflow(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  test:
+    steps:
+      - name: say hello
+        run: echo "hello from the runner"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	if queued.Job != "test" || len(queued.Steps) != 1 {
+		t.Fatalf("queued run = %+v", queued)
+	}
+	if queued.WorkflowSHA == "" {
+		t.Fatal("the workflow blob was not pinned; a later edit could change what runs")
+	}
+
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning })
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s (exit %d), log:\n%s", done.Status, done.ExitCode, done.Log)
+	}
+	if !strings.Contains(done.Log, "hello from the runner") {
+		t.Fatalf("log does not contain the step output:\n%s", done.Log)
+	}
+	if done.SHA != mustSHA(t, work) {
+		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
+	}
+}
+
+// TestKilledRunnerIsRequeued is the other half of the contract: killing a runner
+// mid-job returns the job to the queue and another runner finishes it.
+func TestKilledRunnerIsRequeued(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for a lease to expire and a janitor tick; slow under -race")
+	}
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  slow:
+    steps:
+      - name: hold the lease
+        run: sleep 8
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	first := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--dir", t.TempDir())
+	first.Env = f.ciEnv()
+	first.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	first.Stderr = io.Discard
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// It must actually own the job before we kill it, or the test proves nothing.
+	f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusRunning })
+	_ = syscall.Kill(-first.Process.Pid, syscall.SIGKILL)
+	_, _ = first.Process.Wait()
+
+	// The lease expires and the janitor puts the job back.
+	f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+
+	second := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	second.Env = f.ciEnv()
+	second.Stderr = io.Discard
+	if err := second.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = second.Process.Kill(); _, _ = second.Process.Wait() }()
+
+	done := f.waitForRun(t, 60*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("the retried run did not succeed: %s (exit %d)\n%s", done.Status, done.ExitCode, done.Log)
+	}
+	if done.Attempts < 2 {
+		t.Fatalf("attempts = %d; the job was not actually handed to a second runner", done.Attempts)
+	}
+}
+
+// TestQueuedRunUsesTheWorkflowItWasQueuedFrom: editing a workflow after a push
+// must not change what the already-queued run executes. The step list is pinned
+// when the run is created, from the blob that was pushed.
+func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  test:
+    steps:
+      - run: echo first-version
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push v1: %s", errs)
+	}
+	firstSHA := mustSHA(t, work)
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == firstSHA })
+
+	// Second push rewrites the workflow.
+	if err := os.WriteFile(filepath.Join(work, ".vole/workflows/ci.yaml"),
+		[]byte("version: 1\njobs:\n  test:\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "ci v2"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push v2: %s", errs)
+	}
+	secondSHA := mustSHA(t, work)
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == secondSHA })
+
+	// Run both jobs.
+	for i := 0; i < 2; i++ {
+		cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+		cmd.Env = f.ciEnv()
+		cmd.Stderr = io.Discard
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		_ = cmd.Wait()
+	}
+
+	first := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
+		return r.SHA == firstSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	second := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
+		return r.SHA == secondSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if !strings.Contains(first.Log, "first-version") || strings.Contains(first.Log, "second-version") {
+		t.Fatalf("the run queued from v1 executed something else:\n%s", first.Log)
+	}
+	if !strings.Contains(second.Log, "second-version") {
+		t.Fatalf("the run queued from v2 did not use its own workflow:\n%s", second.Log)
+	}
+}
+
+func mustSHA(t *testing.T, dir string) string {
+	t.Helper()
+	out, _, err := runGit(t, dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(out)
 }
 
 func mustRepo(t *testing.T, f *fixture) *repo.Meta {

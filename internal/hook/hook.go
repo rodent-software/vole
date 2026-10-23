@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/requests"
+	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/workflow"
 )
 
@@ -30,6 +31,8 @@ type Config struct {
 	// SystemRepo, when set, is the roster repository, used only to render account
 	// ids as names in messages.
 	SystemRepo string
+	// SpoolDir receives one file per accepted ref update, for the CI queue.
+	SpoolDir string
 	// AuditPath receives lines about privileged metadata operations. Empty means
 	// no audit sink, which is only acceptable for tests.
 	AuditPath string
@@ -49,9 +52,7 @@ func PreReceive(cfg Config) int {
 	if cfg.In == nil {
 		cfg.In = strings.NewReader("")
 	}
-	// Clean first: receive-pack passes a path with a trailing separator, and
-	// filepath.Base("/x/y.git/") is ".".
-	m := &repo.Meta{Name: filepath.Base(filepath.Clean(cfg.RepoDir)), Dir: cfg.RepoDir}
+	m := &repo.Meta{Name: repoNameFromDir(cfg.RepoDir), Dir: cfg.RepoDir}
 	a, err := m.ACL()
 	if err != nil {
 		reject(cfg.Out, "cannot read repository access rules: %v", err)
@@ -354,6 +355,18 @@ func touchesWorkflows(g *gitx.Repo, c change) (bool, error) {
 	return false, nil
 }
 
+// repoNameFromDir derives the repository name from the directory git handed the
+// hook. It cannot use the path as given: hooks run with GIT_DIR="." (relative to
+// the repository), and receive-pack may pass a trailing separator, so a bare
+// filepath.Base returns "." for both.
+func repoNameFromDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return strings.TrimSuffix(filepath.Base(abs), ".git")
+}
+
 // openNames returns a function rendering account ids as names, falling back to
 // the id when the roster is unavailable. Display only: nothing is authorized by
 // the result.
@@ -390,4 +403,33 @@ func short(sha string) string {
 
 func reject(w io.Writer, format string, args ...any) {
 	fmt.Fprintf(w, "vole: "+format+"\n", args...)
+}
+
+// PostReceive hands accepted ref updates to the CI queue by writing one file per
+// update into the spool directory. It runs after the refs have moved, so what it
+// records is what actually landed, and it never fails a push: a spool write that
+// does not happen costs a CI run, not a commit.
+func PostReceive(cfg Config) int {
+	if cfg.SpoolDir == "" {
+		return 0
+	}
+	sc := bufio.NewScanner(cfg.In)
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) != 3 {
+			continue
+		}
+		old, next, ref := fields[0], fields[1], fields[2]
+		event := runs.Event{
+			Repo: repoNameFromDir(cfg.RepoDir),
+			Ref:  ref,
+			Old:  old,
+			New:  next,
+			At:   time.Now().UTC().Format(time.RFC3339Nano),
+		}
+		if err := runs.WriteSpool(cfg.SpoolDir, event); err != nil {
+			fmt.Fprintf(cfg.Out, "vole: could not queue CI for %s: %v\n", ref, err)
+		}
+	}
+	return 0
 }

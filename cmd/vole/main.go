@@ -75,6 +75,7 @@ Usage:
   vole request update <id> --head <rev>
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
+  vole runner --remote ssh://git@host:port
   vole workflow check [--dir path]
   vole workflow list [--dir path]
 
@@ -110,6 +111,8 @@ func run(args []string) error {
 		return cmdRequest(args[1:])
 	case "workflow":
 		return cmdWorkflow(args[1:])
+	case "runner":
+		return cmdRunner(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
 	case "version", "-v", "--version":
@@ -611,12 +614,24 @@ func cmdIndex(args []string) error {
 // cmdHook runs inside a git push. It must never be optimistic: anything it
 // cannot verify is a rejection.
 func cmdHook(args []string) error {
-	if len(args) == 0 || args[0] != "pre-receive" {
-		return errors.New("usage: vole hook pre-receive")
+	if len(args) == 0 {
+		return errors.New("usage: vole hook pre-receive|post-receive")
 	}
 	dir := os.Getenv("GIT_DIR")
 	if dir == "" {
 		dir = "."
+	}
+	if args[0] == "post-receive" {
+		hook.PostReceive(hook.Config{
+			RepoDir:  dir,
+			SpoolDir: os.Getenv("VOLE_SPOOL"),
+			In:       os.Stdin,
+			Out:      os.Stderr,
+		})
+		return nil
+	}
+	if args[0] != "pre-receive" {
+		return usagef("unknown hook %q", args[0])
 	}
 	maxBlob := int64(0)
 	if v := os.Getenv("VOLE_MAX_BLOB"); v != "" {

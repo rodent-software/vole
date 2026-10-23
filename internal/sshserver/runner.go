@@ -1,0 +1,147 @@
+package sshserver
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/rodent-software/vole/internal/acl"
+	"golang.org/x/crypto/ssh"
+)
+
+// The runner protocol.
+//
+// A runner connects over the same SSH transport as everything else, so it
+// authenticates with a key and needs no token: the account it connects as decides
+// which repositories it may run jobs for. One JSON object per line, one reply per
+// request, on a single channel.
+//
+//	{"op":"lease"}                              -> {"run":{...}} or {}
+//	{"op":"heartbeat","run":"<id>","log":"..."} -> {"ok":true|false}
+//	{"op":"finish","run":"<id>","exit":0}       -> {"ok":true|false}
+//
+// "ok":false means the lease is gone — another runner has the job — and the runner
+// must stop rather than report a result nobody will record.
+
+type runnerRequest struct {
+	Op   string `json:"op"`
+	Run  string `json:"run"`
+	Log  string `json:"log"`
+	Exit int    `json:"exit"`
+}
+
+type runnerStep struct {
+	Name    string `json:"name"`
+	Run     string `json:"run"`
+	Timeout string `json:"timeout"`
+}
+
+type runnerJob struct {
+	ID       string       `json:"id"`
+	Repo     string       `json:"repo"`
+	SHA      string       `json:"sha"`
+	Branch   string       `json:"branch"`
+	Workflow string       `json:"workflow"`
+	Job      string       `json:"job"`
+	Steps    []runnerStep `json:"steps"`
+}
+
+type runnerReply struct {
+	Op    string     `json:"op"`
+	Error string     `json:"error,omitempty"`
+	Run   *runnerJob `json:"run,omitempty"`
+	OK    bool       `json:"ok"`
+	Lease int        `json:"lease,omitempty"`
+}
+
+// serveRunner answers one runner session until it disconnects.
+func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
+	defer ch.Close()
+	cfg := s.cfg
+	if cfg.Runs == nil {
+		_ = json.NewEncoder(ch).Encode(runnerReply{Op: "error", Error: "the run queue is not configured on this server"})
+		return
+	}
+	dec := json.NewDecoder(ch)
+	enc := json.NewEncoder(ch)
+	owner := accountID
+	cfg.Log.Info("runner connected", "user", user)
+
+	for {
+		var req runnerRequest
+		if err := dec.Decode(&req); err != nil {
+			return // disconnected
+		}
+		switch req.Op {
+		case "lease":
+			// A runner may only run jobs for repositories it administers: running a
+			// job executes that repository's code, which is a bigger power than
+			// writing to it.
+			repos, err := s.runnableRepos(accountID)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
+				continue
+			}
+			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, time.Now().UTC())
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
+				continue
+			}
+			if run == nil {
+				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
+				continue
+			}
+			job := &runnerJob{
+				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Branch: run.Branch,
+				Workflow: run.Workflow, Job: run.Job,
+			}
+			for _, st := range run.Steps {
+				job.Steps = append(job.Steps, runnerStep{Name: st.Name, Run: st.Run, Timeout: st.Timeout})
+			}
+			cfg.Log.Info("runner leased a job", "user", user, "repo", run.Repo,
+				"job", run.Job, "sha", run.SHA[:8], "run", run.ID, "attempt", run.Attempts)
+			_ = enc.Encode(runnerReply{Op: "lease", OK: true, Run: job, Lease: int(cfg.Lease.Seconds())})
+
+		case "heartbeat":
+			ok, err := cfg.Runs.Heartbeat(req.Run, owner, req.Log, cfg.Lease, time.Now().UTC())
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
+				continue
+			}
+			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
+
+		case "finish":
+			ok, err := cfg.Runs.Finish(req.Run, owner, req.Exit, req.Log, time.Now().UTC())
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
+			}
+			cfg.Log.Info("run finished", "user", user, "run", req.Run, "exit", req.Exit, "recorded", ok)
+			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
+
+		case "ping":
+			_ = enc.Encode(runnerReply{Op: "ping", OK: true})
+
+		default:
+			_ = enc.Encode(runnerReply{Op: req.Op, Error: "unknown op"})
+		}
+	}
+}
+
+// runnableRepos lists the repositories this account may execute jobs for.
+func (s *Server) runnableRepos(accountID string) ([]string, error) {
+	repos, err := s.cfg.Repos.List()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range repos {
+		a, err := m.ACL()
+		if err != nil {
+			continue // a repository without readable rules grants nothing
+		}
+		if a.Can(accountID, acl.Admin) {
+			out = append(out, m.Name)
+		}
+	}
+	return out, nil
+}

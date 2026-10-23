@@ -28,6 +28,7 @@ import (
 
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 )
 
 const serverVersion = "SSH-2.0-vole"
@@ -40,6 +41,12 @@ type Config struct {
 	MaxBlobBytes int64
 	// AuditPath is handed to hooks so privileged operations can be recorded.
 	AuditPath string
+	// SpoolDir is where post-receive drops accepted push events.
+	SpoolDir string
+	// Runs is the CI queue, served to runners over the vole-runner verb.
+	Runs *runs.Store
+	// Lease is how long a runner may hold a job without a heartbeat.
+	Lease time.Duration
 }
 
 type Server struct {
@@ -182,6 +189,15 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		refuse("malformed command")
 		return
 	}
+	// The CI runner is the one non-git verb. It reuses the same key identity rather
+	// than introducing a token, and it is a stream: the runner leases jobs and
+	// reports results over this channel.
+	if len(argv) == 1 && argv[0] == "vole-runner" {
+		req.Reply(true, nil)
+		s.serveRunner(ch, user, accountID)
+		exit(ch, 0)
+		return
+	}
 	if len(argv) != 2 {
 		refuse("only git-upload-pack and git-receive-pack are available")
 		return
@@ -251,6 +267,7 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
 		"VOLE_AUDIT="+s.cfg.AuditPath,
 		"VOLE_SYSTEM_REPO="+s.cfg.Identity.Dir(),
+		"VOLE_SPOOL="+s.cfg.SpoolDir,
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}
 	cmd.Stdout = struct{ io.Writer }{ch}

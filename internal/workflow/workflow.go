@@ -55,7 +55,10 @@ type Job struct {
 }
 
 type Workflow struct {
-	Path     string
+	Path string
+	// BlobSHA identifies the exact file contents queued for a run, so a workflow
+	// edited after enqueue cannot change what an already-queued job executes.
+	BlobSHA  string
 	Version  int
 	Branches []string
 	Jobs     []Job
@@ -255,6 +258,36 @@ func firstLine(s string) string {
 		s = s[:57] + "..."
 	}
 	return s
+}
+
+// At loads and validates the workflows in a git tree, with the blob id of each
+// file so a run can be pinned to the version it was queued from.
+func At(g *gitx.Repo, commit string) ([]*Workflow, []string) {
+	if commit == "" || commit == gitx.ZeroSHA {
+		return nil, nil
+	}
+	blobs, err := g.LsTreeR(commit)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("cannot read %s: %v", Dir, err)}
+	}
+	files := map[string]string{}
+	shas := map[string]string{}
+	for _, e := range blobs {
+		if !strings.HasPrefix(e.Name, Dir+"/") {
+			continue
+		}
+		data, err := g.BlobBySHA(e.SHA)
+		if err != nil {
+			return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+		}
+		files[e.Name] = string(data)
+		shas[e.Name] = e.SHA
+	}
+	wfs, problems := Check(files)
+	for _, wf := range wfs {
+		wf.BlobSHA = shas[wf.Path]
+	}
+	return wfs, problems
 }
 
 // ValidateTree checks the workflows in a git tree. Called from pre-receive, so a

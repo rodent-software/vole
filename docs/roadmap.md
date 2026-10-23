@@ -245,9 +245,18 @@ names, timeouts beyond the cap, files in subdirectories, non-YAML names. `vole w
 check` runs the same validator locally. Workflows carry `version`, branch filters
 (globs, default all) and jobs of shell steps with per-step timeouts.
 
+✅ **Slice 2 — queue and runner.** `post-receive` spools one file per accepted ref
+update; the server ingests them into `data/runs.db` (unique on repo+ref+sha+workflow+job,
+so re-reading the spool never double-queues) and pins each run to the commit and the
+workflow blob it came from. `vole runner` connects over SSH with the user's key — no
+token — long-polls for a lease, checks the commit out, runs the steps with per-step
+timeouts, heartbeats while it works and reports the exit code and log. A lease that
+expires returns the job to the queue; a job that kills five runners is failed.
+
 Remaining:
 
-- Queue and runner (next slice, below)
+- Statuses on change requests and required-check gating (slice 3)
+- Run records committed to a ref and signed by the instance key (Phase 7)
 - Push-event queue persisted in SQLite, with at-least-once delivery
 - Runner protocol: `vole runner` registers, long-polls for work, leases a job, heartbeats;
   an expired lease requeues the job
@@ -257,10 +266,11 @@ Remaining:
 - Statuses surfaced on CRs and satisfying required-check gating from Phase 3
 - Log and artifact storage onto the content-addressed store (shared with Phase 5)
 
-**Exit criteria:** a push runs a pipeline end-to-end; killing a runner mid-job results in
-the job being requeued and completing on another runner; a run record can be verified
-against the SHA it claims; a workflow that mutates its own definition mid-run still executes
-the version it was queued with.
+**Exit criteria:** a push runs a pipeline end-to-end ✅; killing a runner mid-job results in
+the job being requeued and completing on another runner ✅; a workflow that mutates its
+own definition mid-run still executes the version it was queued with ✅ (steps are pinned
+at enqueue); a run record can be verified against the SHA it claims — the record carries
+it, but signing is Phase 7.
 
 ### Phase 5 — LFS
 
