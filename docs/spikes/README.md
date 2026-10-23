@@ -9,6 +9,7 @@ decision it produced. Nothing here ships; the code exists to be re-run.
 | [ref-cas](ref-cas/README.md) | Can metadata be commits on sidecar refs, and at what rate? | Yes. Sharded + batched: 6,966/s at 2k entities, 25,637/s at 20k. A single ref is 30/s and decays. |
 | [smart-http](smart-http/README.md) | Is `git http-backend` as a subprocess correct and fast enough? | Yes. Hook messages propagate, aborts are clean. 1 GiB push peaks 1.13 GB RSS — needs a size cap. |
 | [tree-serving](tree-serving/README.md) | Can sites be served straight from git trees? | Yes. Cold 1.2 ms p50 from git; 170k req/s warm with an 18 MiB cache. No export step needed. |
+| [archive-streaming](archive-streaming/README.md) | Can release tarballs be generated per request instead of stored? | Yes. Real repo 54 ms plain / 221 ms gzipped, byte-identical across runs and clones. gzip is 14× slower than zstd and its level knob does nothing. |
 
 Run any of them with:
 
@@ -16,6 +17,8 @@ Run any of them with:
 go run ./ref-cas -n 2000
 go run ./smart-http -sizemb 1024
 go run ./tree-serving -files 10000 -conc 16 -reqs 4000
+go run ./archive-streaming -build-fixture /tmp/fix -files 20000 -dirs 200 -binarymb 2
+go run ./archive-streaming -repo /tmp/fix -rev HEAD
 ```
 
 Shared conventions worth keeping if these are ever rewritten:
