@@ -499,7 +499,9 @@ func cmdACL(args []string) error {
 		return errors.New("usage: vole acl show|set|default|protect|checks|approvals|runners")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag())
+	f, err := parseFlags(args[1:], configFlag(),
+		flagSpec{long: "add", boolean: true}, flagSpec{long: "remove", boolean: true},
+		flagSpec{long: "clear", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -509,6 +511,9 @@ func cmdACL(args []string) error {
 	}
 	defer st.Close()
 
+	if sub != "runners" && (f.has("add") || f.has("remove") || f.has("clear")) {
+		return usagef("--add, --remove and --clear are for `acl runners`")
+	}
 	if len(f.rest) == 0 {
 		return usagef("repository name required")
 	}
@@ -632,41 +637,64 @@ func cmdACL(args []string) error {
 		return nil
 
 	case "runners":
-		// `runners <repo>` shows the allowlist. Bare names replace it, `+name` adds,
-		// and `none` clears it back to admins-only — the word `acl set` already uses
-		// for "no role".
-		//
-		// There is deliberately no `-name`: revoking trust is the operation where
-		// being made to state the whole list is a feature, and it is the same shape
-		// as `acl protect`. The list is printed after every change, so a name dropped
-		// by accident is visible at once.
-		if len(f.rest) < 2 {
+		// `runners <repo>` lists the allowlist and `<name>...` replaces it, the same
+		// shape as `acl protect`. `--add` and `--remove` change it one name at a time
+		// and `--clear` empties it, which is how git edits a list (`config --add`,
+		// `config --unset-all`, `remote set-url --add`) rather than with signs.
+		edits := 0
+		for _, b := range []string{"add", "remove", "clear"} {
+			if f.has(b) {
+				edits++
+			}
+		}
+		if edits > 1 {
+			return usagef("use one of --add, --remove or --clear")
+		}
+		names := f.rest[1:]
+		if len(names) == 0 && !f.has("clear") {
 			printRunners(st, a, m.Name)
 			return nil
 		}
-		args := f.rest[1:]
 		var next []string
 		switch {
-		case len(args) == 1 && strings.EqualFold(args[0], "none"):
+		case f.has("clear"):
+			if len(names) > 0 {
+				return usagef("--clear takes no names: it empties the list")
+			}
 			// next stays empty
-		case strings.HasPrefix(args[0], "+"):
+		case f.has("add"), f.has("remove"):
+			if len(names) == 0 {
+				return usagef("--add and --remove need at least one account")
+			}
 			next = append(next, a.Runners...)
-			for _, arg := range args {
-				if !strings.HasPrefix(arg, "+") {
-					return usagef("%q: add names one at a time (`+name`) or replace the list with bare names, not both", arg)
-				}
-				id, err := runnerAccount(st, arg[1:])
+			for _, name := range names {
+				id, err := runnerAccount(st, name)
 				if err != nil {
 					return err
 				}
-				next = append(next, id)
+				if !f.has("remove") {
+					next = append(next, id)
+					continue
+				}
+				// `git config --unset` fails when there is nothing to unset, and so
+				// does this: a revoked trust that was never granted is a mistake
+				// worth hearing about.
+				kept, found := next[:0], false
+				for _, r := range next {
+					if r == id {
+						found = true
+						continue
+					}
+					kept = append(kept, r)
+				}
+				if !found {
+					return fmt.Errorf("%s is not a runner for %s", name, m.Name)
+				}
+				next = kept
 			}
 		default:
-			for _, arg := range args {
-				if arg == "" || strings.HasPrefix(arg, "-") {
-					return usagef("a runner needs an account name or id, not %q", arg)
-				}
-				id, err := runnerAccount(st, arg)
+			for _, name := range names {
+				id, err := runnerAccount(st, name)
 				if err != nil {
 					return err
 				}

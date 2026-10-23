@@ -2904,7 +2904,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	}
 
 	// Allow the account, through the command a host admin would use.
-	out, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", f.cfgFile(t))
+	out, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", f.cfgFile(t))
 	if err != nil {
 		t.Fatalf("acl runners: %v\n%s", err, errs)
 	}
@@ -2941,7 +2941,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	}
 
 	// Allowing it again is enough: nothing else changed, and nothing was lost.
-	if _, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", f.cfgFile(t)); err != nil {
+	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", f.cfgFile(t)); err != nil {
 		t.Fatalf("acl runners: %v\n%s", err, errs)
 	}
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
@@ -2965,13 +2965,21 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 		return a.Runners
 	}
 
-	if out, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", cfg); err != nil {
+	if out, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
 		t.Fatalf("add: %v\n%s", err, errs)
 	} else if !strings.Contains(out, "wilbur") {
 		t.Fatalf("add did not report the account:\n%s", out)
 	}
 	if got := runners(); len(got) != 1 || got[0] != f.accountID("wilbur") {
-		t.Fatalf("runners after +wilbur = %#v", got)
+		t.Fatalf("runners after --add wilbur = %#v", got)
+	}
+
+	// Adding again is a no-op rather than a duplicate in the file.
+	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
+		t.Fatalf("second add: %v\n%s", err, errs)
+	}
+	if got := runners(); len(got) != 1 {
+		t.Fatalf("a repeated --add duplicated the account: %#v", got)
 	}
 
 	// The owner is an admin, so they already count; naming them is legal but adds
@@ -2990,18 +2998,44 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 		t.Fatalf("runners after replacement = %#v", got)
 	}
 
-	// Revoking trust is a replacement, not an inverse operation, and `none` is how
-	// "back to admins only" is said — the same word `acl set` uses for no role.
-	if _, errs, err := f.cli("", "acl", "runners", f.repo, "none", "--config", cfg); err != nil {
+	// Removing somebody who is not on the list is an error, the way `git config
+	// --unset` refuses a key that is not set: a revocation that never happened
+	// should not look like one that did.
+	if _, errs, err := f.cli("", "acl", "runners", "--remove", f.repo, "wilbur", "--config", cfg); err == nil {
+		t.Fatalf("removing a non-runner was accepted:\n%s", errs)
+	} else if !strings.Contains(errs, "is not a runner for") {
+		t.Fatalf("the refusal does not say what happened:\n%s", errs)
+	}
+	if got := runners(); len(got) != 1 {
+		t.Fatalf("a refused removal changed the list: %#v", got)
+	}
+
+	// Removal is a flag, like `git config --unset`.
+	if _, errs, err := f.cli("", "acl", "runners", "--remove", f.repo, "keenan", "--config", cfg); err != nil {
+		t.Fatalf("remove: %v\n%s", err, errs)
+	}
+	if got := runners(); len(got) != 0 {
+		t.Fatalf("runners after --remove = %#v", got)
+	}
+
+	// And --clear returns to admins-only, which is where a new repository starts.
+	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
+		t.Fatalf("re-add: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.cli("", "acl", "runners", "--clear", f.repo, "--config", cfg); err != nil {
 		t.Fatalf("clear: %v\n%s", err, errs)
 	}
 	if got := runners(); len(got) != 0 {
-		t.Fatalf("runners after none = %#v", got)
+		t.Fatalf("runners after --clear = %#v", got)
+	}
+	// Two edits at once is a mistake, not a sequence.
+	if _, errs, err := f.cli("", "acl", "runners", "--add", "--clear", f.repo, "wilbur", "--config", cfg); err == nil {
+		t.Fatalf("--add --clear was accepted:\n%s", errs)
 	}
 
 	// An unknown account is refused rather than written as a typo that silently
 	// permits nobody.
-	_, errs, err := f.cli("", "acl", "runners", f.repo, "+nobody", "--config", cfg)
+	_, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "nobody", "--config", cfg)
 	if err == nil {
 		t.Fatalf("an unknown account was accepted:\n%s", errs)
 	}

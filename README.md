@@ -382,7 +382,8 @@ instance, which an instance-signed record never could be.
 
 A result counts only if the host allowed the account that reported it.
 `vole acl runners <demo> ci-runner-1` names the accounts whose builds this repository
-believes; bare names replace the list, `+name` adds, `none` goes back to admins only.
+believes. Names replace the list, `--add` and `--remove` change it a name at a time,
+and `--clear` goes back to admins only.
 Admins are implicit — they can edit the list, and a protected branch already lets them
 land anything without checks — so the list is about everybody else: **a writer running
 CI on their laptop does not turn a required check green.** Their result is still
