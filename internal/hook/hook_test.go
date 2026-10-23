@@ -142,21 +142,6 @@ func TestAnonymousCannotPush(t *testing.T) {
 	}
 }
 
-// TestMetadataRefsAreServerOwned is the one that matters most: refs/vole/* holds
-// the ACL itself, so a client that can write it can grant itself admin.
-func TestMetadataRefsAreServerOwned(t *testing.T) {
-	f := newFixture(t, "hello\n")
-	for _, ref := range []string{"refs/vole/acl", "refs/vole/issues/000"} {
-		code, out := f.run("owner", ref, 0)
-		if code == 0 {
-			t.Fatalf("owner was allowed to push %s", ref)
-		}
-		if !strings.Contains(out, "server-owned") {
-			t.Fatalf("message for %s should explain ownership, got: %s", ref, out)
-		}
-	}
-}
-
 func TestProtectedBranch(t *testing.T) {
 	f := newFixture(t, "hello\n")
 	f.setACL(func(a *acl.ACL) { a.Protected = []string{"refs/heads/main"} })
@@ -190,11 +175,16 @@ func TestOversizedBlobRejected(t *testing.T) {
 
 func TestArbitraryRefsRejected(t *testing.T) {
 	f := newFixture(t, "hello\n")
-	code, out := f.run("owner", "refs/notes/commits", 0)
-	if code == 0 {
-		t.Fatal("push to an unrelated ref namespace was allowed")
-	}
-	if !strings.Contains(out, "only refs/heads") {
-		t.Fatalf("unclear message: %s", out)
+	// refs/vole is no longer server state (access rules moved into the database), but it
+	// is still not a branch or a tag, so it is refused by the same rule as any other
+	// namespace rather than by a rule of its own.
+	for _, ref := range []string{"refs/notes/commits", "refs/vole/acl", "refs/vole/anything"} {
+		code, out := f.run("owner", ref, 0)
+		if code == 0 {
+			t.Fatalf("push to %s was allowed", ref)
+		}
+		if !strings.Contains(out, "only refs/heads/*") {
+			t.Fatalf("%s: unclear message: %s", ref, out)
+		}
 	}
 }

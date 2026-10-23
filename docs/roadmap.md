@@ -120,8 +120,11 @@ Deviations from the original plan, and why:
 - **`pre-receive` only, no `update` hook.** One enforcement point with
   all-or-nothing semantics; it is what makes "a rejected push moves no refs"
   true by construction.
-- **`refs/vole/*` is rejected for client pushes.** The ACL lives there, so
-  permitting client writes would let a writer self-grant admin.
+- **Only branches and tags are writable.** A push to `refs/notes/*`, `refs/vole/*` or
+  any other namespace is refused. `refs/vole/*` used to have a rule of its own because
+  the ACL lived there, where a client write would have been a self-granted admin; when
+  the rules moved to `data/users.db` the namespace emptied and the special case went
+  with it.
 - **The roster is a SQLite database, not a repository and not a key directory.**
   Its first shape was `refs/heads/main` in `data/system.git`; the second was
   `data/trusted_keys/<user>.keys` files. The git version paid for a commit, a CAS
@@ -875,7 +878,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | Push size cap + concurrency semaphore in Phase 1 | Spike B: 1 GiB push peaked at 1.13 GB git-child RSS |
 | 2026-10-22 | Static sites served from trees, no export step | Spike C: cold 1.2 ms p50; 170k req/s warm with an 18.5 MiB cache |
 | 2026-10-22 | `pre-receive` is the only policy hook | One enforcement point; all-or-nothing, so a refusal can never half-apply |
-| 2026-10-22 | Clients may not push `refs/vole/*` | The ACL lived there, and allowing it would let a writer self-grant admin. The prefix stays refused as a guard even though nothing is written there now (see the 2026-10-23 row about `data/users.db`) |
+| 2026-10-22 | Clients may not push `refs/vole/*` (superseded 2026-10-23: the namespace is unused and the general rule covers it) | The ACL lived there, and allowing it would let a writer self-grant admin. Once the rules moved to `data/users.db` nothing was stored there, so the special case went rather than being kept as a guard: `refs/vole/*` is refused now because it is not a branch or a tag, the same rule that refuses `refs/notes/*` |
 | 2026-10-22 | SQLite via `modernc.org/sqlite` (two files: auth, index) | CGO-free single binary; the index file is disposable, auth is not |
 | 2026-10-22 | Bad credentials return 401 with a challenge | 403 leaked repo existence and suppressed client retry |
 | 2026-10-22 | Writes move to SSH; HTTP becomes anonymous read-only | Removes password storage, login, sessions and the token table outright |

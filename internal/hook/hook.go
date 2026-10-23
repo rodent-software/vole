@@ -141,13 +141,10 @@ func PreReceive(cfg Config) int {
 	}
 	var problems []string
 	for _, c := range changes {
-		// Metadata refs belong to the server. Letting a client write refs/vole/*
-		// would let them grant themselves access by pushing a new acl.json.
-		if strings.HasPrefix(c.ref, "refs/vole/") {
-			problems = append(problems, fmt.Sprintf(
-				"%s is server-owned and cannot be pushed to", c.ref))
-			continue
-		}
+		// Only branches and tags are writable. The namespace beside them used to hold
+		// the ACL; nothing lives there now (see the access package), so it needs no rule
+		// of its own — the rule below already covers every ref that is not a branch or a
+		// tag.
 		if !strings.HasPrefix(c.ref, "refs/heads/") && !strings.HasPrefix(c.ref, "refs/tags/") {
 			problems = append(problems, fmt.Sprintf(
 				"%s: only refs/heads/* and refs/tags/* may be pushed", c.ref))
