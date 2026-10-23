@@ -41,6 +41,9 @@ Explicitly **not** built. Each is additive later; none is load-bearing for the c
 - Federation, peer replication, cross-instance search, global entity IDs
 - SSH transport (HTTP + PATs first; SSH keys are Phase 7 work if demanded)
 - Container-isolated CI steps (shell steps only in v1)
+- Per-repository custom domains and certificate issuance: an instance owns one domain
+  and terminates TLS in front of it, so sites are subdomains of that domain and
+  inheriting the certificate is the whole story
 - Horizontal scaling, HA, multi-writer Postgres
 - Kubernetes deployment story
 
@@ -338,7 +341,7 @@ the client's own pre-push check cannot stand in for the server's rule); GC never
 collects an object reachable from a live ref (tested against an object reachable only
 through history, and against an archived CI log).
 
-### Phase 6 — Site hosting
+### Phase 6 — Site hosting — ✅ complete
 
 ✅ **Slice 1 — the tree is the site.** A repository's `pages` branch is served
 directly out of git at `<repo>.<pages_domain>`: no export step, no build to drift.
@@ -359,18 +362,29 @@ file server and one that feels like a database. Resolving the repository and its
 per request cost 3.8 ms, because it spawned three `git` subprocesses; that is why both
 are resolved once per memo window.)
 
-Remaining:
+Decisions:
 
-- Custom domains per repository, and automatic TLS (ACME) for them
-- A per-repository pages ref; today `pages_ref` is one setting for the instance
-- The `pages` branch has no review story of its own: it is a normal branch, so
-  protecting it is `vole acl protect`
+- **Per-repository custom domains and ACME are dropped, not deferred.** An instance
+  already owns one domain and terminates TLS in front of it; sites inherit both from
+  the forge. Asking Vole to request certificates would add an ACME client, a
+  challenge listener and a DNS story to solve a problem the operator solved once
+  already. `pages_domain` is the single setting: point it at the forge's own domain
+  and every repository's site is a subdomain of it.
+- The proxy must preserve the `Host` header (`proxy_set_header Host $host` in nginx,
+  the default in Caddy). `Host` is how a request names its site; nothing else routes.
+- A per-repository pages ref is not planned. One ref name for the instance keeps the
+  mental model to one line, and a repository that wants a different branch can say so
+  by pushing to `pages`.
+- The site branch is a normal branch with no review story of its own: protecting it
+  is `vole acl protect`, and a site change is reviewed exactly like code.
 
 **Exit criteria:** a pushed doc tree is live in under 5 seconds ✅ (measured: pushed
-over SSH, served on the site host, polled until the new bytes appeared); conditional
-requests return `304` ✅; a custom domain gets a certificate with no manual steps ❌
-(needs the ACME slice); serving a repo with a path-traversal-shaped filename is safe ✅
-(and so is a traversal-shaped *request*).
+over SSH, served on the site host, polled until the new bytes appeared, 1.4 s);
+conditional requests return `304` ✅; serving a repo with a path-traversal-shaped
+filename is safe ✅ (and so is a traversal-shaped *request*). The former criterion
+"a custom domain gets a certificate with no manual steps" is withdrawn: certificates
+are terminated in front of the instance, and a site is a subdomain of the domain that
+certificate already covers.
 
 ### Phase 7 — Signing and audit
 

@@ -117,6 +117,8 @@ func Sample() string {
 data_dir = "./data"
 
 # Read-only: the web UI and anonymous git clone.
+# TLS is not Vole's job: terminate it in a proxy in front of this address and keep
+# the Host header intact, because site requests are routed by hostname.
 http_addr = "127.0.0.1:8080"
 
 # The only write transport. Identity is the SSH key presented at handshake.

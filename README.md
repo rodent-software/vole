@@ -18,7 +18,7 @@ See [docs/roadmap.md](docs/roadmap.md) for the phased implementation plan.
 
 ## Status
 
-**Phases 1–5 are implemented.** Vole is a working forge: writes go over SSH and are
+**Phases 1–6 are implemented.** Vole is a working forge: writes go over SSH and are
 authenticated by your key; reads are open.
 
 Working today:
@@ -59,8 +59,7 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: custom site domains and their TLS certificates, workflow artifact uploads,
-signature verification, LFS locking.
+Not yet: workflow artifact uploads, signature verification, LFS locking.
 
 ## Try it
 
@@ -243,6 +242,22 @@ redirects. Responses carry the blob sha as `ETag` and the commit time as
 there is no session for an anonymous reader to authenticate with, so it answers `404`
 exactly like its clone URL does. Visibility and the branch tip are re-read once a
 second, so publishing or unpublishing a site takes effect within that window.
+
+Sites are subdomains of the instance's own domain, so they ride the certificate you
+already have. Terminate TLS in front of `http_addr` and make sure the proxy preserves
+the `Host` header — `Host` is the only thing that says which site a request is for:
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name *.forge.example.com;      # the forge and every site
+  location / {
+    proxy_set_header Host $host;        # required: pages route on it
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8080;
+  }
+}
+```
 
 ## Backup
 
