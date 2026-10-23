@@ -131,6 +131,35 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	added, removed := diffSummary(files)
+
+	// Would it land? A diff says what changed; it cannot say whether the branch
+	// still merges. merge-tree answers that in memory, so the reviewer sees "this
+	// needs a rebase" before anybody approves — and the answer is only claimed
+	// when the question could actually be asked (base branch present, head
+	// reachable), because a page that says "clean" when it did not check is worse
+	// than one that says nothing.
+	var conflicts []string
+	mergeChecked := false
+	if req.Open() && req.Head != "" {
+		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil && tip != "" {
+			if paths, err := m.Git().MergeConflicts(tip, req.Head); err == nil {
+				conflicts, mergeChecked = paths, true
+			}
+		}
+	}
+	// How many approvals the gate wants, and how many currently apply. The page
+	// used to show the approvals and leave the requirement to memory.
+	required := 0
+	if a, err := m.ACL(); err == nil {
+		required = a.RequiredApprovals()
+	}
+	current := 0
+	for _, a := range approvals {
+		if a.Current {
+			current++
+		}
+	}
+
 	w.render(rw, "request", struct {
 		Page
 		Name          string
@@ -143,7 +172,12 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		Removed       int
 		Truncated     bool
 		AlreadyMerged bool
+		Conflicts     []string
+		MergeChecked  bool
+		Required      int
+		Current       int
 	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
 		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks,
-		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged}, 0)
+		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged,
+		Conflicts: conflicts, MergeChecked: mergeChecked, Required: required, Current: current}, 0)
 }

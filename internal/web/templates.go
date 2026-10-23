@@ -56,6 +56,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 .diff tr.add td.ln{color:#3fb950}
 .diff tr.del{background:rgba(248,81,73,.10)}
 .diff tr.del td.ln{color:var(--bad)}
+.conflict{color:var(--bad)}
 .diff tr.hunk td{color:var(--muted);background:var(--card);padding:.25rem .5rem;font-size:.78rem}
 .diff .binary{padding:.7rem .8rem;color:var(--muted);font-size:.85rem}
 </style>
@@ -399,6 +400,9 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 {{if .Description}}<div class="markdown">{{.Description}}</div>{{end}}
 
 <h2>Approvals</h2>
+{{if .Required}}<p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
+{{else}}<p class="muted">This repository requires no approvals: only an admin may push.</p>
+{{end}}
 {{if .Approvals}}
 <table>
   <tr><th>Approver</th><th>Head approved</th><th>Base</th><th>Status</th><th>When</th></tr>
@@ -432,6 +436,12 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 {{end}}
 
 <h2>What would land</h2>
+{{if .MergeChecked}}{{if .Conflicts}}
+<p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
+{{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
+{{else}}
+<p class="muted">Merges into {{.Request.Base}} cleanly.</p>
+{{end}}{{end}}
 {{if .AlreadyMerged}}
 <p class="muted">Already merged into {{.Request.Base}}.</p>
 {{else if .Files}}

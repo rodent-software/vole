@@ -236,10 +236,19 @@ git push origin feature:refs/heads/main
 ```
 
 The request page shows what would land — the diff against the merge base, the CI
-checks for the head, and who has approved which commit — so a review does not start
-with a clone. The push is refused unless the new tip *is* the approved commit, or is a
+checks for the head, how many approvals are required and who has approved which
+commit — so a review does not start with a clone. It also answers the one question a
+diff cannot: whether the branch still **merges** ("this branch no longer merges into
+main cleanly: `code.txt`"), computed with `git merge-tree` in memory, so a branch that
+needs a rebase is visible before anybody approves it. That answer is shown, never
+enforced, and it is left out entirely when the question cannot be asked — a base
+branch that no longer exists, or a head that was never pushed. The push is refused
+unless the new tip *is* the approved commit, or is a
 merge whose parents are the branch tip and the approved commit. That second shape is why
 "merge, then push" works while "append a commit and call it approved" does not.
+
+`vole request show <id>` prints the same `merge:` line from a clone, and says so when
+the head is not in the clone rather than guessing.
 
 ```sh
 vole acl protect demo refs/heads/main   # protect a branch

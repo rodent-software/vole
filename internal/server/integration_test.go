@@ -1051,6 +1051,117 @@ func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 	}
 }
 
+// TestRequestPageSaysWhenItWouldConflict: a diff says what changed, never whether
+// the branch still merges, and this page is where an approval is decided. The
+// answer comes from `git merge-tree` in the repository — nothing is written — and
+// it is only claimed when the question could actually be asked.
+func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"code.txt": "a\nb\nc\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	// The feature branch changes the middle line...
+	feature, head := f.cloneWithChange(t, map[string]string{"code.txt": "a\nFEATURE\nc\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	// ...and main moves the same line before anybody reviews it.
+	if err := os.WriteFile(filepath.Join(base, "code.txt"), []byte("a\nMAIN\nc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, base, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, base, "commit", "-qm", "main moves too"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("second main push: %s", errs)
+	}
+
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "why this change\n"),
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	if code != 200 {
+		t.Fatalf("request page: %d", code)
+	}
+	if !strings.Contains(body, "no longer merges into main cleanly") || !strings.Contains(body, "code.txt") {
+		t.Fatalf("the page did not report the conflict:\n%s", body)
+	}
+	// The requirement is on the page, not left to memory.
+	if !strings.Contains(body, "0 of 1 required approval(s)") {
+		t.Fatalf("the page does not state how many approvals are needed:\n%s", body)
+	}
+
+	// A branch that does merge says so, so silence means "could not check".
+	clean, cleanHead := f.cloneWithChange(t, map[string]string{"other.txt": "new file\n"}, "clean")
+	if _, errs, err := f.git(clean, "push", f.sshURL(f.repo), "HEAD:refs/heads/clean"); err != nil {
+		t.Fatalf("clean push: %s", errs)
+	}
+	const cleanID = "01M5JR2JK29KKMAA1T9MDNTR02"
+	if err := meta.apply(map[string]string{
+		"requests/" + cleanID + "/request.md": requestFile("main", cleanHead, "keenan", f.ownerID, "clean change\n"),
+	}, "clean request"); err != nil {
+		t.Fatalf("clean request push: %v", err)
+	}
+	if _, body := f.get("/r/" + f.repo + "/requests/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
+		t.Fatalf("a mergeable branch was not reported as clean:\n%s", body)
+	}
+
+	// The CLI asks the same question from the clone, and answers it while the head
+	// is reachable.
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	out, _, err := f.cli(clone, "request", "show", reqID)
+	if err != nil {
+		t.Fatalf("request show: %v", err)
+	}
+	if !strings.Contains(out, "CONFLICT with main in code.txt") {
+		t.Fatalf("the CLI did not report the conflict:\n%s", out)
+	}
+
+	// With the branch gone, the head is unreachable, and neither side claims
+	// anything: a page that says "clean" for a commit it could not load is worse
+	// than one that stays quiet.
+	if _, errs, err := f.git(clone, "push", f.sshURL(f.repo), ":refs/heads/feature"); err != nil {
+		t.Fatalf("delete branch: %s", errs)
+	}
+	fresh := filepath.Join(t.TempDir(), "fresh")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), fresh); err != nil {
+		t.Fatalf("fresh clone: %s", errs)
+	}
+	out, _, err = f.cli(fresh, "request", "show", reqID)
+	if err != nil {
+		t.Fatalf("request show: %v", err)
+	}
+	if !strings.Contains(out, "cannot check") || !strings.Contains(out, "git fetch") {
+		t.Fatalf("a clone without the head claimed something about the merge:\n%s", out)
+	}
+	// A request whose head was never pushed is the state the page must stay quiet
+	// about: the commit is not in the repository, so there is no merge to report.
+	const ghostID = "01M5JR2JK29KKMAA1T9MDNTR03"
+	if err := meta.apply(map[string]string{
+		"requests/" + ghostID + "/request.md": requestFile("main",
+			"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "keenan", f.ownerID, "ghost head\n"),
+	}, "ghost request"); err != nil {
+		t.Fatalf("ghost request push: %v", err)
+	}
+	if code, body := f.get("/r/" + f.repo + "/requests/" + ghostID); code != 200 ||
+		strings.Contains(body, "no longer merges") || strings.Contains(body, "Merges into main cleanly.") {
+		t.Fatalf("the page claimed a merge result it could not compute (%d):\n%s", code, body)
+	}
+}
+
 func (f *fixture) serverIssues(t *testing.T) string {
 	t.Helper()
 	out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),

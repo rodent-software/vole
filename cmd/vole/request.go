@@ -150,6 +150,9 @@ func cmdRequest(args []string) error {
 		fmt.Printf("author:  %s\n", r.Author)
 		fmt.Printf("base:    %s\n", r.Base)
 		fmt.Printf("head:    %s\n", r.Head)
+		if line := mergeLine(c, r); line != "" {
+			fmt.Printf("merge:   %s\n", line)
+		}
 		if len(r.Approvals) == 0 {
 			fmt.Printf("approved: (none)\n")
 		}
@@ -256,6 +259,37 @@ func cmdRequest(args []string) error {
 		return c.commitAndPush(noPush, reapply)
 	}
 	return usagef("unknown request subcommand %q", sub)
+}
+
+// mergeLine answers the question the review page answers, from the clone: does
+// this head still merge into its base? It says nothing it cannot check, and says
+// so when the head has not been fetched — a reviewer who has not run `git fetch`
+// should learn that rather than read an unchecked branch as clean.
+func mergeLine(c *branchCLI, r *requests.Request) string {
+	if !r.Open() || r.Head == "" {
+		return ""
+	}
+	if head, _ := c.git.RevParse(r.Head); head == "" {
+		return fmt.Sprintf("cannot check: %s is not in this clone (git fetch %s)", shortID(r.Head), c.remote)
+	}
+	base := ""
+	for _, ref := range []string{"refs/remotes/" + c.remote + "/" + r.Base, "refs/heads/" + r.Base} {
+		if sha, _ := c.git.RevParse(ref); sha != "" {
+			base = sha
+			break
+		}
+	}
+	if base == "" {
+		return ""
+	}
+	paths, err := c.git.MergeConflicts(base, r.Head)
+	if err != nil {
+		return ""
+	}
+	if len(paths) > 0 {
+		return fmt.Sprintf("CONFLICT with %s in %s — rebase before landing", r.Base, strings.Join(paths, ", "))
+	}
+	return fmt.Sprintf("clean against %s", r.Base)
 }
 
 // resolveHead turns a branch, tag or commit into the full id the approval will
