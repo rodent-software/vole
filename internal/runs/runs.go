@@ -158,7 +158,18 @@ CREATE TABLE IF NOT EXISTS run_logs (
   PRIMARY KEY (run_id, attempt)
 );
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
-CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil {
+CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);
+-- ref_cursors is the last tip of a ref whose work was queued. It is what lets the
+-- server ask the refs what is owed instead of trusting a spool file it may never
+-- have written: the ref is the durable statement that a commit is live, and a tip
+-- the queue has not seen is work owed.
+CREATE TABLE IF NOT EXISTS ref_cursors (
+  repo TEXT NOT NULL,
+  ref  TEXT NOT NULL,
+  sha  TEXT NOT NULL,
+  seen INTEGER NOT NULL,
+  PRIMARY KEY (repo, ref)
+);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -218,6 +229,59 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// Cursors returns the tip each of a repository's refs had when its work was last
+// queued. A ref that is missing has never been reconciled, which is treated as work
+// owed rather than as "nothing to do": the refs are the only durable statement that
+// a commit is live.
+func (s *Store) Cursors(repo string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT ref, sha FROM ref_cursors WHERE repo = ?`, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var ref, sha string
+		if err := rows.Scan(&ref, &sha); err != nil {
+			return nil, err
+		}
+		out[ref] = sha
+	}
+	return out, rows.Err()
+}
+
+// SetCursor records that repo's ref has been reconciled at sha. It is written after
+// the work is queued, never before: a cursor that moves ahead of the queue would
+// claim a tip had been handled when it had not.
+func (s *Store) SetCursor(repo, ref, sha string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO ref_cursors(repo, ref, sha, seen) VALUES (?,?,?,?)
+		ON CONFLICT(repo, ref) DO UPDATE SET sha = excluded.sha, seen = excluded.seen`,
+		repo, ref, sha, now.Unix())
+	return err
+}
+
+// DropCursor forgets a ref that no longer exists, so a branch recreated at a new tip
+// is not compared against a cursor for the branch that used to be there.
+func (s *Store) DropCursor(repo, ref string) error {
+	_, err := s.db.Exec(`DELETE FROM ref_cursors WHERE repo = ? AND ref = ?`, repo, ref)
+	return err
+}
+
+// ForgetRepo drops everything a deleted repository left in the queue: its ref
+// cursors, and the runs that were queued or leased for it. Those can never be
+// leased again (the repository is not in any runner's list) and have no record,
+// because they never happened, so nobody can rebuild them and nobody wants them.
+// Finished history stays: it is derived from records that still exist in the
+// repository, should one be created under the same name.
+func (s *Store) ForgetRepo(repo string) error {
+	if _, err := s.db.Exec(`DELETE FROM runs WHERE repo = ? AND status IN (?, ?)`,
+		repo, StatusQueued, StatusRunning); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM ref_cursors WHERE repo = ?`, repo)
+	return err
 }
 
 // Lease takes the oldest queued run in one of repos and hands it to owner until

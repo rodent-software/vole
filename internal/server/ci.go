@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/internal/id"
+	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/workflow"
 )
@@ -131,6 +132,97 @@ func (s *Server) enqueue(ev runs.Event) {
 				s.Log.Info("ci: queued", "repo", ev.Repo, "job", job.ID, "sha", commit[:8], "run", run.ID)
 			}
 		}
+	}
+}
+
+// reconcileSeconds is how often the queue is checked against the refs. The spool
+// delivers a push in well under a second; this is the safety net that makes the
+// promise eventually true when the spool file was never written.
+const reconcileSeconds = 30
+
+// watchRefs reconciles the queue from the refs once at startup and then on a timer.
+// The startup pass is why a queue that was deleted comes back without a 30-second
+// blind spot.
+func (s *Server) watchRefs(ctx context.Context) {
+	s.reconcileRefs()
+	t := time.NewTicker(reconcileSeconds * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.reconcileRefs()
+		}
+	}
+}
+
+// reconcileRefs queues work for every ref whose tip the queue has never seen.
+//
+// It is what makes the spool a latency optimisation instead of a promise. The hook
+// runs after the refs move and may fail to write its spool file without failing the
+// push (a crash between the two, a full disk), and `runs.db` can be deleted while
+// jobs are queued. Both are answered the same way: a ref tip is the durable
+// statement that a commit is live, so a tip no cursor has recorded is work owed.
+//
+// The trade is explicit: a tip nothing has ever recorded is queued, which includes
+// every branch of an instance whose queue was emptied. The unique index stops a tip
+// that already ran from running again once its row is restored from the records on
+// the metadata branch, and `vole index rebuild` restores exactly that.
+func (s *Server) reconcileRefs() {
+	repos, err := s.Repos.List()
+	if err != nil {
+		s.Log.Warn("ci: cannot list repositories to reconcile", "err", err)
+		return
+	}
+	now := time.Now().UTC()
+	reconciled := 0
+	for _, m := range repos {
+		cursors, err := s.Runs.Cursors(m.Name)
+		if err != nil {
+			s.Log.Warn("ci: cannot read ref cursors", "repo", m.Name, "err", err)
+			continue
+		}
+		refs, err := m.Git().ListRefs("refs/")
+		if err != nil {
+			s.Log.Warn("ci: cannot list refs", "repo", m.Name, "err", err)
+			continue
+		}
+		for ref, tip := range refs {
+			// The metadata branch carries human-authored entities and run records; the
+			// runner's own push of a record must not queue a build of the tool's data.
+			if ref == issues.Ref {
+				continue
+			}
+			if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {
+				continue
+			}
+			if held, ok := cursors[ref]; ok && held == tip {
+				continue
+			}
+			// enqueue re-checks the tip against the ref, so an event that raced with
+			// another push is dropped there rather than trusted here.
+			s.enqueue(runs.Event{
+				Repo: m.Name, Ref: ref, Old: cursors[ref], New: tip,
+				At: now.Format(time.RFC3339Nano),
+			})
+			// The cursor moves after the work is queued: it is a note that a tip was
+			// handled, not a claim about work that is about to be attempted.
+			if err := s.Runs.SetCursor(m.Name, ref, tip, now); err != nil {
+				s.Log.Warn("ci: cannot record a ref cursor", "repo", m.Name, "ref", ref, "err", err)
+			}
+			reconciled++
+		}
+		for ref := range cursors {
+			if _, ok := refs[ref]; !ok {
+				if err := s.Runs.DropCursor(m.Name, ref); err != nil {
+					s.Log.Warn("ci: cannot drop a stale cursor", "repo", m.Name, "ref", ref, "err", err)
+				}
+			}
+		}
+	}
+	if reconciled > 0 {
+		s.Log.Info("ci: reconciled refs with the queue", "refs", reconciled)
 	}
 }
 

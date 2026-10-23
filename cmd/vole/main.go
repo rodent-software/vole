@@ -517,6 +517,12 @@ func cmdRepo(args []string) error {
 		if e != nil {
 			_ = st.index.Remove(e.ID)
 		}
+		// A queue row or a ref cursor for a repository that no longer exists is a
+		// build of something nobody can clone; the queue is derived from the refs, so
+		// forgetting the cursors lets a new repository of the same name start clean.
+		if st.runs != nil {
+			_ = st.runs.ForgetRepo(f.rest[0])
+		}
 		fmt.Println("deleted")
 		return nil
 	}

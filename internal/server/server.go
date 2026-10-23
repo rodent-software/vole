@@ -136,6 +136,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	go s.watchRoster(s.ctx)
 	go s.watchSpool(s.ctx)
+	go s.watchRefs(s.ctx)
 	go s.watchLeases(s.ctx)
 	return s, nil
 }

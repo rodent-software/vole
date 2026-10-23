@@ -1,0 +1,202 @@
+// White-box tests for the reconciliation that makes the queue follow the refs.
+package server
+
+import (
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rodent-software/vole/internal/access"
+	"github.com/rodent-software/vole/internal/gitx"
+	"github.com/rodent-software/vole/internal/identity"
+	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
+)
+
+// reconcileHarness is the smallest server that can reconcile: the refs and the
+// queue. Everything else the Server holds is for serving, not for deciding what work
+// is owed.
+type reconcileHarness struct {
+	s    *Server
+	repo *repo.Meta
+	runs *runs.Store
+	dir  string
+}
+
+func newReconcileHarness(t *testing.T) *reconcileHarness {
+	t.Helper()
+	dir := t.TempDir()
+	if err := identity.Init(filepath.Join(dir, "users.db")); err != nil {
+		t.Fatal(err)
+	}
+	acls, err := access.Open(filepath.Join(dir, "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+
+	repos := repo.New(filepath.Join(dir, "repos"), "vole-under-test", acls)
+	if err := os.MkdirAll(repos.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, err := repos.Create("demo", "owner-id", "test repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := runs.Open(filepath.Join(dir, "runs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	log := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
+	return &reconcileHarness{
+		s:    &Server{Repos: repos, Runs: st, Log: log},
+		repo: m,
+		runs: st,
+		dir:  dir,
+	}
+}
+
+// commit pushes a tree containing a workflow to a ref, the way a push would.
+func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
+	t.Helper()
+	g := h.repo.Git()
+	blob, err := g.HashObject([]byte(workflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := g.MkTree([]gitx.Entry{{Mode: "100644", Type: "blob", SHA: blob, Name: "ci.yaml"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := g.MkTree([]gitx.Entry{{Mode: "040000", Type: "tree", SHA: file, Name: "workflows"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme, err := g.HashObject([]byte("demo\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := g.MkTree([]gitx.Entry{
+		{Mode: "040000", Type: "tree", SHA: dir, Name: ".vole"},
+		{Mode: "100644", Type: "blob", SHA: readme, Name: "README.md"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := g.CommitTree(root, "", "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(ref, commit); err != nil {
+		t.Fatal(err)
+	}
+	return commit
+}
+
+func (h *reconcileHarness) queued(t *testing.T) int {
+	t.Helper()
+	list, err := h.runs.Recent("demo", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list)
+}
+
+const testWorkflow = `version: 1
+jobs:
+  build:
+    steps:
+      - name: test
+        run: printf 'ok\n'
+`
+
+// A ref tip no cursor has recorded is work owed — that is the whole reason the queue
+// is reconciled from git rather than from the spool file a crash may have eaten.
+func TestReconcileQueuesATipTheQueueHasNeverSeen(t *testing.T) {
+	h := newReconcileHarness(t)
+	h.commit(t, "refs/heads/main", testWorkflow)
+
+	h.s.reconcileRefs()
+	if n := h.queued(t); n != 1 {
+		t.Fatalf("queued %d run(s) after reconciling, want 1", n)
+	}
+
+	// The cursor is the record that the tip was handled: a second pass must not queue
+	// the same work again.
+	h.s.reconcileRefs()
+	if n := h.queued(t); n != 1 {
+		t.Fatalf("queued %d run(s) after a second pass, want the tip to be handled once", n)
+	}
+}
+
+// The promise this buys: deleting the queue loses at most the job that was running.
+// The refs still say what is live, so the work comes back.
+func TestReconcileRebuildsAQueueThatWasDeleted(t *testing.T) {
+	h := newReconcileHarness(t)
+	h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	// What `rm data/runs.db` does, including the WAL files SQLite leaves beside it.
+	if err := h.runs.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"runs.db", "runs.db-wal", "runs.db-shm"} {
+		if err := os.Remove(filepath.Join(h.dir, name)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	st, err := runs.Open(filepath.Join(h.dir, "runs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.s.Runs = st
+	h.runs = st
+	if n := h.queued(t); n != 0 {
+		t.Fatalf("a fresh queue already has %d run(s)", n)
+	}
+
+	h.s.reconcileRefs()
+	if n := h.queued(t); n != 1 {
+		t.Fatalf("queued %d run(s) after the queue was deleted, want the live tip re-queued", n)
+	}
+}
+
+// The metadata branch is full of entities and run records; a build must never be
+// queued for it, however its tip moves.
+func TestReconcileIgnoresTheMetadataBranch(t *testing.T) {
+	h := newReconcileHarness(t)
+	commit := h.commit(t, "refs/heads/main", testWorkflow)
+	if err := h.repo.Git().UpdateRef("refs/heads/vole", commit); err != nil {
+		t.Fatal(err)
+	}
+
+	h.s.reconcileRefs()
+	if n := h.queued(t); n != 1 {
+		t.Fatalf("queued %d run(s), want only the branch run and nothing for refs/heads/vole", n)
+	}
+}
+
+// A deleted branch drops its cursor, so the branch coming back at a new tip is work
+// owed rather than work suppressed by a note about a branch that no longer exists.
+func TestReconcileDropsTheCursorOfADeletedBranch(t *testing.T) {
+	h := newReconcileHarness(t)
+	h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	if err := h.repo.Git().DeleteRef("refs/heads/main"); err != nil {
+		t.Fatal(err)
+	}
+	h.s.reconcileRefs()
+
+	cursors, err := h.runs.Cursors("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cursors["refs/heads/main"]; ok {
+		t.Fatalf("the cursor for a deleted branch survived: %v", cursors)
+	}
+}
