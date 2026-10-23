@@ -519,6 +519,23 @@ the shared push helper was mistaken for a missing *named* remote, so a runner's 
 committed locally and reported success — the end-to-end test caught it, because the
 site served a 404 after a "successful" run.)
 
+✅ **Slice 8 — a tag push builds the release.** `on.push.tags` opens CI to tag pushes,
+and `release: true` on an artifact publishes it to *that tag's release* rather than only
+to the run. The runner does exactly what `vole release attach` does — commits the same
+pointers on `refs/heads/vole` — so the release page, the ETags, the immutability rules
+and the sweep needed no changes at all. Three rules earned their place. A workflow that
+says `tags:` runs only on tags: naming your trigger is naming it, and the alternative
+queued a release build on every commit (measured: a branch push to a tag-only workflow
+queued zero runs). A tag run never counts as a branch's required check, even when the
+tag points at that branch's tip — `ForSHA` now filters to `refs/heads/%`, or a release
+build could satisfy or break the gate for the commit it tags. A lightweight tag cannot
+name a release: the build runs and the publish fails saying so, because a tag with no
+message has no notes and no tagger.
+(Measured through the binary: a branch push queued nothing, a tag push queued the
+release job, the runner published `dist/tool-linux`, the release page listed it with the
+tag marked annotated, the download returned the bytes, and `git log vole` read
+`release: v1.0.0 artifacts from run 01M5MSX3...`.)
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -693,6 +710,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
 | 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
 | 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
+| 2026-10-23 | Saying `on.push.tags` means tags only | A workflow that named its trigger still firing on every branch queued a doomed release build per commit; "no triggers at all" keeps the existing every-branch default |
+| 2026-10-23 | A tag run never decides a branch's required checks | A tag on a branch tip produces a second run for the same sha; counting it would let a release build satisfy — or break — the gate for the commit it tags |
+| 2026-10-23 | CI release artifacts are the same pointers a person commits | The release page, ETags, immutability and the sweep already read that shape, so CI needed no new publish path — only the run id in the commit message |
 | 2026-10-23 | CI deploys the site through the CLI's own snapshot code | A site published by a workflow and one published by a person must be the same commit shape; a second implementation would drift, and the version that drifts is the one nobody runs by hand |
 | 2026-10-23 | A CI site deploy is refused when the run is not the branch tip | Deploy is a snapshot, so a stale build finishing late silently reverts the site; a failed job with a reason is the honest outcome |
 | 2026-10-23 | One job per workflow may publish the site | Two publishers race and the winner is whichever runner finished last, which is not a decision anyone made |

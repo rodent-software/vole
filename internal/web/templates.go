@@ -517,7 +517,7 @@ release a description; the tarball below works either way.</p>
 {{template "header" .}}
 <h1><a href="/r/{{.Name}}">{{.Name}}</a> · run {{.Run.Job}}</h1>
 <p class="muted">
-  {{.Run.Workflow}} · {{.Run.Branch}} at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
+  {{.Run.Workflow}} · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}} at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
   · {{.Run.Status}}{{if eq .Run.Status "failed"}} (exit {{.Run.ExitCode}}){{end}}
   · attempt {{.Run.Attempts}}
   · {{since .Run.Created.Unix}}

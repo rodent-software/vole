@@ -226,7 +226,41 @@ vole runner --remote ssh://git@host:2222      # long-poll; --once runs one job
 
 A push that touches a workflow queues one run per job, pinned to the commit *and* to
 the workflow file's blob, so editing the workflow afterwards cannot change what a
-queued run executes. The runner leases a job over the same SSH key you push with,
+queued run executes. `on.push.branches` filters branch pushes and `on.push.tags`
+filters tag pushes: a workflow with neither runs on every branch, and one that says
+`tags:` runs *only* on tags, because naming your trigger is naming it.
+
+### Releases built by CI
+
+A tag push is a release build. Mark the artifacts `release: true` and the run commits
+them as that tag's release artifacts — the same pointers `vole release attach` writes,
+so the release page, the ETags and the immutability rules are unchanged:
+
+```yaml
+version: 1
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    steps:
+      - name: build
+        run: make dist
+    artifacts:
+      - path: dist/*
+        release: true
+```
+
+```sh
+git tag -a v1.0.0 -m "first release"     # a release needs notes and a tagger
+git push origin refs/tags/v1.0.0         # the runner builds and publishes
+```
+
+The metadata commit names the build (`release: v1.0.0 artifacts from run 01M5...`), so
+`git log vole` says which run shipped the bytes. A lightweight tag is refused at the
+publish — `git tag -a`, not `git tag` — because a tag with no message has no release
+notes and no tagger. A run for a tag never counts as a branch's required check, even
+when the tag points at that branch's tip. The runner leases a job over the same SSH key you push with,
 checks out the commit, runs the steps with per-step timeouts, heartbeats while it
 works, and reports the exit code and log. A runner that disappears has its job
 requeued; after five attempts the job fails instead of cycling forever. Protected
@@ -312,6 +346,9 @@ git push --follow-tags
 # plain git does the same thing, which is the point
 git tag -a v1.0.0 -F notes.md && git push --follow-tags
 ```
+
+A workflow can build the release instead of a person attaching files by hand — see
+[Releases built by CI](#releases-built-by-ci).
 
 `/r/<repo>/releases` lists every tag and marks the lightweight ones, because a tag with
 no tagger has no notes to show. The release page carries the notes, the commits since the

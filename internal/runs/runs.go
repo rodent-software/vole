@@ -64,16 +64,24 @@ type Run struct {
 	Artifacts []string
 	// PagesPath is the directory this run publishes as the repository's site, or
 	// "" when the job does not deploy one.
-	PagesPath  string
-	Status     string
-	Attempts   int
-	LeaseOwner string
-	LeaseUntil time.Time
-	Created    time.Time
-	Started    time.Time
-	Finished   time.Time
-	ExitCode   int
-	Log        string
+	PagesPath string
+	// Tag is the tag a tag-triggered run was queued for, empty for a branch run.
+	Tag string
+	// TagAnnotated says whether that tag carries a message: a release needs one,
+	// because a lightweight tag has no notes and no tagger.
+	TagAnnotated bool
+	// ReleaseArtifacts are the subset of the patterns that publish to the tag's
+	// release as well as being this run's outputs.
+	ReleaseArtifacts []string
+	Status           string
+	Attempts         int
+	LeaseOwner       string
+	LeaseUntil       time.Time
+	Created          time.Time
+	Started          time.Time
+	Finished         time.Time
+	ExitCode         int
+	Log              string
 	// LogOID is the finished log archived in the LFS store. Once set, Log is
 	// empty: a log is written once and never appended to again, so it may as
 	// well be content-addressed like everything else that does not change.
@@ -131,6 +139,9 @@ CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil 
 		`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN pages_path TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN tag_annotated INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE runs ADD COLUMN release_artifacts TEXT NOT NULL DEFAULT '[]'`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
@@ -158,11 +169,17 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	rel, err := json.Marshal(r.ReleaseArtifacts)
+	if err != nil {
+		return false, err
+	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, artifacts, pages_path, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.Repo, r.Ref, r.Branch, r.SHA, r.Workflow, r.WorkflowSHA, r.Job, string(steps),
-		string(arts), r.PagesPath, r.Status, r.Created.Unix())
+		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps,
+		 artifacts, release_artifacts, pages_path, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
+		r.WorkflowSHA, r.Job, string(steps), string(arts), string(rel), r.PagesPath,
+		r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -378,7 +395,7 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -387,8 +404,8 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
-		FROM runs WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +428,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -467,12 +484,20 @@ func (s *Store) LogOIDs() ([]string, error) {
 
 func scanRun(row scannable) (*Run, error) {
 	var r Run
-	var steps, artifacts string
+	var steps, artifacts, releaseArtifacts string
+	var tagAnnotated int
 	var leaseUntil, created, started, finished int64
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
-		&r.Job, &steps, &artifacts, &r.PagesPath, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
+		&r.Job, &steps, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
+		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID); err != nil {
 		return nil, err
+	}
+	r.TagAnnotated = tagAnnotated != 0
+	if releaseArtifacts != "" {
+		if err := json.Unmarshal([]byte(releaseArtifacts), &r.ReleaseArtifacts); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad release artifact list: %w", r.ID, err)
+		}
 	}
 	if err := json.Unmarshal([]byte(steps), &r.Steps); err != nil {
 		return nil, fmt.Errorf("runs: %s: bad step list: %w", r.ID, err)
@@ -487,6 +512,13 @@ func scanRun(row scannable) (*Run, error) {
 	r.Started = unix(started)
 	r.Finished = unix(finished)
 	return &r, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func unix(v int64) time.Time {

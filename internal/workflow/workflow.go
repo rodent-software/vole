@@ -59,6 +59,10 @@ type Step struct {
 // push, while a shell command would fail at run time, possibly much later.
 type Artifact struct {
 	Path string
+	// Release publishes the matches as artifacts of the tag's release instead of
+	// only as this run's outputs. It requires a tag-triggered workflow: a branch run
+	// has no tag to attach to.
+	Release bool
 }
 
 type Job struct {
@@ -85,7 +89,20 @@ type Workflow struct {
 	BlobSHA  string
 	Version  int
 	Branches []string
-	Jobs     []Job
+	// Tags are the tag patterns that trigger this workflow. A tag run is how a
+	// release build happens: the tag names what is being released.
+	Tags []string
+	Jobs []Job
+}
+
+// AppliesToTag reports whether this workflow should run for a tag push.
+func (w *Workflow) AppliesToTag(tag string) bool {
+	for _, pattern := range w.Tags {
+		if ok, err := path.Match(pattern, tag); err == nil && ok {
+			return true
+		}
+	}
+	return false
 }
 
 // Applies reports whether this workflow should run for a push to branch.
@@ -105,7 +122,8 @@ type rawStep struct {
 }
 
 type rawArtifact struct {
-	Path string `yaml:"path"`
+	Path    string `yaml:"path"`
+	Release bool   `yaml:"release"`
 }
 
 type rawPages struct {
@@ -122,7 +140,11 @@ type rawWorkflow struct {
 	Version int `yaml:"version"`
 	On      struct {
 		Push struct {
-			Branches []string `yaml:"branches"`
+			// Pointers, so "absent" and "empty" stay different: a workflow with tags
+			// and no branches runs only on tags, while one with neither runs on every
+			// branch.
+			Branches *[]string `yaml:"branches"`
+			Tags     *[]string `yaml:"tags"`
 		} `yaml:"push"`
 	} `yaml:"on"`
 	Jobs map[string]rawJob `yaml:"jobs"`
@@ -159,13 +181,27 @@ func Parse(file string, content string) (*Workflow, []string) {
 	}
 
 	wf := &Workflow{Path: file, Version: rw.Version}
-	wf.Branches = rw.On.Push.Branches
-	if len(wf.Branches) == 0 {
+	switch {
+	case rw.On.Push.Branches != nil:
+		wf.Branches = *rw.On.Push.Branches
+	case rw.On.Push.Tags == nil:
+		// Nothing was said, so this workflow is an ordinary push workflow. Saying
+		// "tags:" is saying what it triggers on, so it does not also mean branches.
 		wf.Branches = []string{"*"}
 	}
 	for _, b := range wf.Branches {
 		if strings.TrimSpace(b) == "" || !branchGlob.MatchString(b) || strings.Contains(b, "..") {
 			bad("on.push.branches: %q is not a branch pattern", b)
+		}
+	}
+	// Tags have no default: a workflow that runs on a tag push has to say so, or a
+	// release build would fire on every push.
+	if rw.On.Push.Tags != nil {
+		for _, tg := range *rw.On.Push.Tags {
+			if strings.TrimSpace(tg) == "" || !branchGlob.MatchString(tg) || strings.Contains(tg, "..") {
+				bad("on.push.tags: %q is not a tag pattern", tg)
+			}
+			wf.Tags = append(wf.Tags, tg)
 		}
 	}
 
@@ -257,7 +293,12 @@ func Parse(file string, content string) (*Workflow, []string) {
 				bad("%s: %q is not a glob", where, p)
 				continue
 			}
-			job.Artifacts = append(job.Artifacts, Artifact{Path: p})
+			if ar.Release && len(wf.Tags) == 0 {
+				bad("%s: release artifacts need a tag trigger; add on.push.tags so the build "+
+					"knows which release it is publishing", where)
+				continue
+			}
+			job.Artifacts = append(job.Artifacts, Artifact{Path: p, Release: ar.Release})
 		}
 		if jr.Pages != nil {
 			where := fmt.Sprintf("jobs.%s.pages.path", id)

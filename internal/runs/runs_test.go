@@ -242,3 +242,45 @@ func TestArtifactsNeedTheLease(t *testing.T) {
 		t.Fatalf("a finished run accepted artifacts: %v %v", ok, err)
 	}
 }
+
+// TestTagRunsDoNotDecideBranchChecks pins a subtle one: the gate asks "did every job
+// pass for this sha", and a tag pushed on a branch tip produces a *second* run with the
+// same sha. If ForSHA counted it, a release build could satisfy — or break — the
+// required checks of the branch that was pushed.
+func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	branchRun := run("1", "demo", now)
+
+	tagRun := run("2", "demo", now)
+	tagRun.Ref = "refs/tags/v1.0.0"
+	tagRun.Branch = ""
+	tagRun.Tag = "v1.0.0"
+	tagRun.TagAnnotated = true
+
+	for _, r := range []Run{branchRun, tagRun} {
+		if _, err := s.Enqueue(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ForSHA("demo", branchRun.SHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("ForSHA returned %d runs, want the branch run only: %+v", len(got), got)
+	}
+	if r := got[Key(branchRun.Workflow, branchRun.Job)]; r == nil || r.ID != branchRun.ID {
+		t.Fatalf("ForSHA picked %+v, want the branch run", r)
+	}
+
+	// The tag fields survive a round trip, which is how the runner learns what it is
+	// publishing.
+	stored, err := s.Get("2")
+	if err != nil || stored == nil {
+		t.Fatal(err)
+	}
+	if stored.Tag != "v1.0.0" || !stored.TagAnnotated || stored.Branch != "" {
+		t.Fatalf("stored tag run = %+v", stored)
+	}
+}

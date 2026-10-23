@@ -45,14 +45,24 @@ func (s *Server) watchSpool(ctx context.Context) {
 	}
 }
 
-// enqueue creates one run per job of every workflow that matches the pushed
-// branch, pinned to the commit and the workflow blob that were pushed.
+// enqueue creates one run per job of every workflow that matches the pushed branch
+// or tag, pinned to the commit and the workflow blob that were pushed.
+//
+// A tag push is a release build: the tag names what is being released, so a workflow
+// opts into it with on.push.tags. A tag has no branch, and a branch has no tag, which
+// is why the two are carried separately rather than as one "ref".
 func (s *Server) enqueue(ev runs.Event) {
-	if !strings.HasPrefix(ev.Ref, "refs/heads/") {
-		return // tags and the metadata branch do not run CI
+	var branch, tag string
+	switch {
+	case strings.HasPrefix(ev.Ref, "refs/heads/"):
+		branch = strings.TrimPrefix(ev.Ref, "refs/heads/")
+	case strings.HasPrefix(ev.Ref, "refs/tags/"):
+		tag = strings.TrimPrefix(ev.Ref, "refs/tags/")
+	default:
+		return // the metadata ref(s) and refs/vole/* do not run CI
 	}
 	if ev.New == "" || strings.HasPrefix(ev.New, "0000000000000000000000000000000000000000") {
-		return // a branch deletion
+		return // a deletion
 	}
 	m, err := s.Repos.Open(ev.Repo)
 	if err != nil {
@@ -60,13 +70,26 @@ func (s *Server) enqueue(ev runs.Event) {
 		return
 	}
 	// Trust the ref, not the spool: a push that lost a race may have left an event
-	// whose new commit never became the tip.
-	tip, err := m.Git().RevParse(ev.Ref)
+	// whose new object never became the tip. For a tag that object is the tag, so the
+	// comparison is against the raw ref, not the commit it peels to.
+	tip, err := m.Git().RevParseRaw(ev.Ref)
 	if err != nil || tip != ev.New {
 		s.Log.Debug("ci: skipping a spool entry whose ref has moved", "repo", ev.Repo, "ref", ev.Ref)
 		return
 	}
-	wfs, problems := workflow.At(m.Git(), ev.New)
+	// A run checks out a commit; a tag object is not one.
+	commit, err := m.Git().RevParse(ev.Ref)
+	if err != nil || commit == "" {
+		s.Log.Warn("ci: cannot resolve the pushed ref to a commit", "repo", ev.Repo, "ref", ev.Ref, "err", err)
+		return
+	}
+	annotated := false
+	if tag != "" {
+		if kind, err := m.Git().ObjectType(ev.Ref); err == nil {
+			annotated = kind == "tag"
+		}
+	}
+	wfs, problems := workflow.At(m.Git(), commit)
 	s.Log.Debug("ci: examined push", "repo", ev.Repo, "ref", ev.Ref, "workflows", len(wfs), "problems", len(problems))
 	if len(problems) > 0 {
 		// pre-receive rejects these, so reaching here means a workflow was already
@@ -74,24 +97,29 @@ func (s *Server) enqueue(ev runs.Event) {
 		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", ev.Repo, "problems", len(problems))
 		return
 	}
-	branch := strings.TrimPrefix(ev.Ref, "refs/heads/")
 	for _, wf := range wfs {
-		if !wf.Applies(branch) {
+		switch {
+		case branch != "" && !wf.Applies(branch):
+			continue
+		case tag != "" && !wf.AppliesToTag(tag):
 			continue
 		}
 		for _, job := range wf.Jobs {
 			run := runs.Run{
-				Repo:        ev.Repo,
-				Ref:         ev.Ref,
-				Branch:      branch,
-				SHA:         ev.New,
-				Workflow:    wf.Path,
-				WorkflowSHA: wf.BlobSHA,
-				Job:         job.ID,
-				Steps:       steps(job),
-				Artifacts:   artifactPaths(job),
-				PagesPath:   pagesPath(job),
-				Created:     time.Now().UTC(),
+				Repo:             ev.Repo,
+				Ref:              ev.Ref,
+				Branch:           branch,
+				Tag:              tag,
+				TagAnnotated:     annotated,
+				SHA:              commit,
+				Workflow:         wf.Path,
+				WorkflowSHA:      wf.BlobSHA,
+				Job:              job.ID,
+				Steps:            steps(job),
+				Artifacts:        artifactPaths(job),
+				ReleaseArtifacts: releasePaths(job),
+				PagesPath:        pagesPath(job),
+				Created:          time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
 			created, err := s.Runs.Enqueue(run)
@@ -100,10 +128,21 @@ func (s *Server) enqueue(ev runs.Event) {
 				continue
 			}
 			if created {
-				s.Log.Info("ci: queued", "repo", ev.Repo, "job", job.ID, "sha", ev.New[:8], "run", run.ID)
+				s.Log.Info("ci: queued", "repo", ev.Repo, "job", job.ID, "sha", commit[:8], "run", run.ID)
 			}
 		}
 	}
+}
+
+// releasePaths picks the patterns that also publish to the tag's release.
+func releasePaths(job workflow.Job) []string {
+	var out []string
+	for _, a := range job.Artifacts {
+		if a.Release {
+			out = append(out, a.Path)
+		}
+	}
+	return out
 }
 
 func steps(job workflow.Job) []runs.Step {

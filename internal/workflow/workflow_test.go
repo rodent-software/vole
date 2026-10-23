@@ -213,3 +213,86 @@ jobs:
 		t.Fatal("two jobs publishing the site were accepted")
 	}
 }
+
+// TestTagTriggers are the rules a release build depends on: tags have no default,
+// and saying "tags:" means you said what the workflow triggers on.
+func TestTagTriggers(t *testing.T) {
+	// Tag-only: no branch triggers, because the workflow said what it runs on.
+	tagOnly, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    steps:
+      - run: make dist
+    artifacts:
+      - path: dist/*
+        release: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("a tag-only workflow was refused: %v", problems)
+	}
+	wf := tagOnly
+	if len(wf.Branches) != 0 {
+		t.Fatalf("tag-only workflow also runs on branches: %v", wf.Branches)
+	}
+	if !wf.AppliesToTag("v1.0.0") || wf.AppliesToTag("nightly") {
+		t.Fatalf("tag matching is wrong for %v", wf.Tags)
+	}
+	if !wf.Jobs[0].Artifacts[0].Release {
+		t.Fatal("the release flag did not survive parsing")
+	}
+
+	// Neither list says nothing, so the default is every branch — unchanged behaviour.
+	plain, problems := Parse("ci.yaml", `version: 1
+jobs:
+  test:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 || len(plain.Branches) != 1 || plain.Branches[0] != "*" {
+		t.Fatalf("a workflow with no triggers = %+v %v", plain, problems)
+	}
+
+	// Release artifacts on a branch workflow have no tag to attach to.
+	if _, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    steps:
+      - run: true
+    artifacts:
+      - path: dist/*
+        release: true
+`); len(problems) == 0 {
+		t.Fatal("release artifacts were accepted without a tag trigger")
+	}
+
+	// An explicit empty branch list means branches too, alongside tags.
+	both, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    branches: []
+    tags: ['v*']
+jobs:
+  build:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 || len(both.Branches) != 0 || len(both.Tags) != 1 {
+		t.Fatalf("branches: [] with tags = %+v %v", both, problems)
+	}
+
+	// A tag pattern that is not a pattern is refused like a branch one.
+	if _, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    tags: ['../x']
+jobs:
+  build:
+    steps:
+      - run: true
+`); len(problems) == 0 {
+		t.Fatal("a tag pattern with .. was accepted")
+	}
+}

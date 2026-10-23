@@ -109,7 +109,8 @@ func cmdReleaseAttach(args []string) error {
 		arts = append(arts, releases.Artifact{Name: name, OID: pointer.OID, Size: pointer.Size})
 	}
 
-	write := func() error { return writePointers(c.git, tag, arts, c.author) }
+	message := fmt.Sprintf("release: %s artifacts", tag)
+	write := func() error { return writePointers(c.git, tag, arts, message, c.author) }
 	if err := write(); err != nil {
 		return err
 	}
@@ -122,13 +123,13 @@ func cmdReleaseAttach(args []string) error {
 
 // writePointers records the artifacts on the metadata branch. It is idempotent so
 // a lost push race can simply re-apply it on the new tip.
-func writePointers(g *gitx.Repo, tag string, arts []releases.Artifact, author string) error {
+func writePointers(g *gitx.Repo, tag string, arts []releases.Artifact, message, author string) error {
 	_, err := gitx.CommitFiles(g, issues.Ref, func(files map[string][]byte) error {
 		for _, a := range arts {
 			files[releases.Path(tag, a.Name)] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
 		}
 		return nil
-	}, fmt.Sprintf("release: %s artifacts", tag), author)
+	}, message, author)
 	return err
 }
 

@@ -63,6 +63,12 @@ type runnerJob struct {
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Tag is set for a tag-triggered run: the release being built. TagAnnotated says
+	// whether that tag carries notes, which is what makes it a release.
+	Tag          string `json:"tag,omitempty"`
+	TagAnnotated bool   `json:"tag_annotated,omitempty"`
+	// ReleaseArtifacts are the patterns that also publish to the tag's release.
+	ReleaseArtifacts []string `json:"release_artifacts,omitempty"`
 	// Pages is the site deploy this run performs, if any. The branch comes from
 	// instance configuration, which is why it is in the payload rather than in the
 	// workflow.
@@ -122,6 +128,7 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Branch: run.Branch,
 				Workflow: run.Workflow, Job: run.Job, Artifacts: run.Artifacts,
+				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {
 				ref := cfg.PagesRef

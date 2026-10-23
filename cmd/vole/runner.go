@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/rodent-software/vole/internal/releases"
 	"sync"
 	"syscall"
 	"time"
@@ -45,6 +47,12 @@ type runnerJob struct {
 	Steps    []runnerStep `json:"steps"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
+	// notes, which is what makes it a release. ReleaseArtifacts are the patterns
+	// that also publish to that release.
+	Tag              string   `json:"tag,omitempty"`
+	TagAnnotated     bool     `json:"tag_annotated,omitempty"`
+	ReleaseArtifacts []string `json:"release_artifacts,omitempty"`
 	// Pages is the site deploy this run performs, if any.
 	Pages *runnerPages `json:"pages,omitempty"`
 }
@@ -253,10 +261,16 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			return
 		}
 	}
-	arts, err := publishArtifacts(remote, work, job, log)
+	arts, releaseArts, err := publishArtifacts(remote, work, job, log)
 	if err != nil {
 		fail("%s", err)
 		return
+	}
+	if len(releaseArts) > 0 {
+		if err := attachToRelease(remote, work, job, releaseArts, log); err != nil {
+			fail("%s", err)
+			return
+		}
 	}
 	if err := publishSite(remote, work, job, log); err != nil {
 		fail("%s", err)
@@ -268,34 +282,84 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 // publishArtifacts expands the job's declared patterns in the checkout and uploads
 // what they match through the same SSH object transfer git-lfs uses. The bytes go
 // in before the finish, so the server can refuse a claim it cannot serve.
-func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder) ([]runnerArtifact, error) {
+// publishArtifacts uploads every declared output and returns them twice: once as
+// the run's outputs, once as the subset that belongs to the tag's release.
+func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder) (all, release []runnerArtifact, err error) {
 	if len(job.Artifacts) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	files, err := collectArtifactFiles(work, job.Artifacts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	isRelease := map[string]bool{}
+	for _, pat := range job.ReleaseArtifacts {
+		isRelease[pat] = true
 	}
 	url, err := repoURL(remote, job.Repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tx, err := dialTransfer(url, "upload")
 	if err != nil {
-		return nil, fmt.Errorf("connect to publish %d artifact(s): %w", len(files), err)
+		return nil, nil, fmt.Errorf("connect to publish %d artifact(s): %w", len(files), err)
 	}
 	defer tx.Close()
 
-	out := make([]runnerArtifact, 0, len(files))
+	all = make([]runnerArtifact, 0, len(files))
 	for _, f := range files {
 		ptr, err := tx.Upload(filepath.Join(work, filepath.FromSlash(f.Path)))
 		if err != nil {
-			return nil, fmt.Errorf("upload %s: %w", f.Path, err)
+			return nil, nil, fmt.Errorf("upload %s: %w", f.Path, err)
 		}
+		art := runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size}
 		fmt.Fprintf(log, "\nartifact %s (%s) sha256:%s\n", f.Name, humanSize(ptr.Size), ptr.OID)
-		out = append(out, runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size})
+		all = append(all, art)
+		if isRelease[f.Pattern] {
+			release = append(release, art)
+		}
 	}
-	return out, nil
+	return all, release, nil
+}
+
+// attachToRelease publishes CI-built files as artifacts of the tag's release, by
+// committing the same pointers a person would commit with `vole release attach`.
+// The run is named in the commit, so a clone says which build produced the bytes.
+func attachToRelease(remote, work string, job *runnerJob, rel []runnerArtifact, log *strings.Builder) error {
+	if job.Tag == "" {
+		return fmt.Errorf("this job declares release artifacts but ran on a branch; a release " +
+			"is built by a tag push (add on.push.tags and push a tag)")
+	}
+	if !job.TagAnnotated {
+		return fmt.Errorf("%s is a lightweight tag; a release needs an annotated tag with notes "+
+			"(git tag -a %s -F notes.md)", job.Tag, job.Tag)
+	}
+	url, err := repoURL(remote, job.Repo)
+	if err != nil {
+		return err
+	}
+	gitDir, err := gitDirOf(work)
+	if err != nil {
+		return err
+	}
+	c, err := openBranchCLI(gitDir, url, "vole", "vole-runner")
+	if err != nil {
+		return err
+	}
+	arts := make([]releases.Artifact, 0, len(rel))
+	for _, a := range rel {
+		arts = append(arts, releases.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
+	}
+	message := fmt.Sprintf("release: %s artifacts from run %s (%s)", job.Tag, shortSHA(job.SHA), job.ID)
+	write := func() error { return writePointers(c.git, job.Tag, arts, message, c.author) }
+	if err := write(); err != nil {
+		return err
+	}
+	if err := c.commitAndPush(false, write); err != nil {
+		return err
+	}
+	fmt.Fprintf(log, "\nrelease: attached %d artifact(s) to %s\n", len(arts), job.Tag)
+	return nil
 }
 
 // publishSite deploys the job's declared directory as the repository's site, using
@@ -360,10 +424,12 @@ func gitDirOf(work string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// artifactFile is one matched output.
+// artifactFile is one matched output. Pattern is the declaration that matched it,
+// because a pattern can also mean "publish this to the release".
 type artifactFile struct {
-	Path string // slash-separated, relative to the checkout
-	Name string // the download name: the file's base name
+	Path    string // slash-separated, relative to the checkout
+	Name    string // the download name: the file's base name
+	Pattern string // the declaration that matched
 }
 
 // collectArtifactFiles expands patterns against a checkout. A pattern that matches
@@ -407,7 +473,7 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 					"or narrow the patterns", name, prev, rel)
 			}
 			byName[name] = rel
-			files = append(files, artifactFile{Path: rel, Name: name})
+			files = append(files, artifactFile{Path: rel, Name: name, Pattern: pat})
 			return nil
 		}
 		return nil
