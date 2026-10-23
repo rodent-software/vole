@@ -81,10 +81,14 @@ type Run struct {
 	Started          time.Time
 	Finished         time.Time
 	ExitCode         int
-	Log              string
-	// LogOID is the finished log archived in the LFS store. Once set, Log is
-	// empty: a log is written once and never appended to again, so it may as
-	// well be content-addressed like everything else that does not change.
+	// Log is a log held as text in the queue row. Nothing writes it any more: a
+	// log is uploaded to the object store by the runner that wrote it, because the
+	// account that produced the bytes is the one that can attest to them. The
+	// column survives so runs recorded before that change stay readable.
+	Log string
+	// LogOID is the object id of the newest attempt's log. It is read from
+	// run_logs (see logOIDExpr) and falls back to the column of the same name,
+	// which only old rows have.
 	LogOID string
 }
 
@@ -126,6 +130,14 @@ CREATE TABLE IF NOT EXISTS run_artifacts (
   oid    TEXT NOT NULL,
   size   INTEGER NOT NULL,
   PRIMARY KEY (run_id, name)
+);
+CREATE TABLE IF NOT EXISTS run_logs (
+  run_id  TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  oid     TEXT NOT NULL,
+  size    INTEGER NOT NULL,
+  created INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, attempt)
 );
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
 CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil {
@@ -234,10 +246,13 @@ func (s *Store) Lease(owner string, repos []string, ttl time.Duration, now time.
 // Heartbeat extends a lease and appends output. It reports false when the lease is
 // gone, which tells the runner to stop working: another runner may already have
 // the job.
-func (s *Store) Heartbeat(id, owner, chunk string, ttl time.Duration, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`UPDATE runs SET lease_until = ?, log = log || ?
+// Heartbeat extends a lease. It carries no output: a log is not streamed, because
+// streaming would make the server the author of bytes the runner produced. The
+// runner uploads its log to the object store when the job ends.
+func (s *Store) Heartbeat(id, owner string, ttl time.Duration, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET lease_until = ?
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
-		now.Add(ttl).Unix(), chunk, id, owner, StatusRunning)
+		now.Add(ttl).Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -247,14 +262,14 @@ func (s *Store) Heartbeat(id, owner, chunk string, ttl time.Duration, now time.T
 
 // Finish records the outcome. A runner whose lease was taken over cannot finish
 // the run; its result is reported as ignored.
-func (s *Store) Finish(id, owner string, exit int, log string, now time.Time) (bool, error) {
+func (s *Store) Finish(id, owner string, exit int, now time.Time) (bool, error) {
 	status := StatusSuccess
 	if exit != 0 {
 		status = StatusFailed
 	}
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?, log = log || ?, lease_owner = ''
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?, lease_owner = ''
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
-		status, exit, now.Unix(), log, id, owner, StatusRunning)
+		status, exit, now.Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -262,24 +277,52 @@ func (s *Store) Finish(id, owner string, exit int, log string, now time.Time) (b
 	return n > 0, err
 }
 
-// FinishAndArchive records the outcome and hands the finished log to the store in
-// one write. The row is updated only if this runner still holds the lease, and it
-// is updated to the state a reader expects: finished, with a log object id and no
-// text left in the queue. Splitting these into two statements would leave a
-// window where a finished run's log is neither one place nor the other.
-func (s *Store) FinishAndArchive(id, owner string, exit int, logOID string, now time.Time) (bool, error) {
-	status := StatusSuccess
-	if exit != 0 {
-		status = StatusFailed
-	}
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?, log = '', log_oid = ?, lease_owner = ''
-		WHERE id = ? AND lease_owner = ? AND status = ?`,
-		status, exit, now.Unix(), logOID, id, owner, StatusRunning)
+// LogRef is one attempt's log, as a pointer: the bytes live in the object store
+// under the id the runner computed.
+type LogRef struct {
+	Attempt int
+	OID     string
+	Size    int64
+	Created time.Time
+}
+
+// RecordLog names the object a runner uploaded for the attempt it is finishing.
+// The row is written only while this runner still holds the lease, which is the
+// same rule artifacts follow: a claim from a runner that has been overtaken is not
+// recorded, because another attempt already owns the run.
+func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
+		SELECT id, attempts, ?, ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
+		ON CONFLICT(run_id, attempt) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
+		oid, size, now.Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// AttemptLogs lists a run's logs, oldest attempt first: a job that killed two
+// runners has three logs, and the one that matters is usually the attempt that
+// died.
+func (s *Store) AttemptLogs(id string) ([]LogRef, error) {
+	rows, err := s.db.Query(`SELECT attempt, oid, size, created FROM run_logs
+		WHERE run_id = ? ORDER BY attempt`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LogRef
+	for rows.Next() {
+		var l LogRef
+		var created int64
+		if err := rows.Scan(&l.Attempt, &l.OID, &l.Size, &created); err != nil {
+			return nil, err
+		}
+		l.Created = unix(created)
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 // ValidArtifactName rejects a name that is not one downloadable filename. It is the
@@ -392,10 +435,15 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 	return int(back), int(n), nil
 }
 
+// logOIDExpr is the log a reader should show: the newest attempt's object, or the
+// single column value written by builds from before logs became per-attempt. The
+// query aliases the table as `runs`, so the subquery can be correlated.
+const logOIDExpr = `COALESCE((SELECT oid FROM run_logs WHERE run_id = runs.id ORDER BY attempt DESC LIMIT 1), log_oid)`
+
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -404,7 +452,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -428,7 +476,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -447,26 +495,13 @@ func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 
 type scannable interface{ Scan(...any) error }
 
-// Log returns the log text a run has accumulated so far, including a finished
-// run whose log was left in the queue because archiving failed.
-func (s *Store) Log(id string) (string, error) {
-	var text string
-	err := s.db.QueryRow(`SELECT log FROM runs WHERE id = ?`, id).Scan(&text)
-	return text, err
-}
-
-// SetLogOID records that a run's log now lives in the content-addressed store
-// and clears the copy in the queue. The log is immutable after Finish, so the
-// object id is the whole record.
-func (s *Store) SetLogOID(id, oid string) error {
-	_, err := s.db.Exec(`UPDATE runs SET log_oid = ?, log = '' WHERE id = ?`, oid, id)
-	return err
-}
-
 // LogOIDs lists archived logs: garbage collection treats them as roots, because
 // no git ref reaches them.
 func (s *Store) LogOIDs() ([]string, error) {
-	rows, err := s.db.Query(`SELECT log_oid FROM runs WHERE log_oid != ''`)
+	// Both shapes: every attempt's log in run_logs, and the single column an older
+	// build wrote. Sweeping either would delete a log somebody can still open.
+	rows, err := s.db.Query(`SELECT oid FROM run_logs
+		UNION SELECT log_oid FROM runs WHERE log_oid != ''`)
 	if err != nil {
 		return nil, err
 	}

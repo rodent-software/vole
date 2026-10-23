@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -2622,12 +2623,21 @@ jobs:
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
 	}
-	// The log left the queue as a content-addressed object, and the web serves it.
+	// The log is the runner's own object, not something the queue collected: the id
+	// in the run is the hash of the bytes the runner uploaded, the queue holds no
+	// text at all, and the page serves those bytes verbatim.
 	if done.LogOID == "" {
 		t.Fatalf("finished run has no archived log: %+v", done)
 	}
-	if code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log"); code != 200 || !strings.Contains(body, "hello from the runner") {
+	if done.Log != "" {
+		t.Fatalf("the queue kept a copy of the log: %q", done.Log)
+	}
+	code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	if code != 200 || !strings.Contains(body, "hello from the runner") {
 		t.Fatalf("run log page = %d, body:\n%s", code, body)
+	}
+	if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(body))); sum != done.LogOID {
+		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
@@ -2681,7 +2691,11 @@ jobs:
 		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
 	})
 	if done.Status != runs.StatusSuccess {
-		t.Fatalf("the retried run did not succeed: %s (exit %d)\n%s", done.Status, done.ExitCode, done.Log)
+		// The log is an object the finished attempt uploaded; the attempt that was
+		// killed never uploaded one, which is the cost of not streaming.
+		_, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+		t.Fatalf("the retried run did not succeed: %s (exit %d, log object %q)\n%s",
+			done.Status, done.ExitCode, done.LogOID, body)
 	}
 	if done.Attempts < 2 {
 		t.Fatalf("attempts = %d; the job was not actually handed to a second runner", done.Attempts)
@@ -2741,8 +2755,8 @@ jobs:
 	second := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
 		return r.SHA == secondSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
 	})
-	// Logs are content-addressed objects once a run finishes, so read them the
-	// way the web does rather than from the queue row.
+	// A log is an object the runner uploaded when its attempt ended, so read it the
+	// way the web does rather than expecting text in the queue row.
 	logOf := func(r *runs.Run) string {
 		t.Helper()
 		code, body := f.get("/r/" + f.repo + "/runs/" + r.ID + "/log")

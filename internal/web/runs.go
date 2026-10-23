@@ -1,10 +1,10 @@
 package web
 
-// Run logs. A finished run's log is a content-addressed object in the LFS store
-// (see runs.Store.SetLogOID), so it is served from there rather than from a text
-// column; a run that is still going, or whose archiving failed, is served from
-// the queue. Either way it is plain text: a log is not markup and must never be
-// rendered as any.
+// Run logs. A log is an object the runner uploaded and named, one per attempt (see
+// runs.Store.RecordLog), so it is served from the content-addressed store and never
+// assembled or held as text here. A run whose log could not be stored, or one
+// recorded by a build from before logs became per-attempt objects, has none. Either
+// way it is plain text: a log is not markup and must never be rendered as any.
 
 import (
 	"fmt"
@@ -31,9 +31,31 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// ?attempt=N opens one attempt; the default is the newest, which is the one a
+	// reader wants unless the job was killed partway through.
+	logs, err := w.Runs.AttemptLogs(run.ID)
+	if err != nil {
+		w.Logger("run log %s: attempts: %v", run.ID, err)
+	}
+	oid := run.LogOID
+	if v := r.URL.Query().Get("attempt"); v != "" {
+		want := 0
+		fmt.Sscanf(v, "%d", &want)
+		oid = ""
+		for _, l := range logs {
+			if l.Attempt == want {
+				oid = l.OID
+			}
+		}
+		if oid == "" {
+			http.NotFound(rw, r)
+			return
+		}
+	}
+
 	text := run.Log
-	if run.LogOID != "" && w.LFS != nil {
-		f, _, err := w.LFS.Open(run.LogOID)
+	if oid != "" && w.LFS != nil {
+		f, _, err := w.LFS.Open(oid)
 		if err != nil {
 			w.Logger("run log %s: read object: %v", run.ID, err)
 			http.Error(rw, "vole: log object is missing from the store", http.StatusInternalServerError)
@@ -75,17 +97,25 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Logger("run page %s: artifacts: %v", run.ID, err)
 	}
+	// One log per attempt: a job that killed two runners has three, and the one
+	// somebody wants is usually the attempt that died.
+	logs, err := w.Runs.AttemptLogs(run.ID)
+	if err != nil {
+		w.Logger("run page %s: logs: %v", run.ID, err)
+	}
 	w.render(rw, "run", struct {
 		Page
 		Name      string
 		Run       *runs.Run
 		Artifacts []runs.Artifact
+		Logs      []runs.LogRef
 		HasLog    bool
 	}{
 		Page:      w.base(m.Name + " · run " + run.Job),
 		Name:      m.Name,
 		Run:       run,
 		Artifacts: arts,
+		Logs:      logs,
 		HasLog:    run.LogOID != "" || run.Log != "",
 	}, 0)
 }

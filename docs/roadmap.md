@@ -340,8 +340,9 @@ update; the server ingests them into `data/runs.db` (unique on repo+ref+sha+work
 so re-reading the spool never double-queues) and pins each run to the commit and the
 workflow blob it came from. `vole runner` connects over SSH with the user's key — no
 token — long-polls for a lease, checks the commit out, runs the steps with per-step
-timeouts, heartbeats while it works and reports the exit code and log. A lease that
-expires returns the job to the queue; a job that kills five runners is failed.
+timeouts, heartbeats while it works, uploads the attempt's log to the object store
+and reports the exit code and the log's object id. A lease that expires returns the
+job to the queue; a job that kills five runners is failed.
 
 ✅ **Slice 3 — checks on the gate.** A protected branch now needs green checks for the
 approved head as well as approvals (`vole acl checks <repo> on|off`, default on; a
@@ -356,7 +357,7 @@ Remaining:
 - Runner protocol: `vole runner` registers, long-polls for work, leases a job, heartbeats;
   an expired lease requeues the job
 - Job execution: checkout by exact SHA from the server, sequential shell steps, per-step
-  timeout, streaming logs
+  timeout, logs uploaded to the content-addressed store when the attempt ends
 - Run records pin SHA + workflow file hash + toolchain env; signed with the instance key
 - Statuses surfaced on CRs and satisfying required-check gating from Phase 3
 - Log and artifact storage onto the content-addressed store (shared with Phase 5).
@@ -398,9 +399,10 @@ pointer is accepted with a warning naming `git lfs track "*.ext"` and
 bypass is about review, not about whether the repository works. Deleting a broken
 pointer remains possible, or there would be no way out of the mistake.
 
-✅ **Slice 4 — CI logs on the same store, and a sweep.** A finished run's log becomes a
-content-addressed object in the same write that records the status, is served as
-`text/plain` at `/r/<repo>/runs/<id>/log`, and is linked from the repository page.
+✅ **Slice 4 — CI logs on the same store, and a sweep.** A finished attempt's log is a
+content-addressed object the **runner** uploaded and named (see the decision log:
+logs are not streamed), stored per attempt, served as `text/plain` at
+`/r/<repo>/runs/<id>/log?attempt=N`, and linked from the repository page.
 `vole gc [--dry-run] [--grace]` marks the object ids named by pointers in every tree
 reachable from every ref in every repository — plus archived logs, which no ref reaches
 — and removes the rest. Anything younger than the grace period (default 1h) is kept,
@@ -830,6 +832,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | The author of a metadata write is the account the key resolves to, asked with `vole-whoami`; `--author` is gone | `git config user.name` is a name somebody typed for commits: "Keenan Nemetz" sanitises to `keenan-nemetz`, which is not an account, so every issue filed from a normal machine was attributed to nobody and nothing complained. The instance is the only place that maps a key to an account, and it is one SSH verb away on the connection already open. A fallback exists for `--no-push` with the instance unreachable, and it warns loudly rather than guessing silently |
 | 2026-10-23 | A remote given as an SSH URL is fetched like a named one | Skipping the fetch for a URL is what made `--remote ssh://…` write on a branch that had never been updated: the first write in a fresh repository succeeded (nothing to fast-forward from) and every later one failed as a "lost race" that never happened, re-applying on the same stale tip and reporting "already exists". `git init` plus a URL is now the real no-clone filing path |
 | 2026-10-23 | The instance tells the client where it is served (`public_url`), so a command can print the page it wrote | A command that answers with an id leaves the reader to assemble a URL, and the instance is the only party that knows its own address behind a proxy. Optional: unset means ids only, which is what it printed before |
+| 2026-10-23 | A run log is uploaded by the runner, one object per attempt; nothing is streamed | Streaming made the server the author of bytes the runner produced: heartbeats shipped chunks, the server concatenated them in a SQLite column and hashed the result, so the archived object's id was the server's, not the writer's — and a signed record could never bind it. A log is now uploaded through the same put-object path as an artifact, and the store is the authority on whether the bytes exist. The cost is a live tail: nothing is visible until the attempt ends, and an attempt that is killed leaves no log at all (the attempt that hung is exactly the log somebody wants). Accepted, because a log that can be shown to be the runner's is worth more than one that arrives early |
 | 2026-10-23 | A review comment anchors on the blob of the content reviewed, and the page decides whether it is stale | A line number is not an identity: the file moves and the number points at different code. A commit id is too coarse — any unrelated change to the branch would invalidate every anchor. The blob is content-addressed, so a comment stays glued to exactly what was read, current for as long as the file is unchanged, and an anchor that lies can only make itself stale. It also means nothing has to be checked at the push boundary: the page resolves the blob and compares, so a later head never retroactively rejects an old comment |
 | 2026-10-23 | A review comment is an issue-comment file inside the request, not a new format | `requests/<ulid>/comments/<ulid>.md` is parsed by the same code as `issues/<ulid>/comments/<ulid>.md` (`issues.ParseComment`), so the thread inherited the validation, the author-edits-own-words rule and the markdown boundary instead of reimplementing them. A request's own file stays outside the ownership rule for the reason an issue's does: state, head and base are shared, and updating them is the author's normal edit |
 | 2026-10-23 | "Would this merge?" is answered in memory and surfaced, never gated | `merge-tree --write-tree` merges without a worktree or an index, so the cost is one git process on a page view; gating on it would be wrong because the base can move after an approval, and the roadmap asked for detection before the push rather than a second refusal. The exit status alone is ambiguous — 1 is both "conflicts" and "bad revision" — so the answer is believed only when the output starts with a tree id, and silence otherwise |

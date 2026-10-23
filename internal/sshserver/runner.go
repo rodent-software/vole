@@ -22,18 +22,29 @@ const maxRunArtifacts = 64
 // which repositories it may run jobs for. One JSON object per line, one reply per
 // request, on a single channel.
 //
-//	{"op":"lease"}                              -> {"run":{...}} or {}
-//	{"op":"heartbeat","run":"<id>","log":"..."} -> {"ok":true|false}
-//	{"op":"finish","run":"<id>","exit":0}       -> {"ok":true|false}
+//	{"op":"lease"}                                   -> {"run":{...}} or {}
+//	{"op":"heartbeat","run":"<id>"}                  -> {"ok":true|false}
+//	{"op":"finish","run":"<id>","exit":0,
+//	 "log_oid":"<sha256>","log_size":1234}          -> {"ok":true|false}
 //
 // "ok":false means the lease is gone — another runner has the job — and the runner
 // must stop rather than report a result nobody will record.
+//
+// A log is not streamed. The runner uploads its own bytes through the same
+// git-lfs-transfer put-object path it uses for artifacts, and names the object here:
+// the id is computed from the content by the party that produced it, so the
+// archived log is something that party can attest to rather than a record the
+// server assembled.
 
 type runnerRequest struct {
 	Op   string `json:"op"`
 	Run  string `json:"run"`
-	Log  string `json:"log"`
 	Exit int    `json:"exit"`
+	// LogOID names the log object the runner uploaded for this attempt, and
+	// LogSize is how many bytes it holds. Both are absent when a log could not be
+	// stored: a result is worth recording even when its output is not.
+	LogOID  string `json:"log_oid,omitempty"`
+	LogSize int64  `json:"log_size,omitempty"`
 	// Artifacts arrive with the finish, not as a separate call: a job's outputs
 	// and its result are one fact, so there is no window in which a successful run
 	// has no artifacts or a failed one has some.
@@ -145,7 +156,8 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: "lease", OK: true, Run: job, Lease: int(cfg.Lease.Seconds())})
 
 		case "heartbeat":
-			ok, err := cfg.Runs.Heartbeat(req.Run, owner, req.Log, cfg.Lease, time.Now().UTC())
+			// Liveness only: the lease is what a heartbeat buys.
+			ok, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
 				continue
@@ -173,34 +185,31 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 					continue
 				}
 			}
-			// A finished log never changes again, so it becomes a content-addressed
-			// object and the queue row stops carrying text. The object is written
-			// first: if this runner has lost the lease, the row is left alone and
-			// the object is simply swept later.
-			ok, err := false, error(nil)
-			if cfg.LFS != nil {
-				text := ""
-				if prev, lerr := cfg.Runs.Log(req.Run); lerr == nil {
-					text = prev + req.Log
+			// The log is the runner's own bytes, uploaded to the content-addressed
+			// store before this message: the store is the authority on whether they
+			// exist, exactly as for artifacts, and the object id was computed by the
+			// party that wrote them. The server never assembles a log, which is what
+			// makes the archived bytes something a runner can attest to.
+			if req.LogOID != "" {
+				if err := s.checkRunLog(req.LogOID, req.LogSize); err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
 				}
-				if text != "" {
-					oid, perr := cfg.LFS.PutBytes([]byte(text))
-					if perr != nil {
-						cfg.Log.Warn("run log store", "run", req.Run, "err", perr)
-					} else {
-						ok, err = cfg.Runs.FinishAndArchive(req.Run, owner, req.Exit, oid, time.Now().UTC())
-					}
-				}
-			}
-			if cfg.LFS == nil || err != nil || !ok {
-				if err == nil && !ok {
-					// Either no store, or an empty log: fall back to the plain finish.
-					ok, err = cfg.Runs.Finish(req.Run, owner, req.Exit, req.Log, time.Now().UTC())
-				}
+				recorded, err := cfg.Runs.RecordLog(req.Run, owner, req.LogOID, req.LogSize, time.Now().UTC())
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 					continue
 				}
+				if !recorded {
+					// The lease moved: report nothing, like a lost finish.
+					_ = enc.Encode(runnerReply{Op: "finish", OK: false})
+					continue
+				}
+			}
+			ok, err := cfg.Runs.Finish(req.Run, owner, req.Exit, time.Now().UTC())
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
 			}
 			cfg.Log.Info("run finished", "user", user, "run", req.Run, "exit", req.Exit, "recorded", ok)
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
@@ -217,6 +226,25 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 // checkArtifacts validates what a runner claims it uploaded. The store is the
 // authority on whether the bytes exist; this only refuses claims that are not
 // downloadable at all.
+// checkRunLog verifies a log claim the way checkArtifacts verifies an artifact
+// claim: the bytes must be in the store, and the declared size must be theirs.
+func (s *Server) checkRunLog(oid string, size int64) error {
+	if !lfs.ValidOID(oid) {
+		return fmt.Errorf("log: %q is not a sha256 object id", oid)
+	}
+	if s.cfg.LFS == nil {
+		return fmt.Errorf("this instance has no object store, so a log cannot be archived")
+	}
+	n, err := s.cfg.LFS.Stat(oid)
+	if err != nil {
+		return fmt.Errorf("log names object %s, which is not in the store: upload it before finishing", oid[:12])
+	}
+	if size != n {
+		return fmt.Errorf("log says %d bytes but the stored object is %d", size, n)
+	}
+	return nil
+}
+
 func (s *Server) checkArtifacts(in []runnerArtifact) ([]runs.Artifact, error) {
 	if len(in) > maxRunArtifacts {
 		return nil, fmt.Errorf("%d artifacts, limit %d", len(in), maxRunArtifacts)

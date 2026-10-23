@@ -565,7 +565,8 @@ release a description; the tarball below works either way.</p>
   · attempt {{.Run.Attempts}}
   · {{since .Run.Created.Unix}}
 </p>
-{{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a></p>{{end}}
+{{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a>{{if gt (len .Logs) 1}} · by attempt:
+{{range .Logs}}<a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{.Attempt}}</a> {{end}}{{end}}</p>{{end}}
 
 <h2>Artifacts</h2>
 {{if .Artifacts}}

@@ -84,24 +84,86 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.Heartbeat("1", "runner-b", "stolen", time.Minute, now); err != nil || ok {
+	if ok, err := s.Heartbeat("1", "runner-b", time.Minute, now); err != nil || ok {
 		t.Fatalf("a stranger extended the lease: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.Finish("1", "runner-b", 0, "stolen", now); err != nil || ok {
+	if ok, err := s.Finish("1", "runner-b", 0, now); err != nil || ok {
 		t.Fatalf("a stranger finished the run: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.Heartbeat("1", "runner-a", "working\n", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
+	if ok, err := s.RecordLog("1", "runner-b", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+		t.Fatalf("a stranger recorded a log: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Heartbeat("1", "runner-a", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
 		t.Fatalf("the owner could not heartbeat: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.Finish("1", "runner-a", 3, "failed\n", now.Add(time.Minute)); err != nil || !ok {
+	if ok, err := s.Finish("1", "runner-a", 3, now.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("the owner could not finish: ok=%v err=%v", ok, err)
 	}
 	got, _ := s.Get("1")
 	if got.Status != StatusFailed || got.ExitCode != 3 {
 		t.Fatalf("finished run = %+v", got)
 	}
-	if got.Log != "working\nfailed\n" {
-		t.Fatalf("log = %q", got.Log)
+	// Nothing writes log text into the queue any more: the bytes belong to the
+	// runner that uploaded them.
+	if got.Log != "" || got.LogOID != "" {
+		t.Fatalf("a finished run carries log text or an oid nobody recorded: %+v", got)
+	}
+	if ok, err := s.RecordLog("1", "runner-a", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+		t.Fatalf("a finished run accepted a log: ok=%v err=%v", ok, err)
+	}
+}
+
+// TestLogsAreRecordedPerAttempt: a job that kills a runner is requeued, and the
+// log of the attempt that died is the one somebody wants to read. So a log is named
+// per attempt, the newest one is what a reader gets by default, and the sweep sees
+// every one of them.
+func TestLogsAreRecordedPerAttempt(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Repeat("a1", 32)
+	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RecordLog("1", "runner-a", first, 100, now); err != nil || !ok {
+		t.Fatalf("recording attempt 1: %v %v", ok, err)
+	}
+	// The runner dies; the job goes back and a second attempt runs.
+	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner-b", []string{"demo"}, time.Minute, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	second := strings.Repeat("b2", 32)
+	if ok, err := s.RecordLog("1", "runner-b", second, 200, now.Add(2*time.Minute)); err != nil || !ok {
+		t.Fatalf("recording attempt 2: %v %v", ok, err)
+	}
+	if _, err := s.Finish("1", "runner-b", 0, now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, err := s.AttemptLogs("1")
+	if err != nil || len(logs) != 2 {
+		t.Fatalf("logs = %+v, %v", logs, err)
+	}
+	if logs[0].Attempt != 1 || logs[0].OID != first || logs[1].Attempt != 2 || logs[1].OID != second {
+		t.Fatalf("logs are not per attempt, oldest first: %+v", logs)
+	}
+	// A reader wants the newest, and the sweep must keep both.
+	got, err := s.Get("1")
+	if err != nil || got.LogOID != second {
+		t.Fatalf("LogOID = %q, want the newest attempt", got.LogOID)
+	}
+	oids, err := s.LogOIDs()
+	if err != nil || len(oids) != 2 {
+		t.Fatalf("sweep roots = %v, %v", oids, err)
+	}
+	// Recording the same attempt twice replaces the pointer rather than failing.
+	if ok, err := s.RecordLog("1", "runner-b", first, 100, now.Add(3*time.Minute)); err != nil || ok {
+		t.Fatalf("a finished run accepted a re-record: %v %v", ok, err)
 	}
 }
 
@@ -235,7 +297,7 @@ func TestArtifactsNeedTheLease(t *testing.T) {
 	}
 
 	// Once the run is finished the lease is gone, so nothing may be attached.
-	if _, err := s.Finish("1", "runner-a", 0, "done", now); err != nil {
+	if _, err := s.Finish("1", "runner-a", 0, now); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := s.RecordArtifacts("1", "runner-a", arts); err != nil || ok {

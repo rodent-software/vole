@@ -71,8 +71,14 @@ type runnerArtifact struct {
 type runnerRequest struct {
 	Op   string `json:"op"`
 	Run  string `json:"run"`
-	Log  string `json:"log"`
 	Exit int    `json:"exit"`
+	// LogOID names the object this attempt's log was uploaded as, and LogSize is
+	// its length. The runner uploads the bytes itself — the same put-object path
+	// artifacts use — so the object id is computed from content by the party that
+	// produced it. Nothing is streamed: a log the server assembles is a log the
+	// server cannot be shown to have received.
+	LogOID  string `json:"log_oid,omitempty"`
+	LogSize int64  `json:"log_size,omitempty"`
 	// Artifacts ride the finish so the result and the outputs are one message.
 	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
 }
@@ -237,7 +243,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		msg := fmt.Sprintf(format, args...)
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 1, Log: log.String()})
+		s.finish(remote, job, log, 1, nil)
 	}
 
 	work, err := prepareWorktree(remote, cache, job.Repo, job.SHA)
@@ -257,7 +263,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: code, Log: log.String()})
+			s.finish(remote, job, log, code, nil)
 			return
 		}
 	}
@@ -276,7 +282,62 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 0, Log: log.String(), Artifacts: arts})
+	s.finish(remote, job, log, 0, arts)
+}
+
+// finish uploads this attempt's log and then reports the outcome. The bytes go in
+// first, the same rule artifacts follow: the server refuses a log it cannot serve,
+// and the object id is one this runner computed from the content.
+//
+// A log that cannot be stored does not lose the result: the run is finished without
+// one, and the failure is reported on stderr rather than swallowed.
+func (s *runnerSession) finish(remote string, job *runnerJob, log *strings.Builder, exit int, arts []runnerArtifact) {
+	oid, size, err := uploadLog(remote, job.Repo, log.String())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
+	}
+	_, _ = s.call(runnerRequest{
+		Op: "finish", Run: job.ID, Exit: exit,
+		LogOID: oid, LogSize: size, Artifacts: arts,
+	})
+}
+
+// uploadLog puts the log's bytes in the instance's object store over the same SSH
+// transfer the artifacts use, and returns the id the store computed. An empty log
+// uploads nothing and reports no object, so a run with no output has no log rather
+// than an empty file.
+func uploadLog(remote, repo, text string) (oid string, size int64, err error) {
+	if text == "" {
+		return "", 0, nil
+	}
+	url, err := repoURL(remote, repo)
+	if err != nil {
+		return "", 0, err
+	}
+	tx, err := dialTransfer(url, "upload")
+	if err != nil {
+		return "", 0, err
+	}
+	defer tx.Close()
+
+	f, err := os.CreateTemp("", "vole-log-*")
+	if err != nil {
+		return "", 0, err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return "", 0, err
+	}
+	if err := f.Close(); err != nil {
+		return "", 0, err
+	}
+	ptr, err := tx.Upload(name)
+	if err != nil {
+		return "", 0, err
+	}
+	return ptr.OID, ptr.Size, nil
 }
 
 // publishArtifacts expands the job's declared patterns in the checkout and uploads
@@ -503,25 +564,24 @@ func repoURL(remote, repo string) (string, error) {
 	return fmt.Sprintf("%s://%s/%s.git", u.Scheme, u.Host, repo), nil
 }
 
-// chunkWriter collects a step's output so it can be shipped on the next heartbeat
-// and also kept for the final log.
-type chunkWriter struct {
+// logBuffer collects a step's output. It is a sync buffer because os/exec copies
+// stdout and stderr in separate goroutines. Nothing is shipped while the step runs:
+// the whole log is uploaded once, when the attempt is over.
+type logBuffer struct {
 	mu  sync.Mutex
-	cur strings.Builder
+	buf strings.Builder
 }
 
-func (w *chunkWriter) Write(p []byte) (int, error) {
+func (w *logBuffer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.cur.Write(p)
+	return w.buf.Write(p)
 }
 
-func (w *chunkWriter) take() string {
+func (w *logBuffer) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := w.cur.String()
-	w.cur.Reset()
-	return s
+	return w.buf.String()
 }
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
@@ -539,7 +599,7 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 	cmd.Env = append(os.Environ(), "CI=true", "VOLE_CI=1")
 	// Own process group: a step that spawns children must not outlive its timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	w := &chunkWriter{}
+	w := &logBuffer{}
 	cmd.Stdout, cmd.Stderr = w, w
 
 	if err := cmd.Start(); err != nil {
@@ -558,7 +618,7 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 	for {
 		select {
 		case err := <-done:
-			chunk := w.take()
+			chunk := w.String()
 			if ctx.Err() == context.DeadlineExceeded {
 				// The heartbeat will have extended the lease this far; report the
 				// timeout as a failure rather than leaving the job hanging.
@@ -578,9 +638,10 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 			}
 			// Wait for the reader goroutine before returning the output.
 			<-done
-			return 1, w.take() + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
+			return 1, w.String() + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
 		case <-tick.C:
-			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID, Log: w.take()})
+			// The lease is the only thing a heartbeat carries.
+			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
 			if err != nil || !rep.OK {
 				return 1, "", true
 			}

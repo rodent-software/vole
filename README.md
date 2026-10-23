@@ -47,7 +47,7 @@ Working today:
   page with its patch, and a change request with the diff that would land
 - CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
-  the shell steps, heartbeats and reports the log. A job can declare `artifacts:`
+  the shell steps and uploads the attempt's log. A job can declare `artifacts:`
   (path patterns), which the runner uploads and the run page serves. Protected
   branches can require green checks as well as approvals
 - LFS: large files stay out of the git object database and live in one
@@ -358,10 +358,16 @@ The metadata commit names the build (`release: v1.0.0 artifacts from run 01M5...
 publish — `git tag -a`, not `git tag` — because a tag with no message has no release
 notes and no tagger. A run for a tag never counts as a branch's required check, even
 when the tag points at that branch's tip. The runner leases a job over the same SSH key you push with,
-checks out the commit, runs the steps with per-step timeouts, heartbeats while it
-works, and reports the exit code and log. A runner that disappears has its job
-requeued; after five attempts the job fails instead of cycling forever. Protected
-branches can require green checks as well as approvals.
+checks out the commit, runs the steps with per-step timeouts, and uploads the
+attempt's log to the object store before reporting the exit code and the log's
+object id. Nothing is streamed: a log the server assembled would be a log the
+server wrote, and the runner is the party that can be held to it. `/r/<repo>/runs/<id>/log`
+serves it, `?attempt=N` picks one attempt out of a retried job, and an attempt whose
+runner was killed has no log at all.
+
+A runner that disappears has its job requeued; after five attempts the job fails
+instead of cycling forever. Protected branches can require green checks as well as
+approvals.
 
 `artifacts:` declares the files a run publishes. The patterns are expanded in the
 checkout after the steps pass, uploaded over SSH into the same content-addressed
