@@ -45,6 +45,13 @@ type runnerJob struct {
 	Steps    []runnerStep `json:"steps"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Pages is the site deploy this run performs, if any.
+	Pages *runnerPages `json:"pages,omitempty"`
+}
+
+type runnerPages struct {
+	Path string `json:"path"`
+	Ref  string `json:"ref"`
 }
 
 type runnerArtifact struct {
@@ -251,6 +258,10 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
+	if err := publishSite(remote, work, job, log); err != nil {
+		fail("%s", err)
+		return
+	}
 	_, _ = s.call(runnerRequest{Op: "finish", Run: job.ID, Exit: 0, Log: log.String(), Artifacts: arts})
 }
 
@@ -285,6 +296,68 @@ func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder)
 		out = append(out, runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size})
 	}
 	return out, nil
+}
+
+// publishSite deploys the job's declared directory as the repository's site, using
+// the same snapshot code the pages CLI uses.
+//
+// The staleness check first: a site is a snapshot, so a run that finishes after a
+// newer commit has landed would quietly revert the site to an older build. Refusing
+// is the honest outcome — the log says why, and the job fails instead of publishing
+// a stale tree that nobody notices for a week.
+func publishSite(remote, work string, job *runnerJob, log *strings.Builder) error {
+	if job.Pages == nil || job.Pages.Path == "" {
+		return nil
+	}
+	url, err := repoURL(remote, job.Repo)
+	if err != nil {
+		return err
+	}
+	tip, err := lsRemote(work, url, "refs/heads/"+job.Branch)
+	if err != nil {
+		return fmt.Errorf("check %s before deploying the site: %w", job.Branch, err)
+	}
+	switch {
+	case tip == "":
+		return fmt.Errorf("%s no longer exists, so there is no site to deploy to", job.Branch)
+	case tip != job.SHA:
+		return fmt.Errorf("this run built %s but %s is at %s now; the site was not deployed",
+			shortSHA(job.SHA), job.Branch, shortSHA(tip))
+	}
+
+	gitDir, err := gitDirOf(work)
+	if err != nil {
+		return err
+	}
+	c, err := openBranchCLI(gitDir, url, job.Pages.Ref, "vole-runner")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(work, filepath.FromSlash(job.Pages.Path))
+	msg := fmt.Sprintf("site: %s from run %s (%s)", job.Branch, shortSHA(job.SHA), job.ID)
+	if len(msg) > 200 {
+		msg = fmt.Sprintf("site: %s from run %s", job.Branch, job.ID)
+	}
+	diff, files, deployed, err := deploySite(c, job.Pages.Ref, dir, msg, false)
+	if err != nil {
+		return err
+	}
+	if deployed {
+		fmt.Fprintf(log, "\nsite: published %d file(s) to %s (%s)\n", files, job.Pages.Ref, diff)
+	} else {
+		fmt.Fprintf(log, "\nsite: %s already matches %s\n", job.Pages.Ref, job.Pages.Path)
+	}
+	return nil
+}
+
+// gitDirOf asks the checkout where its git directory is, so the deploy can commit
+// into it without changing directory.
+func gitDirOf(work string) (string, error) {
+	out, err := exec.Command("git", "-C", work, "rev-parse", "--absolute-git-dir").Output()
+	if err != nil {
+		return "", fmt.Errorf("%s is not a git checkout", work)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // artifactFile is one matched output.

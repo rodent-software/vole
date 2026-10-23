@@ -90,6 +90,7 @@ func (s *Server) enqueue(ev runs.Event) {
 				Job:         job.ID,
 				Steps:       steps(job),
 				Artifacts:   artifactPaths(job),
+				PagesPath:   pagesPath(job),
 				Created:     time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
@@ -124,6 +125,16 @@ func artifactPaths(job workflow.Job) []string {
 		out = append(out, a.Path)
 	}
 	return out
+}
+
+// pagesPath pins the site directory into the queued run, like the steps and the
+// artifact patterns: a workflow edited afterwards must not change what a queued run
+// publishes.
+func pagesPath(job workflow.Job) string {
+	if job.Pages == nil {
+		return ""
+	}
+	return job.Pages.Path
 }
 
 // watchLeases hands jobs from dead runners back to the queue.

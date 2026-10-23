@@ -498,6 +498,27 @@ ran on a real runner, uploaded both over SSH, and the run page served them with 
 matching `sha256`; `vole gc --dry-run` reported 3 objects and 3 reachable roots — the
 log and both artifacts — removing nothing.)
 
+✅ **Slice 7 — a site built by CI.** `pages: {path: site}` on a job publishes that
+directory as the site branch, through the *same* snapshot code `vole pages deploy` uses
+(`deploySite` in `cmd/vole/pages.go`), so a site published by a workflow and one
+published by a person are the same commit shape. The directory is pinned into the run
+at enqueue like the steps and the artifact patterns; the branch name comes from the
+server (`pages_ref`) in the job payload, because instance configuration is not
+something a workflow can know. The commit message names the build
+(`site: main from run <id> (<sha>)`), so `git log pages` explains the tree. Two guards
+earned their place: one job per workflow may declare `pages` (two would race, and the
+winner would be whichever runner finished last), and a deploy is refused when the run's
+SHA is no longer the tip of its branch — a snapshot deploy from a stale build silently
+reverts the site, which is worse than a failed job. The refusal is a failed run whose
+log says `this run built <a> but main is at <b> now; the site was not deployed`.
+(Measured through the binary: two pushes queued two runs, the older one refused with
+that message and published nothing, the newer one deployed and the site host served the
+new tree; the commit on the pages branch read
+`site: main from run 01M5MSC3... (6beaa530)`. Also fixed on the way: a URL handed to
+the shared push helper was mistaken for a missing *named* remote, so a runner's deploy
+committed locally and reported success — the end-to-end test caught it, because the
+site served a 404 after a "successful" run.)
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -672,6 +693,9 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
 | 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
 | 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
+| 2026-10-23 | CI deploys the site through the CLI's own snapshot code | A site published by a workflow and one published by a person must be the same commit shape; a second implementation would drift, and the version that drifts is the one nobody runs by hand |
+| 2026-10-23 | A CI site deploy is refused when the run is not the branch tip | Deploy is a snapshot, so a stale build finishing late silently reverts the site; a failed job with a reason is the honest outcome |
+| 2026-10-23 | One job per workflow may publish the site | Two publishers race and the winner is whichever runner finished last, which is not a decision anyone made |
 | 2026-10-23 | Workflow outputs are declared (`artifacts:`), not CLI calls in steps | A workflow is validated at push, so a bad path fails the push; a step calling the CLI fails at run time, needs the binary on the runner's PATH, and gets idempotency wrong under retries |
 | 2026-10-23 | Run artifacts are named by the run queue, not by a ref | A build output is machine-written state; the metadata branch is for human-authored entities, and the sweep already takes extra roots from the queue for logs |
 | 2026-10-23 | A run's artifact list rides the finish message | Outputs and result are one fact: a separate call leaves a window where a successful run has no artifacts, or a failed one has some |

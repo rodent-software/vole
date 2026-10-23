@@ -62,18 +62,43 @@ func siteFlags(args []string) (*flags, error) {
 	)
 }
 
+// checkBranch rejects a name git would refuse, before it becomes a ref update.
+func checkBranch(branch string) error {
+	if branch == "" {
+		return usagef("a branch name is required")
+	}
+	if err := exec.Command("git", "check-ref-format", "--branch", branch).Run(); err != nil {
+		return usagef("%q is not a valid branch name", branch)
+	}
+	return nil
+}
+
+// openBranchCLI builds the same client for a caller that already knows its git
+// directory and its URL — a CI runner working in its own clone.
+func openBranchCLI(gitDir, url, branch, author string) (*branchCLI, error) {
+	if err := checkBranch(branch); err != nil {
+		return nil, err
+	}
+	return &branchCLI{git: gitx.Open(gitDir), remote: url, author: author,
+		ref: "refs/heads/" + branch}, nil
+}
+
 // siteCLI resolves the branch and the remote a pages command talks to.
 func siteCLI(f *flags) (*branchCLI, string, error) {
 	branch := f.one("branch")
 	if branch == "" {
 		branch = "pages"
 	}
-	if err := exec.Command("git", "check-ref-format", "--branch", branch).Run(); err != nil {
-		return nil, "", usagef("%q is not a valid branch name", branch)
+	if err := checkBranch(branch); err != nil {
+		return nil, "", err
 	}
 	c, err := newBranchCLI(f.one("remote"), "refs/heads/"+branch)
 	if err != nil {
 		return nil, "", err
+	}
+	if !hasRemote(c.git.Dir, c.remote) {
+		return nil, "", fmt.Errorf("no remote named %q; a site lives on the server, so a clone "+
+			"with no remote has no site to manage", c.remote)
 	}
 	return c, branch, nil
 }
@@ -100,55 +125,68 @@ func cmdPagesDeploy(args []string) error {
 	if len(f.rest) == 1 {
 		dir = f.rest[0]
 	}
-	files, err := readSiteDir(dir)
-	if err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("%s has no files to publish; `vole pages unpublish` takes a site down", dir)
-	}
-
 	c, branch, err := siteCLI(f)
 	if err != nil {
 		return err
+	}
+	diff, files, deployed, err := deploySite(c, branch, dir, f.one("message"), f.has("dry-run"))
+	if err != nil {
+		return err
+	}
+	if f.has("dry-run") {
+		fmt.Printf("would publish %d file(s) to %s: %s\n", files, branch, diff)
+		return nil
+	}
+	if !deployed {
+		fmt.Printf("already published: %s matches %s\n", branch, dir)
+		return nil
+	}
+	fmt.Printf("published %d file(s) to %s: %s\n", files, branch, diff)
+	fmt.Printf("live within a second at <repo>.<pages_domain>; the instance decides the domain\n")
+	return nil
+}
+
+// deploySite is the whole deploy, shared by the CLI and the CI runner: a site
+// published by a workflow and a site published by a person have to be the same
+// commit shape, or one of them will surprise the other.
+//
+// dryRun stops before committing; deployed reports whether anything was pushed.
+func deploySite(c *branchCLI, branch, dir, message string, dryRun bool) (diff siteDiff, files int, deployed bool, err error) {
+	contents, err := readSiteDir(dir)
+	if err != nil {
+		return diff, 0, false, err
+	}
+	if len(contents) == 0 {
+		return diff, 0, false, fmt.Errorf("%s has no files to publish; `vole pages unpublish` takes a site down", dir)
 	}
 	// Deploy compares against what the server has, not against the local branch:
 	// after an unpublish the local ref still holds the site that was taken down,
 	// and a stale comparison would report "already published" for a 404.
 	tip, err := syncSiteRef(c.git, c.remote, c.ref)
 	if err != nil {
-		return err
+		return diff, len(contents), false, err
 	}
 	current := map[string][]byte{}
 	if tip != "" {
 		if current, err = c.git.FlatTree(tip); err != nil {
-			return err
+			return diff, len(contents), false, err
 		}
 	}
-	diff := compareSite(current, files)
-	if f.has("dry-run") {
-		fmt.Printf("would publish %d file(s) to %s: %s\n", len(files), branch, diff)
-		return nil
+	diff = compareSite(current, contents)
+	if dryRun || diff.empty() {
+		return diff, len(contents), false, nil
 	}
-	if diff.empty() {
-		fmt.Printf("already published: %s matches %s\n", branch, dir)
-		return nil
+	if message == "" {
+		message = fmt.Sprintf("site: publish %d file(s)", len(contents))
 	}
-
-	msg := f.one("message")
-	if msg == "" {
-		msg = fmt.Sprintf("site: publish %d file(s)", len(files))
-	}
-	apply := func() error { return commitSite(c.git, c.ref, files, msg, c.author) }
+	apply := func() error { return commitSite(c.git, c.ref, contents, message, c.author) }
 	if err := apply(); err != nil {
-		return err
+		return diff, len(contents), false, err
 	}
 	if err := c.commitAndPush(false, apply); err != nil {
-		return err
+		return diff, len(contents), false, err
 	}
-	fmt.Printf("published %d file(s) to %s: %s\n", len(files), branch, diff)
-	fmt.Printf("live within a second at <repo>.<pages_domain>; the instance decides the domain\n")
-	return nil
+	return diff, len(contents), true, nil
 }
 
 func cmdPagesStatus(args []string) error {
@@ -169,7 +207,7 @@ func cmdPagesStatus(args []string) error {
 	}
 	// Ask the server, not the clone: a local branch outlives an unpublish, and a
 	// status line that says "published" for a site that 404s is worse than none.
-	tip, err := remoteRefTip(c.git.Dir, c.remote, c.ref)
+	tip, err := lsRemote(c.git.Dir, c.remote, c.ref)
 	if err != nil {
 		return err
 	}
@@ -222,7 +260,7 @@ func cmdPagesUnpublish(args []string) error {
 	if err != nil {
 		return err
 	}
-	tip, err := remoteRefTip(c.git.Dir, c.remote, c.ref)
+	tip, err := lsRemote(c.git.Dir, c.remote, c.ref)
 	if err != nil {
 		return err
 	}
@@ -252,14 +290,12 @@ func cmdPagesUnpublish(args []string) error {
 	return nil
 }
 
-// remoteRefTip asks the server what a ref points at, or "" when it does not exist.
-// A clone is a cache: after an unpublish the local branch survives, and reporting
-// from it would describe a site that is gone.
-func remoteRefTip(gitDir, remote, ref string) (string, error) {
-	if !hasRemote(gitDir, remote) {
-		return "", fmt.Errorf("no remote named %q; a site lives on the server, so a clone "+
-			"with no remote has no site to manage", remote)
-	}
+// lsRemote asks a URL or a remote name where a ref points, or "" when it is gone.
+// A clone is a cache — after an unpublish the local branch survives — so every pages
+// command reads the live state from the server instead of from the checkout.
+// It works outside a repository too, which is what lets a runner check a ref in a
+// checkout it does not own.
+func lsRemote(gitDir, remote, ref string) (string, error) {
 	cmd := exec.Command("git", "ls-remote", "--quiet", remote, ref)
 	cmd.Dir = gitDir
 	var stderr strings.Builder
@@ -344,7 +380,7 @@ func readSiteDir(root string) (map[string][]byte, error) {
 // such branch the local one is pruned, which also means a re-publish starts a
 // fresh branch rather than resurrecting the one that was taken down.
 func syncSiteRef(g *gitx.Repo, remote, ref string) (string, error) {
-	tip, err := remoteRefTip(g.Dir, remote, ref)
+	tip, err := lsRemote(g.Dir, remote, ref)
 	if err != nil {
 		return "", err
 	}

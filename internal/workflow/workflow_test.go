@@ -160,3 +160,56 @@ jobs:
 		}
 	}
 }
+
+// TestPagesDeclarationIsValidated covers the site deploy declaration: one directory,
+// one job per workflow, and nothing that would make "which tree is the site" a
+// question.
+func TestPagesDeclarationIsValidated(t *testing.T) {
+	ok := `version: 1
+jobs:
+  site:
+    steps:
+      - run: make site
+    pages:
+      path: dist/site/
+`
+	wf, problems := Parse("ci.yaml", ok)
+	if len(problems) > 0 {
+		t.Fatalf("a valid pages declaration was refused: %v", problems)
+	}
+	if wf.Jobs[0].Pages == nil || wf.Jobs[0].Pages.Path != "dist/site" {
+		t.Fatalf("pages = %+v, want dist/site without the trailing slash", wf.Jobs[0].Pages)
+	}
+
+	bad := []string{
+		"      path: \"\"\n",       // empty
+		"      path: /var/www\n",   // absolute
+		"      path: ../outside\n", // climbs out
+		"      path: dist/*\n",     // a glob: a site is one tree
+		"      pathx: dist\n",      // unknown key
+	}
+	for _, decl := range bad {
+		body := "version: 1\njobs:\n  site:\n    steps:\n      - run: true\n    pages:\n" + decl
+		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
+			t.Errorf("pages declaration %q was accepted", strings.TrimSpace(decl))
+		}
+	}
+
+	// Two publishers would race: the winner would be whichever runner finished last.
+	two := `version: 1
+jobs:
+  a:
+    steps:
+      - run: true
+    pages:
+      path: site
+  b:
+    steps:
+      - run: true
+    pages:
+      path: other
+`
+	if _, problems := Parse("ci.yaml", two); len(problems) == 0 {
+		t.Fatal("two jobs publishing the site were accepted")
+	}
+}

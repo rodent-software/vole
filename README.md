@@ -216,6 +216,8 @@ jobs:
         run: make dist
     artifacts:
       - path: dist/*
+    pages:
+      path: site/            # publish this directory as the repository's site
 ```
 
 ```sh
@@ -249,6 +251,21 @@ marks them from the queue, since nothing in git names a build output.
 An artifact of a run is not a release artifact. It belongs to the run that built it,
 and publishing it to a release is a separate, deliberate step (`vole release attach`),
 so "latest build" and "the bytes v1.0.0 ships" are never the same link.
+
+`pages:` deploys a directory as the repository's site, with the same snapshot rules as
+`vole pages deploy`: the branch's tree becomes exactly those files, so a page deleted
+from the build stops being served. The commit names the build that produced it
+(`site: main from run 01M5... (6beaa53)`), so `git log pages` in any clone says what
+put that tree there.
+
+A deploy is refused when the run is no longer the newest commit on its branch — an
+older build finishing late would otherwise revert the site to an older tree, and a
+silent revert is worse than a failed job. The run log says so:
+`this run built f1f415ec but main is at 6beaa530 now; the site was not deployed`.
+
+Only one job per workflow may publish the site: two would race, and the winner would be
+whichever runner finished last. The branch name is instance configuration
+(`pages_ref`), so it comes from the server rather than from the workflow.
 
 ## Large files
 
@@ -363,6 +380,10 @@ are skipped rather than followed — a site is bytes, and a link out of the dire
 would publish something the author never chose. Deploying identical bytes twice pushes
 nothing. `--branch` names a different branch, which is what you pass if the operator
 changed `pages_ref`.
+
+A workflow can deploy the site too (`pages:` in the CI section below), which is the
+usual arrangement: the build produces `dist/`, and the deploy is the last thing the job
+does.
 
 Plain git is the same thing, for a hand-written page:
 

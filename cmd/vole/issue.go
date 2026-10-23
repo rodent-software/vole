@@ -106,6 +106,11 @@ func sanitizeAuthor(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// isRemoteURL reports whether a remote argument is a location rather than a name.
+func isRemoteURL(s string) bool {
+	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@")
+}
+
 func hasRemote(gitDir, name string) bool {
 	cmd := exec.Command("git", "config", "--get", "remote."+name+".url")
 	cmd.Dir = gitDir
@@ -121,7 +126,9 @@ func (c *branchCLI) commitAndPush(noPush bool, reapply func() error) error {
 		fmt.Fprintf(os.Stderr, "committed locally; push with: git push %s %s\n", c.remote, c.ref)
 		return nil
 	}
-	if !hasRemote(c.git.Dir, c.remote) {
+	// A URL is a remote in its own right: a CI runner pushes to one without the clone
+	// having configured it as a named remote.
+	if !isRemoteURL(c.remote) && !hasRemote(c.git.Dir, c.remote) {
 		fmt.Fprintf(os.Stderr, "no remote named %q; committed locally\n", c.remote)
 		return nil
 	}

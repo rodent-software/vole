@@ -54,6 +54,9 @@ type Config struct {
 	LFSWarnBytes int64
 	// Lease is how long a runner may hold a job without a heartbeat.
 	Lease time.Duration
+	// PagesRef is the branch a site is served from. The runner needs it because the
+	// workflow cannot know instance configuration.
+	PagesRef string
 }
 
 type Server struct {

@@ -63,6 +63,15 @@ type runnerJob struct {
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Pages is the site deploy this run performs, if any. The branch comes from
+	// instance configuration, which is why it is in the payload rather than in the
+	// workflow.
+	Pages *runnerPages `json:"pages,omitempty"`
+}
+
+type runnerPages struct {
+	Path string `json:"path"`
+	Ref  string `json:"ref"`
 }
 
 type runnerReply struct {
@@ -113,6 +122,13 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Branch: run.Branch,
 				Workflow: run.Workflow, Job: run.Job, Artifacts: run.Artifacts,
+			}
+			if run.PagesPath != "" {
+				ref := cfg.PagesRef
+				if ref == "" {
+					ref = "pages"
+				}
+				job.Pages = &runnerPages{Path: run.PagesPath, Ref: ref}
 			}
 			for _, st := range run.Steps {
 				job.Steps = append(job.Steps, runnerStep{Name: st.Name, Run: st.Run, Timeout: st.Timeout})

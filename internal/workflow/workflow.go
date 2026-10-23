@@ -62,9 +62,20 @@ type Artifact struct {
 }
 
 type Job struct {
-	ID        string
-	Steps     []Step
+	ID    string
+	Steps []Step
+	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
+	// Pages, when set, publishes a directory as the repository's site. It is on the
+	// job because a site is a build, and the job is the thing that builds.
+	Pages *Pages
+}
+
+// Pages declares a site deploy: one directory, published as the site branch's tree.
+// A directory rather than a glob, because "which tree is the site" has to have one
+// answer.
+type Pages struct {
+	Path string
 }
 
 type Workflow struct {
@@ -97,9 +108,14 @@ type rawArtifact struct {
 	Path string `yaml:"path"`
 }
 
+type rawPages struct {
+	Path string `yaml:"path"`
+}
+
 type rawJob struct {
 	Steps     []rawStep     `yaml:"steps"`
 	Artifacts []rawArtifact `yaml:"artifacts"`
+	Pages     *rawPages     `yaml:"pages"`
 }
 
 type rawWorkflow struct {
@@ -160,6 +176,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 		bad("%d jobs, limit %d", len(rw.Jobs), MaxJobs)
 	}
 
+	// One site, one publisher: a second job declaring pages would race the first,
+	// and the winner would depend on which runner finished last.
+	pagesJobs := 0
 	ids := make([]string, 0, len(rw.Jobs))
 	for id := range rw.Jobs {
 		ids = append(ids, id)
@@ -239,6 +258,28 @@ func Parse(file string, content string) (*Workflow, []string) {
 				continue
 			}
 			job.Artifacts = append(job.Artifacts, Artifact{Path: p})
+		}
+		if jr.Pages != nil {
+			where := fmt.Sprintf("jobs.%s.pages.path", id)
+			p := strings.TrimSpace(jr.Pages.Path)
+			switch {
+			case p == "":
+				bad("%s: a directory is required, e.g. site/ or dist", where)
+			case len(p) > MaxArtifactPathBytes:
+				bad("%s: path is %d bytes, limit %d", where, len(p), MaxArtifactPathBytes)
+			case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
+				bad("%s: %q must be relative to the checkout", where, p)
+			case strings.Contains("/"+p+"/", "/../") || p == "..":
+				bad("%s: %q climbs out of the checkout", where, p)
+			case strings.ContainsAny(p, "*?["):
+				bad("%s: %q is a glob; a site is one directory, not a set of them", where, p)
+			default:
+				job.Pages = &Pages{Path: strings.TrimSuffix(p, "/")}
+				if pagesJobs++; pagesJobs > 1 {
+					bad("jobs.%s: only one job per workflow may publish the site; two jobs would "+
+						"race to be the site's tree", id)
+				}
+			}
 		}
 		wf.Jobs = append(wf.Jobs, job)
 	}

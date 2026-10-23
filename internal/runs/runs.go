@@ -61,7 +61,10 @@ type Run struct {
 	// Artifacts are the path patterns the run's job declared, pinned when the run
 	// was queued so editing the workflow afterwards cannot change what a queued
 	// run publishes.
-	Artifacts  []string
+	Artifacts []string
+	// PagesPath is the directory this run publishes as the repository's site, or
+	// "" when the job does not deploy one.
+	PagesPath  string
 	Status     string
 	Attempts   int
 	LeaseOwner string
@@ -127,6 +130,7 @@ CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil 
 	for _, alter := range []string{
 		`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE runs ADD COLUMN pages_path TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
@@ -155,9 +159,10 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 		return false, err
 	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, artifacts, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.Repo, r.Ref, r.Branch, r.SHA, r.Workflow, r.WorkflowSHA, r.Job, string(steps), string(arts), r.Status, r.Created.Unix())
+		(id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, artifacts, pages_path, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.Repo, r.Ref, r.Branch, r.SHA, r.Workflow, r.WorkflowSHA, r.Job, string(steps),
+		string(arts), r.PagesPath, r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -373,7 +378,7 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -382,7 +387,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -406,7 +411,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		artifacts, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
+		artifacts, pages_path, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -465,7 +470,7 @@ func scanRun(row scannable) (*Run, error) {
 	var steps, artifacts string
 	var leaseUntil, created, started, finished int64
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
-		&r.Job, &steps, &artifacts, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
+		&r.Job, &steps, &artifacts, &r.PagesPath, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID); err != nil {
 		return nil, err
 	}
