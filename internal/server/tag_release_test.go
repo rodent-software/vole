@@ -80,10 +80,22 @@ func TestTagPushBuildsARelease(t *testing.T) {
 		t.Fatalf("artifact download = %d %q", code, body)
 	}
 	// The pointer commit names the run, so a clone says which build shipped the bytes.
-	subject, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"log", "-1", "--format=%s", "refs/heads/vole")
+	repoDir := filepath.Join(f.cfg.ReposDir(), f.repo+".git")
+	subject, _, _ := runGit(t, repoDir, "log", "-1", "--format=%s", "refs/heads/vole")
 	if !strings.Contains(subject, done.ID) {
 		t.Fatalf("metadata commit %q does not name run %s", subject, done.ID)
+	}
+	// One commit carries both: the record and the release pointer are the same push, so
+	// a release cannot name bytes whose build has no record, and a run costs one push
+	// rather than one per output.
+	tip, _, _ := runGit(t, repoDir, "ls-tree", "-r", "--name-only", "refs/heads/vole")
+	for _, want := range []string{
+		"runs/" + done.ID + "/1/record.md",
+		"releases/v1.0.0/tool-linux",
+	} {
+		if !strings.Contains(tip, want) {
+			t.Fatalf("the run's commit does not carry %s; it has:\n%s", want, tip)
+		}
 	}
 	// And the run page shows the tag it built for.
 	if _, runPage := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(runPage, "tag v1.0.0") {

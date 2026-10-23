@@ -103,8 +103,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Logger("run page %s: logs: %v", run.ID, err)
 	}
-	// Who signed this result. The stored claim is the party that did the work, not
-	// the instance: an attestation from the server would only restate the row.
+	// Who signed this result. The attestation names the party that did the work, not
+	// the instance: a result the server wrote could only restate the row.
 	att, err := w.Runs.Attestation(run.ID)
 	if err != nil {
 		w.Logger("run page %s: attestation: %v", run.ID, err)

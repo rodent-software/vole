@@ -1,9 +1,10 @@
 // Package runs is the CI job queue.
 //
-// Unlike the index, this database is not derived: a run happened or it did not,
-// and no amount of rebuilding the repos brings it back. It therefore lives in its
-// own file, and the durable copy of a finished run is a record that can later be
-// signed and committed to a ref (see the roadmap's Phase 7).
+// The database holds the queue and nothing that cannot be rebuilt. A run that is
+// waiting, leased or running exists only here, because it has not happened yet;
+// the moment one finishes, the durable copy is the record the server commits to
+// the metadata branch (see record.go), and the row here becomes a derived read
+// model that RestoreFinished can rebuild from git.
 //
 // Delivery is at-least-once. A runner takes a lease, heartbeats while it works,
 // and finishes; a lease that expires means the runner died, and the job goes back
@@ -17,6 +18,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/rodent-software/vole/internal/repo"
 
 	_ "modernc.org/sqlite"
 )
@@ -40,9 +43,8 @@ type Step struct {
 }
 
 // Artifact is one file a finished run published. The bytes live in the object
-// store and are named here rather than on a branch: a run artifact is a build
-// output, and machine-written state never goes on the metadata branch. Reachability
-// comes from this table, the same way archived logs do.
+// store; the record on the metadata branch names them with a pointer, and this
+// row mirrors the newest attempt so a download needs no tree walk.
 type Artifact struct {
 	Name string `json:"name"`
 	OID  string `json:"oid"`
@@ -143,6 +145,7 @@ CREATE TABLE IF NOT EXISTS run_attestations (
   fingerprint TEXT NOT NULL,
   payload     BLOB NOT NULL,
   signature   BLOB NOT NULL,
+  commit_id   TEXT NOT NULL DEFAULT '',
   created     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, attempt)
 );
@@ -170,6 +173,7 @@ CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil 
 		`ALTER TABLE runs ADD COLUMN tag_annotated INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE runs ADD COLUMN release_artifacts TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN steps_sha TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
@@ -305,7 +309,7 @@ type LogRef struct {
 
 // RecordLog names the object a runner uploaded for the attempt it is finishing.
 // The row is written only while this runner still holds the lease, which is the
-// same rule artifacts follow: a claim from a runner that has been overtaken is not
+// same rule artifacts follow: a log from a runner that has been overtaken is not
 // recorded, because another attempt already owns the run.
 func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
@@ -319,15 +323,18 @@ func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (boo
 	return n > 0, err
 }
 
-// RecordAttestation stores a claim and the signature over it against the attempt
-// that was running, only while this runner still holds the lease — the same rule
-// logs and artifacts follow, so an overtaken runner cannot leave a claim behind.
+// RecordAttestation mirrors who reported the attempt and in which commit, only
+// while this runner still holds the lease — the same rule logs and artifacts follow,
+// so an overtaken runner cannot leave a result behind. The proof is the commit's
+// signature on the branch; this row only saves a reader the walk. The payload and
+// signature columns belong to the shape this table had before records were signed
+// commits, and are written empty.
 func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, created)
-		SELECT id, attempts, ?, ?, ?, ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
+	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
+		SELECT id, attempts, ?, ?, '', '', ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
 		ON CONFLICT(run_id, attempt) DO UPDATE SET signer = excluded.signer,
-		  fingerprint = excluded.fingerprint, payload = excluded.payload, signature = excluded.signature`,
-		a.Signer, a.Fingerprint, a.Payload, a.Signature, now.Unix(), id, owner, StatusRunning)
+		  fingerprint = excluded.fingerprint, commit_id = excluded.commit_id`,
+		a.Signer, a.Fingerprint, a.CommitID, now.Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -335,15 +342,15 @@ func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time
 	return n > 0, err
 }
 
-// Attestation returns the newest attempt's claim, or nil when the run was finished
-// without one. The stored payload is the exact byte string the signature covers, so
-// a verifier re-checks the signature rather than re-deriving the claim.
+// Attestation returns the newest attempt's attestation, or nil when the run was
+// finished without one. CommitID names the signed commit that carries the record:
+// that commit is the proof, and this row is what saves a reader walking to it.
 func (s *Store) Attestation(id string) (*Attestation, error) {
 	var a Attestation
 	var created int64
-	err := s.db.QueryRow(`SELECT run_id, attempt, signer, fingerprint, payload, signature, created
+	err := s.db.QueryRow(`SELECT run_id, attempt, signer, fingerprint, commit_id, created
 		FROM run_attestations WHERE run_id = ? ORDER BY attempt DESC LIMIT 1`, id).
-		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.Fingerprint, &a.Payload, &a.Signature, &created)
+		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.Fingerprint, &a.CommitID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -447,9 +454,9 @@ func (s *Store) Artifacts(id string) ([]Artifact, error) {
 	return out, rows.Err()
 }
 
-// ArtifactOIDs names every object a run artifact points at, for the sweep. An
-// artifact is reachable because a row says so, not because a ref does: the queue
-// is the only index a build output has.
+// ArtifactOIDs names every object a run artifact points at, for the sweep. It
+// covers rows recorded before artifacts became pointer files in a record; a record
+// is marked by the sweep's walk over the refs, which is now the ordinary case.
 func (s *Store) ArtifactOIDs() ([]string, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT oid FROM run_artifacts`)
 	if err != nil {
@@ -547,8 +554,10 @@ func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 
 type scannable interface{ Scan(...any) error }
 
-// LogOIDs lists archived logs: garbage collection treats them as roots, because
-// no git ref reaches them.
+// LogOIDs lists archived logs: garbage collection treats them as roots for rows
+// written before logs were named by a record on the metadata branch. A record's
+// log pointer is marked by the sweep's ordinary walk over the refs, so this is
+// here for the rows that predate record-keeping, not for new work.
 func (s *Store) LogOIDs() ([]string, error) {
 	// Both shapes: every attempt's log in run_logs, and the single column an older
 	// build wrote. Sweeping either would delete a log somebody can still open.
@@ -567,6 +576,146 @@ func (s *Store) LogOIDs() ([]string, error) {
 		out = append(out, oid)
 	}
 	return out, rows.Err()
+}
+
+// Held reports whether owner still has the lease for id. A finish from a runner
+// that was overtaken must not reach the branch: another attempt owns the run now.
+func (s *Store) Held(id, owner string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs WHERE id = ? AND lease_owner = ? AND status = ?`,
+		id, owner, StatusRunning).Scan(&n)
+	return n > 0, err
+}
+
+// RestoreFinished discards every finished run and rebuilds it from the records on
+// the metadata branch, which is what proves the finished half of this database is
+// derived rather than authoritative. Queued and leased runs are left alone: they
+// have no record because they have not happened, and that state is the queue's.
+//
+// A run recorded before records existed has no record and is dropped by the
+// rebuild. That is the same promise the issue index makes: git is the copy that
+// matters, and a row nothing can rebuild was never the durable one.
+func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
+	type found struct {
+		rec Record
+		m   *repo.Meta
+	}
+	var all []found
+	for _, m := range repos {
+		recs, err := Records(m.Git(), ref)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", m.Name, err)
+		}
+		for _, rec := range recs {
+			if rec.Repo != "" && rec.Repo != m.Name {
+				return 0, fmt.Errorf("%s: the record for run %s says it ran in %q",
+					m.Name, rec.RunID, rec.Repo)
+			}
+			all = append(all, found{rec: rec, m: m})
+		}
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	// In-flight runs are the queue's own state, not history: never clobber one.
+	inFlight := map[string]bool{}
+	rows, err := tx.Query(`SELECT id FROM runs WHERE status IN (?, ?)`, StatusQueued, StatusRunning)
+	if err != nil {
+		return 0, err
+	}
+	for rows.Next() {
+		var runID string
+		if err := rows.Scan(&runID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		inFlight[runID] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	for _, stmt := range []string{
+		`DELETE FROM run_attestations WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
+		`DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
+		`DELETE FROM run_artifacts WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
+		`DELETE FROM runs WHERE status NOT IN ('queued','running')`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return 0, err
+		}
+	}
+
+	newest := map[string]found{}
+	for _, f := range all {
+		if inFlight[f.rec.RunID] {
+			continue
+		}
+		if cur, ok := newest[f.rec.RunID]; !ok || f.rec.Attempt > cur.rec.Attempt {
+			newest[f.rec.RunID] = f
+		}
+	}
+	for _, f := range all {
+		if inFlight[f.rec.RunID] {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO run_attestations
+			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
+			VALUES (?,?,?,?,'','',?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
+			signer = excluded.signer, fingerprint = excluded.fingerprint,
+			commit_id = excluded.commit_id, created = excluded.created`,
+			f.rec.RunID, f.rec.Attempt, f.rec.Signer, f.rec.Key,
+			f.rec.Commit, f.rec.Finished.Unix()); err != nil {
+			return 0, err
+		}
+		if f.rec.Log != nil {
+			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
+				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
+				oid = excluded.oid, size = excluded.size`,
+				f.rec.RunID, f.rec.Attempt, f.rec.Log.OID, f.rec.Log.Size, f.rec.Finished.Unix()); err != nil {
+				return 0, err
+			}
+		}
+	}
+	for runID, f := range newest {
+		rec := f.rec
+		branch, tag := "", ""
+		annotated := 0
+		switch {
+		case strings.HasPrefix(rec.Ref, "refs/heads/"):
+			branch = strings.TrimPrefix(rec.Ref, "refs/heads/")
+		case strings.HasPrefix(rec.Ref, "refs/tags/"):
+			tag = strings.TrimPrefix(rec.Ref, "refs/tags/")
+		}
+		finished := rec.Finished.Unix()
+		logOID := ""
+		if rec.Log != nil {
+			logOID = rec.Log.OID
+		}
+		if _, err := tx.Exec(`INSERT INTO runs
+			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
+			 artifacts, release_artifacts, pages_path, status, attempts, lease_owner, lease_until,
+			 created, started, finished, exit_code, log, log_oid)
+			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?)`,
+			runID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
+			rec.WorkflowSHA, rec.Job, rec.StepsSHA, StatusOf(rec.Exit), rec.Attempt,
+			finished, finished, rec.Exit, logOID); err != nil {
+			return 0, err
+		}
+		for _, a := range rec.Artifacts {
+			if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size) VALUES (?,?,?,?)
+				ON CONFLICT(run_id, name) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
+				runID, a.Name, a.OID, a.Size); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return len(newest), tx.Commit()
 }
 
 func scanRun(row scannable) (*Run, error) {

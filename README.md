@@ -365,16 +365,20 @@ server wrote, and the runner is the party that can be held to it. `/r/<repo>/run
 serves it, `?attempt=N` picks one attempt out of a retried job, and an attempt whose
 runner was killed has no log at all.
 
-A runner signs every result it reports. The signature covers what was run and what
-came of it — repo, ref, SHA, the workflow blob, the digest of the pinned steps, the
-exit code, the log's object id and the artifacts — and the claim is stored as the
-bytes that were signed, so it can be checked later and not merely believed. The
-signing key must belong to the account the connection authenticated as: the SSH
-channel decides who the runner is, and a runner may sign with a different key from
-the one it connected with but not as somebody else. `vole runner --key` defaults to
-the `-i` of `$VOLE_SSH_COMMAND`/`$GIT_SSH_COMMAND`, else `~/.ssh/id_ed25519`, and the
-runner refuses to start if that key is not one its account holds. The run page names
-the account and the key.
+A runner publishes every result it reports, as a signed commit. When an attempt ends
+the runner commits `runs/<run id>/<attempt>/` — the record (repo, ref, SHA, the
+workflow blob, the digest of the pinned steps, the exit code, the finish time) plus a
+pointer to the log and one per artifact — together with any release pointers the build
+published, and pushes that once. `git commit -S` signs it with the runner's key, so the
+signature covers the record and the objects it names, and the push is what
+`pre-receive` checks: the account must be on the repository's runner allowlist
+(`vole acl runners`), the commit must be signed by that account's key, and the record
+must describe the job that account was leased. The server writes none of it — a record
+it created would be the box vouching for a party — so nothing here can be forged by the
+instance, and a clone can verify the result without asking it. `vole runner --key`
+defaults to the `-i` of `$VOLE_SSH_COMMAND`/`$GIT_SSH_COMMAND`, else
+`~/.ssh/id_ed25519`, and the runner refuses to start if that key is not one its account
+holds. The run page names the account, the key and the commit.
 
 What a signature does not buy is truth: a runner can still lie about an exit code.
 It buys accountability — the record is attributable to a party other than the

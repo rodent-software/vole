@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/rodent-software/vole/internal/issues"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/releases"
 	"github.com/rodent-software/vole/internal/runs"
 	"golang.org/x/crypto/ssh"
@@ -31,10 +33,12 @@ Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
 for repositories where its account has admin.
 
-Every finished attempt is signed with --key, because the runner is the party that
-did the work: an unattributed result is what the queue already had. The key must
-belong to the account the connection authenticated as, and is checked on connect
-rather than after the build.
+Every finished attempt is signed with --key and committed to the repository's
+metadata branch, together with the artifacts the build published, in one push: the
+runner is the party that did the work, so the runner is the party that states the
+result. The key must belong to the account the connection authenticated as, and is
+checked on connect rather than after the build. An account that is not on the
+repository's runner allowlist (vole acl runners) cannot report at all.
 
   --once   run one job, then exit (useful for a container that is scheduled per job)
   --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
@@ -52,6 +56,9 @@ type runnerJob struct {
 	ID   string `json:"id"`
 	Repo string `json:"repo"`
 	SHA  string `json:"sha"`
+	// Attempt is which try at this job this is. The record lives under it, so the
+	// runner has to know the number it is reporting.
+	Attempt int `json:"attempt"`
 	// Ref, WorkflowSHA and StepsSHA are part of what this runner signs when the
 	// attempt ends: the exact revision, the exact workflow file, and the digest of
 	// the steps that were pinned when the job was queued.
@@ -85,24 +92,12 @@ type runnerArtifact struct {
 	Size int64  `json:"size"`
 }
 
+// runnerRequest is the wire. A finish carries nothing but the run id: the result
+// went up as a git push before this was sent, because the record is the runner's
+// statement and the push is what the gate checks. This channel only closes the lease.
 type runnerRequest struct {
-	Op   string `json:"op"`
-	Run  string `json:"run"`
-	Exit int    `json:"exit"`
-	// LogOID names the object this attempt's log was uploaded as, and LogSize is
-	// its length. The runner uploads the bytes itself — the same put-object path
-	// artifacts use — so the object id is computed from content by the party that
-	// produced it. Nothing is streamed: a log the server assembles is a log the
-	// server cannot be shown to have received.
-	LogOID  string `json:"log_oid,omitempty"`
-	LogSize int64  `json:"log_size,omitempty"`
-	// Artifacts ride the finish so the result and the outputs are one message.
-	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
-	// Finished is this runner's own unix time for the end of the attempt, and
-	// Signature covers the claim built from this message and the job: what was run,
-	// what came of it, and the objects it left behind.
-	Finished  int64  `json:"finished,omitempty"`
-	Signature []byte `json:"signature,omitempty"`
+	Op  string `json:"op"`
+	Run string `json:"run"`
 }
 
 type runnerReply struct {
@@ -154,11 +149,11 @@ func cmdRunner(args []string) error {
 	}
 	defer sess.close()
 
-	key, fingerprint, err := loadSigningKey(f.one("key"))
+	key, fingerprint, pubKeyPath, err := loadSigningKey(f.one("key"))
 	if err != nil {
 		return err
 	}
-	sess.key = key
+	sess.key, sess.pubKeyPath = key, pubKeyPath
 
 	// Ask who the server thinks this is, and refuse to start work if the key we sign
 	// with is not one that account can answer for: learning that after a long build
@@ -173,6 +168,7 @@ func cmdRunner(args []string) error {
 	if err := checkSigningKey(who, fingerprint); err != nil {
 		return err
 	}
+	sess.account, sess.name, sess.fingerprint = who.Account, who.Name, fingerprint
 	fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
 		who.Name, fingerprint)
 	for {
@@ -210,9 +206,17 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
-	// key signs every finish this session sends. It is the runner's own key, not an
-	// instance secret: the record names the party that did the work.
-	key ed25519.PrivateKey
+	// key signs every record this session pushes, and fingerprint is the key's
+	// fingerprint, recorded next to the signature. Neither is an instance secret:
+	// the record names the party that did the work.
+	key         ed25519.PrivateKey
+	fingerprint string
+	// pubKeyPath is the OpenSSH public key git signs commits with.
+	pubKeyPath string
+	// account is the account id the server resolved from the connection. A record
+	// names it, and the gate refuses a record whose signer is not the pusher.
+	account string
+	name    string
 }
 
 // checkSigningKey is the refusal that has to happen before work, not after it: the
@@ -231,7 +235,19 @@ func checkSigningKey(who runnerReply, fingerprint string) error {
 // the ssh command the session itself is started with, then the usual default. An
 // agent holds keys but does not sign arbitrary bytes, so a CI runner keeps its key
 // on disk — which is the one place it already has it.
-func loadSigningKey(flag string) (ed25519.PrivateKey, string, error) {
+// loadSigningKey reads the private key a runner signs with and reports the key, its
+// fingerprint and the OpenSSH *public* key file git needs to sign a commit.
+//
+// Git's ssh signing takes the public key as `user.signingkey` and finds the private
+// half through ssh-keygen, so a key that arrived without a .pub gets one written
+// beside it in a temp file. A runner that names its key with --key should not also have
+// to know that git wants the other half.
+func loadSigningKey(flag string) (ed25519.PrivateKey, string, string, error) {
+	key, fp, pubPath, err := loadPrivateKey(flag)
+	return key, fp, pubPath, err
+}
+
+func loadPrivateKey(flag string) (ed25519.PrivateKey, string, string, error) {
 	path := flag
 	if path == "" {
 		path = keyFromSSHCommand()
@@ -245,15 +261,15 @@ func loadSigningKey(flag string) (ed25519.PrivateKey, string, error) {
 		}
 	}
 	if path == "" {
-		return nil, "", errors.New("no signing key: pass --key with the private key of the account this runner connects as")
+		return nil, "", "", errors.New("no signing key: pass --key with the private key of the account this runner connects as")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, "", fmt.Errorf("reading the signing key: %w", err)
+		return nil, "", "", fmt.Errorf("reading the signing key: %w", err)
 	}
 	raw, err := ssh.ParseRawPrivateKey(data)
 	if err != nil {
-		return nil, "", fmt.Errorf("%s: %w (a runner needs an unencrypted key: nothing is there to type a passphrase)", path, err)
+		return nil, "", "", fmt.Errorf("%s: %w (a runner needs an unencrypted key: nothing is there to type a passphrase)", path, err)
 	}
 	var key ed25519.PrivateKey
 	switch k := raw.(type) {
@@ -262,13 +278,41 @@ func loadSigningKey(flag string) (ed25519.PrivateKey, string, error) {
 	case ed25519.PrivateKey:
 		key = k
 	default:
-		return nil, "", fmt.Errorf("%s is a %T key; a runner signs with ed25519", path, raw)
+		return nil, "", "", fmt.Errorf("%s is a %T key; a runner signs with ed25519", path, raw)
 	}
 	pub, err := ssh.NewPublicKey(key.Public())
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	return key, ssh.FingerprintSHA256(pub), nil
+	pubPath, err := publicKeyFile(path, pub)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return key, ssh.FingerprintSHA256(pub), pubPath, nil
+}
+
+// publicKeyFile is where git reads the key it signs with. git signs an ssh commit by
+// running ssh-keygen on the key named in user.signingkey with the ".pub" suffix
+// stripped, so the public key has to sit exactly beside the private one — a temp file
+// elsewhere would point git at a private key that does not exist.
+//
+// A key file that arrived without its .pub is the normal case for a mounted CI secret,
+// so the public half is written next to it. If that directory is read-only the error
+// says what to create rather than failing later inside ssh-keygen.
+func publicKeyFile(privatePath string, pub ssh.PublicKey) (string, error) {
+	cand := privatePath + ".pub"
+	if fileExists(cand) {
+		return cand, nil
+	}
+	if err := os.WriteFile(cand, ssh.MarshalAuthorizedKey(pub), 0o644); err != nil {
+		return "", fmt.Errorf("writing %s (git signs a commit with the public key beside the private one): %w", cand, err)
+	}
+	return cand, nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // keyFromSSHCommand reads -i out of the ssh command this runner is started with, so
@@ -364,17 +408,19 @@ func (s *runnerSession) close() {
 // without reporting a result: another runner owns it now.
 func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration) {
 	log := &strings.Builder{}
+	work, err := prepareWorktree(remote, cache, job.Repo, job.SHA)
+	if err != nil {
+		// No checkout means no branch to commit a record to, so there is nothing to
+		// report: the lease expires and the queue gives the job to a runner that can.
+		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a checkout of %s at %s: %v\n",
+			job.Repo, shortSHA(job.SHA), err)
+		return
+	}
 	fail := func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, job, log, 1, nil)
-	}
-
-	work, err := prepareWorktree(remote, cache, job.Repo, job.SHA)
-	if err != nil {
-		fail("cannot prepare a checkout of %s at %s: %v", job.Repo, shortSHA(job.SHA), err)
-		return
+		s.finish(remote, work, job, log, 1, nil, nil)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, shortSHA(job.SHA))
 
@@ -388,7 +434,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			s.finish(remote, job, log, code, nil)
+			s.finish(remote, work, job, log, code, nil, nil)
 			return
 		}
 	}
@@ -398,7 +444,9 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	if len(releaseArts) > 0 {
-		if err := attachToRelease(remote, work, job, releaseArts, log); err != nil {
+		// The pointers ride the record's push, but a declaration that cannot name a
+		// release is a mistake worth failing on before the push rather than after it.
+		if err := checkReleaseJob(job); err != nil {
 			fail("%s", err)
 			return
 		}
@@ -407,19 +455,23 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, job, log, 0, arts)
+	s.finish(remote, work, job, log, 0, arts, releaseArts)
 }
 
-// finish uploads this attempt's log, signs the result and reports it.
+// finish uploads this attempt's log, commits its record and pushes it, and only then
+// tells the server it is done.
 //
-// The bytes go in first, the same rule artifacts follow: the server refuses a log it
-// cannot serve, and the object id is one this runner computed from the content — so
-// the log is a fact the signature can cover.
+// The bytes go in first, the same rule artifacts follow: a record is a set of
+// pointers, and a pointer to an object the store does not have would fail the push
+// that carries it. Then one signed commit carries the whole run — the record and any
+// release pointers the build published — and one push lands it. The server creates
+// nothing here: `pre-receive` checks the signature and the runner allowlist, and the
+// finish message only closes the lease.
 //
-// A log that cannot be stored does not lose the result: the claim then names no log
-// and the failure is reported on stderr rather than swallowed. A claim that cannot be
-// signed is not sent at all, because the server would refuse it.
-func (s *runnerSession) finish(remote string, job *runnerJob, log *strings.Builder, exit int, arts []runnerArtifact) {
+// A log that cannot be stored does not lose the result: the record then names no log
+// and the failure is reported on stderr rather than swallowed. A record that cannot be
+// pushed is not reported at all, because there is nothing for the server to read.
+func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact) {
 	oid, size, err := uploadLog(remote, job.Repo, log.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
@@ -428,31 +480,100 @@ func (s *runnerSession) finish(remote string, job *runnerJob, log *strings.Build
 	for _, a := range arts {
 		artifacts = append(artifacts, runs.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
 	}
-	now := time.Now().UTC()
-	payload, err := runs.Claim{
-		RunID:       job.ID,
-		Repo:        job.Repo,
-		Ref:         job.Ref,
-		SHA:         job.SHA,
-		Workflow:    job.Workflow,
-		WorkflowSHA: job.WorkflowSHA,
-		Job:         job.Job,
-		StepsSHA:    job.StepsSHA,
-		Exit:        exit,
-		LogOID:      oid,
-		LogSize:     size,
-		Artifacts:   artifacts,
-		Finished:    now.Unix(),
-	}.Canonical()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "vole runner: cannot describe the result of %s: %v\n", job.ID, err)
+	rec := runs.Record{
+		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
+		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
+		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
+		Signer: s.account, Key: s.fingerprint, Artifacts: artifacts,
+	}
+	if oid != "" {
+		rec.Log = &lfs.Pointer{OID: oid, Size: size}
+	}
+
+	// Keep the lease through the push: the record is checked against it, and a slow
+	// upload must not turn a finished job into one that expired mid-report.
+	if rep, err := s.call(runnerRequest{Op: "heartbeat", Run: job.ID}); err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: lost the connection while finishing %s: %v\n", job.ID, err)
+		return
+	} else if !rep.OK {
+		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s is gone; the result was not published\n", job.ID)
 		return
 	}
-	_, _ = s.call(runnerRequest{
-		Op: "finish", Run: job.ID, Exit: exit,
-		LogOID: oid, LogSize: size, Artifacts: arts,
-		Finished: now.Unix(), Signature: ed25519.Sign(s.key, payload),
-	})
+
+	if err := publishRecord(remote, work, job, rec, releaseArts, log, s.pubKeyPath); err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: could not publish the record for %s: %v\n", job.ID, err)
+		return
+	}
+
+	rep, err := s.call(runnerRequest{Op: "finish", Run: job.ID})
+	switch {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "vole runner: connection lost after publishing %s; it is on the branch\n", job.ID)
+	case rep.Error != "":
+		fmt.Fprintf(os.Stderr, "vole runner: %s\n", rep.Error)
+	case !rep.OK:
+		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s moved; the record is on the branch but the queue did not take it\n", job.ID)
+	}
+}
+
+// publishRecord commits the attempt's record, with the release pointers the build
+// published beside it, and pushes once.
+//
+// One push per run is the point: the result and the artifacts it produced are one
+// commit, so a release cannot carry bytes whose build has no record and a run does not
+// pay a push per output. A lost race against somebody else's issue is re-applied on
+// the new tip, the same way every other metadata write is.
+func publishRecord(remote, work string, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder, signingKey string) error {
+	url, err := repoURL(remote, job.Repo)
+	if err != nil {
+		return err
+	}
+	gitDir, err := gitDirOf(work)
+	if err != nil {
+		return err
+	}
+	c, err := openBranchCLI(gitDir, url, strings.TrimPrefix(issues.Ref, "refs/heads/"), "vole-runner")
+	if err != nil {
+		return err
+	}
+	add := func(files map[string][]byte) error {
+		for _, a := range rel {
+			files[releases.Path(job.Tag, a.Name)] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
+		}
+		return nil
+	}
+	write := func() error {
+		_, err := runs.WriteRecord(c.git, issues.Ref, rec, c.author, signingKey, add)
+		return err
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	if err := c.commitAndPush(false, write); err != nil {
+		return err
+	}
+	if rec.Attempt > 0 {
+		fmt.Fprintf(log, "\nrecord: pushed %s\n", runs.RecordPath(rec.RunID, rec.Attempt))
+	}
+	if len(rel) > 0 {
+		fmt.Fprintf(log, "\nrelease: attached %d artifact(s) to %s\n", len(rel), job.Tag)
+	}
+	return nil
+}
+
+// checkReleaseJob refuses a workflow that publishes to a release it cannot name. It
+// runs before the push so the refusal lands in the job's log, where somebody will see
+// it, rather than as a push error after a successful build.
+func checkReleaseJob(job *runnerJob) error {
+	if job.Tag == "" {
+		return fmt.Errorf("this job declares release artifacts but ran on a branch; a release " +
+			"is built by a tag push (add on.push.tags and push a tag)")
+	}
+	if !job.TagAnnotated {
+		return fmt.Errorf("%s is a lightweight tag; a release needs an annotated tag with notes "+
+			"(git tag -a %s -F notes.md)", job.Tag, job.Tag)
+	}
+	return nil
 }
 
 // uploadLog puts the log's bytes in the instance's object store over the same SSH
@@ -534,46 +655,6 @@ func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder)
 		}
 	}
 	return all, release, nil
-}
-
-// attachToRelease publishes CI-built files as artifacts of the tag's release, by
-// committing the same pointers a person would commit with `vole release attach`.
-// The run is named in the commit, so a clone says which build produced the bytes.
-func attachToRelease(remote, work string, job *runnerJob, rel []runnerArtifact, log *strings.Builder) error {
-	if job.Tag == "" {
-		return fmt.Errorf("this job declares release artifacts but ran on a branch; a release " +
-			"is built by a tag push (add on.push.tags and push a tag)")
-	}
-	if !job.TagAnnotated {
-		return fmt.Errorf("%s is a lightweight tag; a release needs an annotated tag with notes "+
-			"(git tag -a %s -F notes.md)", job.Tag, job.Tag)
-	}
-	url, err := repoURL(remote, job.Repo)
-	if err != nil {
-		return err
-	}
-	gitDir, err := gitDirOf(work)
-	if err != nil {
-		return err
-	}
-	c, err := openBranchCLI(gitDir, url, "vole", "vole-runner")
-	if err != nil {
-		return err
-	}
-	arts := make([]releases.Artifact, 0, len(rel))
-	for _, a := range rel {
-		arts = append(arts, releases.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
-	}
-	message := fmt.Sprintf("release: %s artifacts from run %s (%s)", job.Tag, shortSHA(job.SHA), job.ID)
-	write := func() error { return writePointers(c.git, job.Tag, arts, message, c.author) }
-	if err := write(); err != nil {
-		return err
-	}
-	if err := c.commitAndPush(false, write); err != nil {
-		return err
-	}
-	fmt.Fprintf(log, "\nrelease: attached %d artifact(s) to %s\n", len(arts), job.Tag)
-	return nil
 }
 
 // publishSite deploys the job's declared directory as the repository's site, using

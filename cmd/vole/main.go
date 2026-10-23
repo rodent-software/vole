@@ -24,8 +24,10 @@ import (
 	"github.com/rodent-software/vole/internal/hook"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/server"
 )
 
@@ -238,6 +240,7 @@ type stores struct {
 	repos *repo.Store
 	ident *identity.Store
 	index *index.Store
+	runs  *runs.Store
 }
 
 func openStores(cfgPath string) (*stores, error) {
@@ -261,10 +264,18 @@ func openStores(cfgPath string) (*stores, error) {
 	}
 	rs := repo.New(cfg.ReposDir(), bin)
 	rs.MaxInputBytes = cfg.ReceiveMaxBytes
-	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix}, nil
+	rn, err := runs.Open(cfg.RunsDB())
+	if err != nil {
+		ix.Close()
+		return nil, err
+	}
+	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix, runs: rn}, nil
 }
 
 func (s *stores) Close() {
+	if s.runs != nil {
+		s.runs.Close()
+	}
 	if s.index != nil {
 		s.index.Close()
 	}
@@ -784,6 +795,18 @@ func cmdIndex(args []string) error {
 		return err
 	}
 	fmt.Printf("index rebuilt: %d repo(s)\n", n)
+	// The finished half of the run queue is derived too: the records on the
+	// metadata branch are the copy a clone carries, so a fresh box rebuilds the
+	// run history from git rather than asking for a backup of runs.db.
+	repos, err := st.repos.List()
+	if err != nil {
+		return err
+	}
+	recorded, err := st.runs.RestoreFinished(repos, issues.Ref)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("runs rebuilt: %d run(s) from records on %s\n", recorded, issues.Ref)
 	return nil
 }
 

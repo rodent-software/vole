@@ -64,6 +64,17 @@ func WriteFlatTree(g *Repo, files map[string][]byte) (string, error) {
 // path for metadata refs; a second implementation would eventually disagree
 // about ordering or retries, and that shows up as lost data.
 func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, message, author string) (string, error) {
+	return commitFiles(g, ref, mutate, message, author, "")
+}
+
+// CommitFilesSigned is CommitFiles with every commit SSH-signed by signingKey, which
+// is how a runner writes a result: the commit is the attestation, so it has to be
+// signed by the party whose result it is.
+func CommitFilesSigned(g *Repo, ref string, mutate func(map[string][]byte) error, message, author, signingKey string) (string, error) {
+	return commitFiles(g, ref, mutate, message, author, signingKey)
+}
+
+func commitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, message, author, signingKey string) (string, error) {
 	const maxAttempts = 64
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
@@ -82,7 +93,12 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 		if err != nil {
 			return "", err
 		}
-		commit, err := g.CommitTreeAs(tree, old, message, author)
+		var commit string
+		if signingKey != "" {
+			commit, err = g.CommitTreeAsSigned(tree, old, message, author, signingKey)
+		} else {
+			commit, err = g.CommitTreeAs(tree, old, message, author)
+		}
 		if err != nil {
 			return "", err
 		}

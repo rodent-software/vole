@@ -49,7 +49,7 @@ func TestSigningKeyLoadsAndReportsItsFingerprint(t *testing.T) {
 	pub := writePrivateKey(t, path)
 	want := ssh.FingerprintSHA256(pub)
 
-	key, fingerprint, err := loadSigningKey(path)
+	key, fingerprint, pubPath, err := loadSigningKey(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,25 @@ func TestSigningKeyLoadsAndReportsItsFingerprint(t *testing.T) {
 	if len(key) != ed25519.PrivateKeySize {
 		t.Fatalf("key has %d bytes", len(key))
 	}
+	// git signs a commit with the *public* key, so a key that arrived without one has
+	// a .pub written for it rather than making the operator find it.
+	line, err := os.ReadFile(pubPath)
+	if err != nil {
+		t.Fatalf("no public key at %s: %v", pubPath, err)
+	}
+	pub2, _, _, _, err := ssh.ParseAuthorizedKey(line)
+	if err != nil {
+		t.Fatalf("the public key file does not parse: %v", err)
+	}
+	if ssh.FingerprintSHA256(pub2) != want {
+		t.Fatalf("public key file is for %s, want %s", ssh.FingerprintSHA256(pub2), want)
+	}
 
 	// No key anywhere: say what to pass, rather than failing inside the signing step.
 	t.Setenv("VOLE_SSH_COMMAND", "")
 	t.Setenv("GIT_SSH_COMMAND", "")
 	t.Setenv("HOME", filepath.Join(dir, "empty-home"))
-	if _, _, err := loadSigningKey(""); err == nil || !strings.Contains(err.Error(), "--key") {
+	if _, _, _, err := loadSigningKey(""); err == nil || !strings.Contains(err.Error(), "--key") {
 		t.Fatalf("missing key gave %v", err)
 	}
 
@@ -73,7 +86,7 @@ func TestSigningKeyLoadsAndReportsItsFingerprint(t *testing.T) {
 	if err := os.WriteFile(other, []byte("not a key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := loadSigningKey(other); err == nil {
+	if _, _, _, err := loadSigningKey(other); err == nil {
 		t.Fatal("a file that is not a key was accepted")
 	}
 }

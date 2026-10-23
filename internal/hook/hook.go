@@ -262,6 +262,14 @@ func PreReceive(cfg Config) int {
 		}
 		// The issues branch is user-authored content, so it is validated at the
 		// boundary: bad data never reaches the tree the web reads.
+		//
+		// Run records share the branch but not the authorship: they are written by
+		// the runner that ran the job, and the gate's question about them is who was
+		// allowed to. See records.go.
+		if c.ref == issues.Ref {
+			problems = append(problems, recordFindings(g, c, a, actor, actorID,
+				m.Name, cfg.UsersDB, cfg.RunsDB, who)...)
+		}
 		if c.ref == issues.Ref && c.new != gitx.ZeroSHA {
 			for _, prob := range issues.Validate(g, c.new) {
 				problems = append(problems, "issues: "+prob)

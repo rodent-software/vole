@@ -28,8 +28,10 @@ import (
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/frontmatter"
+	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/server"
@@ -2642,27 +2644,152 @@ jobs:
 		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
 	}
 
-	// The result is signed by the runner, and the record is checkable afterwards: the
-	// stored claim names this job, its log and its outcome, and the signature verifies
+	// The result is a signed commit the runner pushed, and it is checkable afterwards:
+	// the record names this job, its log and its outcome, and the commit verifies
 	// under the account that ran it. The page says who, and it is the runner rather
 	// than the instance.
 	att, err := f.srv.Runs.Attestation(done.ID)
 	if err != nil || att == nil {
 		t.Fatalf("no attestation on the run: %v", err)
 	}
-	if att.Signer == "" || att.Fingerprint == "" {
+	if att.Signer == "" || att.Fingerprint == "" || att.CommitID == "" {
 		t.Fatalf("attestation is not attributed: %+v", att)
 	}
-	if !strings.Contains(string(att.Payload), "run "+done.ID) ||
-		!strings.Contains(string(att.Payload), "log "+done.LogOID) ||
-		!strings.Contains(string(att.Payload), "exit 0") {
-		t.Fatalf("the claim does not describe the run:\n%s", att.Payload)
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
 	}
+	rec, err := runs.ReadRecord(m.Git(), issues.Ref, done.ID)
+	if err != nil || rec == nil {
+		t.Fatalf("no record on the branch: %v", err)
+	}
+	if rec.Log == nil || rec.Log.OID != done.LogOID || rec.Exit != 0 || rec.Job != done.Job {
+		t.Fatalf("the record does not describe the run: %+v", rec)
+	}
+	// The signature is the attestation: verify the commit the way a reader would.
+	verifyCommit(t, f, m, att.CommitID, att.Signer)
 	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "attested by") {
 		t.Fatalf("the run page does not say who attested it:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
+	}
+}
+
+// TestRunRecordIsPortable is the promise the record makes: the result of a run is
+// on the metadata branch, so a plain clone carries it, and the queue's finished
+// half can be rebuilt from git after the database is deleted.
+func TestRunRecordIsPortable(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  test:
+    steps:
+      - name: say hello
+        run: echo "recorded, not just queued"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s", done.Status)
+	}
+
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := runs.ReadRecord(m.Git(), issues.Ref, done.ID)
+	if err != nil {
+		t.Fatalf("reading the record: %v", err)
+	}
+	if rec == nil {
+		t.Fatal("a finished run left no record on " + issues.Ref)
+	}
+	att, err := f.srv.Runs.Attestation(done.ID)
+	if err != nil || att == nil {
+		t.Fatalf("no attestation in the queue: %v", err)
+	}
+	// The queue mirrors the record, and the record is the one on the branch: same
+	// attempt, same signer, same key, same commit.
+	if rec.Signer != att.Signer || rec.Key != att.Fingerprint || rec.Attempt != done.Attempts {
+		t.Fatalf("record = %+v, attestation = %+v", rec, att)
+	}
+	if rec.Commit != att.CommitID {
+		t.Fatalf("the record is in commit %q but the queue says %q", rec.Commit, att.CommitID)
+	}
+	verifyCommit(t, f, m, rec.Commit, rec.Signer)
+
+	// Portability, measured: a clone carries the record with it.
+	clone := filepath.Join(t.TempDir(), "carried.git")
+	if _, errs, err := f.git(t.TempDir(), "clone", "--bare", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	carried, err := runs.ReadRecord(gitx.Open(clone), issues.Ref, done.ID)
+	if err != nil {
+		t.Fatalf("reading the record from a clone: %v", err)
+	}
+	if carried == nil {
+		t.Fatal("a clone does not carry the run record")
+	}
+	if !carried.Same(*rec) {
+		t.Fatalf("the clone's record differs: %+v\nwant\n%+v", carried, rec)
+	}
+
+	// The finished half of the queue is derived, so deleting it loses nothing: the
+	// rebuild reconstructs the row, the attestation the gate reads and the log the
+	// page serves from the record.
+	for _, p := range []string{f.cfg.RunsDB(), f.cfg.RunsDB() + "-wal", f.cfg.RunsDB() + "-shm"} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	rebuild := exec.Command(binPath, "index", "rebuild", "--config", f.cfgFile(t))
+	if out, err := rebuild.CombinedOutput(); err != nil {
+		t.Fatalf("rebuild: %v\n%s", err, out)
+	}
+	store, err := runs.Open(f.cfg.RunsDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	restored, err := store.Get(done.ID)
+	if err != nil || restored == nil {
+		t.Fatalf("the run was not restored from the record: %v", err)
+	}
+	if restored.Status != runs.StatusSuccess || restored.SHA != done.SHA || restored.Attempts != done.Attempts {
+		t.Fatalf("restored run = %+v", restored)
+	}
+	if restored.LogOID != done.LogOID || restored.LogOID == "" {
+		t.Fatalf("restored log = %q, want %q", restored.LogOID, done.LogOID)
+	}
+	// The gate's question, asked of the rebuilt database.
+	results, err := store.ForSHA(f.repo, done.SHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("%d run(s) for the commit, want 1", len(results))
+	}
+	restoredAtt, err := store.Attestation(done.ID)
+	if err != nil || restoredAtt == nil {
+		t.Fatalf("the attestation was not restored: %v", err)
+	}
+	if restoredAtt.Signer != att.Signer || restoredAtt.CommitID != att.CommitID ||
+		restoredAtt.Fingerprint != att.Fingerprint {
+		t.Fatalf("restored attestation = %+v", restoredAtt)
 	}
 }
 
@@ -2807,6 +2934,39 @@ func (f *fixture) runOnceAs(t *testing.T, keyPath string) {
 	cmd.Env = f.ciEnvFor(keyPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("runner: %v\n%s", err, out)
+	}
+}
+
+// verifyCommit checks a record's commit the way a reader holding the roster would: the
+// signature has to verify under a key of the account that reported the result, and the
+// principal git names has to be that account. It is the same check `pre-receive` makes,
+// run from the reading side.
+func verifyCommit(t *testing.T, f *fixture, m *repo.Meta, commit, accountID string) {
+	t.Helper()
+	acct, err := f.srv.Identity.Find(accountID)
+	if err != nil || acct == nil {
+		t.Fatalf("no account %s: %v", accountID, err)
+	}
+	var b strings.Builder
+	for _, k := range acct.Keys {
+		fields := strings.Fields(k.Line)
+		if len(fields) >= 2 {
+			fmt.Fprintf(&b, "%s %s %s\n", accountID, fields[0], fields[1])
+		}
+	}
+	path := filepath.Join(t.TempDir(), "allowed")
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	principal, fingerprint, err := m.Git().VerifyCommitSignature(commit, path)
+	if err != nil {
+		t.Fatalf("the record's commit is not signed by %s: %v", accountID, err)
+	}
+	if principal != accountID {
+		t.Fatalf("signed by principal %q, want %q", principal, accountID)
+	}
+	if !strings.HasPrefix(fingerprint, "SHA256:") {
+		t.Fatalf("fingerprint = %q", fingerprint)
 	}
 }
 
