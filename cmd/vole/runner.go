@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -508,6 +509,10 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
 		Signer: s.account, Key: s.fingerprint, Artifacts: artifacts,
+		// The machine this attempt ran on. The runner binary's own build target,
+		// which is the honest thing it can say: a live probe would add a subprocess
+		// and a platform quirk for a fact the binary already knows.
+		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	if oid != "" {
 		rec.Log = &lfs.Pointer{OID: oid, Size: size}

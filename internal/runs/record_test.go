@@ -76,6 +76,8 @@ func testRecord(t *testing.T, fingerprint string) Record {
 		Finished:    time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC),
 		Signer:      "01M5ACCNT00000000000000000X",
 		Key:         fingerprint,
+		OS:          "linux",
+		Arch:        "amd64",
 		Log:         &lfs.Pointer{OID: strings.Repeat("d", 64), Size: 128},
 		Artifacts:   []Artifact{{Name: "tool-linux", OID: strings.Repeat("e", 64), Size: 4096}},
 	}
@@ -158,6 +160,58 @@ func TestRecordMustBeSigned(t *testing.T) {
 		t.Fatal("a record was written without a signature")
 	} else if !strings.Contains(err.Error(), "signed") {
 		t.Fatalf("error does not say why: %v", err)
+	}
+}
+
+// A record written before the machine was recorded still reads. The two fields are
+// optional rather than required: records are never rewritten, so history that
+// predates a field has to stay readable, and a writer with nothing to say about the
+// machine writes no keys at all rather than empty ones.
+func TestRecordWithoutMachineStillReads(t *testing.T) {
+	g := bareRepo(t)
+	_, pub, fp := ciKey(t)
+	rec := testRecord(t, fp)
+	rec.OS, rec.Arch = "", ""
+
+	commit, err := WriteRecord(g, testRef, rec, "keenan", pub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadRecord(g, testRef, rec.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("no record after writing one")
+	}
+	if got.OS != "" || got.Arch != "" {
+		t.Fatalf("machine = %q/%q, want empty", got.OS, got.Arch)
+	}
+	// Same reports false when only the machine differs, or a re-applied record would
+	// look like a rewrite of evidence.
+	different := rec
+	different.OS, different.Arch = "openbsd", "riscv64"
+	if got.Same(different) {
+		t.Fatal("two records that name different machines compared equal")
+	}
+
+	blobs, err := g.LsTreeR(commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range blobs {
+		if !strings.HasSuffix(b.Name, "/"+recordFile) {
+			continue
+		}
+		data, err := g.BlobBySHA(b.SHA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"os:", "arch:"} {
+			if strings.Contains(string(data), "\n"+key) {
+				t.Fatalf("a record with no machine still wrote %s:\n%s", key, data)
+			}
+		}
 	}
 }
 

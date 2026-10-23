@@ -604,6 +604,7 @@ with <code>vole runner --remote ssh://git@&lt;host&gt;</code>.</p>
   · attempt {{.Run.Attempts}}
   · {{since .Run.Created.Unix}}
 </p>
+{{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}</p>{{end}}
 {{if .Attestation}}<p class="muted">attested by <strong>{{.Signer}}</strong> · key <code>{{.Attestation.Fingerprint}}</code>{{if .Attestation.CommitID}} · <a href="/r/{{.Name}}/commit/{{.Attestation.CommitID}}">the signed commit</a>{{end}} · the runner signed this result and the objects it left behind, so a clone can check it</p>{{end}}
 {{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
 {{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a>{{if gt (len .Logs) 1}} · by attempt:

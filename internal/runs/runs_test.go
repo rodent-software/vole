@@ -239,6 +239,48 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	}
 }
 
+// The machine is part of a finished attempt, mirrored under the same rule as the log
+// and the artifacts: only the runner that still holds the lease may record it, and a
+// finished run takes nothing. An empty pair is accepted, because a record written by a
+// build that does not know the machine is still a valid record.
+func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease("runner-a", []string{"demo"}, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get("1"); got.OS != "" || got.Arch != "" {
+		t.Fatalf("a fresh run names a machine: %q/%q", got.OS, got.Arch)
+	}
+	// A runner that lost the race must not leave a claim behind.
+	if ok, err := s.RecordMachine("1", "runner-b", "openbsd", "riscv64"); err != nil || ok {
+		t.Fatalf("a stranger recorded a machine: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.RecordMachine("1", "runner-a", "linux", "arm64"); err != nil || !ok {
+		t.Fatalf("the lease holder could not record a machine: ok=%v err=%v", ok, err)
+	}
+	got, err := s.Get("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OS != "linux" || got.Arch != "arm64" {
+		t.Fatalf("machine = %q/%q, want linux/arm64", got.OS, got.Arch)
+	}
+	// It survives the lease ending, and the finish itself does not clear it.
+	if _, err := s.Finish("1", "runner-a", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get("1"); got.OS != "linux" || got.Arch != "arm64" {
+		t.Fatalf("machine after finishing = %q/%q", got.OS, got.Arch)
+	}
+	if ok, err := s.RecordMachine("1", "runner-a", "plan9", "386"); err != nil || ok {
+		t.Fatalf("a finished run accepted a machine: ok=%v err=%v", ok, err)
+	}
+}
+
 // TestLogsAreRecordedPerAttempt: a job that kills a runner is requeued, and the
 // log of the attempt that died is the one somebody wants to read. So a log is named
 // per attempt, the newest one is what a reader gets by default, and the sweep sees

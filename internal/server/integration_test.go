@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -2790,6 +2791,17 @@ jobs:
 	if restoredAtt.Signer != att.Signer || restoredAtt.CommitID != att.CommitID ||
 		restoredAtt.Fingerprint != att.Fingerprint {
 		t.Fatalf("restored attestation = %+v", restoredAtt)
+	}
+
+	// The machine the attempt ran on travelled with the record: it is on the row after
+	// the rebuild, and the page says so, which is the reason to store it at all.
+	// The runner reported its own build target, so the fixture knows what to expect.
+	wantOS, wantArch := runtime.GOOS, runtime.GOARCH
+	if restored.OS != wantOS || restored.Arch != wantArch {
+		t.Fatalf("restored machine = %q/%q, want %q/%q", restored.OS, restored.Arch, wantOS, wantArch)
+	}
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "ran on "+wantOS+"/"+wantArch) {
+		t.Fatalf("the run page does not say which machine ran it:\n%s", page)
 	}
 }
 

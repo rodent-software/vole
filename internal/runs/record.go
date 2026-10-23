@@ -68,6 +68,14 @@ type Record struct {
 	// signature, so a record cannot be re-attributed to somebody else.
 	Signer string
 	Key    string
+	// OS and Arch name the machine the runner ran the job on: the operating system
+	// and architecture its binary was built for. They are claims by the writer, so
+	// the signature covers them like every other field, and they are what lets a
+	// result say which kind of machine produced it rather than only which job it
+	// was. Both are empty on records written before the machine was recorded,
+	// because a record is never rewritten.
+	OS   string
+	Arch string
 	// Log is nil when the attempt produced no log — an empty log is not uploaded.
 	Log *lfs.Pointer
 	// Artifacts are the files the attempt published.
@@ -102,6 +110,12 @@ func (r Record) Files() (map[string][]byte, error) {
 	doc.Word("finished", r.Finished.UTC().Format(time.RFC3339))
 	doc.Word("signer", r.Signer)
 	doc.Word("key", r.Key)
+	if r.OS != "" {
+		doc.Word("os", r.OS)
+	}
+	if r.Arch != "" {
+		doc.Word("arch", r.Arch)
+	}
 	head, err := doc.Bytes("")
 	if err != nil {
 		return nil, err
@@ -166,7 +180,8 @@ func (r Record) Same(o Record) bool {
 	if r.RunID != o.RunID || r.Attempt != o.Attempt || r.Repo != o.Repo || r.Ref != o.Ref ||
 		r.SHA != o.SHA || r.Workflow != o.Workflow || r.WorkflowSHA != o.WorkflowSHA ||
 		r.Job != o.Job || r.StepsSHA != o.StepsSHA || r.Exit != o.Exit ||
-		r.Signer != o.Signer || r.Key != o.Key || !r.Finished.Equal(o.Finished) {
+		r.Signer != o.Signer || r.Key != o.Key || r.OS != o.OS || r.Arch != o.Arch ||
+		!r.Finished.Equal(o.Finished) {
 		return false
 	}
 	switch {
@@ -388,6 +403,8 @@ func readRecord(g *gitx.Repo, runID string, attempt int, found recordFiles) (*Re
 		Finished    string `yaml:"finished"`
 		Signer      string `yaml:"signer"`
 		Key         string `yaml:"key"`
+		OS          string `yaml:"os"`
+		Arch        string `yaml:"arch"`
 	}
 	if err := frontmatter.Decode(head, &doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", recordFile, err)
@@ -403,7 +420,7 @@ func readRecord(g *gitx.Repo, runID string, attempt int, found recordFiles) (*Re
 		RunID: runID, Attempt: attempt, Repo: doc.Repo, Ref: doc.Ref, SHA: doc.SHA,
 		Workflow: doc.Workflow, WorkflowSHA: doc.WorkflowSHA, Job: doc.Job,
 		StepsSHA: doc.StepsSHA, Exit: doc.Exit, Finished: finished,
-		Signer: doc.Signer, Key: doc.Key, Commit: found.commit,
+		Signer: doc.Signer, Key: doc.Key, OS: doc.OS, Arch: doc.Arch, Commit: found.commit,
 	}
 	log, err := read(logFile)
 	if err != nil {
