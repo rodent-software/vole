@@ -246,7 +246,7 @@ func PreReceive(cfg Config) int {
 			// Approvals say a person read the change; checks say it works. Both are
 			// required unless the repository turns checks off.
 			if a.RequiresChecks() {
-				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch)
+				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a, names)
 				if err != nil {
 					problems = append(problems, fmt.Sprintf("%s: cannot verify required checks: %v", c.ref, err))
 					continue

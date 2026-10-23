@@ -374,12 +374,25 @@ and the claim records what it says, attributed to a key somebody is answerable f
 What it does buy is that the record is attributable to a party other than the instance,
 which no instance-signed record could be.
 
+✅ **Slice 5 — only allowed runners green-light a branch.** Signing made a result
+attributable; this makes the attribution matter. `acl.runners` is an allowlist of
+accounts whose CI results count for a repository, and the gate's rule is: a green run
+counts only when its attestation names an account on that list. Admins are implicit —
+they can rewrite the list, and a protected branch already lets them land anything with
+no checks at all, so restricting them here would be theatre. Everyone else, a writer
+running CI on their laptop included, gets their result recorded and *not* counted, and
+the run page says which: `counts as a check` or `does not count as a check: wilbur is
+not a runner for this repository`. The same list decides who may lease a job, since
+running a job executes the repository's code — so the answer arrives before the build,
+not after it.
+
+`vole acl runners <repo>` shows the list, bare names replace it, `+name` adds, and
+`none` clears it. There is no `-name`: revoking trust is the operation where being made
+to state the whole list is a feature, and the list is printed after every change.
+
 Remaining:
 
 - Push-event queue persisted in SQLite, with at-least-once delivery
-- Whether a required check must be *attested*, and by whom (`vole acl runners`): today a
-  signature is required but any admin of the repository may supply one, so "CI passed"
-  and "an account says CI passed" are still the same sentence
 - Run records are not portable: they live in the queue, not on a ref, so a mirror cannot
   carry them. Not planned unless the instance stops being the only party serving the
   objects the claim names
@@ -856,6 +869,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | The author of a metadata write is the account the key resolves to, asked with `vole-whoami`; `--author` is gone | `git config user.name` is a name somebody typed for commits: "Keenan Nemetz" sanitises to `keenan-nemetz`, which is not an account, so every issue filed from a normal machine was attributed to nobody and nothing complained. The instance is the only place that maps a key to an account, and it is one SSH verb away on the connection already open. A fallback exists for `--no-push` with the instance unreachable, and it warns loudly rather than guessing silently |
 | 2026-10-23 | A remote given as an SSH URL is fetched like a named one | Skipping the fetch for a URL is what made `--remote ssh://…` write on a branch that had never been updated: the first write in a fresh repository succeeded (nothing to fast-forward from) and every later one failed as a "lost race" that never happened, re-applying on the same stale tip and reporting "already exists". `git init` plus a URL is now the real no-clone filing path |
 | 2026-10-23 | The instance tells the client where it is served (`public_url`), so a command can print the page it wrote | A command that answers with an id leaves the reader to assemble a URL, and the instance is the only party that knows its own address behind a proxy. Optional: unset means ids only, which is what it printed before |
+| 2026-10-23 | A result counts only if the host allowed the account that reported it | An attributable record still had a hole: any writer who was an admin could green-light their own branch, and an admin of a repository is exactly the party the check is meant to constrain. So the question "whose build do we believe" became its own allowlist — `acl.runners`, with admins implicit because they can rewrite it. It also governs who may lease a job, since running one executes the repository's code. The result from an unlisted account is still recorded and visible; it simply does not count, and the page says so. Deliberately *not* a role: read/write answers "may this account touch the repository", and conflating the two would make every writer trusted about builds |
 | 2026-10-23 | The instance holds no signing key at all | The instance key existed to sign run records, and runner signing (Phase 4 slice 4) made it pointless. Deleting it is not tidying: an instance-signed anything is a statement that can only be checked by trusting the instance, so a mirror or a third party cannot verify it — trust would sit on the box. With users, runners and approvers each holding a key, trust sits on the parties, and the server becomes a relay that can withhold service but cannot forge a result. `/healthz` no longer reports a key fingerprint, and the host key is the only secret the instance stores |
 | 2026-10-23 | A finished run is signed by the runner that ran it, not by the instance | An instance-key signature is the server witnessing itself: it cannot be checked without trusting the box that produced it, and it says nothing about the party that actually ran the steps. The runner already has a key — the one it connected with — so the claim binds repo, ref, SHA, workflow blob, step digest, exit, log object, artifacts and the runner's own finishing time, and the server verifies it against the account the SSH channel authenticated as. Consequences: the runner must have its private key on disk (nothing signs arbitrary bytes through an agent), an unsigned finish is refused, and "signed" still only means "attributed" — a runner can lie about an exit code. Whether a required check must be attested by a particular runner is the next policy question, deliberately not answered here |
 | 2026-10-23 | A run log is uploaded by the runner, one object per attempt; nothing is streamed | Streaming made the server the author of bytes the runner produced: heartbeats shipped chunks, the server concatenated them in a SQLite column and hashed the result, so the archived object's id was the server's, not the writer's — and a signed record could never bind it. A log is now uploaded through the same put-object path as an artifact, and the store is the authority on whether the bytes exist. The cost is a live tail: nothing is visible until the attempt ends, and an attempt that is killed leaves no log at all (the attempt that hung is exactly the log somebody wants). Accepted, because a log that can be shown to be the runner's is worth more than one that arrives early |

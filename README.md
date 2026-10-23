@@ -380,6 +380,15 @@ What a signature does not buy is truth: a runner can still lie about an exit cod
 It buys accountability — the record is attributable to a party other than the
 instance, which an instance-signed record never could be.
 
+A result counts only if the host allowed the account that reported it.
+`vole acl runners <demo> ci-runner-1` names the accounts whose builds this repository
+believes; bare names replace the list, `+name` adds, `none` goes back to admins only.
+Admins are implicit — they can edit the list, and a protected branch already lets them
+land anything without checks — so the list is about everybody else: **a writer running
+CI on their laptop does not turn a required check green.** Their result is still
+recorded, and the run page says whether it counts. The same list decides who may lease
+a job for the repository, since running a job executes its code.
+
 A runner that disappears has its job requeued; after five attempts the job fails
 instead of cycling forever. Protected branches can require green checks as well as
 approvals.

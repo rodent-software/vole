@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/runs"
 	"golang.org/x/crypto/ssh"
@@ -414,7 +413,11 @@ func (s *Server) runnableRepos(accountID string) ([]string, error) {
 		if err != nil {
 			continue // a repository without readable rules grants nothing
 		}
-		if a.Can(accountID, acl.Admin) {
+		// Whose results count is the same list as whose job may be leased: running a
+		// job executes that repository's code, and a result from an account the
+		// repository will not count is only worth refusing here rather than after
+		// the build.
+		if a.CanReport(accountID) {
 			out = append(out, m.Name)
 		}
 	}

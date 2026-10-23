@@ -62,6 +62,52 @@ type ACL struct {
 	// them before merging. A repository with no workflows is unaffected, because
 	// there is nothing to run.
 	ChecksRequired *bool `json:"checks_required,omitempty"`
+	// Runners are the accounts whose CI results count as checks here. It is an
+	// allowlist rather than a role because it answers a different question from
+	// read/write: not "may this account touch the repository" but "may this
+	// account's build be believed about it". Naming somebody a runner also lets
+	// them lease jobs for this repository, which means executing its code.
+	//
+	// Admins are implicit: they can rewrite this list, and a protected branch
+	// already lets them land anything with no checks at all, so restricting them
+	// here would be theatre. Everyone else — a writer who runs CI on their laptop
+	// included — gets their result recorded but not counted.
+	Runners []string `json:"runners,omitempty"`
+}
+
+// CanReport says whether a CI result reported by this account counts as a check
+// for this repository. An empty account never counts: an unattributed result is not
+// a result anybody is answerable for.
+func (a *ACL) CanReport(accountID string) bool {
+	if accountID == "" {
+		return false
+	}
+	if a.RoleFor(accountID).AtLeast(Admin) {
+		return true
+	}
+	for _, r := range a.Runners {
+		if r == accountID {
+			return true
+		}
+	}
+	return false
+}
+
+// SetRunners replaces the allowlist, dropping blanks and duplicates so the file
+// does not depend on how an operator typed it.
+func (a *ACL) SetRunners(ids []string) {
+	seen := map[string]bool{}
+	out := a.Runners[:0]
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	a.Runners = out
 }
 
 // RequiresChecks resolves the nil-means-true rule.
@@ -110,6 +156,7 @@ func Parse(data []byte) (*ACL, error) {
 			return nil, fmt.Errorf("acl entry %q: %w", k, err)
 		}
 	}
+	a.SetRunners(a.Runners)
 	return a, nil
 }
 

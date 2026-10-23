@@ -118,6 +118,23 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Whether this result counts as a check, by the same rule the gate applies. The
+	// page is where somebody asks why a green run is not gating a branch, so the
+	// answer belongs here rather than only in a refusal at push time.
+	counts, countsWhy := false, ""
+	ac, aclErr := m.ACL()
+	if aclErr != nil {
+		w.Logger("run page %s: acl: %v", run.ID, aclErr)
+	}
+	if run.Status != runs.StatusSuccess {
+		countsWhy = "only a successful run counts as a check"
+	} else if att == nil {
+		countsWhy = "this result is unsigned, so it cannot count as a check"
+	} else if ac != nil && !ac.CanReport(att.Signer) {
+		countsWhy = signer + " is not a runner for this repository, so this result does not count as a check"
+	} else {
+		counts = true
+	}
 	w.render(rw, "run", struct {
 		Page
 		Name        string
@@ -127,6 +144,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		HasLog      bool
 		Attestation *runs.Attestation
 		Signer      string
+		Counts      bool
+		CountsWhy   string
 	}{
 		Page:        w.base(m.Name + " · run " + run.Job),
 		Name:        m.Name,
@@ -136,6 +155,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		HasLog:      run.LogOID != "" || run.Log != "",
 		Attestation: att,
 		Signer:      signer,
+		Counts:      counts,
+		CountsWhy:   countsWhy,
 	}, 0)
 }
 

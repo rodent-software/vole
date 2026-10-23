@@ -2555,8 +2555,10 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 // ---------- CI ----------
 
 // ciEnv is the environment a runner needs: the same key git would push with.
-func (f *fixture) ciEnv() []string {
-	sshCmd := "ssh -i " + f.keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+func (f *fixture) ciEnv() []string { return f.ciEnvFor(f.keyPath) }
+
+func (f *fixture) ciEnvFor(keyPath string) []string {
+	sshCmd := "ssh -i " + keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 	return append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 }
@@ -2795,13 +2797,28 @@ jobs:
 }
 
 // runOnce executes one queued job with a real runner.
-func (f *fixture) runOnce(t *testing.T) {
+func (f *fixture) runOnce(t *testing.T) { f.runOnceAs(t, f.keyPath) }
+
+// runOnceAs runs one CI job as the account the key belongs to, which is how a test
+// gets a result reported by somebody other than the instance's admin.
+func (f *fixture) runOnceAs(t *testing.T, keyPath string) {
 	t.Helper()
 	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
-	cmd.Env = f.ciEnv()
+	cmd.Env = f.ciEnvFor(keyPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("runner: %v\n%s", err, out)
 	}
+}
+
+// cfgFile writes a config that points at this fixture's data directory, so a test can
+// run the CLI the way an operator would next to the running server.
+func (f *fixture) cfgFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "vole.toml")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("data_dir = %q\n", f.cfg.DataDir)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // openAndApprove files a request for head and gets it approved.
@@ -2851,6 +2868,142 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 	f.openAndApprove(t, head, "wilbur")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
 		t.Fatalf("approved and green push was refused: %s", errs)
+	}
+}
+
+// TestOnlyAllowedRunnersGreenLightABranch: a green run counts only if the host let
+// the account that reported it. A required check is a claim about a commit, and
+// without this rule any writer could satisfy it by running CI on their own machine.
+func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	writerKey := f.addWriter(t)
+	wilbur := f.accountID("wilbur")
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.SHA == head })
+
+	// Not a runner yet: the job is not even leased, because running a job executes
+	// the repository's code. The push stays queued rather than silently green.
+	f.runOnceAs(t, writerKey)
+	if got := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.SHA == head }); got.Status != runs.StatusQueued {
+		t.Fatalf("a non-runner was given work: %+v", got)
+	}
+
+	// Allow the account, through the command a host admin would use.
+	out, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", f.cfgFile(t))
+	if err != nil {
+		t.Fatalf("acl runners: %v\n%s", err, errs)
+	}
+	if !strings.Contains(out, "wilbur") {
+		t.Fatalf("acl runners did not name the account:\n%s", out)
+	}
+	f.runOnceAs(t, writerKey)
+	done := f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.SHA == head && r.Status == runs.StatusSuccess
+	})
+	att, err := f.srv.Runs.Attestation(done.ID)
+	if err != nil || att == nil || att.Signer != wilbur {
+		t.Fatalf("the run is not attributed to wilbur: %+v, %v", att, err)
+	}
+
+	// Revoking trust is what the rule is for: the same green result stops counting,
+	// and the refusal says who reported it and what to do about it.
+	a, _ = m.ACL()
+	a.SetRunners(nil)
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err = f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a result from a revoked runner landed on a protected branch")
+	}
+	if !strings.Contains(errs, "is not a runner for this repository") || !strings.Contains(errs, "acl runners") {
+		t.Fatalf("the refusal does not say why:\n%s", errs)
+	}
+	// The page explains the same thing where somebody would look for it.
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "does not count as a check") {
+		t.Fatalf("the run page does not say the result does not count:\n%s", page)
+	}
+
+	// Allowing it again is enough: nothing else changed, and nothing was lost.
+	if _, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", f.cfgFile(t)); err != nil {
+		t.Fatalf("acl runners: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("an allowed runner's result was refused: %s", errs)
+	}
+}
+
+// TestACLRunnersEditsTheList: three shapes, because replacing a list to add a sixth
+// name is how a list gets shortened by mistake.
+func TestACLRunnersEditsTheList(t *testing.T) {
+	f := newFixture(t)
+	f.addWriter(t)
+	f.publish(f.repo)
+	cfg := f.cfgFile(t)
+	runners := func() []string {
+		t.Helper()
+		a, err := mustRepo(t, f).ACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Runners
+	}
+
+	if out, errs, err := f.cli("", "acl", "runners", f.repo, "+wilbur", "--config", cfg); err != nil {
+		t.Fatalf("add: %v\n%s", err, errs)
+	} else if !strings.Contains(out, "wilbur") {
+		t.Fatalf("add did not report the account:\n%s", out)
+	}
+	if got := runners(); len(got) != 1 || got[0] != f.accountID("wilbur") {
+		t.Fatalf("runners after +wilbur = %#v", got)
+	}
+
+	// The owner is an admin, so they already count; naming them is legal but adds
+	// nothing, and an empty list is rendered as what it means rather than as "none".
+	if out, _, err := f.cli("", "acl", "runners", f.repo, "--config", cfg); err != nil {
+		t.Fatalf("show: %v", err)
+	} else if !strings.Contains(out, "wilbur") {
+		t.Fatalf("show did not list the runner:\n%s", out)
+	}
+
+	// Bare names replace the list: a repo with one runner stays a repo with one.
+	if _, errs, err := f.cli("", "acl", "runners", f.repo, "keenan", "--config", cfg); err != nil {
+		t.Fatalf("replace: %v\n%s", err, errs)
+	}
+	if got := runners(); len(got) != 1 || got[0] != f.ownerID {
+		t.Fatalf("runners after replacement = %#v", got)
+	}
+
+	// Revoking trust is a replacement, not an inverse operation, and `none` is how
+	// "back to admins only" is said — the same word `acl set` uses for no role.
+	if _, errs, err := f.cli("", "acl", "runners", f.repo, "none", "--config", cfg); err != nil {
+		t.Fatalf("clear: %v\n%s", err, errs)
+	}
+	if got := runners(); len(got) != 0 {
+		t.Fatalf("runners after none = %#v", got)
+	}
+
+	// An unknown account is refused rather than written as a typo that silently
+	// permits nobody.
+	_, errs, err := f.cli("", "acl", "runners", f.repo, "+nobody", "--config", cfg)
+	if err == nil {
+		t.Fatalf("an unknown account was accepted:\n%s", errs)
 	}
 }
 

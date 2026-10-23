@@ -496,7 +496,7 @@ func cmdRepo(args []string) error {
 
 func cmdACL(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole acl show|set|default|protect")
+		return errors.New("usage: vole acl show|set|default|protect|checks|approvals|runners")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag())
@@ -540,6 +540,17 @@ func cmdACL(args []string) error {
 		}
 		if len(a.Protected) > 0 {
 			fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
+		}
+		// Admins are implicit runners, so an empty list is not "nobody": it is
+		// "nobody beyond the people who can edit this file".
+		if len(a.Runners) == 0 {
+			fmt.Println("runners: none named (admins may report CI results)")
+		} else {
+			names := make([]string, 0, len(a.Runners))
+			for _, r := range a.Runners {
+				names = append(names, st.ident.Name(r)+" ("+r+")")
+			}
+			fmt.Printf("runners: %s (admins too)\n", strings.Join(names, ", "))
 		}
 		return nil
 
@@ -620,6 +631,56 @@ func cmdACL(args []string) error {
 		}
 		return nil
 
+	case "runners":
+		// `runners <repo>` shows the allowlist. Bare names replace it, `+name` adds,
+		// and `none` clears it back to admins-only — the word `acl set` already uses
+		// for "no role".
+		//
+		// There is deliberately no `-name`: revoking trust is the operation where
+		// being made to state the whole list is a feature, and it is the same shape
+		// as `acl protect`. The list is printed after every change, so a name dropped
+		// by accident is visible at once.
+		if len(f.rest) < 2 {
+			printRunners(st, a, m.Name)
+			return nil
+		}
+		args := f.rest[1:]
+		var next []string
+		switch {
+		case len(args) == 1 && strings.EqualFold(args[0], "none"):
+			// next stays empty
+		case strings.HasPrefix(args[0], "+"):
+			next = append(next, a.Runners...)
+			for _, arg := range args {
+				if !strings.HasPrefix(arg, "+") {
+					return usagef("%q: add names one at a time (`+name`) or replace the list with bare names, not both", arg)
+				}
+				id, err := runnerAccount(st, arg[1:])
+				if err != nil {
+					return err
+				}
+				next = append(next, id)
+			}
+		default:
+			for _, arg := range args {
+				if arg == "" || strings.HasPrefix(arg, "-") {
+					return usagef("a runner needs an account name or id, not %q", arg)
+				}
+				id, err := runnerAccount(st, arg)
+				if err != nil {
+					return err
+				}
+				next = append(next, id)
+			}
+		}
+		a.SetRunners(next)
+		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+			return err
+		}
+		_ = st.index.Upsert(m)
+		printRunners(st, a, m.Name)
+		return nil
+
 	case "approvals":
 		if len(f.rest) != 2 {
 			return errors.New("usage: vole acl approvals <repo> <n>")
@@ -641,6 +702,38 @@ func cmdACL(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown acl subcommand %q", sub)
+}
+
+// runnerAccount resolves a name or id to an account id, refusing an unknown one
+// rather than writing a typo that silently permits nobody.
+func runnerAccount(st *stores, name string) (string, error) {
+	if name == "" {
+		return "", usagef("a runner needs an account name or id")
+	}
+	account, err := st.ident.Find(name)
+	if err != nil {
+		return "", err
+	}
+	return account.ID, nil
+}
+
+// printRunners renders the allowlist as names with ids, and says what an empty list
+// means, since "no runners" reads like "CI cannot count" rather than "admins still
+// count".
+func printRunners(st *stores, a *acl.ACL, repo string) {
+	for _, r := range a.Runners {
+		fmt.Printf("runner %-28s %s\n", r, st.ident.Name(r))
+	}
+	if len(a.Runners) > 0 {
+		fmt.Println("(admins may also report CI results)")
+		return
+	}
+	fmt.Printf("runners: none named; only admins may report CI results for %s\n", repo)
+	for _, p := range a.Principals() {
+		if a.CanReport(p) {
+			fmt.Printf("  admin        %-28s %s\n", p, st.ident.Name(p))
+		}
+	}
 }
 
 // ---------- index ----------
