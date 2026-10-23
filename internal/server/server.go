@@ -146,6 +146,7 @@ func (s *Server) routes() *http.ServeMux {
 	w := s.Web
 
 	mux.HandleFunc("GET /{$}", w.IndexPage)
+	mux.HandleFunc("GET /runners", w.RunnersPage)
 	mux.HandleFunc("GET /r/{name}", w.Repo)
 	mux.HandleFunc("GET /r/{name}/tree/{ref}/{path...}", w.Tree)
 	mux.HandleFunc("GET /r/{name}/blob/{ref}/{path...}", w.Blob)

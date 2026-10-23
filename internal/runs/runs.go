@@ -178,7 +178,20 @@ CREATE TABLE IF NOT EXISTS ref_cursors (
   sha  TEXT NOT NULL,
   seen INTEGER NOT NULL,
   PRIMARY KEY (repo, ref)
-);`); err != nil {
+);
+-- runner_sessions is presence, not history: one row per connected runner, dropped
+-- when its channel closes. It is written by events a runner already sends (connect,
+-- lease, heartbeat, finish), so showing who is connected and what they are building
+-- needs no new traffic and no reach into the SSH server from the web.
+CREATE TABLE IF NOT EXISTS runner_sessions (
+  session   TEXT PRIMARY KEY,
+  account   TEXT NOT NULL,
+  repo      TEXT NOT NULL DEFAULT '',
+  run_id    TEXT NOT NULL DEFAULT '',
+  connected INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -281,6 +294,118 @@ func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, er
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
+}
+
+// Session is one connected runner as the queue sees it: who it authenticated as,
+// what it is building (if anything), and when it was last heard from. Presence is a
+// derived fact about live channels, so a row that stops being refreshed is a runner
+// that went away without closing cleanly — readers apply their own freshness window.
+type Session struct {
+	ID        string
+	Account   string
+	Repo      string
+	RunID     string
+	Connected time.Time
+	LastSeen  time.Time
+}
+
+// TouchSession records that a runner is connected and alive. One row per channel, so
+// a pool of three runners on one account shows as three rows rather than one.
+func (s *Store) TouchSession(session, account string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO runner_sessions(session, account, connected, last_seen)
+		VALUES (?,?,?,?)
+		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen`,
+		session, account, now.Unix(), now.Unix())
+	return err
+}
+
+// SessionWorking marks the run a session is building, so the page can link to it
+// instead of saying "busy" and leaving the reader to guess.
+func (s *Store) SessionWorking(session, repo, runID string, now time.Time) error {
+	_, err := s.db.Exec(`UPDATE runner_sessions SET repo = ?, run_id = ?, last_seen = ? WHERE session = ?`,
+		repo, runID, now.Unix(), session)
+	return err
+}
+
+// SessionIdle clears the run: the lease is closed and the runner is waiting again.
+func (s *Store) SessionIdle(session string, now time.Time) error {
+	_, err := s.db.Exec(`UPDATE runner_sessions SET repo = '', run_id = '', last_seen = ? WHERE session = ?`,
+		now.Unix(), session)
+	return err
+}
+
+// DropSession forgets a channel that closed. It is presence, so a clean disconnect
+// leaves nothing behind; a crash is aged out by PruneSessions instead.
+func (s *Store) DropSession(session string) error {
+	_, err := s.db.Exec(`DELETE FROM runner_sessions WHERE session = ?`, session)
+	return err
+}
+
+// Sessions lists the runners last heard from since the given time, busiest first —
+// somebody looking for "what is my CI doing" wants the working runners at the top.
+func (s *Store) Sessions(since time.Time) ([]Session, error) {
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, connected, last_seen
+		FROM runner_sessions WHERE last_seen >= ?
+		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		var ses Session
+		var connected, seen int64
+		if err := rows.Scan(&ses.ID, &ses.Account, &ses.Repo, &ses.RunID, &connected, &seen); err != nil {
+			return nil, err
+		}
+		ses.Connected = unix(connected)
+		ses.LastSeen = unix(seen)
+		out = append(out, ses)
+	}
+	return out, rows.Err()
+}
+
+// PruneSessions forgets runners that have not been heard from in a long time, which
+// is the only trace a killed process leaves.
+func (s *Store) PruneSessions(before time.Time) (int, error) {
+	res, err := s.db.Exec(`DELETE FROM runner_sessions WHERE last_seen < ?`, before.Unix())
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// Depth is how much work one repository has waiting and running.
+type Depth struct {
+	Queued  int
+	Running int
+}
+
+// QueueByRepo counts the work in flight per repository. It is what a runner page
+// shows beside the runners themselves: "nobody is connected and eleven jobs are
+// waiting" is the sentence somebody needs when a build does not start.
+func (s *Store) QueueByRepo() (map[string]Depth, error) {
+	rows, err := s.db.Query(`SELECT repo,
+		  SUM(CASE WHEN status = ? THEN 1 ELSE 0 END),
+		  SUM(CASE WHEN status = ? THEN 1 ELSE 0 END)
+		FROM runs WHERE status IN (?, ?)
+		GROUP BY repo`,
+		StatusQueued, StatusRunning, StatusQueued, StatusRunning)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Depth{}
+	for rows.Next() {
+		var repo string
+		var d Depth
+		if err := rows.Scan(&repo, &d.Queued, &d.Running); err != nil {
+			return nil, err
+		}
+		out[repo] = d
+	}
+	return out, rows.Err()
 }
 
 // Cursors returns the tip each of a repository's refs had when its work was last

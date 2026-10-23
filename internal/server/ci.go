@@ -305,6 +305,13 @@ func (s *Server) watchLeases(ctx context.Context) {
 				s.Log.Warn(fmt.Sprintf("ci: %d job(s) returned to the queue, %d failed after %d attempts",
 					back, failed, runs.MaxAttempts))
 			}
+			// Presence is not history: a runner that was killed leaves a row nothing
+			// will ever refresh, so it is forgotten rather than shown as connected.
+			if n, err := s.Runs.PruneSessions(time.Now().UTC().Add(-10 * time.Minute)); err != nil {
+				s.Log.Warn("ci: cannot prune runner presence", "err", err)
+			} else if n > 0 {
+				s.Log.Debug("ci: forgot silent runners", "runners", n)
+			}
 		}
 	}
 }

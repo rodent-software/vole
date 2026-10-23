@@ -66,7 +66,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <body>
 <header>
   <a class="brand" href="/">vole</a>
-  <nav>read-only · push over ssh</nav>
+  <nav><a href="/runners">runners</a> · read-only · push over ssh</nav>
 </header>
 <main>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -553,6 +553,45 @@ release a description; the tarball below works either way.</p>
 <h2>{{if .Prev}}{{.Count}} commit(s) since {{.Prev}}{{else}}{{.Count}} commit(s){{end}}</h2>
 {{template "commitlist" .}}
 {{if .Capped}}<p class="muted">Showing the first {{.CappedAt}}; the rest are in the history.</p>{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "runners"}}
+{{template "header" .}}
+<h1>Runners</h1>
+<p class="muted">A runner is an SSH connection that leases jobs. Nothing is registered: a
+channel that is open and being refreshed is a runner, and it disappears when it closes.</p>
+{{if .Sessions}}
+<table>
+  <tr><th>Runner</th><th>State</th><th>Last seen</th></tr>
+  {{range .Sessions}}
+  <tr>
+    <td>{{.Account}}</td>
+    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/r/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/r/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
+    <td class="muted">{{since .Seen.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No runner is connected: none has been seen in the last {{.Window}}. Start one
+with <code>vole runner --remote ssh://git@&lt;host&gt;</code>.</p>
+{{end}}
+
+<h2>Queue</h2>
+{{if .Queue}}
+<table>
+  <tr><th>Repository</th><th>Waiting</th><th>Running</th></tr>
+  {{range .Queue}}
+  <tr>
+    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{.Queued}}</td>
+    <td class="muted">{{.Running}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">Nothing is waiting and nothing is running.</p>
+{{end}}
 {{template "footer" .}}
 {{end}}
 

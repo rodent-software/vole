@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rodent-software/vole/internal/id"
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/runs"
 	"golang.org/x/crypto/ssh"
@@ -122,6 +123,18 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 	dec := json.NewDecoder(ch)
 	enc := json.NewEncoder(ch)
 	owner := accountID
+	// Presence is one row per channel: a pool of three runners on one account is
+	// three rows, and the row goes away when the channel does. Nothing else records
+	// that a runner exists, so this is what the runners page shows.
+	sessionID, err := id.New(time.Now().UTC())
+	if err != nil {
+		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
+		return
+	}
+	if err := cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC()); err != nil {
+		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
+	}
+	defer cfg.Runs.DropSession(sessionID)
 	// repos is this session's eligibility list, reused for one poll window. Reading
 	// every repository's rules on every lease request is O(repos) per idle runner, and
 	// the answer changes only when an admin edits an allowlist — so it is refreshed on
@@ -176,6 +189,9 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				}
 			}
 			if run == nil {
+				// An idle runner is still connected: refresh its presence so the page can
+				// say "waiting for work" instead of showing a runner that vanished.
+				_ = cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -197,10 +213,13 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			}
 			cfg.Log.Info("runner leased a job", "user", user, "repo", run.Repo,
 				"job", run.Job, "sha", run.SHA[:8], "run", run.ID, "attempt", run.Attempts)
+			_ = cfg.Runs.SessionWorking(sessionID, run.Repo, run.ID, time.Now().UTC())
 			_ = enc.Encode(runnerReply{Op: "lease", OK: true, Run: job, Lease: int(cfg.Lease.Seconds())})
 
 		case "heartbeat":
-			// Liveness only: the lease is what a heartbeat buys.
+			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
+			// here too, so a long build does not make its runner look gone.
+			_ = cfg.Runs.TouchSession(sessionID, accountID, time.Now().UTC())
 			ok, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
@@ -212,6 +231,10 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			// Nothing is created here. The runner's record is already on the branch,
 			// checked by `pre-receive`; this closes the lease and mirrors the record
 			// into the queue so a page or a gate needs no tree walk.
+			//
+			// The session goes idle either way: whether the finish is accepted or the
+			// lease was already taken away, this runner is no longer building anything.
+			_ = cfg.Runs.SessionIdle(sessionID, time.Now().UTC())
 			run, err := cfg.Runs.Get(req.Run)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})

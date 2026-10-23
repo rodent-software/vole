@@ -36,6 +36,44 @@ func (h *harness) enqueueJob(t *testing.T, jobName string) {
 	}
 }
 
+// A connected runner is a row the page can show, and the row says what it is doing.
+// Nothing else records that a runner exists, so this is the only proof it is visible.
+func TestARunnerSessionIsVisibleWhileItIsConnected(t *testing.T) {
+	h := newHarness(t)
+	c := h.runner(t, h.keyPath)
+	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {
+		t.Fatal(rep.Error)
+	}
+
+	sessions, err := h.runs.Sessions(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("%d session(s) recorded for one connected runner", len(sessions))
+	}
+	if sessions[0].Account != h.writerID {
+		t.Fatalf("the session is recorded for %q, want the account the key resolves to", sessions[0].Account)
+	}
+	if sessions[0].RunID != "" {
+		t.Fatalf("an idle runner is recorded as building %q", sessions[0].RunID)
+	}
+
+	h.enqueueJob(t, "visible")
+	lease := c.call(runnerRequest{Op: "lease"})
+	if lease.Run == nil {
+		t.Fatalf("no job was leased: %+v", lease)
+	}
+	sessions, err = h.runs.Sessions(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessions[0].RunID != lease.Run.ID || sessions[0].Repo != h.repoName {
+		t.Fatalf("the session shows run %q in %q, want %q in %q",
+			sessions[0].RunID, sessions[0].Repo, lease.Run.ID, h.repoName)
+	}
+}
+
 // The reply to a parked lease arrives because a job was queued, not because the wait
 // ran out: the wait is 30 seconds and the assertion is five, so a poll would fail it.
 func TestALeaseWaitsForWorkInsteadOfPolling(t *testing.T) {
