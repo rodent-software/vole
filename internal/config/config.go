@@ -115,8 +115,7 @@ func (c *Config) Lease() time.Duration {
 	}
 	return time.Duration(c.LeaseSeconds) * time.Second
 }
-func (c *Config) InstanceKey() string { return filepath.Join(c.DataDir, "instance.key") }
-func (c *Config) SSHHostKey() string  { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
+func (c *Config) SSHHostKey() string { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
 
 // BaseURL is PublicURL without a trailing slash, so a caller can append
 // "/r/<repo>/issues/<id>" without thinking about it.

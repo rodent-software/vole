@@ -19,7 +19,6 @@ import (
 	"github.com/rodent-software/vole/internal/pages"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
-	"github.com/rodent-software/vole/internal/signing"
 	"github.com/rodent-software/vole/internal/sshserver"
 	"github.com/rodent-software/vole/internal/transport"
 	"github.com/rodent-software/vole/internal/web"
@@ -37,7 +36,6 @@ type Server struct {
 	Pages    *pages.Server
 	Proxy    *transport.Proxy
 	SSH      *sshserver.Server
-	Key      *signing.Key
 	Web      *web.Web
 	Log      *slog.Logger
 	mux      *http.ServeMux
@@ -70,11 +68,6 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	} else if n > 0 {
 		log.Info("hooks installed", "repos", n)
 	}
-	key, err := signing.LoadOrCreate(cfg.InstanceKey())
-	if err != nil {
-		return nil, fmt.Errorf("instance key: %w", err)
-	}
-
 	proxy := transport.New(transport.Config{
 		Root: cfg.ReposDir(),
 		Open: rs.Open,
@@ -109,7 +102,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 
 	s := &Server{
 		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix, LFS: lfsStore,
-		Proxy: proxy, SSH: ssh, Key: key, Web: wp, Log: log,
+		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
 	// and an instance that never wanted them pays no processes for the idea.
@@ -161,7 +154,7 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
-		fmt.Fprintf(rw, "ok\nkey=%s\nusers=%d\n", s.Key.Fingerprint(), s.Identity.Snapshot().Count)
+		fmt.Fprintf(rw, "ok\nusers=%d\n", s.Identity.Snapshot().Count)
 	})
 
 	// Anonymous, read-only git. Registered without a method so git's POSTs reach it.

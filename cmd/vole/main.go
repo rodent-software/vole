@@ -174,7 +174,6 @@ func cmdServe(args []string) error {
 	}
 	defer srv.Close()
 
-	log.Info("instance key", "fingerprint", srv.Key.Fingerprint())
 	if n := srv.Identity.Snapshot().Count; n == 0 {
 		log.Warn("no users yet; add one with: vole user create <name> && vole user add-key <name>")
 	}

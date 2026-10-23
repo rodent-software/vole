@@ -587,7 +587,7 @@ Three things, and all are small:
 
 ```sh
 ./vole user backup backup/users.db                     # accounts and their keys
-cp data/instance.key data/ssh_host_ed25519_key backup/ # the only two secrets
+cp data/ssh_host_ed25519_key backup/                     # the only secret on the box
 cp data/audit.log backup/ 2>/dev/null                  # who added what, when
 ```
 
@@ -595,6 +595,11 @@ cp data/audit.log backup/ 2>/dev/null                  # who added what, when
 the instance is running; copying `users.db` by hand can miss rows the database has
 not checkpointed yet. Losing the roster means re-adding keys, not losing
 repositories — nothing in it is secret, so a copied file leaks nothing.
+
+The host key is the only secret the instance holds. There is no instance signing key:
+nothing an instance writes is signed by the instance, because a signature that can only
+be checked by trusting the machine that made it is not evidence. Results are signed by
+the runner that ran them, and they verify against keys people hold.
 
 Run everything before pushing:
 
