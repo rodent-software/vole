@@ -19,7 +19,9 @@ import (
 
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/identity"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 )
 
 var binPath string
@@ -55,6 +57,9 @@ type harness struct {
 	pubLine  string // authorized_keys line for the writer
 	roKey    string // private key file for the read-only user
 	repoName string
+	runs     *runs.Store // the CI queue the runner verb serves
+	objects  *lfs.Store  // where a run's log and artifacts are checked for
+	writerID string      // the account id the writer's key belongs to
 }
 
 func newHarness(t *testing.T) *harness {
@@ -106,10 +111,21 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 
+	// The runner verb needs a queue and an object store: a finished attempt names a log
+	// and its artifacts, and those claims are checked against the store.
+	queue, err := runs.Open(filepath.Join(dir, "runs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { queue.Close() })
+	objects := lfs.New(filepath.Join(dir, "objects"), 1<<20)
+
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv, err := New(Config{
 		Identity:    ident,
 		Repos:       rs,
+		Runs:        queue,
+		LFS:         objects,
 		Log:         log,
 		HostKeyPath: filepath.Join(dir, "host_key"),
 	})
@@ -126,6 +142,7 @@ func newHarness(t *testing.T) *harness {
 	return &harness{
 		t: t, dir: dir, addr: ln.Addr().String(), ident: ident, repos: rs,
 		srv: srv, keyPath: writer, roKey: reader, repoName: "demo",
+		runs: queue, objects: objects, writerID: writerID,
 	}
 }
 

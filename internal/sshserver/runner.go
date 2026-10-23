@@ -1,6 +1,7 @@
 package sshserver
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -49,6 +50,12 @@ type runnerRequest struct {
 	// and its result are one fact, so there is no window in which a successful run
 	// has no artifacts or a failed one has some.
 	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
+	// Finished is the runner's own unix time for when the attempt ended, and
+	// Signature is its signature over the claim that includes it. A finish without
+	// a signature is refused: an unattributed result is what the queue already had,
+	// and the runner is the only party that can be held to it.
+	Finished  int64  `json:"finished,omitempty"`
+	Signature []byte `json:"signature,omitempty"`
 }
 
 type runnerArtifact struct {
@@ -64,13 +71,20 @@ type runnerStep struct {
 }
 
 type runnerJob struct {
-	ID       string       `json:"id"`
-	Repo     string       `json:"repo"`
-	SHA      string       `json:"sha"`
-	Branch   string       `json:"branch"`
-	Workflow string       `json:"workflow"`
-	Job      string       `json:"job"`
-	Steps    []runnerStep `json:"steps"`
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	SHA  string `json:"sha"`
+	// Ref, WorkflowSHA and StepsSHA are what the runner signs when the attempt ends:
+	// the exact revision, the exact workflow file, and the digest of the steps that
+	// were pinned when the job was queued. Without them the claim could only say
+	// "some job", which is not a statement anybody can check later.
+	Ref         string       `json:"ref"`
+	WorkflowSHA string       `json:"workflow_sha"`
+	StepsSHA    string       `json:"steps_sha"`
+	Branch      string       `json:"branch"`
+	Workflow    string       `json:"workflow"`
+	Job         string       `json:"job"`
+	Steps       []runnerStep `json:"steps"`
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
@@ -97,6 +111,13 @@ type runnerReply struct {
 	Run   *runnerJob `json:"run,omitempty"`
 	OK    bool       `json:"ok"`
 	Lease int        `json:"lease,omitempty"`
+	// Who am I: the account this channel authenticated as, and the fingerprints of
+	// its keys. A runner answers "ping" with these so it can check, before it runs
+	// anything, that the key it is going to sign with is one the server will accept.
+	// Learning that after a ten-minute build is too late to be useful.
+	Account string   `json:"account,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Keys    []string `json:"keys,omitempty"`
 }
 
 // serveRunner answers one runner session until it disconnects.
@@ -138,7 +159,8 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			}
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Branch: run.Branch,
-				Workflow: run.Workflow, Job: run.Job, Artifacts: run.Artifacts,
+				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
+				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
 				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {
@@ -165,15 +187,44 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
 
 		case "finish":
-			// Artifacts are recorded while the lease is still held, and only if the
-			// objects are really in the store: a runner naming bytes it never
-			// uploaded would otherwise produce a download that 404s.
-			if len(req.Artifacts) > 0 {
-				arts, err := s.checkArtifacts(req.Artifacts)
-				if err != nil {
+			// Everything is checked before anything is recorded. A finish that
+			// cannot be attributed must not leave artifacts, a log or a result
+			// behind: the point of the signature is that the record names the party
+			// that produced it, and half a record is worse than none.
+			//
+			// Artifacts and the log are checked against the store — a runner naming
+			// bytes it never uploaded would otherwise produce a download that 404s —
+			// and the claim is assembled from the row plus what the runner says it
+			// produced, then verified under the account the channel authenticated as.
+			arts, err := s.checkArtifacts(req.Artifacts)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
+			}
+			if req.LogOID != "" {
+				if err := s.checkRunLog(req.LogOID, req.LogSize); err != nil {
 					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 					continue
 				}
+			}
+			payload, err := s.claimFor(req, arts)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
+			}
+			if len(req.Signature) == 0 {
+				_ = enc.Encode(runnerReply{Op: "finish",
+					Error: "a finish must be signed by the runner that ran the job: run `vole runner --key <private key>`"})
+				continue
+			}
+			fingerprint, err := s.verifyClaim(accountID, payload, req.Signature)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
+			}
+
+			now := time.Now().UTC()
+			if len(arts) > 0 {
 				ok, err := cfg.Runs.RecordArtifacts(req.Run, owner, arts)
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
@@ -185,37 +236,49 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 					continue
 				}
 			}
-			// The log is the runner's own bytes, uploaded to the content-addressed
-			// store before this message: the store is the authority on whether they
-			// exist, exactly as for artifacts, and the object id was computed by the
-			// party that wrote them. The server never assembles a log, which is what
-			// makes the archived bytes something a runner can attest to.
 			if req.LogOID != "" {
-				if err := s.checkRunLog(req.LogOID, req.LogSize); err != nil {
-					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-					continue
-				}
-				recorded, err := cfg.Runs.RecordLog(req.Run, owner, req.LogOID, req.LogSize, time.Now().UTC())
+				recorded, err := cfg.Runs.RecordLog(req.Run, owner, req.LogOID, req.LogSize, now)
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 					continue
 				}
 				if !recorded {
-					// The lease moved: report nothing, like a lost finish.
 					_ = enc.Encode(runnerReply{Op: "finish", OK: false})
 					continue
 				}
 			}
-			ok, err := cfg.Runs.Finish(req.Run, owner, req.Exit, time.Now().UTC())
+			attested, err := cfg.Runs.RecordAttestation(req.Run, owner, runs.Attestation{
+				Signer:      accountID,
+				Fingerprint: fingerprint,
+				Payload:     payload,
+				Signature:   req.Signature,
+			}, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			}
-			cfg.Log.Info("run finished", "user", user, "run", req.Run, "exit", req.Exit, "recorded", ok)
+			if !attested {
+				_ = enc.Encode(runnerReply{Op: "finish", OK: false})
+				continue
+			}
+			ok, err := cfg.Runs.Finish(req.Run, owner, req.Exit, now)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+				continue
+			}
+			cfg.Log.Info("run finished", "user", user, "run", req.Run, "exit", req.Exit,
+				"signer", accountID, "key", fingerprint, "recorded", ok)
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":
-			_ = enc.Encode(runnerReply{Op: "ping", OK: true})
+			reply := runnerReply{Op: "ping", OK: true, Account: accountID}
+			if acct, aerr := cfg.Identity.Find(accountID); aerr == nil && acct != nil {
+				reply.Name = acct.Name
+				for _, k := range acct.Keys {
+					reply.Keys = append(reply.Keys, k.Fingerprint)
+				}
+			}
+			_ = enc.Encode(reply)
 
 		default:
 			_ = enc.Encode(runnerReply{Op: req.Op, Error: "unknown op"})
@@ -226,6 +289,66 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 // checkArtifacts validates what a runner claims it uploaded. The store is the
 // authority on whether the bytes exist; this only refuses claims that are not
 // downloadable at all.
+// claimFor assembles the statement a runner signs: the job as the server recorded
+// it, plus what the runner reports it produced. Both sides build it from one value,
+// so a disagreement in either direction is a claim that does not verify.
+func (s *Server) claimFor(req runnerRequest, arts []runs.Artifact) ([]byte, error) {
+	run, err := s.cfg.Runs.Get(req.Run)
+	if err != nil {
+		return nil, fmt.Errorf("reading run %s: %w", req.Run, err)
+	}
+	if run == nil {
+		return nil, fmt.Errorf("no run %s", req.Run)
+	}
+	return runs.Claim{
+		RunID:       run.ID,
+		Repo:        run.Repo,
+		Ref:         run.Ref,
+		SHA:         run.SHA,
+		Workflow:    run.Workflow,
+		WorkflowSHA: run.WorkflowSHA,
+		Job:         run.Job,
+		StepsSHA:    run.StepsSHA,
+		Exit:        req.Exit,
+		LogOID:      req.LogOID,
+		LogSize:     req.LogSize,
+		Artifacts:   arts,
+		Finished:    req.Finished,
+	}.Canonical()
+}
+
+// verifyClaim checks a signature over the claim against the keys of the account the
+// channel authenticated as, and returns the fingerprint that matched.
+//
+// The account is not the claim's to choose: it is the identity the server resolved
+// from the SSH key that opened the connection. The signing key may differ from the
+// connecting one — an agent-held key to connect, a file to sign — but it must belong
+// to the same account, or a runner could sign as somebody else.
+func (s *Server) verifyClaim(accountID string, payload, sig []byte) (string, error) {
+	acct, err := s.cfg.Identity.Find(accountID)
+	if err != nil || acct == nil {
+		return "", fmt.Errorf("cannot read the account %s: %v", accountID, err)
+	}
+	for _, k := range acct.Keys {
+		pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(k.Line))
+		if err != nil {
+			continue
+		}
+		cpk, ok := pub.(ssh.CryptoPublicKey)
+		if !ok {
+			continue
+		}
+		ed, ok := cpk.CryptoPublicKey().(ed25519.PublicKey)
+		if !ok {
+			continue
+		}
+		if ed25519.Verify(ed, payload, sig) {
+			return k.Fingerprint, nil
+		}
+	}
+	return "", fmt.Errorf("the signature does not verify under any key of %s: sign with the key you push with", acct.Name)
+}
+
 // checkRunLog verifies a log claim the way checkArtifacts verifies an artifact
 // claim: the bytes must be in the store, and the declared size must be theirs.
 func (s *Server) checkRunLog(oid string, size int64) error {

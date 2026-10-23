@@ -103,20 +103,39 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Logger("run page %s: logs: %v", run.ID, err)
 	}
+	// Who signed this result. The stored claim is the party that did the work, not
+	// the instance: an attestation from the server would only restate the row.
+	att, err := w.Runs.Attestation(run.ID)
+	if err != nil {
+		w.Logger("run page %s: attestation: %v", run.ID, err)
+	}
+	signer := ""
+	if att != nil {
+		signer = att.Signer
+		if w.Ident != nil {
+			if name := w.Ident.Name(att.Signer); name != "" {
+				signer = name
+			}
+		}
+	}
 	w.render(rw, "run", struct {
 		Page
-		Name      string
-		Run       *runs.Run
-		Artifacts []runs.Artifact
-		Logs      []runs.LogRef
-		HasLog    bool
+		Name        string
+		Run         *runs.Run
+		Artifacts   []runs.Artifact
+		Logs        []runs.LogRef
+		HasLog      bool
+		Attestation *runs.Attestation
+		Signer      string
 	}{
-		Page:      w.base(m.Name + " · run " + run.Job),
-		Name:      m.Name,
-		Run:       run,
-		Artifacts: arts,
-		Logs:      logs,
-		HasLog:    run.LogOID != "" || run.Log != "",
+		Page:        w.base(m.Name + " · run " + run.Job),
+		Name:        m.Name,
+		Run:         run,
+		Artifacts:   arts,
+		Logs:        logs,
+		HasLog:      run.LogOID != "" || run.Log != "",
+		Attestation: att,
+		Signer:      signer,
 	}, 0)
 }
 

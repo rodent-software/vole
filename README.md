@@ -47,7 +47,7 @@ Working today:
   page with its patch, and a change request with the diff that would land
 - CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
-  the shell steps and uploads the attempt's log. A job can declare `artifacts:`
+  the shell steps, uploads the attempt's log and signs the result. A job can declare `artifacts:`
   (path patterns), which the runner uploads and the run page serves. Protected
   branches can require green checks as well as approvals
 - LFS: large files stay out of the git object database and live in one
@@ -364,6 +364,21 @@ object id. Nothing is streamed: a log the server assembled would be a log the
 server wrote, and the runner is the party that can be held to it. `/r/<repo>/runs/<id>/log`
 serves it, `?attempt=N` picks one attempt out of a retried job, and an attempt whose
 runner was killed has no log at all.
+
+A runner signs every result it reports. The signature covers what was run and what
+came of it — repo, ref, SHA, the workflow blob, the digest of the pinned steps, the
+exit code, the log's object id and the artifacts — and the claim is stored as the
+bytes that were signed, so it can be checked later and not merely believed. The
+signing key must belong to the account the connection authenticated as: the SSH
+channel decides who the runner is, and a runner may sign with a different key from
+the one it connected with but not as somebody else. `vole runner --key` defaults to
+the `-i` of `$VOLE_SSH_COMMAND`/`$GIT_SSH_COMMAND`, else `~/.ssh/id_ed25519`, and the
+runner refuses to start if that key is not one its account holds. The run page names
+the account and the key.
+
+What a signature does not buy is truth: a runner can still lie about an exit code.
+It buys accountability — the record is attributable to a party other than the
+instance, which an instance-signed record never could be.
 
 A runner that disappears has its job requeued; after five attempts the job fails
 instead of cycling forever. Protected branches can require green checks as well as

@@ -2639,6 +2639,26 @@ jobs:
 	if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(body))); sum != done.LogOID {
 		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
 	}
+
+	// The result is signed by the runner, and the record is checkable afterwards: the
+	// stored claim names this job, its log and its outcome, and the signature verifies
+	// under the account that ran it. The page says who, and it is the runner rather
+	// than the instance.
+	att, err := f.srv.Runs.Attestation(done.ID)
+	if err != nil || att == nil {
+		t.Fatalf("no attestation on the run: %v", err)
+	}
+	if att.Signer == "" || att.Fingerprint == "" {
+		t.Fatalf("attestation is not attributed: %+v", att)
+	}
+	if !strings.Contains(string(att.Payload), "run "+done.ID) ||
+		!strings.Contains(string(att.Payload), "log "+done.LogOID) ||
+		!strings.Contains(string(att.Payload), "exit 0") {
+		t.Fatalf("the claim does not describe the run:\n%s", att.Payload)
+	}
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "attested by") {
+		t.Fatalf("the run page does not say who attested it:\n%s", page)
+	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
 	}

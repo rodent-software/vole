@@ -13,6 +13,7 @@ package runs
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,6 +59,10 @@ type Run struct {
 	WorkflowSHA string
 	Job         string
 	Steps       []Step
+	// StepsSHA is the digest of the pinned steps, recorded when the run is queued.
+	// It is what a runner's attestation covers, so "what ran" is the steps and not
+	// merely the workflow file they were read from.
+	StepsSHA string
 	// Artifacts are the path patterns the run's job declared, pinned when the run
 	// was queued so editing the workflow afterwards cannot change what a queued
 	// run publishes.
@@ -131,6 +136,16 @@ CREATE TABLE IF NOT EXISTS run_artifacts (
   size   INTEGER NOT NULL,
   PRIMARY KEY (run_id, name)
 );
+CREATE TABLE IF NOT EXISTS run_attestations (
+  run_id      TEXT NOT NULL,
+  attempt     INTEGER NOT NULL,
+  signer      TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  payload     BLOB NOT NULL,
+  signature   BLOB NOT NULL,
+  created     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, attempt)
+);
 CREATE TABLE IF NOT EXISTS run_logs (
   run_id  TEXT NOT NULL,
   attempt INTEGER NOT NULL,
@@ -154,6 +169,7 @@ CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil 
 		`ALTER TABLE runs ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN tag_annotated INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE runs ADD COLUMN release_artifacts TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE runs ADD COLUMN steps_sha TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
@@ -174,6 +190,7 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	r.StepsSHA = StepDigest(string(steps))
 	if r.Status == "" {
 		r.Status = StatusQueued
 	}
@@ -186,11 +203,11 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 		return false, err
 	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps,
+		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 		 artifacts, release_artifacts, pages_path, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
-		r.WorkflowSHA, r.Job, string(steps), string(arts), string(rel), r.PagesPath,
+		r.WorkflowSHA, r.Job, string(steps), r.StepsSHA, string(arts), string(rel), r.PagesPath,
 		r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
@@ -300,6 +317,41 @@ func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (boo
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// RecordAttestation stores a claim and the signature over it against the attempt
+// that was running, only while this runner still holds the lease — the same rule
+// logs and artifacts follow, so an overtaken runner cannot leave a claim behind.
+func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, created)
+		SELECT id, attempts, ?, ?, ?, ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
+		ON CONFLICT(run_id, attempt) DO UPDATE SET signer = excluded.signer,
+		  fingerprint = excluded.fingerprint, payload = excluded.payload, signature = excluded.signature`,
+		a.Signer, a.Fingerprint, a.Payload, a.Signature, now.Unix(), id, owner, StatusRunning)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Attestation returns the newest attempt's claim, or nil when the run was finished
+// without one. The stored payload is the exact byte string the signature covers, so
+// a verifier re-checks the signature rather than re-deriving the claim.
+func (s *Store) Attestation(id string) (*Attestation, error) {
+	var a Attestation
+	var created int64
+	err := s.db.QueryRow(`SELECT run_id, attempt, signer, fingerprint, payload, signature, created
+		FROM run_attestations WHERE run_id = ? ORDER BY attempt DESC LIMIT 1`, id).
+		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.Fingerprint, &a.Payload, &a.Signature, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.Created = unix(created)
+	return &a, nil
 }
 
 // AttemptLogs lists a run's logs, oldest attempt first: a job that killed two
@@ -442,7 +494,7 @@ const logOIDExpr = `COALESCE((SELECT oid FROM run_logs WHERE run_id = runs.id OR
 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
-	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
+	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
 		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
@@ -451,7 +503,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ForSHA returns the newest run per (workflow, job) for a commit, so a gate can
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
-	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
+	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
 		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
 	if err != nil {
@@ -475,7 +527,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
-	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
+	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
 		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
@@ -523,7 +575,7 @@ func scanRun(row scannable) (*Run, error) {
 	var tagAnnotated int
 	var leaseUntil, created, started, finished int64
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
-		&r.Job, &steps, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
+		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID); err != nil {
 		return nil, err

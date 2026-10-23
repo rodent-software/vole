@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,24 +12,34 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/rodent-software/vole/internal/releases"
+	"github.com/rodent-software/vole/internal/runs"
+	"golang.org/x/crypto/ssh"
 	"sync"
 	"syscall"
 	"time"
 )
 
 func runnerUsage() string {
-	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path]
+	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path] [--key path]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
 for repositories where its account has admin.
 
+Every finished attempt is signed with --key, because the runner is the party that
+did the work: an unattributed result is what the queue already had. The key must
+belong to the account the connection authenticated as, and is checked on connect
+rather than after the build.
+
   --once   run one job, then exit (useful for a container that is scheduled per job)
-  --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)`
+  --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
+  --key    private key to sign results with (default: -i from $VOLE_SSH_COMMAND or
+           $GIT_SSH_COMMAND, else ~/.ssh/id_ed25519)`
 }
 
 type runnerStep struct {
@@ -38,13 +49,19 @@ type runnerStep struct {
 }
 
 type runnerJob struct {
-	ID       string       `json:"id"`
-	Repo     string       `json:"repo"`
-	SHA      string       `json:"sha"`
-	Branch   string       `json:"branch"`
-	Workflow string       `json:"workflow"`
-	Job      string       `json:"job"`
-	Steps    []runnerStep `json:"steps"`
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	SHA  string `json:"sha"`
+	// Ref, WorkflowSHA and StepsSHA are part of what this runner signs when the
+	// attempt ends: the exact revision, the exact workflow file, and the digest of
+	// the steps that were pinned when the job was queued.
+	Ref         string       `json:"ref"`
+	WorkflowSHA string       `json:"workflow_sha"`
+	StepsSHA    string       `json:"steps_sha"`
+	Branch      string       `json:"branch"`
+	Workflow    string       `json:"workflow"`
+	Job         string       `json:"job"`
+	Steps       []runnerStep `json:"steps"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
 	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
@@ -81,6 +98,11 @@ type runnerRequest struct {
 	LogSize int64  `json:"log_size,omitempty"`
 	// Artifacts ride the finish so the result and the outputs are one message.
 	Artifacts []runnerArtifact `json:"artifacts,omitempty"`
+	// Finished is this runner's own unix time for the end of the attempt, and
+	// Signature covers the claim built from this message and the job: what was run,
+	// what came of it, and the objects it left behind.
+	Finished  int64  `json:"finished,omitempty"`
+	Signature []byte `json:"signature,omitempty"`
 }
 
 type runnerReply struct {
@@ -89,6 +111,12 @@ type runnerReply struct {
 	Run   *runnerJob `json:"run,omitempty"`
 	OK    bool       `json:"ok"`
 	Lease int        `json:"lease,omitempty"`
+	// The account this session authenticated as and the fingerprints of its keys,
+	// which is how a runner finds out before it starts work whether the key it will
+	// sign with is one the server will accept.
+	Account string   `json:"account,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Keys    []string `json:"keys,omitempty"`
 }
 
 // cmdRunner leases and executes CI jobs. The protocol runs over an SSH channel
@@ -96,7 +124,7 @@ type runnerReply struct {
 // is: no separate credential, nothing stored.
 func cmdRunner(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
-		flagSpec{long: "once", boolean: true})
+		flagSpec{long: "key"}, flagSpec{long: "once", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -126,7 +154,27 @@ func cmdRunner(args []string) error {
 	}
 	defer sess.close()
 
-	fmt.Fprintf(os.Stderr, "vole runner: connected to %s, waiting for work\n", remote)
+	key, fingerprint, err := loadSigningKey(f.one("key"))
+	if err != nil {
+		return err
+	}
+	sess.key = key
+
+	// Ask who the server thinks this is, and refuse to start work if the key we sign
+	// with is not one that account can answer for: learning that after a long build
+	// is a wasted build.
+	who, err := sess.call(runnerRequest{Op: "ping"})
+	if err != nil {
+		return err
+	}
+	if who.Error != "" {
+		return errors.New(who.Error)
+	}
+	if err := checkSigningKey(who, fingerprint); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
+		who.Name, fingerprint)
 	for {
 		rep, err := sess.call(runnerRequest{Op: "lease"})
 		if err != nil {
@@ -162,6 +210,83 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
+	// key signs every finish this session sends. It is the runner's own key, not an
+	// instance secret: the record names the party that did the work.
+	key ed25519.PrivateKey
+}
+
+// checkSigningKey is the refusal that has to happen before work, not after it: the
+// server verifies a finish against the keys of the account the connection
+// authenticated as, so a runner holding any other key would run a job it cannot then
+// report.
+func checkSigningKey(who runnerReply, fingerprint string) error {
+	if slices.Contains(who.Keys, fingerprint) {
+		return nil
+	}
+	return fmt.Errorf("this runner signs with %s, which is not a key of %s; "+
+		"pass --key with a key that account holds (it has %d key(s))", fingerprint, who.Name, len(who.Keys))
+}
+
+// loadSigningKey finds and reads the key a runner signs with: --key, then the -i of
+// the ssh command the session itself is started with, then the usual default. An
+// agent holds keys but does not sign arbitrary bytes, so a CI runner keeps its key
+// on disk — which is the one place it already has it.
+func loadSigningKey(flag string) (ed25519.PrivateKey, string, error) {
+	path := flag
+	if path == "" {
+		path = keyFromSSHCommand()
+	}
+	if path == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			cand := filepath.Join(home, ".ssh", "id_ed25519")
+			if _, err := os.Stat(cand); err == nil {
+				path = cand
+			}
+		}
+	}
+	if path == "" {
+		return nil, "", errors.New("no signing key: pass --key with the private key of the account this runner connects as")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", fmt.Errorf("reading the signing key: %w", err)
+	}
+	raw, err := ssh.ParseRawPrivateKey(data)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w (a runner needs an unencrypted key: nothing is there to type a passphrase)", path, err)
+	}
+	var key ed25519.PrivateKey
+	switch k := raw.(type) {
+	case *ed25519.PrivateKey:
+		key = *k
+	case ed25519.PrivateKey:
+		key = k
+	default:
+		return nil, "", fmt.Errorf("%s is a %T key; a runner signs with ed25519", path, raw)
+	}
+	pub, err := ssh.NewPublicKey(key.Public())
+	if err != nil {
+		return nil, "", err
+	}
+	return key, ssh.FingerprintSHA256(pub), nil
+}
+
+// keyFromSSHCommand reads -i out of the ssh command this runner is started with, so
+// `VOLE_SSH_COMMAND="ssh -i /path/ci" vole runner` signs with the same key it
+// connects with instead of making the operator say it twice.
+func keyFromSSHCommand() string {
+	for _, env := range []string{"VOLE_SSH_COMMAND", "GIT_SSH_COMMAND"} {
+		fields := strings.Fields(os.Getenv(env))
+		for i, a := range fields {
+			if a == "-i" && i+1 < len(fields) {
+				return fields[i+1]
+			}
+			if strings.HasPrefix(a, "-i") && len(a) > 2 {
+				return a[2:]
+			}
+		}
+	}
+	return ""
 }
 
 func dialRunner(remote string) (*runnerSession, error) {
@@ -285,20 +410,48 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	s.finish(remote, job, log, 0, arts)
 }
 
-// finish uploads this attempt's log and then reports the outcome. The bytes go in
-// first, the same rule artifacts follow: the server refuses a log it cannot serve,
-// and the object id is one this runner computed from the content.
+// finish uploads this attempt's log, signs the result and reports it.
 //
-// A log that cannot be stored does not lose the result: the run is finished without
-// one, and the failure is reported on stderr rather than swallowed.
+// The bytes go in first, the same rule artifacts follow: the server refuses a log it
+// cannot serve, and the object id is one this runner computed from the content — so
+// the log is a fact the signature can cover.
+//
+// A log that cannot be stored does not lose the result: the claim then names no log
+// and the failure is reported on stderr rather than swallowed. A claim that cannot be
+// signed is not sent at all, because the server would refuse it.
 func (s *runnerSession) finish(remote string, job *runnerJob, log *strings.Builder, exit int, arts []runnerArtifact) {
 	oid, size, err := uploadLog(remote, job.Repo, log.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
 	}
+	artifacts := make([]runs.Artifact, 0, len(arts))
+	for _, a := range arts {
+		artifacts = append(artifacts, runs.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
+	}
+	now := time.Now().UTC()
+	payload, err := runs.Claim{
+		RunID:       job.ID,
+		Repo:        job.Repo,
+		Ref:         job.Ref,
+		SHA:         job.SHA,
+		Workflow:    job.Workflow,
+		WorkflowSHA: job.WorkflowSHA,
+		Job:         job.Job,
+		StepsSHA:    job.StepsSHA,
+		Exit:        exit,
+		LogOID:      oid,
+		LogSize:     size,
+		Artifacts:   artifacts,
+		Finished:    now.Unix(),
+	}.Canonical()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: cannot describe the result of %s: %v\n", job.ID, err)
+		return
+	}
 	_, _ = s.call(runnerRequest{
 		Op: "finish", Run: job.ID, Exit: exit,
 		LogOID: oid, LogSize: size, Artifacts: arts,
+		Finished: now.Unix(), Signature: ed25519.Sign(s.key, payload),
 	})
 }
 
