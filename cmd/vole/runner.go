@@ -26,12 +26,19 @@ import (
 	"time"
 )
 
+// leaseWait is how long an idle runner parks on the lease before asking again. It is
+// below the 60-second cap the server applies and long enough that a quiet pool is
+// invisible in the queue's load.
+const leaseWait = 25 * time.Second
+
 func runnerUsage() string {
 	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path] [--key path]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
-for repositories where its account has admin.
+for repositories whose runner allowlist its account is on (admins are implicit):
+running a job executes that repository's code, which is a bigger power than
+writing to it.
 
 Every finished attempt is signed with --key and committed to the repository's
 metadata branch, together with the artifacts the build published, in one push: the
@@ -98,6 +105,10 @@ type runnerArtifact struct {
 type runnerRequest struct {
 	Op  string `json:"op"`
 	Run string `json:"run"`
+	// Wait is how many seconds an idle lease may park before answering "nothing to
+	// do"; the server caps it. It is what makes an idle runner cost a parked channel
+	// rather than a query every couple of seconds.
+	Wait int `json:"wait,omitempty"`
 }
 
 type runnerReply struct {
@@ -172,7 +183,15 @@ func cmdRunner(args []string) error {
 	fmt.Fprintf(os.Stderr, "vole runner: connected as %s, signing with %s; waiting for work\n",
 		who.Name, fingerprint)
 	for {
-		rep, err := sess.call(runnerRequest{Op: "lease"})
+		// A resident runner parks on the server's lease: the reply arrives when work is
+		// queued, not on a fixed beat, so an idle pool costs one open channel per
+		// runner instead of a query every couple of seconds. A one-shot runner asks
+		// once and leaves.
+		req := runnerRequest{Op: "lease"}
+		if !f.has("once") {
+			req.Wait = int(leaseWait.Seconds())
+		}
+		rep, err := sess.call(req)
 		if err != nil {
 			return err
 		}
@@ -183,6 +202,10 @@ func cmdRunner(args []string) error {
 			if f.has("once") {
 				return nil
 			}
+			// Either the wait expired with nothing to do, or the server answered at
+			// once because it is older than this client and ignores `wait`. The sleep
+			// keeps the second case at a polite two requests per second instead of a
+			// spin.
 			time.Sleep(2 * time.Second)
 			continue
 		}

@@ -33,9 +33,23 @@ import (
 // "ok":false means the lease is gone — another runner has the job — and the runner
 // must stop rather than report a result nobody will record.
 
+const (
+	// eligibleFor is how long a session reuses its repository list. Access rules live
+	// in the instance database and only change when an admin edits them, so a runner
+	// re-derives its list on the roster's five-second beat instead of on every poll.
+	eligibleFor = 5 * time.Second
+	// maxLeaseWait caps what a runner may ask for. The wait is a hint — the lease
+	// remains the database's decision — so all a long wait holds is one SSH channel.
+	maxLeaseWait = 60 * time.Second
+)
+
 type runnerRequest struct {
 	Op  string `json:"op"`
 	Run string `json:"run"`
+	// Wait is how many seconds an idle lease may park before answering "nothing to
+	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
+	// run the job it was started for, not to wait for the next one.
+	Wait int `json:"wait,omitempty"`
 }
 
 type runnerStep struct {
@@ -108,6 +122,12 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 	dec := json.NewDecoder(ch)
 	enc := json.NewEncoder(ch)
 	owner := accountID
+	// repos is this session's eligibility list, reused for one poll window. Reading
+	// every repository's rules on every lease request is O(repos) per idle runner, and
+	// the answer changes only when an admin edits an allowlist — so it is refreshed on
+	// the same five-second beat the roster is, and not once per request.
+	var repos []string
+	var reposAt time.Time
 	cfg.Log.Info("runner connected", "user", user)
 
 	for {
@@ -117,18 +137,43 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 		}
 		switch req.Op {
 		case "lease":
-			// A runner may only run jobs for repositories it administers: running a
-			// job executes that repository's code, which is a bigger power than
-			// writing to it.
-			repos, err := s.runnableRepos(accountID)
+			now := time.Now().UTC()
+			// A runner may only run jobs for repositories whose runner allowlist it is
+			// on: running a job executes that repository's code, which is a bigger
+			// power than writing to it.
+			if reposAt.IsZero() || now.Sub(reposAt) > eligibleFor {
+				list, err := s.runnableRepos(accountID)
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
+					continue
+				}
+				repos, reposAt = list, now
+			}
+			// Take the wake-up before asking, so a run queued between the lease and the
+			// wait closes a channel somebody is holding. Asking first and waiting second
+			// loses exactly that race.
+			wake := cfg.Runs.Work()
+			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 				continue
 			}
-			run, err := cfg.Runs.Lease(owner, repos, cfg.Lease, time.Now().UTC())
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
-				continue
+			if run == nil && req.Wait > 0 {
+				wait := time.Duration(req.Wait) * time.Second
+				if wait > maxLeaseWait {
+					wait = maxLeaseWait
+				}
+				select {
+				case <-wake:
+				case <-time.After(wait):
+				}
+				// Ask again rather than assume: the wake-up may belong to a job another
+				// runner took first, and a lease is the only thing that hands work out.
+				run, err = cfg.Runs.Lease(owner, repos, cfg.Lease, time.Now().UTC())
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
+					continue
+				}
 			}
 			if run == nil {
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})

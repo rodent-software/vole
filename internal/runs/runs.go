@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rodent-software/vole/internal/repo"
@@ -99,7 +100,15 @@ type Run struct {
 	LogOID string
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// work is closed and replaced whenever a run may have become available, so an
+	// idle lease can park instead of polling. It is in-process on purpose: one
+	// `vole serve` owns this database, and the wait is a courtesy to idle runners,
+	// never a durability mechanism — a missed wake-up costs one poll interval.
+	workMu sync.Mutex
+	work   chan struct{}
+}
 
 func Open(path string) (*Store, error) {
 	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
@@ -108,7 +117,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{db: db}
+	s := &Store{db: db, work: make(chan struct{})}
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS runs (
   id           TEXT PRIMARY KEY,
@@ -197,6 +206,27 @@ CREATE TABLE IF NOT EXISTS ref_cursors (
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// Work returns a channel that is closed when a run may have been queued. A caller
+// that finds nothing to do takes this channel before asking again, so an idle runner
+// costs a parked goroutine instead of a query every couple of seconds.
+//
+// It is a hint, not a queue: the channel says "look again", and only the lease
+// decides what, if anything, is handed out.
+func (s *Store) Work() <-chan struct{} {
+	s.workMu.Lock()
+	defer s.workMu.Unlock()
+	return s.work
+}
+
+// notify wakes every parked lease. It is called after the row that made the work
+// visible is committed, so a waiter that loses the race and re-queries still sees it.
+func (s *Store) notify() {
+	s.workMu.Lock()
+	defer s.workMu.Unlock()
+	close(s.work)
+	s.work = make(chan struct{})
+}
+
 // Enqueue adds a run, reporting false when an identical one already exists. The
 // unique index is what makes ingestion idempotent: the spool may be read twice
 // after a crash, and a push that was already queued must not run twice.
@@ -228,7 +258,14 @@ func (s *Store) Enqueue(r Run) (bool, error) {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		// New work is on the queue: wake the runners parked on the lease.
+		s.notify()
+	}
+	return n > 0, nil
 }
 
 // Cursors returns the tip each of a repository's refs had when its work was last
@@ -555,6 +592,11 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 		return 0, 0, err
 	}
 	n, _ := res.RowsAffected()
+	if back > 0 {
+		// A requeued job is work somebody can pick up right now, and the runner that
+		// died is not around to poll for it.
+		s.notify()
+	}
 	return int(back), int(n), nil
 }
 

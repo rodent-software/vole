@@ -27,6 +27,49 @@ func run(id, repo string, created time.Time) Run {
 	}
 }
 
+// A parked lease is woken by a queue write, not by asking again: the channel closes
+// after the row is committed, so the waiter that loses the race still sees the work.
+func TestQueuingWorkWakesTheParked(t *testing.T) {
+	s := newStore(t)
+	wake := s.Work()
+
+	if _, err := s.Enqueue(run("1", "demo", time.Now().UTC())); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("queueing a run did not wake the lease")
+	}
+
+	// Every waiter holds the channel from before its own attempt, so the next wake-up
+	// has to be a fresh one rather than a closed channel an old waiter left behind.
+	next := s.Work()
+	select {
+	case <-next:
+		t.Fatal("the wake-up channel stayed closed after the queue was read")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A duplicate enqueue adds no work, so it must not wake anyone.
+func TestADuplicateEnqueueDoesNotWakeTheParked(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now)); err != nil {
+		t.Fatal(err)
+	}
+	wake := s.Work()
+	if created, err := s.Enqueue(run("2", "demo", now)); err != nil || created {
+		t.Fatalf("a duplicate push was queued again: %v %v", created, err)
+	}
+	select {
+	case <-wake:
+		t.Fatal("a duplicate enqueue woke the lease")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestEnqueueIsIdempotent(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
