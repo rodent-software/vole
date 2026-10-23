@@ -189,6 +189,24 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
+		// A published release is immutable: the tag that names it and the pointers
+		// that carry its bytes. This sits with the integrity checks rather than
+		// with the review gate, because a download that can change bytes is broken
+		// no matter who pushed it — but an admin may override, audited, since a
+		// mistyped tag is a real problem and the alternative is a repository
+		// nobody can repair.
+		if relProblems := releaseFindings(g, c); len(relProblems) > 0 {
+			if role.AtLeast(acl.Admin) {
+				for _, p := range relProblems {
+					auditLine(cfg.AuditPath, fmt.Sprintf("release rewrite %s by %s in %s: %s",
+						c.ref, actor, m.Name, p))
+					reject(cfg.Out, "admin override, audited: %s", p)
+				}
+			} else {
+				problems = append(problems, relProblems...)
+			}
+		}
+
 		if a.IsProtected(c.ref) {
 			// Admins keep the bypass they always had. Everyone else needs an
 			// approved request that names the exact commit they are landing.

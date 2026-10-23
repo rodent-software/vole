@@ -444,6 +444,17 @@ the second deduplicating to one object and no transfer; both downloaded in 13.9 
 with a matching `sha256`, `304` on `If-None-Match`, `206` on `Range: bytes=0-99`;
 `vole gc --dry-run` reports the published artifact reachable and removes nothing.)
 
+✅ **Slice 4 — published releases are immutable.** `pre-receive` refuses to move or
+delete a tag that `releases/<tag>/` has artifacts for, and on the metadata branch it
+refuses removing a pointer or re-pointing one at different bytes (the blob id is the
+pointer text, so "unchanged" needs no parsing). Additions are allowed, because an
+artifact is published when its pointer lands and an addition invalidates nothing. The
+rules sit with the integrity checks rather than the review gate — a download that
+changes bytes is broken whoever pushed it — but an admin may override, with a line in
+`data/audit.log`, because a mistyped tag is otherwise unrepairable. Four directions are
+tested against a writer account: moved tag, deleted tag, removed pointer, re-pointed
+pointer; and the audit line for the admin override.
+
 Planned:
 
 - Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
@@ -488,14 +499,11 @@ Releases: decisions and what is left. Design settled by
 
 Remaining:
 
-- **Slice 4 — immutability.** `pre-receive` refuses to move or delete a tag that
-  `releases/<tag>/` exists for, refuses a pointer path whose object id changes, and
-  allows adding artifacts but not removing them. Without this a download link can
-  silently come to mean different bytes: the ETag would change with it, which tells a
-  cache the truth and a human nothing.
 - **Per-artifact size cap.** Artifacts ride `lfs_object_max_bytes` today, which is the
   same cap as an LFS object; a release of build outputs may want its own, and that is a
-  config key to add when someone hits it.
+  config key to add when someone hits it, not before.
+- **Signed artifacts.** Deferred with the rest of signing (see the signing block): the
+  only verifier available is the instance whose bytes are in question.
 
 **Exit criteria:** a reviewer can approve a change using only the web — diff, checks and
 approvals on one page — without cloning; a new user can go from `vole init` to a pushed
@@ -505,8 +513,9 @@ tagged release with an artifact attached over SSH downloads anonymously and matc
 attached over SSH and downloaded in 13.9 ms with a matching sha256; the size in the
 criterion is unmeasured — the fixture was 2.9 MiB, and `lfs_object_max_bytes` is what
 bounds it; proven by `TestReleaseArtifactDownload` and
-`TestReleaseArtifactsArePrivateForPrivateRepos`). A published artifact cannot be
-detached or re-pointed yet — that is slice 4, and the criterion is unmet until it is.
+`TestReleaseArtifactsArePrivateForPrivateRepos`). A published artifact cannot be detached
+or re-pointed ✅ (slice 4; proven by `TestPublishedReleaseIsImmutable`, which drives all
+four refusals through a writer account).
 
 ### Deferred — signing and audit
 
@@ -620,6 +629,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-22 | No release record file, and no drafts | The artifact list is the pointer directory and published-ness is the ref itself; a `releases/<tag>.json` would carry a flag that duplicates the tag and an edit history nobody asked for |
 | 2026-10-22 | Attach uploads bytes before it commits the pointer | The reverse order publishes a download that 404s; the hook cannot see bytes that were never in the pack, so the pointer check is the only guard and the GC grace period covers the gap |
 | 2026-10-22 | Artifact downloads are always an attachment, served through `http.ServeContent` | An uploaded `.html` rendered inline is stored XSS on the forge origin; `ServeContent` gives `Range` and conditional requests for free, and the LFS object id is the validator |
+| 2026-10-22 | A published release is immutable, admin-overridable and audited | A link whose bytes can change is worse than no link; but refusing outright leaves a mistyped tag unrepairable, so the override follows the force-push precedent: admin only, always audited |
 
 ## Open questions
 

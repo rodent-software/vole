@@ -464,3 +464,140 @@ func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
 		t.Fatalf("private artifact = %d, want 404", code)
 	}
 }
+
+// pushMetaAs pushes a metadata change as a specific key, so a test can act as a
+// writer rather than as the repository's admin owner.
+func pushMetaAs(t *testing.T, f *fixture, key string, files map[string]string, remove []string, msg string) (string, error) {
+	t.Helper()
+	meta := f.newMetaRepo(t)
+	meta.sync()
+	for name, content := range files {
+		p := filepath.Join(meta.dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range remove {
+		if _, errs, err := runGit(t, meta.dir, "rm", "-q", name); err != nil {
+			t.Fatalf("git rm %s: %v: %s", name, err, errs)
+		}
+	}
+	if _, errs, err := runGit(t, meta.dir, "add", "-A"); err != nil {
+		t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(t, meta.dir, "commit", "-qm", msg); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	_, errs, err := fgit(t, key, meta.dir, "push", "origin", "HEAD:refs/heads/vole")
+	return errs, err
+}
+
+func pointerFor(t *testing.T, f *fixture, data []byte) string {
+	t.Helper()
+	oid, err := f.srv.LFS.PutBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(data))
+}
+
+// TestPublishedReleaseIsImmutable covers the rule from four directions: the tag
+// cannot move, the tag cannot be deleted, a pointer cannot be removed, and a
+// pointer cannot be re-pointed. A link that can change bytes is worse than no
+// link, and a writer is the person most likely to do it by accident.
+func TestPublishedReleaseIsImmutable(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"a.txt": "one\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "notes\n"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("the published bytes"))
+
+	writerKey := f.addWriter(t)
+
+	// A second commit for the tag to be moved onto.
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatal(errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "second"); err != nil {
+		t.Fatal(errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	if _, errs, err := runGit(t, work, "tag", "-f", "-a", "v1.0.0", "-m", "moved\n"); err != nil {
+		t.Fatalf("re-tag: %s", errs)
+	}
+	if _, errs, err := fgit(t, writerKey, work, "push", "--force", f.sshURL(f.repo),
+		"refs/tags/v1.0.0:refs/tags/v1.0.0"); err == nil {
+		t.Fatalf("moving a released tag was accepted: %s", errs)
+	} else if !strings.Contains(errs, "release artifacts attached") {
+		t.Fatalf("refusal does not explain itself: %s", errs)
+	}
+
+	if _, errs, err := fgit(t, writerKey, work, "push", f.sshURL(f.repo),
+		":refs/tags/v1.0.0"); err == nil {
+		t.Fatalf("deleting a released tag was accepted: %s", errs)
+	}
+
+	// A pointer cannot be removed...
+	if _, err := pushMetaAs(t, f, writerKey, nil, []string{"releases/v1.0.0/tool"}, "drop the artifact"); err == nil {
+		t.Fatal("removing a published artifact was accepted")
+	}
+	// ...and cannot be re-pointed at different bytes under the same name.
+	if _, err := pushMetaAs(t, f, writerKey,
+		map[string]string{"releases/v1.0.0/tool": pointerFor(t, f, []byte("different bytes"))}, nil,
+		"swap the artifact"); err == nil {
+		t.Fatal("re-pointing a published artifact was accepted")
+	}
+	// Adding another artifact is not a rewrite: it invalidates nothing.
+	if _, err := pushMetaAs(t, f, writerKey,
+		map[string]string{"releases/v1.0.0/tool2": pointerFor(t, f, []byte("second artifact"))}, nil,
+		"add an artifact"); err != nil {
+		t.Fatalf("adding an artifact was refused: %v", err)
+	}
+}
+
+// TestAdminCanRepairARelease, audited: refusing an admin outright leaves a
+// mistyped tag unrepairable, and an unaudited override leaves no trace of the
+// bytes that changed under somebody's link.
+func TestAdminCanRepairARelease(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"a.txt": "one\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "notes\n"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("bytes"))
+
+	if _, err := pushMetaAs(t, f, f.keyPath, nil, []string{"releases/v1.0.0/tool"}, "remove a bad artifact"); err != nil {
+		t.Fatalf("an admin could not repair the release: %v", err)
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatalf("read the audit log: %v", err)
+	}
+	if !strings.Contains(string(audit), "release rewrite") {
+		t.Fatalf("the override left no audit line:\n%s", audit)
+	}
+}

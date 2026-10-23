@@ -66,8 +66,7 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: workflow artifact uploads, LFS locking, and release immutability (a tag that has
-artifacts can still be moved until Phase 7's last slice lands).
+Not yet: workflow artifact uploads, LFS locking.
 Signature verification is deferred,
 not planned: the SSH handshake already establishes who pushed, so signing approvals
 would restate it for a verifier this deployment does not have (see the roadmap).
@@ -279,6 +278,12 @@ Artifacts are reachable by `vole gc` because the pointers live on the `vole` bra
 ```sh
 vole gc --dry-run          # the published artifact is a reachable root
 ```
+
+A release with artifacts is immutable from the moment they land: the server refuses to
+move or delete that tag, to remove a pointer, or to re-point one at different bytes
+(`pre-receive`), so a saved download keeps meaning what it said. Adding another artifact
+is fine — that invalidates nothing. An admin can still repair a mistyped release, and the
+override is written to `data/audit.log`.
 
 ## Hosting a site
 
