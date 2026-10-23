@@ -33,6 +33,9 @@ type Config struct {
 	SystemRepo string
 	// SpoolDir receives one file per accepted ref update, for the CI queue.
 	SpoolDir string
+	// RunsDB is the run queue, read here so required checks are enforced at the
+	// same single point as everything else.
+	RunsDB string
 	// AuditPath receives lines about privileged metadata operations. Empty means
 	// no audit sink, which is only acceptable for tests.
 	AuditPath string
@@ -191,6 +194,20 @@ func PreReceive(cfg Config) int {
 						"Add requests/<ulid>/meta.json with base=%q and head=%s, then have an approver commit approvals/<their-name>.json naming that same head.",
 					c.ref, actor, a.RequiredApprovals(), short(c.new), branch, short(c.new)))
 				continue
+			}
+			// Approvals say a person read the change; checks say it works. Both are
+			// required unless the repository turns checks off.
+			if a.RequiresChecks() {
+				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch)
+				if err != nil {
+					problems = append(problems, fmt.Sprintf("%s: cannot verify required checks: %v", c.ref, err))
+					continue
+				}
+				if len(gaps) > 0 {
+					problems = append(problems, fmt.Sprintf("%s: checks have not passed for %s:\n    %s",
+						c.ref, short(m.Request.Head), strings.Join(gaps, "\n    ")))
+					continue
+				}
 			}
 			auditLine(cfg.AuditPath, fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
 				c.ref, m.Request.ID, short(m.Request.Head), strings.Join(m.Approvers, ",")))

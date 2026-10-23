@@ -21,18 +21,20 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 )
 
 type Web struct {
 	Repos  *repo.Store
 	Index  *index.Store
 	Ident  *identity.Store
+	Runs   *runs.Store
 	Cfg    *config.Config
 	Tmpl   *template.Template
 	Logger func(format string, args ...any)
 }
 
-func New(repos *repo.Store, ix *index.Store, ident *identity.Store, cfg *config.Config) (*Web, error) {
+func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
 	t, err := template.New("vole").Funcs(template.FuncMap{
 		"since": humanSince,
 		"short": shortSHA,
@@ -41,7 +43,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, cfg *config.
 	if err != nil {
 		return nil, err
 	}
-	w := &Web{Repos: repos, Index: ix, Ident: ident, Cfg: cfg, Tmpl: t}
+	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg, Tmpl: t}
 	w.Logger = func(string, ...any) {}
 	return w, nil
 }
@@ -132,6 +134,10 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	if err := w.Index.EnsureIssues(m); err == nil {
 		issueCount, _ = w.Index.IssueCount(m.ID)
 	}
+	var recentRuns []*runs.Run
+	if w.Runs != nil {
+		recentRuns, _ = w.Runs.Recent(m.Name, 8)
+	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
 	for k := range branches {
@@ -150,6 +156,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Count       int
 		Branches    []string
 		IssueCount  int
+		Runs        []*runs.Run
 	}{
 		Page:        w.base(m.Name),
 		Name:        m.Name,
@@ -163,6 +170,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Count:       count,
 		Branches:    names,
 		IssueCount:  issueCount,
+		Runs:        recentRuns,
 	}, 0)
 }
 

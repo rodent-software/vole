@@ -84,13 +84,14 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		MaxBlobBytes: cfg.MaxBlobBytes,
 		AuditPath:    cfg.AuditLog(),
 		SpoolDir:     cfg.SpoolDir(),
+		RunsDB:       cfg.RunsDB(),
 		Runs:         runStore,
 		Lease:        cfg.Lease(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ssh: %w", err)
 	}
-	wp, err := web.New(rs, ix, ident, cfg)
+	wp, err := web.New(rs, ix, ident, runStore, cfg)
 	if err != nil {
 		return nil, err
 	}

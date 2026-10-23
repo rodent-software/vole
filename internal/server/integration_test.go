@@ -1897,6 +1897,134 @@ jobs:
 	}
 }
 
+// runOnce executes one queued job with a real runner.
+func (f *fixture) runOnce(t *testing.T) {
+	t.Helper()
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+}
+
+// openAndApprove files a request for head and gets it approved.
+func (f *fixture) openAndApprove(t *testing.T, head, author string) {
+	t.Helper()
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json": requestMeta("main", head, author, f.accountID(author)),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	approver := f.newMetaRepo(t)
+	if err := approver.apply(map[string]string{
+		"requests/" + reqID + "/approvals/" + f.ownerID + ".json": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+}
+
+// TestProtectedBranchRequiresGreenChecks: approvals say a person read the change,
+// checks say it works, and a protected branch wants both.
+func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.SHA == head })
+	f.runOnce(t)
+	f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.SHA == head && r.Status == runs.StatusSuccess
+	})
+
+	f.openAndApprove(t, head, "wilbur")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("approved and green push was refused: %s", errs)
+	}
+}
+
+// TestFailingCheckBlocksTheMerge: a green approval does not outvote a red build.
+func TestFailingCheckBlocksTheMerge(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: exit 3\n"), "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.SHA == head })
+	f.runOnce(t)
+	f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.SHA == head && r.Status == runs.StatusFailed
+	})
+
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a commit with a failing check landed on a protected branch")
+	}
+	if !strings.Contains(errs, "failed for") {
+		t.Fatalf("rejection does not say the check failed:\n%s", errs)
+	}
+}
+
+// TestMissingRunBlocksWithAHint: a workflow that only runs on main can never
+// produce a result for a feature branch, and the message has to say so.
+func TestMissingRunBlocksWithAHint(t *testing.T) {
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// This workflow filters to main, so pushing a feature branch queues nothing.
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a commit with no CI result landed on a protected branch")
+	}
+	if !strings.Contains(errs, "has no run for") || !strings.Contains(errs, "filters on [main]") {
+		t.Fatalf("rejection does not explain the branch filter:\n%s", errs)
+	}
+}
+
 func mustSHA(t *testing.T, dir string) string {
 	t.Helper()
 	out, _, err := runGit(t, dir, "rev-parse", "HEAD")

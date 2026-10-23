@@ -64,6 +64,7 @@ Usage:
   vole acl default <repo> <none|read|write|admin>
   vole acl protect <repo> <ref-pattern>...
   vole acl approvals <repo> <n>
+  vole acl checks <repo> <on|off>
   vole issue new --title "..." [-m text | -F file] [-l label]...
   vole issue comment <id> [-m text | -F file]
   vole issue close|reopen <id>
@@ -563,6 +564,31 @@ func cmdACL(args []string) error {
 		fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
 		return nil
 
+	case "checks":
+		if len(f.rest) != 2 {
+			return errors.New("usage: vole acl checks <repo> <on|off>")
+		}
+		switch strings.ToLower(f.rest[1]) {
+		case "on", "true", "yes", "1":
+			v := true
+			a.ChecksRequired = &v
+		case "off", "false", "no", "0":
+			v := false
+			a.ChecksRequired = &v
+		default:
+			return fmt.Errorf("%q is not on or off", f.rest[1])
+		}
+		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+			return err
+		}
+		_ = st.index.Upsert(m)
+		if a.RequiresChecks() {
+			fmt.Println("checks: required on protected branches (a commit lands only after its CI jobs pass)")
+		} else {
+			fmt.Println("checks: not required; approvals alone allow a merge")
+		}
+		return nil
+
 	case "approvals":
 		if len(f.rest) != 2 {
 			return errors.New("usage: vole acl approvals <repo> <n>")
@@ -646,6 +672,7 @@ func cmdHook(args []string) error {
 		MaxBlobBytes: maxBlob,
 		AuditPath:    os.Getenv("VOLE_AUDIT"),
 		SystemRepo:   os.Getenv("VOLE_SYSTEM_REPO"),
+		RunsDB:       os.Getenv("VOLE_RUNS_DB"),
 		In:           os.Stdin,
 		Out:          os.Stderr,
 	})

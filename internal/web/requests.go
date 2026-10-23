@@ -93,6 +93,26 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 			Current:  a.Head == req.Head && a.Base == req.Base,
 		})
 	}
+	// CI state for the commit under review: the same question the gate asks.
+	type checkRow struct {
+		Workflow, Job, Status string
+		Exit                  int
+	}
+	var checks []checkRow
+	if w.Runs != nil && req.Head != "" {
+		if res, err := w.Runs.ForSHA(m.Name, req.Head); err == nil {
+			for _, run := range res {
+				checks = append(checks, checkRow{run.Workflow, run.Job, run.Status, run.ExitCode})
+			}
+			sort.Slice(checks, func(i, j int) bool {
+				if checks[i].Workflow != checks[j].Workflow {
+					return checks[i].Workflow < checks[j].Workflow
+				}
+				return checks[i].Job < checks[j].Job
+			})
+		}
+	}
+
 	// The diff is computed from git on every view: it is cheap for one branch and
 	// always matches what the approver is being asked to approve.
 	var changed []string
@@ -112,8 +132,9 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		Request       *requests.Request
 		Description   template.HTML
 		Approvals     []requestApproval
+		Checks        []checkRow
 		Changed       []string
 		AlreadyMerged bool
 	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
-		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Changed: changed, AlreadyMerged: alreadyMerged}, 0)
+		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks, Changed: changed, AlreadyMerged: alreadyMerged}, 0)
 }

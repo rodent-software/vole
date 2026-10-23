@@ -57,6 +57,19 @@ type ACL struct {
 	// may be pushed to a protected branch. Nil means the default of 1; an
 	// explicit 0 means only admins may push, which is the pre-reviews behaviour.
 	ApprovalsRequired *int `json:"approvals_required,omitempty"`
+	// ChecksRequired gates a protected branch on CI having passed for the commit
+	// being landed. Nil means true: a repository with tests is expected to run
+	// them before merging. A repository with no workflows is unaffected, because
+	// there is nothing to run.
+	ChecksRequired *bool `json:"checks_required,omitempty"`
+}
+
+// RequiresChecks resolves the nil-means-true rule.
+func (a *ACL) RequiresChecks() bool {
+	if a.ChecksRequired == nil {
+		return true
+	}
+	return *a.ChecksRequired
 }
 
 // RequiredApprovals resolves the nil-means-default rule.

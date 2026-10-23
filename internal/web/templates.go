@@ -83,6 +83,24 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{template "footer" .}}
 {{end}}
 
+{{define "repo-ci"}}
+{{if .Runs}}
+<h2>CI</h2>
+<table>
+  <tr><th>Job</th><th>Commit</th><th>Status</th><th>Attempts</th><th>Age</th></tr>
+  {{range .Runs}}
+  <tr>
+    <td>{{.Job}} <span class="muted">{{.Workflow}}</span></td>
+    <td class="sha">{{short .SHA}}</td>
+    <td class="muted">{{.Status}}{{if eq .Status "failed"}} (exit {{.ExitCode}}){{end}}</td>
+    <td class="muted">{{.Attempts}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{end}}
+{{end}}
+
 {{define "repo"}}
 {{template "header" .}}
 <h1>{{.Name}}</h1>
@@ -129,6 +147,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 
 <h2>Recent commits</h2>
 {{template "commitlist" .}}
+
+{{template "repo-ci" .}}
 {{template "footer" .}}
 {{end}}
 
@@ -329,6 +349,21 @@ commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver
 </table>
 {{else}}
 <p class="muted">No approvals yet. An approval names one commit, so pushing a new head starts over.</p>
+{{end}}
+
+<h2>Checks</h2>
+{{if .Checks}}
+<table>
+  <tr><th>Job</th><th>Status</th></tr>
+  {{range .Checks}}
+  <tr>
+    <td>{{.Job}} <span class="muted">{{.Workflow}}</span></td>
+    <td class="muted">{{.Status}}{{if eq .Status "failed"}} (exit {{.Exit}}){{end}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No CI run for this commit yet.</p>
 {{end}}
 
 <h2>What would land</h2>

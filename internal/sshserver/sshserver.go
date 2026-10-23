@@ -43,6 +43,8 @@ type Config struct {
 	AuditPath string
 	// SpoolDir is where post-receive drops accepted push events.
 	SpoolDir string
+	// RunsDB is handed to pre-receive so required checks are enforced there.
+	RunsDB string
 	// Runs is the CI queue, served to runners over the vole-runner verb.
 	Runs *runs.Store
 	// Lease is how long a runner may hold a job without a heartbeat.
@@ -268,6 +270,7 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		"VOLE_AUDIT="+s.cfg.AuditPath,
 		"VOLE_SYSTEM_REPO="+s.cfg.Identity.Dir(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,
+		"VOLE_RUNS_DB="+s.cfg.RunsDB,
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}
 	cmd.Stdout = struct{ io.Writer }{ch}

@@ -226,6 +226,31 @@ func (s *Store) Get(id string) (*Run, error) {
 	return scanRun(row)
 }
 
+// ForSHA returns the newest run per (workflow, job) for a commit, so a gate can
+// ask "did every job pass for this exact sha".
+func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
+	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
+		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log
+		FROM runs WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*Run{}
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		// Later runs win: a retried job's newest attempt decides.
+		out[r.Workflow+"\x00"+r.Job] = r
+	}
+	return out, rows.Err()
+}
+
+// Key identifies a run within a commit.
+func Key(workflow, job string) string { return workflow + "\x00" + job }
+
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,

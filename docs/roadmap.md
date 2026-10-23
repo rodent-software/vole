@@ -253,9 +253,14 @@ token — long-polls for a lease, checks the commit out, runs the steps with per
 timeouts, heartbeats while it works and reports the exit code and log. A lease that
 expires returns the job to the queue; a job that kills five runners is failed.
 
+✅ **Slice 3 — checks on the gate.** A protected branch now needs green checks for the
+approved head as well as approvals (`vole acl checks <repo> on|off`, default on; a
+repository with no workflows is unaffected). The gate evaluates the approved head rather
+than a merge commit, since CI runs on what was reviewed. Runs are shown on the repository
+page and on each change request.
+
 Remaining:
 
-- Statuses on change requests and required-check gating (slice 3)
 - Run records committed to a ref and signed by the instance key (Phase 7)
 - Push-event queue persisted in SQLite, with at-least-once delivery
 - Runner protocol: `vole runner` registers, long-polls for work, leases a job, heartbeats;
