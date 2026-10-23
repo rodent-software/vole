@@ -758,6 +758,40 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 		t.Fatal("comment not rendered")
 	}
 
+	// The comment id is on stdout so the editing commands have something to take.
+	// (A prefix works too, but two comments written in the same millisecond share
+	// their ULID timestamp, so this test uses the whole id.)
+	cmtOut, errs, err := run("issue", "comment", "-m", "A typo-ridden reply.", short)
+	if err != nil {
+		t.Fatalf("comment: %v\n%s", err, errs)
+	}
+	cid := strings.TrimSpace(cmtOut)
+	if len(cid) < 8 {
+		t.Fatalf("no comment id printed: %q", cmtOut)
+	}
+	if _, errs, err := run("issue", "edit-comment", short, cid, "-m", "A corrected reply."); err != nil {
+		t.Fatalf("edit-comment: %v\n%s", err, errs)
+	}
+	_, body := f.get("/r/" + f.repo + "/issues/" + id)
+	if !strings.Contains(body, "A corrected reply.") || strings.Contains(body, "A typo-ridden reply.") {
+		t.Fatalf("the edit did not replace the comment:\n%s", body)
+	}
+	// The issue's own fields are editable in the same way, without touching the
+	// comment thread.
+	if _, errs, err := run("issue", "edit", short, "--title", "Retitled from the CLI", "-l", "bug", "-l", "cli"); err != nil {
+		t.Fatalf("edit: %v\n%s", err, errs)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "Retitled from the CLI") ||
+		!strings.Contains(body, "A corrected reply.") {
+		t.Fatalf("the issue edit lost the title or the thread:\n%s", body)
+	}
+	if _, errs, err := run("issue", "rm-comment", short, cid); err != nil {
+		t.Fatalf("rm-comment: %v\n%s", err, errs)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues/" + id); strings.Contains(body, "A corrected reply.") {
+		t.Fatal("the deleted comment is still rendered")
+	}
+
 	if _, errs, err := run("issue", "close", short); err != nil {
 		t.Fatalf("close: %v\n%s", err, errs)
 	}
@@ -968,6 +1002,108 @@ func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
 	}
 	if after := f.serverIssues(t); after != before {
 		t.Fatalf("issues branch moved on a rejected push: %s -> %s", before, after)
+	}
+}
+
+// commentFile renders issues/<id>/comments/<cid>.md for fixtures.
+func commentFile(author, created, body string) string {
+	d := frontmatter.New()
+	d.Word("author", author)
+	d.Word("created", created)
+	out, err := d.Bytes(body)
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
+// TestCommentEditsBelongToTheirAuthor is the boundary behind editable comments.
+// A comment is somebody's own words, so changing or deleting it is checked
+// against the author recorded on the *old* blob — the one that was validated when
+// it landed — and an admin may override only audibly.
+//
+// What is deliberately NOT covered: adding a comment, and any edit to the issue
+// file. Closing and relabelling somebody else's issue is triage, not authorship,
+// and refusing it would make the shared fields useless.
+func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t) // wilbur: write access, not admin
+	f.publish(f.repo)
+	const (
+		issueID  = "01M5JR2JK29KKMAA1T9MDNTPD1"
+		keenanCm = "01M5JR2JK29KKMAA1T9MDNTPD2"
+		wilburCm = "01M5JR2JK29KKMAA1T9MDNTPD3"
+	)
+	const created = "2026-10-22T21:01:00Z"
+	files := map[string]string{
+		"issues/" + issueID + "/issue.md": issueFile("shared bug", "keenan", "open",
+			"2026-10-22T21:00:00Z", nil, "body\n"),
+		"issues/" + issueID + "/comments/" + keenanCm + ".md": commentFile("keenan", created, "original words\n"),
+	}
+	work := f.issuesRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	commentPath := func(id string) string { return "issues/" + issueID + "/comments/" + id + ".md" }
+
+	meta := f.newMetaRepo(t)
+	meta.key = writerKey
+
+	// A writer may not rewrite someone else's words...
+	if err := meta.apply(map[string]string{commentPath(keenanCm): commentFile("keenan", created, "rewritten by wilbur\n")}, "edit foreign"); err == nil {
+		t.Fatal("a writer changed someone else's comment")
+	} else if !strings.Contains(err.Error(), "only keenan can change this comment") {
+		t.Fatalf("refusal did not name the author: %v", err)
+	}
+	// ...nor adopt them by editing the author line in the same push: the old
+	// blob decides, not the new one.
+	if err := meta.apply(map[string]string{commentPath(keenanCm): commentFile("wilbur", created, "mine now\n")}, "forge"); err == nil {
+		t.Fatal("a writer took ownership of a comment by rewriting its author field")
+	}
+	// ...nor delete them.
+	if err := meta.remove(commentPath(keenanCm)); err == nil {
+		t.Fatal("a writer deleted someone else's comment")
+	} else if !strings.Contains(err.Error(), "only keenan can delete this comment") {
+		t.Fatalf("refusal did not name the author: %v", err)
+	}
+	// None of those refusals touched the thread.
+	if _, body := f.get("/r/" + f.repo + "/issues/" + issueID); !strings.Contains(body, "original words") {
+		t.Fatalf("a refused edit changed the rendered thread:\n%s", body)
+	}
+
+	// His own comment he may add, edit and delete freely.
+	if err := meta.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "first draft\n")}, "add own"); err != nil {
+		t.Fatalf("add own comment: %v", err)
+	}
+	if err := meta.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "second draft\n")}, "edit own"); err != nil {
+		t.Fatalf("edit own comment: %v", err)
+	}
+	_, body := f.get("/r/" + f.repo + "/issues/" + issueID)
+	if !strings.Contains(body, "second draft") || strings.Contains(body, "first draft") {
+		t.Fatalf("own edit did not replace the body:\n%s", body)
+	}
+
+	// Triage is not authorship: closing another person's issue is a normal write.
+	if err := meta.apply(map[string]string{"issues/" + issueID + "/issue.md": issueFile("shared bug", "keenan", "closed",
+		"2026-10-22T21:00:00Z", nil, "body\n")}, "close"); err != nil {
+		t.Fatalf("closing another person's issue was refused: %v", err)
+	}
+
+	// An admin may remove the comment of someone who has left, and it is never
+	// silent.
+	admin := f.newMetaRepo(t)
+	if err := admin.remove(commentPath(wilburCm)); err != nil {
+		t.Fatalf("admin delete: %v", err)
+	}
+	if _, body := f.get("/r/" + f.repo + "/issues/" + issueID); strings.Contains(body, "second draft") {
+		t.Fatal("a deleted comment is still rendered")
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), "comment-D "+commentPath(wilburCm)) {
+		t.Fatalf("the admin override was not audited:\n%s", audit)
 	}
 }
 
@@ -1259,6 +1395,29 @@ func (m *metaRepo) apply(files map[string]string, msg string) error {
 		m.t.Fatalf("add: %v: %s", err, errs)
 	}
 	if _, errs, err := runGit(m.t, m.dir, "commit", "-qm", msg); err != nil {
+		m.t.Fatalf("commit: %v: %s", err, errs)
+	}
+	_, errs, err := fgit(m.t, m.key, m.dir, "push", "origin", "HEAD:refs/heads/vole")
+	if err != nil {
+		return fmt.Errorf("%v: %s", err, errs)
+	}
+	return nil
+}
+
+// remove deletes paths from the metadata branch and pushes. apply only writes,
+// and a deletion is the interesting case for authorship.
+func (m *metaRepo) remove(paths ...string) error {
+	m.t.Helper()
+	m.sync()
+	for _, p := range paths {
+		if err := os.Remove(filepath.Join(m.dir, p)); err != nil {
+			m.t.Fatalf("remove %s: %v", p, err)
+		}
+	}
+	if _, errs, err := runGit(m.t, m.dir, "add", "-A"); err != nil {
+		m.t.Fatalf("add: %v: %s", err, errs)
+	}
+	if _, errs, err := runGit(m.t, m.dir, "commit", "-qm", "remove"); err != nil {
 		m.t.Fatalf("commit: %v: %s", err, errs)
 	}
 	_, errs, err := fgit(m.t, m.key, m.dir, "push", "origin", "HEAD:refs/heads/vole")

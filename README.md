@@ -146,7 +146,10 @@ Or use the CLI, which is the same thing with the paperwork done:
 
 ```sh
 vole issue new --title "Nothing renders on the docs page" -m "Steps..." -l bug -a wilbur
-vole issue comment -m "Also affects search" 01M5JR2JK29KKMAA1T9MDNTPBP
+vole issue comment -m "Also affects search" 01M5JR2JK29KKMAA1T9MDNTPBP   # prints the comment id
+vole issue edit-comment 01M5JR2JK29KKMAA1T9MDNTPBP 01M5N1PRC4GJPZNEEG8PR8J4D6 -m "Corrected."
+vole issue rm-comment 01M5JR2JK29KKMAA1T9MDNTPBP 01M5N1PRC4GJPZNEEG8PR8J4D6
+vole issue edit 01M5JR2JK29KKMAA1T9MDNTPBP --title "A better title" -l bug -l docs
 vole issue assign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
 vole issue unassign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
 vole issue close 01M5JR2JK29KKMAA1T9MDNTPBP
@@ -176,6 +179,20 @@ A comment is `issues/<id>/comments/<ulid>.md` with `author` and `created`
 frontmatter. Closing an issue is editing `state` to `closed`. The push is
 rejected with the offending path named if the tree does not match the format, and
 every issue is a normal commit you can `git log`, `git blame` and merge.
+
+Editing is a commit, not a special operation. Rewriting a comment's body keeps
+its file, so `git log -p -- issues/<id>/comments/<ulid>.md` is what it used to
+say; deleting one removes the file, and the text stays in history. Neither adds
+an `edited` field — the commit that changed the file carries the time.
+
+A comment belongs to whoever wrote it: `pre-receive` compares the author recorded
+on the **old** blob (the one that was validated when it landed) against the
+account the SSH key resolved to, so only that person can change or delete it, and
+editing the author line in the same push does not help. A repo admin may override
+— a thread written by someone who has left is otherwise unrepairable — and that
+override is written to `data/audit.log`. The issue's own file is not covered:
+closing, relabelling and assigning somebody else's issue is triage, not
+authorship. Deleting is not redaction; redaction is still an admin force-push.
 
 ## Reviewing a change
 

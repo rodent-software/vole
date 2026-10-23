@@ -153,5 +153,9 @@ func (f *flags) all(name string) []string { return f.vals[name] }
 
 func (f *flags) has(name string) bool { return f.bools[name] }
 
+// given reports whether a value flag appeared at all, which is how a command
+// distinguishes "leave this field alone" from "set it to nothing".
+func (f *flags) given(name string) bool { _, ok := f.vals[name]; return ok }
+
 // common specs shared by the commands that read vole.toml.
 func configFlag() flagSpec { return flagSpec{long: "config", short: "c"} }

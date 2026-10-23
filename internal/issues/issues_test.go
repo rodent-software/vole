@@ -203,6 +203,46 @@ func TestAssigneeRoundTrip(t *testing.T) {
 	}
 }
 
+// TestAuthorOfReadsAnyMetadataFile: the hook asks this before letting anybody
+// change a comment, so it has to read an author out of a file whose other fields
+// belong to a different entity — an issue file's title, state and labels are not
+// the reader's business.
+func TestAuthorOfReadsAnyMetadataFile(t *testing.T) {
+	comment := "---\nauthor: wilbur\ncreated: 2026-10-22T21:01:00Z\n---\nwords\n"
+	if got, err := AuthorOf([]byte(comment)); err != nil || got != "wilbur" {
+		t.Fatalf("comment author = %q, %v", got, err)
+	}
+	issue := "---\ntitle: \"bug\"\nstate: open\nauthor: keenan\ncreated: 2026-10-22T21:00:00Z\n" +
+		"labels:\n  - bug\nassignees:\n  - wilbur\n---\nbody\n"
+	if got, err := AuthorOf([]byte(issue)); err != nil || got != "keenan" {
+		t.Fatalf("issue author = %q, %v", got, err)
+	}
+	if _, err := AuthorOf([]byte("---\ncreated: 2026-10-22T21:00:00Z\n---\nbody\n")); err == nil {
+		t.Fatal("a file with no author was accepted")
+	}
+	if _, err := AuthorOf([]byte("no frontmatter\n")); err == nil {
+		t.Fatal("a file with no frontmatter was accepted")
+	}
+}
+
+// TestCommentPathMatchesTheReader: the writer and the validator have to agree
+// about where a comment lives, or an edit commits to a path nobody reads.
+func TestCommentPathMatchesTheReader(t *testing.T) {
+	path := CommentPath(idA, idB)
+	if path != "issues/"+idA+"/comments/"+idB+".md" {
+		t.Fatalf("path = %q", path)
+	}
+	if !IsCommentPath(path) {
+		t.Fatal("a comment path was not recognised")
+	}
+	if IsCommentPath("issues/" + idA + "/issue.md") {
+		t.Fatal("an issue file was mistaken for a comment")
+	}
+	if IsCommentPath("requests/" + idA + "/request.md") {
+		t.Fatal("a request file was mistaken for a comment")
+	}
+}
+
 // TestUnquotedTitleIsRefused: a hand-edit that drops the quotes on a title with
 // " # " would otherwise store a shorter title and say nothing.
 func TestUnquotedTitleIsRefused(t *testing.T) {

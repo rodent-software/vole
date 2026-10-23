@@ -322,7 +322,7 @@ labels, then the body as markdown.</p>
 <h2>{{len .Comments}} comment(s)</h2>
 {{range .Comments}}
 <div class="card">
-  <p class="muted">{{.Author}} · {{since .Created.Unix}}</p>
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}</p>
   <article class="md">{{.Body}}</article>
 </div>
 {{else}}

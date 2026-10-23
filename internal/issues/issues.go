@@ -377,3 +377,36 @@ func NewULID(t time.Time) (string, error) {
 }
 
 func ValidULID(s string) bool { return ulidRE.MatchString(s) }
+
+// CommentPath is where one comment's file lives. One function, so the writer and
+// the validator cannot disagree about the shape.
+func CommentPath(issueID, commentID string) string {
+	return fmt.Sprintf("%s/%s/%s/%s.md", Dir, issueID, commentsDir, commentID)
+}
+
+// IsCommentPath reports whether path is a comment file rather than an issue file.
+// The hook uses it to apply comment authorship to comments and not to the issue
+// file, which carries shared state (state, labels, assignees).
+func IsCommentPath(path string) bool {
+	m := pathRE.FindStringSubmatch(path)
+	return m != nil && m[3] != ""
+}
+
+// AuthorOf reads the author field from a metadata file. The hook calls it on the
+// *old* blob of a comment before letting anybody change it: a name in a file is
+// not authentication, but a file that already landed was validated when it did.
+func AuthorOf(raw []byte) (string, error) {
+	head, _, err := frontmatter.Split(raw)
+	if err != nil {
+		return "", err
+	}
+	author, ok := frontmatter.Value(head, "author")
+	if !ok {
+		return "", fmt.Errorf("no author field")
+	}
+	author = strings.TrimSpace(author)
+	if author == "" {
+		return "", fmt.Errorf("no author field")
+	}
+	return author, nil
+}

@@ -276,6 +276,12 @@ func PreReceive(cfg Config) int {
 			for _, prob := range approvalOwnership(g, c, actor, actorID, role, cfg.AuditPath, who) {
 				problems = append(problems, prob)
 			}
+			// A comment is somebody's own words, so changing or deleting it is
+			// theirs too — checked against the author on the *old* blob, which is
+			// the one that was validated when it landed.
+			for _, prob := range commentOwnership(g, c, actor, actorID, role, cfg.AuditPath, cfg.UsersDB, cfg.Out) {
+				problems = append(problems, prob)
+			}
 		}
 	}
 
@@ -383,6 +389,116 @@ func approvalOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.R
 			path, actor, who(owner)))
 	}
 	return problems
+}
+
+// commentOwnership enforces that a comment is changed or removed by the account
+// whose words it is.
+//
+// The author of a comment is a name in a file, and a name is not authentication.
+// What makes this check sound is *which* file it reads: the old blob was
+// validated when it landed, whereas the new one is whatever the pusher wrote.
+// Comparing the old author is also what closes the obvious bypass — editing the
+// author field to your own name and the body in the same push.
+//
+// Three things are deliberately not enforced here:
+//
+//   - Adding a comment is free. A new file's author is a claim, exactly like an
+//     issue's author field, and the push boundary has never pretended otherwise.
+//   - Issue files are not covered. They carry shared state — state, labels,
+//     assignees — so closing or labelling somebody else's issue is normal triage,
+//     and a description can be corrected by any writer, which it already could be.
+//   - A first push has nothing to compare against, so it is skipped.
+func commentOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.Role, auditPath, usersDB string, out io.Writer) []string {
+	if c.old == "" || c.old == gitx.ZeroSHA {
+		return nil
+	}
+	status, err := g.DiffStatus(c.old, c.new)
+	if err != nil {
+		return []string{fmt.Sprintf("issues: cannot verify comment authorship: %v", err)}
+	}
+	var problems []string
+	// Only open the roster when there is a comment in the push to check.
+	var roster *identity.Store
+	openRoster := func() *identity.Store {
+		if roster != nil || usersDB == "" {
+			return roster
+		}
+		store, err := identity.Open(usersDB)
+		if err != nil {
+			return nil
+		}
+		roster = store
+		return roster
+	}
+	defer func() {
+		if roster != nil {
+			roster.Close()
+		}
+	}()
+
+	for path, st := range status {
+		if !issues.IsCommentPath(path) {
+			continue
+		}
+		// A rename has no blob at the destination, so its author cannot be
+		// established; that is a refusal rather than a pass.
+		if st != "M" && st != "D" && st != "R" {
+			continue
+		}
+		raw, err := g.BlobAt(c.old, path)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf(
+				"issues: %s: cannot establish whose comment this is, refusing the push: %v", path, err))
+			continue
+		}
+		author, err := issues.AuthorOf(raw)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf(
+				"issues: %s: cannot establish whose comment this is, refusing the push: %v", path, err))
+			continue
+		}
+		if ownsAuthor(openRoster(), author, actor, actorID) {
+			continue
+		}
+		verb := "change"
+		if st == "D" {
+			verb = "delete"
+		}
+		// An admin may repair a thread — a comment by somebody who has left
+		// cannot be fixed by them — but never silently: the override is audited,
+		// like a force-push and a release rewrite.
+		if role.AtLeast(acl.Admin) {
+			auditLine(auditPath, fmt.Sprintf("comment-%s %s (author %s) by admin %s", st, path, author, actor))
+			reject(out, "admin override, audited: %s %s %s's comment", actor, verb, author)
+			continue
+		}
+		problems = append(problems, fmt.Sprintf(
+			"issues: %s: only %s can %s this comment; %s is not that account",
+			path, author, verb, actor))
+	}
+	return problems
+}
+
+// ownsAuthor reports whether the name on a file is the pushing account. Names are
+// never reissued, so a former name still resolves to the same account.
+//
+// Without a roster the name the handshake supplied is all there is, and the
+// comparison fails closed: after a rename that refuses the edit instead of
+// opening it to anyone.
+func ownsAuthor(roster *identity.Store, author, actor, actorID string) bool {
+	if roster != nil {
+		if id, ok := roster.ResolveID(author); ok {
+			return id == actorID
+		}
+		// ResolveID covers active names; Find also covers retired ones, so an
+		// account editing a comment it wrote before it renamed or retired still
+		// owns it.
+		if a, err := roster.Find(author); err == nil {
+			return a.ID == actorID
+		}
+		return false
+	}
+	return author == actor
 }
 
 // touchesWorkflows reports whether this push changes anything under the workflow

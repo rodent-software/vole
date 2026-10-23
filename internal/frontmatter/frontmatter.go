@@ -68,6 +68,27 @@ func Decode(head string, v any) error {
 	return nil
 }
 
+// Value reads one top-level scalar out of a head without decoding the whole
+// document, and without refusing fields it does not know. Decode is strict on
+// purpose — a metadata tree should not carry stray keys — but a reader that only
+// wants "who wrote this" must not fail on a file whose other fields belong to a
+// different entity type.
+func Value(head, key string) (string, bool) {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(head), &doc); err != nil {
+		return "", false
+	}
+	v, ok := doc[key]
+	if !ok {
+		return "", false
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", false
+	}
+	return s, true
+}
+
 // RoundTrip rejects an unquoted field that the parser read as something other
 // than what the line says. A quoted value is taken at face value: the writer
 // chose the quotes, and YAML reads them back exactly.

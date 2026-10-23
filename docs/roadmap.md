@@ -192,8 +192,22 @@ Follow-ups:
   a rename, since names are never reissued. `vole issue new -a`, `assign`,
   `unassign`, `list --assignee`, `%(assignees)`, the index's `issue_assignees`
   table and the web's filter links all read that one field.
-- Comment editing and deletion (today: append another comment, or rewrite history
-  and force-push).
+- ✅ **Comments are editable and deletable, by their author.** Today the only
+  options were "append another comment" or rewrite history and force-push. An
+  edit is a normal commit that rewrites the comment's file in place — so the path,
+  the id and one `git log -p -- issues/<id>/comments/<cid>.md` all still work —
+  and a delete removes the file, leaving the text in history. Neither adds an
+  `edited` field, for the reason `updated` was dropped: the commit carries the
+  time. `pre-receive` compares the author on the **old** blob against the pushing
+  account, so only that person may change or delete a comment, and rewriting the
+  author line in the same push does not launder it; an admin may override, audited,
+  because a thread written by someone who has left is otherwise unrepairable.
+  `vole issue edit-comment`, `rm-comment` and `edit` (title, body, labels,
+  assignees) plus `issue comment` printing its id make the whole loop usable from
+  the CLI, and each comment shows its id on the web. The issue file itself is
+  deliberately **not** authorship-checked: state, labels and assignees are shared
+  fields, and refusing a maintainer's close or assignment would make them useless.
+  Deleting is not redaction — that remains an admin force-push.
 
 Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path
@@ -760,6 +774,8 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | An assignee is a name held to the account-name rule, not roster-checked at push | It names a person, so the label rule (which allows dots) would accept a value no account can have — but resolving it against the roster at the gate would fail a push written offline, or for someone added after the assignment. A name in frontmatter is a claim on the same footing as `author`; the web shows it and the filter links by it. Stored as written, so a rename never rewrites history (names are never reissued) and the file stays readable in a clone |
 | 2026-10-23 | The index carries a schema version; a bump empties the derived rows | A new table and column would leave existing instances serving rows derived from the old shape until the next push touched each repo. The index is disposable, so the honest migration is "delete and let the next read rebuild from git" — a stale row is worse than a rebuild, and the version stops a half-applied schema from being read as if it were complete |
 | 2026-10-23 | An edit that changes nothing is not a commit | `vole issue assign` on an already-assigned person would otherwise add an empty commit to a linear branch, and a script that reruns has to be idempotent without growing the log. `Update` reports `ErrNoChange` and the branch does not move |
+| 2026-10-23 | A comment is edited in place, deleted by removing its file, and has no `edited` field | The file is the comment: keeping the path keeps the id, the thread order and one `git log -p -- <path>` that answers "what did it say". A deleted comment leaves its text in history, which is honest — redaction is still an admin force-push — and a flat ULID-keyed thread has no replies to orphan. `edited:` would repeat the argument that dropped `updated`: a line rewritten on every edit, when the commit already carries the time |
+| 2026-10-23 | Comment authorship is checked against the old blob, and only for comments | The old blob was validated when it landed; the new one is whatever the pusher wrote, so comparing it would let anyone adopt a comment by editing its author line in the same push. Restricting the rule to comments is deliberate: `state`, `labels` and `assignees` are shared fields and a maintainer who cannot close or assign someone else's issue has no triage. Admins may still repair a thread, audited |
 
 ## Open questions
 

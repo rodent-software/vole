@@ -143,6 +143,85 @@ func AddComment(g *gitx.Repo, id string, c *Comment, actor string) error {
 	return err
 }
 
+// EditComment rewrites a comment's body in place. The path stays the same, so the
+// comment keeps its id, its place in the thread, and one file to log: `git log -p
+// -- issues/<id>/comments/<cid>.md` is what it used to say. There is no `edited`
+// field for the same reason issues have no `updated` field — the commit that
+// changed the file carries the time.
+//
+// Ownership is not checked here: the person with the key can only be themselves.
+// Only the named author (or an admin, audited) may change someone else's comment,
+// and that rule belongs at the push boundary where the account is known.
+func EditComment(g *gitx.Repo, issueID, commentID, body, actor string) (*Comment, error) {
+	c, path, err := findComment(g, issueID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	body = strings.TrimRight(body, "\n")
+	if strings.TrimSpace(body) == "" {
+		return nil, fmt.Errorf("issues: a comment needs a body")
+	}
+	c.Body = body
+	raw, err := renderCommentFile(c)
+	if err != nil {
+		return nil, err
+	}
+	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if _, ok := files[path]; !ok {
+			return fmt.Errorf("issues: no comment %s", commentID)
+		}
+		files[path] = raw
+		return nil
+	}, fmt.Sprintf("issue: edit comment %s on %s", commentID, issueID), actorOr(actor, c.Author))
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// DeleteComment removes a comment's file. The text stays in history — deleting is
+// not redaction, which is still an admin force-push — but the thread no longer
+// shows it. A flat thread keyed by ULID has no replies to orphan.
+func DeleteComment(g *gitx.Repo, issueID, commentID, actor string) (*Comment, error) {
+	c, path, err := findComment(g, issueID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if _, ok := files[path]; !ok {
+			return fmt.Errorf("issues: no comment %s", commentID)
+		}
+		delete(files, path)
+		return nil
+	}, fmt.Sprintf("issue: delete comment %s on %s", commentID, issueID), actorOr(actor, c.Author))
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// findComment locates one comment on the branch and returns it with the path it
+// lives at, which is the file the edit or delete rewrites.
+func findComment(g *gitx.Repo, issueID, commentID string) (*Comment, string, error) {
+	list, err := Load(g, Ref)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, iss := range list {
+		if iss.ID != issueID {
+			continue
+		}
+		for i := range iss.Comments {
+			if iss.Comments[i].ID == commentID {
+				c := iss.Comments[i]
+				return &c, CommentPath(issueID, commentID), nil
+			}
+		}
+		return nil, "", fmt.Errorf("issues: no comment %s on %s", commentID, issueID)
+	}
+	return nil, "", fmt.Errorf("issues: no issue %s", issueID)
+}
+
 func renderCommentFile(c *Comment) ([]byte, error) {
 	d := frontmatter.New()
 	d.Word("author", c.Author)

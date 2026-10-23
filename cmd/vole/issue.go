@@ -30,6 +30,10 @@ type branchCLI struct {
 func issueUsage() string {
 	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
    or: vole issue comment <id> [-m <text> | -F <file>]
+   or: vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
+   or: vole issue rm-comment <id> <comment-id>
+   or: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]...
+                         [-a <user>]... [--unassign <user>]...
    or: vole issue assign <id> <user>...
    or: vole issue unassign <id> <user>...
    or: vole issue close <id>
@@ -39,7 +43,8 @@ func issueUsage() string {
 
 Multiple -l, -a and --assignee options are allowed. --format understands
 %(id), %(shortid), %(state), %(author), %(title), %(labels), %(assignees)
-and %(created).`
+and %(created). A comment id takes a prefix. Deleting a comment leaves the text
+in git; only its author (or an admin, audited) can edit or delete it.`
 }
 
 func newBranchCLI(remote, ref string) (*branchCLI, error) {
@@ -238,6 +243,71 @@ func (c *branchCLI) resolveID(given string) (string, error) {
 	}
 }
 
+// applyIssue runs mutate against one issue and pushes the result. "The branch
+// already says this" is success, not an error: a rerun of a command must stay
+// idempotent without growing a linear log, so Update reports ErrNoChange and the
+// branch does not move. The returned issue is nil when nothing was committed.
+func (c *branchCLI) applyIssue(id string, mutate func(*issues.Issue) error, actor string, noPush bool) (*issues.Issue, error) {
+	var updated *issues.Issue
+	reapply := func() error {
+		var uerr error
+		updated, uerr = issues.Update(c.git, id, mutate, actor)
+		if errors.Is(uerr, issues.ErrNoChange) {
+			// On a retry the change may already be on the branch, which is the
+			// outcome the caller wanted rather than a failure.
+			return nil
+		}
+		return uerr
+	}
+	if err := reapply(); err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, nil
+	}
+	if err := c.commitAndPush(noPush, reapply); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// resolveCommentID turns a typed comment id into a full one, the way resolveID
+// does for issues: `issue comment` prints nothing, but the web and `issue show`
+// do, and a prefix has to work or those ids are unusable.
+func (c *branchCLI) resolveCommentID(issueID, given string) (string, error) {
+	given = strings.ToUpper(strings.TrimSpace(given))
+	if given == "" {
+		return "", usagef("a comment id is required")
+	}
+	list, err := c.load()
+	if err != nil {
+		return "", err
+	}
+	for _, iss := range list {
+		if iss.ID != issueID {
+			continue
+		}
+		var matches []string
+		for _, cm := range iss.Comments {
+			if cm.ID == given {
+				return cm.ID, nil
+			}
+			if strings.HasPrefix(cm.ID, given) {
+				matches = append(matches, cm.ID)
+			}
+		}
+		switch len(matches) {
+		case 1:
+			return matches[0], nil
+		case 0:
+			return "", fmt.Errorf("no comment matching %q on %s", given, issueID)
+		default:
+			return "", fmt.Errorf("%q matches %d comments: %s", given, len(matches), strings.Join(matches, ", "))
+		}
+	}
+	return "", fmt.Errorf("no issue matching %q", issueID)
+}
+
 func cmdIssue(args []string) error {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, issueUsage()+"\n")
@@ -250,6 +320,7 @@ func cmdIssue(args []string) error {
 		{long: "file", short: "F"},
 		{long: "label", short: "l"},
 		{long: "assign", short: "a"},
+		{long: "unassign"},
 		{long: "assignee"},
 		{long: "author"},
 		{long: "state"},
@@ -330,7 +401,13 @@ func cmdIssue(args []string) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "commented on %s\n", id)
-		return c.commitAndPush(noPush, reapply)
+		if err := c.commitAndPush(noPush, reapply); err != nil {
+			return err
+		}
+		// The id goes to stdout because `edit-comment` and `rm-comment` take one,
+		// and an id nobody can see is an id nobody can use.
+		fmt.Println(cm.ID)
+		return nil
 
 	case "assign", "unassign":
 		if len(f.rest) < 2 {
@@ -345,37 +422,25 @@ func cmdIssue(args []string) error {
 			return usagef("usage: vole issue %s <id> <user>...", sub)
 		}
 		add := sub == "assign"
-		var updated *issues.Issue
-		reapply := func() error {
-			var uerr error
-			updated, uerr = issues.Update(c.git, id, func(i *issues.Issue) error {
-				set := map[string]bool{}
-				for _, n := range i.Assignees {
-					set[n] = true
-				}
-				for _, n := range names {
-					if add {
-						set[n] = true
-					} else {
-						delete(set, n)
-					}
-				}
-				if sameNames(i.Assignees, set) {
-					// An assignment that changes nothing is not a commit: the
-					// branch stays where it is rather than gaining an empty entry.
-					return issues.ErrNoChange
-				}
-				i.Assignees = sortedNames(set)
-				return nil
-			}, author)
-			// On a retry the change may already be on the branch; that is the
-			// outcome the caller wanted, not a failure.
-			if errors.Is(uerr, issues.ErrNoChange) {
-				return nil
+		updated, err := c.applyIssue(id, func(i *issues.Issue) error {
+			set := map[string]bool{}
+			for _, n := range i.Assignees {
+				set[n] = true
 			}
-			return uerr
-		}
-		if err := reapply(); err != nil {
+			for _, n := range names {
+				if add {
+					set[n] = true
+				} else {
+					delete(set, n)
+				}
+			}
+			if sameNames(i.Assignees, set) {
+				return issues.ErrNoChange
+			}
+			i.Assignees = sortedNames(set)
+			return nil
+		}, author, noPush)
+		if err != nil {
 			return err
 		}
 		if updated == nil {
@@ -383,6 +448,121 @@ func cmdIssue(args []string) error {
 			return nil
 		}
 		fmt.Printf("%s	%s	%s\n", updated.ID, strings.Join(updated.Assignees, ","), updated.Title)
+		return nil
+
+	case "edit":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] " +
+				"[-l <label>]... [-a <user>]... [--unassign <user>]...")
+		}
+		id, err := c.resolveID(f.rest[0])
+		if err != nil {
+			return err
+		}
+		// Only the fields that were given are touched: an edit that does not
+		// mention the title leaves it alone rather than blanking it.
+		var title, body string
+		if f.given("title") {
+			title = strings.TrimSpace(f.one("title"))
+			if title == "" {
+				return usagef("--title needs a value (a title cannot be emptied)")
+			}
+		}
+		if f.given("message") || f.given("file") {
+			if body, err = readBody(f); err != nil {
+				return err
+			}
+		}
+		var labels []string
+		if f.given("label") {
+			labels = normalizeLabels(f.all("label"))
+			if len(labels) == 0 {
+				return usagef("-l needs at least one label")
+			}
+		}
+		assign := normalizeAssignees(f.all("assign"))
+		unassign := normalizeAssignees(f.all("unassign"))
+		if title == "" && !f.given("message") && !f.given("file") && !f.given("label") &&
+			len(assign) == 0 && len(unassign) == 0 {
+			return usagef("nothing to edit: give --title, -m/-F, -l, -a or --unassign")
+		}
+		updated, err := c.applyIssue(id, func(i *issues.Issue) error {
+			next := *i
+			if title != "" {
+				next.Title = title
+			}
+			if f.given("message") || f.given("file") {
+				next.Description = body
+			}
+			if f.given("label") {
+				next.Labels = labels
+			}
+			if len(assign) > 0 || len(unassign) > 0 {
+				set := map[string]bool{}
+				for _, n := range i.Assignees {
+					set[n] = true
+				}
+				for _, n := range assign {
+					set[n] = true
+				}
+				for _, n := range unassign {
+					delete(set, n)
+				}
+				next.Assignees = sortedNames(set)
+			}
+			if sameIssue(*i, next) {
+				return issues.ErrNoChange
+			}
+			*i = next
+			return nil
+		}, author, noPush)
+		if err != nil {
+			return err
+		}
+		if updated == nil {
+			fmt.Fprintf(os.Stderr, "%s is already so\n", id)
+			return nil
+		}
+		fmt.Printf("%s	%s	%s\n", updated.ID, updated.State, updated.Title)
+		return nil
+
+	case "edit-comment", "rm-comment":
+		if len(f.rest) != 2 {
+			return usagef("usage: vole issue %s <id> <comment-id> [-m <text> | -F <file>]", sub)
+		}
+		id, err := c.resolveID(f.rest[0])
+		if err != nil {
+			return err
+		}
+		cid, err := c.resolveCommentID(id, f.rest[1])
+		if err != nil {
+			return err
+		}
+		body := ""
+		if sub == "edit-comment" {
+			if body, err = readBody(f); err != nil {
+				return err
+			}
+			if strings.TrimSpace(body) == "" {
+				return usagef("a comment needs a body: use -m or -F")
+			}
+		}
+		reapply := func() error {
+			if sub == "edit-comment" {
+				_, err := issues.EditComment(c.git, id, cid, body, author)
+				return err
+			}
+			_, err := issues.DeleteComment(c.git, id, cid, author)
+			return err
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if sub == "edit-comment" {
+			fmt.Fprintf(os.Stderr, "edited comment %s on %s\n", shortID(cid), id)
+		} else {
+			fmt.Fprintf(os.Stderr, "deleted comment %s on %s\n", shortID(cid), id)
+		}
 		return c.commitAndPush(noPush, reapply)
 
 	case "close", "reopen":
@@ -397,21 +577,22 @@ func cmdIssue(args []string) error {
 		if sub == "reopen" {
 			state = "open"
 		}
-		mutate := func(i *issues.Issue) error {
+		updated, err := c.applyIssue(id, func(i *issues.Issue) error {
+			if i.State == state {
+				return issues.ErrNoChange
+			}
 			i.State = state
 			return nil
-		}
-		var updated *issues.Issue
-		reapply := func() error {
-			var uerr error
-			updated, uerr = issues.Update(c.git, id, mutate, author)
-			return uerr
-		}
-		if err := reapply(); err != nil {
+		}, author, noPush)
+		if err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%s\t%s\n", updated.ID, updated.State, updated.Title)
-		return c.commitAndPush(noPush, reapply)
+		if updated == nil {
+			fmt.Fprintf(os.Stderr, "%s is already %s\n", id, state)
+			return nil
+		}
+		fmt.Printf("%s	%s	%s\n", updated.ID, updated.State, updated.Title)
+		return nil
 
 	case "list":
 		if len(f.rest) > 0 {
@@ -478,7 +659,7 @@ func cmdIssue(args []string) error {
 			}
 			fmt.Printf("\n%s\n", strings.TrimRight(iss.Description, "\n"))
 			for _, cm := range iss.Comments {
-				fmt.Printf("\n--- %s (%s) ---\n%s", cm.Author,
+				fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
 					cm.Created.Format(time.RFC3339), strings.TrimRight(cm.Body, "\n")+"\n")
 			}
 			return nil
@@ -584,6 +765,28 @@ func sameNames(have []string, set map[string]bool) bool {
 	}
 	for _, n := range have {
 		if !set[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// sameIssue reports whether two issues would render to the same file. Slices are
+// compared position by position because the writer sorts them: a different order
+// is not a different file.
+func sameIssue(a, b issues.Issue) bool {
+	if a.Title != b.Title || a.State != b.State || a.Description != b.Description {
+		return false
+	}
+	return sameList(a.Labels, b.Labels) && sameList(a.Assignees, b.Assignees)
+}
+
+func sameList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
 			return false
 		}
 	}
