@@ -269,7 +269,8 @@ Remaining:
   timeout, streaming logs
 - Run records pin SHA + workflow file hash + toolchain env; signed with the instance key
 - Statuses surfaced on CRs and satisfying required-check gating from Phase 3
-- Log and artifact storage onto the content-addressed store (shared with Phase 5)
+- Log and artifact storage onto the content-addressed store (shared with Phase 5).
+  Logs moved in Phase 5 slice 4; workflow artifact uploads are still open
 
 **Exit criteria:** a push runs a pipeline end-to-end ✅; killing a runner mid-job results in
 the job being requeued and completing on another runner ✅; a workflow that mutates its
@@ -277,18 +278,65 @@ own definition mid-run still executes the version it was queued with ✅ (steps 
 at enqueue); a run record can be verified against the SHA it claims — the record carries
 it, but signing is Phase 7.
 
-### Phase 5 — LFS
+### Phase 5 — LFS — ✅ complete (artifact uploads and locking deferred)
 
-- `POST /objects/batch` implementing `application/vnd.git-lfs+json`, upload and download
-- Content-addressed object store with size limits and reference counting
-- Server-side pointer hygiene: warn on committed binaries above a threshold, provide a
-  suggested `git lfs track` command in the rejection message
-- `pre-receive` rejects LFS pointers whose objects are missing, before the ref moves
-- Migrate CI artifacts onto the same store with the same GC story
+✅ **Slice 1 — the store, and reads through the proxy.** Objects live at
+`data/lfs/objects/<aa>/<bb>/<sha256>`, shared by every repository on the instance, and
+are written through a temp file that is renamed only once the sha256 *and* the declared
+size match, so nothing is ever filed under a key that lies about it.
+`POST /git/<repo>.git/info/lfs/objects/batch` answers download requests with a plain
+href, and `GET …/objects/<oid>` serves the bytes with the object id as its `ETag`. The
+read rule is the clone rule: anonymous for a public repository, `404` for a private one.
+`operation: upload` over HTTP is refused with a message naming SSH, rather than
+half-working.
 
-**Exit criteria:** clone of an LFS repo pulls real objects through the proxy; a pointer
-pushed without its object is rejected at hook time; GC never collects an object reachable
-from a live ref.
+✅ **Slice 2 — uploads over SSH.** When the remote is an SSH URL, git-lfs sends objects
+over the same connection family as the push: the client runs
+`git-lfs-transfer <repo> upload|download` and Vole answers the pure SSH protocol
+(pkt-line: `version`, `batch`, `put-object`, `get-object`, `verify-object`, `quit`). No
+token exists in the exchange — the key at the handshake is the identity, write access
+comes from the repository's ACL, and bytes are hashed while they stream, so a client
+that sends the wrong content gets an error instead of an object.
+
+✅ **Slice 3 — pointer hygiene at the gate.** `pre-receive` reads the blobs of the tree
+the pushed ref will serve. A pointer whose object is missing fails the push, naming the
+object id and the `git lfs push` command that would fix it; a pointer whose declared
+size disagrees with the stored object fails too, because that checkout would be
+truncated or stalled. A binary over `lfs_warn_bytes` (default 5 MiB) that is *not* a
+pointer is accepted with a warning naming `git lfs track "*.ext"` and
+`git lfs migrate`. The checks run before the protected-branch gate: an admin's approval
+bypass is about review, not about whether the repository works. Deleting a broken
+pointer remains possible, or there would be no way out of the mistake.
+
+✅ **Slice 4 — CI logs on the same store, and a sweep.** A finished run's log becomes a
+content-addressed object in the same write that records the status, is served as
+`text/plain` at `/r/<repo>/runs/<id>/log`, and is linked from the repository page.
+`vole gc [--dry-run] [--grace]` marks the object ids named by pointers in every tree
+reachable from every ref in every repository — plus archived logs, which no ref reaches
+— and removes the rest. Anything younger than the grace period (default 1h) is kept,
+because an upload that has not been pushed yet is not garbage.
+
+Remaining:
+
+- Artifact uploads from workflows. Logs are the only CI output today; there is no
+  `artifact:` step and no download endpoint for one.
+- Per-repository object scoping. The store is instance-wide, so an object is fetchable
+  from any repository whose read rule you pass, if you know its id. Acceptable for
+  release artifacts, worth revisiting if repositories ever need to be isolated from
+  each other.
+- Locking. `locking` is not advertised, so a client prints one harmless "does not
+  support the Git LFS locking API" line before an upload.
+- Reference counting was replaced by mark-and-sweep. A counter that is one too low
+  deletes somebody's artifact after a crash; a walk over the refs cannot be wrong about
+  what is reachable, only slow — and `gc` is an operator command, not a hot path.
+
+**Exit criteria:** a clone of an LFS repository pulls real objects through the proxy
+(measured: a 256 KiB artifact pushed over SSH and pulled back byte-identical via
+`http://…/git/<repo>.git`, with the sha256 checked on both ends); a pointer pushed
+without its object is rejected at hook time (measured with `git push --no-verify`, so
+the client's own pre-push check cannot stand in for the server's rule); GC never
+collects an object reachable from a live ref (tested against an object reachable only
+through history, and against an archived CI log).
 
 ### Phase 6 — Site hosting
 

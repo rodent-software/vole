@@ -56,15 +56,20 @@ func newFixture(t *testing.T, blob string) *fixture {
 
 func (f *fixture) run(actor, ref string, maxBlob int64) (int, string) {
 	f.t.Helper()
-	var out bytes.Buffer
-	code := PreReceive(Config{
-		RepoDir:      f.m.Dir,
+	return f.runWith(Config{
 		Actor:        actor,
 		MaxBlobBytes: maxBlob,
-		In:           strings.NewReader(gitx.ZeroSHA + " " + f.head + " " + ref + "\n"),
-		Out:          &out,
-	})
-	return code, out.String()
+	}, ref)
+}
+
+// runWith runs pre-receive with a full config, so LFS rules can be exercised.
+func (f *fixture) runWith(cfg Config, ref string) (int, string) {
+	f.t.Helper()
+	cfg.RepoDir = f.m.Dir
+	var out bytes.Buffer
+	cfg.In = strings.NewReader(gitx.ZeroSHA + " " + f.head + " " + ref + "\n")
+	cfg.Out = &out
+	return PreReceive(cfg), out.String()
 }
 
 func (f *fixture) setACL(mut func(*acl.ACL)) {

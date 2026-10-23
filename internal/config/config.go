@@ -21,6 +21,11 @@ type Config struct {
 	// ReceiveMaxBytes caps a whole push, enforced by git's own
 	// receive.maxInputSize in each repo rather than by buffering in the proxy.
 	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
+	// LFSObjectMaxBytes caps a single LFS object.
+	LFSObjectMaxBytes int64 `toml:"lfs_object_max_bytes"`
+	// LFSWarnBytes makes a push that commits a binary larger than this carry a
+	// suggestion to track it with git-lfs. Zero disables the warning.
+	LFSWarnBytes int64 `toml:"lfs_warn_bytes"`
 	// LeaseSeconds is how long a runner may hold a job without a heartbeat before
 	// the job is handed to somebody else.
 	LeaseSeconds int `toml:"lease_seconds"`
@@ -35,6 +40,9 @@ func defaults() *Config {
 		SSHAddr:         "127.0.0.1:2222",
 		MaxBlobBytes:    100 << 20, // 100 MiB per blob
 		ReceiveMaxBytes: 1 << 30,   // 1 GiB per push
+
+		LFSObjectMaxBytes: 2 << 30, // 2 GiB per LFS object
+		LFSWarnBytes:      5 << 20, // flag binaries over 5 MiB that are not in LFS
 	}
 }
 
@@ -72,6 +80,10 @@ func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
 // SpoolDir receives accepted push events from post-receive hooks.
 func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "spool") }
 
+// LFSDir is the instance-wide content-addressed store. Objects are shared by
+// every repository: the same artifact pushed twice costs one copy.
+func (c *Config) LFSDir() string { return filepath.Join(c.DataDir, "lfs") }
+
 // Lease returns how long a runner may hold a job without a heartbeat.
 func (c *Config) Lease() time.Duration {
 	if c.LeaseSeconds <= 0 {
@@ -96,6 +108,14 @@ ssh_addr = "127.0.0.1:2222"
 # Reject individual blobs above this size (pre-receive). Point people at
 # git-lfs instead.
 max_blob_bytes = 104857600
+
+# LFS objects live in a content-addressed store shared by every repository.
+# This caps one object; anything larger is refused rather than spooled.
+lfs_object_max_bytes = 2147483648
+
+# A push that commits a binary bigger than this, and is not already an LFS
+# pointer, gets a warning naming the git lfs track command. Zero disables it.
+lfs_warn_bytes = 5242880
 
 # Cap a whole push. Enforced by git's receive.maxInputSize in each repo, because
 # receive-pack indexes a pack in memory and a large push costs its own size in

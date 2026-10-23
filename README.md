@@ -18,7 +18,7 @@ See [docs/roadmap.md](docs/roadmap.md) for the phased implementation plan.
 
 ## Status
 
-**Phase 1 is implemented.** Vole is a working forge: writes go over SSH and are
+**Phases 1–5 are implemented.** Vole is a working forge: writes go over SSH and are
 authenticated by your key; reads are open.
 
 Working today:
@@ -42,12 +42,22 @@ Working today:
   branch, validated at push time and rendered read-only on the web
 - Review as a git artifact: an approval names the exact commit it reviewed, and
   `git push` is the merge, gated by `pre-receive`
+- CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
+  them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
+  the shell steps, heartbeats and reports the log. Protected branches can require
+  green checks as well as approvals
+- LFS: large files stay out of the git object database and live in one
+  content-addressed store per instance. Uploads ride the SSH key
+  (`git-lfs-transfer`); downloads come through the HTTP clone URL, anonymously for a
+  public repository. A pointer whose object is missing fails the push that introduced
+  it, and `vole gc` sweeps what nothing reaches
 - Repo create / rename / delete from the CLI
 - A derived SQLite index that can be deleted and rebuilt from the repos
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: change requests, CI, LFS, static sites, signature verification.
+Not yet: workflow artifact uploads, static site hosting, signature verification, LFS
+locking.
 
 ## Try it
 
@@ -169,6 +179,39 @@ cannot be created *or edited* by anyone else, and only keenan can withdraw it (a
 admin can, and that is audited). The names in `meta.json` — `author` on an issue or
 request — are display fields and carry no authority; the approval path is the only
 name that decides who may land a commit.
+
+## Large files
+
+Track a pattern with git-lfs as usual; the only thing that changes is where the bytes
+go. Vole answers `git-lfs-transfer` on the SSH connection it already trusts, so there
+is no token to mint and nothing extra to configure:
+
+```sh
+git lfs install                       # once per machine
+git lfs track "*.psd"
+git add .gitattributes logo.psd
+git commit -m "add the logo" && git push origin main
+
+git clone http://host/git/demo.git    # LFS objects come through the same URL
+```
+
+Repositories keep the pointer; Vole keeps the object, once, however many repositories
+use it. Configure the sizes in `vole.toml`:
+
+```toml
+lfs_object_max_bytes = 2147483648   # one object; larger is refused, not spooled
+lfs_warn_bytes       = 5242880      # a binary this big committed raw gets a warning
+```
+
+A push that lands a binary over `lfs_warn_bytes` without LFS is accepted with the
+`git lfs track` command to fix it; a push that commits a pointer whose object was never
+uploaded is refused, because nobody could check that commit out. Objects are swept
+only when nothing reaches them:
+
+```sh
+vole gc --dry-run          # mark from every ref, report what is unreachable
+vole gc                    # remove it (objects younger than --grace stay)
+```
 
 ## Backup
 

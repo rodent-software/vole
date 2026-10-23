@@ -15,6 +15,7 @@ import (
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/issues"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/requests"
 	"github.com/rodent-software/vole/internal/runs"
@@ -36,6 +37,12 @@ type Config struct {
 	// RunsDB is the run queue, read here so required checks are enforced at the
 	// same single point as everything else.
 	RunsDB string
+	// LFS is the object store, read here so a pointer that names an object the
+	// server does not have fails the push that introduced it.
+	LFS *lfs.Store
+	// LFSWarnBytes flags binaries committed straight into git above this size.
+	// Zero disables the warning.
+	LFSWarnBytes int64
 	// AuditPath receives lines about privileged metadata operations. Empty means
 	// no audit sink, which is only acceptable for tests.
 	AuditPath string
@@ -159,6 +166,29 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
+		// Integrity checks run before the protected-branch gate, because an admin's
+		// approval bypass is about review, not about whether the repository works:
+		// a pointer with no object behind it is broken no matter who pushed it.
+		if cfg.MaxBlobBytes > 0 && c.new != gitx.ZeroSHA {
+			overs, err := oversizedBlobs(g, c, cfg.MaxBlobBytes)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check object sizes: %v", c.ref, err))
+				continue
+			}
+			problems = append(problems, overs...)
+		}
+		// LFS objects live outside the pack, so receive-pack cannot notice that a
+		// pointer names nothing. This is the only place that can.
+		if cfg.LFS != nil && c.new != gitx.ZeroSHA {
+			lfsProblems, warnings, err := lfsFindings(g, c.new, cfg.LFS, cfg.LFSWarnBytes)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check LFS pointers: %v", c.ref, err))
+			} else {
+				problems = append(problems, lfsProblems...)
+				printWarnings(cfg.Out, warnings)
+			}
+		}
+
 		if a.IsProtected(c.ref) {
 			// Admins keep the bypass they always had. Everyone else needs an
 			// approved request that names the exact commit they are landing.
@@ -228,14 +258,6 @@ func PreReceive(cfg Config) int {
 			for _, prob := range approvalOwnership(g, c, actor, actorID, role, cfg.AuditPath, who) {
 				problems = append(problems, prob)
 			}
-		}
-		if cfg.MaxBlobBytes > 0 && c.new != gitx.ZeroSHA {
-			overs, err := oversizedBlobs(g, c, cfg.MaxBlobBytes)
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: cannot check object sizes: %v", c.ref, err))
-				continue
-			}
-			problems = append(problems, overs...)
 		}
 	}
 

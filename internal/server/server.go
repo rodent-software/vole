@@ -15,6 +15,7 @@ import (
 	"github.com/rodent-software/vole/internal/config"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/signing"
@@ -31,6 +32,7 @@ type Server struct {
 	Identity *identity.Store
 	Runs     *runs.Store
 	Index    *index.Store
+	LFS      *lfs.Store
 	Proxy    *transport.Proxy
 	SSH      *sshserver.Server
 	Key      *signing.Key
@@ -76,9 +78,12 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Open: rs.Open,
 		Log:  log,
 	})
+	lfsStore := lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes)
 	ssh, err := sshserver.New(sshserver.Config{
 		Identity:     ident,
 		Repos:        rs,
+		LFS:          lfsStore,
+		LFSWarnBytes: cfg.LFSWarnBytes,
 		Log:          log,
 		HostKeyPath:  cfg.SSHHostKey(),
 		MaxBlobBytes: cfg.MaxBlobBytes,
@@ -95,10 +100,11 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
+	wp.LFS = lfsStore
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 
 	s := &Server{
-		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix,
+		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix, LFS: lfsStore,
 		Proxy: proxy, SSH: ssh, Key: key, Web: wp, Log: log,
 	}
 	s.mux = s.routes()
@@ -126,6 +132,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
 	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
+	mux.HandleFunc("GET /r/{name}/runs/{id}/log", w.RunLog)
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
@@ -134,6 +141,11 @@ func (s *Server) routes() *http.ServeMux {
 
 	// Anonymous, read-only git. Registered without a method so git's POSTs reach it.
 	mux.Handle("/git/", s.Proxy)
+	// LFS reads share the same read rule and the same URLs as clone; uploads are
+	// refused here and happen over SSH.
+	mux.HandleFunc("POST /git/{name}/info/lfs/objects/batch", s.LFSBatch)
+	mux.HandleFunc("GET /git/{name}/info/lfs/objects/{oid}", s.LFSObject)
+	mux.HandleFunc("HEAD /git/{name}/info/lfs/objects/{oid}", s.LFSObject)
 	return mux
 }
 

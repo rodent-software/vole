@@ -110,10 +110,34 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
 
 		case "finish":
-			ok, err := cfg.Runs.Finish(req.Run, owner, req.Exit, req.Log, time.Now().UTC())
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-				continue
+			// A finished log never changes again, so it becomes a content-addressed
+			// object and the queue row stops carrying text. The object is written
+			// first: if this runner has lost the lease, the row is left alone and
+			// the object is simply swept later.
+			ok, err := false, error(nil)
+			if cfg.LFS != nil {
+				text := ""
+				if prev, lerr := cfg.Runs.Log(req.Run); lerr == nil {
+					text = prev + req.Log
+				}
+				if text != "" {
+					oid, perr := cfg.LFS.PutBytes([]byte(text))
+					if perr != nil {
+						cfg.Log.Warn("run log store", "run", req.Run, "err", perr)
+					} else {
+						ok, err = cfg.Runs.FinishAndArchive(req.Run, owner, req.Exit, oid, time.Now().UTC())
+					}
+				}
+			}
+			if cfg.LFS == nil || err != nil || !ok {
+				if err == nil && !ok {
+					// Either no store, or an empty log: fall back to the plain finish.
+					ok, err = cfg.Runs.Finish(req.Run, owner, req.Exit, req.Log, time.Now().UTC())
+				}
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
+				}
 			}
 			cfg.Log.Info("run finished", "user", user, "run", req.Run, "exit", req.Exit, "recorded", ok)
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})

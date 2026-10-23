@@ -1772,10 +1772,14 @@ jobs:
 
 	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning })
 	if done.Status != runs.StatusSuccess {
-		t.Fatalf("run status = %s (exit %d), log:\n%s", done.Status, done.ExitCode, done.Log)
+		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
 	}
-	if !strings.Contains(done.Log, "hello from the runner") {
-		t.Fatalf("log does not contain the step output:\n%s", done.Log)
+	// The log left the queue as a content-addressed object, and the web serves it.
+	if done.LogOID == "" {
+		t.Fatalf("finished run has no archived log: %+v", done)
+	}
+	if code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log"); code != 200 || !strings.Contains(body, "hello from the runner") {
+		t.Fatalf("run log page = %d, body:\n%s", code, body)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
@@ -1889,11 +1893,22 @@ jobs:
 	second := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
 		return r.SHA == secondSHA && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
 	})
-	if !strings.Contains(first.Log, "first-version") || strings.Contains(first.Log, "second-version") {
-		t.Fatalf("the run queued from v1 executed something else:\n%s", first.Log)
+	// Logs are content-addressed objects once a run finishes, so read them the
+	// way the web does rather than from the queue row.
+	logOf := func(r *runs.Run) string {
+		t.Helper()
+		code, body := f.get("/r/" + f.repo + "/runs/" + r.ID + "/log")
+		if code != 200 {
+			t.Fatalf("log of run %s = %d", r.ID, code)
+		}
+		return body
 	}
-	if !strings.Contains(second.Log, "second-version") {
-		t.Fatalf("the run queued from v2 did not use its own workflow:\n%s", second.Log)
+	firstLog, secondLog := logOf(first), logOf(second)
+	if !strings.Contains(firstLog, "first-version") || strings.Contains(firstLog, "second-version") {
+		t.Fatalf("the run queued from v1 executed something else:\n%s", firstLog)
+	}
+	if !strings.Contains(secondLog, "second-version") {
+		t.Fatalf("the run queued from v2 did not use its own workflow:\n%s", secondLog)
 	}
 }
 

@@ -95,6 +95,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
     <td class="muted">{{.Status}}{{if eq .Status "failed"}} (exit {{.ExitCode}}){{end}}</td>
     <td class="muted">{{.Attempts}}</td>
     <td class="muted">{{since .Created.Unix}}</td>
+    {{if or .LogOID .Log}}<td><a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a></td>{{else}}<td></td>{{end}}
   </tr>
   {{end}}
 </table>

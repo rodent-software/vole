@@ -57,6 +57,10 @@ type Run struct {
 	Finished    time.Time
 	ExitCode    int
 	Log         string
+	// LogOID is the finished log archived in the LFS store. Once set, Log is
+	// empty: a log is written once and never appended to again, so it may as
+	// well be content-addressed like everything else that does not change.
+	LogOID string
 }
 
 type Store struct{ db *sql.DB }
@@ -93,6 +97,13 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
 CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Older databases predate the archived log. Adding the column here keeps the
+	// queue usable without a migration step an operator has to remember.
+	if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column name") {
 		db.Close()
 		return nil, err
 	}
@@ -198,6 +209,26 @@ func (s *Store) Finish(id, owner string, exit int, log string, now time.Time) (b
 	return n > 0, err
 }
 
+// FinishAndArchive records the outcome and hands the finished log to the store in
+// one write. The row is updated only if this runner still holds the lease, and it
+// is updated to the state a reader expects: finished, with a log object id and no
+// text left in the queue. Splitting these into two statements would leave a
+// window where a finished run's log is neither one place nor the other.
+func (s *Store) FinishAndArchive(id, owner string, exit int, logOID string, now time.Time) (bool, error) {
+	status := StatusSuccess
+	if exit != 0 {
+		status = StatusFailed
+	}
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?, log = '', log_oid = ?, lease_owner = ''
+		WHERE id = ? AND lease_owner = ? AND status = ?`,
+		status, exit, now.Unix(), logOID, id, owner, StatusRunning)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // RequeueExpired returns jobs whose runner went away to the queue. A job that
 // keeps dying is failed instead of cycling forever.
 func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) {
@@ -221,7 +252,7 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log
+		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -230,7 +261,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log
+		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -254,7 +285,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps,
-		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log
+		status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, log_oid
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -273,13 +304,48 @@ func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 
 type scannable interface{ Scan(...any) error }
 
+// Log returns the log text a run has accumulated so far, including a finished
+// run whose log was left in the queue because archiving failed.
+func (s *Store) Log(id string) (string, error) {
+	var text string
+	err := s.db.QueryRow(`SELECT log FROM runs WHERE id = ?`, id).Scan(&text)
+	return text, err
+}
+
+// SetLogOID records that a run's log now lives in the content-addressed store
+// and clears the copy in the queue. The log is immutable after Finish, so the
+// object id is the whole record.
+func (s *Store) SetLogOID(id, oid string) error {
+	_, err := s.db.Exec(`UPDATE runs SET log_oid = ?, log = '' WHERE id = ?`, oid, id)
+	return err
+}
+
+// LogOIDs lists archived logs: garbage collection treats them as roots, because
+// no git ref reaches them.
+func (s *Store) LogOIDs() ([]string, error) {
+	rows, err := s.db.Query(`SELECT log_oid FROM runs WHERE log_oid != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var oid string
+		if err := rows.Scan(&oid); err != nil {
+			return nil, err
+		}
+		out = append(out, oid)
+	}
+	return out, rows.Err()
+}
+
 func scanRun(row scannable) (*Run, error) {
 	var r Run
 	var steps string
 	var leaseUntil, created, started, finished int64
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.Job, &steps, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
-		&created, &started, &finished, &r.ExitCode, &r.Log); err != nil {
+		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(steps), &r.Steps); err != nil {

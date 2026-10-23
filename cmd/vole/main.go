@@ -24,6 +24,7 @@ import (
 	"github.com/rodent-software/vole/internal/hook"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/server"
 )
@@ -74,6 +75,7 @@ Usage:
   vole request list [--state open|closed]
   vole request show <id>
   vole request update <id> --head <rev>
+  vole gc [--dry-run] [--grace duration]
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
   vole runner --remote ssh://git@host:port
@@ -116,6 +118,8 @@ func run(args []string) error {
 		return cmdRunner(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
+	case "gc":
+		return cmdGC(args[1:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 		return nil
@@ -670,6 +674,8 @@ func cmdHook(args []string) error {
 		Actor:        os.Getenv("VOLE_ACTOR"),
 		ActorID:      os.Getenv("VOLE_ACTOR_ID"),
 		MaxBlobBytes: maxBlob,
+		LFS:          lfsFromEnv(),
+		LFSWarnBytes: envInt("VOLE_LFS_WARN"),
 		AuditPath:    os.Getenv("VOLE_AUDIT"),
 		SystemRepo:   os.Getenv("VOLE_SYSTEM_REPO"),
 		RunsDB:       os.Getenv("VOLE_RUNS_DB"),
@@ -680,4 +686,24 @@ func cmdHook(args []string) error {
 		os.Exit(code)
 	}
 	return nil
+}
+
+// lfsFromEnv opens the instance's LFS store for the hook. The hook is a
+// short-lived process, so an existing store is referenced, never created: a push
+// must not be the reason an empty store directory appears.
+func lfsFromEnv() *lfs.Store {
+	dir := os.Getenv("VOLE_LFS_DIR")
+	if dir == "" {
+		return nil
+	}
+	return lfs.New(dir, envInt("VOLE_LFS_MAX"))
+}
+
+func envInt(key string) int64 {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return n
+		}
+	}
+	return 0
 }

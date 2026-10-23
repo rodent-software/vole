@@ -20,6 +20,7 @@ import (
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 )
@@ -29,6 +30,7 @@ type Web struct {
 	Index  *index.Store
 	Ident  *identity.Store
 	Runs   *runs.Store
+	LFS    *lfs.Store
 	Cfg    *config.Config
 	Tmpl   *template.Template
 	Logger func(format string, args ...any)

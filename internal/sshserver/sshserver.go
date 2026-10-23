@@ -27,6 +27,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/rodent-software/vole/internal/identity"
+	"github.com/rodent-software/vole/internal/lfs"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 )
@@ -47,6 +48,10 @@ type Config struct {
 	RunsDB string
 	// Runs is the CI queue, served to runners over the vole-runner verb.
 	Runs *runs.Store
+	// LFS is the object store behind git-lfs-transfer.
+	LFS *lfs.Store
+	// LFSWarnBytes is handed to pre-receive as the threshold for suggesting LFS.
+	LFSWarnBytes int64
 	// Lease is how long a runner may hold a job without a heartbeat.
 	Lease time.Duration
 }
@@ -200,6 +205,13 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		exit(ch, 0)
 		return
 	}
+	// git-lfs speaks its own protocol over an SSH remote: the client runs
+	// `git-lfs-transfer <repo> upload|download` on the same connection family as
+	// the push. No token changes hands; the key is the identity.
+	if len(argv) == 3 && argv[0] == "git-lfs-transfer" {
+		s.serveLFS(ch, req, argv[1], argv[2], user, accountID)
+		return
+	}
 	if len(argv) != 2 {
 		refuse("only git-upload-pack and git-receive-pack are available")
 		return
@@ -267,6 +279,9 @@ func (s *Server) exec(ch ssh.Channel, req *ssh.Request, command, user, accountID
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
+		"VOLE_LFS_DIR="+lfsRoot(s.cfg.LFS),
+		"VOLE_LFS_MAX="+strconv.FormatInt(lfsMax(s.cfg.LFS), 10),
+		"VOLE_LFS_WARN="+strconv.FormatInt(s.cfg.LFSWarnBytes, 10),
 		"VOLE_AUDIT="+s.cfg.AuditPath,
 		"VOLE_SYSTEM_REPO="+s.cfg.Identity.Dir(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,

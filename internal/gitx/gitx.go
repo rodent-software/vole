@@ -5,7 +5,9 @@ package gitx
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -42,14 +44,7 @@ func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
 // carry an author without mutating process state. os/exec keeps the last value
 // for a duplicated key, which is what makes the override reliable.
 func (r *Repo) runEnv(extra []string, stdin []byte, args ...string) ([]byte, string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Env = append(scrubbedEnv(),
-		"GIT_DIR="+r.Dir,
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_AUTHOR_NAME=vole", "GIT_AUTHOR_EMAIL=vole@localhost",
-		"GIT_COMMITTER_NAME=vole", "GIT_COMMITTER_EMAIL=vole@localhost",
-	)
-	cmd.Env = append(cmd.Env, r.ExtraEnv...)
+	cmd := r.command(args...)
 	cmd.Env = append(cmd.Env, extra...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -68,6 +63,50 @@ func (r *Repo) Run(stdin []byte, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, errs)
 	}
 	return out, nil
+}
+
+// command builds a git invocation with the environment every call shares.
+func (r *Repo) command(args ...string) *exec.Cmd {
+	cmd := exec.Command("git", args...)
+	cmd.Env = append(scrubbedEnv(),
+		"GIT_DIR="+r.Dir,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=vole", "GIT_AUTHOR_EMAIL=vole@localhost",
+		"GIT_COMMITTER_NAME=vole", "GIT_COMMITTER_EMAIL=vole@localhost",
+	)
+	cmd.Env = append(cmd.Env, r.ExtraEnv...)
+	return cmd
+}
+
+// runHead returns at most n bytes of a git command's stdout. `cat-file blob`
+// writes the whole object, and the caller only wants to sniff the first bytes of
+// a file that is about to be accepted, so the process is stopped once the
+// sample is read rather than after a needless 100 MiB copy.
+func (r *Repo) runHead(n int, args ...string) ([]byte, string, error) {
+	cmd := r.command(args...)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, "", err
+	}
+	buf := make([]byte, n)
+	got, rerr := io.ReadFull(stdout, buf)
+	if rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
+		cmd.Process.Kill()
+		cmd.Wait()
+		return nil, strings.TrimSpace(errb.String()), rerr
+	}
+	// Short blob: the process has already finished. Otherwise stop it; git's
+	// exit status for a closed pipe is not a failure of this call.
+	if got == n {
+		cmd.Process.Kill()
+	}
+	cmd.Wait()
+	return buf[:got], strings.TrimSpace(errb.String()), nil
 }
 
 // InitBare creates a bare repo at dir with the given default branch.
@@ -534,9 +573,33 @@ func (r *Repo) CountCommits(rev string) (int, error) {
 // old. Used by the pre-receive hook to enforce object size limits without
 // walking the entire history.
 func (r *Repo) NewBlobSizes(old, new string) (map[string]int64, error) {
+	blobs, err := r.NewBlobs(old, new)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(blobs))
+	for sha, b := range blobs {
+		out[sha] = b.Size
+	}
+	return out, nil
+}
+
+// Blob is one object a push introduces, with the path git reported for it.
+// An object reachable from two paths is reported once, under one of them: the
+// path is for the message, not for authorization or naming anything durable.
+type Blob struct {
+	SHA  string
+	Path string
+	Size int64
+}
+
+// NewBlobs lists the blobs a push adds, with sizes. rev-list --objects is the
+// only git command here that reports path and object id together, so it is the
+// one used for both the size check and LFS pointer scanning.
+func (r *Repo) NewBlobs(old, new string) (map[string]Blob, error) {
 	args := []string{"rev-list", "--objects", new}
 	// A brand-new ref reports the zero SHA as its old value; passing that to
-	// --not would make git error out and silently skip the size check.
+	// --not would make git error out and silently skip the check.
 	if old != "" && old != ZeroSHA {
 		args = append(args, "--not", old)
 	}
@@ -544,17 +607,79 @@ func (r *Repo) NewBlobSizes(old, new string) (map[string]int64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rev-list: %w: %s", err, errs)
 	}
+	paths := map[string]string{}
 	var shas []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
 			continue
 		}
-		sha := line
-		if i := strings.IndexByte(line, ' '); i > 0 {
-			sha = line[:i]
+		sha, path, _ := strings.Cut(line, " ")
+		shas = append(shas, sha)
+		paths[sha] = path
+	}
+	if len(shas) == 0 {
+		return map[string]Blob{}, nil
+	}
+	sizes, err := r.blobSizes(shas)
+	if err != nil {
+		return nil, err
+	}
+	blobs := make(map[string]Blob, len(sizes))
+	for sha, n := range sizes {
+		blobs[sha] = Blob{SHA: sha, Path: paths[sha], Size: n}
+	}
+	return blobs, nil
+}
+
+// TreeBlobs lists every blob in a commit's tree with its size. This is what the
+// LFS check scans: what a ref serves after the push, not every object the push
+// happens to carry. A commit that deletes a broken pointer must stay pushable,
+// or there is no way out of the mistake.
+func (r *Repo) TreeBlobs(treeish string) (map[string]Blob, error) {
+	entries, err := r.LsTreeR(treeish)
+	if err != nil {
+		return nil, err
+	}
+	paths := map[string]string{}
+	var shas []string
+	for _, e := range entries {
+		if e.Type != "blob" {
+			continue
 		}
+		paths[e.SHA] = e.Name
+		shas = append(shas, e.SHA)
+	}
+	sizes, err := r.blobSizes(shas)
+	if err != nil {
+		return nil, err
+	}
+	blobs := make(map[string]Blob, len(sizes))
+	for sha, n := range sizes {
+		blobs[sha] = Blob{SHA: sha, Path: paths[sha], Size: n}
+	}
+	return blobs, nil
+}
+
+// AllBlobs lists every blob reachable from any ref, with its size. It is the
+// mark phase of garbage collection, so it walks history rather than tips: an
+// old commit still serves its files.
+func (r *Repo) AllBlobs() (map[string]int64, error) {
+	out, errs, err := r.run(nil, "rev-list", "--objects", "--all")
+	if err != nil {
+		return nil, fmt.Errorf("rev-list --all: %w: %s", err, errs)
+	}
+	var shas []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		sha, _, _ := strings.Cut(line, " ")
 		shas = append(shas, sha)
 	}
+	return r.blobSizes(shas)
+}
+
+func (r *Repo) blobSizes(shas []string) (map[string]int64, error) {
 	if len(shas) == 0 {
 		return map[string]int64{}, nil
 	}
@@ -562,9 +687,9 @@ func (r *Repo) NewBlobSizes(old, new string) (map[string]int64, error) {
 	for _, s := range shas {
 		in.WriteString(s + "\n")
 	}
-	bo, errs2, err := r.run(in.Bytes(), "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+	bo, errs, err := r.run(in.Bytes(), "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
 	if err != nil {
-		return nil, fmt.Errorf("cat-file --batch-check: %w: %s", err, errs2)
+		return nil, fmt.Errorf("cat-file --batch-check: %w: %s", err, errs)
 	}
 	sizes := map[string]int64{}
 	for _, line := range strings.Split(strings.TrimSpace(string(bo)), "\n") {
@@ -579,4 +704,15 @@ func (r *Repo) NewBlobSizes(old, new string) (map[string]int64, error) {
 		sizes[f[0]] = n
 	}
 	return sizes, nil
+}
+
+// BlobPrefix reads at most n bytes from a blob. Sniffing for a pointer or for
+// binary content should not cost a 100 MiB read of a blob that is about to be
+// accepted anyway.
+func (r *Repo) BlobPrefix(sha string, n int) ([]byte, error) {
+	out, errs, err := r.runHead(n, "cat-file", "blob", sha)
+	if err != nil {
+		return nil, fmt.Errorf("cat-file blob %s: %w: %s", sha, err, errs)
+	}
+	return out, nil
 }
