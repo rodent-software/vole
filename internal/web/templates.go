@@ -46,6 +46,18 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 .md blockquote{margin:.6rem 0;padding-left:.8rem;border-left:3px solid var(--line);color:var(--muted)}
 .md ul,.md ol{padding-left:1.4rem}
 .md table{width:auto}
+.diff{border:1px solid var(--line);border-radius:8px;margin:1rem 0;overflow:hidden}
+.diff h3{margin:0;padding:.55rem .8rem;background:var(--card);border-bottom:1px solid var(--line);font-size:.9rem;font-weight:600}
+.diff table{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82rem;border-collapse:collapse}
+.diff td{border:0;padding:0 .5rem;white-space:pre-wrap;word-break:break-word;vertical-align:top}
+.diff td.ln{width:3.5rem;text-align:right;color:var(--muted);user-select:none;border-right:1px solid var(--line)}
+.diff td.code{padding-left:.75rem}
+.diff tr.add{background:rgba(46,160,67,.12)}
+.diff tr.add td.ln{color:#3fb950}
+.diff tr.del{background:rgba(248,81,73,.10)}
+.diff tr.del td.ln{color:var(--bad)}
+.diff tr.hunk td{color:var(--muted);background:var(--card);padding:.25rem .5rem;font-size:.78rem}
+.diff .binary{padding:.7rem .8rem;color:var(--muted);font-size:.85rem}
 </style>
 </head>
 <body>
@@ -107,6 +119,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <h1>{{.Name}}</h1>
 {{if .Description}}<p class="muted">{{.Description}}</p>{{end}}
 {{if .Site}}<p class="muted">Site: <a href="{{.Site}}">{{.Site}}</a></p>{{end}}
+{{if .Readme}}<div class="md readme">{{.Readme}}</div>{{end}}
 
 <div class="row">
   <div>
@@ -159,8 +172,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <table>
   {{range .Commits}}
   <tr>
-    <td><span class="sha">{{short .SHA}}</span></td>
-    <td>{{.Subject}}</td>
+    <td><a class="sha" href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
     <td class="muted">{{.Author}}</td>
     <td class="muted">{{since .When}}</td>
   </tr>
@@ -193,6 +206,41 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 {{template "footer" .}}
 {{end}}
 
+{{define "diff"}}
+<p class="muted">{{len .Files}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</p>
+{{range .Files}}
+<div class="diff">
+  <h3>{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}{{if .Binary}} <span class="muted">binary</span>{{end}}</h3>
+  {{if .Binary}}
+  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
+  {{end}}
+  {{if .Hunks}}
+  <table>
+    {{range .Hunks}}
+    <tr class="hunk"><td colspan="3">{{.Header}}</td></tr>
+    {{range .Lines}}
+    <tr class="{{.Kind}}">
+      <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
+      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
+      <td class="code">{{.Text}}</td>
+    </tr>
+    {{end}}
+    {{end}}
+  </table>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "commit"}}
+{{template "header" .}}
+<h1>{{.Commit.Subject}}</h1>
+<p class="muted"><span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}</p>
+{{if .Body}}<pre>{{.Body}}</pre>{{end}}
+{{template "diff" .}}
+{{template "footer" .}}
+{{end}}
+
 {{define "blob"}}
 {{template "header" .}}
 <h1><a href="/r/{{.Name}}">{{.Name}}</a></h1>
@@ -205,7 +253,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <p class="muted">Binary file, {{.Size}} bytes. <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{.Path}}">Download it</a>.</p>
 {{else}}
 {{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}
-<pre>{{.Content}}</pre>
+{{if .Markdown}}<div class="md">{{.Markdown}}</div>
+{{else}}<pre>{{.Content}}</pre>{{end}}
 {{end}}
 {{template "footer" .}}
 {{end}}
@@ -275,8 +324,8 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <table>
   {{range .Backlinks}}
   <tr>
-    <td><span class="sha">{{short .SHA}}</span></td>
-    <td>{{.Subject}}</td>
+    <td><a class="sha" href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
     <td class="muted">{{.Author}}</td>
     <td class="muted">{{since .When}}</td>
   </tr>
@@ -371,8 +420,8 @@ commit to land, plus <code>approvals/&lt;user&gt;.json</code> from each approver
 <h2>What would land</h2>
 {{if .AlreadyMerged}}
 <p class="muted">Already merged into {{.Request.Base}}.</p>
-{{else if .Changed}}
-<ul class="files">{{range .Changed}}<li class="sha">{{.}}</li>{{end}}</ul>
+{{else if .Files}}
+{{template "diff" .}}
 {{else}}
 <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
 {{end}}

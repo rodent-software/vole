@@ -114,18 +114,23 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// The diff is computed from git on every view: it is cheap for one branch and
-	// always matches what the approver is being asked to approve.
-	var changed []string
+	// always matches what the approver is being asked to approve. Three-dot range:
+	// a review is about what the branch adds since it diverged, not about every
+	// commit main gained meanwhile.
+	var files []diffFile
+	truncated := false
 	alreadyMerged := false
 	if req.Head != "" {
-		if files, err := m.Git().DiffNameStatus(req.Base, req.Head); err == nil {
-			changed = files
+		if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
+			files = parseDiff(patch)
+			truncated = cut
 		}
 		// An empty diff means one of two very different things, so say which.
 		if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
 			alreadyMerged = true
 		}
 	}
+	added, removed := diffSummary(files)
 	w.render(rw, "request", struct {
 		Page
 		Name          string
@@ -133,8 +138,12 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		Description   template.HTML
 		Approvals     []requestApproval
 		Checks        []checkRow
-		Changed       []string
+		Files         []diffFile
+		Added         int
+		Removed       int
+		Truncated     bool
 		AlreadyMerged bool
 	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
-		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks, Changed: changed, AlreadyMerged: alreadyMerged}, 0)
+		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks,
+		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged}, 0)
 }

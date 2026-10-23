@@ -41,7 +41,8 @@ Working today:
 - Issues and change requests stored as files in the repository on the `vole`
   branch, validated at push time and rendered read-only on the web
 - Review as a git artifact: an approval names the exact commit it reviewed, and
-  `git push` is the merge, gated by `pre-receive`
+  `git push` is the merge, gated by `pre-receive`. The web shows the review: a commit
+  page with its patch, and a change request with the diff that would land
 - CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
   the shell steps, heartbeats and reports the log. Protected branches can require
@@ -59,7 +60,9 @@ Working today:
 - An instance ed25519 key generated at first boot (used for metadata signing in
   Phase 7)
 
-Not yet: workflow artifact uploads, signature verification, LFS locking.
+Not yet: workflow artifact uploads, LFS locking. Signature verification is deferred,
+not planned: the SSH handshake already establishes who pushed, so signing approvals
+would restate it for a verifier this deployment does not have (see the roadmap).
 
 ## Try it
 
@@ -162,8 +165,10 @@ vole request approve <id> --as <your-name>
 git push origin feature:refs/heads/main
 ```
 
-The push is refused unless the new tip *is* the approved commit, or is a merge
-whose parents are the branch tip and the approved commit. That second shape is why
+The request page shows what would land — the diff against the merge base, the CI
+checks for the head, and who has approved which commit — so a review does not start
+with a clone. The push is refused unless the new tip *is* the approved commit, or is a
+merge whose parents are the branch tip and the approved commit. That second shape is why
 "merge, then push" works while "append a commit and call it approved" does not.
 
 ```sh

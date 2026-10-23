@@ -1,0 +1,172 @@
+package server_test
+
+// The read-only web has to be enough to review a change: a commit page with the
+// patch it introduced, and a change request that shows what would land.
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCommitPageShowsThePatch(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{"readme.md": "v1 line\nkeep me\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial push: %s", errs)
+	}
+	if err := os.WriteFile(filepath.Join(work, "readme.md"), []byte("v2 line\nkeep me\nbrand new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "change the readme"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("second push: %s", errs)
+	}
+	sha := mustSHA(t, work)
+
+	code, body := f.get("/r/" + f.repo + "/commit/" + sha)
+	if code != 200 {
+		t.Fatalf("commit page = %d", code)
+	}
+	for _, want := range []string{"change the readme", "readme.md", "v2 line", "v1 line", "brand new"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("commit page does not show %q:\n%s", want, body)
+		}
+	}
+	// Added and removed lines are marked as such, not just printed: the colour
+	// and the numbering both hang off these classes.
+	for _, want := range []string{`class="add"`, `class="del"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("commit page has no %s row:\n%s", want, body)
+		}
+	}
+	// The subject links back from the commit list, so the page is reachable by
+	// clicking rather than by knowing a sha.
+	if code, body := f.get("/r/" + f.repo + "/commits/main"); code != 200 || !strings.Contains(body, "/commit/"+sha) {
+		t.Fatalf("commits page does not link to the commit (%d)", code)
+	}
+	// A sha that does not exist is a 404, not a 500.
+	if code, _ := f.get("/r/" + f.repo + "/commit/deadbeefdeadbeef"); code != 404 {
+		t.Fatalf("unknown commit = %d, want 404", code)
+	}
+}
+
+func TestRequestPageShowsWhatWouldLand(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature line\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/meta.json":      requestMeta("main", head, "keenan", f.ownerID),
+		"requests/" + reqID + "/description.md": "why this change\n",
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	if code != 200 {
+		t.Fatalf("request page = %d", code)
+	}
+	for _, want := range []string{"Land the feature", "readme.md", "feature line", "why this change", `class="add"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("request page does not show %q:\n%s", want, body)
+		}
+	}
+	// The request page is the approval surface, so it must not need a clone.
+	if strings.Contains(body, "No changes, or the head is not reachable") {
+		t.Fatalf("request page found no diff for a branch with a change:\n%s", body)
+	}
+}
+
+// TestCommitPageEscapesFileContent matters because the web renders other people's
+// commits: a diff that executes a tag is an XSS, not a syntax error.
+func TestCommitPageEscapesFileContent(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"evil.html": "safe\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("first push: %s", errs)
+	}
+	if err := os.WriteFile(filepath.Join(work, "evil.html"), []byte("<script>alert(1)</script>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatal(errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "add a tag"); err != nil {
+		t.Fatal(errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	_, body := f.get("/r/" + f.repo + "/commit/" + mustSHA(t, work))
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Fatalf("the diff put live markup into the page:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("the diff does not show the line escaped:\n%s", body)
+	}
+}
+
+// TestReadmeIsTheRepoFrontPage: a forge that shows a bare file list is a
+// filesystem, not a project page.
+func TestReadmeIsTheRepoFrontPage(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		"README.md": "# Demo project\n\nHow to run it.\n",
+		"main.go":   "package main\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	code, body := f.get("/r/" + f.repo)
+	if code != 200 {
+		t.Fatalf("repo page = %d", code)
+	}
+	if !strings.Contains(body, "<h1>Demo project</h1>") || !strings.Contains(body, "How to run it.") {
+		t.Fatalf("README was not rendered on the repo page:\n%s", body)
+	}
+	// Markdown blobs render too, while source files stay source.
+	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 || !strings.Contains(body, "<h1>Demo project</h1>") {
+		t.Fatalf("markdown blob = %d:\n%s", code, body)
+	}
+	if code, body := f.get("/r/" + f.repo + "/blob/main/main.go"); code != 200 || !strings.Contains(body, "package main") {
+		t.Fatalf("source blob = %d", code)
+	}
+}
+
+// TestReadmeIsSanitised: a README is pushed content, so it crosses the same
+// boundary as an issue body.
+func TestReadmeIsSanitised(t *testing.T) {
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		"README.md": "# hi\n\n<script>alert(1)</script>\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	_, body := f.get("/r/" + f.repo)
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Fatalf("rendered README executed a tag:\n%s", body)
+	}
+}

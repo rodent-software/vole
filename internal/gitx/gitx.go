@@ -660,6 +660,44 @@ func (r *Repo) TreeBlobs(treeish string) (map[string]Blob, error) {
 	return blobs, nil
 }
 
+// Diff returns the unified diff git prints between two revisions, capped at
+// maxBytes. A range may be written with git's own syntax ("main...feature"), so
+// the caller decides between two-dot and merge-base semantics.
+func (r *Repo) Diff(rangeOrFrom, to string, maxBytes int) (string, bool, error) {
+	args := []string{"diff", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3"}
+	if to == "" {
+		args = append(args, rangeOrFrom)
+	} else {
+		args = append(args, rangeOrFrom, to)
+	}
+	out, errs, err := r.runHead(maxBytes, args...)
+	if err != nil {
+		return "", false, fmt.Errorf("diff: %w: %s", err, errs)
+	}
+	return string(out), len(out) == maxBytes, nil
+}
+
+// ShowPatch is the patch of one commit against its parent (or the empty tree for
+// a root commit). `git show` gets that case right, which is why it is used here
+// instead of assembling a range by hand.
+func (r *Repo) ShowPatch(rev string, maxBytes int) (string, bool, error) {
+	out, errs, err := r.runHead(maxBytes,
+		"show", "--format=", "--patch", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3", rev)
+	if err != nil {
+		return "", false, fmt.Errorf("show %s: %w: %s", rev, err, errs)
+	}
+	return string(out), len(out) == maxBytes, nil
+}
+
+// CommitBody is a commit's full message, for the commit page.
+func (r *Repo) CommitBody(rev string) (string, error) {
+	out, errs, err := r.run(nil, "show", "-s", "--format=%B", rev)
+	if err != nil {
+		return "", fmt.Errorf("show -s %s: %w: %s", rev, err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // AllBlobs lists every blob reachable from any ref, with its size. It is the
 // mark phase of garbage collection, so it walks history rather than tips: an
 // old commit still serves its files.

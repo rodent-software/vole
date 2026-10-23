@@ -140,6 +140,17 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	if w.Runs != nil {
 		recentRuns, _ = w.Runs.Recent(m.Name, 8)
 	}
+	// A repository's README is the front page of most projects; showing the file
+	// list without it makes the repo page look like a directory listing.
+	var readme template.HTML
+	if commit != "" {
+		for _, name := range []string{"README.md", "readme.md", "Readme.md", "README.markdown"} {
+			if data, err := g.BlobAt(commit, name); err == nil {
+				readme = w.renderMarkdown(m.Name, string(data))
+				break
+			}
+		}
+	}
 	// A site is a branch, so the page can link to it whether or not the branch
 	// exists yet: pushing it makes the link true, and until then it 404s.
 	site := ""
@@ -165,6 +176,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Branches    []string
 		IssueCount  int
 		Site        string
+		Readme      template.HTML
 		Runs        []*runs.Run
 	}{
 		Page:        w.base(m.Name),
@@ -180,6 +192,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Branches:    names,
 		IssueCount:  issueCount,
 		Site:        site,
+		Readme:      readme,
 		Runs:        recentRuns,
 	}, 0)
 }
@@ -258,17 +271,24 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		content = string(data[:maxInlineBytes])
 		truncated = true
 	}
+	// Markdown is the one thing a reader expects to see rendered; everything else
+	// is shown as bytes in a <pre>, which is what a source file is.
+	var rendered template.HTML
+	if !binary && !truncated && isMarkdown(p) {
+		rendered = w.renderMarkdown(m.Name, content)
+	}
 	w.render(rw, "blob", struct {
 		Page
 		Name      string
 		Ref       string
 		Path      string
 		Content   string
+		Markdown  template.HTML
 		Binary    bool
 		Truncated bool
 		Size      int64
 		Crumbs    []crumb
-	}{w.base(m.Name + " · " + p), m.Name, ref, p, content, binary, truncated, int64(len(data)), crumbs(p)}, 0)
+	}{w.base(m.Name + " · " + p), m.Name, ref, p, content, rendered, binary, truncated, int64(len(data)), crumbs(p)}, 0)
 }
 
 func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
@@ -380,4 +400,13 @@ func humanSince(t int64) string {
 	default:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
+}
+
+// isMarkdown names the extensions the web renders instead of showing as source.
+func isMarkdown(path string) bool {
+	switch strings.ToLower(path[strings.LastIndexByte(path, '.')+1:]) {
+	case "md", "markdown", "mdown", "mkd":
+		return true
+	}
+	return false
 }

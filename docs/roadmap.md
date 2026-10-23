@@ -179,7 +179,7 @@ Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path
 named and the branch unmoved; deleting the index loses no issues.
 
-### Phase 3 — Change requests — ✅ complete (review comments and diffs deferred)
+### Phase 3 — Change requests — ✅ complete (review comments deferred; diffs landed in Phase 7)
 
 ✅ **Done.** A change request is a directory on `refs/heads/vole`:
 
@@ -386,20 +386,61 @@ filename is safe ✅ (and so is a traversal-shaped *request*). The former criter
 are terminated in front of the instance, and a site is a subdomain of the domain that
 certificate already covers.
 
-### Phase 7 — Signing and audit
+### Phase 7 — The forge experience
 
-Scope is provenance and tamper-evidence for a single instance — no peer trust, no federation.
+The system does the hard parts; this phase is about the ten minutes somebody spends
+using it. Read-only web work first, because review is where a forge is judged and the
+web is already the review surface.
 
-- User ed25519 key upload; commit signature verification with a visible verified/unverified badge
-- All metadata commits signed with the instance key; verification of instance-signed
-  metadata on read so a hand-edited ref is flagged
-- Append-only instance audit log (auth events, key changes, ACL changes, repo deletion)
-  as a hash chain in a dedicated ref, signed
-- `git verify-commit` interop: signatures produced must verify with stock git tooling
+✅ **Slice 1 — review on the web.** `GET /r/<repo>/commit/<sha>` shows a commit's
+metadata and the patch it introduced, with per-file hunks, line numbers and
+added/removed rows; the commit list links to each one. A change request shows the same
+diff, computed three-dot so a review is "what this branch adds since it diverged"
+rather than every commit `main` gained meanwhile. Diffs are capped at 512 KiB and say
+when they are cut, binary files are named rather than faked, and every line is escaped
+— a diff is other people's content, and a test proves a `<script>` line does not
+execute. A repository's README renders on its home page, and markdown blobs render as
+markdown, through the same sanitiser issues use.
 
-**Exit criteria:** a commit signed by a registered key shows verified; a metadata commit
-altered out-of-band is flagged on read; the audit chain detects a deleted middle entry;
-signatures verify with `git verify-commit` outside Vole.
+Planned:
+
+- Identity without ceremony: `vole whoami` resolves the key a person pushes with to an
+  account (the roster is readable over SSH at `system.git`), and `vole request approve`
+  stops requiring `--as`. The name someone types has to match their key anyway, so
+  asking for it is a trap rather than a check.
+- Filing an issue or opening a request without a clone (`--remote ssh://…`), because
+  "clone the repository to report a bug" is the roughest edge in the current flow.
+- Navigation and empty states: repo tabs with counts, breadcrumbs everywhere, and an
+  empty state that prints the exact command that fills it.
+- Per-file history (`/commits/<ref>/<path>`), so "when did this change" is one click.
+
+**Exit criteria:** a reviewer can approve a change using only the web — diff, checks and
+approvals on one page — without cloning; a new user can go from `vole init` to a pushed
+commit following the README alone; every page has a working path to its neighbours.
+
+### Deferred — signing and audit
+
+Dropped from the active roadmap by decision: an instance owns its own keys and its own
+ACL, so a signature over an approval mostly restates what the SSH handshake already
+established. Revisit when an instance is mirrored somewhere its operator does not
+control, or when a third party must verify approvals without trusting the instance.
+
+Measured findings, so the next session does not redo the experiment (git 2.53,
+OpenSSH 10.2):
+
+- `git commit -S` and `git commit-tree -S` both sign with `gpg.format=ssh`, so the
+  roster's keys are the signers and `vole request approve` could sign with one flag.
+- `git verify-commit` against a roster-derived `allowed_signers` accepts any key in the
+  file and does **not** tie the signature to the committer email; identity comes from
+  `ssh-keygen -Y find-principals`, not from the commit.
+- A signature covers a commit, not a file, so the rule would have to be "the commit
+  that last touched `approvals/<account>.json` is signed by that account" — plus a
+  format-version branch to grandfather existing approvals and mandatory signing
+  configuration for every approver.
+
+If this returns, the cheaper shape is instance-signed push attestations plus a
+`vole verify` that replays the tree-checkable rules from a clone — not mandatory user
+signatures.
 
 ### Phase 8 — Operate it
 
