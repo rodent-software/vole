@@ -1162,6 +1162,104 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}
 }
 
+// TestRequestDiscussionIsPushedAndOwned: a change request can be discussed, and
+// the discussion is the same kind of file as an issue comment — pushed, validated
+// at the boundary, and owned by whoever wrote it. Without this, the only ways to
+// say something about a request are editing its body or approving it.
+func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
+	f := newFixture(t)
+	writerKey := f.addWriter(t) // wilbur: write access, not admin
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "rationale\n"),
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+
+	// An empty discussion prints the command that fills it.
+	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	if code != 200 {
+		t.Fatalf("request page: %d", code)
+	}
+	if !strings.Contains(body, "vole request comment "+reqID) {
+		t.Fatalf("the empty discussion state does not print the command:\n%s", body)
+	}
+
+	// The author comments through the CLI, and the id is printed so the editing
+	// commands have something to take.
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+	out, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "Looks good to me.")
+	if err != nil {
+		t.Fatalf("request comment: %v\n%s", err, errs)
+	}
+	cid := strings.TrimSpace(out)
+	if len(cid) != 26 {
+		t.Fatalf("no comment id printed: %q", out)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "Looks good to me.") || !strings.Contains(body, `id="c-`+cid+`"`) {
+		t.Fatalf("the comment is not rendered with an anchor:\n%s", body)
+	}
+	// `request show` prints the thread with ids, which is how they are found.
+	if out, _, err := f.cli(clone, "request", "show", reqID); err != nil ||
+		!strings.Contains(out, "--- "+cid+" keenan") {
+		t.Fatalf("request show does not print the thread: %v\n%s", err, out)
+	}
+
+	commentPath := func(id string) string { return "requests/" + reqID + "/comments/" + id + ".md" }
+	const created = "2026-10-22T23:00:00Z"
+
+	// Someone else may not rewrite it, adopt it, or delete it.
+	other := f.newMetaRepo(t)
+	other.key = writerKey
+	if err := other.apply(map[string]string{commentPath(cid): commentFile("keenan", created, "something else\n")}, "edit foreign"); err == nil {
+		t.Fatal("a writer rewrote somebody else's review comment")
+	} else if !strings.Contains(err.Error(), "only keenan can change this comment") {
+		t.Fatalf("refusal did not name the author: %v", err)
+	}
+	if err := other.apply(map[string]string{commentPath(cid): commentFile("wilbur", created, "mine now\n")}, "forge"); err == nil {
+		t.Fatal("a writer adopted a review comment by rewriting its author field")
+	}
+	if err := other.remove(commentPath(cid)); err == nil {
+		t.Fatal("a writer deleted somebody else's review comment")
+	} else if !strings.Contains(err.Error(), "only keenan can delete this comment") {
+		t.Fatalf("refusal did not name the author: %v", err)
+	}
+
+	// Joining the discussion is free, and his own words are his to edit.
+	wilburCm := "01M5JR2JK29KKMAA1T9MDNTRW1"
+	if err := other.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "one question\n")}, "join"); err != nil {
+		t.Fatalf("adding your own comment was refused: %v", err)
+	}
+	if err := other.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "one question, rephrased\n")}, "edit own"); err != nil {
+		t.Fatalf("editing your own comment was refused: %v", err)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "one question, rephrased") || strings.Contains(body, "one question</") {
+		t.Fatalf("the edited comment was not replaced:\n%s", body)
+	}
+	if !strings.Contains(body, "Looks good to me.") {
+		t.Fatalf("the thread lost the first comment:\n%s", body)
+	}
+	// An empty comment is refused by the CLI before anything is pushed.
+	if _, _, err := f.cli(clone, "request", "comment", reqID, "-m", "   "); err == nil {
+		t.Fatal("an empty comment was accepted")
+	}
+}
+
 func (f *fixture) serverIssues(t *testing.T) string {
 	t.Helper()
 	out, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),

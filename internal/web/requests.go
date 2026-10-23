@@ -130,6 +130,16 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 			alreadyMerged = true
 		}
 	}
+	// The review thread. Comments arrive by push, so they cross the same markdown
+	// boundary every other pushed body does — sanitised, never rendered raw.
+	type renderedComment struct {
+		requests.Comment
+		Body template.HTML
+	}
+	comments := make([]renderedComment, 0, len(req.Comments))
+	for _, cm := range req.Comments {
+		comments = append(comments, renderedComment{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)})
+	}
 	added, removed := diffSummary(files)
 
 	// Would it land? A diff says what changed; it cannot say whether the branch
@@ -172,6 +182,7 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		Removed       int
 		Truncated     bool
 		AlreadyMerged bool
+		Comments      []renderedComment
 		Conflicts     []string
 		MergeChecked  bool
 		Required      int
@@ -179,5 +190,6 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
 		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks,
 		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged,
+		Comments:  comments,
 		Conflicts: conflicts, MergeChecked: mergeChecked, Required: required, Current: current}, 0)
 }

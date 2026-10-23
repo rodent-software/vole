@@ -40,13 +40,14 @@ const (
 
 	requestName = "request.md"
 	approvalDir = "approvals"
+	commentDir  = "comments"
 	maxTitleLen = 200
 )
 
 var (
 	ulidRE       = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	pathRE       = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 	branchNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
@@ -61,7 +62,13 @@ type Request struct {
 	Created     time.Time
 	Description string
 	Approvals   []Approval
+	Comments    []Comment
 }
+
+// Comment is a remark on a request. It is the same file shape as a comment on an
+// issue — author, created, then the body — so one reader and one writer cover
+// both, and the ownership rule at the push boundary applies to both.
+type Comment = issues.Comment
 
 type Approval struct {
 	Principal string
@@ -142,7 +149,7 @@ func Parse(contents map[string]string) ([]*Request, error) {
 		m := pathRE.FindStringSubmatch(path)
 		if m == nil {
 			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the request format (expected requests/<ulid>/request.md or approvals/<account>.md)", path))
+				"%s: not part of the request format (expected requests/<ulid>/request.md, approvals/<account>.md or comments/<ulid>.md)", path))
 			continue
 		}
 		id := m[1]
@@ -161,6 +168,15 @@ func Parse(contents map[string]string) ([]*Request, error) {
 				continue
 			}
 			req.Approvals = append(req.Approvals, a)
+		case m[4] != "":
+			// A comment on a request is read by the same code as a comment on an
+			// issue: one format, one reader, one set of refusals.
+			c, prob := issues.ParseComment(m[4], contents[path], path)
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			req.Comments = append(req.Comments, c)
 		}
 	}
 
@@ -178,6 +194,7 @@ func Parse(contents map[string]string) ([]*Request, error) {
 			}
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
+		sort.Slice(req.Comments, func(i, j int) bool { return req.Comments[i].ID < req.Comments[j].ID })
 		out = append(out, req)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -276,6 +293,18 @@ func parseApproval(principal, raw, path string) (Approval, string) {
 	}
 	a.Created = t.UTC()
 	return a, ""
+}
+
+// CommentPath is where a comment on a request lives.
+func CommentPath(requestID, commentID string) string {
+	return fmt.Sprintf("%s/%s/%s/%s.md", Dir, requestID, commentDir, commentID)
+}
+
+// IsCommentPath reports whether path is a comment on a request rather than its
+// body or an approval. The hook uses it to apply comment authorship.
+func IsCommentPath(path string) bool {
+	m := pathRE.FindStringSubmatch(path)
+	return m != nil && m[4] != ""
 }
 
 // ApprovalPath returns the principal an approvals/ path belongs to, or "".

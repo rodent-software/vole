@@ -407,6 +407,8 @@ func approvalOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.R
 //   - Issue files are not covered. They carry shared state — state, labels,
 //     assignees — so closing or labelling somebody else's issue is normal triage,
 //     and a description can be corrected by any writer, which it already could be.
+//   - A request's own file is not covered either, for the same reason: its state,
+//     head and base are shared, and updating them is the author's normal edit.
 //   - A first push has nothing to compare against, so it is skipped.
 func commentOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.Role, auditPath, usersDB string, out io.Writer) []string {
 	if c.old == "" || c.old == gitx.ZeroSHA {
@@ -437,7 +439,9 @@ func commentOwnership(g *gitx.Repo, c change, actor, actorID string, role acl.Ro
 	}()
 
 	for path, st := range status {
-		if !issues.IsCommentPath(path) {
+		// An issue comment and a review comment on a change request are the same
+		// file shape, so one rule covers both.
+		if !issues.IsCommentPath(path) && !requests.IsCommentPath(path) {
 			continue
 		}
 		// A rename has no blob at the destination, so its author cannot be

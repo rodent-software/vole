@@ -399,6 +399,17 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 </p>
 {{if .Description}}<div class="markdown">{{.Description}}</div>{{end}}
 
+<h2>Discussion</h2>
+{{range .Comments}}
+<div class="card" id="c-{{.ID}}">
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}</p>
+  <article class="md">{{.Body}}</article>
+</div>
+{{else}}
+<p class="muted">No discussion yet. From a clone of this repository:
+<code>vole request comment {{.Request.ID}} -m "..."</code></p>
+{{end}}
+
 <h2>Approvals</h2>
 {{if .Required}}<p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
 {{else}}<p class="muted">This repository requires no approvals: only an admin may push.</p>

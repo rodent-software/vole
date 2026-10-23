@@ -128,7 +128,7 @@ func AddComment(g *gitx.Repo, id string, c *Comment, actor string) error {
 	if c.Created.IsZero() {
 		c.Created = time.Now().UTC()
 	}
-	raw, err := renderCommentFile(c)
+	raw, err := RenderComment(c)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func EditComment(g *gitx.Repo, issueID, commentID, body, actor string) (*Comment
 		return nil, fmt.Errorf("issues: a comment needs a body")
 	}
 	c.Body = body
-	raw, err := renderCommentFile(c)
+	raw, err := RenderComment(c)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,9 @@ func findComment(g *gitx.Repo, issueID, commentID string) (*Comment, string, err
 	return nil, "", fmt.Errorf("issues: no issue %s", issueID)
 }
 
-func renderCommentFile(c *Comment) ([]byte, error) {
+// RenderComment writes a comment as frontmatter plus body. Exported because a
+// comment on a request is the same file shape, read and written by the same code.
+func RenderComment(c *Comment) ([]byte, error) {
 	d := frontmatter.New()
 	d.Word("author", c.Author)
 	d.Word("created", c.Created.UTC().Format(time.RFC3339))

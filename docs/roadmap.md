@@ -213,13 +213,14 @@ Exit criteria: a user with an editor and a key files, comments on and closes an
 issue without installing Vole; an invalid tree is rejected with the offending path
 named and the branch unmoved; deleting the index loses no issues.
 
-### Phase 3 — Change requests — ✅ complete (review comments deferred; diffs landed in Phase 7)
+### Phase 3 — Change requests — ✅ complete (line-anchored review comments deferred)
 
 ✅ **Done.** A change request is a directory on `refs/heads/vole`:
 
 ```
 requests/<ulid>/request.md                  title, author, base branch, head commit, state, then the body
 requests/<ulid>/approvals/<principal>.md    base + head + created, no body
+requests/<ulid>/comments/<ulid>.md          author + created, then the discussion
 ```
 
 - **Approvals are bound to one commit and one branch.** `git push` is the merge, so the
@@ -243,12 +244,23 @@ requests/<ulid>/approvals/<principal>.md    base + head + created, no body
   having refused forgeries. Publishing signed attestations (Phase 7) is what would make
   it verifiable offline.
 
+✅ **Discussion, since this phase closed.** A request can be talked about without
+inventing a format: a comment on a request is the *same file shape* as a comment on
+an issue — `requests/<ulid>/comments/<ulid>.md`, author and created in frontmatter,
+body as markdown — so one reader, one writer and one ownership rule cover both.
+`vole request comment <id> -m` pushes it like everything else, `edit-comment` and
+`rm-comment` are the author's own words to change (an admin may repair a thread,
+audited), and the page renders the thread with an anchor per comment, so a link to
+one remark is a URL. Until this landed the only ways to say something about a
+request were editing its body or approving it.
+
 Deferred:
 
-- Review comments, line-anchored on `(path, blob-sha, line)` so they survive a
-  rewrite. There is no discussion on a request at all yet — the only ways to say
-  something about one are editing its body or approving it — so this is two
-  features: a thread, and then anchors on it.
+- Line anchors on review comments: `(path, side, line)` plus the blob id of the
+  content reviewed, so a comment stays glued to what it was written about and is
+  marked outdated when that file changes rather than sliding down the page. The
+  thread above is the substrate, and the diff renderer already numbers both sides
+  of every line.
 - The *collapsible* part of the per-file diff. The diff itself landed in Phase 7
   slice 1 (three-dot range, per-file hunks, line numbers), and required status
   checks landed in Phase 4 slice 3, so both are struck off the original list
@@ -805,6 +817,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | The author of a metadata write is the account the key resolves to, asked with `vole-whoami`; `--author` is gone | `git config user.name` is a name somebody typed for commits: "Keenan Nemetz" sanitises to `keenan-nemetz`, which is not an account, so every issue filed from a normal machine was attributed to nobody and nothing complained. The instance is the only place that maps a key to an account, and it is one SSH verb away on the connection already open. A fallback exists for `--no-push` with the instance unreachable, and it warns loudly rather than guessing silently |
 | 2026-10-23 | A remote given as an SSH URL is fetched like a named one | Skipping the fetch for a URL is what made `--remote ssh://…` write on a branch that had never been updated: the first write in a fresh repository succeeded (nothing to fast-forward from) and every later one failed as a "lost race" that never happened, re-applying on the same stale tip and reporting "already exists". `git init` plus a URL is now the real no-clone filing path |
 | 2026-10-23 | The instance tells the client where it is served (`public_url`), so a command can print the page it wrote | A command that answers with an id leaves the reader to assemble a URL, and the instance is the only party that knows its own address behind a proxy. Optional: unset means ids only, which is what it printed before |
+| 2026-10-23 | A review comment is an issue-comment file inside the request, not a new format | `requests/<ulid>/comments/<ulid>.md` is parsed by the same code as `issues/<ulid>/comments/<ulid>.md` (`issues.ParseComment`), so the thread inherited the validation, the author-edits-own-words rule and the markdown boundary instead of reimplementing them. A request's own file stays outside the ownership rule for the reason an issue's does: state, head and base are shared, and updating them is the author's normal edit |
 | 2026-10-23 | "Would this merge?" is answered in memory and surfaced, never gated | `merge-tree --write-tree` merges without a worktree or an index, so the cost is one git process on a page view; gating on it would be wrong because the base can move after an approval, and the roadmap asked for detection before the push rather than a second refusal. The exit status alone is ambiguous — 1 is both "conflicts" and "bad revision" — so the answer is believed only when the output starts with a tree id, and silence otherwise |
 
 ## Open questions

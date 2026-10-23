@@ -164,7 +164,7 @@ func Parse(contents map[string]string) ([]*Issue, error) {
 		case m[2] == issueName:
 			applyIssue(iss, contents[path], path, &problems)
 		case m[3] != "":
-			c, prob := parseComment(m[3], contents[path], path)
+			c, prob := ParseComment(m[3], contents[path], path)
 			if prob != "" {
 				problems = append(problems, prob)
 				continue
@@ -258,9 +258,10 @@ func applyIssue(iss *Issue, raw, path string, problems *[]string) {
 	sort.Strings(iss.Assignees)
 }
 
-// parseComment reads the frontmatter block a comment carries. Comments share the
-// issue format so the whole branch has one reader.
-func parseComment(id, raw, path string) (Comment, string) {
+// ParseComment reads the frontmatter block a comment carries. A comment on a
+// change request has the same shape as a comment on an issue, so this is the one
+// reader for both: `requests` aliases Comment and calls this.
+func ParseComment(id, raw, path string) (Comment, string) {
 	c := Comment{ID: id}
 	head, body, err := frontmatter.Split([]byte(raw))
 	if err != nil {

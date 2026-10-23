@@ -16,11 +16,14 @@ func requestUsage() string {
   new      --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
   list     [--state open|closed]
   show     <id>
+  comment  <id> [-m <text> | -F <file>]
+  edit-comment | rm-comment <id> <comment-id> [-m <text> | -F <file>]
   update   <id> [--head <rev>] [-m <text> | -F <file>]
   approve  <id> [--as <user>]
   close    <id>
 
---no-push commits locally without pushing; -- ends option parsing.`
+--no-push commits locally without pushing; -- ends option parsing. A comment is
+yours to edit or delete; an admin may repair somebody else's, audited.`
 }
 
 // cmdRequest implements the change-request commands. A request is a promise to
@@ -110,6 +113,77 @@ func cmdRequest(args []string) error {
 		}
 		return nil
 
+	case "comment", "edit-comment", "rm-comment":
+		if len(f.rest) == 0 {
+			return usagef("usage: vole request %s <id> ...", sub)
+		}
+		r, err := getRequest(c, f.rest[0])
+		if err != nil {
+			return err
+		}
+		body := ""
+		if sub != "rm-comment" {
+			if body, err = readBody(f); err != nil {
+				return err
+			}
+			if strings.TrimSpace(body) == "" {
+				return usagef("a comment needs a body: use -m or -F")
+			}
+		}
+		var commentID string
+		if sub != "comment" {
+			if len(f.rest) != 2 {
+				return usagef("usage: vole request %s <id> <comment-id> [-m <text> | -F <file>]", sub)
+			}
+			if commentID, err = resolveRequestCommentID(c, r.ID, f.rest[1]); err != nil {
+				return err
+			}
+		} else if len(f.rest) != 1 {
+			return usagef("usage: vole request comment <id> [-m <text> | -F <file>]")
+		}
+
+		if sub == "comment" {
+			cm, err := requests.NewComment(body, author, time.Now())
+			if err != nil {
+				return err
+			}
+			reapply := func() error { return requests.AddComment(c.git, r.ID, cm, author) }
+			if err := reapply(); err != nil {
+				return err
+			}
+			if err := c.commitAndPush(noPush, reapply); err != nil {
+				return err
+			}
+			note := "commented on " + r.ID
+			if u := who.page("requests", r.ID, "c-"+cm.ID); u != "" {
+				note += " at " + u
+			}
+			fmt.Fprintln(os.Stderr, note)
+			fmt.Println(cm.ID)
+			return nil
+		}
+
+		reapply := func() error {
+			if sub == "edit-comment" {
+				_, err := requests.EditComment(c.git, r.ID, commentID, body, author)
+				return err
+			}
+			_, err := requests.DeleteComment(c.git, r.ID, commentID, author)
+			return err
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if err := c.commitAndPush(noPush, reapply); err != nil {
+			return err
+		}
+		verb := "edited"
+		if sub == "rm-comment" {
+			verb = "deleted"
+		}
+		fmt.Fprintf(os.Stderr, "%s comment %s on %s\n", verb, shortID(commentID), r.ID)
+		return nil
+
 	case "list":
 		list, err := requests.Load(c.git, requests.Ref)
 		if err != nil {
@@ -169,6 +243,10 @@ func cmdRequest(args []string) error {
 		}
 		if strings.TrimSpace(r.Description) != "" {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
+		}
+		for _, cm := range r.Comments {
+			fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
+				cm.Created.Format(time.RFC3339), strings.TrimRight(cm.Body, "\n")+"\n")
 		}
 		return nil
 
@@ -290,6 +368,37 @@ func mergeLine(c *branchCLI, r *requests.Request) string {
 		return fmt.Sprintf("CONFLICT with %s in %s — rebase before landing", r.Base, strings.Join(paths, ", "))
 	}
 	return fmt.Sprintf("clean against %s", r.Base)
+}
+
+// resolveRequestCommentID resolves a typed comment id against one request's
+// thread, the way issue and comment ids are resolved: a prefix is enough, and an
+// ambiguous one names its matches instead of guessing.
+func resolveRequestCommentID(c *branchCLI, requestID, given string) (string, error) {
+	given = strings.ToUpper(strings.TrimSpace(given))
+	if given == "" {
+		return "", usagef("a comment id is required")
+	}
+	r, err := getRequest(c, requestID)
+	if err != nil {
+		return "", err
+	}
+	var matches []string
+	for _, cm := range r.Comments {
+		if cm.ID == given {
+			return cm.ID, nil
+		}
+		if strings.HasPrefix(cm.ID, given) {
+			matches = append(matches, cm.ID)
+		}
+	}
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		return "", fmt.Errorf("no comment matching %q on %s", given, requestID)
+	default:
+		return "", fmt.Errorf("%q matches %d comments: %s", given, len(matches), strings.Join(matches, ", "))
+	}
 }
 
 // resolveHead turns a branch, tag or commit into the full id the approval will

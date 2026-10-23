@@ -250,6 +250,20 @@ merge whose parents are the branch tip and the approved commit. That second shap
 `vole request show <id>` prints the same `merge:` line from a clone, and says so when
 the head is not in the clone rather than guessing.
 
+A request can be discussed, and the discussion is a normal pushed file — the same
+shape as a comment on an issue:
+
+```sh
+vole request comment <id> -m "Does this hold for the empty repository case?"
+vole request comment <id> -m "Good catch, amended."     # prints the comment id
+vole request edit-comment <id> <comment-id> -m "Rephrased."
+vole request rm-comment <id> <comment-id>
+```
+
+A comment belongs to whoever wrote it: only that account can change or delete it,
+and an admin override is audited. The thread shows on the request page with an
+anchor per comment (`#c-<ulid>`), so a remark can be linked.
+
 ```sh
 vole acl protect demo refs/heads/main   # protect a branch
 vole acl approvals demo 2               # require two approvals (default 1)

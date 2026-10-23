@@ -199,6 +199,133 @@ func SetState(g *gitx.Repo, id, state, actor string) (*Request, error) {
 	return out, err
 }
 
+// NewComment builds a comment on a request with a fresh id.
+func NewComment(body, author string, now time.Time) (*Comment, error) {
+	commentID, err := issues.NewULID(now)
+	if err != nil {
+		return nil, err
+	}
+	c := &Comment{ID: commentID, Author: strings.TrimSpace(author), Created: now.UTC(), Body: body}
+	if err := validateComment(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func validateComment(c *Comment) error {
+	if strings.TrimSpace(c.Body) == "" {
+		return fmt.Errorf("requests: a comment needs a body")
+	}
+	if strings.TrimSpace(c.Author) == "" {
+		return fmt.Errorf("requests: a comment needs an author")
+	}
+	return nil
+}
+
+// AddComment appends a comment to a request. It is the same file shape a comment
+// on an issue has, written by the same code, so review discussion needs no format
+// of its own.
+func AddComment(g *gitx.Repo, requestID string, c *Comment, actor string) error {
+	if strings.TrimSpace(c.Author) == "" {
+		c.Author = actor
+	}
+	if c.Created.IsZero() {
+		c.Created = time.Now().UTC()
+	}
+	if err := validateComment(c); err != nil {
+		return err
+	}
+	raw, err := issues.RenderComment(c)
+	if err != nil {
+		return err
+	}
+	path := CommentPath(requestID, c.ID)
+	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if _, err := loadFrom(files, requestID); err != nil {
+			return err
+		}
+		if _, exists := files[path]; exists {
+			return fmt.Errorf("requests: comment %s already exists", c.ID)
+		}
+		files[path] = raw
+		return nil
+	}, fmt.Sprintf("request: comment on %s", requestID), c.Author)
+	return err
+}
+
+// EditComment rewrites a comment's body in place. The path stays, so the comment
+// keeps its id and one `git log -p -- <path>` answers what it used to say; there
+// is no `edited` field, for the reason nothing else in this format has one.
+func EditComment(g *gitx.Repo, requestID, commentID, body, actor string) (*Comment, error) {
+	c, path, err := findComment(g, requestID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	c.Body = strings.TrimRight(body, "\n")
+	if err := validateComment(c); err != nil {
+		return nil, err
+	}
+	raw, err := issues.RenderComment(c)
+	if err != nil {
+		return nil, err
+	}
+	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if _, ok := files[path]; !ok {
+			return fmt.Errorf("requests: no comment %s", commentID)
+		}
+		files[path] = raw
+		return nil
+	}, fmt.Sprintf("request: edit comment %s on %s", commentID, requestID), actorOr(actor, c.Author))
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// DeleteComment removes a comment's file. The text stays in history: deleting is
+// not redaction, which is an admin force-push.
+func DeleteComment(g *gitx.Repo, requestID, commentID, actor string) (*Comment, error) {
+	c, path, err := findComment(g, requestID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	_, err = gitx.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if _, ok := files[path]; !ok {
+			return fmt.Errorf("requests: no comment %s", commentID)
+		}
+		delete(files, path)
+		return nil
+	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID), actorOr(actor, c.Author))
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// findComment locates one comment and the path it lives at.
+func findComment(g *gitx.Repo, requestID, commentID string) (*Comment, string, error) {
+	r, err := Get(g, requestID)
+	if err != nil {
+		return nil, "", err
+	}
+	for i := range r.Comments {
+		if r.Comments[i].ID == commentID {
+			c := r.Comments[i]
+			return &c, CommentPath(requestID, commentID), nil
+		}
+	}
+	return nil, "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+}
+
+// actorOr keeps a commit authored by the person whose words changed, falling back
+// to whoever is pushing when the record has no name.
+func actorOr(primary, fallback string) string {
+	if strings.TrimSpace(primary) != "" {
+		return strings.TrimSpace(primary)
+	}
+	return strings.TrimSpace(fallback)
+}
+
 // loadFrom reads a request out of the tree map a commit is being built from, so
 // mutations always see the tip they are about to modify.
 func loadFrom(files map[string][]byte, id string) (*Request, error) {
