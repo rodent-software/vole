@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/metadata"
+	"golang.org/x/crypto/ssh"
 )
 
 var noRedirectAuth = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -455,5 +456,101 @@ jobs:
 	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == head })
 	if run.Ref != "refs/heads/"+ref || run.Status != runs.StatusQueued {
 		t.Fatalf("queued run = %+v", run)
+	}
+}
+
+func TestOpenRegistrationPagesAndBegin(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.PublicURL = "https://forge.test"
+		c.OpenRegistration = true
+	})
+
+	resp, body := f.browserGet(t, "/login", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create one") {
+		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserGet(t, "/register", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create account and passkey") {
+		t.Fatalf("register page: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, out := f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie"})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("register begin: status=%d body=%v", resp.StatusCode, out)
+	}
+	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "keenan"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("taken name status = %d, want 409", resp.StatusCode)
+	}
+	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "Not A Name"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid name status = %d, want 400", resp.StatusCode)
+	}
+
+	// An account is not created until the authenticator completes the ceremony.
+	if _, err := f.srv.Identity.Find("newbie"); err == nil {
+		t.Fatal("registration begin created an account before a credential existed")
+	}
+}
+
+func TestOpenRegistrationIsOffByDefault(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	resp, body := f.browserGet(t, "/login", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "Create one") {
+		t.Fatalf("login page offered registration while disabled: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserGet(t, "/register", "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("register page status = %d, want 404", resp.StatusCode)
+	}
+	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie"})
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("register begin status = %d, want 503", resp.StatusCode)
+	}
+}
+
+func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_self_service"))
+	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := ssh.FingerprintSHA256(k)
+
+	resp, body := f.browserPost(t, "/account/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {pub},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add key: status=%d body=%s", resp.StatusCode, body)
+	}
+	a, err := f.srv.Identity.Find(f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, key := range a.Keys {
+		if key.Fingerprint == fp {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("added key %s is not on the account: %+v", fp, a.Keys)
+	}
+
+	resp, body = f.browserPost(t, "/account/keys/remove", cookie, url.Values{
+		"csrf": {sess.CSRF}, "fingerprint": {fp},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove key: status=%d body=%s", resp.StatusCode, body)
+	}
+	a, _ = f.srv.Identity.Find(f.ownerID)
+	for _, key := range a.Keys {
+		if key.Fingerprint == fp {
+			t.Fatal("removed key is still on the account")
+		}
 	}
 }

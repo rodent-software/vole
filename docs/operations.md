@@ -83,6 +83,9 @@ repository's `vole` branch.
   issue, comment, and approval writes; HTTP Git clone remains read-only. There is
   no password store. Restoring an old `users.db` should be followed by
   `vole admin user revoke-sessions --all`.
+- Open registration creates accounts without email verification. Leave
+  `open_registration` off unless the instance is meant to accept public
+  contributions.
 - Remote administration uses the same SSH listener and key. Only active instance
   admins can run it, and every admin command is audited.
 - Private repositories return `404` on the web and over HTTP, so visitors cannot

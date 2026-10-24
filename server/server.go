@@ -99,6 +99,8 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if wp.Auth != nil && !wp.Auth.Enabled() {
 		log.Info("browser login disabled", "reason", wp.Auth.Disabled)
+	} else if cfg.OpenRegistration {
+		log.Info("open registration enabled", "url", cfg.BaseURL()+"/register")
 	}
 
 	s := &Server{
@@ -139,6 +141,9 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /{$}", w.IndexPage)
 	mux.HandleFunc("GET /login", w.LoginPage)
+	mux.HandleFunc("GET /register", w.RegisterPage)
+	mux.HandleFunc("POST /auth/register/begin", w.RegisterBegin)
+	mux.HandleFunc("POST /auth/register/finish", w.RegisterFinish)
 	mux.HandleFunc("POST /auth/login/begin", w.LoginBegin)
 	mux.HandleFunc("POST /auth/login/finish", w.LoginFinish)
 	mux.HandleFunc("POST /logout", w.Logout)
@@ -146,6 +151,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /auth/invite/begin", w.InviteBegin)
 	mux.HandleFunc("POST /auth/invite/finish", w.InviteFinish)
 	mux.HandleFunc("GET /account", w.AccountPage)
+	mux.HandleFunc("POST /account/keys", w.AddAccountKey)
+	mux.HandleFunc("POST /account/keys/remove", w.RemoveAccountKey)
 	mux.HandleFunc("POST /account/passkeys/begin", w.AddPasskeyBegin)
 	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
 	mux.HandleFunc("GET /auth.js", w.AuthJS)

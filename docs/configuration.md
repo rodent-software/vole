@@ -44,6 +44,7 @@ vole admin user list
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
+| `open_registration` | `false` | Let anyone create an account by registering a passkey; requires `public_url` to be HTTPS |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
 | `lfs_object_max_bytes` | `2147483648` (2 GiB) | Largest single LFS object |
@@ -72,6 +73,29 @@ The CLI uses this to print a link to an issue, comment, or release it just
 created. It is also the WebAuthn relying-party origin: browser login is enabled
 only when `public_url` is an `https://` URL. Vole does not change how it routes
 requests based on this setting.
+
+## Open registration
+
+By default only an administrator can create an account. Set
+`open_registration = true` to let anyone create one by registering a passkey:
+
+```toml
+public_url = "https://forge.example.com"
+open_registration = true
+```
+
+The setting has no effect unless `public_url` is HTTPS. New accounts start with
+no repository-specific access: each repository's default role still applies. An
+open-source project that wants outside contributions can publish the repository
+and set its default role to `contributor`:
+
+```sh
+vole admin acl default demo contributor
+```
+
+A registered account can add its own SSH key from **Account**, so it can push to
+the contributor namespace without an administrator. There is no email
+verification; registration is a deliberate policy choice, not a safe default.
 
 ## Running behind a proxy
 

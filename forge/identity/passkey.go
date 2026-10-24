@@ -83,6 +83,34 @@ type Invite struct {
 	Expires time.Time
 }
 
+// CreatePasskey creates a self-registered account and its first passkey in one
+// transaction. The account id is chosen by the caller because the WebAuthn user
+// handle is fixed when the ceremony begins; the row is only written when the
+// authenticator has actually produced a credential, so an abandoned registration
+// reserves no name.
+func (s *Store) CreatePasskey(name, accountID string, cred Credential, actor string) (*Account, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	if !id.Valid(accountID) {
+		return nil, fmt.Errorf("identity: %q is not a valid account id", accountID)
+	}
+	if err := validateCredential(cred); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	err := s.mutate("identity.create", actor, accountID, name+" passkey", func(tx *sql.Tx) error {
+		if err := createAccount(tx, name, accountID, now, nil, nil); err != nil {
+			return err
+		}
+		return insertCredential(tx, accountID, cred, now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Find(accountID)
+}
+
 // CreateWithInvite creates an account with no SSH key and an enrollment invite
 // in the same transaction. This is how a browser-only account — somebody who
 // files issues but does not push — comes into existence.

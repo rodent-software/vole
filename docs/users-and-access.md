@@ -47,17 +47,31 @@ key). It requires `public_url` to be an `https://` URL; Vole refuses to start a
 WebAuthn ceremony without a canonical secure origin.
 
 1. An administrator creates the account and gives the person its one-time
-   enrollment link.
-2. The person opens the link and registers a passkey.
+   enrollment link, or the server has `open_registration = true` and the person
+   creates the account at `/register`.
+2. The person registers a passkey.
 3. The passkey creates a browser session. The session cookie is HttpOnly and
    Secure; Vole stores only its hash.
-4. From **Account**, the person can register another passkey or review their
-   sessions.
+4. From **Account**, the person can register another passkey, add or remove SSH
+   keys, or review their sessions.
 
 A link is single-use and expires. Issuing a new link invalidates the previous
 one. If the person loses every passkey, an administrator issues a new link; there
 is no password reset to phish. Retiring an account deletes its sessions
 immediately, and removing a passkey deletes the sessions that passkey created.
+
+With `open_registration = true`, `/register` creates a new account and its first
+passkey without an administrator. New accounts have no repository-specific ACL
+entry; the repository's default role applies. For an open-source project, the
+usual setup is a public repository whose default role is `contributor`:
+
+```sh
+vole admin acl default demo contributor
+```
+
+A registered account can add its own SSH key from **Account**, which is what lets
+it push to `refs/heads/contrib/<account-id>/`. Open registration has no email
+verification, so leave it off on a private instance unless you want that policy.
 
 Admins can inspect and revoke sessions:
 

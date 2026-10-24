@@ -58,6 +58,9 @@ link:
 vole admin user create reporter
 ```
 
+To let people create their own accounts, set `open_registration = true` alongside
+an HTTPS `public_url`. New accounts start with no repository-specific access.
+
 New repositories are private. If someone opens a private repository on the web,
 they get a `404` — the same answer as a repository that does not exist — so Vole
 never confirms that it is there.

@@ -125,6 +125,12 @@ func (w *Web) securityHeaders(rw http.ResponseWriter) {
 
 func (w *Web) enabled() bool { return w.Auth != nil && w.Auth.Enabled() }
 
+// registrationEnabled is a policy switch on top of passkey availability: an
+// instance can have browser login without accepting new accounts.
+func (w *Web) registrationEnabled() bool {
+	return w.enabled() && w.Cfg != nil && w.Cfg.OpenRegistration
+}
+
 func (w *Web) accountID(r *http.Request) string {
 	if p := w.principal(r); p != nil {
 		return p.account.ID
@@ -223,10 +229,11 @@ func writeJSONError(rw http.ResponseWriter, status int, msg string) {
 // ---------- ceremony state ----------
 
 type ceremony struct {
-	Kind        string // login | invite | passkey
+	Kind        string // login | invite | passkey | register
 	Data        webauthn.SessionData
 	AccountID   string
 	InviteToken string
+	Name        string
 	Label       string
 	Expires     time.Time
 }
@@ -413,6 +420,11 @@ const authJS = `(function(){
           const b=await post('/auth/invite/begin',{token:form.dataset.token});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/auth/invite/finish',resp(c));
+          location.href='/';
+        }else if(form.dataset.auth==='register'){
+          const b=await post('/auth/register/begin',{username:form.username.value.trim()});
+          const c=await navigator.credentials.create({publicKey:prepCreate(b)});
+          await post('/auth/register/finish',resp(c));
           location.href='/';
         }else if(form.dataset.auth==='passkey'){
           const b=await post('/account/passkeys/begin',{label:form.label.value.trim()},true);

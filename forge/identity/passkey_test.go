@@ -282,3 +282,30 @@ VALUES(?, ?, ?, 1, 1, 9999999999)`, "hash-"+credentialIDString(id), a.ID, creden
 		t.Fatalf("removing one passkey removed another's session (count=%d)", n)
 	}
 }
+
+func TestCreatePasskeySelfRegistration(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	id := "01M5JR2JK29KKMAA1T9MDNTPBP"
+	cred := testCredential(t, "first passkey")
+	a, err := s.CreatePasskey("alice", id, cred, "self-registration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID != id || a.Name != "alice" || len(a.Keys) != 0 {
+		t.Fatalf("created account = %+v", a)
+	}
+	creds, err := s.Credentials(a.ID)
+	if err != nil || len(creds) != 1 || string(creds[0].ID) != string(cred.ID) {
+		t.Fatalf("credentials = %+v, %v", creds, err)
+	}
+
+	// A second registration for the same name must not leave an account behind.
+	other := "01M5JR2JK29KKMAA1T9MDNTPBQ"
+	if _, err := s.CreatePasskey("alice", other, testCredential(t, "other"), "self-registration"); err == nil {
+		t.Fatal("duplicate name was accepted")
+	}
+	if _, err := s.Find(other); err == nil {
+		t.Fatal("failed registration left an account behind")
+	}
+}

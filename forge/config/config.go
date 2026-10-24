@@ -50,6 +50,10 @@ type Config struct {
 	// PagesCacheBytes caps the in-memory blob cache. The cache is required, not an
 	// optimisation: cold git reads are ~1.2 ms p50, warm ones 0.075 ms.
 	PagesCacheBytes int64 `toml:"pages_cache_bytes"`
+	// OpenRegistration lets anyone create an account by registering a passkey.
+	// Off by default: an instance with no public contribution policy should not
+	// grow accounts just because it is reachable.
+	OpenRegistration bool `toml:"open_registration"`
 	// PublicURL is where this instance is reachable from a browser:
 	// "https://forge.example.com" behind a proxy, normally. It is optional for a
 	// read-only instance; browser login is enabled only when it is an https URL,
@@ -183,6 +187,11 @@ ssh_addr = "127.0.0.1:2222"
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to
 # print the page for something it just created. Trailing slash is ignored.
 # public_url = "https://forge.example.com"
+
+# Let anyone create an account by registering a passkey. New accounts have no
+# repository-specific access; each repository's default role still applies.
+# Off unless you are running an instance that wants public contributions.
+# open_registration = true
 
 # Reject individual blobs above this size (pre-receive). Point people at
 # git-lfs instead.

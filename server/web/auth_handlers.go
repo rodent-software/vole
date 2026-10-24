@@ -9,6 +9,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/session"
 )
@@ -19,14 +20,16 @@ func (w *Web) LoginPage(rw http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.URL.Query().Get("next"))
 	w.render(rw, "login", struct {
 		Page
-		Next    string
-		Enabled bool
-		Reason  string
+		Next         string
+		Enabled      bool
+		Registration bool
+		Reason       string
 	}{
-		Page:    w.page(r, "Log in"),
-		Next:    next,
-		Enabled: w.enabled(),
-		Reason:  authReason(w.Auth),
+		Page:         w.page(r, "Log in"),
+		Next:         next,
+		Enabled:      w.enabled(),
+		Registration: w.registrationEnabled(),
+		Reason:       authReason(w.Auth),
 	}, 0)
 }
 
@@ -231,6 +234,99 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
 		return
 	}
+	w.setSessionCookie(rw, sess)
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
+}
+
+// RegisterPage is only reachable when the operator explicitly enabled open
+// registration. There is no half-open state where a page loads but the POST is
+// refused for a different reason.
+func (w *Web) RegisterPage(rw http.ResponseWriter, r *http.Request) {
+	if !w.registrationEnabled() {
+		http.NotFound(rw, r)
+		return
+	}
+	w.render(rw, "register", struct {
+		Page
+		Reason string
+	}{
+		Page:   w.page(r, "Create an account"),
+		Reason: authReason(w.Auth),
+	}, 0)
+}
+
+func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
+	if !w.registrationEnabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, "open registration is disabled")
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := strings.TrimSpace(body.Username)
+	if err := identity.ValidateName(name); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := w.Ident.Find(name); err == nil {
+		writeJSONError(rw, http.StatusConflict, "that account name is already taken")
+		return
+	}
+	accountID, err := id.New(time.Now().UTC())
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot create an account")
+		return
+	}
+	// The user handle is fixed now and written only when the ceremony succeeds.
+	// An abandoned registration therefore reserves neither a name nor an account.
+	user := &waUser{account: &identity.Account{ID: accountID, Name: name, Status: "active"}}
+	creation, data, err := w.Auth.WA.BeginRegistration(user,
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin registration: "+err.Error())
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{
+		Kind: "register", Data: *data, AccountID: accountID, Name: name,
+	}, creation); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
+	}
+}
+
+func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
+	if !w.registrationEnabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, "open registration is disabled")
+		return
+	}
+	c, ok := w.takeCeremony(rw, r)
+	if !ok {
+		return
+	}
+	if c.Kind != "register" {
+		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
+		return
+	}
+	user := &waUser{account: &identity.Account{ID: c.AccountID, Name: c.Name, Status: "active"}}
+	cred, err := w.Auth.WA.FinishRegistration(user, c.Data, r)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "registration failed: "+err.Error())
+		return
+	}
+	acct, err := w.Ident.CreatePasskey(c.Name, c.AccountID, fromWebAuthn(cred, "first passkey"), "self-registration")
+	if err != nil {
+		writeJSONError(rw, http.StatusConflict, "cannot create the account: "+err.Error())
+		return
+	}
+	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
+		return
+	}
+	w.audit("web.register", acct.ID, acct.Name)
 	w.setSessionCookie(rw, sess)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
 }

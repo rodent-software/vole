@@ -674,8 +674,29 @@ release a description; the tarball below works either way.</p>
   <button type="submit">Use a passkey</button>
   <p class="error" data-auth-error></p>
 </form>
+{{if .Registration}}
+<p class="muted">No account yet? <a href="/register">Create one</a>.</p>
+{{else}}
 <p class="muted">No account yet? Ask an administrator for a one-time enrollment link.</p>
 {{end}}
+{{end}}
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "register"}}
+{{template "header" .}}
+<div class="auth card">
+<h1>Create an account</h1>
+<p class="muted">Pick a name and register a passkey. You can add an SSH key after signing in.</p>
+<form data-auth="register">
+  <label>Account name
+    <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
+  </label>
+  <button type="submit">Create account and passkey</button>
+  <p class="error" data-auth-error></p>
+</form>
+<p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.</p>
 </div>
 {{template "footer" .}}
 {{end}}
@@ -708,6 +729,34 @@ release a description; the tarball below works either way.</p>
 {{template "header" .}}
 <h1>Account</h1>
 <p><strong>{{.Account.Name}}</strong> <span class="muted">{{.Account.ID}}</span></p>
+
+<h2>SSH keys</h2>
+{{if .Account.Keys}}
+<table>
+  <tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr>
+  {{range .Account.Keys}}
+  <tr>
+    <td class="sha">{{.Fingerprint}}</td>
+    <td class="muted">{{.Type}}</td>
+    <td class="muted">{{.Comment}}</td>
+    <td>
+      <form method="post" action="/account/keys/remove">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+        <button class="link" type="submit">remove</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No SSH keys yet.</p>
+{{end}}
+<form method="post" action="/account/keys" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Public key <textarea name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea></label>
+  <button type="submit">Add SSH key</button>
+</form>
 
 <h2>Passkeys</h2>
 {{if .Credentials}}
