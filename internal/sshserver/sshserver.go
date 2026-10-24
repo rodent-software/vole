@@ -28,6 +28,7 @@ import (
 
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/locks"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 )
@@ -52,6 +53,9 @@ type Config struct {
 	LFS *lfs.Store
 	// LFSWarnBytes is handed to pre-receive as the threshold for suggesting LFS.
 	LFSWarnBytes int64
+	// Locks is the Git LFS lock table, keyed by account id. Nil means this server
+	// offers no locking, and `git-lfs-transfer` does not advertise the capability.
+	Locks *locks.Store
 	// Lease is how long a runner may hold a job without a heartbeat.
 	Lease time.Duration
 	// MaxJobsPerRepo bounds how many jobs one repository may have running at once.

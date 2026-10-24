@@ -300,6 +300,26 @@ admin can, and that is audited). The names in the frontmatter — `author` on an
 issue or request — are display fields and carry no authority; the approval path is
 the only name that decides who may land a commit.
 
+### Locking
+
+A file git cannot merge — art, audio, a model, a level — can be reserved before somebody
+edits it. `git lfs lock` works over the same SSH connection as everything else, and while
+a path is held, a push that changes it is refused:
+
+```sh
+git lfs lock art/hero.psd          # now nobody else's push can change that path
+git lfs unlock art/hero.psd        # released
+git lfs locks                      # who is holding what
+```
+
+The refusal is enforced by the server, not by the client's pre-push hook, so it holds for
+a plain `git push` too. An admin can push past a lock, and that override is written to
+`data/audit.log` — otherwise a lock whose holder has left would make a path unpushable
+forever. `/r/<repo>/locks` shows what is held.
+
+Locks are not part of a clone: they live beside the roster in `data/users.db`, because
+they are ephemeral state that must not be resurrected from history.
+
 ## CI
 
 Workflows live in `.vole/workflows/*.yaml`, are validated by the push that introduces

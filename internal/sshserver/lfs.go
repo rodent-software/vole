@@ -69,10 +69,16 @@ func (s *Server) serveLFS(ch ssh.Channel, req *ssh.Request, pathArg, op, user, a
 	t := &lfs.Transfer{
 		Store:     s.cfg.LFS,
 		Repo:      name,
+		RepoID:    m.ID,
 		AccountID: accountID,
 		CanRead:   canRead,
 		CanWrite:  canWrite,
-		Log:       s.cfg.Log,
+		// Releasing somebody else's lock is an admin act, the same rule a force-push
+		// follows: the alternative is a lock nobody can clear once its holder leaves.
+		IsAdmin: role.AtLeast(acl.Admin),
+		Locks:   s.cfg.Locks,
+		Names:   s.cfg.Identity.Name,
+		Log:     s.cfg.Log,
 	}
 	serveErr := t.Serve(op, ch, ch)
 	code := 0

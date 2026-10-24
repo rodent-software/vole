@@ -7,10 +7,10 @@ package lfs
 // uploaded the bytes it names.
 //
 // The wire format is git's pkt-line framing with a JSON-free command set; see
-// git-lfs docs/proposals/ssh_adapter.md. Only what a client needs to move
-// objects is implemented: version, batch, put-object, get-object,
-// verify-object, quit. Locking is not supported, so `locking` is never
-// advertised and a client will not offer it.
+// git-lfs docs/proposals/ssh_adapter.md. Moving objects needs version, batch,
+// put-object, get-object, verify-object and quit; locking adds lock, unlock and
+// list-lock, and is advertised as the `locking` capability — a client will not
+// offer it otherwise (see locks.go).
 
 import (
 	"bufio"
@@ -20,6 +20,8 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+
+	"github.com/rodent-software/vole/internal/locks"
 )
 
 const (
@@ -34,15 +36,27 @@ const (
 
 var errProtocol = errors.New("lfs: protocol error")
 
-// Transfer serves one LFS session. CanRead and CanWrite come from the repo's
-// ACL, resolved by the SSH server from the account that owns the key.
+// Transfer serves one LFS session. CanRead, CanWrite and IsAdmin come from the
+// repo's ACL, resolved by the SSH server from the account that owns the key.
 type Transfer struct {
-	Store     *Store
-	Repo      string
+	Store *Store
+	Repo  string
+	// RepoID is the repository's stable id, which is what a lock is keyed by: a
+	// rename must not release a lock.
+	RepoID    string
 	AccountID string
 	CanRead   bool
 	CanWrite  bool
-	Log       *slog.Logger
+	// IsAdmin lets an account release somebody else's lock. The lock store does not
+	// read ACLs; the session tells it, so the decision stays in one place.
+	IsAdmin bool
+	// Locks is the lock table. Nil means this server offers none, and the `locking`
+	// capability is not advertised.
+	Locks *locks.Store
+	// Names renders an account id as a name for messages. Nil means ids are shown,
+	// which is honest but ugly; the SSH server always supplies one.
+	Names func(accountID string) string
+	Log   *slog.Logger
 }
 
 // Serve runs the session until the client quits or the connection ends. op is
@@ -54,9 +68,16 @@ func (t *Transfer) Serve(op string, r io.Reader, w io.Writer) error {
 	pr := newPktReader(r)
 	pw := newPktWriter(w)
 
-	// Capabilities first: the client reads them before it says anything.
+	// Capabilities first: the client reads them before it says anything. `locking` is
+	// advertised only when there is a lock table, because a client that sees it will
+	// offer `git lfs lock` and expects it to work.
 	if err := pw.pkt("version=1"); err != nil {
 		return err
+	}
+	if t.Locks != nil {
+		if err := pw.pkt("locking"); err != nil {
+			return err
+		}
 	}
 	if err := pw.flush(); err != nil {
 		return err
@@ -98,6 +119,18 @@ func (t *Transfer) Serve(op string, r io.Reader, w io.Writer) error {
 			}
 		case strings.HasPrefix(line, "verify-object "):
 			if err := t.verify(strings.TrimSpace(strings.TrimPrefix(line, "verify-object ")), pr, pw); err != nil {
+				return err
+			}
+		case line == "lock":
+			if err := t.lock(pr, pw); err != nil {
+				return err
+			}
+		case line == "list-lock":
+			if err := t.listLock(op, pr, pw); err != nil {
+				return err
+			}
+		case strings.HasPrefix(line, "unlock "):
+			if err := t.unlock(strings.TrimSpace(strings.TrimPrefix(line, "unlock ")), pr, pw); err != nil {
 				return err
 			}
 		default:

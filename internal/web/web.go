@@ -21,6 +21,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/locks"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 )
@@ -31,6 +32,7 @@ type Web struct {
 	Ident  *identity.Store
 	Runs   *runs.Store
 	LFS    *lfs.Store
+	Locks  *locks.Store
 	Cfg    *config.Config
 	Tmpl   *template.Template
 	Logger func(format string, args ...any)
@@ -141,6 +143,14 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	if err := w.Index.EnsureIssues(m); err == nil {
 		issueCount, _ = w.Index.IssueCount(m.ID)
 	}
+	// Locks are worth a count on the front page: a held lock is the reason somebody's
+	// push was refused, and it is the last place they would think to look.
+	lockCount := 0
+	if w.Locks != nil {
+		if held, err := w.Locks.Paths(m.ID); err == nil {
+			lockCount = len(held)
+		}
+	}
 	var recentRuns []*runs.Run
 	if w.Runs != nil {
 		recentRuns, _ = w.Runs.Recent(m.Name, 8)
@@ -191,6 +201,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Branches     []string
 		IssueCount   int
 		ReleaseCount int
+		LockCount    int
 		Site         string
 		Readme       template.HTML
 		Runs         []*runs.Run
@@ -208,6 +219,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 		Branches:     names,
 		IssueCount:   issueCount,
 		ReleaseCount: releaseCount,
+		LockCount:    lockCount,
 		Site:         site,
 		Readme:       readme,
 		Runs:         recentRuns,

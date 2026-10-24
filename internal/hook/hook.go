@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/locks"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/requests"
 	"github.com/rodent-software/vole/internal/runs"
@@ -67,8 +68,9 @@ func PreReceive(cfg Config) int {
 	// so the gate has to open the repository the same way the server does rather than
 	// assume a directory is a repository.
 	var (
-		acls *access.Store
-		err  error
+		acls      *access.Store
+		lockTable *locks.Store
+		err       error
 	)
 	if cfg.UsersDB != "" {
 		acls, err = access.Open(cfg.UsersDB)
@@ -77,6 +79,14 @@ func PreReceive(cfg Config) int {
 			return 1
 		}
 		defer acls.Close()
+		// The lock table shares that database, so the push path learns what is held
+		// without a second endpoint and without the client's cooperation.
+		lockTable, err = locks.Open(cfg.UsersDB)
+		if err != nil {
+			reject(cfg.Out, "cannot open the lock table: %v", err)
+			return 1
+		}
+		defer lockTable.Close()
 	}
 	// GIT_DIR may be "." — that is what git hands a hook — so the directory is made
 	// absolute before anything is derived from it.
@@ -210,6 +220,30 @@ func PreReceive(cfg Config) int {
 			} else {
 				problems = append(problems, lfsProblems...)
 				printWarnings(cfg.Out, warnings)
+			}
+		}
+
+		// An LFS lock is held on a path, and a push that changes that path is exactly
+		// what the holder asked to be told about. This sits with the integrity checks
+		// rather than with review: a lock is not a review decision, and an admin may
+		// override it, audited, because a lock whose holder has left would otherwise
+		// make a path unpushable forever.
+		if lockTable != nil {
+			held, err := lockTable.Paths(m.ID)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot read the lock table: %v", c.ref, err))
+			} else if lockProblems, err := lockedPathFindings(g, c, held, actorID, who); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot check locks: %v", c.ref, err))
+			} else if len(lockProblems) > 0 {
+				if role.AtLeast(acl.Admin) {
+					for _, p := range lockProblems {
+						auditLine(cfg.AuditPath, fmt.Sprintf("lock override %s by %s in %s: %s",
+							c.ref, actor, m.Name, p))
+						reject(cfg.Out, "admin override, audited: %s", p)
+					}
+				} else {
+					problems = append(problems, lockProblems...)
+				}
 			}
 		}
 

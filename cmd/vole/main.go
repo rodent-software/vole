@@ -27,6 +27,7 @@ import (
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/locks"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/server"
@@ -243,6 +244,7 @@ type stores struct {
 	index *index.Store
 	runs  *runs.Store
 	acls  *access.Store
+	locks *locks.Store
 }
 
 func openStores(cfgPath string) (*stores, error) {
@@ -286,10 +288,21 @@ func openStores(cfgPath string) (*stores, error) {
 		ix.Close()
 		return nil, err
 	}
-	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix, runs: rn, acls: acls}, nil
+	lk, err := locks.Open(cfg.UsersDB())
+	if err != nil {
+		rn.Close()
+		acls.Close()
+		ix.Close()
+		return nil, err
+	}
+	lk.AuditPath = cfg.AuditLog()
+	return &stores{cfg: cfg, repos: rs, ident: ident, index: ix, runs: rn, acls: acls, locks: lk}, nil
 }
 
 func (s *stores) Close() {
+	if s.locks != nil {
+		s.locks.Close()
+	}
 	if s.acls != nil {
 		s.acls.Close()
 	}
@@ -529,6 +542,12 @@ func cmdRepo(args []string) error {
 		// forgetting the cursors lets a new repository of the same name start clean.
 		if st.runs != nil {
 			_ = st.runs.ForgetRepo(f.rest[0])
+		}
+		// A lock is keyed by the repository's stable id, and a lock on a repository
+		// that no longer exists can never be released through the API, so nothing else
+		// would ever clear it.
+		if st.locks != nil && e != nil {
+			_, _ = st.locks.ForgetRepo(e.ID)
 		}
 		fmt.Println("deleted")
 		return nil

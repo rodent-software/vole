@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/index"
 	"github.com/rodent-software/vole/internal/lfs"
+	"github.com/rodent-software/vole/internal/locks"
 	"github.com/rodent-software/vole/internal/pages"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
@@ -34,6 +35,7 @@ type Server struct {
 	Runs     *runs.Store
 	Index    *index.Store
 	LFS      *lfs.Store
+	Locks    *locks.Store
 	Pages    *pages.Server
 	Proxy    *transport.Proxy
 	SSH      *sshserver.Server
@@ -70,6 +72,14 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		return nil, fmt.Errorf("open access rules: %w", err)
 	}
 	acls.AuditPath = cfg.AuditLog()
+	// Locks live in the same database as the roster and the access rules: all three are
+	// keyed by account id and none of them can be rebuilt from git, so they are backed
+	// up and restored together or the ids stop resolving.
+	lockStore, err := locks.Open(cfg.UsersDB())
+	if err != nil {
+		return nil, fmt.Errorf("open locks: %w", err)
+	}
+	lockStore.AuditPath = cfg.AuditLog()
 	rs := repo.New(cfg.ReposDir(), binPath, acls)
 	rs.MaxInputBytes = cfg.ReceiveMaxBytes
 	if n, err := rs.ImportACLs(); err != nil {
@@ -100,6 +110,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		SpoolDir:       cfg.SpoolDir(),
 		RunsDB:         cfg.RunsDB(),
 		Runs:           runStore,
+		Locks:          lockStore,
 		Lease:          cfg.Lease(),
 		MaxJobsPerRepo: cfg.MaxJobsPerRepo,
 		PagesRef:       cfg.PagesRef,
@@ -113,10 +124,11 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		return nil, err
 	}
 	wp.LFS = lfsStore
+	wp.Locks = lockStore
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 
 	s := &Server{
-		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix, LFS: lfsStore,
+		Cfg: cfg, Repos: rs, Identity: ident, Runs: runStore, Index: ix, LFS: lfsStore, Locks: lockStore,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
@@ -160,6 +172,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
 	// A tag may contain "/", so the detail route takes the rest of the path; the
 	// two archive routes are more specific and win for their suffixes.
+	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
 	mux.HandleFunc("GET /r/{name}/releases", w.Releases)
 	mux.HandleFunc("GET /r/{name}/releases/{tag...}", w.ReleaseView)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)
@@ -274,6 +287,9 @@ func (s *Server) Close() error {
 	}
 	if s.Runs != nil {
 		_ = s.Runs.Close()
+	}
+	if s.Locks != nil {
+		_ = s.Locks.Close()
 	}
 	if s.Index != nil {
 		if err := s.Index.Close(); err != nil {

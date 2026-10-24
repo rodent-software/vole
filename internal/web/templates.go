@@ -145,6 +145,7 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <p><a href="/r/{{.Name}}/issues">Issues</a> <span class="muted">({{.IssueCount}})</span></p>
 <p><a href="/r/{{.Name}}/requests">Change requests</a></p>
 <p><a href="/r/{{.Name}}/releases">Releases</a> <span class="muted">({{.ReleaseCount}})</span></p>
+{{if .LockCount}}<p><a href="/r/{{.Name}}/locks">Locks</a> <span class="muted">({{.LockCount}} held)</span></p>{{end}}
 
 <h2>Files</h2>
 {{if .Entries}}
@@ -468,6 +469,33 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 {{template "diff" .}}
 {{else}}
 <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "locks"}}
+{{template "header" .}}
+<h1><a href="/r/{{.Name}}">{{.Name}}</a> · locks</h1>
+<p class="muted">A lock is a claim on one path, held until its holder releases it. It
+exists for files git cannot merge: while it is held, a push that changes that path is
+refused, so two people cannot overwrite each other's work on the same binary.</p>
+<p class="muted">Take and release them with <code>git lfs lock &lt;path&gt;</code> and
+<code>git lfs unlock &lt;path&gt;</code>, or by id with <code>git lfs unlock --id</code>.</p>
+{{if .Problem}}<p class="muted">{{.Problem}}</p>{{end}}
+{{if .Locks}}
+<table>
+  <tr><th>Path</th><th>Held by</th><th>Since</th></tr>
+  {{range .Locks}}
+  <tr>
+    <td><code>{{.Path}}</code></td>
+    <td>{{.Owner}}{{if .Ref}} <span class="muted">on {{.Ref}}</span>{{end}}</td>
+    <td class="muted">{{since .Since.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No path is locked. Nothing is reserving a file, so anybody with write
+access can push a change to anything.</p>
 {{end}}
 {{template "footer" .}}
 {{end}}
