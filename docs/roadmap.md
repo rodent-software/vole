@@ -363,7 +363,12 @@ repository with no workflows is unaffected). The gate evaluates the approved hea
 than a merge commit, since CI runs on what was reviewed. Runs are shown on the repository
 page and on each change request.
 
-✅ **Slice 4 — the runner signs its result.** The party that did the work signs it: at
+✅ ~~**Slice 4 — the runner signs its result.**~~ **Removed** — see [the trust model](#the-trust-model)
+below. The signature was superseded by boundary attribution: it restated the SSH handshake
+for a verifier this deployment does not have, and it was the only place in the system with
+a second, crypto-based answer to "who did this". The text is kept for the reasoning:
+
+*The party that did the work signs it:* at
 finish the runner signs a claim naming the run, the repository, the ref, the SHA, the
 workflow blob, the job, the digest of the pinned steps, the exit code, the log's
 `{oid, size}`, the artifacts it published and its own finishing time, and the server
@@ -407,7 +412,12 @@ not after it.
 following git's way of editing a list (`config --add`, `config --unset-all`,
 `remote set-url --add`) instead of inventing signs.
 
-✅ **Slice 6 — the runner publishes its result, as a signed commit.** A finished
+✅ ~~**Slice 6 — the runner publishes its result, as a signed commit.**~~ **Removed** together
+with slice 4; the record is still a commit the runner pushes, but it is not signed, and what
+`pre-receive` checks is that the record names the account that pushed it. The text is kept
+for the reasoning:
+
+*A finished
 attempt is committed to `refs/heads/vole` by the **runner**:
 `runs/<run id>/<attempt>/record.md` (run, repo, ref, sha, workflow, workflow blob,
 job, steps digest, exit, finish time, signer, key) plus an LFS pointer for the log and
@@ -1002,36 +1012,57 @@ bounds it; proven by `TestReleaseArtifactDownload` and
 or re-pointed ✅ (slice 4; proven by `TestPublishedReleaseIsImmutable`, which drives all
 four refusals through a writer account).
 
-### Deferred — signing and audit
+### The trust model
 
-Dropped from the active roadmap by decision: an instance owns its own keys and its own
-ACL, so a signature over an approval mostly restates what the SSH handshake already
-established. Revisit when an instance is mirrored somewhere its operator does not
-control, or when a third party must verify approvals without trusting the instance.
+**One model, stated once.** Identity is established cryptographically at the SSH handshake
+and resolved to an account by the roster. Every decision about that account is made at one
+boundary — `pre-receive` — and every decision is written to one append-only log,
+`data/audit.log`. Nothing else in the system claims to prove anything.
 
-Measured findings, so the next session does not redo the experiment (git 2.53,
-OpenSSH 10.2):
+That is the whole of it, and it exists as a section because it used to be two answers. A
+runner's result was attributed by a commit signature; an issue's author, a comment's and an
+approval's were attributed by the account whose key pushed. One path was cryptographic and
+lived in the object, three were boundary-based and lived in the instance's word. Keeping
+both meant keeping `allowed_signers` generation, `ssh-keygen -Y find-principals` semantics,
+a `--key` contract in the runner, a key column in the queue, a pre-flight key check before
+every build, and the standing obligation to keep all of that agreeing with the other three.
 
-- `git commit -S` and `git commit-tree -S` both sign with `gpg.format=ssh`, so the
-  roster's keys are the signers and `vole request approve` could sign with one flag.
-- `git verify-commit` against a roster-derived `allowed_signers` accepts any key in the
-  file and does **not** tie the signature to the committer email; identity comes from
-  `ssh-keygen -Y find-principals`, not from the commit.
-- A signature covers a commit, not a file, so the rule would have to be "the commit
-  that last touched `approvals/<account>.json` is signed by that account" — plus a
-  format-version branch to grandfather existing approvals and mandatory signing
-  configuration for every approver.
+**The signature was removed, and the reasoning is worth keeping** because it will be
+proposed again. It lost on three points:
 
-One version of this did turn out to be cheap, and it shipped: a **runner-signed
-commit** carries a run's record (Phase 4 slice 6), because one commit per attempt makes
-"the commit that last touched `runs/<id>/<attempt>/` is signed by the account it names"
-a rule that needs no format version and no extra file. The trigger for doing the same
-for approvals is approval-by-commit-signature, which needs approvers to hold signing
-keys and a grandfather rule for existing approvals.
+- *It restated the handshake.* The runner signs with the key it already pushes with, so a
+  reader learns nothing the SSH channel had not already established — except portability,
+  which is a property nobody in this deployment consumes.
+- *It proved attribution, not truth.* A runner could sign a lie. The roadmap already said
+  so; what it did not say is that a mechanism which nobody verifies is a liability, because
+  it looks like assurance.
+- *It was one path where every other fact had another.* An irregularity in a system whose
+  whole design is "one enforcement point" is not a feature.
 
-If this returns, the cheaper shape is instance-signed push attestations plus a
-`vole verify` that replays the tree-checkable rules from a clone — not mandatory user
-signatures.
+**What replaced it: the push log.** Attribution is the boundary's, so what the instance owes
+a reader is a record of what it decided. `post-receive` writes one line per accepted ref
+update — `push <ref> <old> -> <new> by <name> (<account id>) in <repo>` — into the same log
+as the privileged acts (force-pushes, lock overrides, release rewrites, merges through
+review, roster and ACL changes). It is written in `post-receive` rather than `pre-receive`
+because that is the point at which the refs have actually moved: pre-receive returning 0 is
+a permission, not an event. It cannot fail a push.
+
+Measured, so the next person does not have to redo it (git 2.53, OpenSSH 10.2): `git
+commit -S` and `git commit-tree -S` sign with `gpg.format=ssh`, so the roster's keys could
+sign; `git verify-commit` against a roster-derived `allowed_signers` accepts any key in the
+file and does **not** tie the signature to the committer email, so identity comes from
+`ssh-keygen -Y find-principals` and not from anything the commit says; and a signature
+covers a commit rather than a file, which is why the rule would have had to be "the commit
+that last touched this path is signed by the account it names" — workable, and exactly what
+the run records did.
+
+**The cost, stated plainly:** a clone cannot show who pushed what. A reader of a bare
+repository has to trust that the instance enforced its rules, and that its log is honest.
+That is the trade, and it is the wrong trade for one kind of deployment — an instance
+mirrored somewhere its operator does not control, or a third party who must verify without
+trusting the box. If that arrives, the answer is mandatory signing *for the repositories
+that need it* (`vole acl signing`), implemented once, with a `vole verify` that replays the
+rules from a clone — not a second mechanism kept warm in the meantime.
 
 ### Phase 8 — Operate it
 
@@ -1167,6 +1198,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | `runs-on` labels are pinned at enqueue, and a runner's labels are a claim rather than a grant | Pinning reuses the rule that already governs steps and artifact patterns: a workflow edited after a push must not change what an already-queued job is. That settles the derived-store question too — `run_labels` is queue state, not history, because a finished run's requirement is recoverable from the pinned workflow blob, so `index rebuild` does not restore labels and nothing needs it to. The asymmetry with `--repos` is the interesting part: a runner's labels are a claim about itself, so lying only wins it work it will do badly, while a runner's repository list is enforced by the server because an SSH flag must not become an access-control decision. Both are in the same lease request and neither is trusted for the same reason. Labels are lowercase and validated by `pre-receive` and by the runner with one shared rule, because a label no runner can carry leaves a job queued forever behind an error nobody sees |
 | 2026-10-23 | LFS locking rides the SSH transfer protocol, and the refusal lives in `pre-receive` | The HTTP locking API is a write surface, and this instance has none: HTTP is anonymous read-only. The SSH adapter defines `lock`, `list-lock` and `unlock`, so locking costs no new authentication — the key that pushed is the key that locks. Where the refusal lives is the part worth remembering. git-lfs checks locks on the *client*, which means a plain `git push`, or a client with its hook disabled, walks past a lock entirely — so the rule also sits in `pre-receive`, at the one place this forge enforces everything else. The client-side check becomes a faster error message rather than the authority. Narrow on purpose: only the paths the push writes, so branching and merging untouched history are unaffected. Admin override is audited, for the same reason force-push is: a lock whose holder has left would otherwise make a path unpushable forever |
 | 2026-10-23 | An LFS object is served only through a repository that holds a link to it | The store is content-addressed, so a plain lookup by id let anybody who knew a sha256 read another repository's artifact through a repository whose read rule they passed. Two fixes were available and one was rejected: an oid→repo table would have made the read path depend on derived state, so deleting index.db — which the project promises loses nothing — would have broken every LFS fetch until a rebuild. Hard links into a per-repository namespace keep the promise (the links are reconciled from the refs, so they are rebuildable too) and keep the deduplication (one copy of the bytes, two directory entries). The consequences are the interesting part: pre-receive has to check pointers against the *pushing* repository or a cross-repo pointer passes the push and 404s on clone; the sweep has to walk per repository, which makes it the repair tool as well; and an instance upgrading from the shared pool has no namespaces, so the server runs the link pass on first boot rather than leaving every fetch broken behind an upgrade note |
+| 2026-10-23 | One trust model: attribution at the push boundary, one log of what the boundary decided | The system had two answers to "who did this": runner results were attributed by a commit signature, and issues, comments, approvals and every push by the account whose key the SSH handshake resolved. Keeping both meant keeping allowed_signers generation, find-principals semantics, a --key contract in the runner, a key column in the queue and a pre-flight key check — and the obligation to keep all of it agreeing with the mechanism used everywhere else. The signature lost on three counts: it restated the handshake (the runner signs with the key it already pushes with, so the only thing it added was portability nobody consumes), it proved attribution rather than truth (a runner can sign a lie), and an unverified assurance mechanism is a liability because it looks like security. What replaced it is the thing a trust-the-box model actually requires: a push log. post-receive records one line per accepted ref update — ref, old, new, account, repo — in the same append-only log as the privileged acts, because if attribution is the boundary's then the instance owes a reader a record of its decisions. post-receive and not pre-receive, because pre-receive returning 0 is a permission and post-receive is the event, and it must never fail a push. The cost is stated in the roadmap: a clone can no longer show who pushed what, and that is the wrong trade for an instance mirrored outside its operator's control — at which point the answer is per-repository mandatory signing implemented once, not a second mechanism kept warm |
 
 ## Open questions
 

@@ -1,10 +1,6 @@
 package runs
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/pem"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -14,7 +10,6 @@ import (
 
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/lfs"
-	"golang.org/x/crypto/ssh"
 )
 
 const testRef = "refs/heads/vole"
@@ -30,37 +25,8 @@ func bareRepo(t *testing.T) *gitx.Repo {
 	return gitx.Open(dir)
 }
 
-// ciKey writes an OpenSSH key pair the way a runner has one, and returns the private
-// path, the public path and the fingerprint. git signs a commit with the public key
-// and finds the private half by stripping ".pub".
-func ciKey(t *testing.T) (priv, pub, fingerprint string) {
-	t.Helper()
-	dir := t.TempDir()
-	priv = filepath.Join(dir, "ci")
-	public, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	blk, err := ssh.MarshalPrivateKey(key, "ci")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(priv, pem.EncodeToMemory(blk), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sshPub, err := ssh.NewPublicKey(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(priv+".pub", ssh.MarshalAuthorizedKey(sshPub), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return priv, priv + ".pub", ssh.FingerprintSHA256(sshPub)
-}
-
-// testRecord is what a runner would write for one attempt, minus the key, which the
-// caller supplies so the stated key and the signing key always agree.
-func testRecord(t *testing.T, fingerprint string) Record {
+// testRecord is what a runner would write for one attempt.
+func testRecord(t *testing.T) Record {
 	t.Helper()
 	return Record{
 		RunID:       "01M5MSC3V6Z0Y8Q0R0S0T0V0W0",
@@ -75,7 +41,6 @@ func testRecord(t *testing.T, fingerprint string) Record {
 		Exit:        0,
 		Finished:    time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC),
 		Signer:      "01M5ACCNT00000000000000000X",
-		Key:         fingerprint,
 		OS:          "linux",
 		Arch:        "amd64",
 		Log:         &lfs.Pointer{OID: strings.Repeat("d", 64), Size: 128},
@@ -83,15 +48,13 @@ func testRecord(t *testing.T, fingerprint string) Record {
 	}
 }
 
-// A record survives the trip through git, and the commit that carries it is signed by
-// the runner: that signature is the whole attestation, so it is checked here the way
-// `pre-receive` checks it.
-func TestRecordRoundTripsAsASignedCommit(t *testing.T) {
+// A record survives the trip through git, and the commit that carries it is what a
+// reader follows back to the bytes.
+func TestRecordRoundTripsThroughItsCommit(t *testing.T) {
 	t.Parallel()
 	g := bareRepo(t)
-	_, pub, fp := ciKey(t)
-	want := testRecord(t, fp)
-	commit, err := WriteRecord(g, testRef, want, "keenan", pub, nil)
+	want := testRecord(t)
+	commit, err := WriteRecord(g, testRef, want, "keenan", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,25 +74,6 @@ func TestRecordRoundTripsAsASignedCommit(t *testing.T) {
 	}
 	if got.Commit != commit {
 		t.Fatalf("record names commit %s, want %s", got.Commit, commit)
-	}
-
-	// The allowed-signers file holds only this account's key, which is exactly what the
-	// hook hands git: a good signature is then one this account could have made.
-	line, err := os.ReadFile(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fields := strings.Fields(string(line))
-	allowed := filepath.Join(t.TempDir(), "allowed")
-	if err := os.WriteFile(allowed, []byte(want.Signer+" "+fields[0]+" "+fields[1]+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	principal, fingerprint, err := g.VerifyCommitSignature(commit, allowed)
-	if err != nil {
-		t.Fatalf("the commit is not verifiable: %v", err)
-	}
-	if principal != want.Signer || fingerprint != want.Key {
-		t.Fatalf("signed by %s with %s, want %s with %s", principal, fingerprint, want.Signer, want.Key)
 	}
 
 	// The paths are the documented shape: one file of fields and one pointer per object.
@@ -152,19 +96,6 @@ func TestRecordRoundTripsAsASignedCommit(t *testing.T) {
 	}
 }
 
-// An unsigned record is a claim nobody can check, so it is never written in the first
-// place.
-func TestRecordMustBeSigned(t *testing.T) {
-	t.Parallel()
-	g := bareRepo(t)
-	_, _, fp := ciKey(t)
-	if _, err := WriteRecord(g, testRef, testRecord(t, fp), "keenan", "", nil); err == nil {
-		t.Fatal("a record was written without a signature")
-	} else if !strings.Contains(err.Error(), "signed") {
-		t.Fatalf("error does not say why: %v", err)
-	}
-}
-
 // A record written before the machine was recorded still reads. The two fields are
 // optional rather than required: records are never rewritten, so history that
 // predates a field has to stay readable, and a writer with nothing to say about the
@@ -172,11 +103,10 @@ func TestRecordMustBeSigned(t *testing.T) {
 func TestRecordWithoutMachineStillReads(t *testing.T) {
 	t.Parallel()
 	g := bareRepo(t)
-	_, pub, fp := ciKey(t)
-	rec := testRecord(t, fp)
+	rec := testRecord(t)
 	rec.OS, rec.Arch = "", ""
 
-	commit, err := WriteRecord(g, testRef, rec, "keenan", pub, nil)
+	commit, err := WriteRecord(g, testRef, rec, "keenan", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,13 +153,12 @@ func TestRecordWithoutMachineStillReads(t *testing.T) {
 func TestRecordIsNeverRewrittenButMayBeReapplied(t *testing.T) {
 	t.Parallel()
 	g := bareRepo(t)
-	_, pub, fp := ciKey(t)
-	rec := testRecord(t, fp)
-	first, err := WriteRecord(g, testRef, rec, "keenan", pub, nil)
+	rec := testRecord(t)
+	first, err := WriteRecord(g, testRef, rec, "keenan", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := WriteRecord(g, testRef, rec, "keenan", pub, nil)
+	again, err := WriteRecord(g, testRef, rec, "keenan", nil)
 	if err != nil {
 		t.Fatalf("re-applying the same record failed: %v", err)
 	}
@@ -242,7 +171,7 @@ func TestRecordIsNeverRewrittenButMayBeReapplied(t *testing.T) {
 
 	changed := rec
 	changed.Exit = 1
-	if _, err := WriteRecord(g, testRef, changed, "keenan", pub, nil); err == nil {
+	if _, err := WriteRecord(g, testRef, changed, "keenan", nil); err == nil {
 		t.Fatal("a second, different record for the same attempt was accepted")
 	} else if !strings.Contains(err.Error(), "never rewritten") {
 		t.Fatalf("error does not say why: %v", err)
@@ -254,8 +183,7 @@ func TestRecordIsNeverRewrittenButMayBeReapplied(t *testing.T) {
 func TestCheckPushIsAppendOnly(t *testing.T) {
 	t.Parallel()
 	g := bareRepo(t)
-	_, pub, fp := ciKey(t)
-	commit, err := WriteRecord(g, testRef, testRecord(t, fp), "keenan", pub, nil)
+	commit, err := WriteRecord(g, testRef, testRecord(t), "keenan", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

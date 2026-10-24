@@ -63,11 +63,12 @@ type Record struct {
 	// Finished is the runner's own time for the end of the attempt. The commit
 	// carries its own date as well; they are different facts and both are kept.
 	Finished time.Time
-	// Signer and Key say which account reported this and which of its keys signed.
-	// They are claims by the writer that `pre-receive` checks against the commit's
-	// signature, so a record cannot be re-attributed to somebody else.
+	// Signer names the account that reported this. It is a claim by the writer, and
+	// `pre-receive` is what makes it true: the push must come from that account, so a
+	// record cannot be re-attributed to somebody else. It is not a signature, and it is
+	// not checkable from a clone — attribution in this forge is established at the
+	// boundary and recorded once, not carried in the object.
 	Signer string
-	Key    string
 	// OS and Arch name the machine the runner ran the job on: the operating system
 	// and architecture its binary was built for. They are claims by the writer, so
 	// the signature covers them like every other field, and they are what lets a
@@ -109,7 +110,6 @@ func (r Record) Files() (map[string][]byte, error) {
 	doc.Word("exit", strconv.Itoa(r.Exit))
 	doc.Word("finished", r.Finished.UTC().Format(time.RFC3339))
 	doc.Word("signer", r.Signer)
-	doc.Word("key", r.Key)
 	if r.OS != "" {
 		doc.Word("os", r.OS)
 	}
@@ -150,8 +150,6 @@ func (r Record) Validate() error {
 		return fmt.Errorf("runs: a record must name the steps it ran")
 	case strings.TrimSpace(r.Signer) == "":
 		return fmt.Errorf("runs: a record must name the account that reported it")
-	case strings.TrimSpace(r.Key) == "":
-		return fmt.Errorf("runs: a record must name the key it was signed with")
 	case r.Finished.IsZero():
 		return fmt.Errorf("runs: a record must say when the attempt ended")
 	}
@@ -180,7 +178,7 @@ func (r Record) Same(o Record) bool {
 	if r.RunID != o.RunID || r.Attempt != o.Attempt || r.Repo != o.Repo || r.Ref != o.Ref ||
 		r.SHA != o.SHA || r.Workflow != o.Workflow || r.WorkflowSHA != o.WorkflowSHA ||
 		r.Job != o.Job || r.StepsSHA != o.StepsSHA || r.Exit != o.Exit ||
-		r.Signer != o.Signer || r.Key != o.Key || r.OS != o.OS || r.Arch != o.Arch ||
+		r.Signer != o.Signer || r.OS != o.OS || r.Arch != o.Arch ||
 		!r.Finished.Equal(o.Finished) {
 		return false
 	}
@@ -212,16 +210,12 @@ func StatusOf(exit int) string {
 }
 
 // WriteRecord commits one attempt's record, plus whatever else the same push carries
-// (a tag's release pointers), and moves the ref. The commit is signed with
-// signingKey — an OpenSSH public key file — because the commit is the attestation.
+// (a tag's release pointers), and moves the ref.
 //
 // It is append-only, and idempotent in the one harmless direction: applying the same
 // record for an attempt that already has it changes nothing and reports no commit, so
 // a retried push after a lost race does not fail on its own earlier success.
-func WriteRecord(g *gitx.Repo, ref string, r Record, author, signingKey string, add func(map[string][]byte) error) (string, error) {
-	if strings.TrimSpace(signingKey) == "" {
-		return "", fmt.Errorf("runs: a record must be signed; without a signature it is a claim nobody can check")
-	}
+func WriteRecord(g *gitx.Repo, ref string, r Record, author string, add func(map[string][]byte) error) (string, error) {
 	files, err := r.Files()
 	if err != nil {
 		return "", err
@@ -239,7 +233,7 @@ func WriteRecord(g *gitx.Repo, ref string, r Record, author, signingKey string, 
 			r.RunID, r.Attempt)
 	}
 	msg := fmt.Sprintf("%s: run %s attempt %d: %s", Dir, r.RunID, r.Attempt, StatusOf(r.Exit))
-	return gitx.CommitFilesSigned(g, ref, func(tree map[string][]byte) error {
+	return gitx.CommitFiles(g, ref, func(tree map[string][]byte) error {
 		for path := range files {
 			if _, exists := tree[path]; exists {
 				return fmt.Errorf("runs: %s already exists; a record is never rewritten", path)
@@ -249,7 +243,7 @@ func WriteRecord(g *gitx.Repo, ref string, r Record, author, signingKey string, 
 			tree[path] = content
 		}
 		return nil
-	}, msg, author, signingKey)
+	}, msg, author)
 }
 
 // ReadRecord returns a run's newest recorded attempt, or nil when the run has not
@@ -402,7 +396,6 @@ func readRecord(g *gitx.Repo, runID string, attempt int, found recordFiles) (*Re
 		Exit        int    `yaml:"exit"`
 		Finished    string `yaml:"finished"`
 		Signer      string `yaml:"signer"`
-		Key         string `yaml:"key"`
 		OS          string `yaml:"os"`
 		Arch        string `yaml:"arch"`
 	}
@@ -420,7 +413,7 @@ func readRecord(g *gitx.Repo, runID string, attempt int, found recordFiles) (*Re
 		RunID: runID, Attempt: attempt, Repo: doc.Repo, Ref: doc.Ref, SHA: doc.SHA,
 		Workflow: doc.Workflow, WorkflowSHA: doc.WorkflowSHA, Job: doc.Job,
 		StepsSHA: doc.StepsSHA, Exit: doc.Exit, Finished: finished,
-		Signer: doc.Signer, Key: doc.Key, OS: doc.OS, Arch: doc.Arch, Commit: found.commit,
+		Signer: doc.Signer, OS: doc.OS, Arch: doc.Arch, Commit: found.commit,
 	}
 	log, err := read(logFile)
 	if err != nil {

@@ -2,6 +2,8 @@ package hook
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
 	"github.com/rodent-software/vole/internal/repo"
+	"github.com/rodent-software/vole/internal/runs"
 )
 
 type fixture struct {
@@ -192,5 +195,81 @@ func TestArbitraryRefsRejected(t *testing.T) {
 		if !strings.Contains(out, "only refs/heads/*") {
 			t.Fatalf("%s: unclear message: %s", ref, out)
 		}
+	}
+}
+
+// The push log is the audit trail for an ordinary push: attribution is the boundary's, so
+// what the instance owes a reader is a record of what it decided. One line per accepted
+// ref update, in the same log as the privileged acts.
+func TestPostReceiveRecordsThePush(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	repoDir := filepath.Join(dir, "demo.git")
+	if err := gitx.InitBare(repoDir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	audit := filepath.Join(dir, "audit.log")
+	var out bytes.Buffer
+	code := PostReceive(Config{
+		Actor:     "keenan",
+		ActorID:   "01ACCOUNT",
+		AuditPath: audit,
+		SpoolDir:  filepath.Join(dir, "spool"),
+		RepoDir:   repoDir,
+		In: strings.NewReader(
+			"0000000000000000000000000000000000000000 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa refs/heads/main\n" +
+				"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 0000000000000000000000000000000000000000 refs/heads/gone\n"),
+		Out: &out,
+	})
+	if code != 0 {
+		t.Fatalf("post-receive exited %d: %s", code, out.String())
+	}
+	line, err := os.ReadFile(audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(line)
+	for _, want := range []string{
+		"push refs/heads/main none -> ", "by keenan (01ACCOUNT) in demo",
+		"push refs/heads/gone ", "-> none",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("the push log is missing %q:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "push "); n != 2 {
+		t.Fatalf("%d push lines for two ref updates:\n%s", n, got)
+	}
+	// The CI spool is still written, and a push with no spool is still recorded.
+	if entries, err := runs.Next(filepath.Join(dir, "spool")); err != nil || len(entries) != 2 {
+		t.Fatalf("spool = %d entries, err %v", len(entries), err)
+	}
+	code = PostReceive(Config{
+		Actor: "keenan", AuditPath: audit, RepoDir: repoDir,
+		In:  strings.NewReader("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb refs/heads/main\n"),
+		Out: &out,
+	})
+	if code != 0 {
+		t.Fatalf("a push with no spool dir exited %d", code)
+	}
+}
+
+// A push log that cannot be written must not fail the push: the update already landed, and
+// reporting it as rejected would make the client re-send something that worked.
+func TestPostReceiveSurvivesAnUnwritableLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	repoDir := filepath.Join(dir, "demo.git")
+	if err := gitx.InitBare(repoDir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	code := PostReceive(Config{
+		Actor: "keenan", AuditPath: filepath.Join(dir, "no", "such", "dir", "audit.log"),
+		RepoDir: repoDir,
+		In:      strings.NewReader("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb refs/heads/main\n"),
+		Out:     io.Discard,
+	})
+	if code != 0 {
+		t.Fatalf("an unwritable audit log failed the push (exit %d)", code)
 	}
 }

@@ -10,19 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
 
 const ZeroSHA = "0000000000000000000000000000000000000000"
-
-// signedByRE reads `git verify-commit`'s success line, which is the only place it
-// says which principal and key answered for a signature:
-//
-//	Good "git" signature for keenan with ED25519 key SHA256:abc…
-var signedByRE = regexp.MustCompile(`Good ".*" signature for (\S+) with \S+ key (\S+)`)
 
 // Entry is one record from `git ls-tree` or one line of `git mktree` input.
 type Entry struct {
@@ -269,30 +262,11 @@ func (r *Repo) HashObject(payload []byte) (string, error) {
 // CommitTreeAs commits with a specific author, which is the audit record for a
 // metadata change.
 func (r *Repo) CommitTreeAs(tree, parent, msg, author string) (string, error) {
-	return r.commitTree(tree, parent, msg, author, "")
+	return r.commitTree(tree, parent, msg, author)
 }
 
-// CommitTreeAsSigned is CommitTreeAs with an SSH signature: git writes it into the
-// commit object's gpgsig header, made with signingKey (an OpenSSH *public* key file;
-// the private half has to be where ssh-keygen finds it).
-//
-// The commit then *is* the attestation. Its signature covers the tree — every file of
-// the record — the parents and the message, so one signature carries a run's result
-// and the artifacts it published, with no second claim to keep in step. `pre-receive`
-// verifies it against the roster, so nothing else has to know what a claim was.
-func (r *Repo) CommitTreeAsSigned(tree, parent, msg, author, signingKey string) (string, error) {
-	return r.commitTree(tree, parent, msg, author, signingKey)
-}
-
-func (r *Repo) commitTree(tree, parent, msg, author, signingKey string) (string, error) {
-	args := []string{}
-	if signingKey != "" {
-		// -c options must precede the subcommand.
-		args = append(args, "-c", "gpg.format=ssh", "-c", "user.signingkey="+signingKey,
-			"commit-tree", "-S", tree)
-	} else {
-		args = append(args, "commit-tree", tree)
-	}
+func (r *Repo) commitTree(tree, parent, msg, author string) (string, error) {
+	args := []string{"commit-tree", tree}
 	if parent != "" {
 		args = append(args, "-p", parent)
 	}
@@ -311,28 +285,7 @@ func (r *Repo) commitTree(tree, parent, msg, author, signingKey string) (string,
 }
 
 func (r *Repo) CommitTree(tree, parent, msg string) (string, error) {
-	return r.commitTree(tree, parent, msg, "", "")
-}
-
-// VerifyCommitSignature checks an SSH-signed commit against an allowed-signers file
-// and returns the principal the file matched and the fingerprint of the signing key.
-// An unsigned commit, or one signed by a key the file does not list, is an error
-// carrying git's own explanation.
-func (r *Repo) VerifyCommitSignature(commit, allowedSigners string) (principal, fingerprint string, err error) {
-	out, errs, runErr := r.run(nil, "-c", "gpg.format=ssh",
-		"-c", "gpg.ssh.allowedSignersFile="+allowedSigners, "verify-commit", commit)
-	text := strings.TrimSpace(string(out) + string(errs))
-	if runErr != nil {
-		if text == "" {
-			text = "not signed (git verify-commit said nothing, which is what an unsigned commit looks like)"
-		}
-		return "", "", fmt.Errorf("%s", text)
-	}
-	// Good "git" signature for <principal> with ED25519 key SHA256:<fp>
-	if m := signedByRE.FindStringSubmatch(text); m != nil {
-		return m[1], m[2], nil
-	}
-	return "", "", fmt.Errorf("%s", text)
+	return r.commitTree(tree, parent, msg, "")
 }
 
 // LastTouchedByPath reports, for every path under dir reachable from rev, the newest

@@ -129,7 +129,9 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if run.Status != runs.StatusSuccess {
 		countsWhy = "only a successful run counts as a check"
 	} else if att == nil {
-		countsWhy = "this result is unsigned, so it cannot count as a check"
+		// A finished run always has a record — the gate refuses a finish without one — so
+		// this is a row that lost its evidence, not a weak result.
+		countsWhy = "this run has no record of who reported it, so it cannot count as a check"
 	} else if ac != nil && !ac.CanReport(att.Signer) {
 		countsWhy = signer + " is not a runner for this repository, so this result does not count as a check"
 	} else {

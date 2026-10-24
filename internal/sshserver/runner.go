@@ -114,13 +114,11 @@ type runnerReply struct {
 	Run   *runnerJob `json:"run,omitempty"`
 	OK    bool       `json:"ok"`
 	Lease int        `json:"lease,omitempty"`
-	// Who am I: the account this channel authenticated as, and the fingerprints of
-	// its keys. A runner answers "ping" with these so it can check, before it runs
-	// anything, that the key it is going to sign with is one the server will accept.
-	// Learning that after a ten-minute build is too late to be useful.
-	Account string   `json:"account,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Keys    []string `json:"keys,omitempty"`
+	// Who am I: the account this channel authenticated as. A runner answers "ping" with
+	// this so it can say whose results it will be reporting, and so a --repos filter can
+	// be checked against what the account may run.
+	Account string `json:"account,omitempty"`
+	Name    string `json:"name,omitempty"`
 	// Repos are the repositories this account may run jobs for, sent with "ping" so
 	// a runner started with --repos can find out at startup that its filter matches
 	// nothing — a typo it would otherwise discover as a permanently idle runner —
@@ -342,9 +340,8 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				continue
 			}
 			attested, err := cfg.Runs.RecordAttestation(run.ID, owner, runs.Attestation{
-				Signer:      rec.Signer,
-				Fingerprint: rec.Key,
-				CommitID:    rec.Commit,
+				Signer:   rec.Signer,
+				CommitID: rec.Commit,
 			}, now)
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
@@ -360,16 +357,13 @@ func (s *Server) serveRunner(ch ssh.Channel, user, accountID string) {
 				continue
 			}
 			cfg.Log.Info("run finished", "user", user, "run", run.ID, "exit", rec.Exit,
-				"signer", rec.Signer, "key", rec.Key, "commit", rec.Commit, "recorded", ok)
+				"signer", rec.Signer, "commit", rec.Commit, "recorded", ok)
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":
 			reply := runnerReply{Op: "ping", OK: true, Account: accountID}
 			if acct, aerr := cfg.Identity.Find(accountID); aerr == nil && acct != nil {
 				reply.Name = acct.Name
-				for _, k := range acct.Keys {
-					reply.Keys = append(reply.Keys, k.Fingerprint)
-				}
 			}
 			// What this account may run, so a runner started with --repos can say at
 			// startup that its filter matches nothing rather than idling in silence.

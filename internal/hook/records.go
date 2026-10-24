@@ -20,12 +20,9 @@ package hook
 
 import (
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/rodent-software/vole/internal/acl"
 	"github.com/rodent-software/vole/internal/gitx"
-	"github.com/rodent-software/vole/internal/identity"
 	"github.com/rodent-software/vole/internal/runs"
 )
 
@@ -47,16 +44,6 @@ func recordFindings(g *gitx.Repo, c change, a *acl.ACL, actor, actorID, repoName
 				"An admin can allow that account with `vole acl runners %s --add %s`",
 			c.ref, actor, repoName, people, repoName, actor))
 	}
-	keys, err := rosterKeys(usersDB, actorID)
-	if err != nil {
-		return append(problems, fmt.Sprintf("%s: cannot check who %s is, refusing the record: %v", c.ref, actor, err))
-	}
-	signers, err := allowedSigners(keys, actorID)
-	if err != nil {
-		return append(problems, fmt.Sprintf("%s: %v", c.ref, err))
-	}
-	defer os.Remove(signers)
-
 	if runsDB == "" {
 		return append(problems, fmt.Sprintf(
 			"%s: this instance has no run queue, so a run result has nothing to be a result of", c.ref))
@@ -68,14 +55,17 @@ func recordFindings(g *gitx.Repo, c change, a *acl.ACL, actor, actorID, repoName
 	defer store.Close()
 
 	for _, rec := range added {
-		problems = append(problems, recordProblems(g, store, signers, rec, actor, actorID, repoName)...)
+		problems = append(problems, recordProblems(g, store, rec, actor, actorID, repoName)...)
 	}
 	return problems
 }
 
-// recordProblems checks one added record against the account that pushed it, the
-// signature on the commit that carries it, and the job the queue handed out.
-func recordProblems(g *gitx.Repo, store *runs.Store, signers string, rec runs.Record, actor, actorID, repoName string) []string {
+// recordProblems checks one added record against the account that pushed it and the job
+// the queue handed out. Attribution is the boundary's: the record has to name the
+// account that pushed it, and that is the same rule an issue's author and an approval's
+// owner follow. There is no signature to check, because there is no signature anywhere
+// else either.
+func recordProblems(g *gitx.Repo, store *runs.Store, rec runs.Record, actor, actorID, repoName string) []string {
 	where := runs.RecordPath(rec.RunID, rec.Attempt)
 	var out []string
 
@@ -87,24 +77,10 @@ func recordProblems(g *gitx.Repo, store *runs.Store, signers string, rec runs.Re
 				"a runner reports its own results", where, rec.Signer, actor))
 	}
 
-	// The signature is the attestation, so this is the check the record exists for.
-	// The allowed-signers file holds only this account's keys, so a good signature is
-	// one this account could have made.
+	// The record has to be in a commit, because the commit is what the branch carries and
+	// what a reader follows back to the bytes.
 	if rec.Commit == "" {
 		out = append(out, fmt.Sprintf("%s: the commit that adds the record could not be found", where))
-	} else if principal, fp, err := g.VerifyCommitSignature(rec.Commit, signers); err != nil {
-		out = append(out, fmt.Sprintf(
-			"%s: the commit %s that carries this record is not signed by a key of %s (%s)",
-			where, short(rec.Commit), actor, err))
-	} else {
-		if principal != actorID {
-			out = append(out, fmt.Sprintf(
-				"%s: the signature names %s, not %s", where, principal, actor))
-		}
-		if rec.Key != fp {
-			out = append(out, fmt.Sprintf(
-				"%s: the record names key %s but the commit was signed with %s", where, rec.Key, fp))
-		}
 	}
 
 	if rec.Repo != repoName {
@@ -134,62 +110,6 @@ func recordProblems(g *gitx.Repo, store *runs.Store, signers string, rec runs.Re
 				"(it must name the commit, workflow and job it was handed)", where, rec.RunID))
 	}
 	return out
-}
-
-// allowedSigners writes an OpenSSH allowed-signers file holding one account's keys,
-// with the account id as the principal. It is the whole identity rule for a signed
-// commit: a signature verifies only if one of these keys made it, and the principal
-// git reports is the account, not whatever name the commit claims.
-//
-// The file is temporary because it is per-push state, not configuration: the roster is
-// the configuration.
-func allowedSigners(keys []identity.Key, principal string) (string, error) {
-	var b strings.Builder
-	for _, k := range keys {
-		f := strings.Fields(k.Line)
-		if len(f) < 2 {
-			continue
-		}
-		fmt.Fprintf(&b, "%s %s %s\n", principal, f[0], f[1])
-	}
-	if b.Len() == 0 {
-		return "", fmt.Errorf("%s has no keys a commit could be signed with", principal)
-	}
-	f, err := os.CreateTemp("", "vole-allowed-signers-*")
-	if err != nil {
-		return "", err
-	}
-	if _, err := f.WriteString(b.String()); err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
-}
-
-// rosterKeys loads the keys the account holds now. A retired key cannot report, which
-// is the point of retiring it.
-func rosterKeys(usersDB, accountID string) ([]identity.Key, error) {
-	if usersDB == "" {
-		return nil, fmt.Errorf("this instance has no roster, so a record cannot be attributed to anybody")
-	}
-	store, err := identity.Open(usersDB)
-	if err != nil {
-		return nil, err
-	}
-	defer store.Close()
-	acct, err := store.Find(accountID)
-	if err != nil {
-		return nil, err
-	}
-	if acct == nil {
-		return nil, fmt.Errorf("no account %s", accountID)
-	}
-	return acct.Keys, nil
 }
 
 // describe renders a run's queue state for a refusal.

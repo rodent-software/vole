@@ -10,7 +10,8 @@ Vole turns a git repo into a fully functional software forge.
 - Replicated issues, change requests, and ACLs stored as git objects
 - Integrated LFS support for release artifacts and CI / CD logs
 - Every repo is a hosted website for landing pages and docs
-- Asymmetric keys and digital signatures keep every change auditable
+- One auditable path: keys authenticate every push, one gate decides, one log records what
+  it decided
 
 ## Roadmap
 
@@ -49,7 +50,7 @@ Working today:
   page with its patch, and a change request with the diff that would land
 - CI: workflows in `.vole/workflows/*.yaml`, validated by the push that introduces
   them. A push queues jobs; `vole runner` leases one over SSH with the same key, runs
-  the shell steps, uploads the attempt's log and signs the result. A job can declare `artifacts:`
+  the shell steps, uploads the attempt's log and commits its record. A job can declare `artifacts:`
   (path patterns), which the runner uploads and the run page serves. Protected
   branches can require green checks as well as approvals. One runner pool serves
   every repository on the instance, an idle runner parks on the queue instead of
@@ -72,15 +73,30 @@ Working today:
   `<repo>.<pages_domain>`, straight out of git — no export step, ETags from blob
   shas, `304`s for unchanged pages. `vole pages deploy <dir>` publishes a build
   directory as a snapshot, `status` reports what is live, `unpublish` takes it down
-- One secret on disk: the SSH host key. There is no instance signing key, because a
-  statement only the box can check is worth nothing to a mirror — a run's result is
-  signed by the runner that produced it
+- One secret on disk: the SSH host key. Nothing the instance writes is signed, because a
+  statement only the box can check is worth nothing to anyone else
 
-Not yet: LFS locking, and retention for run artifacts (they live as long as the run
-does).
-Signature verification is deferred,
-not planned: the SSH handshake already establishes who pushed, so signing approvals
-would restate it for a verifier this deployment does not have (see the roadmap).
+Not yet: retention for run artifacts (they live as long as the run does).
+
+### The trust model
+
+One model, everywhere: **identity is established cryptographically at the SSH handshake
+and resolved to an account by the roster; every decision about that account is made at one
+boundary (`pre-receive`) and written to one append-only log (`data/audit.log`).** Nothing
+else in the system claims to prove anything.
+
+So `git commit -S` is not required and not checked: a signature would restate the
+handshake, it cannot bind a signature to an author (git's verifier reports a principal, not
+a committer), and making it mandatory would tax every contributor to authenticate the least
+contentious artefact in the system. The same goes for approvals, comments and CI results —
+each is attributed by the account whose key pushed it.
+
+What that buys is coherence rather than offline proof: a clone of a repository cannot, by
+itself, show who pushed what. What the instance owes in exchange is a complete record, so
+every accepted push is logged with its actor, and so is every privileged act —
+force-pushes, lock overrides, release rewrites, merges through review and roster changes.
+The trade is written down in the roadmap, and it is the wrong one for an instance that gets
+mirrored somewhere its operator does not control.
 
 ## Try it
 
@@ -445,24 +461,19 @@ server wrote, and the runner is the party that can be held to it. `/r/<repo>/run
 serves it, `?attempt=N` picks one attempt out of a retried job, and an attempt whose
 runner was killed has no log at all.
 
-A runner publishes every result it reports, as a signed commit. When an attempt ends
-the runner commits `runs/<run id>/<attempt>/` — the record (repo, ref, SHA, the
-workflow blob, the digest of the pinned steps, the exit code, the finish time) plus a
+A runner publishes every result it reports. When an attempt ends the runner commits
+`runs/<run id>/<attempt>/` — the record (repo, ref, SHA, the workflow blob, the digest of
+the pinned steps, the exit code, the finish time, who reported it and the machine) plus a
 pointer to the log and one per artifact — together with any release pointers the build
-published, and pushes that once. `git commit -S` signs it with the runner's key, so the
-signature covers the record and the objects it names, and the push is what
-`pre-receive` checks: the account must be on the repository's runner allowlist
-(`vole acl runners`), the commit must be signed by that account's key, and the record
-must describe the job that account was leased. The server writes none of it — a record
-it created would be the box vouching for a party — so nothing here can be forged by the
-instance, and a clone can verify the result without asking it. `vole runner --key`
-defaults to the `-i` of `$VOLE_SSH_COMMAND`/`$GIT_SSH_COMMAND`, else
-`~/.ssh/id_ed25519`, and the runner refuses to start if that key is not one its account
-holds. The run page names the account, the key and the commit.
+published, and pushes that once. The push is what `pre-receive` checks: the account must
+be on the repository's runner allowlist (`vole acl runners`), the record must name that
+account, and it must describe the job that account was leased. The run page names the
+account and links the commit that carries the record.
 
-What a signature does not buy is truth: a runner can still lie about an exit code.
-It buys accountability — the record is attributable to a party other than the
-instance, which an instance-signed record never could be.
+So the record is not a signed statement, and it does not need to be: attribution in this
+forge is established at the push boundary, once, the same way an issue's author or an
+approval's owner is — see [the trust model](#the-trust-model). What the instance owes in
+exchange is the record of its own decision, which the push log keeps.
 
 A result counts only if the host allowed the account that reported it.
 `vole acl runners <demo> ci-runner-1` names the accounts whose builds this repository
@@ -690,10 +701,10 @@ the instance is running; copying `users.db` by hand can miss rows the database h
 not checkpointed yet. Losing the roster means re-adding keys, not losing
 repositories — nothing in it is secret, so a copied file leaks nothing.
 
-The host key is the only secret the instance holds. There is no instance signing key:
-nothing an instance writes is signed by the instance, because a signature that can only
-be checked by trusting the machine that made it is not evidence. Results are signed by
-the runner that ran them, and they verify against keys people hold.
+The host key is the only secret the instance holds. Nothing is signed: not results, not
+approvals, not pushes. Attribution comes from the SSH handshake, enforcement from
+`pre-receive`, and evidence from `data/audit.log` — one of each, deliberately, so there is
+no second path that can drift from the first.
 
 Run everything before pushing:
 

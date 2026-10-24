@@ -19,11 +19,10 @@ import (
 	"github.com/rodent-software/vole/internal/issues"
 	"github.com/rodent-software/vole/internal/repo"
 	"github.com/rodent-software/vole/internal/runs"
-	"golang.org/x/crypto/ssh"
 )
 
-// recordFixture is everything a record push needs: a repository, a roster with real
-// keys, an ACL naming one allowed runner, and a queue with a leased job to report on.
+// recordFixture is everything a record push needs: a repository, a roster, an ACL naming
+// one allowed runner, and a queue with a leased job to report on.
 type recordFixture struct {
 	t        *testing.T
 	dir      string
@@ -32,8 +31,6 @@ type recordFixture struct {
 	runsDB   string
 	runnerID string
 	otherID  string
-	runKey   string // private key path; the .pub sits beside it
-	otherKey string
 	run      *runs.Run
 	current  string // the metadata branch's tip, as the fixture has pushed it
 }
@@ -56,20 +53,22 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	for _, u := range []struct {
 		name string
 		into *string
-		key  *string
 	}{
-		{"runner", &f.runnerID, &f.runKey},
-		{"other", &f.otherID, &f.otherKey},
+		{"runner", &f.runnerID},
+		{"other", &f.otherID},
 	} {
 		acct, err := ident.Create(u.name, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
-		keyPath, pub := writeKey(t, filepath.Join(dir, u.name))
+		// A key is still needed for the account to be a plausible pusher; nothing signs
+		// with it, but the roster refuses an account with no key at some call sites and
+		// the fixture should look like an instance.
+		_, pub := writeKey(t, filepath.Join(dir, u.name))
 		if _, err := ident.AddKey(acct.ID, pub, "test"); err != nil {
 			t.Fatal(err)
 		}
-		*u.into, *u.key = acct.ID, keyPath
+		*u.into = acct.ID
 	}
 
 	acls, err := access.Open(usersDB)
@@ -139,29 +138,21 @@ func writeKey(t *testing.T, base string) (string, string) {
 
 // record is a well-formed record for the fixture's leased job, with the attempt and
 // signer the caller asks for.
-func (f *recordFixture) record(attempt int, signer, keyPath string) runs.Record {
+func (f *recordFixture) record(attempt int, signer string) runs.Record {
 	f.t.Helper()
-	line, err := os.ReadFile(keyPath + ".pub")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	pub, _, _, _, err := ssh.ParseAuthorizedKey(line)
-	if err != nil {
-		f.t.Fatal(err)
-	}
 	return runs.Record{
 		RunID: f.run.ID, Attempt: attempt, Repo: "demo", Ref: f.run.Ref, SHA: f.run.SHA,
 		Workflow: f.run.Workflow, WorkflowSHA: f.run.WorkflowSHA, Job: f.run.Job,
 		StepsSHA: f.run.StepsSHA, Exit: 0, Finished: time.Now().UTC(),
-		Signer: signer, Key: ssh.FingerprintSHA256(pub),
+		Signer: signer,
 	}
 }
 
 // push writes a record on top of the branch and returns the new tip.
-func (f *recordFixture) push(rec runs.Record, signingKey string) string {
+func (f *recordFixture) push(rec runs.Record) string {
 	f.t.Helper()
 	g := f.repo.Git()
-	commit, err := runs.WriteRecord(g, issues.Ref, rec, "runner", signingKey, nil)
+	commit, err := runs.WriteRecord(g, issues.Ref, rec, "runner", nil)
 	if err != nil {
 		f.t.Fatalf("writing the record: %v", err)
 	}
@@ -196,17 +187,17 @@ func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 
-	// The allowed runner reports its attempt: accepted, because the record is signed by
-	// its own key and describes the job it was leased.
-	old := f.push(f.record(1, f.runnerID, f.runKey), f.runKey+".pub")
+	// The allowed runner reports its attempt: accepted, because it names the account
+	// that pushed it and describes the job it was leased.
+	old := f.push(f.record(1, f.runnerID))
 	if code, out := f.preReceive("runner", f.runnerID, old, f.current); code != 0 {
 		t.Fatalf("an allowed runner's record was refused:\n%s", out)
 	}
 
 	// A writer who is not on the runners list cannot report at all, even with a record
 	// of its own making: whose build the host believes is the allowlist's question.
-	other := f.record(2, f.otherID, f.otherKey)
-	old = f.push(other, f.otherKey+".pub")
+	other := f.record(2, f.otherID)
+	old = f.push(other)
 	code, out := f.preReceive("other", f.otherID, old, f.current)
 	if code == 0 {
 		t.Fatalf("a non-runner's record was accepted:\n%s", out)
@@ -216,42 +207,17 @@ func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
 	}
 }
 
-func TestARecordMustBeSignedByTheAccountThatReportsIt(t *testing.T) {
+// The record has to name the account that pushed it. That is the whole attribution rule
+// now — the same one an issue's author and an approval's owner follow — so a record
+// re-attributing itself to somebody else is refused at the boundary, and there is no
+// second mechanism to disagree with it later.
+func TestARecordCannotBeAttributedToAnotherAccount(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 
-	// Signed by the other account's key while claiming to be the runner: the signature
-	// is the attestation, so a record whose signer cannot prove it is refused.
-	g := f.repo.Git()
-	rec := f.record(1, f.runnerID, f.otherKey)
-	commit, err := runs.WriteRecord(g, issues.Ref, rec, "runner", f.otherKey+".pub", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.UpdateRef(issues.Ref, commit); err != nil {
-		t.Fatal(err)
-	}
-	code, out := f.preReceive("runner", f.runnerID, "", commit)
-	if code == 0 {
-		t.Fatalf("a record signed by another account was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "not signed by a key of") {
-		t.Fatalf("the refusal should name the signature:\n%s", out)
-	}
-
-	// A record that names somebody else as its reporter, pushed by the runner, is the
-	// same forgery from the other side.
-	f2 := newRecordFixture(t)
-	g2 := f2.repo.Git()
-	rec2 := f2.record(1, f2.otherID, f2.runKey)
-	commit2, err := runs.WriteRecord(g2, issues.Ref, rec2, "runner", f2.runKey+".pub", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g2.UpdateRef(issues.Ref, commit2); err != nil {
-		t.Fatal(err)
-	}
-	code, out = f2.preReceive("runner", f2.runnerID, "", commit2)
+	rec := f.record(1, f.otherID)
+	old := f.push(rec)
+	code, out := f.preReceive("runner", f.runnerID, old, f.current)
 	if code == 0 {
 		t.Fatalf("a record naming another account was accepted:\n%s", out)
 	}
@@ -260,11 +226,13 @@ func TestARecordMustBeSignedByTheAccountThatReportsIt(t *testing.T) {
 	}
 }
 
-func TestAnUnsignedRecordIsRefused(t *testing.T) {
+// An unsigned record is now simply a record: attribution is the boundary's, and there is
+// no signature anywhere else in the system for it to be inconsistent with.
+func TestARecordNeedsNoSignature(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	g := f.repo.Git()
-	files, err := f.record(1, f.runnerID, f.runKey).Files()
+	files, err := f.record(1, f.runnerID).Files()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,19 +240,15 @@ func TestAnUnsignedRecordIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit, err := g.CommitTreeAs(tree, "", "runs: a result nobody signed", "runner")
+	commit, err := g.CommitTreeAs(tree, "", "runs: run "+f.run.ID+" attempt 1: success", "runner")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := g.UpdateRef(issues.Ref, commit); err != nil {
 		t.Fatal(err)
 	}
-	code, out := f.preReceive("runner", f.runnerID, "", commit)
-	if code == 0 {
-		t.Fatalf("an unsigned record was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "is not signed") {
-		t.Fatalf("the refusal should say the commit is unsigned:\n%s", out)
+	if code, out := f.preReceive("runner", f.runnerID, "", commit); code != 0 {
+		t.Fatalf("an unsigned record was refused:\n%s", out)
 	}
 }
 
@@ -292,7 +256,7 @@ func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
 	g := f.repo.Git()
-	f.push(f.record(1, f.runnerID, f.runKey), f.runKey+".pub")
+	f.push(f.record(1, f.runnerID))
 	oldTip := f.current
 
 	// Editing the record of an attempt is a rewrite of evidence.
@@ -321,15 +285,15 @@ func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
 	}
 }
 
+// The record has to describe the job the queue handed *that* account. Without this an
+// allowed runner could invent attempt 99 for a run that already finished and have the
+// next rebuild believe it.
 func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
 	t.Parallel()
 	f := newRecordFixture(t)
-
-	// An attempt number the queue is not on: a runner cannot invent attempt 99 for a
-	// finished run and have the next rebuild believe it.
 	g := f.repo.Git()
-	rec := f.record(99, f.runnerID, f.runKey)
-	commit, err := runs.WriteRecord(g, issues.Ref, rec, "runner", f.runKey+".pub", nil)
+	rec := f.record(99, f.runnerID)
+	commit, err := runs.WriteRecord(g, issues.Ref, rec, "runner", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,54 +306,5 @@ func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
 	}
 	if !strings.Contains(out, "attempt") {
 		t.Fatalf("the refusal should name the attempt:\n%s", out)
-	}
-}
-
-// A record added in a signed commit and then edited by an unsigned one inside the same
-// push must be refused. The bytes at the tip are what a reader trusts, so the commit
-// that *last touched* them is the one whose signature has to verify — an edit hidden
-// behind a signed add is exactly the forgery a signature is supposed to stop.
-func TestARecordEditedAfterASignedAddIsRefused(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-	g := f.repo.Git()
-	rec := f.record(1, f.runnerID, f.runKey)
-	files, err := rec.Files()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := gitx.WriteFlatTree(g, files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signedAdd, err := g.CommitTreeAsSigned(tree, "", "runs: run "+rec.RunID+" attempt 1: success",
-		"runner", f.runKey+".pub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The same record, rewritten by an unsigned commit that says the job failed.
-	edited := map[string][]byte{}
-	for path, content := range files {
-		edited[path] = content
-	}
-	recordPath := runs.RecordPath(rec.RunID, 1) + "/record.md"
-	edited[recordPath] = []byte(strings.Replace(string(edited[recordPath]), "exit: 0", "exit: 1", 1))
-	editedTree, err := gitx.WriteFlatTree(g, edited)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unsignedEdit, err := g.CommitTreeAs(editedTree, signedAdd, "runs: an edit", "runner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.UpdateRef(issues.Ref, unsignedEdit); err != nil {
-		t.Fatal(err)
-	}
-	code, out := f.preReceive("runner", f.runnerID, "", unsignedEdit)
-	if code == 0 {
-		t.Fatalf("an unsigned edit behind a signed add was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "is not signed") {
-		t.Fatalf("the refusal should say the commit that carries the record is unsigned:\n%s", out)
 	}
 }

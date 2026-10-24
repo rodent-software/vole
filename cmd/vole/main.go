@@ -882,10 +882,13 @@ func cmdHook(args []string) error {
 	}
 	if args[0] == "post-receive" {
 		hook.PostReceive(hook.Config{
-			RepoDir:  dir,
-			SpoolDir: os.Getenv("VOLE_SPOOL"),
-			In:       os.Stdin,
-			Out:      os.Stderr,
+			RepoDir:   dir,
+			Actor:     os.Getenv("VOLE_ACTOR"),
+			ActorID:   os.Getenv("VOLE_ACTOR_ID"),
+			AuditPath: os.Getenv("VOLE_AUDIT"),
+			SpoolDir:  os.Getenv("VOLE_SPOOL"),
+			In:        os.Stdin,
+			Out:       os.Stderr,
 		})
 		return nil
 	}

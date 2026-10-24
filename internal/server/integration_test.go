@@ -2701,15 +2701,15 @@ jobs:
 		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
 	}
 
-	// The result is a signed commit the runner pushed, and it is checkable afterwards:
-	// the record names this job, its log and its outcome, and the commit verifies
-	// under the account that ran it. The page says who, and it is the runner rather
-	// than the instance.
+	// The result is a commit the runner pushed: the record names this job, its log and
+	// its outcome, and the queue mirrors who reported it and which commit carries it.
+	// Attribution is the boundary's — the push had to come from that account — and it
+	// is recorded once, in the push log, rather than carried as a signature.
 	att, err := f.srv.Runs.Attestation(done.ID)
 	if err != nil || att == nil {
 		t.Fatalf("no attestation on the run: %v", err)
 	}
-	if att.Signer == "" || att.Fingerprint == "" || att.CommitID == "" {
+	if att.Signer == "" || att.CommitID == "" {
 		t.Fatalf("attestation is not attributed: %+v", att)
 	}
 	m, err := f.srv.Repos.Open(f.repo)
@@ -2723,10 +2723,9 @@ jobs:
 	if rec.Log == nil || rec.Log.OID != done.LogOID || rec.Exit != 0 || rec.Job != done.Job {
 		t.Fatalf("the record does not describe the run: %+v", rec)
 	}
-	// The signature is the attestation: verify the commit the way a reader would.
-	verifyCommit(t, f, m, att.CommitID, att.Signer)
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "attested by") {
-		t.Fatalf("the run page does not say who attested it:\n%s", page)
+	// Attribution is the boundary's, and the page says who it accepted the result from.
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") {
+		t.Fatalf("the run page does not say who reported the result:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
@@ -2804,14 +2803,13 @@ jobs:
 		t.Fatalf("no attestation in the queue: %v", err)
 	}
 	// The queue mirrors the record, and the record is the one on the branch: same
-	// attempt, same signer, same key, same commit.
-	if rec.Signer != att.Signer || rec.Key != att.Fingerprint || rec.Attempt != done.Attempts {
+	// attempt, same reporter, same commit.
+	if rec.Signer != att.Signer || rec.Attempt != done.Attempts {
 		t.Fatalf("record = %+v, attestation = %+v", rec, att)
 	}
 	if rec.Commit != att.CommitID {
 		t.Fatalf("the record is in commit %q but the queue says %q", rec.Commit, att.CommitID)
 	}
-	verifyCommit(t, f, m, rec.Commit, rec.Signer)
 
 	// Portability, measured: a clone carries the record with it.
 	clone := filepath.Join(t.TempDir(), "carried.git")
@@ -2868,8 +2866,7 @@ jobs:
 	if err != nil || restoredAtt == nil {
 		t.Fatalf("the attestation was not restored: %v", err)
 	}
-	if restoredAtt.Signer != att.Signer || restoredAtt.CommitID != att.CommitID ||
-		restoredAtt.Fingerprint != att.Fingerprint {
+	if restoredAtt.Signer != att.Signer || restoredAtt.CommitID != att.CommitID {
 		t.Fatalf("restored attestation = %+v", restoredAtt)
 	}
 
@@ -3050,37 +3047,6 @@ func (f *fixture) runOnceAs(t *testing.T, keyPath string) {
 // signature has to verify under a key of the account that reported the result, and the
 // principal git names has to be that account. It is the same check `pre-receive` makes,
 // run from the reading side.
-func verifyCommit(t *testing.T, f *fixture, m *repo.Meta, commit, accountID string) {
-	t.Helper()
-	acct, err := f.srv.Identity.Find(accountID)
-	if err != nil || acct == nil {
-		t.Fatalf("no account %s: %v", accountID, err)
-	}
-	var b strings.Builder
-	for _, k := range acct.Keys {
-		fields := strings.Fields(k.Line)
-		if len(fields) >= 2 {
-			fmt.Fprintf(&b, "%s %s %s\n", accountID, fields[0], fields[1])
-		}
-	}
-	path := filepath.Join(t.TempDir(), "allowed")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	principal, fingerprint, err := m.Git().VerifyCommitSignature(commit, path)
-	if err != nil {
-		t.Fatalf("the record's commit is not signed by %s: %v", accountID, err)
-	}
-	if principal != accountID {
-		t.Fatalf("signed by principal %q, want %q", principal, accountID)
-	}
-	if !strings.HasPrefix(fingerprint, "SHA256:") {
-		t.Fatalf("fingerprint = %q", fingerprint)
-	}
-}
-
-// cfgFile writes a config that points at this fixture's data directory, so a test can
-// run the CLI the way an operator would next to the running server.
 func (f *fixture) cfgFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vole.toml")

@@ -9,7 +9,6 @@ package sshserver
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -62,20 +61,6 @@ func (c *runnerConn) call(req runnerRequest) runnerReply {
 	return rep
 }
 
-// fingerprintOf is the key id a record names, read from the .pub the harness wrote.
-func fingerprintOf(t *testing.T, keyPath string) string {
-	t.Helper()
-	line, err := os.ReadFile(keyPath + ".pub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, _, _, _, err := ssh.ParseAuthorizedKey(line)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ssh.FingerprintSHA256(pub)
-}
-
 // leaseRun enqueues one job and leases it, returning the queue's view of the run and
 // the job the runner was handed.
 func (h *harness) leaseRun(t *testing.T, c *runnerConn, jobName string) (*runs.Run, *runnerJob) {
@@ -125,9 +110,9 @@ func (h *harness) publishRecord(t *testing.T, job *runnerJob, attempt int, signe
 		RunID: job.ID, Attempt: attempt, Repo: h.repoName, Ref: job.Ref,
 		SHA: job.SHA, Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA,
 		Job: job.Job, StepsSHA: job.StepsSHA, Exit: 0, Finished: time.Now().UTC(),
-		Signer: signer, Key: fingerprintOf(t, keyPath),
+		Signer: signer,
 	}
-	commit, err := runs.WriteRecord(m.Git(), issues.Ref, rec, "writer", keyPath+".pub", nil)
+	commit, err := runs.WriteRecord(m.Git(), issues.Ref, rec, "writer", nil)
 	if err != nil {
 		t.Fatalf("publishing the record: %v", err)
 	}
@@ -141,10 +126,10 @@ func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 
-	// Who am I: the reply names the account and its keys, so a runner can check the
-	// key it intends to sign with before it starts work.
+	// Who am I: the reply names the account the connection authenticated as, so a runner
+	// can say whose results it will report.
 	who := c.call(runnerRequest{Op: "ping"})
-	if !who.OK || who.Account != h.writerID || len(who.Keys) == 0 {
+	if !who.OK || who.Account != h.writerID || who.Name == "" {
 		t.Fatalf("ping = %+v", who)
 	}
 
@@ -202,10 +187,11 @@ func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
 	if err != nil || att == nil {
 		t.Fatalf("no attestation: %v", err)
 	}
-	if att.Signer != h.writerID || att.Fingerprint != fingerprintOf(t, h.keyPath) {
+	if att.Signer != h.writerID {
 		t.Fatalf("attestation = %+v", att)
 	}
-	// The mirrored row points back at the commit, which is where the proof lives.
+	// The mirrored row points back at the commit, which is what a reader follows to the
+	// bytes.
 	if att.CommitID != commit {
 		t.Fatalf("attestation names commit %q, want %q", att.CommitID, commit)
 	}

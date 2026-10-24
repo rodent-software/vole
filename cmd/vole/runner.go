@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 
@@ -22,7 +20,6 @@ import (
 	"github.com/rodent-software/vole/internal/releases"
 	"github.com/rodent-software/vole/internal/runs"
 	"github.com/rodent-software/vole/internal/workflow"
-	"golang.org/x/crypto/ssh"
 	"sync"
 	"syscall"
 	"time"
@@ -34,7 +31,7 @@ import (
 const leaseWait = 25 * time.Second
 
 func runnerUsage() string {
-	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path] [--key path]
+	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path]
                      [--repos name]... [--label name]...
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
@@ -52,8 +49,6 @@ repository's runner allowlist (vole acl runners) cannot report at all.
 
   --once   run one job, then exit (useful for a container that is scheduled per job)
   --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
-  --key    private key to sign results with (default: -i from $VOLE_SSH_COMMAND or
-           $GIT_SSH_COMMAND, else ~/.ssh/id_ed25519)
   --repos  only take jobs for these repositories (repeatable). It narrows what the
            account's runner allowlist grants; it can never add to it. Without it a
            runner takes any repository it is allowed to run.
@@ -150,7 +145,7 @@ type runnerReply struct {
 // is: no separate credential, nothing stored.
 func cmdRunner(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
-		flagSpec{long: "key"}, flagSpec{long: "repos"}, flagSpec{long: "label"},
+		flagSpec{long: "repos"}, flagSpec{long: "label"},
 		flagSpec{long: "once", boolean: true})
 	if err != nil {
 		return err
@@ -190,15 +185,8 @@ func cmdRunner(args []string) error {
 	}
 	defer sess.close()
 
-	key, fingerprint, pubKeyPath, err := loadSigningKey(f.one("key"))
-	if err != nil {
-		return err
-	}
-	sess.key, sess.pubKeyPath = key, pubKeyPath
-
-	// Ask who the server thinks this is, and refuse to start work if the key we sign
-	// with is not one that account can answer for: learning that after a long build
-	// is a wasted build.
+	// Ask who the server thinks this is, so the runner can say whose results it reports
+	// and check its own --repos filter against what the account may run.
 	who, err := sess.call(runnerRequest{Op: "ping"})
 	if err != nil {
 		return err
@@ -206,19 +194,16 @@ func cmdRunner(args []string) error {
 	if who.Error != "" {
 		return errors.New(who.Error)
 	}
-	if err := checkSigningKey(who, fingerprint); err != nil {
-		return err
-	}
 	// --repos narrows the account's grant. Check it against the grant now: a filter that
 	// matches nothing is indistinguishable from a quiet instance, so it would idle
-	// forever while looking healthy. This is the same class of refusal as the key check
-	// above — cheaper to find at startup than after a build that never arrives.
+	// forever while looking healthy — cheaper to find at startup than after a build that
+	// never arrives.
 	if err := checkRepoFilter(f.all("repos"), who); err != nil {
 		return err
 	}
-	sess.account, sess.name, sess.fingerprint = who.Account, who.Name, fingerprint
+	sess.account, sess.name = who.Account, who.Name
 	sess.repos, sess.labels = f.all("repos"), labels
-	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name, fingerprint))
+	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name))
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
@@ -266,13 +251,6 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
-	// key signs every record this session pushes, and fingerprint is the key's
-	// fingerprint, recorded next to the signature. Neither is an instance secret:
-	// the record names the party that did the work.
-	key         ed25519.PrivateKey
-	fingerprint string
-	// pubKeyPath is the OpenSSH public key git signs commits with.
-	pubKeyPath string
 	// account is the account id the server resolved from the connection. A record
 	// names it, and the gate refuses a record whose signer is not the pusher.
 	account string
@@ -291,8 +269,8 @@ type runnerSession struct {
 // nothing running" is answered by reading what it says it will take. Both filters are
 // named when they are set and omitted when they are not, so the common case stays one
 // short line.
-func (s *runnerSession) describe(name, fingerprint string) string {
-	out := "connected as " + name + ", signing with " + fingerprint
+func (s *runnerSession) describe(name string) string {
+	out := "connected as " + name
 	if len(s.labels) > 0 {
 		out += ", taking jobs that ask for " + strings.Join(s.labels, ", ")
 	}
@@ -334,120 +312,6 @@ func checkRepoFilter(asked []string, who runnerReply) error {
 	return fmt.Errorf("--repos %s matches nothing %s may run (allowed: %s); "+
 		"a runner can only narrow what its account is allowed",
 		strings.Join(asked, ", "), who.Name, allowed)
-}
-
-// checkSigningKey is the refusal that has to happen before work, not after it: the
-// server verifies a finish against the keys of the account the connection
-// authenticated as, so a runner holding any other key would run a job it cannot then
-// report.
-func checkSigningKey(who runnerReply, fingerprint string) error {
-	if slices.Contains(who.Keys, fingerprint) {
-		return nil
-	}
-	return fmt.Errorf("this runner signs with %s, which is not a key of %s; "+
-		"pass --key with a key that account holds (it has %d key(s))", fingerprint, who.Name, len(who.Keys))
-}
-
-// loadSigningKey finds and reads the key a runner signs with: --key, then the -i of
-// the ssh command the session itself is started with, then the usual default. An
-// agent holds keys but does not sign arbitrary bytes, so a CI runner keeps its key
-// on disk — which is the one place it already has it.
-// loadSigningKey reads the private key a runner signs with and reports the key, its
-// fingerprint and the OpenSSH *public* key file git needs to sign a commit.
-//
-// Git's ssh signing takes the public key as `user.signingkey` and finds the private
-// half through ssh-keygen, so a key that arrived without a .pub gets one written
-// beside it in a temp file. A runner that names its key with --key should not also have
-// to know that git wants the other half.
-func loadSigningKey(flag string) (ed25519.PrivateKey, string, string, error) {
-	key, fp, pubPath, err := loadPrivateKey(flag)
-	return key, fp, pubPath, err
-}
-
-func loadPrivateKey(flag string) (ed25519.PrivateKey, string, string, error) {
-	path := flag
-	if path == "" {
-		path = keyFromSSHCommand()
-	}
-	if path == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			cand := filepath.Join(home, ".ssh", "id_ed25519")
-			if _, err := os.Stat(cand); err == nil {
-				path = cand
-			}
-		}
-	}
-	if path == "" {
-		return nil, "", "", errors.New("no signing key: pass --key with the private key of the account this runner connects as")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, "", "", fmt.Errorf("reading the signing key: %w", err)
-	}
-	raw, err := ssh.ParseRawPrivateKey(data)
-	if err != nil {
-		return nil, "", "", fmt.Errorf("%s: %w (a runner needs an unencrypted key: nothing is there to type a passphrase)", path, err)
-	}
-	var key ed25519.PrivateKey
-	switch k := raw.(type) {
-	case *ed25519.PrivateKey:
-		key = *k
-	case ed25519.PrivateKey:
-		key = k
-	default:
-		return nil, "", "", fmt.Errorf("%s is a %T key; a runner signs with ed25519", path, raw)
-	}
-	pub, err := ssh.NewPublicKey(key.Public())
-	if err != nil {
-		return nil, "", "", err
-	}
-	pubPath, err := publicKeyFile(path, pub)
-	if err != nil {
-		return nil, "", "", err
-	}
-	return key, ssh.FingerprintSHA256(pub), pubPath, nil
-}
-
-// publicKeyFile is where git reads the key it signs with. git signs an ssh commit by
-// running ssh-keygen on the key named in user.signingkey with the ".pub" suffix
-// stripped, so the public key has to sit exactly beside the private one — a temp file
-// elsewhere would point git at a private key that does not exist.
-//
-// A key file that arrived without its .pub is the normal case for a mounted CI secret,
-// so the public half is written next to it. If that directory is read-only the error
-// says what to create rather than failing later inside ssh-keygen.
-func publicKeyFile(privatePath string, pub ssh.PublicKey) (string, error) {
-	cand := privatePath + ".pub"
-	if fileExists(cand) {
-		return cand, nil
-	}
-	if err := os.WriteFile(cand, ssh.MarshalAuthorizedKey(pub), 0o644); err != nil {
-		return "", fmt.Errorf("writing %s (git signs a commit with the public key beside the private one): %w", cand, err)
-	}
-	return cand, nil
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// keyFromSSHCommand reads -i out of the ssh command this runner is started with, so
-// `VOLE_SSH_COMMAND="ssh -i /path/ci" vole runner` signs with the same key it
-// connects with instead of making the operator say it twice.
-func keyFromSSHCommand() string {
-	for _, env := range []string{"VOLE_SSH_COMMAND", "GIT_SSH_COMMAND"} {
-		fields := strings.Fields(os.Getenv(env))
-		for i, a := range fields {
-			if a == "-i" && i+1 < len(fields) {
-				return fields[i+1]
-			}
-			if strings.HasPrefix(a, "-i") && len(a) > 2 {
-				return a[2:]
-			}
-		}
-	}
-	return ""
 }
 
 func dialRunner(remote string) (*runnerSession, error) {
@@ -601,7 +465,7 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
-		Signer: s.account, Key: s.fingerprint, Artifacts: artifacts,
+		Signer: s.account, Artifacts: artifacts,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess
 		// and a platform quirk for a fact the binary already knows.
@@ -621,7 +485,7 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 		return
 	}
 
-	if err := publishRecord(remote, work, job, rec, releaseArts, log, s.pubKeyPath); err != nil {
+	if err := publishRecord(remote, work, job, rec, releaseArts, log); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not publish the record for %s: %v\n", job.ID, err)
 		return
 	}
@@ -644,7 +508,7 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 // commit, so a release cannot carry bytes whose build has no record and a run does not
 // pay a push per output. A lost race against somebody else's issue is re-applied on
 // the new tip, the same way every other metadata write is.
-func publishRecord(remote, work string, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder, signingKey string) error {
+func publishRecord(remote, work string, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder) error {
 	url, err := repoURL(remote, job.Repo)
 	if err != nil {
 		return err
@@ -664,7 +528,7 @@ func publishRecord(remote, work string, job *runnerJob, rec runs.Record, rel []r
 		return nil
 	}
 	write := func() error {
-		_, err := runs.WriteRecord(c.git, issues.Ref, rec, c.author, signingKey, add)
+		_, err := runs.WriteRecord(c.git, issues.Ref, rec, c.author, add)
 		return err
 	}
 	if err := write(); err != nil {

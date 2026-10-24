@@ -753,16 +753,16 @@ func (s *Store) RecordMachine(id, owner, osName, arch string) (bool, error) {
 
 // RecordAttestation mirrors who reported the attempt and in which commit, only
 // while this runner still holds the lease — the same rule logs and artifacts follow,
-// so an overtaken runner cannot leave a result behind. The proof is the commit's
-// signature on the branch; this row only saves a reader the walk. The payload and
-// signature columns belong to the shape this table had before records were signed
-// commits, and are written empty.
+// so an overtaken runner cannot leave a result behind. `pre-receive` has already
+// refused a record that names anybody but the pusher; this row only saves a reader the
+// walk to the branch. The payload, signature and fingerprint columns belong to an
+// earlier shape of this table and are written empty.
 func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
-		SELECT id, attempts, ?, ?, '', '', ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
+		SELECT id, attempts, ?, '', '', '', ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
 		ON CONFLICT(run_id, attempt) DO UPDATE SET signer = excluded.signer,
 		  fingerprint = excluded.fingerprint, commit_id = excluded.commit_id`,
-		a.Signer, a.Fingerprint, a.CommitID, now.Unix(), id, owner, StatusRunning)
+		a.Signer, a.CommitID, now.Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -776,9 +776,9 @@ func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time
 func (s *Store) Attestation(id string) (*Attestation, error) {
 	var a Attestation
 	var created int64
-	err := s.db.QueryRow(`SELECT run_id, attempt, signer, fingerprint, commit_id, created
+	err := s.db.QueryRow(`SELECT run_id, attempt, signer, commit_id, created
 		FROM run_attestations WHERE run_id = ? ORDER BY attempt DESC LIMIT 1`, id).
-		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.Fingerprint, &a.CommitID, &created)
+		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.CommitID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1105,10 +1105,9 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 		}
 		if _, err := tx.Exec(`INSERT INTO run_attestations
 			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
-			VALUES (?,?,?,?,'','',?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
-			signer = excluded.signer, fingerprint = excluded.fingerprint,
-			commit_id = excluded.commit_id, created = excluded.created`,
-			f.rec.RunID, f.rec.Attempt, f.rec.Signer, f.rec.Key,
+			VALUES (?,?,?,'','','',?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
+			signer = excluded.signer, commit_id = excluded.commit_id, created = excluded.created`,
+			f.rec.RunID, f.rec.Attempt, f.rec.Signer,
 			f.rec.Commit, f.rec.Finished.Unix()); err != nil {
 			return 0, err
 		}

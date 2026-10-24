@@ -652,9 +652,32 @@ func reject(w io.Writer, format string, args ...any) {
 // update into the spool directory. It runs after the refs have moved, so what it
 // records is what actually landed, and it never fails a push: a spool write that
 // does not happen costs a CI run, not a commit.
+// PostReceive records what a push changed and queues its CI.
+//
+// The recording is the push log, and it is the whole of this forge's audit story for an
+// ordinary push: attribution is established once, at the boundary (the SSH handshake names
+// the account, and pre-receive refuses anything the account may not do), so what is left
+// for the instance to do is *write down what it decided*. One line per accepted ref
+// update, in the same append-only log as the privileged acts.
+//
+// It runs here rather than in pre-receive because this is the point at which the refs have
+// actually moved: pre-receive returning 0 is a permission, not an event.
+//
+// Nothing here may fail the push. A push that landed is done, and a full disk must not
+// turn it into an error the client reports as a rejected update.
 func PostReceive(cfg Config) int {
-	if cfg.SpoolDir == "" {
-		return 0
+	repo := repoNameFromDir(cfg.RepoDir)
+	actor := strings.TrimSpace(cfg.Actor)
+	actorID := strings.TrimSpace(cfg.ActorID)
+	if actorID == "" {
+		actorID = actor // tolerate callers that only set a name (tests, manual runs)
+	}
+	who := actor
+	if actorID != "" && actorID != actor {
+		who = fmt.Sprintf("%s (%s)", actor, actorID)
+	}
+	if who == "" {
+		who = "unknown"
 	}
 	sc := bufio.NewScanner(cfg.In)
 	for sc.Scan() {
@@ -663,8 +686,13 @@ func PostReceive(cfg Config) int {
 			continue
 		}
 		old, next, ref := fields[0], fields[1], fields[2]
+		auditLine(cfg.AuditPath, fmt.Sprintf("push %s %s -> %s by %s in %s",
+			ref, shortOrNone(old), shortOrNone(next), who, repo))
+		if cfg.SpoolDir == "" {
+			continue
+		}
 		event := runs.Event{
-			Repo: repoNameFromDir(cfg.RepoDir),
+			Repo: repo,
 			Ref:  ref,
 			Old:  old,
 			New:  next,
@@ -675,4 +703,13 @@ func PostReceive(cfg Config) int {
 		}
 	}
 	return 0
+}
+
+// shortOrNone renders a sha for the log, naming the two states that are not a commit:
+// a ref being created and one being deleted.
+func shortOrNone(sha string) string {
+	if sha == "" || sha == gitx.ZeroSHA {
+		return "none"
+	}
+	return short(sha)
 }
