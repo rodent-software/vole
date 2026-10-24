@@ -192,7 +192,7 @@ may use as a head. The head commit is resolved from that branch; a contributor
 cannot name a commit they did not push. A maintainer can approve the request, and
 landing it still goes through the same protected-branch gate.
 
-The CLI's `vole issue new`, `vole issue comment` and `vole request new` write the
+The CLI's `vole issue new`, `vole issue comment` and `vole change new` write the
 metadata branch directly, so those commands need `maintain`. Contributors use the
 web for those actions.
 

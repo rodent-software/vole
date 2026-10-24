@@ -235,7 +235,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 	}
 	// The client cannot see the server's database, so the roster is served
 	// read-only over the same key-authenticated channel it already uses for git:
-	// one tab-separated id/name line per active account. `vole request` uses it to
+	// one tab-separated id/name line per active account. `vole change` uses it to
 	// turn a typed name into the account id that ACLs and approvals store, and it
 	// is the whole surface — nothing here is writable.
 	if len(argv) == 1 && argv[0] == "vole-roster" {

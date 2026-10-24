@@ -155,7 +155,7 @@ type Actor struct {
 	ID, Name, URL, Repo string
 	// Guessed means the instance could not be asked and the name came from git
 	// config. It is never silent: the caller warns, and commands that need an
-	// account id (`vole request new`) refuse instead of writing a random name.
+	// account id (`vole change new`) refuse instead of writing a random name.
 	Guessed bool
 }
 

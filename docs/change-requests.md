@@ -26,10 +26,10 @@ Maintainers can still use the CLI:
 ```sh
 # The author pushes a branch and opens a request.
 git push origin feature:refs/heads/feature
-vole request new --title "Retry on timeout" --base main --head feature -m "Rationale."
+vole change new --title "Retry on timeout" --base main --head feature -m "Rationale."
 
 # An approver reviews that commit and approves it.
-vole request approve <id> --as <your-name>
+vole change approve <id> --as <your-name>
 
 # The author lands it. Vole checks that the approval still matches the new tip.
 git push origin feature:refs/heads/main
@@ -38,14 +38,14 @@ git push origin feature:refs/heads/main
 Other commands:
 
 ```sh
-vole request list [--state open|closed]
-vole request show <id>
-vole request update <id> --head <rev>
-vole request close <id>
-vole request reopen <id>
+vole change list [--state open|closed]
+vole change show <id>
+vole change update <id> --head <rev>
+vole change close <id>
+vole change reopen <id>
 ```
 
-`vole request show <id>` also tells you whether the branch still merges, when the
+`vole change show <id>` also tells you whether the branch still merges, when the
 needed commits are available locally. If they are not, it says so rather than
 guessing.
 
@@ -78,10 +78,10 @@ example, if the base branch no longer exists.
 ## Review comments
 
 ```sh
-vole request comment <id> -m "Does this hold for the empty repository case?"
-vole request comment <id> -m "Good catch, amended."     # prints the comment id
-vole request edit-comment <id> <comment-id> -m "Rephrased."
-vole request rm-comment <id> <comment-id>
+vole change comment <id> -m "Does this hold for the empty repository case?"
+vole change comment <id> -m "Good catch, amended."     # prints the comment id
+vole change edit-comment <id> <comment-id> -m "Rephrased."
+vole change rm-comment <id> <comment-id>
 ```
 
 Only the author can edit or delete a comment. An admin can override that, and the
@@ -91,9 +91,9 @@ an anchor for each one (`#c-<ulid>`).
 You can attach a comment to a line on either side of the diff:
 
 ```sh
-vole request comment <id> -m "this drops the check" \
+vole change comment <id> -m "this drops the check" \
   --path internal/auth.go --line 88
-vole request comment <id> -m "and this was the old line" \
+vole change comment <id> -m "and this was the old line" \
   --path internal/auth.go --line 88 --side old
 ```
 

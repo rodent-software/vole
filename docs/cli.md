@@ -128,20 +128,20 @@ Ids and comment ids accept a unique prefix. See [Issues](issues.md).
 ## Change requests
 
 ```sh
-vole request new --title <title> --base <branch> [--head <rev>] [-m <text> | -F <file>]
-vole request list [--state open|closed]
-vole request show <id>
-vole request comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
-vole request edit-comment <id> <comment-id> [-m <text> | -F <file>]
-vole request rm-comment <id> <comment-id>
-vole request update <id> --head <rev>
-vole request approve <id> [--as <user>]
-vole request close <id>
-vole request reopen <id>
+vole change new --title <title> --base <branch> [--head <rev>] [-m <text> | -F <file>]
+vole change list [--state open|closed]
+vole change show <id>
+vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
+vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
+vole change rm-comment <id> <comment-id>
+vole change update <id> --head <rev>
+vole change approve <id> [--as <user>]
+vole change close <id>
+vole change reopen <id>
 ```
 
-`request` also accepts `requests` and `cr` as aliases. An approval is only accepted
-from the account it names. See [Change requests](change-requests.md).
+`change` also accepts `request`, `requests` and `cr` as compatibility aliases. An
+approval is only accepted from the account it names. See [Change requests](change-requests.md).
 
 ## Releases
 

@@ -170,7 +170,7 @@ func (w *Web) audit(action, accountID, detail string) {
 	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, accountID, detail)
 }
 
-// CreateChangeRequest is the browser counterpart of `vole request new`. The head
+// CreateChangeRequest is the browser counterpart of `vole change new`. The head
 // is a branch, not a free-form SHA, so a contributor cannot name a commit they
 // did not push. For a contributor the branch must be inside their own namespace;
 // for write and admin it may be any normal branch.

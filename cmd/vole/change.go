@@ -12,8 +12,8 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-func requestUsage() string {
-	return `usage: vole request <command> [options] [args]
+func changeUsage() string {
+	return `usage: vole change <command> [options] [args]
 
   new      --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
   list     [--state open|closed]
@@ -28,11 +28,11 @@ func requestUsage() string {
 yours to edit or delete; an admin may repair somebody else's, audited.`
 }
 
-// cmdRequest implements the change-request commands. A request is a promise to
+// cmdChange implements the change-request commands. A request is a promise to
 // land one specific commit; approving it approves that commit, not the branch.
-func cmdRequest(args []string) error {
+func cmdChange(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, requestUsage()+"\n")
+		fmt.Fprint(os.Stderr, changeUsage()+"\n")
 		return usageErr{msg: "no request subcommand given"}
 	}
 	sub := args[0]
@@ -56,7 +56,7 @@ func cmdRequest(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stderr, requestUsage())
+		fmt.Fprintln(os.Stderr, changeUsage())
 		return nil
 	}
 
@@ -120,7 +120,7 @@ func cmdRequest(args []string) error {
 
 	case "comment", "edit-comment", "rm-comment":
 		if len(f.rest) == 0 {
-			return usagef("usage: vole request %s <id> ...", sub)
+			return usagef("usage: vole change %s <id> ...", sub)
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
@@ -138,13 +138,13 @@ func cmdRequest(args []string) error {
 		var commentID string
 		if sub != "comment" {
 			if len(f.rest) != 2 {
-				return usagef("usage: vole request %s <id> <comment-id> [-m <text> | -F <file>]", sub)
+				return usagef("usage: vole change %s <id> <comment-id> [-m <text> | -F <file>]", sub)
 			}
 			if commentID, err = client.ResolveRequestCommentID(c, r.ID, f.rest[1]); err != nil {
 				return err
 			}
 		} else if len(f.rest) != 1 {
-			return usagef("usage: vole request comment <id> [-m <text> | -F <file>]")
+			return usagef("usage: vole change comment <id> [-m <text> | -F <file>]")
 		}
 
 		if sub == "comment" {
@@ -240,7 +240,7 @@ func cmdRequest(args []string) error {
 
 	case "show":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole request show <id>")
+			return usagef("usage: vole change show <id>")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
@@ -280,7 +280,7 @@ func cmdRequest(args []string) error {
 
 	case "update":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole request update <id> [--head <rev>]")
+			return usagef("usage: vole change update <id> [--head <rev>]")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
@@ -311,7 +311,7 @@ func cmdRequest(args []string) error {
 
 	case "approve":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole request approve <id> [--as <user>]")
+			return usagef("usage: vole change approve <id> [--as <user>]")
 		}
 		principal := client.SanitizeAuthor(f.one("as"))
 		if principal == "" {
@@ -342,7 +342,7 @@ func cmdRequest(args []string) error {
 
 	case "close", "reopen":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole request %s <id>", sub)
+			return usagef("usage: vole change %s <id>", sub)
 		}
 		state := "closed"
 		if sub == "reopen" {

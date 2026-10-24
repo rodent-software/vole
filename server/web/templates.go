@@ -453,7 +453,7 @@ labels, then the body as markdown, which you can write with any editor.</p>
 </table>
 {{else}}
 <p class="muted">No change requests. From a clone of this repository:
-<code>vole request new --title "..." --base main</code></p>
+<code>vole change new --title "..." --base main</code></p>
 <p class="muted">A request is also just a directory on the <code>vole</code> branch:
 <code>requests/&lt;ulid&gt;/request.md</code> naming the <code>base</code> branch and the <code>head</code>
 commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each approver.</p>
@@ -485,7 +485,7 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 </div>
 {{else}}
 <p class="muted">No discussion yet. From a clone of this repository:
-<code>vole request comment {{.Request.ID}} -m "..."</code></p>
+<code>vole change comment {{.Request.ID}} -m "..."</code></p>
 {{end}}
 
 <h2>Approvals</h2>

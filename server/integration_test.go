@@ -999,7 +999,7 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 		t.Fatalf("config: %s", errs)
 	}
 
-	out, errs, err := f.cli(clone, "request", "new", "--title", "author from the key", "-m", "body")
+	out, errs, err := f.cli(clone, "change", "new", "--title", "author from the key", "-m", "body")
 	if err != nil {
 		t.Fatalf("request new: %v\n%s", err, errs)
 	}
@@ -1021,7 +1021,7 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 	if strings.Contains(raw, "keenan-nemetz") {
 		t.Fatalf("the git-config guess reached the request:\n%s", raw)
 	}
-	if _, errs, err := f.cli(clone, "request", "new", "--title", "x", "--author", "wilbur"); err == nil {
+	if _, errs, err := f.cli(clone, "change", "new", "--title", "x", "--author", "wilbur"); err == nil {
 		t.Fatalf("--author is still accepted: %s", errs)
 	}
 }
@@ -1067,7 +1067,7 @@ func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 	f.publish(f.repo)
 	for _, c := range []struct{ path, want string }{
 		{"/r/" + f.repo + "/issues", "vole issue new --title"},
-		{"/r/" + f.repo + "/requests", "vole request new --title"},
+		{"/r/" + f.repo + "/requests", "vole change new --title"},
 	} {
 		code, body := f.get(c.path)
 		if code != 200 {
@@ -1151,7 +1151,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
 		t.Fatalf("clone: %s", errs)
 	}
-	out, _, err := f.cli(clone, "request", "show", reqID)
+	out, _, err := f.cli(clone, "change", "show", reqID)
 	if err != nil {
 		t.Fatalf("request show: %v", err)
 	}
@@ -1169,7 +1169,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), fresh); err != nil {
 		t.Fatalf("fresh clone: %s", errs)
 	}
-	out, _, err = f.cli(fresh, "request", "show", reqID)
+	out, _, err = f.cli(fresh, "change", "show", reqID)
 	if err != nil {
 		t.Fatalf("request show: %v", err)
 	}
@@ -1221,7 +1221,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
-	if !strings.Contains(body, "vole request comment "+reqID) {
+	if !strings.Contains(body, "vole change comment "+reqID) {
 		t.Fatalf("the empty discussion state does not print the command:\n%s", body)
 	}
 
@@ -1231,7 +1231,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
 		t.Fatalf("clone: %s", errs)
 	}
-	out, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "Looks good to me.")
+	out, errs, err := f.cli(clone, "change", "comment", reqID, "-m", "Looks good to me.")
 	if err != nil {
 		t.Fatalf("request comment: %v\n%s", err, errs)
 	}
@@ -1244,7 +1244,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 		t.Fatalf("the comment is not rendered with an anchor:\n%s", body)
 	}
 	// `request show` prints the thread with ids, which is how they are found.
-	if out, _, err := f.cli(clone, "request", "show", reqID); err != nil ||
+	if out, _, err := f.cli(clone, "change", "show", reqID); err != nil ||
 		!strings.Contains(out, "--- "+cid+" keenan") {
 		t.Fatalf("request show does not print the thread: %v\n%s", err, out)
 	}
@@ -1285,7 +1285,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 		t.Fatalf("the thread lost the first comment:\n%s", body)
 	}
 	// An empty comment is refused by the CLI before anything is pushed.
-	if _, _, err := f.cli(clone, "request", "comment", reqID, "-m", "   "); err == nil {
+	if _, _, err := f.cli(clone, "change", "comment", reqID, "-m", "   "); err == nil {
 		t.Fatal("an empty comment was accepted")
 	}
 }
@@ -1320,7 +1320,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 
 	// New side: the line in the head's copy of the file.
-	out, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "why FEATURE?",
+	out, errs, err := f.cli(clone, "change", "comment", reqID, "-m", "why FEATURE?",
 		"--path", "code.txt", "--line", "2")
 	if err != nil {
 		t.Fatalf("anchored comment: %v\n%s", err, errs)
@@ -1348,7 +1348,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 
 	// Old side: a line of the file as it stood at the merge base.
-	out, errs, err = f.cli(clone, "request", "comment", reqID, "-m", "the old middle line",
+	out, errs, err = f.cli(clone, "change", "comment", reqID, "-m", "the old middle line",
 		"--path", "code.txt", "--line", "2", "--side", "old")
 	if err != nil {
 		t.Fatalf("anchored comment (old side): %v\n%s", err, errs)
@@ -1363,7 +1363,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 
 	// A line that is not in the file is refused before anything is pushed.
 	before := f.serverIssues(t)
-	if _, errs, err := f.cli(clone, "request", "comment", reqID, "-m", "past the end",
+	if _, errs, err := f.cli(clone, "change", "comment", reqID, "-m", "past the end",
 		"--path", "code.txt", "--line", "99"); err == nil {
 		t.Fatal("a line past the end of the file was accepted")
 	} else if !strings.Contains(errs, "past the end") {
@@ -1393,7 +1393,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	if _, errs, err := f.git(clone, "fetch", "-q", "origin", "feature"); err != nil {
 		t.Fatalf("fetch: %s", errs)
 	}
-	if _, errs, err := f.cli(clone, "request", "update", reqID, "--head", nextHead); err != nil {
+	if _, errs, err := f.cli(clone, "change", "update", reqID, "--head", nextHead); err != nil {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
 	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)

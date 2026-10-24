@@ -502,7 +502,7 @@ func (s *Store) All() []*Account {
 }
 
 // Roster returns the active accounts as id/name pairs, sorted by name. The SSH
-// server serves this to authenticated clients so `vole request` can turn a name
+// server serves this to authenticated clients so `vole change` can turn a name
 // into the account id that ACLs and approvals store.
 func (s *Store) Roster() []Account {
 	var out []Account

@@ -57,16 +57,16 @@ Usage:
   vole issue close|reopen <id>
   vole issue list [--state open|closed|all] [-l label]... [--assignee user]... [--format fmt]
   vole issue show <id>
-  vole request new --title "..." --base <branch> [--head rev] [-m text | -F file]
-  vole request list [--state open|closed]
-  vole request show <id>
-  vole request update <id> --head <rev>
+  vole change new --title "..." --base <branch> [--head rev] [-m text | -F file]
+  vole change list [--state open|closed]
+  vole change show <id>
+  vole change update <id> --head <rev>
+  vole change approve <id> [--as <user>]
+  vole change close|reopen <id>
   vole release create <tag> (-m <text> | -F <file|->)
   vole release attach <tag> <file>...
   vole pages deploy|status|unpublish [--branch <name>]
   vole whoami [--id] [--remote <name>]
-  vole request approve <id> [--as <user>]
-  vole request close|reopen <id>
   vole runner --remote ssh://git@host:port
   vole workflow check [--dir path]
   vole workflow list [--dir path]
@@ -101,8 +101,9 @@ func run(args []string) error {
 		return cmdIndex(args[1:])
 	case "issue":
 		return cmdIssue(args[1:])
-	case "request", "requests", "cr":
-		return cmdRequest(args[1:])
+	case "change", "request", "requests", "cr":
+		// request, requests and cr remain as compatibility aliases.
+		return cmdChange(args[1:])
 	case "workflow":
 		return cmdWorkflow(args[1:])
 	case "runner":
