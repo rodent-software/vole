@@ -83,7 +83,7 @@ func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RoleFor("01M5WRITER000000000000000B") != access.Write || !got.CanReport("01M5RUNNER000000000000000C") {
+	if got.RoleFor("01M5WRITER000000000000000B") != access.Maintain || !got.CanReport("01M5RUNNER000000000000000C") {
 		t.Fatalf("rules did not survive the import: %+v", got)
 	}
 

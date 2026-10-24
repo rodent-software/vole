@@ -12,7 +12,7 @@ import (
 )
 
 // serveLFS runs a git-lfs transfer session: `ssh host git-lfs-transfer <repo>
-// upload|download`. Uploads require write access to the repository, downloads
+// upload|download`. Uploads require maintain access to the repository, downloads
 // the same read rule the web and clone use — but resolved against the account
 // that owns the key, so a private repository's members can pull objects over
 // SSH while anonymous readers cannot.
@@ -49,10 +49,10 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user,
 	}
 	role := a.RoleFor(accountID)
 	canRead := a.Can(accountID, access.Read)
-	canWrite := role.AtLeast(access.Write)
-	if op == "upload" && !canWrite {
+	canMaintain := role.AtLeast(access.Maintain)
+	if op == "upload" && !canMaintain {
 		s.cfg.Log.Warn("ssh: refused lfs upload", "user", user, "repo", name, "role", role)
-		refuse("%s does not have write access to %s (role: %s)", user, name, role)
+		refuse("%s does not have maintain access to %s (role: %s)", user, name, role)
 		return
 	}
 	if op == "download" && !canRead {
@@ -72,7 +72,7 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user,
 		RepoID:    m.ID,
 		AccountID: accountID,
 		CanRead:   canRead,
-		CanWrite:  canWrite,
+		CanWrite:  canMaintain,
 		// Releasing somebody else's lock is an admin act, the same rule a force-push
 		// follows: the alternative is a lock nobody can clear once its holder leaves.
 		IsAdmin: role.AtLeast(access.Admin),

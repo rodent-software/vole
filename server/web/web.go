@@ -1,9 +1,9 @@
-// Package web is Vole's read-only HTML surface.
+// Package web is Vole's HTML surface. Reads are filtered by the viewer's role;
+// writes are the same typed metadata changes a push makes, performed by the
+// account whose passkey opened the session.
 //
-// There is no login: everything the web serves already has to be readable by an
-// anonymous principal, which is the same rule the HTTP git transport enforces.
-// Repositories that are not public answer 404 rather than 403, so the web never
-// confirms that a private repository exists.
+// Anonymous readers still get 404 for a private repository rather than 403, so
+// the web never confirms that a private repository exists.
 package web
 
 import (
@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,19 +24,26 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/internal/format"
 )
 
 type Web struct {
-	Repos  *repo.Store
-	Index  *index.Store
-	Ident  *identity.Store
-	Runs   *runs.Store
-	LFS    *lfs.Store
-	Locks  *lfs.LockStore
-	Cfg    *config.Config
-	Tmpl   *template.Template
-	Logger func(format string, args ...any)
+	Repos      *repo.Store
+	Index      *index.Store
+	Ident      *identity.Store
+	Sessions   *session.Store
+	Runs       *runs.Store
+	LFS        *lfs.Store
+	Locks      *lfs.LockStore
+	Cfg        *config.Config
+	Tmpl       *template.Template
+	Auth       *Auth
+	Ceremonies *ceremonyStore
+	// AllowCI is the server's queue-side operation: record a maintainer's approval
+	// for one contributor tip and enqueue it. The web owns the form and ACL check.
+	AllowCI func(repo, ref, sha, approver string) error
+	Logger  func(format string, args ...any)
 
 	// sem bounds compressed archive streams; see releases.go.
 	sem chan struct{}
@@ -43,16 +51,21 @@ type Web struct {
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
 	t, err := template.New("vole").Funcs(template.FuncMap{
-		"since": humanSince,
-		"short": format.SHA,
-		"esc":   url.PathEscape,
-		"bytes": format.Bytes,
+		"since":  humanSince,
+		"short":  format.SHA,
+		"esc":    url.PathEscape,
+		"bytes":  format.Bytes,
+		"credid": identity.CredentialIDString,
 	}).Parse(templates)
 	if err != nil {
 		return nil, err
 	}
+	auth, err := newAuth(cfg)
+	if err != nil {
+		return nil, err
+	}
 	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg, Tmpl: t,
-		sem: make(chan struct{}, archiveConc)}
+		Auth: auth, Ceremonies: newCeremonyStore(), sem: make(chan struct{}, archiveConc)}
 	w.Logger = func(string, ...any) {}
 	return w, nil
 }
@@ -60,17 +73,29 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 // Page is embedded by every view. Exported so html/template can promote its
 // fields; an unexported embedded type is not reachable from a template.
 type Page struct {
-	Title string
-	Error string
+	Title     string
+	Error     string
+	LoggedIn  bool
+	User      string
+	AccountID string
+	// CSRF is derived from the session token and must be on every state-changing
+	// form or fetch.
+	CSRF string
 }
 
-// public reports whether the repository may be served to an anonymous reader.
-func (w *Web) public(m *repo.Meta) bool {
+// canRead reports whether the viewer may see the repository. An anonymous
+// viewer is the empty principal, which is the same rule the git HTTP transport
+// uses; a logged-in account gets its ACL role.
+func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	a, err := m.ACL()
 	if err != nil {
 		return false
 	}
-	return a.Can("", access.Read)
+	accountID := ""
+	if p := w.principal(r); p != nil {
+		accountID = p.account.ID
+	}
+	return a.Can(accountID, access.Read)
 }
 
 func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) {
@@ -82,8 +107,6 @@ func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) 
 		w.Logger("render %s: %v", name, err)
 	}
 }
-
-func (w *Web) base(title string) Page { return Page{Title: title} }
 
 // ---------- handlers ----------
 
@@ -99,21 +122,21 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if w.public(m) {
+		if w.canRead(r, m) {
 			visible = append(visible, e)
 		}
 	}
 	w.render(rw, "index", struct {
 		Page
 		Repos []index.Entry
-	}{w.base("Repositories"), visible}, 0)
+	}{w.page(r, "Repositories"), visible}, 0)
 }
 
-// open resolves a repository for an anonymous reader, answering 404 when it is
-// missing or not public.
+// open resolves a repository for the viewer, answering 404 when it is missing
+// or not readable. A private repository is indistinguishable from a missing one.
 func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
 	m, err := w.Repos.Open(r.PathValue("name"))
-	if err != nil || !w.public(m) {
+	if err != nil || !w.canRead(r, m) {
 		http.NotFound(rw, r)
 		return nil, false
 	}
@@ -187,42 +210,59 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	for k := range branches {
 		names = append(names, strings.TrimPrefix(k, "refs/heads/"))
 	}
+	sort.Strings(names)
+	var contributorBranches []string
+	for _, name := range names {
+		if _, ok := access.ContributorRefAccount("refs/heads/" + name); ok {
+			contributorBranches = append(contributorBranches, name)
+		}
+	}
+	canAllowCI := false
+	if acl, err := m.ACL(); err == nil {
+		if id := w.accountID(r); id != "" && acl.CanApprove(id) {
+			canAllowCI = true
+		}
+	}
 	w.render(rw, "repo", struct {
 		Page
-		Name         string
-		Description  string
-		Ref          string
-		CloneURL     string
-		SSHURL       string
-		Entries      []git.Entry
-		Commits      []git.Commit
-		Commit       string
-		Count        int
-		Branches     []string
-		IssueCount   int
-		ReleaseCount int
-		LockCount    int
-		Site         string
-		Readme       template.HTML
-		Runs         []*runs.Run
+		Name                string
+		Description         string
+		Ref                 string
+		CloneURL            string
+		SSHURL              string
+		Entries             []git.Entry
+		Commits             []git.Commit
+		Commit              string
+		Count               int
+		Branches            []string
+		IssueCount          int
+		ReleaseCount        int
+		LockCount           int
+		Site                string
+		Readme              template.HTML
+		Runs                []*runs.Run
+		ContributorBranches []string
+		CanAllowCI          bool
 	}{
-		Page:         w.base(m.Name),
-		Name:         m.Name,
-		Description:  m.Description,
-		Ref:          ref,
-		CloneURL:     cloneURL(r, m.Name),
-		SSHURL:       sshURL(w.Cfg.SSHAddr, m.Name),
-		Entries:      entries,
-		Commits:      commits,
-		Commit:       commit,
-		Count:        count,
-		Branches:     names,
-		IssueCount:   issueCount,
-		ReleaseCount: releaseCount,
-		LockCount:    lockCount,
-		Site:         site,
-		Readme:       readme,
-		Runs:         recentRuns,
+		Page:                w.page(r, m.Name),
+		Name:                m.Name,
+		Description:         m.Description,
+		Ref:                 ref,
+		CloneURL:            cloneURL(r, m.Name),
+		SSHURL:              sshURL(w.Cfg.SSHAddr, m.Name),
+		Entries:             entries,
+		Commits:             commits,
+		Commit:              commit,
+		Count:               count,
+		Branches:            names,
+		IssueCount:          issueCount,
+		ReleaseCount:        releaseCount,
+		LockCount:           lockCount,
+		Site:                site,
+		Readme:              readme,
+		Runs:                recentRuns,
+		ContributorBranches: contributorBranches,
+		CanAllowCI:          canAllowCI,
 	}, 0)
 }
 
@@ -258,7 +298,7 @@ func (w *Web) Tree(rw http.ResponseWriter, r *http.Request) {
 		Path    string
 		Entries []git.Entry
 		Crumbs  []crumb
-	}{w.base(m.Name + " · " + ref), m.Name, ref, p, entries, crumbs(p)}, 0)
+	}{w.page(r, m.Name+" · "+ref), m.Name, ref, p, entries, crumbs(p)}, 0)
 }
 
 func (w *Web) Blob(rw http.ResponseWriter, r *http.Request) { w.blob(rw, r, false) }
@@ -317,7 +357,7 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		Truncated bool
 		Size      int64
 		Crumbs    []crumb
-	}{w.base(m.Name + " · " + p), m.Name, ref, p, content, rendered, binary, truncated, int64(len(data)), crumbs(p)}, 0)
+	}{w.page(r, m.Name+" · "+p), m.Name, ref, p, content, rendered, binary, truncated, int64(len(data)), crumbs(p)}, 0)
 }
 
 func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
@@ -342,7 +382,7 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 		Name    string
 		Ref     string
 		Commits []git.Commit
-	}{w.base(m.Name + " · history"), m.Name, ref, commits}, 0)
+	}{w.page(r, m.Name+" · history"), m.Name, ref, commits}, 0)
 }
 
 // ---------- helpers ----------

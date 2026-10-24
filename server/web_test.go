@@ -1,6 +1,6 @@
 package server_test
 
-// The read-only web has to be enough to review a change: a commit page with the
+// The web has to be enough to review a change: a commit page with the
 // patch it introduced, and a change request that shows what would land.
 
 import (

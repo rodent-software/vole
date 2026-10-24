@@ -723,3 +723,39 @@ func TestForgettingARepositoryDropsItsLabels(t *testing.T) {
 		t.Fatalf("%d label row(s) survived the repository being forgotten", n)
 	}
 }
+
+func TestCIApprovalIsPerTipAndFollowsRepositoryRename(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	ref := "refs/heads/contrib/01ACCOUNT/fix"
+	sha := strings.Repeat("a", 40)
+	next := strings.Repeat("b", 40)
+
+	if ok, err := s.CIAllowed("demo", ref, sha); err != nil || ok {
+		t.Fatalf("unapproved tip: %v %v", ok, err)
+	}
+	if err := s.AllowCI("demo", ref, sha, "maintainer", now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.CIAllowed("demo", ref, sha); err != nil || !ok {
+		t.Fatalf("approved tip: %v %v", ok, err)
+	}
+	// A new commit is a new decision, even on the same branch.
+	if ok, err := s.CIAllowed("demo", ref, next); err != nil || ok {
+		t.Fatalf("unapproved next tip: %v %v", ok, err)
+	}
+
+	if err := s.RenameRepo("demo", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.CIAllowed("renamed", ref, sha); err != nil || !ok {
+		t.Fatalf("approval did not follow rename: %v %v", ok, err)
+	}
+	if err := s.ForgetRepo("renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.CIAllowed("renamed", ref, sha); err != nil || ok {
+		t.Fatalf("approval survived deletion: %v %v", ok, err)
+	}
+}

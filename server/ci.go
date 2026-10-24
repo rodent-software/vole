@@ -9,6 +9,7 @@ import (
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -64,6 +65,20 @@ func (s *Server) enqueue(ev runs.Event) {
 	}
 	if ev.New == "" || strings.HasPrefix(ev.New, "0000000000000000000000000000000000000000") {
 		return // a deletion
+	}
+	// A contributor branch is untrusted code. It does not reach a runner until a
+	// writer has allowed this exact tip; the approval is keyed by SHA, so a new
+	// push is a new decision. This check covers both the spool and reconciliation.
+	if _, contributorBranch := access.ContributorRefAccount(ev.Ref); contributorBranch {
+		allowed, err := s.Runs.CIAllowed(ev.Repo, ev.Ref, ev.New)
+		if err != nil {
+			s.Log.Warn("ci: cannot read contributor approval", "repo", ev.Repo, "ref", ev.Ref, "err", err)
+			return
+		}
+		if !allowed {
+			s.Log.Debug("ci: contributor branch is waiting for a maintainer to allow it", "repo", ev.Repo, "ref", ev.Ref)
+			return
+		}
 	}
 	m, err := s.Repos.Open(ev.Repo)
 	if err != nil {
@@ -226,6 +241,20 @@ func (s *Server) reconcileRefs() {
 			if held, ok := cursors[ref]; ok && held == tip {
 				continue
 			}
+			// A contributor tip without an approval is not owed. Leave the cursor
+			// untouched: the allow action queues the tip, and if that enqueue hits a
+			// transient error the next reconciliation can retry it.
+			if _, contributorBranch := access.ContributorRefAccount(ref); contributorBranch {
+				allowed, err := s.Runs.CIAllowed(m.Name, ref, tip)
+				if err != nil {
+					s.Log.Warn("ci: cannot read contributor approval", "repo", m.Name, "ref", ref, "err", err)
+					continue
+				}
+				if !allowed {
+					s.Log.Debug("ci: contributor branch is waiting for a maintainer to allow it", "repo", m.Name, "ref", ref)
+					continue
+				}
+			}
 			// enqueue re-checks the tip against the ref, so an event that raced with
 			// another push is dropped there rather than trusted here.
 			s.enqueue(runs.Event{
@@ -321,4 +350,37 @@ func (s *Server) watchLeases(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// allowContributorCI is the queue-side half of the "Allow CI" button. The web has
+// already checked that the approver has maintain access; this re-checks the ref is
+// still the contributor branch tip that was approved, records the decision, and
+// queues it. The approval is keyed by SHA, so the next push waits again.
+func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
+	if _, ok := access.ContributorRefAccount(ref); !ok {
+		return fmt.Errorf("ci: %s is not a contributor branch", ref)
+	}
+	m, err := s.Repos.Open(repo)
+	if err != nil {
+		return err
+	}
+	tip, err := m.Git().RevParseRaw(ref)
+	if err != nil || tip == "" {
+		return fmt.Errorf("ci: contributor branch %s does not exist", ref)
+	}
+	if tip != sha {
+		return fmt.Errorf("ci: %s moved; approve the new tip", ref)
+	}
+	now := time.Now().UTC()
+	if err := s.Runs.AllowCI(repo, ref, sha, approver, now); err != nil {
+		return err
+	}
+	// Reconciliation may already have recorded this tip while it was unapproved.
+	// Dropping the cursor makes the next pass retry if enqueue hits a transient
+	// error; enqueue is idempotent, so a successful pass costs only a second no-op.
+	if err := s.Runs.DropCursor(repo, ref); err != nil {
+		s.Log.Warn("ci: cannot clear a contributor ref cursor", "repo", repo, "ref", ref, "err", err)
+	}
+	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano)})
+	return nil
 }

@@ -149,7 +149,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Counts      bool
 		CountsWhy   string
 	}{
-		Page:        w.base(m.Name + " · run " + run.Job),
+		Page:        w.page(r, m.Name+" · run "+run.Job),
 		Name:        m.Name,
 		Run:         run,
 		Artifacts:   arts,

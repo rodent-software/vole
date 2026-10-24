@@ -160,14 +160,29 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		}, nil
 
 	case "create":
-		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create <name> (public key on stdin)"}
+		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true})
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(f.rest) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] <name> (public key on stdin unless --no-key)"}
+		}
+		if f.has("no-key") {
+			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], actor, 0)
+			if err != nil {
+				return nil, nil, err
+			}
+			data := map[string]any{"account": userData(a), "invite": s.inviteData(inv)}
+			return data, func(out, errOut io.Writer) {
+				fmt.Fprintf(out, "%s\t%s\n", a.Name, a.ID)
+				s.renderInvite(inv, out)
+			}, nil
 		}
 		key, err := readAdminKey(in)
 		if err != nil {
 			return nil, nil, err
 		}
-		a, err := s.cfg.Identity.Create(args[0], key, actor)
+		a, err := s.cfg.Identity.Create(f.rest[0], key, actor)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -176,6 +191,124 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			if len(a.Keys) > 0 {
 				fmt.Fprintf(errOut, "key %s\n", a.Keys[0].Fingerprint)
 			}
+		}, nil
+
+	case "invite":
+		if len(args) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user invite <name|id>"}
+		}
+		inv, err := s.cfg.Identity.Invite(args[0], actor, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		return s.inviteData(inv), func(out, _ io.Writer) {
+			s.renderInvite(inv, out)
+		}, nil
+
+	case "credentials":
+		if len(args) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user credentials <name|id>"}
+		}
+		creds, err := s.cfg.Identity.Credentials(args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		data := make([]map[string]any, 0, len(creds))
+		for _, c := range creds {
+			data = append(data, map[string]any{
+				"id": identity.CredentialIDString(c.ID), "label": c.Label,
+				"created": c.Created, "last_used": c.LastUsed,
+			})
+		}
+		return data, func(out, _ io.Writer) {
+			if len(creds) == 0 {
+				fmt.Fprintln(out, "no passkeys")
+				return
+			}
+			for _, c := range creds {
+				label := c.Label
+				if label == "" {
+					label = "passkey"
+				}
+				fmt.Fprintf(out, "%s  %-16s created %s\n", identity.CredentialIDString(c.ID), label, c.Created.Format(time.RFC3339))
+			}
+		}, nil
+
+	case "rm-credential":
+		if len(args) != 2 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rm-credential <name|id> <credential-id>"}
+		}
+		id, err := identity.ParseCredentialID(args[1])
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := s.cfg.Identity.RemoveCredential(args[0], id, actor); err != nil {
+			return nil, nil, err
+		}
+		return map[string]any{"credential": args[1]}, func(out, _ io.Writer) {
+			fmt.Fprintf(out, "revoked passkey %s\n", args[1])
+		}, nil
+
+	case "sessions":
+		if len(args) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user sessions <name|id>"}
+		}
+		a, err := s.cfg.Identity.Find(args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		if s.cfg.Instance == nil || s.cfg.Instance.Sessions == nil {
+			return nil, nil, errors.New("session store is not wired into this server")
+		}
+		list, err := s.cfg.Instance.Sessions.List(a.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return list, func(out, _ io.Writer) {
+			if len(list) == 0 {
+				fmt.Fprintf(out, "no sessions for %s\n", a.Name)
+				return
+			}
+			for _, sess := range list {
+				fmt.Fprintf(out, "created %s  last %s  expires %s  %s\n",
+					sess.Created.Format(time.RFC3339), sess.LastSeen.Format(time.RFC3339),
+					sess.Expires.Format(time.RFC3339), sess.UserAgent)
+			}
+		}, nil
+
+	case "revoke-sessions":
+		f, err := parseAdminFlags(args, adminFlagSpec{long: "all", boolean: true})
+		if err != nil {
+			return nil, nil, err
+		}
+		if s.cfg.Instance == nil || s.cfg.Instance.Sessions == nil {
+			return nil, nil, errors.New("session store is not wired into this server")
+		}
+		if f.has("all") {
+			if len(f.rest) != 0 {
+				return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name|id>]"}
+			}
+			n, err := s.cfg.Instance.Sessions.RevokeAll()
+			if err != nil {
+				return nil, nil, err
+			}
+			return map[string]any{"revoked": n}, func(out, _ io.Writer) {
+				fmt.Fprintf(out, "revoked %d session(s)\n", n)
+			}, nil
+		}
+		if len(f.rest) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name|id>]"}
+		}
+		a, err := s.cfg.Identity.Find(f.rest[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		n, err := s.cfg.Instance.Sessions.RevokeAccount(a.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return map[string]any{"revoked": n, "account": userData(a)}, func(out, _ io.Writer) {
+			fmt.Fprintf(out, "revoked %d session(s) for %s\n", n, a.Name)
 		}, nil
 
 	case "add-key":
@@ -396,7 +529,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "set":
 		if len(args) != 3 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set <repo> <user> <none|read|write|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set <repo> <user> <none|read|contributor|maintain|admin>"}
 		}
 		role, err := access.ParseRole(args[2])
 		if err != nil {
@@ -413,7 +546,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "default":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl default <repo> <none|read|write|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl default <repo> <none|read|contributor|maintain|admin>"}
 		}
 		role, err := access.ParseRole(args[1])
 		if err != nil {
@@ -616,6 +749,23 @@ func readAdminKey(r io.Reader) (string, error) {
 		return "", errors.New("no public key on stdin")
 	}
 	return string(data), nil
+}
+
+func (s *Server) inviteData(inv *identity.Invite) map[string]any {
+	url := ""
+	if base := strings.TrimRight(s.cfg.PublicURL, "/"); base != "" {
+		url = base + "/invite/" + inv.Token
+	}
+	return map[string]any{"token": inv.Token, "url": url, "expires": inv.Expires}
+}
+
+func (s *Server) renderInvite(inv *identity.Invite, out io.Writer) {
+	if base := strings.TrimRight(s.cfg.PublicURL, "/"); base != "" {
+		fmt.Fprintf(out, "enrollment: %s/invite/%s\n", base, inv.Token)
+	} else {
+		fmt.Fprintf(out, "enrollment token: %s (set public_url to print a link)\n", inv.Token)
+	}
+	fmt.Fprintf(out, "expires:    %s\n", inv.Expires.Format(time.RFC3339))
 }
 
 func userData(a *identity.Account) map[string]any {

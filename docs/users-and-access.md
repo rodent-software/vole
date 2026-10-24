@@ -1,8 +1,12 @@
 # Users and access
 
-Vole has no password database and no login screen. Your SSH key is your identity:
-the same key you use to push. That means one less account system to maintain, and
-one less password to protect.
+Vole has no password database. An account has two kinds of credential:
+
+- an **SSH key** for Git over SSH and remote administration;
+- a **passkey** for signing in to the browser.
+
+Both resolve to the same permanent account id, so access rules, approvals, and
+audit records do not care which one you used.
 
 ## Accounts and keys
 
@@ -14,9 +18,11 @@ Names are never reused. When you retire an account, its keys stop working and it
 name stays reserved. An old reference can never silently point at a different
 person.
 
-Account data lives in `data/users.db`. It also holds repository access rules and
-file locks. Nothing in the file is secret. Vole reloads it every few seconds, so
-key changes and retirements take effect without restarting the server.
+Account data lives in `data/users.db`. It also holds passkeys, one-time
+enrollment links, browser sessions, repository access rules, and file locks.
+Credentials are public keys and session or invite tokens are stored only as
+hashes. Vole reloads the roster every few seconds, so key changes and retirements
+take effect without restarting the server.
 
 ```sh
 vole admin user create alice --key ~/.ssh/id_ed25519.pub
@@ -28,9 +34,42 @@ vole admin user retire alice
 vole admin user backup backup/users.db
 ```
 
-`user create` requires the first key and writes the account and key together.
-`user add-key` adds another key; use it to rotate credentials without changing
-the account id that access rules and approvals refer to.
+`user create --key` writes the account and its first SSH key together. Without
+`--key` (and with no key on stdin), it creates a browser-only account and prints a
+one-time enrollment link. `user invite` issues a fresh link for an existing
+account. `user add-key` adds another SSH key; use it to rotate credentials
+without changing the account id that access rules and approvals refer to.
+
+## Browser sign-in
+
+Browser login uses a passkey (Touch ID, Windows Hello, a phone, or a security
+key). It requires `public_url` to be an `https://` URL; Vole refuses to start a
+WebAuthn ceremony without a canonical secure origin.
+
+1. An administrator creates the account and gives the person its one-time
+   enrollment link.
+2. The person opens the link and registers a passkey.
+3. The passkey creates a browser session. The session cookie is HttpOnly and
+   Secure; Vole stores only its hash.
+4. From **Account**, the person can register another passkey or review their
+   sessions.
+
+A link is single-use and expires. Issuing a new link invalidates the previous
+one. If the person loses every passkey, an administrator issues a new link; there
+is no password reset to phish. Retiring an account deletes its sessions
+immediately, and removing a passkey deletes the sessions that passkey created.
+
+Admins can inspect and revoke sessions:
+
+```sh
+vole admin user credentials alice
+vole admin user rm-credential alice <credential-id>
+vole admin user sessions alice
+vole admin user revoke-sessions alice
+vole admin user revoke-sessions --all
+```
+
+`revoke-sessions --all` is the recovery step after restoring an old `users.db`.
 
 To see which account the current remote's key belongs to:
 
@@ -76,8 +115,9 @@ accounts.
 |---|---|
 | `none` | No access |
 | `read` | Clone, fetch, and browse the repository |
-| `write` | Push normal branches and work with issues and change requests |
-| `admin` | Manage access, push protected branches, override locks, and repair metadata |
+| `contributor` | Read, file issues and comments, push only `refs/heads/contrib/<account-id>/*`, and open change requests from those branches |
+| `maintain` | Everything a contributor can do, plus push shared branches, triage issues, and approve change requests |
+| `admin` | Everything a maintainer can do, plus manage access, push protected branches, override locks, and repair metadata |
 
 A new repository is private. Its default role is `none`, and its owner is an
 admin. Private repositories return `404` to anonymous visitors, so people cannot
@@ -93,8 +133,9 @@ vole admin acl default demo read
 
 ```sh
 vole admin acl show demo
-vole admin acl set demo alice write
-vole admin acl set demo bob read
+vole admin acl set demo alice maintain
+vole admin acl set demo bob contributor
+vole admin acl set demo carol read
 vole admin acl default demo read
 vole admin acl protect demo refs/heads/main
 vole admin acl approvals demo 2
@@ -102,7 +143,9 @@ vole admin acl checks demo on
 vole admin acl runners demo ci-runner-1
 ```
 
-- `set` gives one account a role.
+- `set` gives one account a role. The roles are `none`, `read`, `contributor`,
+  `maintain` and `admin`. `contribute` and `contrib` are accepted as aliases for
+  `contributor`; `write` is accepted as the historical spelling of `maintain`.
 - `default` changes the role for everyone else. `read` or higher makes the
   repository public.
 - `protect` replaces the list of protected branch patterns. Admins can still push
@@ -113,10 +156,43 @@ vole admin acl runners demo ci-runner-1
 - `runners` names the accounts whose CI results this repository trusts. Admins
   always count. See [CI](ci.md#who-can-run-jobs-and-report-results).
 
+## Contributors and their branches
+
+The `contributor` role is for open-source projects that accept outside patches.
+A contributor can read, file issues and comments, and open a change request from
+the browser. Their Git writes are confined to a branch folder named after their
+permanent account id:
+
+```text
+refs/heads/contrib/<account-id>/<branch>
+```
+
+For example, account `01M5JR2JK29KKMAA1T9MDNTPBP` may push
+`refs/heads/contrib/01M5JR2JK29KKMAA1T9MDNTPBP/fix-docs`. They cannot push
+`refs/heads/main`, another account's folder, tags, or the `vole` metadata branch.
+The pre-receive hook checks the namespace, and rebasing or deleting a branch
+inside their own folder is allowed because it is not shared history.
+
+The browser's **Open change request** form lists only the branches the account
+may use as a head. The head commit is resolved from that branch; a contributor
+cannot name a commit they did not push. A maintainer can approve the request, and
+landing it still goes through the same protected-branch gate.
+
+The CLI's `vole issue new`, `vole issue comment` and `vole request new` write the
+metadata branch directly, so those commands need `maintain`. Contributors use the
+web for those actions.
+
+Contributor branches are ordinary branches except for one rule: CI does not run
+for them automatically. A maintainer or admin must choose **Allow CI for this tip** on
+the repository page. The approval names the exact commit, so every new push waits
+again. Treat runner isolation as part of the trust decision before granting
+`contributor` on a public project.
+
 ## When rules are checked
 
 Every rule is checked before Vole accepts a push. If a push breaks a rule, none of
-its branches move.
+its branches move. Browser issue, comment, and approval writes check the same ACL
+capability and use the same metadata writers and validation as the CLI.
 
 That includes protected branches, approvals, required checks, file size limits,
 locks, issue formatting, and the CI runner allowlist. Privileged actions — such as
@@ -124,5 +200,5 @@ an admin force-push, a lock override, a user change, or a merge through review �
 are written to `data/audit.log`.
 
 For the reasoning behind this design, see
-[Architecture](architecture.md#trust-your-key-is-your-identity). For file locks, see
+[Architecture](architecture.md#trust-a-credential-resolves-to-an-account). For file locks, see
 [LFS § Locking](lfs.md#locking-files).

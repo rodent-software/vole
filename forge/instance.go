@@ -21,6 +21,7 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/session"
 )
 
 // Instance is the state a running or administered Vole instance owns.
@@ -28,6 +29,7 @@ type Instance struct {
 	Cfg      *config.Config
 	Repos    *repo.Store
 	Identity *identity.Store
+	Sessions *session.Store
 	Index    *index.Store
 	Runs     *runs.Store
 	ACLs     *access.Store
@@ -51,14 +53,23 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	}
 	ident.AuditPath = cfg.AuditLog()
 
+	sessions, err := session.Open(cfg.UsersDB())
+	if err != nil {
+		ident.Close()
+		return nil, fmt.Errorf("open sessions: %w", err)
+	}
+	sessions.AuditPath = cfg.AuditLog()
+
 	ix, err := index.Open(cfg.IndexDB())
 	if err != nil {
+		sessions.Close()
 		ident.Close()
 		return nil, fmt.Errorf("open index: %w", err)
 	}
 	rn, err := runs.Open(cfg.RunsDB())
 	if err != nil {
 		ix.Close()
+		sessions.Close()
 		ident.Close()
 		return nil, fmt.Errorf("open run queue: %w", err)
 	}
@@ -66,6 +77,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	if err != nil {
 		rn.Close()
 		ix.Close()
+		sessions.Close()
 		ident.Close()
 		return nil, fmt.Errorf("open access rules: %w", err)
 	}
@@ -76,6 +88,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		acls.Close()
 		rn.Close()
 		ix.Close()
+		sessions.Close()
 		ident.Close()
 		return nil, fmt.Errorf("open locks: %w", err)
 	}
@@ -89,6 +102,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		acls.Close()
 		rn.Close()
 		ix.Close()
+		sessions.Close()
 		ident.Close()
 		return nil, err
 	}
@@ -97,6 +111,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		Cfg:          cfg,
 		Repos:        rs,
 		Identity:     ident,
+		Sessions:     sessions,
 		Index:        ix,
 		Runs:         rn,
 		ACLs:         acls,
@@ -130,6 +145,7 @@ func (i *Instance) Close() error {
 		i.ACLs.Close,
 		i.Runs.Close,
 		i.Index.Close,
+		i.Sessions.Close,
 		i.Identity.Close,
 	} {
 		if closeFn == nil {

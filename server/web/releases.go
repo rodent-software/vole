@@ -49,7 +49,7 @@ func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 		Name        string
 		Tags        []git.Tag
 		Lightweight int
-	}{w.base(m.Name + " · releases"), m.Name, tags, light}, 0)
+	}{w.page(r, m.Name+" · releases"), m.Name, tags, light}, 0)
 }
 
 func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
@@ -112,7 +112,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		Artifacts     []metadata.Artifact
 		ArtifactBytes int64
 	}{
-		Page:          w.base(m.Name + " · " + t.Name),
+		Page:          w.page(r, m.Name+" · "+t.Name),
 		Name:          m.Name,
 		Tag:           t,
 		Notes:         notes,

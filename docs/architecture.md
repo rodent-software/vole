@@ -9,21 +9,35 @@ hardware you control, and keeps the important parts in Git.
 Vole is built for one team on one server. It does not try to be a hosted service,
 and it does not connect to other Vole instances. That keeps the design small.
 
-## Trust: your key is your identity
+## Trust: a credential resolves to an account
 
 Vole uses one rule everywhere:
 
-> Your SSH key proves who you are. Vole checks every change before accepting it,
-> and records the decision in `data/audit.log`.
+> A credential proves which account you are. Vole checks every change before
+> accepting it, and records the decision in `data/audit.log`.
 
-There is no second login system for writes. The web interface is read-only.
-Approvals, comments, and CI results all belong to the account whose key pushed
-them.
+There are two credentials, and they resolve to the same stable account id:
+
+- an **SSH key** for Git over SSH, administration, and CI;
+- a **passkey** for browser sessions.
+
+There is no password database. The browser performs a WebAuthn ceremony, Vole
+stores only the credential's public half, and the resulting session is an opaque
+token whose hash alone is in `users.db`.
+
+Browser writes are deliberately narrow: file or comment on an issue, open a
+change request from a branch the account may push, and approve a change request.
+An untrusted contributor's Git writes are confined to
+`refs/heads/contrib/<account-id>/`; the pre-receive gate enforces the namespace,
+and CI for that branch does not run until a maintainer allows the exact tip. They are built by the same metadata writers the CLI uses, so
+the file format and its validation do not fork. Everything else still changes by
+pushing over SSH. Approvals, comments, and CI results belong to the account the
+credential resolved to, never to a name typed into a form.
 
 Vole does not require or check Git commit signatures. A signature would only
-repeat what the SSH connection already established, and it cannot reliably prove
-who authored a commit. Vole would rather keep one clear path than add a second
-one that can disagree with the first.
+repeat what the credential already established, and it cannot reliably prove who
+authored a commit. Vole would rather keep one clear path than add a second one
+that can disagree with the first.
 
 ## What that means
 
@@ -41,9 +55,9 @@ auditable.
 |---|---|---|
 | Repositories | `data/repos/<name>.git` | It is the source |
 | Issues, requests, approvals, release pointers, CI records | The `vole` branch in each repository | It is the source |
-| Accounts, SSH keys, instance admins, access rules, locks | `data/users.db` | No; back it up |
+| Accounts, SSH keys, passkeys, invites, sessions, instance admins, access rules, locks | `data/users.db` | No; back it up |
 | Web/search index | `data/index.db` | Yes, with `vole admin index rebuild` |
-| CI queue and run index | `data/runs.db` | Partly; in-progress work is lost |
+| CI queue, run index, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
@@ -72,10 +86,10 @@ is checked when it is pushed.
 | Choice | Reason |
 |---|---|
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
-| SSH for writes, HTTP for anonymous reads | One authenticated way to change data; reads stay simple |
-| Check everything before accepting a push | One place for policy; the web has no writes to protect |
+| SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account id |
+| Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
 | Store metadata in Git, rules in SQLite | Project content travels with clones; local settings stay local |
-| No web login | The web is read-only, so there is no password store or session to build |
+| Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an administrator-issued enrollment link |
 | One program with separate serve and runner modes | Easy to deploy anywhere |
 | Keep the host key as the only secret | No signing key to manage or leak |
 
@@ -89,7 +103,7 @@ parts of Vole without running the `vole` command.
 | `client` | Talks to an instance: metadata writes, identity lookups, file transfer, reviews, and site deploys |
 | `core/id`, `core/git`, `core/lfs` | Shared primitives and storage |
 | `forge` | Instance setup and administration |
-| `forge/config`, `forge/identity`, `forge/access`, `forge/repo`, `forge/index` | Settings, accounts, permissions, repositories, and search |
+| `forge/config`, `forge/identity`, `forge/access`, `forge/repo`, `forge/index`, `forge/session` | Settings, accounts, permissions, repositories, search, and browser sessions |
 | `metadata` | Issues, requests, releases, comments, approvals, and validation |
 | `ci` | Workflow validation and the job queue; `ci/agent` is the embeddable runner |
 | `server` | Network listeners and web pages, with adapters for SSH, Git HTTP, sites, and hooks |

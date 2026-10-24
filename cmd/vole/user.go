@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/forge"
+	"github.com/rodent-software/vole/forge/identity"
 )
 
 // ---------- user ----------
@@ -24,12 +25,29 @@ func readKeyInput(src string) (string, error) {
 	return string(line), err
 }
 
+// stdinIsTerminal distinguishes "nobody supplied a key" from a key piped in
+// without --key. `vole admin user create alice < alice.pub` keeps working; an
+// interactive `vole admin user create alice` creates a passkey-only account.
+func stdinIsTerminal() bool {
+	st, err := os.Stdin.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+func printInvite(baseURL string, inv *identity.Invite) {
+	if baseURL != "" {
+		fmt.Printf("enrollment: %s/invite/%s\n", baseURL, inv.Token)
+	} else {
+		fmt.Printf("enrollment token: %s (set public_url in vole.toml to print a link)\n", inv.Token)
+	}
+	fmt.Printf("expires:    %s\n", inv.Expires.Format(time.RFC3339))
+}
+
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole admin user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup")
+		return errors.New("usage: vole admin user create|invite|add-key|rm-key|rename|retire|credentials|rm-credential|sessions|revoke-sessions|grant-admin|revoke-admin|show|list|backup")
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"})
+	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -43,7 +61,36 @@ func cmdUser(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user create --key <file|-> <name>")
+			return errors.New("usage: vole admin user create [--key <file|->] <name>")
+		}
+		if !f.given("key") && !stdinIsTerminal() {
+			key, err := readKeyInput("")
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(key) != "" {
+				a, err := st.Identity.Create(f.rest[0], key, actor)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("%s\t%s\n", a.Name, a.ID)
+				if len(a.Keys) > 0 {
+					fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
+				}
+				return nil
+			}
+		}
+		if !f.given("key") {
+			// No key means a browser-only account: create it with a one-time
+			// enrollment link so the name is never claimed by an account that has
+			// no way in.
+			a, inv, err := st.Identity.CreateWithInvite(f.rest[0], actor, 0)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s\t%s\n", a.Name, a.ID)
+			printInvite(st.Cfg.BaseURL(), inv)
+			return nil
 		}
 		key, err := readKeyInput(f.one("key"))
 		if err != nil {
@@ -57,6 +104,106 @@ func cmdUser(args []string) error {
 		if len(a.Keys) > 0 {
 			fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
 		}
+		return nil
+
+	case "invite":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user invite <name|id>")
+		}
+		inv, err := st.Identity.Invite(f.rest[0], actor, 0)
+		if err != nil {
+			return err
+		}
+		printInvite(st.Cfg.BaseURL(), inv)
+		return nil
+
+	case "credentials":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user credentials <name|id>")
+		}
+		creds, err := st.Identity.Credentials(f.rest[0])
+		if err != nil {
+			return err
+		}
+		if len(creds) == 0 {
+			fmt.Println("no passkeys")
+			return nil
+		}
+		for _, c := range creds {
+			label := c.Label
+			if label == "" {
+				label = "passkey"
+			}
+			last := "never"
+			if !c.LastUsed.IsZero() {
+				last = c.LastUsed.Format(time.RFC3339)
+			}
+			fmt.Printf("%s  %-16s created %s  last used %s\n",
+				identity.CredentialIDString(c.ID), label, c.Created.Format(time.RFC3339), last)
+		}
+		return nil
+
+	case "rm-credential":
+		if len(f.rest) != 2 {
+			return errors.New("usage: vole admin user rm-credential <name|id> <credential-id>")
+		}
+		id, err := identity.ParseCredentialID(f.rest[1])
+		if err != nil {
+			return err
+		}
+		if err := st.Identity.RemoveCredential(f.rest[0], id, actor); err != nil {
+			return err
+		}
+		fmt.Printf("revoked passkey %s\n", f.rest[1])
+		return nil
+
+	case "sessions":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user sessions <name|id>")
+		}
+		a, err := st.Identity.Find(f.rest[0])
+		if err != nil {
+			return err
+		}
+		list, err := st.Sessions.List(a.ID)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Printf("no sessions for %s\n", a.Name)
+			return nil
+		}
+		for _, s := range list {
+			fmt.Printf("created %s  last %s  expires %s  %s\n",
+				s.Created.Format(time.RFC3339), s.LastSeen.Format(time.RFC3339),
+				s.Expires.Format(time.RFC3339), s.UserAgent)
+		}
+		return nil
+
+	case "revoke-sessions":
+		if f.has("all") {
+			if len(f.rest) != 0 {
+				return errors.New("usage: vole admin user revoke-sessions [--all | <name|id>]")
+			}
+			n, err := st.Sessions.RevokeAll()
+			if err != nil {
+				return err
+			}
+			fmt.Printf("revoked %d session(s)\n", n)
+			return nil
+		}
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user revoke-sessions [--all | <name|id>]")
+		}
+		a, err := st.Identity.Find(f.rest[0])
+		if err != nil {
+			return err
+		}
+		n, err := st.Sessions.RevokeAccount(a.ID)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("revoked %d session(s) for %s\n", n, a.Name)
 		return nil
 
 	case "add-key":
@@ -134,7 +281,7 @@ func cmdUser(args []string) error {
 		}
 		// Safe against a running instance: VACUUM INTO takes a read transaction,
 		// so the copy cannot lose the rows still sitting in the -wal file.
-		fmt.Printf("wrote %s (every account and key; nothing in it is secret)\n", f.rest[0])
+		fmt.Printf("wrote %s (accounts, keys and passkeys; session and invite tokens are hashed)\n", f.rest[0])
 		return nil
 
 	case "show":
@@ -149,6 +296,11 @@ func cmdUser(args []string) error {
 			a.Name, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
 		for _, k := range a.Keys {
 			fmt.Printf("key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
+		}
+		if creds, err := st.Identity.Credentials(a.ID); err == nil {
+			for _, c := range creds {
+				fmt.Printf("passkey: %s %s\n", identity.CredentialIDString(c.ID), c.Label)
+			}
 		}
 		return nil
 
@@ -167,7 +319,11 @@ func cmdUser(args []string) error {
 			if a.Admin {
 				role = " admin"
 			}
-			fmt.Printf("%-16s %s  %-28s%s keys=%d\n", a.Name, a.ID, status, role, len(a.Keys))
+			passkeys := 0
+			if creds, err := st.Identity.Credentials(a.ID); err == nil {
+				passkeys = len(creds)
+			}
+			fmt.Printf("%-16s %s  %-28s%s keys=%d passkeys=%d\n", a.Name, a.ID, status, role, len(a.Keys), passkeys)
 			for _, k := range a.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}

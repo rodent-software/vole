@@ -80,33 +80,35 @@ func cmdACL(args []string) error {
 
 	case "set":
 		if len(f.rest) != 3 {
-			return errors.New("usage: vole admin acl set <repo> <user> <none|read|write|admin>")
+			return errors.New("usage: vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>")
 		}
-		if _, err := access.ParseRole(f.rest[2]); err != nil {
+		role, err := access.ParseRole(f.rest[2])
+		if err != nil {
 			return err
 		}
 		account, err := st.Identity.Find(f.rest[1])
 		if err != nil {
 			return err
 		}
-		if err := a.SetEntry(account.ID, strings.ToLower(f.rest[2])); err != nil {
+		if err := a.SetEntry(account.ID, role.String()); err != nil {
 			return err
 		}
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
 			return err
 		}
 		_ = st.Index.Upsert(m)
-		fmt.Printf("%s: %s\n", account.Name, strings.ToLower(f.rest[2]))
+		fmt.Printf("%s: %s\n", account.Name, role.String())
 		return nil
 
 	case "default":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin acl default <repo> <none|read|write|admin>")
+			return errors.New("usage: vole admin acl default <repo> <none|read|contributor|maintain|admin>")
 		}
-		if _, err := access.ParseRole(f.rest[1]); err != nil {
+		role, err := access.ParseRole(f.rest[1])
+		if err != nil {
 			return err
 		}
-		a.Default = strings.ToLower(f.rest[1])
+		a.Default = role.String()
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
 			return err
 		}

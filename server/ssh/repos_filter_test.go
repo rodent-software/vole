@@ -68,7 +68,7 @@ func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(h.writerID, "write"); err != nil {
+	if err := a.SetEntry(h.writerID, "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.SetACL(a, "test"); err != nil {

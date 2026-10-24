@@ -52,3 +52,47 @@ func TestInitInHomeIsFoundWithoutConfig(t *testing.T) {
 		t.Fatalf("alice = %+v, %v; want one key", a, err)
 	}
 }
+
+// TestUserCreateWithoutKeyUsesAnInvite: an account with no SSH key is still a
+// complete account, because the creation transaction also writes the one-time
+// enrollment link that will register its first passkey.
+func TestUserCreateWithoutKeyUsesAnInvite(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VOLE_CONFIG", "")
+	t.Chdir(t.TempDir())
+
+	root := filepath.Join(home, ".vole")
+	if err := cmdInit([]string{"--dir", root}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if err := cmdUser([]string{"create", "alice"}); err != nil {
+		t.Fatalf("user create without a key: %v", err)
+	}
+	inst, err := forge.OpenPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	a, err := inst.Identity.Find("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Keys) != 0 {
+		t.Fatalf("keyless create attached a key: %+v", a.Keys)
+	}
+	if inst.Sessions == nil {
+		t.Fatal("the instance did not open the session store")
+	}
+	for _, args := range [][]string{
+		{"invite", "alice"},
+		{"credentials", "alice"},
+		{"sessions", "alice"},
+		{"revoke-sessions", "alice"},
+	} {
+		if err := cmdUser(args); err != nil {
+			t.Fatalf("user %v: %v", args, err)
+		}
+	}
+}

@@ -9,7 +9,7 @@ import "testing"
 func TestOnlyRunnersAndAdminsCount(t *testing.T) {
 	t.Parallel()
 	a := Empty("owner-id")
-	a.Entries["writer-id"] = "write"
+	a.Entries["writer-id"] = "maintain"
 	a.Entries["reader-id"] = "read"
 	a.SetRunners([]string{"ci-runner", "writer-id"})
 	for _, tc := range []struct {

@@ -282,7 +282,7 @@ func TestReadOnlyUserCannotPush(t *testing.T) {
 	if err == nil {
 		t.Fatal("read-only user pushed successfully")
 	}
-	if !strings.Contains(errs, "does not have write access") || !strings.Contains(errs, "reader") {
+	if !strings.Contains(errs, "does not have maintain access") || !strings.Contains(errs, "reader") {
 		t.Fatalf("rejection did not name the SSH identity:\n%s", errs)
 	}
 	if after := h.serverRef(); after != before {

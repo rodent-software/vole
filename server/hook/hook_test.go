@@ -36,10 +36,13 @@ func newFixture(t *testing.T, blob string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry("writer", "write"); err != nil {
+	if err := a.SetEntry("writer", "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.SetEntry("reader", "read"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry("contributor", "contributor"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -120,6 +123,30 @@ func TestOwnerCanPush(t *testing.T) {
 	}
 }
 
+func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	own := "refs/heads/contrib/contributor/topic"
+	if code, out := f.run("contributor", own, 0); code != 0 {
+		t.Fatalf("contributor push to their namespace was rejected: %s", out)
+	}
+	for _, ref := range []string{
+		"refs/heads/main",
+		"refs/heads/contrib/someone-else/topic",
+		"refs/heads/contrib/contributor",
+		"refs/heads/vole",
+		"refs/tags/contrib/contributor/v1",
+	} {
+		code, out := f.run("contributor", ref, 0)
+		if code == 0 {
+			t.Fatalf("contributor was allowed to push %s", ref)
+		}
+		if !strings.Contains(out, "contributors may only push branches under refs/heads/contrib/contributor/") {
+			t.Fatalf("%s: unclear rejection: %s", ref, out)
+		}
+	}
+}
+
 func TestReadOnlyCannotPush(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "hello\n")
@@ -127,7 +154,7 @@ func TestReadOnlyCannotPush(t *testing.T) {
 	if code == 0 {
 		t.Fatal("read-only user was allowed to push")
 	}
-	if !strings.Contains(out, "does not have write access") {
+	if !strings.Contains(out, "does not have maintain access") {
 		t.Fatalf("message should name the reason, got: %s", out)
 	}
 	if !strings.Contains(out, "reader") {

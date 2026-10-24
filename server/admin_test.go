@@ -61,7 +61,19 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 
 	out, errOut, err := f.adminSSH(f.keyPath, nil, "user", "create", "alice")
 	if err == nil {
-		t.Fatalf("user create without a key succeeded: %s%s", out, errOut)
+		t.Fatalf("user create without a key or --no-key succeeded: %s%s", out, errOut)
+	}
+
+	// --no-key is the explicit passkey-only path; it must not wait for stdin.
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "create", "bob", "--no-key")
+	if err != nil {
+		t.Fatalf("user create --no-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if a, err := f.srv.Identity.Find("bob"); err != nil || len(a.Keys) != 0 {
+		t.Fatalf("passkey-only account has keys: %+v, %v", a, err)
+	}
+	if !strings.Contains(out, "enrollment") {
+		t.Fatalf("user create --no-key did not print an enrollment link: %s", out)
 	}
 
 	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice"))

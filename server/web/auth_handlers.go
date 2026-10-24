@@ -1,0 +1,361 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/session"
+)
+
+// LoginPage renders the passkey form. When public_url is not HTTPS the page
+// explains the missing configuration instead of pretending login works.
+func (w *Web) LoginPage(rw http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.URL.Query().Get("next"))
+	w.render(rw, "login", struct {
+		Page
+		Next    string
+		Enabled bool
+		Reason  string
+	}{
+		Page:    w.page(r, "Log in"),
+		Next:    next,
+		Enabled: w.enabled(),
+		Reason:  authReason(w.Auth),
+	}, 0)
+}
+
+// InvitePage shows whose account an enrollment link belongs to. The link is
+// validated here but not consumed; consuming happens only after the authenticator
+// has produced a credential.
+func (w *Web) InvitePage(rw http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	acct, err := w.Ident.InviteAccount(token)
+	if err != nil {
+		w.render(rw, "invite", struct {
+			Page
+			Token   string
+			Account *identity.Account
+			Enabled bool
+			Reason  string
+		}{
+			Page:    w.page(r, "Enrollment link"),
+			Enabled: w.enabled(),
+			Reason:  authReason(w.Auth),
+		}, http.StatusNotFound)
+		return
+	}
+	w.render(rw, "invite", struct {
+		Page
+		Token   string
+		Account *identity.Account
+		Enabled bool
+		Reason  string
+	}{
+		Page:    w.page(r, "Join "+acct.Name),
+		Token:   token,
+		Account: acct,
+		Enabled: w.enabled(),
+		Reason:  authReason(w.Auth),
+	}, 0)
+}
+
+func authReason(a *Auth) string {
+	if a == nil {
+		return "browser login is not configured"
+	}
+	return a.Disabled
+}
+
+func safeNext(next string) string {
+	if next == "" || strings.ContainsAny(next, "\\\r\n\t") {
+		return "/"
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") {
+		return "/"
+	}
+	return next
+}
+
+func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	acct, err := w.Ident.Find(strings.TrimSpace(body.Username))
+	if err != nil || !acct.Active() {
+		writeJSONError(rw, http.StatusUnauthorized, "no passkey is available for that account")
+		return
+	}
+	user, err := w.waUser(acct)
+	if err != nil || len(user.creds) == 0 {
+		writeJSONError(rw, http.StatusUnauthorized, "no passkey is available for that account")
+		return
+	}
+	assertion, data, err := w.Auth.WA.BeginLogin(user)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin login: "+err.Error())
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data, AccountID: acct.ID}, assertion); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
+	}
+}
+
+func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	c, ok := w.takeCeremony(rw, r)
+	if !ok {
+		return
+	}
+	if c.Kind != "login" {
+		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
+		return
+	}
+	acct, err := w.Ident.Find(c.AccountID)
+	if err != nil || !acct.Active() {
+		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		return
+	}
+	user, err := w.waUser(acct)
+	if err != nil {
+		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		return
+	}
+	cred, err := w.Auth.WA.FinishLogin(user, c.Data, r)
+	if err != nil {
+		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		return
+	}
+	if err := w.Ident.UpdateCredential(cred.ID, cred.Authenticator.SignCount, time.Now().UTC()); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot update the passkey")
+		return
+	}
+	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
+		return
+	}
+	w.setSessionCookie(rw, sess)
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
+}
+
+func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	acct, err := w.Ident.InviteAccount(strings.TrimSpace(body.Token))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
+		return
+	}
+	user, err := w.waUser(acct)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	creation, data, err := w.Auth.WA.BeginRegistration(user,
+		webauthn.WithExclusions(webauthn.Credentials(user.WebAuthnCredentials()).CredentialDescriptors()),
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin enrollment: "+err.Error())
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{
+		Kind: "invite", Data: *data, AccountID: acct.ID,
+		InviteToken: strings.TrimSpace(body.Token),
+	}, creation); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
+	}
+}
+
+func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	c, ok := w.takeCeremony(rw, r)
+	if !ok {
+		return
+	}
+	if c.Kind != "invite" {
+		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
+		return
+	}
+	acct, err := w.Ident.InviteAccount(c.InviteToken)
+	if err != nil || acct.ID != c.AccountID {
+		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
+		return
+	}
+	user, err := w.waUser(acct)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	cred, err := w.Auth.WA.FinishRegistration(user, c.Data, r)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "enrollment failed: "+err.Error())
+		return
+	}
+	acct, err = w.Ident.AcceptInvite(c.InviteToken, fromWebAuthn(cred, "first passkey"), acct.Name)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
+		return
+	}
+	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
+		return
+	}
+	w.setSessionCookie(rw, sess)
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
+}
+
+func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" && w.Sessions != nil {
+		_ = w.Sessions.Revoke(c.Value)
+	}
+	w.clearCookie(rw, sessionCookieName)
+	http.Redirect(rw, r, "/", http.StatusSeeOther)
+}
+
+func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	creds, err := w.Ident.Credentials(pr.account.ID)
+	if err != nil {
+		http.Error(rw, "cannot read passkeys", http.StatusInternalServerError)
+		return
+	}
+	var sessions []session.Session
+	if w.Sessions != nil {
+		sessions, _ = w.Sessions.List(pr.account.ID)
+	}
+	w.render(rw, "account", struct {
+		Page
+		Account     *identity.Account
+		Credentials []identity.Credential
+		Sessions    []session.Session
+		Enabled     bool
+		Reason      string
+	}{
+		Page:        w.page(r, "Account"),
+		Account:     pr.account,
+		Credentials: creds,
+		Sessions:    sessions,
+		Enabled:     w.enabled(),
+		Reason:      authReason(w.Auth),
+	}, 0)
+}
+
+func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireAPIUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		writeJSONError(rw, http.StatusForbidden, "bad request")
+		return
+	}
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	var body struct {
+		Label string `json:"label"`
+	}
+	if err := decodeJSONBody(r, &body); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	user, err := w.waUser(pr.account)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	creation, data, err := w.Auth.WA.BeginRegistration(user,
+		webauthn.WithExclusions(webauthn.Credentials(user.WebAuthnCredentials()).CredentialDescriptors()),
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin registration: "+err.Error())
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{
+		Kind: "passkey", Data: *data, AccountID: pr.account.ID,
+		Label: strings.TrimSpace(body.Label),
+	}, creation); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
+	}
+}
+
+func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireAPIUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		writeJSONError(rw, http.StatusForbidden, "bad request")
+		return
+	}
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	c, ok := w.takeCeremony(rw, r)
+	if !ok {
+		return
+	}
+	if c.Kind != "passkey" || c.AccountID != pr.account.ID {
+		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
+		return
+	}
+	user, err := w.waUser(pr.account)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	cred, err := w.Auth.WA.FinishRegistration(user, c.Data, r)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "registration failed: "+err.Error())
+		return
+	}
+	label := c.Label
+	if label == "" {
+		label = "passkey"
+	}
+	if err := w.Ident.AddCredential(pr.account.ID, fromWebAuthn(cred, label), pr.account.Name); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true})
+}

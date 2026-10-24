@@ -106,26 +106,29 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 			open++
 		}
 	}
+	acl, _ := m.ACL()
 	w.render(rw, "issues", struct {
 		Page
-		Name      string
-		Issues    []index.IssueRow
-		Labels    []string
-		Assignees []string
-		Filter    index.Filter
-		Total     int
-		Open      int
-		Filtered  bool
+		Name       string
+		Issues     []index.IssueRow
+		Labels     []string
+		Assignees  []string
+		Filter     index.Filter
+		Total      int
+		Open       int
+		Filtered   bool
+		CanDiscuss bool
 	}{
-		Page:      w.base(m.Name + " · issues"),
-		Name:      m.Name,
-		Issues:    rows,
-		Labels:    labels,
-		Assignees: assignees,
-		Filter:    filter,
-		Total:     total,
-		Open:      open,
-		Filtered:  filter.State != "" || filter.Label != "" || filter.Assignee != "" || filter.Query != "",
+		Page:       w.page(r, m.Name+" · issues"),
+		Name:       m.Name,
+		Issues:     rows,
+		Labels:     labels,
+		Assignees:  assignees,
+		Filter:     filter,
+		Total:      total,
+		Open:       open,
+		Filtered:   filter.State != "" || filter.Label != "" || filter.Assignee != "" || filter.Query != "",
+		CanDiscuss: acl != nil && w.canDiscuss(r, acl),
 	}, 0)
 }
 
@@ -154,6 +157,7 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 	for _, c := range iss.Comments {
 		comments = append(comments, rendered{Comment: c, Body: w.renderMarkdown(m.Name, c.Body)})
 	}
+	acl, _ := m.ACL()
 	w.render(rw, "issue", struct {
 		Page
 		Name        string
@@ -162,14 +166,16 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		Comments    []rendered
 		Labels      string
 		Backlinks   []git.Commit
+		CanDiscuss  bool
 	}{
-		Page:        w.base(m.Name + " · " + iss.Title),
+		Page:        w.page(r, m.Name+" · "+iss.Title),
 		Name:        m.Name,
 		Issue:       iss,
 		Description: w.renderMarkdown(m.Name, iss.Description),
 		Comments:    comments,
 		Labels:      strings.Join(iss.Labels, ", "),
 		Backlinks:   w.backlinks(m, iss.ID),
+		CanDiscuss:  acl != nil && w.canDiscuss(r, acl),
 	}, 0)
 }
 

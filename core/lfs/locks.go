@@ -115,7 +115,7 @@ func (t *Transfer) listLock(op string, pr *pktReader, pw *pktWriter) error {
 		return pw.statusLines(501, nil, []string{"locking is not configured on this server"})
 	}
 	// Listing is a read: a download session may ask, and so may an upload session that
-	// has no write access.
+	// has no maintain access.
 	if !t.CanRead {
 		return pw.statusLines(403, []string{t.denied()}, []string{t.denied()})
 	}

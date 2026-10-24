@@ -9,7 +9,7 @@ These are the tasks that keep an instance healthy.
 Back up three things:
 
 ```sh
-vole admin user backup backup/users.db       # accounts, keys, rules, admins, locks
+vole admin user backup backup/users.db       # accounts, keys, passkeys, sessions, rules, locks
 cp data/ssh_host_ed25519_key backup/           # the only secret on the machine
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 ```
@@ -18,9 +18,10 @@ cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 `users.db` by hand can miss recent changes that have not been written to the main
 database file yet.
 
-If you lose the user database, you need to recreate accounts with their keys
-again. You do not lose repositories. Nothing in the user database is secret, so a
-copied backup does not expose anything.
+If you lose the user database, you need to recreate accounts and re-enroll their
+passkeys. You do not lose repositories. The backup contains account metadata,
+public keys, and hashes of session and enrollment tokens; it does not contain a
+usable password or a plaintext session token. Treat it as private anyway.
 
 Repositories are ordinary Git repositories under `data/repos/`. You can back them
 up by copying or cloning. Issues, change requests, releases, and CI records travel
@@ -31,7 +32,9 @@ with them because they are stored in Git.
 1. Restore `data/users.db`, `data/ssh_host_ed25519_key`, and `data/audit.log`.
 2. Restore the repositories under `data/repos/`.
 3. Run `vole admin index rebuild`.
-4. Start `vole serve`.
+4. Run `vole admin user revoke-sessions --all` so sessions from the restored copy
+   cannot outlive their cookies.
+5. Start `vole serve`.
 
 Large files, CI logs, and build artifacts live in `data/lfs/`. Back that directory
 up too if you need those files. `vole admin gc` treats files reachable from a
@@ -63,20 +66,23 @@ storage only grows when someone pushes files.
 vole admin index rebuild
 ```
 
-`data/runs.db` holds the CI queue and run index. Deleting it loses attempts that
+`data/runs.db` holds the CI queue, run index, and contributor-branch CI approvals. Deleting it loses attempts that
 were in progress. Vole queues current branch and tag tips again from Git, and
 `vole admin index rebuild` restores finished history from the run records on each
 repository's `vole` branch.
 
 ## Security notes
 
-- The SSH host key is the only secret Vole stores. Keep it readable only by the
-  Vole user (`0600`).
+- The SSH host key is the only long-term secret Vole stores. Keep it readable
+  only by the Vole user (`0600`). Browser session and enrollment tokens are
+  stored as hashes.
 - Nothing Vole writes is signed: not pushes, not approvals, not CI results. Vole
   relies on the SSH key at the connection, the checks before a push is accepted,
   and the audit log.
-- The web interface is read-only. There is no password store, login, or session
-  token.
+- The web interface is read-only for anonymous visitors. Passkey login enables
+  issue, comment, and approval writes; HTTP Git clone remains read-only. There is
+  no password store. Restoring an old `users.db` should be followed by
+  `vole admin user revoke-sessions --all`.
 - Remote administration uses the same SSH listener and key. Only active instance
   admins can run it, and every admin command is audited.
 - Private repositories return `404` on the web and over HTTP, so visitors cannot

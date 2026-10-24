@@ -61,6 +61,14 @@ git push origin vole
 Vole checks the file when you push. If someone else pushed first, the CLI puts
 your change on top of theirs and tries again.
 
+## From the browser
+
+When browser login is enabled (see [Users and access](users-and-access.md#browser-sign-in)),
+a signed-in contributor or maintainer can open an issue or comment from the
+repository's issue page. The author is the account whose passkey opened the
+session; the form cannot choose a different name. The change is written with the
+same metadata writer the CLI uses, so it is the same file on the same branch.
+
 ## Using the CLI
 
 ```sh

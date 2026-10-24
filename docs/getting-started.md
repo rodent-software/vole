@@ -82,9 +82,10 @@ vole serve
 
 By default, Vole listens on:
 
-- `127.0.0.1:2222` for SSH. This is how you write to repositories.
-- `127.0.0.1:8080` for the web interface and anonymous cloning. This side is
-  read-only.
+- `127.0.0.1:2222` for SSH. This is how you push to repositories.
+- `127.0.0.1:8080` for the web interface and anonymous cloning. The web serves
+  reads to everyone and accepts passkey-authenticated issue, comment, and
+  approval writes; Git over HTTP is read-only.
 
 If you start Vole from another directory, point it at the config file:
 

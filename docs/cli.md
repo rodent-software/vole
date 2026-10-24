@@ -50,7 +50,12 @@ See [Users and access](users-and-access.md#remote-administration).
 ### Users
 
 ```sh
-vole admin user create --key <file|-> <name>
+vole admin user create [--key <file|->] <name>
+vole admin user invite <name|id>
+vole admin user credentials <name|id>
+vole admin user rm-credential <name|id> <credential-id>
+vole admin user sessions <name|id>
+vole admin user revoke-sessions [--all | <name|id>]
 vole admin user add-key --key <file|-> <name|id>
 vole admin user rm-key <name|id> <fingerprint>
 vole admin user rename <name|id> <new-name>
@@ -63,7 +68,9 @@ vole admin user backup <path>
 vole whoami [--id] [--remote <name>]
 ```
 
-`user backup` writes a file on the host, so it is local-only.
+Omitting `--key` creates a browser-only account and prints a one-time enrollment
+link. `user invite` issues a fresh link for an existing account. `user backup`
+writes a file on the host, so it is local-only.
 
 ### Repositories
 
@@ -81,8 +88,8 @@ New repositories are private. The owner becomes the first admin.
 
 ```sh
 vole admin acl show <repo>
-vole admin acl set <repo> <user> <none|read|write|admin>
-vole admin acl default <repo> <none|read|write|admin>
+vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>
+vole admin acl default <repo> <none|read|contributor|maintain|admin>
 vole admin acl protect <repo> <ref-pattern>...
 vole admin acl approvals <repo> <n>
 vole admin acl checks <repo> <on|off>

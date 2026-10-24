@@ -121,8 +121,8 @@ func PreReceive(cfg Config) int {
 	who := func(accountID string) string { return names(accountID) }
 
 	role := a.RoleFor(actorID)
-	if !role.AtLeast(access.Write) {
-		reject(cfg.Out, "%s does not have write access to %s (role: %s)", actor, m.Name, role)
+	if !role.AtLeast(access.Contributor) {
+		reject(cfg.Out, "%s does not have maintain access or contributor access to %s (role: %s)", actor, m.Name, role)
 		return 1
 	}
 
@@ -158,6 +158,16 @@ func PreReceive(cfg Config) int {
 				"%s: only refs/heads/* and refs/tags/* may be pushed", c.ref))
 			continue
 		}
+		// A contributor gets one branch namespace, named after the account id.
+		// Everything else — metadata, shared branches, tags — belongs to write or
+		// admin access. The check is here rather than at the role gate because the
+		// gate only knows that the account may push something.
+		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actorID, c.ref) {
+			problems = append(problems, fmt.Sprintf(
+				"%s: contributors may only push branches under %s (role: %s)",
+				c.ref, access.ContributorBranchPrefix(actorID), role))
+			continue
+		}
 		// The metadata branch is append-only in shape: linear history, no merge
 		// commits. A merge node in metadata says nothing and makes the log harder
 		// to read than the change it describes.
@@ -177,12 +187,16 @@ func PreReceive(cfg Config) int {
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: cannot check fast-forward: %v", c.ref, err))
 			} else if !ff {
-				if !role.AtLeast(access.Admin) {
-					problems = append(problems, fmt.Sprintf(
-						"%s: rewriting history requires admin access; %s is %s", c.ref, actor, role))
-				} else {
+				switch {
+				case role.AtLeast(access.Admin):
 					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
 						c.ref, format.SHA(c.old), format.SHA(c.new), actor, m.Name))
+				case role == access.Contributor && access.IsContributorRef(actorID, c.ref):
+					// The namespace is theirs: rebasing or deleting their own branch is
+					// not a rewrite of shared history.
+				default:
+					problems = append(problems, fmt.Sprintf(
+						"%s: rewriting history requires admin access; %s is %s", c.ref, actor, role))
 				}
 			}
 		}

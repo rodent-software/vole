@@ -18,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/server/githttp"
 	"github.com/rodent-software/vole/server/pages"
 	"github.com/rodent-software/vole/server/ssh"
@@ -30,6 +31,7 @@ type Server struct {
 	Cfg      *config.Config
 	Repos    *repo.Store
 	Identity *identity.Store
+	Sessions *session.Store
 	Runs     *runs.Store
 	Index    *index.Store
 	LFS      *lfs.Store
@@ -93,12 +95,18 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	}
 	wp.LFS = inst.LFS
 	wp.Locks = inst.Locks
+	wp.Sessions = inst.Sessions
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
+	if wp.Auth != nil && !wp.Auth.Enabled() {
+		log.Info("browser login disabled", "reason", wp.Auth.Disabled)
+	}
 
 	s := &Server{
-		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Runs: inst.Runs, Index: inst.Index,
+		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
+		Runs: inst.Runs, Index: inst.Index,
 		LFS: inst.LFS, Locks: inst.Locks, Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
+	wp.AllowCI = s.allowContributorCI
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
 	// and an instance that never wanted them pays no processes for the idea.
 	if cfg.PagesDomain != "" {
@@ -130,6 +138,17 @@ func (s *Server) routes() *http.ServeMux {
 	w := s.Web
 
 	mux.HandleFunc("GET /{$}", w.IndexPage)
+	mux.HandleFunc("GET /login", w.LoginPage)
+	mux.HandleFunc("POST /auth/login/begin", w.LoginBegin)
+	mux.HandleFunc("POST /auth/login/finish", w.LoginFinish)
+	mux.HandleFunc("POST /logout", w.Logout)
+	mux.HandleFunc("GET /invite/{token}", w.InvitePage)
+	mux.HandleFunc("POST /auth/invite/begin", w.InviteBegin)
+	mux.HandleFunc("POST /auth/invite/finish", w.InviteFinish)
+	mux.HandleFunc("GET /account", w.AccountPage)
+	mux.HandleFunc("POST /account/passkeys/begin", w.AddPasskeyBegin)
+	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
+	mux.HandleFunc("GET /auth.js", w.AuthJS)
 	mux.HandleFunc("GET /runners", w.RunnersPage)
 	mux.HandleFunc("GET /r/{name}", w.Repo)
 	mux.HandleFunc("GET /r/{name}/tree/{ref}/{path...}", w.Tree)
@@ -138,9 +157,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/commits/{ref}", w.Commits)
 	mux.HandleFunc("GET /r/{name}/commit/{sha}", w.CommitView)
 	mux.HandleFunc("GET /r/{name}/issues", w.Issues)
+	mux.HandleFunc("POST /r/{name}/issues", w.CreateIssue)
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/comments", w.AddIssueComment)
 	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
+	mux.HandleFunc("POST /r/{name}/requests", w.CreateChangeRequest)
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/approve", w.ApproveRequest)
+	mux.HandleFunc("POST /r/{name}/ci/allow", w.AllowContributorCI)
 	// A tag may contain "/", so the detail route takes the rest of the path; the
 	// two archive routes are more specific and win for their suffixes.
 	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
@@ -171,15 +195,16 @@ func (s *Server) routes() *http.ServeMux {
 // Handler returns the HTTP surface. Site hosts are dispatched first: a request
 // for <repo>.<pages_domain> is a page, and everything else is the forge UI.
 func (s *Server) Handler() http.Handler {
+	forge := s.Web.Middleware(s.mux)
 	if s.Pages == nil {
-		return s.mux
+		return forge
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.Pages.Host(r.Host); ok {
 			s.Pages.ServeHTTP(w, r)
 			return
 		}
-		s.mux.ServeHTTP(w, r)
+		forge.ServeHTTP(w, r)
 	})
 }
 
@@ -266,6 +291,9 @@ func (s *Server) Close() error {
 		if err := s.Index.Close(); err != nil {
 			return err
 		}
+	}
+	if s.Sessions != nil {
+		_ = s.Sessions.Close()
 	}
 	if s.Identity != nil {
 		return s.Identity.Close()

@@ -279,7 +279,7 @@ func TestNoSiteNoPages(t *testing.T) {
 	// A default that grants more than read still lets an anonymous reader read:
 	// the ACL is a role, and write implies read. Nobody can write over HTTP
 	// anyway, and SSH has no use for this default.
-	a.Default = "write"
+	a.Default = "maintain"
 	if err := m.SetACL(a, "test"); err != nil {
 		t.Fatal(err)
 	}

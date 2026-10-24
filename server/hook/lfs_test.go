@@ -27,7 +27,7 @@ func filesFixture(t *testing.T, files map[string][]byte) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry("writer", "write"); err != nil {
+	if err := a.SetEntry("writer", "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -153,7 +153,7 @@ func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry("writer", "write"); err != nil {
+	if err := a.SetEntry("writer", "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {

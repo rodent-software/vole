@@ -41,9 +41,9 @@ vole admin user list
 | Setting | Default | What it does |
 |---|---:|---|
 | `data_dir` | `"./data"` | Where Vole keeps repositories, databases, stored files, and the audit log |
-| `http_addr` | `"127.0.0.1:8080"` | Address for the read-only web interface and anonymous Git clone |
-| `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the only way to write |
-| `public_url` | empty | The address people use in a browser, so the CLI can print useful links |
+| `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone |
+| `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
+| `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
 | `lfs_object_max_bytes` | `2147483648` (2 GiB) | Largest single LFS object |
@@ -69,7 +69,9 @@ public_url = "https://forge.example.com"
 ```
 
 The CLI uses this to print a link to an issue, comment, or release it just
-created. It does not change how Vole routes requests.
+created. It is also the WebAuthn relying-party origin: browser login is enabled
+only when `public_url` is an `https://` URL. Vole does not change how it routes
+requests based on this setting.
 
 ## Running behind a proxy
 
@@ -96,12 +98,12 @@ connection intact.
 
 | Path | What it is |
 |---|---|
-| `data/users.db` | Accounts, names, SSH keys, instance admins, access rules, and locks. This is the main user database. |
+| `data/users.db` | Accounts, names, SSH keys, passkeys, enrollment invites, browser sessions, instance admins, access rules, and locks. This is the main user database. Session and invite tokens are stored only as hashes. |
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
-| `data/runs.db` | The CI queue and finished-run index. Partly rebuildable. |
+| `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |
 | `data/lfs/` | Stored large files, CI logs, and build artifacts. |
 | `data/audit.log` | A record of privileged actions. |
-| `data/ssh_host_ed25519_key` | The SSH host key. It is the only secret Vole keeps. |
+| `data/ssh_host_ed25519_key` | The SSH host key. It is Vole's only long-term stored secret; browser credentials are public keys and session tokens are hashed. |
 
 See [Operations](operations.md) for backup and recovery.

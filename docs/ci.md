@@ -39,6 +39,24 @@ Triggers work like this:
 When a push starts a job, Vole remembers the exact commit and the exact workflow
 file. Editing the workflow later does not change a job that is already queued.
 
+## Contributor branches
+
+A push to `refs/heads/contrib/<account-id>/...` queues no work by itself. Those
+branches contain code from outside the project's maintainer group, and running a
+workflow executes it on a runner. CI is held until a maintainer or admin opens the
+repository page and chooses **Allow CI for this tip** next to the contributor
+branch.
+
+The approval is keyed by the exact commit, not by the branch. A new commit or a
+force-push is a new decision, so the contributor cannot push once and inherit
+approval forever. The approval is stored in the CI queue database, so a
+reconciliation or a temporary queue outage does not silently run an unapproved
+tip.
+
+Allowing CI queues every workflow that applies to the branch. Workflows with no
+`on.push.branches` filter run on every branch, including names with slashes such
+as contributor branches.
+
 You can check workflows locally before pushing:
 
 ```sh
@@ -110,7 +128,7 @@ vole admin acl runners demo --remove ci-runner-1           # remove one account
 vole admin acl runners demo --clear                        # back to admins only
 ```
 
-Admins always count. For everyone else, a writer running CI on their laptop does
+Admins always count. For everyone else, a maintainer running CI on their laptop does
 not turn a required check green. The result is still recorded, and the run page
 says whether it counts.
 

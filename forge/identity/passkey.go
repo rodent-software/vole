@@ -1,0 +1,576 @@
+package identity
+
+// Passkeys and enrollment invites.
+//
+// A passkey is the browser counterpart of an SSH key: the authenticator holds
+// the private half, Vole stores the public half, and a successful assertion
+// resolves to the same stable account id the SSH handshake produces. An account
+// created without an SSH key starts with an invite instead; the invite is a
+// one-time bearer secret, stored only as a hash, that lets the account holder
+// register their first passkey.
+//
+// Invites are deliberately short-lived and single-use. Losing every passkey is
+// recovered by an administrator issuing another invite out of band, not by an
+// email reset flow.
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/core/id"
+)
+
+const (
+	// DefaultInviteTTL is how long an enrollment link stays usable. Long enough
+	// for an administrator to hand it over; short enough that a leaked link is
+	// not an indefinite key to the account.
+	DefaultInviteTTL = 72 * time.Hour
+
+	inviteTokenBytes = 32
+)
+
+var (
+	// ErrInviteInvalid covers missing, expired, used and superseded invites. It
+	// is deliberately one error so a page cannot be used to probe which links
+	// once existed.
+	ErrInviteInvalid = errors.New("identity: invite is invalid or expired")
+	// ErrCredentialNotFound covers unknown and retired-account credentials.
+	ErrCredentialNotFound = errors.New("identity: no such passkey")
+)
+
+// Credential is the public half of a passkey. The field names follow the
+// WebAuthn credential shape so the server's ceremony code can convert without a
+// second vocabulary.
+type Credential struct {
+	ID              []byte
+	PublicKey       []byte
+	AttestationType string
+	Transport       []string
+	Flags           CredentialFlags
+	Authenticator   Authenticator
+	Label           string
+	Created         time.Time
+	LastUsed        time.Time
+}
+
+type CredentialFlags struct {
+	UserPresent    bool
+	UserVerified   bool
+	BackupEligible bool
+	BackupState    bool
+}
+
+type Authenticator struct {
+	AAGUID       []byte
+	SignCount    uint32
+	CloneWarning bool
+	Attachment   string
+}
+
+// Invite is returned once, when it is created. The Token is the plaintext part
+// of the enrollment URL; the database only has its hash.
+type Invite struct {
+	Token   string
+	Expires time.Time
+}
+
+// CreateWithInvite creates an account with no SSH key and an enrollment invite
+// in the same transaction. This is how a browser-only account — somebody who
+// files issues but does not push — comes into existence.
+func (s *Store) CreateWithInvite(name, actor string, ttl time.Duration) (*Account, *Invite, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, nil, err
+	}
+	now := time.Now().UTC()
+	accountID, err := id.New(now)
+	if err != nil {
+		return nil, nil, err
+	}
+	token, tokenHash, err := newInviteToken()
+	if err != nil {
+		return nil, nil, err
+	}
+	inv := &Invite{Token: token, Expires: now.Add(inviteTTL(ttl))}
+	pending := &pendingInvite{tokenHash: tokenHash, expires: inv.Expires, createdBy: actor}
+	err = s.mutate("identity.create", actor, accountID, name+" invite", func(tx *sql.Tx) error {
+		return createAccount(tx, name, accountID, now, nil, pending)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := s.Find(accountID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a, inv, nil
+}
+
+// Invite issues a fresh enrollment link for an existing account and supersedes
+// any unused link that came before it.
+func (s *Store) Invite(idOrName, actor string, ttl time.Duration) (*Invite, error) {
+	now := time.Now().UTC()
+	token, tokenHash, err := newInviteToken()
+	if err != nil {
+		return nil, err
+	}
+	inv := &Invite{Token: token, Expires: now.Add(inviteTTL(ttl))}
+	pending := &pendingInvite{tokenHash: tokenHash, expires: inv.Expires, createdBy: actor}
+	err = s.mutate("identity.invite", actor, idOrName, "expires "+inv.Expires.Format(time.RFC3339), func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
+		if err != nil {
+			return err
+		}
+		if !a.Active() {
+			return fmt.Errorf("identity: %s is retired", a.Name)
+		}
+		// One live link per account. Marking the old ones used rather than
+		// deleting them leaves an audit trail without leaving a usable secret.
+		if _, err := tx.Exec(`UPDATE user_invites SET used_at=? WHERE user_id=? AND used_at IS NULL`, now.Unix(), a.ID); err != nil {
+			return fmt.Errorf("identity: replace invite: %w", err)
+		}
+		return insertInvite(tx, a.ID, pending, now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return inv, nil
+}
+
+// InviteAccount validates an enrollment token without consuming it. The invite
+// page uses this to show whose account is being claimed; nothing is changed
+// until the passkey ceremony succeeds.
+func (s *Store) InviteAccount(token string) (*Account, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, ErrInviteInvalid
+	}
+	var a Account
+	var created int64
+	err := s.db.QueryRow(`
+SELECT u.id, u.name, u.status, u.created
+FROM user_invites i JOIN users u ON u.id = i.user_id
+WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires > ? AND u.status = 'active'`,
+		hashToken(token), time.Now().UTC().Unix()).
+		Scan(&a.ID, &a.Name, &a.Status, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrInviteInvalid
+	}
+	if err != nil {
+		return nil, fmt.Errorf("identity: read invite: %w", err)
+	}
+	a.Created = time.Unix(created, 0).UTC()
+	return &a, nil
+}
+
+// AcceptInvite consumes an enrollment token and attaches the first passkey. The
+// conditional update and the credential insert are one transaction, so two
+// browsers racing on the same link cannot both claim the account.
+func (s *Store) AcceptInvite(token string, cred Credential, actor string) (*Account, error) {
+	if err := validateCredential(cred); err != nil {
+		return nil, err
+	}
+	// Resolve once for the audit line; the transaction checks everything again.
+	account, err := s.InviteAccount(token)
+	if err != nil {
+		return nil, err
+	}
+	token = strings.TrimSpace(token)
+	now := time.Now().UTC()
+	accountID := account.ID
+	err = s.mutate("identity.credential-add", actor, accountID, "invite", func(tx *sql.Tx) error {
+		var userID string
+		var expires int64
+		var used sql.NullInt64
+		err := tx.QueryRow(`
+SELECT i.user_id, i.expires, i.used_at
+FROM user_invites i JOIN users u ON u.id = i.user_id
+WHERE i.token_hash = ? AND u.status = 'active'`, hashToken(token)).
+			Scan(&userID, &expires, &used)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInviteInvalid
+		}
+		if err != nil {
+			return fmt.Errorf("identity: read invite: %w", err)
+		}
+		if used.Valid || expires <= now.Unix() {
+			return ErrInviteInvalid
+		}
+		res, err := tx.Exec(`UPDATE user_invites SET used_at=? WHERE token_hash=? AND used_at IS NULL`, now.Unix(), hashToken(token))
+		if err != nil {
+			return fmt.Errorf("identity: consume invite: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrInviteInvalid
+		}
+		// A second live link for the same account must not survive the first
+		// successful enrollment.
+		if _, err := tx.Exec(`UPDATE user_invites SET used_at=? WHERE user_id=? AND used_at IS NULL`, now.Unix(), userID); err != nil {
+			return fmt.Errorf("identity: close sibling invites: %w", err)
+		}
+		if err := insertCredential(tx, userID, cred, now); err != nil {
+			return err
+		}
+		accountID = userID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Find(accountID)
+}
+
+// AddCredential attaches another passkey to an account that is already logged
+// in or already has an SSH key.
+func (s *Store) AddCredential(idOrName string, cred Credential, actor string) error {
+	if err := validateCredential(cred); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return s.mutate("identity.credential-add", actor, idOrName, strings.TrimSpace(cred.Label), func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
+		if err != nil {
+			return err
+		}
+		if !a.Active() {
+			return fmt.Errorf("identity: %s is retired", a.Name)
+		}
+		return insertCredential(tx, a.ID, cred, now)
+	})
+}
+
+// Credentials lists an account's passkeys. Retired accounts are included so the
+// operator can still see what was registered.
+func (s *Store) Credentials(idOrName string) ([]Credential, error) {
+	a, err := s.Find(idOrName)
+	if err != nil {
+		return nil, err
+	}
+	return s.credentialsFor(a.ID)
+}
+
+// FindCredential resolves a credential id to its account. A retired account's
+// credential behaves as if it no longer exists.
+func (s *Store) FindCredential(credentialID []byte) (*Credential, *Account, error) {
+	cred, accountID, err := s.credentialByID(credentialID)
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := s.Find(accountID)
+	if err != nil || !a.Active() {
+		return nil, nil, ErrCredentialNotFound
+	}
+	return cred, a, nil
+}
+
+// UpdateCredential records an assertion counter and the time the key was last
+// used. Counter policy belongs to the ceremony: this layer stores what it is
+// given so an authenticator that always reports zero is not locked out.
+func (s *Store) UpdateCredential(credentialID []byte, signCount uint32, lastUsed time.Time) error {
+	if len(credentialID) == 0 {
+		return ErrCredentialNotFound
+	}
+	res, err := s.db.Exec(`UPDATE user_credentials SET sign_count=?, last_used=? WHERE credential_id=?`,
+		int64(signCount), unixOrZero(lastUsed), credentialIDString(credentialID))
+	if err != nil {
+		return fmt.Errorf("identity: update passkey: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrCredentialNotFound
+	}
+	return nil
+}
+
+// RemoveCredential revokes one passkey. Sessions created by that passkey are
+// removed by the foreign key in sessions.
+func (s *Store) RemoveCredential(idOrName string, credentialID []byte, actor string) error {
+	if len(credentialID) == 0 {
+		return ErrCredentialNotFound
+	}
+	return s.mutate("identity.credential-remove", actor, idOrName, credentialIDString(credentialID), func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec(`DELETE FROM user_credentials WHERE credential_id=? AND user_id=?`,
+			credentialIDString(credentialID), a.ID)
+		if err != nil {
+			return fmt.Errorf("identity: remove passkey: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrCredentialNotFound
+		}
+		return nil
+	})
+}
+
+// ---------- internal ----------
+
+func inviteTTL(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return DefaultInviteTTL
+	}
+	return ttl
+}
+
+func newInviteToken() (token, hash string, err error) {
+	b := make([]byte, inviteTokenBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", fmt.Errorf("identity: invite token: %w", err)
+	}
+	token = base64.RawURLEncoding.EncodeToString(b)
+	return token, hashToken(token), nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func validateCredential(c Credential) error {
+	switch {
+	case len(c.ID) == 0:
+		return errors.New("identity: passkey id is empty")
+	case len(c.ID) > 2048:
+		return errors.New("identity: passkey id is too long")
+	case len(c.PublicKey) == 0:
+		return errors.New("identity: passkey public key is empty")
+	case len(c.PublicKey) > 8192:
+		return errors.New("identity: passkey public key is too long")
+	case len(c.Authenticator.AAGUID) > 256:
+		return errors.New("identity: passkey AAGUID is too long")
+	}
+	return nil
+}
+
+func insertCredential(tx *sql.Tx, accountID string, cred Credential, now time.Time) error {
+	id := credentialIDString(cred.ID)
+	var existing string
+	err := tx.QueryRow(`SELECT user_id FROM user_credentials WHERE credential_id=?`, id).Scan(&existing)
+	if err == nil {
+		return errors.New("identity: that passkey is already registered")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("identity: read passkey: %w", err)
+	}
+	transports, err := json.Marshal(cred.Transport)
+	if err != nil {
+		return fmt.Errorf("identity: passkey transports: %w", err)
+	}
+	created := cred.Created
+	if created.IsZero() {
+		created = now
+	}
+	_, err = tx.Exec(`INSERT INTO user_credentials(
+credential_id, user_id, public_key, attestation_type, transports, flags, aaguid,
+sign_count, clone_warning, attachment, label, created, last_used)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, accountID, cred.PublicKey, cred.AttestationType, string(transports),
+		flagsValue(cred.Flags), cred.Authenticator.AAGUID, int64(cred.Authenticator.SignCount),
+		boolValue(cred.Authenticator.CloneWarning), cred.Authenticator.Attachment,
+		strings.TrimSpace(cred.Label), created.Unix(), unixOrZero(cred.LastUsed))
+	if err != nil {
+		return fmt.Errorf("identity: add passkey: %w", err)
+	}
+	return nil
+}
+
+const credentialColumns = `credential_id, public_key, attestation_type, transports, flags, aaguid,
+sign_count, clone_warning, attachment, label, created, last_used`
+
+func scanCredential(scan func(dest ...any) error) (Credential, error) {
+	var (
+		cred            Credential
+		id, transports  string
+		flags           int64
+		aaguid          []byte
+		signCount       int64
+		cloneWarning    int64
+		created, last   int64
+		credentialLabel string
+	)
+	if err := scan(&id, &cred.PublicKey, &cred.AttestationType, &transports, &flags, &aaguid,
+		&signCount, &cloneWarning, &cred.Authenticator.Attachment, &credentialLabel, &created, &last); err != nil {
+		return Credential{}, err
+	}
+	rawID, err := ParseCredentialID(id)
+	if err != nil {
+		return Credential{}, fmt.Errorf("identity: stored passkey id: %w", err)
+	}
+	if transports != "" {
+		if err := json.Unmarshal([]byte(transports), &cred.Transport); err != nil {
+			return Credential{}, fmt.Errorf("identity: stored passkey transports: %w", err)
+		}
+	}
+	cred.ID = rawID
+	cred.Flags = flagsFrom(flags)
+	cred.Authenticator.AAGUID = aaguid
+	cred.Authenticator.SignCount = uint32(signCount)
+	cred.Authenticator.CloneWarning = cloneWarning != 0
+	cred.Label = credentialLabel
+	cred.Created = time.Unix(created, 0).UTC()
+	if last > 0 {
+		cred.LastUsed = time.Unix(last, 0).UTC()
+	}
+	return cred, nil
+}
+
+func (s *Store) credentialsFor(accountID string) ([]Credential, error) {
+	rows, err := s.db.Query(`SELECT `+credentialColumns+` FROM user_credentials WHERE user_id=? ORDER BY created, credential_id`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read passkeys: %w", err)
+	}
+	defer rows.Close()
+	var out []Credential
+	for rows.Next() {
+		cred, err := scanCredential(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("identity: read passkeys: %w", err)
+		}
+		out = append(out, cred)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out, nil
+}
+
+func (s *Store) credentialByID(credentialID []byte) (*Credential, string, error) {
+	if len(credentialID) == 0 {
+		return nil, "", ErrCredentialNotFound
+	}
+	var accountID string
+	var cred Credential
+	// Scan the credential columns and the owner in one row, so a credential
+	// cannot disappear between two queries.
+	row := s.db.QueryRow(`SELECT `+credentialColumns+`, user_id FROM user_credentials WHERE credential_id=?`,
+		credentialIDString(credentialID))
+	var (
+		id, transports, label string
+		flags                 int64
+		aaguid                []byte
+		signCount             int64
+		cloneWarning          int64
+		created, last         int64
+	)
+	err := row.Scan(&id, &cred.PublicKey, &cred.AttestationType, &transports, &flags, &aaguid,
+		&signCount, &cloneWarning, &cred.Authenticator.Attachment, &label, &created, &last, &accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", ErrCredentialNotFound
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("identity: read passkey: %w", err)
+	}
+	rawID, err := ParseCredentialID(id)
+	if err != nil {
+		return nil, "", fmt.Errorf("identity: stored passkey id: %w", err)
+	}
+	if transports != "" {
+		if err := json.Unmarshal([]byte(transports), &cred.Transport); err != nil {
+			return nil, "", fmt.Errorf("identity: stored passkey transports: %w", err)
+		}
+	}
+	cred.ID = rawID
+	cred.Flags = flagsFrom(flags)
+	cred.Authenticator.AAGUID = aaguid
+	cred.Authenticator.SignCount = uint32(signCount)
+	cred.Authenticator.CloneWarning = cloneWarning != 0
+	cred.Label = label
+	cred.Created = time.Unix(created, 0).UTC()
+	if last > 0 {
+		cred.LastUsed = time.Unix(last, 0).UTC()
+	}
+	return &cred, accountID, nil
+}
+
+// CredentialIDString renders a credential id the way the CLI and URLs carry it.
+func CredentialIDString(id []byte) string { return credentialIDString(id) }
+
+func credentialIDString(id []byte) string {
+	return base64.RawURLEncoding.EncodeToString(id)
+}
+
+// ParseCredentialID accepts the unpadded base64url form Vole prints, and the
+// padded form people paste from other tools.
+func ParseCredentialID(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, errors.New("empty credential id")
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(s); err == nil {
+		return b, nil
+	}
+	b, err := base64.URLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, errors.New("credential id is not base64url")
+	}
+	return b, nil
+}
+
+const (
+	flagUserPresent = 1 << iota
+	flagUserVerified
+	flagBackupEligible
+	flagBackupState
+)
+
+func flagsValue(f CredentialFlags) int64 {
+	var v int64
+	if f.UserPresent {
+		v |= flagUserPresent
+	}
+	if f.UserVerified {
+		v |= flagUserVerified
+	}
+	if f.BackupEligible {
+		v |= flagBackupEligible
+	}
+	if f.BackupState {
+		v |= flagBackupState
+	}
+	return v
+}
+
+func flagsFrom(v int64) CredentialFlags {
+	return CredentialFlags{
+		UserPresent:    v&flagUserPresent != 0,
+		UserVerified:   v&flagUserVerified != 0,
+		BackupEligible: v&flagBackupEligible != 0,
+		BackupState:    v&flagBackupState != 0,
+	}
+}
+
+func boolValue(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}

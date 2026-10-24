@@ -1,0 +1,416 @@
+// Package session stores browser login sessions in the instance database.
+//
+// A session is an opaque random token held in a cookie. The database stores only
+// the token's hash, so a copy of users.db cannot be replayed as a login. Sessions
+// carry the account id and the passkey that created them: revoking that passkey
+// deletes exactly the sessions it authorized, and retiring the account deletes
+// all of them.
+//
+// The table lives beside the roster in users.db. That is what makes the
+// lifecycle rules enforceable with foreign keys and one transaction instead of
+// a cleanup routine that can drift. The trade-off is write traffic, so last_seen
+// is updated coarsely rather than on every request.
+package session
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	// DefaultIdle ends a session that has not been used for this long.
+	DefaultIdle = 12 * time.Hour
+	// DefaultAbsolute ends a session regardless of activity.
+	DefaultAbsolute = 30 * 24 * time.Hour
+	// LastSeenEvery is how often a request may write last_seen. Updating on every
+	// request would turn a read-mostly roster database into a write-hot one.
+	LastSeenEvery = 5 * time.Minute
+
+	tokenBytes = 32
+)
+
+var (
+	// ErrNoSession is returned for missing, expired, retired and revoked
+	// sessions alike. The web treats them all as "log in again".
+	ErrNoSession = errors.New("session: no valid session")
+	// ErrNoAccount is returned when a session is created for an account that is
+	// missing or retired.
+	ErrNoAccount = errors.New("session: account is not active")
+	// ErrCredentialMismatch is returned when a session names a passkey that
+	// belongs to another account.
+	ErrCredentialMismatch = errors.New("session: passkey does not belong to the account")
+)
+
+type Session struct {
+	// Token is set only by Create. Lookup never returns the plaintext token,
+	// because the database does not have it.
+	Token string
+	// CSRF is derived from Token, so it needs no column of its own and changes
+	// whenever the session does. It is safe to put in a form; the cookie stays
+	// HttpOnly.
+	CSRF         string
+	AccountID    string
+	CredentialID []byte
+	Created      time.Time
+	LastSeen     time.Time
+	Expires      time.Time
+	UserAgent    string
+}
+
+type Store struct {
+	// Idle and Absolute are the expiry policy. Zero means the default.
+	Idle     time.Duration
+	Absolute time.Duration
+	// Now is injectable so expiry tests do not sleep.
+	Now func() time.Time
+	// AuditPath receives one line per session creation and revocation.
+	AuditPath string
+
+	db   *sql.DB
+	path string
+}
+
+// Open opens the session table in an existing users.db. The schema is created
+// with the roster by identity.Init or identity.Open, so a missing database is a
+// configuration error rather than something this package creates silently.
+func Open(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("session: %s is missing; run vole admin init", path)
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	db.SetMaxOpenConns(2)
+	// A clear failure here means an operator opened an old database without
+	// running the schema upgrade (identity.Open does that on every start).
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&n); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("session: %s has no session table; start the server or run vole admin init: %w", path, err)
+	}
+	return &Store{db: db, path: path, Idle: DefaultIdle, Absolute: DefaultAbsolute}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Path() string { return s.path }
+
+// Create issues a fresh session token for an active account. credentialID may
+// be nil for a session that was not created by a passkey (a future SSH-assisted
+// login, for example); a non-nil id ties the session's life to that passkey.
+func (s *Store) Create(accountID string, credentialID []byte, userAgent string) (*Session, error) {
+	if accountID == "" {
+		return nil, ErrNoAccount
+	}
+	if len(credentialID) > 0 {
+		var owner string
+		err := s.db.QueryRow(`SELECT user_id FROM user_credentials WHERE credential_id=?`, credentialIDDB(credentialID)).Scan(&owner)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrCredentialMismatch
+		}
+		if err != nil {
+			return nil, fmt.Errorf("session: read passkey: %w", err)
+		}
+		if owner != accountID {
+			return nil, ErrCredentialMismatch
+		}
+	}
+	token, err := newToken()
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	expires := now.Add(s.absolute())
+	sess := &Session{
+		Token:        token,
+		CSRF:         csrfToken(token),
+		AccountID:    accountID,
+		CredentialID: credentialID,
+		Created:      now,
+		LastSeen:     now,
+		Expires:      expires,
+		UserAgent:    userAgent,
+	}
+	// INSERT ... SELECT checks the account's status in the same statement that
+	// writes the row. A retire racing this create cannot leave a usable session
+	// behind, and Lookup checks status again on every request anyway.
+	res, err := s.db.Exec(`INSERT INTO sessions(token_hash, account_id, credential_id, created, last_seen, expires, user_agent)
+SELECT ?, id, ?, ?, ?, ?, ? FROM users WHERE id=? AND status='active'`,
+		hashToken(token), nullableCredentialID(credentialID),
+		now.Unix(), now.Unix(), expires.Unix(), userAgent, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("session: create: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		return nil, ErrNoAccount
+	}
+	// Expired rows are cheap to remove and would otherwise accumulate forever on
+	// an instance nobody logs out of.
+	_, _ = s.DeleteExpired(now)
+	s.audit("session.create", accountID, credentialDetail(credentialID))
+	return sess, nil
+}
+
+// Lookup resolves a cookie token to an active session. It enforces absolute
+// expiry, idle expiry and account retirement, and updates last_seen at most once
+// per LastSeenEvery.
+func (s *Store) Lookup(token string) (*Session, error) {
+	token = trimToken(token)
+	if token == "" {
+		return nil, ErrNoSession
+	}
+	now := s.now()
+	var (
+		sess         Session
+		credentialID sql.NullString
+		status       string
+		created      int64
+		lastSeen     int64
+		expires      int64
+	)
+	err := s.db.QueryRow(`
+SELECT s.account_id, s.credential_id, s.created, s.last_seen, s.expires, s.user_agent, u.status
+FROM sessions s JOIN users u ON u.id = s.account_id
+WHERE s.token_hash = ?`, hashToken(token)).
+		Scan(&sess.AccountID, &credentialID, &created, &lastSeen, &expires, &sess.UserAgent, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNoSession
+	}
+	if err != nil {
+		return nil, fmt.Errorf("session: lookup: %w", err)
+	}
+	sess.CSRF = csrfToken(token)
+	sess.Created = time.Unix(created, 0).UTC()
+	sess.LastSeen = time.Unix(lastSeen, 0).UTC()
+	sess.Expires = time.Unix(expires, 0).UTC()
+	if credentialID.Valid {
+		raw, err := base64.RawURLEncoding.DecodeString(credentialID.String)
+		if err != nil {
+			return nil, fmt.Errorf("session: stored credential id: %w", err)
+		}
+		sess.CredentialID = raw
+	}
+	if status != "active" || !now.Before(sess.Expires) || now.Sub(sess.LastSeen) > s.idle() {
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(token))
+		return nil, ErrNoSession
+	}
+	if now.Sub(sess.LastSeen) >= LastSeenEvery {
+		if _, err := s.db.Exec(`UPDATE sessions SET last_seen=? WHERE token_hash=?`, now.Unix(), hashToken(token)); err == nil {
+			sess.LastSeen = now
+		}
+	}
+	return &sess, nil
+}
+
+// Revoke deletes one session. It is idempotent: logging out twice is not an
+// error, and an unknown token reveals nothing.
+func (s *Store) Revoke(token string) error {
+	token = trimToken(token)
+	if token == "" {
+		return nil
+	}
+	var accountID string
+	err := s.db.QueryRow(`SELECT account_id FROM sessions WHERE token_hash=?`, hashToken(token)).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("session: revoke: %w", err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(token)); err != nil {
+		return fmt.Errorf("session: revoke: %w", err)
+	}
+	s.audit("session.revoke", accountID, "")
+	return nil
+}
+
+// RevokeAccount deletes every session for an account, for the operator command
+// and as a backstop after restoring an old database.
+func (s *Store) RevokeAccount(accountID string) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE account_id=?`, accountID)
+	if err != nil {
+		return 0, fmt.Errorf("session: revoke account: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.audit("session.revoke-account", accountID, fmt.Sprintf("%d session(s)", n))
+	}
+	return n, nil
+}
+
+// RevokeAll deletes every session on the instance. It is the recovery step after
+// restoring an old users.db, where the restored rows would otherwise still name
+// sessions whose cookies may exist.
+func (s *Store) RevokeAll() (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions`)
+	if err != nil {
+		return 0, fmt.Errorf("session: revoke all: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.audit("session.revoke-all", "-", fmt.Sprintf("%d session(s)", n))
+	}
+	return n, nil
+}
+
+// RevokeCredential deletes the sessions created by one passkey. Removing the
+// passkey itself cascades, but an explicit revoke is useful before rotating one.
+func (s *Store) RevokeCredential(credentialID []byte) (int64, error) {
+	if len(credentialID) == 0 {
+		return 0, nil
+	}
+	var accountID string
+	_ = s.db.QueryRow(`SELECT user_id FROM user_credentials WHERE credential_id=?`, credentialIDDB(credentialID)).Scan(&accountID)
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE credential_id=?`, credentialIDDB(credentialID))
+	if err != nil {
+		return 0, fmt.Errorf("session: revoke passkey sessions: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.audit("session.revoke-credential", accountID, credentialDetail(credentialID))
+	}
+	return n, nil
+}
+
+// List returns an account's sessions, newest first. Expired rows are removed by
+// Create and Lookup; this is an operator view, not an authorization check.
+func (s *Store) List(accountID string) ([]Session, error) {
+	rows, err := s.db.Query(`
+SELECT account_id, credential_id, created, last_seen, expires, user_agent
+FROM sessions WHERE account_id=? ORDER BY created DESC`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("session: list: %w", err)
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		var (
+			sess         Session
+			credentialID sql.NullString
+			created      int64
+			lastSeen     int64
+			expires      int64
+		)
+		if err := rows.Scan(&sess.AccountID, &credentialID, &created, &lastSeen, &expires, &sess.UserAgent); err != nil {
+			return nil, fmt.Errorf("session: list: %w", err)
+		}
+		sess.Created = time.Unix(created, 0).UTC()
+		sess.LastSeen = time.Unix(lastSeen, 0).UTC()
+		sess.Expires = time.Unix(expires, 0).UTC()
+		if credentialID.Valid {
+			raw, err := base64.RawURLEncoding.DecodeString(credentialID.String)
+			if err == nil {
+				sess.CredentialID = raw
+			}
+		}
+		out = append(out, sess)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteExpired removes rows whose absolute lifetime has run out.
+func (s *Store) DeleteExpired(now time.Time) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE expires <= ?`, now.Unix())
+	if err != nil {
+		return 0, fmt.Errorf("session: delete expired: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Store) idle() time.Duration {
+	if s.Idle <= 0 {
+		return DefaultIdle
+	}
+	return s.Idle
+}
+
+func (s *Store) absolute() time.Duration {
+	if s.Absolute <= 0 {
+		return DefaultAbsolute
+	}
+	return s.Absolute
+}
+
+func newToken() (string, error) {
+	b := make([]byte, tokenBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("session: token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// csrfToken is a one-way function of the session token. It cannot be used to
+// recover the cookie value, and it changes when the session is replaced.
+func csrfToken(token string) string {
+	mac := hmac.New(sha256.New, []byte(token))
+	_, _ = mac.Write([]byte("vole-csrf"))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func nullableCredentialID(id []byte) any {
+	if len(id) == 0 {
+		return nil
+	}
+	return credentialIDDB(id)
+}
+
+func credentialIDDB(id []byte) string { return base64.RawURLEncoding.EncodeToString(id) }
+
+func credentialDetail(id []byte) string {
+	if len(id) == 0 {
+		return ""
+	}
+	return credentialIDDB(id)
+}
+
+func trimToken(s string) string {
+	// Cookie values are already opaque; trimming guards against a stray newline
+	// in a hand-written test or CLI call, not against a valid token.
+	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r' || s[len(s)-1] == ' ') {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func (s *Store) audit(action, account, detail string) {
+	if s.AuditPath == "" {
+		return
+	}
+	if account == "" {
+		account = "-"
+	}
+	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, account, detail)
+	f.Close()
+}

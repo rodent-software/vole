@@ -6,6 +6,7 @@ const templates = `
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf" content="{{.CSRF}}">
 <title>{{.Title}} · Vole</title>
 <style>
 :root{
@@ -29,7 +30,18 @@ th{color:var(--muted);font-weight:500;font-size:.82rem;text-transform:uppercase;
 code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 code{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.1rem .35rem;font-size:.88em}
 pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;overflow:auto;font-size:.86rem;line-height:1.5}
-select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.35rem .55rem;font:inherit;font-size:.9rem}
+select,input[type=text],input[type=password],textarea{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.45rem .55rem;font:inherit;font-size:.9rem}
+input[type=text],input[type=password],textarea{width:100%;max-width:32rem}
+textarea{min-height:8rem;resize:vertical}
+label{display:block;margin:.6rem 0;color:var(--muted);font-size:.9rem}
+button{background:var(--accent);color:#08101d;border:0;border-radius:6px;padding:.45rem .8rem;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button.link{border:0;background:none;color:var(--accent);padding:0;font:inherit;font-weight:400;cursor:pointer}
+button.link:hover{text-decoration:underline}
+form.inline{display:inline}
+.auth{max-width:36rem}
+.error{color:var(--bad)}
+.bad{color:var(--bad)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;margin:1rem 0}
 .row{display:flex;gap:1.5rem;flex-wrap:wrap}
 .row>div{flex:1 1 18rem}
@@ -66,10 +78,16 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 <body>
 <header>
   <a class="brand" href="/">vole</a>
-  <nav><a href="/runners">runners</a> · read-only · push over ssh</nav>
+  <nav>
+    {{if .LoggedIn}}<span class="muted">{{.User}}</span> · <a href="/account">account</a> ·
+    <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link" type="submit">log out</button></form>
+    {{else}}<a href="/login">log in</a>{{end}}
+    · <a href="/runners">runners</a> · push over ssh
+  </nav>
 </header>
 <main>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<script src="/auth.js" defer></script>
 {{end}}
 
 {{define "footer"}}
@@ -167,6 +185,28 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 
 <h2>Recent commits</h2>
 {{template "commitlist" .}}
+
+{{if .ContributorBranches}}
+<h2>Contributor branches</h2>
+<p class="muted">CI does not run for these branches until a maintainer allows the current commit.</p>
+<table>
+  <tr><th>Branch</th><th>CI</th></tr>
+  {{range .ContributorBranches}}
+  <tr>
+    <td><code>{{.}}</code></td>
+    <td>
+      {{if $.CanAllowCI}}
+      <form method="post" action="/r/{{$.Name}}/ci/allow">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="ref" value="refs/heads/{{.}}">
+        <button type="submit">Allow CI for this tip</button>
+      </form>
+      {{else}}<span class="muted">waiting for a maintainer to allow it</span>{{end}}
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{end}}
 
 {{template "repo-ci" .}}
 {{template "footer" .}}
@@ -281,6 +321,14 @@ select{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
   {{if .Filtered}}<a href="/r/{{.Name}}/issues">clear</a>{{end}}
 </form>
 <p class="muted">{{.Open}} open · {{.Total}} total</p>
+{{if .CanDiscuss}}
+<form method="post" action="/r/{{.Name}}/issues" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Title <input type="text" name="title" required maxlength="200"></label>
+  <label>Description <textarea name="body" placeholder="Markdown is welcome."></textarea></label>
+  <button type="submit">Open issue</button>
+</form>
+{{end}}
 {{if .Labels}}
 <p class="muted">Labels:
   {{range .Labels}}<a class="label" href="/r/{{$.Name}}/issues?label={{.}}">{{.}}</a>{{end}}
@@ -339,6 +387,13 @@ labels, then the body as markdown, which you can write with any editor.</p>
 <p class="muted">No comments yet. From a clone of this repository:
 <code>vole issue comment {{.Issue.ID}} -m "..."</code></p>
 {{end}}
+{{if .CanDiscuss}}
+<form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/comments" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Comment <textarea name="body" required></textarea></label>
+  <button type="submit">Comment</button>
+</form>
+{{end}}
 {{if .Backlinks}}
 <h2>Referenced in commits</h2>
 <table>
@@ -368,6 +423,19 @@ labels, then the body as markdown, which you can write with any editor.</p>
 {{template "header" .}}
 <h1><a href="/r/{{.Name}}">{{.Name}}</a> · change requests</h1>
 <p class="muted">{{.Open}} open · {{.Total}} total</p>
+{{if .CanOpen}}
+<form method="post" action="/r/{{.Name}}/requests" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Title <input type="text" name="title" required maxlength="200"></label>
+  <div class="row">
+    <div><label>Base <select name="base">{{range .BaseBranches}}<option value="{{.}}"{{if eq . $.Base}} selected{{end}}>{{.}}</option>{{end}}</select></label></div>
+    <div><label>Head <select name="head">{{range .HeadBranches}}<option value="{{.}}">{{.}}</option>{{end}}</select></label></div>
+  </div>
+  <label>Description <textarea name="body" placeholder="Why should this land?"></textarea></label>
+  <button type="submit">Open change request</button>
+  {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-id&gt;/</code>.</p>{{end}}
+</form>
+{{end}}
 {{if .Rows}}
 <table>
   <tr><th>ID</th><th>Title</th><th>Base</th><th>Head</th><th>Approvals</th><th>State</th><th>Age</th></tr>
@@ -421,6 +489,13 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 {{end}}
 
 <h2>Approvals</h2>
+{{if .CanApprove}}
+<form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <p class="muted">Approving names the current head <span class="sha">{{short .Request.Head}}</span>; a new head starts over.</p>
+  <button type="submit">Approve this head</button>
+</form>
+{{end}}
 {{if .Required}}<p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
 {{else}}<p class="muted">This repository requires no approvals: only an admin may push.</p>
 {{end}}
@@ -581,6 +656,103 @@ release a description; the tarball below works either way.</p>
 <h2>{{if .Prev}}{{.Count}} commit(s) since {{.Prev}}{{else}}{{.Count}} commit(s){{end}}</h2>
 {{template "commitlist" .}}
 {{if .Capped}}<p class="muted">Showing the first {{.CappedAt}}; the rest are in the history.</p>{{end}}
+{{template "footer" .}}
+{{end}}
+
+
+{{define "login"}}
+{{template "header" .}}
+<div class="auth card">
+<h1>Log in</h1>
+{{if not .Enabled}}
+<p class="muted">{{.Reason}}</p>
+{{else}}
+<form data-auth="login" data-next="{{.Next}}">
+  <label>Account name
+    <input type="text" name="username" autocomplete="username webauthn" required autofocus>
+  </label>
+  <button type="submit">Use a passkey</button>
+  <p class="error" data-auth-error></p>
+</form>
+<p class="muted">No account yet? Ask an administrator for a one-time enrollment link.</p>
+{{end}}
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "invite"}}
+{{template "header" .}}
+<div class="auth card">
+{{if .Account}}
+<h1>Join {{.Account.Name}}</h1>
+{{if not .Enabled}}
+<p class="muted">{{.Reason}}</p>
+{{else if .Token}}
+<p class="muted">Register this device as a passkey for <strong>{{.Account.Name}}</strong>. The link works once.</p>
+<form data-auth="invite" data-token="{{.Token}}">
+  <button type="submit">Create a passkey</button>
+  <p class="error" data-auth-error></p>
+</form>
+{{else}}
+<p class="error">This enrollment link is no longer valid.</p>
+{{end}}
+{{else}}
+<h1>Enrollment link</h1>
+<p class="error">This enrollment link is invalid or has expired. Ask an administrator for a new one.</p>
+{{end}}
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "account"}}
+{{template "header" .}}
+<h1>Account</h1>
+<p><strong>{{.Account.Name}}</strong> <span class="muted">{{.Account.ID}}</span></p>
+
+<h2>Passkeys</h2>
+{{if .Credentials}}
+<table>
+  <tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th></tr>
+  {{range .Credentials}}
+  <tr>
+    <td class="sha">{{credid .ID}}</td>
+    <td>{{if .Label}}{{.Label}}{{else}}passkey{{end}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+    <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No passkeys yet.</p>
+{{end}}
+
+{{if .Enabled}}
+<h2>Add a passkey</h2>
+<form data-auth="passkey">
+  <label>Label <input type="text" name="label" placeholder="laptop, phone, security key"></label>
+  <button type="submit">Register this device</button>
+  <p class="error" data-auth-error></p>
+</form>
+{{else}}
+<p class="muted">{{.Reason}}</p>
+{{end}}
+
+<h2>Sessions</h2>
+{{if .Sessions}}
+<table>
+  <tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr>
+  {{range .Sessions}}
+  <tr>
+    <td class="muted">{{since .Created.Unix}}</td>
+    <td class="muted">{{since .LastSeen.Unix}}</td>
+    <td class="muted">{{.Expires.Format "2006-01-02 15:04"}}</td>
+    <td class="muted">{{.UserAgent}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No sessions.</p>
+{{end}}
 {{template "footer" .}}
 {{end}}
 

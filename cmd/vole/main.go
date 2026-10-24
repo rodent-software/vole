@@ -1,9 +1,9 @@
 // Command vole is a small software forge built on git.
 //
-// Writes go over SSH and are authenticated by the key presented at handshake.
-// The HTTP surface is read-only, so there is no password to store and no login
-// to build. Administration is the CLI: if you can run vole on the box, you are
-// the operator.
+// Git writes go over SSH and are authenticated by the key presented at
+// handshake. The web accepts passkey-authenticated issue, comment, and approval
+// writes; there is no password store. Administration is the CLI: if you can run
+// vole on the box, you are the operator.
 package main
 
 import (
@@ -34,13 +34,16 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `vole - a small software forge built on git
 
-Writes go over SSH, authenticated by your key. The web is read-only.
+Git writes go over SSH, authenticated by your key. The web signs in with passkeys
+and accepts issue, comment, and approval writes.
 
 Usage:
   vole serve [--config path]
   vole admin [--remote <name|url>] [--json] <command>...
       init [--dir <path>]
-      user create --key <file|-> <name>
+      user create [--key <file|->] <name>
+      user invite|credentials|rm-credential|sessions
+      user revoke-sessions [--all | <name|id>]
       user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
       acl show|set|default|protect|approvals|checks|runners

@@ -14,7 +14,8 @@ type Role int
 const (
 	None Role = iota
 	Read
-	Write
+	Contributor
+	Maintain
 	Admin
 )
 
@@ -24,25 +25,36 @@ func ParseRole(s string) (Role, error) {
 		return None, nil
 	case "read":
 		return Read, nil
-	case "write":
-		return Write, nil
+	case "contributor", "contribute", "contrib":
+		return Contributor, nil
+	case "maintain", "maintainer", "write":
+		// "write" is the historical spelling. Existing ACL rows and scripts keep
+		// working; new entries are written as "maintain".
+		return Maintain, nil
 	case "admin", "owner":
 		return Admin, nil
 	}
-	return None, fmt.Errorf("unknown role %q (want none, read, write or admin)", s)
+	return None, fmt.Errorf("unknown role %q (want none, read, contributor, maintain or admin)", s)
 }
 func (r Role) String() string {
 	switch r {
 	case Read:
 		return "read"
-	case Write:
-		return "write"
+	case Contributor:
+		return "contributor"
+	case Maintain:
+		return "maintain"
 	case Admin:
 		return "admin"
 	}
 	return "none"
 }
 func (r Role) AtLeast(need Role) bool { return r >= need }
+
+// Write is the historical name for Maintain. It stays so external code using the
+// access package, and ACL rows written before the rename, keep compiling and
+// parsing. New code should say Maintain.
+const Write = Maintain
 
 // ACL is one repository's rules. They live in the instance database beside the roster
 // (see the access package), not inside the repository: they are configuration the
@@ -70,7 +82,7 @@ type ACL struct {
 	//
 	// Admins are implicit: they can rewrite this list, and a protected branch
 	// already lets them land anything with no checks at all, so restricting them
-	// here would be theatre. Everyone else — a writer who runs CI on their laptop
+	// here would be theatre. Everyone else — a maintainer who runs CI on their laptop
 	// included — gets their result recorded but not counted.
 	Runners []string `json:"runners,omitempty"`
 }
@@ -143,16 +155,20 @@ func Parse(data []byte) (*ACL, error) {
 	if a.Entries == nil {
 		a.Entries = map[string]string{}
 	}
-	if _, err := ParseRole(a.Default); err != nil {
+	def, err := ParseRole(a.Default)
+	if err != nil {
 		return nil, err
 	}
+	a.Default = def.String()
 	if a.ApprovalsRequired != nil && *a.ApprovalsRequired < 0 {
 		return nil, fmt.Errorf("approvals_required cannot be negative")
 	}
 	for k, v := range a.Entries {
-		if _, err := ParseRole(v); err != nil {
+		role, err := ParseRole(v)
+		if err != nil {
 			return nil, fmt.Errorf("acl entry %q: %w", k, err)
 		}
+		a.Entries[k] = role.String()
 	}
 	a.SetRunners(a.Runners)
 	return a, nil
@@ -180,6 +196,67 @@ func (a *ACL) RoleFor(user string) Role {
 	return def
 }
 func (a *ACL) Can(user string, need Role) bool { return a.RoleFor(user).AtLeast(need) }
+
+// ContributorBranchPrefix is the only branch namespace a contributor may push.
+// The account id is in the path, so one contributor cannot move another's branch
+// and a maintainer can see whose work a ref belongs to without a join.
+func ContributorBranchPrefix(accountID string) string {
+	return "refs/heads/contrib/" + accountID + "/"
+}
+
+// IsContributorRef reports whether ref is a non-empty branch inside accountID's
+// namespace.
+func IsContributorRef(accountID, ref string) bool {
+	if accountID == "" {
+		return false
+	}
+	prefix := ContributorBranchPrefix(accountID)
+	return strings.HasPrefix(ref, prefix) && len(ref) > len(prefix)
+}
+
+// ContributorRefAccount returns the account id embedded in a contributor ref.
+// It is the reverse of ContributorBranchPrefix, used by the CI gate before it
+// has a principal in hand.
+func ContributorRefAccount(ref string) (accountID string, ok bool) {
+	const prefix = "refs/heads/contrib/"
+	if !strings.HasPrefix(ref, prefix) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(ref, prefix)
+	i := strings.IndexByte(rest, '/')
+	if i <= 0 || i == len(rest)-1 {
+		return "", false
+	}
+	return rest[:i], true
+}
+
+// CanDiscuss covers filing issues and commenting. A contributor may do this
+// without being able to move a shared branch.
+func (a *ACL) CanDiscuss(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+
+// CanOpenRequest covers opening a change request. The head must still be a
+// branch the caller may push: the web checks the contributor namespace.
+func (a *ACL) CanOpenRequest(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+
+// CanPush says the account may push somewhere. Use CanPushRef to ask about a
+// particular ref; a contributor may only push their own namespace.
+func (a *ACL) CanPush(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+
+// CanPushRef is the ref-level answer the pre-receive gate needs.
+func (a *ACL) CanPushRef(user, ref string) bool {
+	role := a.RoleFor(user)
+	if role.AtLeast(Maintain) {
+		return true
+	}
+	return role == Contributor && IsContributorRef(user, ref)
+}
+
+// CanTriage covers changing somebody else's issue: labels, assignees, state.
+func (a *ACL) CanTriage(user string) bool { return a.RoleFor(user).AtLeast(Maintain) }
+
+// CanApprove covers review approvals. Self-approval is a separate check against
+// the request's author id.
+func (a *ACL) CanApprove(user string) bool { return a.RoleFor(user).AtLeast(Maintain) }
 
 // IsProtected reports whether ref matches a protected pattern. Patterns are an
 // exact ref or a trailing "*" prefix such as "refs/heads/release/*".

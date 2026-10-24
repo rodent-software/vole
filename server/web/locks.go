@@ -69,7 +69,7 @@ func (w *Web) LocksPage(rw http.ResponseWriter, r *http.Request) {
 		Count   int
 		Problem string
 	}{
-		Page:    w.base(m.Name + " · locks"),
+		Page:    w.page(r, m.Name+" · locks"),
 		Name:    m.Name,
 		Locks:   held,
 		Count:   total,

@@ -59,6 +59,9 @@ func TestBranchesDefaultToAll(t *testing.T) {
 	if !wf.Applies("anything") {
 		t.Fatal("a workflow without branch filters should run everywhere")
 	}
+	if !wf.Applies("contrib/01ACCOUNT/fix") {
+		t.Fatal("the all-branches default must include contributor branches")
+	}
 }
 
 func TestInvalidWorkflowsRejected(t *testing.T) {

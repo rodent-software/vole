@@ -14,6 +14,15 @@ requests/<ulid>/approvals/<account-id>.md  # one approval per account
 
 ## Opening and landing a request
 
+A contributor opens a request from the web after pushing a branch under
+`refs/heads/contrib/<account-id>/`. The **Open change request** form on the
+repository's change-request page lists their namespaced branches; the browser
+builds the request from the branch's current commit. A contributor cannot name an
+arbitrary commit or another account's branch. CI for that commit is held until a
+maintainer allows the exact tip from the repository page.
+
+Maintainers can still use the CLI:
+
 ```sh
 # The author pushes a branch and opens a request.
 git push origin feature:refs/heads/feature
@@ -45,6 +54,10 @@ guessing.
 A protected branch only accepts an update if the new tip is the approved commit,
 or a merge of that commit with the current branch. That is why "merge, then push"
 works, but adding an extra commit after approval does not.
+
+An approval can also be recorded from the request page in the browser when the
+signed-in account has maintain access. The approver is the session's account id, not
+a name from the page.
 
 An approval is stored at `approvals/<account-id>.md`. Only the account named in
 that path can create, change, or remove it. The `author` field on a request is for

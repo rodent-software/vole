@@ -17,6 +17,8 @@ you do not own.
   a box in the closet.
 - **It is easy to run.** One binary, one config file, and no extra services to
   operate. You do not need a cloud account to get started.
+- **Browser sign-in without passwords.** People who file issues can enroll a
+  passkey from a one-time link; there is no password database to protect.
 - **Admins can work from anywhere.** Instance admins can create users,
   repositories, and access rules over the same SSH connection, from any machine.
 - **It is small on purpose.** Fewer moving parts, fewer things to break, and a
@@ -46,6 +48,14 @@ Write with your key. Read without one:
 ```sh
 git clone ssh://git@127.0.0.1:2222/demo.git     # read/write, key required
 git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
+```
+
+To let people file issues and approve changes in a browser, set `public_url` to
+the instance's `https://` address, then create an account and its enrollment
+link:
+
+```sh
+vole admin user create reporter
 ```
 
 New repositories are private. If someone opens a private repository on the web,

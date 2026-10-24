@@ -79,7 +79,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(f.otherID, "write"); err != nil {
+	if err := a.SetEntry(f.otherID, "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	a.SetRunners([]string{f.runnerID})

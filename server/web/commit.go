@@ -50,7 +50,7 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 		Removed   int
 		Truncated bool
 	}{
-		Page:    w.base(m.Name + " · " + log[0].Subject),
+		Page:    w.page(r, m.Name+" · "+log[0].Subject),
 		Name:    m.Name,
 		Commit:  log[0],
 		Body:    body,

@@ -4,7 +4,9 @@ import (
 	"html/template"
 	"net/http"
 	"sort"
+	"strings"
 
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -38,14 +40,51 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].ID > rows[j].ID
 	})
+	// The head picker is the interesting one: a contributor may only open a
+	// request from their own namespace, so the branches they can choose are
+	// filtered before the page is rendered. The handler checks again.
+	var branches []string
+	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	if refs, err := m.Git().ListRefs("refs/heads/"); err == nil {
+		for ref := range refs {
+			name := strings.TrimPrefix(ref, "refs/heads/")
+			if name == "" || name == metadataBranch {
+				continue
+			}
+			branches = append(branches, name)
+		}
+		sort.Strings(branches)
+	}
+	baseBranches := branches
+	headBranches := branches
+	accountID := w.accountID(r)
+	acl, _ := m.ACL()
+	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
+	if acl != nil && acl.RoleFor(accountID) == access.Contributor {
+		headBranches = nil
+		for _, name := range branches {
+			if access.IsContributorRef(accountID, "refs/heads/"+name) {
+				headBranches = append(headBranches, name)
+			}
+		}
+	}
+	base := m.DefaultBranch
 	w.render(rw, "requests", struct {
 		Page
-		Name  string
-		Rows  []*metadata.Request
-		State string
-		Open  int
-		Total int
-	}{Page: w.base(m.Name + " · change requests"), Name: m.Name, Rows: rows, State: want, Open: open, Total: len(list)}, 0)
+		Name         string
+		Rows         []*metadata.Request
+		State        string
+		Open         int
+		Total        int
+		CanOpen      bool
+		Base         string
+		BaseBranches []string
+		HeadBranches []string
+	}{
+		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: want,
+		Open: open, Total: len(list), CanOpen: canOpen, Base: base,
+		BaseBranches: baseBranches, HeadBranches: headBranches,
+	}, 0)
 }
 
 // RequestView renders one change request: what it would land, what changed, and
@@ -236,6 +275,8 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 			current++
 		}
 	}
+	acl, _ := m.ACL()
+	canApprove := acl != nil && req.Open() && w.canApprove(r, acl, req.AuthorID)
 
 	w.render(rw, "request", struct {
 		Page
@@ -254,9 +295,11 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		MergeChecked  bool
 		Required      int
 		Current       int
-	}{Page: w.base(m.Name + " · " + req.Title), Name: m.Name, Request: req,
+		CanApprove    bool
+	}{Page: w.page(r, m.Name+" · "+req.Title), Name: m.Name, Request: req,
 		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks,
 		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged,
 		Comments:  comments,
-		Conflicts: conflicts, MergeChecked: mergeChecked, Required: required, Current: current}, 0)
+		Conflicts: conflicts, MergeChecked: mergeChecked, Required: required, Current: current,
+		CanApprove: canApprove}, 0)
 }

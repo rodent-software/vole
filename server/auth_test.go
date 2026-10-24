@@ -1,0 +1,459 @@
+package server_test
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/forge/config"
+	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/session"
+	"github.com/rodent-software/vole/metadata"
+)
+
+var noRedirectAuth = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
+
+func browserFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureWith(t, func(c *config.Config) {
+		c.PublicURL = "https://forge.test"
+	})
+}
+
+func (f *fixture) browserSession(t *testing.T, accountID string) (*session.Session, string) {
+	t.Helper()
+	sess, err := f.srv.Sessions.Create(accountID, nil, "test-browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sess, "__Host-vole_session=" + sess.Token
+}
+
+func (f *fixture) browserGet(t *testing.T, path, cookie string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest("GET", f.http.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	resp, err := noRedirectAuth.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+func (f *fixture) browserPost(t *testing.T, path, cookie string, form url.Values) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest("POST", f.http.URL+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	resp, err := noRedirectAuth.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+func (f *fixture) browserJSON(t *testing.T, path, cookie, csrf string, body any) (*http.Response, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest("POST", f.http.URL+path, strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	if csrf != "" {
+		req.Header.Set("X-Vole-CSRF", csrf)
+	}
+	resp, err := noRedirectAuth.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp, out
+}
+
+func TestBrowserLoginAndInvitePages(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	resp, body := f.browserGet(t, "/login?next=/r/demo", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Use a passkey") {
+		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, `data-next="/r/demo"`) {
+		t.Fatalf("login page lost the next path: %s", body)
+	}
+
+	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = f.browserGet(t, "/invite/"+inv.Token, "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, acct.Name) || !strings.Contains(body, "Create a passkey") {
+		t.Fatalf("invite page: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserGet(t, "/invite/not-a-token", "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("invalid invite status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestLoginIsDisabledWithoutHTTPS(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	resp, body := f.browserGet(t, "/login", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "public_url") {
+		t.Fatalf("disabled login page: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserGet(t, "/invite/anything", "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("disabled invite status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestSessionVisibilityAndLogoutCSRF(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	// Anonymous still gets a private repository's 404.
+	resp, _ := f.browserGet(t, "/r/"+f.repo, "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("anonymous private repo status = %d, want 404", resp.StatusCode)
+	}
+	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "keenan") || !strings.Contains(body, "account") {
+		t.Fatalf("logged-in repo page: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	// Logout is a state-changing POST and needs the session's CSRF token.
+	resp, _ = f.browserPost(t, "/logout", cookie, url.Values{})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout without CSRF status = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = f.browserPost(t, "/logout", cookie, url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout status = %d, want 303", resp.StatusCode)
+	}
+	if _, err := f.srv.Sessions.Lookup(sess.Token); err == nil {
+		t.Fatal("logout did not revoke the session")
+	}
+}
+
+func TestWebIssueAndCommentWritesUseSessionIdentity(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Browser filed issue"}, "body": {"Written from the web."},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: status=%d body=%s", resp.StatusCode, body)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.HasPrefix(loc, "/r/"+f.repo+"/issues/") {
+		t.Fatalf("create issue redirect = %q", loc)
+	}
+	id := strings.TrimPrefix(loc, "/r/"+f.repo+"/issues/")
+
+	resp, body = f.browserGet(t, loc, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Browser filed issue") || !strings.Contains(body, "Written from the web.") {
+		t.Fatalf("issue page: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserPost(t, loc+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"A browser comment."},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("comment: status=%d body=%s", resp.StatusCode, body)
+	}
+	_, body = f.browserGet(t, loc, cookie)
+	if !strings.Contains(body, "A browser comment.") {
+		t.Fatalf("comment missing from issue page: %s", body)
+	}
+
+	iss, err := index.LoadIssue(mustRepo(t, f), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iss.Author != "keenan" || len(iss.Comments) != 1 || iss.Comments[0].Author != "keenan" {
+		t.Fatalf("authors came from the wrong place: %+v", iss)
+	}
+
+	// A write without the token is refused before anything is committed.
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"title": {"forged"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("issue without CSRF status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	m := mustRepo(t, f)
+	head := strings.Repeat("a", 40)
+	req, err := metadata.NewRequest("A change", "please review", "wilbur", f.writerID, "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(m.Git(), req, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || len(list[0].Approvals) != 1 || list[0].Approvals[0].Principal != f.ownerID {
+		t.Fatalf("approval was not written for the session account: %+v", list)
+	}
+}
+
+func TestWebAuthnBeginEndpoints(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	// A credential is enough for BeginLogin; no assertion is completed here.
+	id := make([]byte, 16)
+	pub := make([]byte, 32)
+	for _, b := range [][]byte{id, pub} {
+		if _, err := rand.Read(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.srv.Identity.AddCredential(f.ownerID, identity.Credential{ID: id, PublicKey: pub, Label: "test"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	resp, out := f.browserJSON(t, "/auth/login/begin", "", "", map[string]string{"username": "keenan"})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("login begin: status=%d body=%v", resp.StatusCode, out)
+	}
+
+	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, out = f.browserJSON(t, "/auth/invite/begin", "", "", map[string]string{"token": inv.Token})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("invite begin: status=%d body=%v", resp.StatusCode, out)
+	}
+
+	// Account registration is state-changing and must demand the CSRF token.
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, _ = f.browserJSON(t, "/account/passkeys/begin", cookie, "", map[string]string{"label": "phone"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("passkey begin without CSRF status = %d, want 403", resp.StatusCode)
+	}
+	resp, out = f.browserJSON(t, "/account/passkeys/begin", cookie, sess.CSRF, map[string]string{"label": "phone"})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("passkey begin: status=%d body=%v", resp.StatusCode, out)
+	}
+}
+
+func TestContributorNamespaceAndRequestSurviveRename(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
+	contrib, err := f.srv.Identity.Create("contrib", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry(contrib.ID, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	base := workRepo(t, map[string]string{"readme.md": "base\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("owner push: %v\n%s", err, errs)
+	}
+	work := workRepo(t, map[string]string{"readme.md": "contribution\n"})
+	headRef := "contrib/" + contrib.ID + "/fix"
+	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "main:refs/heads/"+headRef); err != nil {
+		t.Fatalf("contributor push: %v\n%s", err, errs)
+	}
+
+	// A different namespace is refused by the pre-receive gate.
+	other := workRepo(t, map[string]string{"x": "x\n"})
+	if _, _, err := f.gitWithKey(priv, other, "push", f.sshURL(f.repo), "main:refs/heads/contrib/someone-else/x"); err == nil {
+		t.Fatal("contributor pushed another account's namespace")
+	}
+
+	sess, cookie := f.browserSession(t, contrib.ID)
+	// A rename keeps the account id, which is the branch namespace and the ACL
+	// key. The session remains valid, and the request author uses the new name.
+	if _, err := f.srv.Identity.Rename(contrib.ID, "renamed", "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Contributors can discuss without access to shared branches.
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Contributor issue"}, "body": {"from outside"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("contributor issue: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change request") {
+		t.Fatalf("request form: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "body": {"please review"},
+		"base": {"main"}, "head": {headRef},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("contributor request: status=%d body=%s", resp.StatusCode, body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].AuthorID != contrib.ID || list[0].Author != "renamed" || list[0].Base != "main" {
+		t.Fatalf("request = %+v", list)
+	}
+	want, _ := m.Git().RevParse("refs/heads/" + headRef)
+	if list[0].Head != want {
+		t.Fatalf("request head = %s, want %s", list[0].Head, want)
+	}
+
+	// The handler refuses a head outside the contributor namespace even if the
+	// form is edited by hand.
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Wrong branch"}, "base": {"main"}, "head": {"main"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("contributor opened a request from main: status=%d", resp.StatusCode)
+	}
+}
+
+func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_ci_contrib"))
+	contrib, err := f.srv.Identity.Create("ci-contrib", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry(contrib.ID, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  test:
+    steps:
+      - name: say hello
+        run: echo "held until allowed"
+`))
+	head, _, err := runGit(t, work, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head = strings.TrimSpace(head)
+	ref := "contrib/" + contrib.ID + "/ci"
+	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/"+ref); err != nil {
+		t.Fatalf("contributor push: %v\n%s", err, errs)
+	}
+
+	// The spool ticker is one second; two seconds is enough to see that ingestion
+	// deliberately skipped the tip rather than merely not having reached it.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if list, err := f.srv.Runs.Recent(f.repo, 20); err == nil {
+			for _, r := range list {
+				if r.SHA == head {
+					t.Fatalf("CI ran for an unapproved contributor tip: %+v", r)
+				}
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	contribSess, contribCookie := f.browserSession(t, contrib.ID)
+	resp, body := f.browserGet(t, "/r/"+f.repo, contribCookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "waiting for a maintainer") {
+		t.Fatalf("contributor branch status: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/ci/allow", contribCookie, url.Values{
+		"csrf": {contribSess.CSRF}, "ref": {"refs/heads/" + ref},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("contributor allowed their own CI: status=%d", resp.StatusCode)
+	}
+
+	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
+	resp, body = f.browserGet(t, "/r/"+f.repo, ownerCookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI for this tip") {
+		t.Fatalf("maintainer CI control missing: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/ci/allow", ownerCookie, url.Values{
+		"csrf": {ownerSess.CSRF}, "ref": {"refs/heads/" + ref},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("maintainer allow: status=%d body=%s", resp.StatusCode, body)
+	}
+	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == head })
+	if run.Ref != "refs/heads/"+ref || run.Status != runs.StatusQueued {
+		t.Fatalf("queued run = %+v", run)
+	}
+}

@@ -4,23 +4,30 @@
 // the CI queue (runs.db). A roster is small and written by a handful of operator
 // commands, so the whole thing is a handful of rows:
 //
-//	users       one row per account: stable id, current name, status, created
-//	user_names  every name an account has ever held; the primary key is what
-//	            stops a name being handed out twice
-//	user_keys   one row per authorized key, unique by fingerprint
+//	users            one row per account: stable id, current name, status, created
+//	user_names       every name an account has ever held; the primary key is what
+//	                 stops a name being handed out twice
+//	user_keys        one row per authorized SSH key, unique by fingerprint
+//	user_credentials one row per passkey: the browser credential's public half
+//	user_invites     one-time enrollment tokens, stored only as hashes
+//	sessions         browser sessions, stored only as token hashes
 //
 // An account has a stable id and a mutable name. The id is what ACL entries and
 // approvals refer to, so renaming somebody touches no repository state, and a
 // retired name is never handed to a second account — which is what stops a new
 // user from inheriting an old one's access and approvals.
 //
-// The keys anchor the account: the SSH handshake resolves a presented key to an
-// account id, and every authorization decision downstream uses that id rather
-// than a name somebody chose to type.
+// The credentials anchor the account. An SSH key is resolved at the SSH
+// handshake; a passkey is resolved in the browser login ceremony. Both yield the
+// same account id, and every authorization decision downstream uses that id
+// rather than a name somebody chose to type.
 //
-// Nothing stored here is secret (public keys only), so the database file can be
-// copied as a backup. Copy it with Backup rather than cp: the database runs in
-// WAL mode, so the newest committed rows may still be in the -wal file.
+// Nothing stored here is a usable secret: public keys and public credential
+// halves, plus hashes of session and invite tokens. The database file can still
+// be copied as a backup, but it carries authentication state, so restoring an
+// old copy should be followed by `vole admin user revoke-sessions`. Copy it with
+// Backup rather than cp: the database runs in WAL mode, so the newest committed
+// rows may still be in the -wal file.
 package identity
 
 import (
@@ -127,6 +134,42 @@ CREATE INDEX IF NOT EXISTS user_keys_owner ON user_keys(user_id);
 CREATE TABLE IF NOT EXISTS instance_admins (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS user_credentials (
+  credential_id    TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key       BLOB NOT NULL,
+  attestation_type TEXT NOT NULL DEFAULT '',
+  transports       TEXT NOT NULL DEFAULT '[]',
+  flags            INTEGER NOT NULL DEFAULT 0,
+  aaguid           BLOB,
+  sign_count       INTEGER NOT NULL DEFAULT 0,
+  clone_warning    INTEGER NOT NULL DEFAULT 0,
+  attachment       TEXT NOT NULL DEFAULT '',
+  label            TEXT NOT NULL DEFAULT '',
+  created          INTEGER NOT NULL,
+  last_used        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS user_credentials_owner ON user_credentials(user_id);
+CREATE TABLE IF NOT EXISTS user_invites (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created    INTEGER NOT NULL,
+  expires    INTEGER NOT NULL,
+  used_at    INTEGER,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS user_invites_owner ON user_invites(user_id);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash    TEXT PRIMARY KEY,
+  account_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id TEXT REFERENCES user_credentials(credential_id) ON DELETE CASCADE,
+  created       INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL,
+  expires       INTEGER NOT NULL,
+  user_agent    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
 `
 
 func openDB(path string) (*sql.DB, error) {
@@ -496,9 +539,12 @@ func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx
 	return nil
 }
 
-// Create adds an account with a fresh id and its first key. The account, the
-// name reservation, and the key are written in one transaction, so a name is
-// never claimed by an account that cannot authenticate.
+// Create adds an account with a fresh id and its first SSH key. The account,
+// the name reservation, and the key are written in one transaction, so a name
+// is never claimed by an account that cannot authenticate.
+//
+// An account that will use a passkey instead is created with CreateWithInvite;
+// the invite is the credential-shaped way in.
 func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
@@ -513,33 +559,60 @@ func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
 		return nil, err
 	}
 	err = s.mutate("identity.create", actor, accountID, name+" "+key.Fingerprint, func(tx *sql.Tx) error {
-		if owner, err := reservedBy(tx, name); err != nil {
-			return err
-		} else if owner != "" {
-			return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a retired or former name is never handed out twice", name, owner)
-		}
-		if owner, err := keyOwner(tx, key.Fingerprint); err != nil {
-			return err
-		} else if owner != "" {
-			return fmt.Errorf("identity: that key is already registered to %s", owner)
-		}
-		if _, err := tx.Exec(`INSERT INTO users(id, name, status, created) VALUES(?,?, 'active', ?)`,
-			accountID, name, now.Unix()); err != nil {
-			return fmt.Errorf("identity: create %s: %w", name, err)
-		}
-		if _, err := tx.Exec(`INSERT INTO user_names(name, user_id) VALUES(?,?)`, name, accountID); err != nil {
-			return fmt.Errorf("identity: create %s: %w", name, err)
-		}
-		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line, comment) VALUES(?,?,?,?,?)`,
-			key.Fingerprint, accountID, key.Type, key.Line, key.Comment); err != nil {
-			return fmt.Errorf("identity: create %s: %w", name, err)
-		}
-		return nil
+		return createAccount(tx, name, accountID, now, &key, nil)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.Find(accountID)
+}
+
+// pendingInvite is the row half of an enrollment link. The plaintext token is
+// returned to the caller once and never stored.
+type pendingInvite struct {
+	tokenHash string
+	expires   time.Time
+	createdBy string
+}
+
+func createAccount(tx *sql.Tx, name, accountID string, now time.Time, key *Key, invite *pendingInvite) error {
+	if owner, err := reservedBy(tx, name); err != nil {
+		return err
+	} else if owner != "" {
+		return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a retired or former name is never handed out twice", name, owner)
+	}
+	if key != nil {
+		if owner, err := keyOwner(tx, key.Fingerprint); err != nil {
+			return err
+		} else if owner != "" {
+			return fmt.Errorf("identity: that key is already registered to %s", owner)
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO users(id, name, status, created) VALUES(?,?, 'active', ?)`,
+		accountID, name, now.Unix()); err != nil {
+		return fmt.Errorf("identity: create %s: %w", name, err)
+	}
+	if _, err := tx.Exec(`INSERT INTO user_names(name, user_id) VALUES(?,?)`, name, accountID); err != nil {
+		return fmt.Errorf("identity: create %s: %w", name, err)
+	}
+	if key != nil {
+		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line, comment) VALUES(?,?,?,?,?)`,
+			key.Fingerprint, accountID, key.Type, key.Line, key.Comment); err != nil {
+			return fmt.Errorf("identity: create %s: %w", name, err)
+		}
+	}
+	return insertInvite(tx, accountID, invite, now)
+}
+
+func insertInvite(tx *sql.Tx, accountID string, invite *pendingInvite, now time.Time) error {
+	if invite == nil {
+		return nil
+	}
+	if _, err := tx.Exec(`INSERT INTO user_invites(token_hash, user_id, created, expires, created_by) VALUES(?,?,?,?,?)`,
+		invite.tokenHash, accountID, now.Unix(), invite.expires.Unix(), invite.createdBy); err != nil {
+		return fmt.Errorf("identity: create invite: %w", err)
+	}
+	return nil
 }
 
 // Rename changes the name on an account. The old name stays reserved forever, so
@@ -602,6 +675,15 @@ func (s *Store) Retire(idOrName, actor string) (*Account, error) {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE users SET status='retired' WHERE id=?`, a.ID); err != nil {
+			return fmt.Errorf("identity: retire %s: %w", a.ID, err)
+		}
+		// Retiring is the one act that must end a browser session immediately.
+		// The session lookup checks status too, but deleting here also clears the
+		// rows and any outstanding enrollment links.
+		if _, err := tx.Exec(`DELETE FROM sessions WHERE account_id=?`, a.ID); err != nil {
+			return fmt.Errorf("identity: retire %s: %w", a.ID, err)
+		}
+		if _, err := tx.Exec(`DELETE FROM user_invites WHERE user_id=?`, a.ID); err != nil {
 			return fmt.Errorf("identity: retire %s: %w", a.ID, err)
 		}
 		accountID = a.ID

@@ -198,6 +198,18 @@ CREATE TABLE IF NOT EXISTS ref_cursors (
   seen INTEGER NOT NULL,
   PRIMARY KEY (repo, ref)
 );
+-- ci_approvals is the maintainer's consent for one contributor tip. It is keyed by
+-- the exact commit, so a new push needs a new decision. The row is durable across a
+-- queue rebuild; without it reconciliation would either run untrusted code or never
+-- notice a tip the operator already approved.
+CREATE TABLE IF NOT EXISTS ci_approvals (
+  repo     TEXT NOT NULL,
+  ref      TEXT NOT NULL,
+  sha      TEXT NOT NULL,
+  approver TEXT NOT NULL,
+  created  INTEGER NOT NULL,
+  PRIMARY KEY (repo, ref, sha)
+);
 -- runner_sessions is presence, not history: one row per connected runner, dropped
 -- when its channel closes. It is written by events a runner already sends (connect,
 -- lease, heartbeat, finish), so showing who is connected and what they are building
@@ -347,6 +359,7 @@ func (s *Store) RenameRepo(oldName, newName string) error {
 		`UPDATE runs SET repo = ? WHERE repo = ?`,
 		`UPDATE ref_cursors SET repo = ? WHERE repo = ?`,
 		`UPDATE runner_sessions SET repo = ? WHERE repo = ?`,
+		`UPDATE ci_approvals SET repo = ? WHERE repo = ?`,
 	} {
 		if _, err := tx.Exec(stmt, newName, oldName); err != nil {
 			return err
@@ -543,6 +556,36 @@ func (s *Store) DropCursor(repo, ref string) error {
 	return err
 }
 
+// AllowCI records a writer's decision that one contributor tip may run. The key is
+// the commit, not the branch: a force-push or a new commit is a new decision.
+func (s *Store) AllowCI(repo, ref, sha, approver string, now time.Time) error {
+	if repo == "" || ref == "" || sha == "" || approver == "" {
+		return errors.New("runs: an approval needs a repository, ref, sha and approver")
+	}
+	_, err := s.db.Exec(`INSERT INTO ci_approvals(repo, ref, sha, approver, created)
+VALUES (?,?,?,?,?)
+ON CONFLICT(repo, ref, sha) DO UPDATE SET approver = excluded.approver, created = excluded.created`,
+		repo, ref, sha, approver, now.Unix())
+	if err != nil {
+		return fmt.Errorf("runs: allow ci: %w", err)
+	}
+	return nil
+}
+
+// CIAllowed reports whether this exact contributor tip has been allowed.
+func (s *Store) CIAllowed(repo, ref, sha string) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM ci_approvals WHERE repo=? AND ref=? AND sha=?`,
+		repo, ref, sha).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("runs: read ci approval: %w", err)
+	}
+	return true, nil
+}
+
 // ForgetRepo drops everything a deleted repository left in the queue: its ref
 // cursors, and the runs that were queued or leased for it. Those can never be
 // leased again (the repository is not in any runner's list) and have no record,
@@ -560,6 +603,9 @@ func (s *Store) ForgetRepo(repo string) error {
 	}
 	if _, err := s.db.Exec(`DELETE FROM runs WHERE repo = ? AND status IN (?, ?)`,
 		repo, StatusQueued, StatusRunning); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM ci_approvals WHERE repo = ?`, repo); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM ref_cursors WHERE repo = ?`, repo)

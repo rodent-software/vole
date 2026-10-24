@@ -167,7 +167,7 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), path
 }
 
-// addWriter creates a second user with write access and returns their key path.
+// addWriter creates a second user with maintain access and returns their key path.
 func (f *fixture) addWriter(t *testing.T) string {
 	t.Helper()
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_writer"))
@@ -181,7 +181,7 @@ func (f *fixture) addWriter(t *testing.T) string {
 		t.Fatal(err)
 	}
 	// ACL entries are keyed by account id, not by name.
-	if err := a.SetEntry(writer.ID, "write"); err != nil {
+	if err := a.SetEntry(writer.ID, "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -556,7 +556,7 @@ func issueFiles(id, title, desc string) map[string]string {
 }
 
 // TestIssuePushedThenRendered is the whole option-A loop: a user with an editor
-// and a key files a bug, and the read-only web shows it.
+// and a key files a bug, and the web shows it.
 func TestIssuePushedThenRendered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -589,7 +589,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 	if !strings.Contains(body, "<code>code</code>") {
 		t.Fatal("inline code was not rendered")
 	}
-	// An empty thread prints the command that fills it: the web is read-only, so
+	// An empty thread prints the command that fills it: the web has no comment, so
 	// telling somebody "no comments" and stopping is a dead end.
 	if !strings.Contains(body, "vole issue comment "+testIssueID) {
 		t.Fatalf("the empty comment state does not print the command:\n%s", body)
@@ -1198,7 +1198,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	writerKey := f.addWriter(t) // wilbur: write access, not admin
+	writerKey := f.addWriter(t) // wilbur: maintain access, not admin
 	f.publish(f.repo)
 
 	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
@@ -1550,7 +1550,7 @@ func commentFile(author, created, body string) string {
 func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	writerKey := f.addWriter(t) // wilbur: write access, not admin
+	writerKey := f.addWriter(t) // wilbur: maintain access, not admin
 	f.publish(f.repo)
 	const (
 		issueID  = "01M5JR2JK29KKMAA1T9MDNTPD1"

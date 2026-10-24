@@ -14,7 +14,11 @@ const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>
 
 Server management:
   init [--dir <path>]
-  user create --key <file|-> <name>    create an account with its first key
+  user create [--key <file|->] <name>  create an account, with a key or a passkey invite
+  user invite <name|id>                print a fresh one-time enrollment link
+  user credentials|rm-credential <name|id> [credential-id]
+  user sessions <name|id>
+  user revoke-sessions [--all | <name|id>]
   user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
   repo create|rename|delete|list
   acl show|set|default|protect|approvals|checks|runners
@@ -156,6 +160,21 @@ func prepareRemoteAdmin(resource string, args []string) ([]string, io.Reader, er
 		default:
 			out = append(out, a)
 		}
+	}
+	if keyPath == "" && args[0] == "create" {
+		// Keep `... user create alice < alice.pub` working, but do not hand an
+		// interactive terminal to the server: it would wait for a key that is
+		// never coming. An empty pipe means the passkey-only path.
+		if !stdinIsTerminal() {
+			data, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+			if err != nil {
+				return nil, nil, err
+			}
+			if strings.TrimSpace(string(data)) != "" {
+				return out, bytes.NewReader(data), nil
+			}
+		}
+		return append(out, "--no-key"), nil, nil
 	}
 	if keyPath == "" || keyPath == "-" {
 		return out, os.Stdin, nil

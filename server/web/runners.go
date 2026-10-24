@@ -76,7 +76,7 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 			}
 			if s.Repo != "" {
 				m, err := w.Repos.Open(s.Repo)
-				if err != nil || !w.public(m) {
+				if err != nil || !w.canRead(r, m) {
 					continue // a private repository's build is not an anonymous reader's business
 				}
 				if run, err := w.Runs.Get(s.RunID); err == nil && run != nil {
@@ -96,7 +96,7 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 		}
 		for name, d := range depths {
 			m, err := w.Repos.Open(name)
-			if err != nil || !w.public(m) {
+			if err != nil || !w.canRead(r, m) {
 				continue
 			}
 			queue = append(queue, queueView{Name: name, Queued: d.Queued, Running: d.Running, Cap: perRepoCap})
@@ -110,7 +110,7 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 		Queue    []queueView
 		Window   string
 	}{
-		Page:     w.base("Runners"),
+		Page:     w.page(r, "Runners"),
 		Sessions: sessions,
 		Queue:    queue,
 		Window:   presenceWindow.String(),
