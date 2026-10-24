@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -14,18 +15,31 @@ import (
 
 // ---------- serve ----------
 
+const serveUsage = `usage: vole serve [--config <path>] [--log debug]`
+
 func cmdServe(args []string) error {
 	f, err := parseFlags(args, configFlag(), flagSpec{long: "log"})
 	if err != nil {
 		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, serveUsage)
+		return nil
+	}
+	if len(f.rest) > 0 {
+		return usagef("unexpected argument %q", f.rest[0])
 	}
 	cfg, err := config.Load(config.ResolvePath(f.cfgPath))
 	if err != nil {
 		return err
 	}
 	level := slog.LevelInfo
-	if f.one("log") == "debug" {
+	switch f.one("log") {
+	case "", "info":
+	case "debug":
 		level = slog.LevelDebug
+	default:
+		return usagef("--log must be info or debug")
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)

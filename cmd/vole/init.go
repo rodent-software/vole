@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/rodent-software/vole/forge"
@@ -10,10 +11,19 @@ import (
 
 // ---------- init ----------
 
+const initUsage = `usage: vole admin init [--dir <path>]`
+
 func cmdInit(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "dir", short: "d"})
 	if err != nil {
 		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, initUsage)
+		return nil
+	}
+	if len(f.rest) > 0 {
+		return usagef("unexpected argument %q", f.rest[0])
 	}
 	dir := f.one("dir")
 	if dir == "" {

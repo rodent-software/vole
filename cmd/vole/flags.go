@@ -3,13 +3,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
 // The flag parser follows git's CLI conventions (gitcli(7)):
 //
 //   - options take `--long=value`, `--long value`, `-ovalue` or `-o value`;
-//   - short options are never bundled (`-ab` is not `-a -b`);
+//   - short options may be bundled, as in `git commit -am msg`, but the first
+//     option that takes a value consumes the rest of the cluster;
 //   - options may appear before or after arguments, as in git itself;
 //   - `--` (or `--end-of-options`) ends option parsing;
 //   - `-h` prints the subcommand's usage.
@@ -101,32 +103,44 @@ func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
 			f.vals[s.long] = append(f.vals[s.long], val)
 
 		case strings.HasPrefix(a, "-") && len(a) > 1:
-			name := a[1:2]
-			s, ok := byShort[name]
-			if !ok {
-				return nil, usagef("unknown option -%s", name)
-			}
-			if s.boolean {
-				if len(a) > 2 {
-					return nil, usagef("option -%s takes no value", name)
+			// A short cluster is read left to right. A boolean keeps the
+			// cluster going; a value option takes the rest of the cluster, or
+			// the next argument when there is no rest. That is how
+			// `git commit -am msg` means `-a -m msg` while `-mm` means
+			// `-m m`.
+			for j := 1; j < len(a); j++ {
+				name := a[j : j+1]
+				if name == "h" {
+					f.help = true
+					continue
 				}
-				f.bools[s.long] = true
-				continue
-			}
-			val := a[2:] // the stuck form: -ovalue
-			if strings.HasPrefix(val, "=") {
-				// `-o=value` is the long-option habit. Accepting it silently
-				// would make the value "=value", so say what to write instead.
-				return nil, usagef("option -%s takes its value attached (-%sv) or use --long=v", name, name)
-			}
-			if val == "" {
-				if i+1 >= len(args) {
-					return nil, usagef("option -%s requires a value", name)
+				s, ok := byShort[name]
+				if !ok {
+					return nil, usagef("unknown option -%s", name)
 				}
-				i++
-				val = args[i]
+				if s.boolean {
+					if j+1 < len(a) && a[j+1] == '=' {
+						return nil, usagef("option -%s takes no value", name)
+					}
+					f.bools[s.long] = true
+					continue
+				}
+				val := a[j+1:] // the stuck form: -ovalue
+				if strings.HasPrefix(val, "=") {
+					// `-o=value` is the long-option habit. Accepting it silently
+					// would make the value "=value", so say what to write instead.
+					return nil, usagef("option -%s takes its value attached (-%sv) or use --long=v", name, name)
+				}
+				if val == "" {
+					if i+1 >= len(args) {
+						return nil, usagef("option -%s requires a value", name)
+					}
+					i++
+					val = args[i]
+				}
+				f.vals[s.long] = append(f.vals[s.long], val)
+				break
 			}
-			f.vals[s.long] = append(f.vals[s.long], val)
 
 		default:
 			f.rest = append(f.rest, a)
@@ -155,6 +169,32 @@ func (f *flags) has(name string) bool { return f.bools[name] }
 // given reports whether a value flag appeared at all, which is how a command
 // distinguishes "leave this field alone" from "set it to nothing".
 func (f *flags) given(name string) bool { _, ok := f.vals[name]; return ok }
+
+// checkAllowed rejects options that the chosen subcommand does not take. Git
+// gives each subcommand its own option table; sharing one table across a group
+// would make `vole issue close --title x` look accepted while doing nothing.
+func (f *flags) checkAllowed(command string, names ...string) error {
+	allowed := make(map[string]bool, len(names))
+	for _, name := range names {
+		allowed[name] = true
+	}
+	var extra []string
+	for name := range f.vals {
+		if !allowed[name] {
+			extra = append(extra, name)
+		}
+	}
+	for name := range f.bools {
+		if !allowed[name] {
+			extra = append(extra, name)
+		}
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	sort.Strings(extra)
+	return usagef("option --%s is not valid for %s", extra[0], command)
+}
 
 // common specs shared by the commands that read vole.toml.
 func configFlag() flagSpec { return flagSpec{long: "config", short: "c"} }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"strconv"
 
@@ -15,7 +14,7 @@ import (
 // cannot verify is a rejection.
 func cmdHook(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole hook pre-receive|post-receive")
+		return usageErr{msg: "usage: vole hook pre-receive|post-receive"}
 	}
 	dir := os.Getenv("GIT_DIR")
 	if dir == "" {

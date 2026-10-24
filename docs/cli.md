@@ -12,17 +12,18 @@ with code `129`, just like Git.
 | Option | Used by | Meaning |
 |---|---|---|
 | `--config <path>` | Local server management | Use a different `vole.toml` (default: `./vole.toml`, then `~/.vole/vole.toml`; `VOLE_CONFIG` overrides both) |
-| `--remote <name\|url>` | `admin`, issue, release, and pages commands | Git remote or instance SSH URL to talk to |
+| `--remote <name\|url>` | `admin`, issue, change, release, and pages commands | Git remote or instance SSH URL to talk to |
 | `--json` | `admin --remote` | Print the server's JSON response |
-| `--no-push` | `issue`, `request` | Commit locally without pushing |
+| `--no-push` | `issue`, `change` | Commit locally without pushing |
 | `--dir <path>` | `init`, `workflow`, `runner` | Working or checkout directory |
 | `--branch <name>` | `pages` | Site branch (default `pages`) |
-| `--format <fmt>` | `issue list` | Output fields such as `%(id)` and `%(title)` |
+| `--format <fmt>` | `issue list`, `change list` | Output fields such as `%(id)` and `%(title)`, or `json` |
 | `-h`, `--help` | All | Print usage |
 
 Options follow Git's conventions: `--long value`, `--long=value`, `-o value`,
-`-ovalue`, repeated options, and `--` to end option parsing. Options may appear
-before or after arguments.
+`-ovalue`, bundled short options such as `-am`, repeated options, and `--` to
+end option parsing. Options may appear before or after arguments. `vole help
+<command>` and `vole <command> -h` print that command's usage.
 
 ## Instance
 
@@ -46,6 +47,9 @@ vole admin --remote ssh://git@forge.example.com:2222 user list
 ```
 
 See [Users and access](users-and-access.md#remote-administration).
+
+The pre-admin spellings `vole user`, `vole repo`, `vole acl`, `vole index` and
+`vole gc` remain as compatibility aliases; documentation and help use `vole admin`.
 
 ### Users
 
@@ -129,7 +133,7 @@ Ids and comment ids accept a unique prefix. See [Issues](issues.md).
 
 ```sh
 vole change new --title <title> --base <branch> [--head <rev>] [-m <text> | -F <file>]
-vole change list [--state open|closed]
+vole change list [--state open|closed|all] [--format <fmt>]
 vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
@@ -156,7 +160,7 @@ vole release attach <tag> <file>... [--remote <name>]
 ## Pages
 
 ```sh
-vole pages deploy [<dir>] [--branch <name>] [-m <text>] [--dry-run] [--remote <name>]
+vole pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run] [--remote <name>]
 vole pages status [--branch <name>] [--remote <name>]
 vole pages unpublish [--branch <name>] [--remote <name>]
 ```

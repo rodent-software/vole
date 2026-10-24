@@ -1,8 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
+	"os"
 
 	"github.com/rodent-software/vole/forge"
 	"github.com/rodent-software/vole/metadata"
@@ -10,13 +10,20 @@ import (
 
 // ---------- index ----------
 
+const indexUsage = `usage: vole admin index rebuild`
+
 func cmdIndex(args []string) error {
-	if len(args) == 0 || args[0] != "rebuild" {
-		return errors.New("usage: vole admin index rebuild")
-	}
-	f, err := parseFlags(args[1:], configFlag())
+	f, err := parseFlags(args, configFlag())
 	if err != nil {
 		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, indexUsage)
+		return nil
+	}
+	if len(f.rest) != 1 || f.rest[0] != "rebuild" {
+		fmt.Fprintln(os.Stderr, indexUsage)
+		return usageErr{msg: "usage: vole admin index rebuild"}
 	}
 	st, err := forge.OpenPath(f.cfgPath)
 	if err != nil {

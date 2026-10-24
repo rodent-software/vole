@@ -83,14 +83,11 @@ func fileExists(path string) bool {
 // checkout, ignores what a push would use to decide where and whether to run,
 // and says plainly what it did not publish.
 func TestWorkflowHelp(t *testing.T) {
-	stderr, err := captureStderrErr(t, func() error {
+	stdout := captureStdout(t, func() error {
 		return cmdWorkflow([]string{"--help"})
 	})
-	if err != nil {
-		t.Fatalf("help: %v", err)
-	}
-	if !strings.Contains(stderr, "run") || !strings.Contains(stderr, "without a server") {
-		t.Fatalf("help does not describe a local run:\n%s", stderr)
+	if !strings.Contains(stdout, "run") || !strings.Contains(stdout, "without a server") {
+		t.Fatalf("help does not describe a local run:\n%s", stdout)
 	}
 }
 

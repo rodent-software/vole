@@ -26,7 +26,7 @@ not be rejected at push time for its contents.`
 // code the hook runs, so the two cannot disagree about what a valid workflow is.
 func cmdWorkflow(args []string) error {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(os.Stderr, workflowUsage())
+		fmt.Fprintln(os.Stdout, workflowUsage())
 		return nil
 	}
 	sub := "check"
@@ -34,7 +34,12 @@ func cmdWorkflow(args []string) error {
 		sub = args[0]
 		args = args[1:]
 	}
+	if sub == "help" {
+		fmt.Fprintln(os.Stdout, workflowUsage())
+		return nil
+	}
 	if sub != "check" && sub != "list" && sub != "run" {
+		fmt.Fprintln(os.Stderr, workflowUsage())
 		return usagef("unknown workflow subcommand %q", sub)
 	}
 	specs := []flagSpec{configFlag(), {long: "dir", short: "C"}}
@@ -46,8 +51,13 @@ func cmdWorkflow(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stderr, workflowUsage())
+		fmt.Fprintln(os.Stdout, workflowUsage())
 		return nil
+	}
+	if sub == "check" || sub == "list" {
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 	}
 	dir := f.one("dir")
 	if dir == "" {

@@ -12,6 +12,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ import (
 )
 
 func pagesUsage() string {
-	return `usage: vole pages deploy [<dir>] [--branch <name>] [-m <text>] [--dry-run] [--remote <name>]
+	return `usage: vole pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run] [--remote <name>]
    or: vole pages status [--branch <name>] [--remote <name>]
    or: vole pages unpublish [--branch <name>] [--remote <name>]
 
@@ -36,7 +37,8 @@ operator changed pages_ref, pass the same branch name here.`
 
 func cmdPages(args []string) error {
 	if len(args) == 0 {
-		return usageErr{msg: "usage: vole pages deploy|status|unpublish [options]"}
+		fmt.Fprintln(os.Stderr, pagesUsage())
+		return usageErr{msg: "no pages subcommand given"}
 	}
 	switch args[0] {
 	case "deploy":
@@ -49,6 +51,7 @@ func cmdPages(args []string) error {
 		fmt.Println(pagesUsage())
 		return nil
 	}
+	fmt.Fprintln(os.Stderr, pagesUsage())
 	return usagef("unknown pages subcommand %q", args[0])
 }
 
@@ -97,6 +100,7 @@ func cmdPagesDeploy(args []string) error {
 		flagSpec{long: "branch"},
 		flagSpec{long: "remote"},
 		flagSpec{long: "message", short: "m"},
+		flagSpec{long: "file", short: "F"},
 		flagSpec{long: "dry-run", boolean: true},
 		flagSpec{long: "help", short: "h", boolean: true},
 	)
@@ -108,17 +112,21 @@ func cmdPagesDeploy(args []string) error {
 		return nil
 	}
 	if len(f.rest) > 1 {
-		return usageErr{msg: "usage: vole pages deploy [<dir>] [--branch <name>] [-m <text>] [--dry-run]"}
+		return usageErr{msg: "usage: vole pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run]"}
 	}
 	dir := "."
 	if len(f.rest) == 1 {
 		dir = f.rest[0]
 	}
+	message, err := readBody(f)
+	if err != nil {
+		return err
+	}
 	c, branch, err := siteCLI(f)
 	if err != nil {
 		return err
 	}
-	diff, files, deployed, err := client.DeploySite(c, dir, f.one("message"), f.has("dry-run"))
+	diff, files, deployed, err := client.DeploySite(c, dir, message, f.has("dry-run"))
 	if err != nil {
 		return err
 	}

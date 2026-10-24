@@ -30,7 +30,7 @@ func cmdWhoami(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stderr, whoamiUsage())
+		fmt.Fprintln(os.Stdout, whoamiUsage())
 		return nil
 	}
 	if len(f.rest) > 0 {

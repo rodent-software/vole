@@ -36,6 +36,10 @@ func cmdIssue(args []string) error {
 		fmt.Fprint(os.Stderr, issueUsage()+"\n")
 		return usageErr{msg: "no issue subcommand given"}
 	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(os.Stdout, issueUsage())
+		return nil
+	}
 	sub := args[0]
 	specs := []flagSpec{
 		{long: "title", short: "t"},
@@ -55,8 +59,29 @@ func cmdIssue(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stderr, issueUsage())
+		fmt.Fprintln(os.Stdout, issueUsage())
 		return nil
+	}
+	issueFlags := map[string][]string{
+		"new":          {"title", "message", "file", "label", "assign", "remote", "no-push"},
+		"comment":      {"message", "file", "remote", "no-push"},
+		"edit-comment": {"message", "file", "remote", "no-push"},
+		"rm-comment":   {"remote", "no-push"},
+		"edit":         {"title", "message", "file", "label", "assign", "unassign", "remote", "no-push"},
+		"assign":       {"remote", "no-push"},
+		"unassign":     {"remote", "no-push"},
+		"close":        {"remote", "no-push"},
+		"reopen":       {"remote", "no-push"},
+		"list":         {"state", "label", "assignee", "format", "remote"},
+		"show":         {"remote"},
+	}
+	if names, ok := issueFlags[sub]; ok {
+		if err := f.checkAllowed("vole issue "+sub, names...); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprint(os.Stderr, issueUsage()+"\n")
+		return usagef("unknown issue subcommand %q", sub)
 	}
 
 	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
@@ -78,6 +103,9 @@ func cmdIssue(args []string) error {
 
 	switch sub {
 	case "new":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		title := strings.TrimSpace(f.one("title"))
 		if title == "" {
 			return usagef("--title is required")

@@ -32,7 +32,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `vole - a small software forge built on git
+	fmt.Fprint(os.Stdout, `vole - a small software forge built on git
 
 Git writes go over SSH, authenticated by your key. The web signs in with passkeys
 and accepts issue, comment, and approval writes.
@@ -51,14 +51,15 @@ Usage:
       index rebuild
   vole issue new --title "..." [-m text | -F file] [-l label]... [-a user]...
   vole issue comment <id> [-m text | -F file]
-  vole issue edit-comment|rm-comment <id> <comment-id> [-m text | -F file]
+  vole issue edit-comment <id> <comment-id> [-m text | -F file]
+  vole issue rm-comment <id> <comment-id>
   vole issue edit <id> [--title t] [-m text | -F file] [-l label]... [-a user]... [--unassign user]...
   vole issue assign|unassign <id> <user>...
   vole issue close|reopen <id>
   vole issue list [--state open|closed|all] [-l label]... [--assignee user]... [--format fmt]
   vole issue show <id>
   vole change new --title "..." --base <branch> [--head rev] [-m text | -F file]
-  vole change list [--state open|closed]
+  vole change list [--state open|closed|all] [--format fmt]
   vole change show <id>
   vole change update <id> --head <rev>
   vole change approve <id> [--as <user>]
@@ -72,9 +73,11 @@ Usage:
   vole workflow list [--dir path]
   vole workflow run [--dir path] [workflow]... [--job id]...
 
-Options follow git convention: --long value, --long=value, -o value, -ovalue.
-Options may appear before or after arguments; -- ends option parsing.
+Options follow git convention: --long value, --long=value, -o value, -ovalue,
+bundled short options (-am), repeated options. Options may appear before or
+after arguments; -- ends option parsing.
   vole hook pre-receive|post-receive
+  vole help [<command>]
   vole version
 `)
 }
@@ -91,6 +94,8 @@ func run(args []string) error {
 		return usagef("init is a server command; run `vole admin init` on the host")
 	case "admin":
 		return cmdAdmin(args[1:])
+	// Compatibility aliases for the pre-admin spellings. The documented
+	// namespace is `vole admin`; these keep old scripts working.
 	case "user":
 		return cmdUser(args[1:])
 	case "repo":
@@ -122,9 +127,24 @@ func run(args []string) error {
 		fmt.Println(version)
 		return nil
 	case "help", "-h", "--help":
-		usage()
-		return nil
+		if len(args) == 1 {
+			usage()
+			return nil
+		}
+		return helpTopic(args[1])
 	}
-	usage()
-	return usagef("unknown command %q", args[0])
+	return fmt.Errorf("unknown command %q; run 'vole help' for a list of commands", args[0])
+}
+
+// helpTopic keeps `vole help <command>` on the same path as `vole <command>
+// -h`: the command parses its own flags and prints its own usage, and nothing
+// else runs.
+func helpTopic(name string) error {
+	switch name {
+	case "serve", "admin", "user", "repo", "acl", "index", "issue",
+		"change", "request", "requests", "cr", "workflow", "runner",
+		"release", "pages", "gc", "whoami":
+		return run([]string{name, "-h"})
+	}
+	return usagef("no help for %q; run 'vole help' for a list of commands", name)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -30,7 +31,8 @@ current repository. Push it with:
 
 func cmdRelease(args []string) error {
 	if len(args) == 0 {
-		return usageErr{msg: "usage: vole release create <tag> (-m <text> | -F <file|->)"}
+		fmt.Fprintln(os.Stderr, releaseUsage())
+		return usageErr{msg: "no release subcommand given"}
 	}
 	switch args[0] {
 	case "create":
@@ -41,6 +43,7 @@ func cmdRelease(args []string) error {
 		fmt.Println(releaseUsage())
 		return nil
 	}
+	fmt.Fprintln(os.Stderr, releaseUsage())
 	return usagef("unknown release subcommand %q", args[0])
 }
 

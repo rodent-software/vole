@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +11,24 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 )
 
-// ---------- user ----------
+// userUsage is the help for the user command group. The admin namespace prints
+// the shortest useful summary in adminUsage; this is what `-h` expands.
+const userUsage = `usage: vole admin user <command> [options] [args]
+
+  create [--key <file|->] <name>
+  invite <name|id>
+  credentials <name|id>
+  rm-credential <name|id> <credential-id>
+  sessions <name|id>
+  revoke-sessions [--all | <name|id>]
+  add-key --key <file|-> <name|id>
+  rm-key <name|id> <fingerprint>
+  rename <name|id> <new-name>
+  retire <name|id>
+  grant-admin|revoke-admin <name|id>
+  show <name|id>
+  list
+  backup <path>`
 
 // readKeyInput reads one authorized_keys line from a file, or from stdin when
 // src is empty or "-".
@@ -44,11 +60,47 @@ func printInvite(baseURL string, inv *identity.Invite) {
 
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole admin user create|invite|add-key|rm-key|rename|retire|credentials|rm-credential|sessions|revoke-sessions|grant-admin|revoke-admin|show|list|backup")
+		fmt.Fprintln(os.Stderr, userUsage)
+		return usageErr{msg: "no user subcommand given"}
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(os.Stdout, userUsage)
+		return nil
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true})
 	if err != nil {
+		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, userUsage)
+		return nil
+	}
+	userFlags := map[string][]string{
+		"create":          {"config", "key"},
+		"invite":          {"config"},
+		"credentials":     {"config"},
+		"rm-credential":   {"config"},
+		"sessions":        {"config"},
+		"revoke-sessions": {"config", "all"},
+		"add-key":         {"config", "key"},
+		"rm-key":          {"config"},
+		"rename":          {"config"},
+		"retire":          {"config"},
+		"rm":              {"config"},
+		"delete":          {"config"},
+		"grant-admin":     {"config"},
+		"revoke-admin":    {"config"},
+		"show":            {"config"},
+		"list":            {"config"},
+		"backup":          {"config"},
+	}
+	names, ok := userFlags[sub]
+	if !ok {
+		fmt.Fprintln(os.Stderr, userUsage)
+		return usagef("unknown user subcommand %q", sub)
+	}
+	if err := f.checkAllowed("vole admin user "+sub, names...); err != nil {
 		return err
 	}
 	st, err := forge.OpenPath(f.cfgPath)
@@ -61,7 +113,7 @@ func cmdUser(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user create [--key <file|->] <name>")
+			return usageErr{msg: "usage: vole admin user create [--key <file|->] <name>"}
 		}
 		if !f.given("key") && !stdinIsTerminal() {
 			key, err := readKeyInput("")
@@ -108,7 +160,7 @@ func cmdUser(args []string) error {
 
 	case "invite":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user invite <name|id>")
+			return usageErr{msg: "usage: vole admin user invite <name|id>"}
 		}
 		inv, err := st.Identity.Invite(f.rest[0], actor, 0)
 		if err != nil {
@@ -119,7 +171,7 @@ func cmdUser(args []string) error {
 
 	case "credentials":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user credentials <name|id>")
+			return usageErr{msg: "usage: vole admin user credentials <name|id>"}
 		}
 		creds, err := st.Identity.Credentials(f.rest[0])
 		if err != nil {
@@ -145,7 +197,7 @@ func cmdUser(args []string) error {
 
 	case "rm-credential":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin user rm-credential <name|id> <credential-id>")
+			return usageErr{msg: "usage: vole admin user rm-credential <name|id> <credential-id>"}
 		}
 		id, err := identity.ParseCredentialID(f.rest[1])
 		if err != nil {
@@ -159,7 +211,7 @@ func cmdUser(args []string) error {
 
 	case "sessions":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user sessions <name|id>")
+			return usageErr{msg: "usage: vole admin user sessions <name|id>"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
@@ -183,7 +235,7 @@ func cmdUser(args []string) error {
 	case "revoke-sessions":
 		if f.has("all") {
 			if len(f.rest) != 0 {
-				return errors.New("usage: vole admin user revoke-sessions [--all | <name|id>]")
+				return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name|id>]"}
 			}
 			n, err := st.Sessions.RevokeAll()
 			if err != nil {
@@ -193,7 +245,7 @@ func cmdUser(args []string) error {
 			return nil
 		}
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user revoke-sessions [--all | <name|id>]")
+			return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name|id>]"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
@@ -208,7 +260,7 @@ func cmdUser(args []string) error {
 
 	case "add-key":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user add-key --key <file|-> <name|id>")
+			return usageErr{msg: "usage: vole admin user add-key --key <file|-> <name|id>"}
 		}
 		key, err := readKeyInput(f.one("key"))
 		if err != nil {
@@ -224,7 +276,7 @@ func cmdUser(args []string) error {
 
 	case "rm-key":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin user rm-key <name|id> <fingerprint>")
+			return usageErr{msg: "usage: vole admin user rm-key <name|id> <fingerprint>"}
 		}
 		if err := st.Identity.RemoveKey(f.rest[0], f.rest[1], actor); err != nil {
 			return err
@@ -234,7 +286,7 @@ func cmdUser(args []string) error {
 
 	case "rename":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin user rename <name|id> <new-name>")
+			return usageErr{msg: "usage: vole admin user rename <name|id> <new-name>"}
 		}
 		a, err := st.Identity.Rename(f.rest[0], f.rest[1], actor)
 		if err != nil {
@@ -247,7 +299,7 @@ func cmdUser(args []string) error {
 
 	case "retire", "rm", "delete":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user retire <name|id>")
+			return usageErr{msg: "usage: vole admin user retire <name|id>"}
 		}
 		a, err := st.Identity.Retire(f.rest[0], actor)
 		if err != nil {
@@ -259,7 +311,7 @@ func cmdUser(args []string) error {
 
 	case "grant-admin", "revoke-admin":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user " + sub + " <name|id>")
+			return usagef("usage: vole admin user %s <name|id>", sub)
 		}
 		a, err := st.Identity.SetAdmin(f.rest[0], sub == "grant-admin", actor)
 		if err != nil {
@@ -274,7 +326,7 @@ func cmdUser(args []string) error {
 
 	case "backup":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user backup <path>")
+			return usageErr{msg: "usage: vole admin user backup <path>"}
 		}
 		if err := st.Identity.Backup(f.rest[0]); err != nil {
 			return err
@@ -286,7 +338,7 @@ func cmdUser(args []string) error {
 
 	case "show":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user show <name|id>")
+			return usageErr{msg: "usage: vole admin user show <name|id>"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
@@ -305,6 +357,9 @@ func cmdUser(args []string) error {
 		return nil
 
 	case "list":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		all := st.Identity.All()
 		if len(all) == 0 {
 			fmt.Println("no users")
@@ -330,5 +385,6 @@ func cmdUser(args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("unknown user subcommand %q", sub)
+	fmt.Fprintln(os.Stderr, userUsage)
+	return usagef("unknown user subcommand %q", sub)
 }

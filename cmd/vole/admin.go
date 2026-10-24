@@ -38,11 +38,12 @@ func cmdAdmin(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) == 0 || rest[0] == "-h" || rest[0] == "--help" {
+	if len(rest) == 0 {
 		fmt.Fprintln(os.Stderr, adminUsage)
-		if len(rest) == 0 {
-			return usageErr{msg: "no admin command given"}
-		}
+		return usageErr{msg: "no admin command given"}
+	}
+	if rest[0] == "-h" || rest[0] == "--help" || rest[0] == "help" {
+		fmt.Fprintln(os.Stdout, adminUsage)
 		return nil
 	}
 
@@ -54,6 +55,7 @@ func cmdAdmin(args []string) error {
 			return usagef("%s is not available over --remote", resource)
 		}
 	default:
+		fmt.Fprintln(os.Stderr, adminUsage)
 		return usagef("unknown admin command %q", resource)
 	}
 
@@ -61,10 +63,11 @@ func cmdAdmin(args []string) error {
 		if jsonOut {
 			return usagef("--json is only supported with --remote")
 		}
-		local := append([]string{}, subargs...)
+		local := make([]string, 0, len(subargs)+2)
 		if cfgPath != "" {
 			local = append(local, "--config", cfgPath)
 		}
+		local = append(local, subargs...)
 		switch resource {
 		case "init":
 			return cmdInit(local)
@@ -103,11 +106,22 @@ func cmdAdmin(args []string) error {
 func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest []string, err error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--" {
-			rest = append(rest, args[i:]...)
+		if a == "--" || a == "--end-of-options" {
+			// Before the resource, the terminator belongs to the admin
+			// namespace and can be dropped. After it, it belongs to the
+			// subcommand, which may have a positional that starts with "-".
+			if len(rest) == 0 {
+				rest = append(rest, args[i+1:]...)
+			} else {
+				rest = append(rest, args[i:]...)
+			}
 			return
 		}
 		switch {
+		case strings.HasPrefix(a, "-r="):
+			return "", "", false, nil, usagef("option -r takes its value attached (-rVALUE) or use --remote=VALUE")
+		case strings.HasPrefix(a, "-c="):
+			return "", "", false, nil, usagef("option -c takes its value attached (-cPATH) or use --config=PATH")
 		case a == "--remote" || a == "-r":
 			i++
 			if i >= len(args) {
@@ -116,6 +130,8 @@ func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest
 			remote = args[i]
 		case strings.HasPrefix(a, "--remote="):
 			remote = strings.TrimPrefix(a, "--remote=")
+		case strings.HasPrefix(a, "-r") && len(a) > 2:
+			remote = a[2:]
 		case a == "--config" || a == "-c":
 			i++
 			if i >= len(args) {

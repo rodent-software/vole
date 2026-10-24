@@ -122,11 +122,27 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-// TestShortOptionsAreNotBundled: -ab is not -a -b. For an option that takes a
-// value, "-mm" is the stuck form and means the value "m"; for a boolean it is a
-// mistake, because bundling is not supported.
-func TestShortOptionsAreNotBundled(t *testing.T) {
-	f, err := parseFlags([]string{"-mm"}, issueSpecs()...)
+// TestShortOptionsBundle: `-am msg` is `-a -m msg`, as it is in git. The
+// option that takes a value consumes the rest of the cluster, so `-mm` still
+// means `-m m`.
+func TestShortOptionsBundle(t *testing.T) {
+	specs := []flagSpec{
+		{long: "message", short: "m"},
+		{long: "quiet", short: "q", boolean: true},
+		{long: "all", short: "a", boolean: true},
+	}
+	f, err := parseFlags([]string{"-qamhello"}, specs...)
+	if err != nil {
+		t.Fatalf("-qamhello: %v", err)
+	}
+	if !f.has("quiet") || !f.has("all") {
+		t.Fatalf("bundle did not set booleans: %+v", f.bools)
+	}
+	if f.one("message") != "hello" {
+		t.Fatalf("message = %q, want \"hello\"", f.one("message"))
+	}
+
+	f, err = parseFlags([]string{"-mm"}, specs...)
 	if err != nil {
 		t.Fatalf("-mm should be the stuck form: %v", err)
 	}
@@ -134,9 +150,8 @@ func TestShortOptionsAreNotBundled(t *testing.T) {
 		t.Fatalf("message = %q, want \"m\"", f.one("message"))
 	}
 
-	boolSpecs := []flagSpec{{long: "quiet", short: "q", boolean: true}}
-	if _, err := parseFlags([]string{"-qq"}, boolSpecs...); err == nil {
-		t.Fatal("bundled boolean short options were accepted")
+	if _, err := parseFlags([]string{"-qZ"}, specs...); err == nil || !isUsageErr(err) {
+		t.Fatalf("unknown option inside a cluster = %v, want a usage error", err)
 	}
 }
 
@@ -190,11 +205,74 @@ func TestMessageAndFileAreExclusive(t *testing.T) {
 	}
 }
 
+// TestRepeatedMessagesBecomeParagraphs: git concatenates repeated -m values
+// with a blank line, and silently dropping every one but the last is data loss.
+func TestRepeatedMessagesBecomeParagraphs(t *testing.T) {
+	f, err := parseFlags([]string{"-m", "one", "--message", "two"}, issueSpecs()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := readBody(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "one\n\ntwo\n" {
+		t.Fatalf("body = %q, want %q", body, "one\n\ntwo\n")
+	}
+}
+
 func TestFormatIssue(t *testing.T) {
 	iss := issueForTest()
 	out := formatIssue("%(shortid) %(state) %(labels) %(title)", iss)
 	want := "01M5JR2J open bug,ui A title"
 	if out != want {
 		t.Fatalf("format = %q, want %q", out, want)
+	}
+}
+
+// TestFlagsBelongToTheSubcommand: options are parsed per group, but a flag that
+// belongs to a sibling subcommand must still be refused. Silent acceptance
+// reads as success, which is worse than a usage error.
+func TestFlagsBelongToTheSubcommand(t *testing.T) {
+	f, err := parseFlags([]string{"--title", "x", "--no-push"}, issueSpecs()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checkAllowed("vole issue close", "remote", "no-push"); err == nil || !isUsageErr(err) {
+		t.Fatalf("close with --title = %v, want a usage error", err)
+	}
+	if err := f.checkAllowed("vole issue new", "title", "message", "file", "label", "no-push"); err != nil {
+		t.Fatalf("new with its own flags: %v", err)
+	}
+}
+
+// TestAdminGlobalsFollowGitOptionForms: the admin namespace has its own small
+// parser because it must find --remote before it knows the resource. It should
+// accept the same short forms as the main parser, and `--` before the resource
+// must not become the resource name.
+func TestAdminGlobalsFollowGitOptionForms(t *testing.T) {
+	for _, args := range [][]string{
+		{"--remote", "origin", "user", "list"},
+		{"--remote=origin", "user", "list"},
+		{"-r", "origin", "user", "list"},
+		{"-rorigin", "user", "list"},
+		{"--", "user", "list"},
+	} {
+		remote, _, _, rest, err := splitAdminGlobals(args)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if args[0] == "--" {
+			if remote != "" || len(rest) != 2 || rest[0] != "user" {
+				t.Fatalf("%v: remote = %q, rest = %v", args, remote, rest)
+			}
+			continue
+		}
+		if remote != "origin" || len(rest) != 2 || rest[0] != "user" {
+			t.Fatalf("%v: remote = %q, rest = %v", args, remote, rest)
+		}
+	}
+	if _, _, _, _, err := splitAdminGlobals([]string{"-r=origin", "user", "list"}); err == nil || !isUsageErr(err) {
+		t.Fatalf("-r=origin = %v, want a usage error", err)
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -13,15 +12,52 @@ import (
 
 // ---------- acl ----------
 
+// aclUsage is the help for the access-control command group.
+const aclUsage = `usage: vole admin acl <command> [options] [args]
+
+  show <repo>
+  set <repo> <user> <none|read|contributor|maintain|admin>
+  default <repo> <none|read|contributor|maintain|admin>
+  protect <repo> <ref-pattern>...
+  approvals <repo> <n>
+  checks <repo> <on|off>
+  runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]`
+
 func cmdACL(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole admin acl show|set|default|protect|checks|approvals|runners")
+		fmt.Fprintln(os.Stderr, aclUsage)
+		return usageErr{msg: "no acl subcommand given"}
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(os.Stdout, aclUsage)
+		return nil
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(),
 		flagSpec{long: "add", boolean: true}, flagSpec{long: "remove", boolean: true},
 		flagSpec{long: "clear", boolean: true})
 	if err != nil {
+		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, aclUsage)
+		return nil
+	}
+	aclFlags := map[string][]string{
+		"show":      {"config"},
+		"set":       {"config"},
+		"default":   {"config"},
+		"protect":   {"config"},
+		"checks":    {"config"},
+		"approvals": {"config"},
+		"runners":   {"config", "add", "remove", "clear"},
+	}
+	names, ok := aclFlags[sub]
+	if !ok {
+		fmt.Fprintln(os.Stderr, aclUsage)
+		return usagef("unknown acl subcommand %q", sub)
+	}
+	if err := f.checkAllowed("vole admin acl "+sub, names...); err != nil {
 		return err
 	}
 	st, err := forge.OpenPath(f.cfgPath)
@@ -47,6 +83,9 @@ func cmdACL(args []string) error {
 
 	switch sub {
 	case "show":
+		if len(f.rest) != 1 {
+			return usageErr{msg: "usage: vole admin acl show <repo>"}
+		}
 		vis := "private"
 		if a.Can("", access.Read) {
 			vis = "public"
@@ -80,7 +119,7 @@ func cmdACL(args []string) error {
 
 	case "set":
 		if len(f.rest) != 3 {
-			return errors.New("usage: vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>")
+			return usageErr{msg: "usage: vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>"}
 		}
 		role, err := access.ParseRole(f.rest[2])
 		if err != nil {
@@ -102,7 +141,7 @@ func cmdACL(args []string) error {
 
 	case "default":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin acl default <repo> <none|read|contributor|maintain|admin>")
+			return usageErr{msg: "usage: vole admin acl default <repo> <none|read|contributor|maintain|admin>"}
 		}
 		role, err := access.ParseRole(f.rest[1])
 		if err != nil {
@@ -122,7 +161,7 @@ func cmdACL(args []string) error {
 
 	case "protect":
 		if len(f.rest) < 2 {
-			return errors.New("usage: vole admin acl protect <repo> <ref-pattern>...")
+			return usageErr{msg: "usage: vole admin acl protect <repo> <ref-pattern>..."}
 		}
 		a.Protected = f.rest[1:]
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
@@ -134,7 +173,7 @@ func cmdACL(args []string) error {
 
 	case "checks":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin acl checks <repo> <on|off>")
+			return usageErr{msg: "usage: vole admin acl checks <repo> <on|off>"}
 		}
 		switch strings.ToLower(f.rest[1]) {
 		case "on", "true", "yes", "1":
@@ -232,7 +271,7 @@ func cmdACL(args []string) error {
 
 	case "approvals":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin acl approvals <repo> <n>")
+			return usageErr{msg: "usage: vole admin acl approvals <repo> <n>"}
 		}
 		n, err := strconv.Atoi(f.rest[1])
 		if err != nil || n < 0 {
@@ -250,7 +289,8 @@ func cmdACL(args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("unknown acl subcommand %q", sub)
+	fmt.Fprintln(os.Stderr, aclUsage)
+	return usagef("unknown acl subcommand %q", sub)
 }
 
 // runnerAccount resolves a name or id to an account id, refusing an unknown one

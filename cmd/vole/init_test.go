@@ -96,3 +96,46 @@ func TestUserCreateWithoutKeyUsesAnInvite(t *testing.T) {
 		}
 	}
 }
+
+// TestHelpDoesNotTouchTheInstance: parsing help must happen before opening or
+// initialising anything, or `vole admin init --help` creates the instance the
+// reader was only asking about.
+func TestHelpDoesNotTouchTheInstance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VOLE_CONFIG", "")
+	work := t.TempDir()
+	t.Chdir(work)
+
+	if out := captureStdout(t, func() error { return cmdInit([]string{"--help"}) }); !strings.Contains(out, "usage: vole admin init") {
+		t.Fatalf("init help = %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(work, "vole.toml")); !os.IsNotExist(err) {
+		t.Fatalf("init --help touched the working directory: %v", err)
+	}
+	if out := captureStdout(t, func() error { return cmdUser([]string{"--help"}) }); !strings.Contains(out, "usage: vole admin user") {
+		t.Fatalf("user help = %q", out)
+	}
+	if out := captureStdout(t, func() error { return cmdServe([]string{"--help"}) }); !strings.Contains(out, "usage: vole serve") {
+		t.Fatalf("serve help = %q", out)
+	}
+}
+
+// TestUsageMistakesAreUsageErrors: the documented exit status is 129 for a
+// command-line mistake, and plain errors would make these exit 1 instead.
+func TestUsageMistakesAreUsageErrors(t *testing.T) {
+	for name, err := range map[string]error{
+		"user":  cmdUser(nil),
+		"repo":  cmdRepo(nil),
+		"acl":   cmdACL(nil),
+		"index": cmdIndex(nil),
+	} {
+		if err == nil || !isUsageErr(err) {
+			t.Fatalf("%s with no subcommand = %v, want a usage error", name, err)
+		}
+	}
+	if err := cmdInit([]string{"surprise"}); err == nil || !isUsageErr(err) {
+		t.Fatalf("init with an argument = %v, want a usage error", err)
+	}
+}

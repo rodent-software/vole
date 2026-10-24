@@ -15,14 +15,15 @@ import (
 func changeUsage() string {
 	return `usage: vole change <command> [options] [args]
 
-  new      --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
-  list     [--state open|closed]
-  show     <id>
-  comment  <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
-  edit-comment | rm-comment <id> <comment-id> [-m <text> | -F <file>]
-  update   <id> [--head <rev>] [-m <text> | -F <file>]
-  approve  <id> [--as <user>]
-  close    <id>
+  new          --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
+  list         [--state open|closed|all] [--format <fmt>]
+  show         <id>
+  comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
+  edit-comment <id> <comment-id> [-m <text> | -F <file>]
+  rm-comment   <id> <comment-id>
+  update       <id> [--head <rev>]
+  approve      <id> [--as <user>]
+  close|reopen <id>
 
 --no-push commits locally without pushing; -- ends option parsing. A comment is
 yours to edit or delete; an admin may repair somebody else's, audited.`
@@ -33,7 +34,11 @@ yours to edit or delete; an admin may repair somebody else's, audited.`
 func cmdChange(args []string) error {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, changeUsage()+"\n")
-		return usageErr{msg: "no request subcommand given"}
+		return usageErr{msg: "no change subcommand given"}
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(os.Stdout, changeUsage())
+		return nil
 	}
 	sub := args[0]
 	specs := []flagSpec{
@@ -56,8 +61,28 @@ func cmdChange(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stderr, changeUsage())
+		fmt.Fprintln(os.Stdout, changeUsage())
 		return nil
+	}
+	changeFlags := map[string][]string{
+		"new":          {"title", "base", "head", "message", "file", "remote", "no-push"},
+		"comment":      {"message", "file", "path", "line", "side", "remote", "no-push"},
+		"edit-comment": {"message", "file", "remote", "no-push"},
+		"rm-comment":   {"remote", "no-push"},
+		"list":         {"state", "format", "remote"},
+		"show":         {"remote"},
+		"update":       {"head", "remote", "no-push"},
+		"approve":      {"as", "remote", "no-push"},
+		"close":        {"remote", "no-push"},
+		"reopen":       {"remote", "no-push"},
+	}
+	if names, ok := changeFlags[sub]; ok {
+		if err := f.checkAllowed("vole change "+sub, names...); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprint(os.Stderr, changeUsage()+"\n")
+		return usagef("unknown change subcommand %q", sub)
 	}
 
 	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
@@ -82,6 +107,9 @@ func cmdChange(args []string) error {
 
 	switch sub {
 	case "new":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		title := strings.TrimSpace(f.one("title"))
 		if title == "" {
 			return usagef("--title is required")
@@ -213,15 +241,21 @@ func cmdChange(args []string) error {
 		return nil
 
 	case "list":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		list, err := metadata.LoadRequests(c.Repo, metadata.Ref)
 		if err != nil {
 			return err
 		}
 		want := f.one("state")
+		if want != "" && want != "open" && want != "closed" && want != "all" {
+			return usagef("--state must be open, closed or all")
+		}
 		format := f.one("format")
 		n := 0
 		for _, r := range list {
-			if want != "" && r.State != want {
+			if want != "" && want != "all" && r.State != want {
 				continue
 			}
 			n++
@@ -364,5 +398,6 @@ func cmdChange(args []string) error {
 		fmt.Printf("%s\t%s\t%s\n", out.ID, out.State, out.Title)
 		return c.CommitAndPush(noPush, reapply)
 	}
-	return usagef("unknown request subcommand %q", sub)
+	fmt.Fprintln(os.Stderr, changeUsage())
+	return usagef("unknown change subcommand %q", sub)
 }

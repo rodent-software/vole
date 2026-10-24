@@ -1,8 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
+	"os"
 
 	"github.com/rodent-software/vole/forge"
 	"github.com/rodent-software/vole/forge/access"
@@ -10,15 +10,48 @@ import (
 
 // ---------- repo ----------
 
+// repoUsage is the help for the repository command group.
+const repoUsage = `usage: vole admin repo <command> [options] [args]
+
+  create --owner <user> <name> [--description <text>]
+  list
+  show <name>
+  rename <old> <new>
+  delete <name>`
+
 func cmdRepo(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole admin repo create|list|show|rename|delete")
+		fmt.Fprintln(os.Stderr, repoUsage)
+		return usageErr{msg: "no repo subcommand given"}
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(os.Stdout, repoUsage)
+		return nil
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(),
 		flagSpec{long: "owner", short: "o"},
 		flagSpec{long: "description", short: "d"})
 	if err != nil {
+		return err
+	}
+	if f.help {
+		fmt.Fprintln(os.Stdout, repoUsage)
+		return nil
+	}
+	repoFlags := map[string][]string{
+		"create": {"config", "owner", "description"},
+		"list":   {"config"},
+		"show":   {"config"},
+		"rename": {"config"},
+		"delete": {"config"},
+	}
+	names, ok := repoFlags[sub]
+	if !ok {
+		fmt.Fprintln(os.Stderr, repoUsage)
+		return usagef("unknown repo subcommand %q", sub)
+	}
+	if err := f.checkAllowed("vole admin repo "+sub, names...); err != nil {
 		return err
 	}
 	st, err := forge.OpenPath(f.cfgPath)
@@ -30,11 +63,11 @@ func cmdRepo(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin repo create <name> -owner <user>")
+			return usageErr{msg: "usage: vole admin repo create --owner <user> <name>"}
 		}
 		owner := f.one("owner")
 		if owner == "" {
-			return errors.New("--owner is required: it becomes the repository's first admin")
+			return usageErr{msg: "--owner is required: it becomes the repository's first admin"}
 		}
 		// ACLs are keyed by account id, so the owner is resolved once here and the
 		// id is what gets stored; renaming the owner later changes nothing.
@@ -57,6 +90,9 @@ func cmdRepo(args []string) error {
 		return nil
 
 	case "list":
+		if len(f.rest) > 0 {
+			return usagef("unexpected argument %q", f.rest[0])
+		}
 		repos, err := st.Repos.List()
 		if err != nil {
 			return err
@@ -73,7 +109,7 @@ func cmdRepo(args []string) error {
 
 	case "show":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin repo show <name>")
+			return usageErr{msg: "usage: vole admin repo show <name>"}
 		}
 		m, err := st.Repos.Open(f.rest[0])
 		if err != nil {
@@ -93,7 +129,7 @@ func cmdRepo(args []string) error {
 
 	case "rename":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole admin repo rename <old> <new>")
+			return usageErr{msg: "usage: vole admin repo rename <old> <new>"}
 		}
 		if err := st.RenameRepo(f.rest[0], f.rest[1]); err != nil {
 			return err
@@ -103,7 +139,7 @@ func cmdRepo(args []string) error {
 
 	case "delete":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin repo delete <name>")
+			return usageErr{msg: "usage: vole admin repo delete <name>"}
 		}
 		if err := st.DeleteRepo(f.rest[0]); err != nil {
 			return err
@@ -111,5 +147,6 @@ func cmdRepo(args []string) error {
 		fmt.Println("deleted")
 		return nil
 	}
-	return fmt.Errorf("unknown repo subcommand %q", sub)
+	fmt.Fprintln(os.Stderr, repoUsage)
+	return usagef("unknown repo subcommand %q", sub)
 }
