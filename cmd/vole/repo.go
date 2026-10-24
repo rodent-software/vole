@@ -12,7 +12,7 @@ import (
 
 func cmdRepo(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole repo create|list|rename|delete")
+		return errors.New("usage: vole admin repo create|list|show|rename|delete")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(),
@@ -30,7 +30,7 @@ func cmdRepo(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole repo create <name> -owner <user>")
+			return errors.New("usage: vole admin repo create <name> -owner <user>")
 		}
 		owner := f.one("owner")
 		if owner == "" {
@@ -53,7 +53,7 @@ func cmdRepo(args []string) error {
 			return err
 		}
 		fmt.Printf("created %s (id %s)\n", m.Name, m.ID)
-		fmt.Printf("  new repos are private; publish with: vole acl default %s read\n", m.Name)
+		fmt.Printf("  new repos are private; publish with: vole admin acl default %s read\n", m.Name)
 		return nil
 
 	case "list":
@@ -71,9 +71,29 @@ func cmdRepo(args []string) error {
 		}
 		return nil
 
+	case "show":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin repo show <name>")
+		}
+		m, err := st.Repos.Open(f.rest[0])
+		if err != nil {
+			return fmt.Errorf("repository %q not found", f.rest[0])
+		}
+		a, err := m.ACL()
+		if err != nil {
+			return err
+		}
+		vis := "private"
+		if a.Can("", access.Read) {
+			vis = "public"
+		}
+		fmt.Printf("name:           %s\nid:             %s\nvisibility:     %s\ndefault branch: %s\ndescription:    %s\n",
+			m.Name, m.ID, vis, m.DefaultBranch, m.Description)
+		return nil
+
 	case "rename":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole repo rename <old> <new>")
+			return errors.New("usage: vole admin repo rename <old> <new>")
 		}
 		if err := st.RenameRepo(f.rest[0], f.rest[1]); err != nil {
 			return err
@@ -83,7 +103,7 @@ func cmdRepo(args []string) error {
 
 	case "delete":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole repo delete <name>")
+			return errors.New("usage: vole admin repo delete <name>")
 		}
 		if err := st.DeleteRepo(f.rest[0]); err != nil {
 			return err

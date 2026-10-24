@@ -138,7 +138,7 @@ func (r *Roster) IDFor(nameOrID string) (string, error) {
 	if _, ok := r.byID[nameOrID]; ok {
 		return nameOrID, nil
 	}
-	return "", fmt.Errorf("no active account %q in the instance roster (see `vole user list` on the server)", nameOrID)
+	return "", fmt.Errorf("no active account %q in the instance roster (see `vole admin user list` on the server)", nameOrID)
 }
 
 // NameFor renders an account id as a name when the roster knows it.

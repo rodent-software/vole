@@ -277,7 +277,7 @@ func checkRepoFilter(asked []string, who runnerReply) error {
 			// Not an error: an allowlist nobody has written yet is a normal state, and it
 			// takes effect without a restart. Say so instead of idling silently.
 			fmt.Fprintf(os.Stderr, "vole runner: %s may not run jobs for any repository yet; "+
-				"waiting (an admin allows it with `vole acl runners <repo> --add %s`)\n",
+				"waiting (an admin allows it with `vole admin acl runners <repo> --add %s`)\n",
 				who.Name, who.Name)
 		}
 		return nil

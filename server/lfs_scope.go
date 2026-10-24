@@ -2,7 +2,7 @@ package server
 
 // Repository-scoped object storage needs a link per (repository, object). An instance
 // that predates it has the pool and nothing else, so every LFS fetch would 404 until
-// somebody knew to run `vole gc`. Rather than make that an upgrade note people skip, the
+// somebody knew to run `vole admin gc`. Rather than make that an upgrade note people skip, the
 // server notices a store with no namespace and links it in the background on first boot.
 //
 // It is the safe half of gc: `Link` creates links and deletes nothing, so a pass that is
@@ -58,7 +58,7 @@ func (s *Server) scopeLFSStore() {
 		res, err := forge.GCLink(forge.GCOptions{Repos: scan, Store: s.LFS, RunOIDs: runOIDs})
 		if err != nil {
 			s.Log.Error("lfs: the store could not be linked to repositories; "+
-				"objects stay unfetchable until `vole gc` succeeds", "err", err)
+				"objects stay unfetchable until `vole admin gc` succeeds", "err", err)
 			return
 		}
 		s.Log.Info("lfs: linked objects into per-repository storage",

@@ -6,7 +6,7 @@
 // two repositories costs one copy.
 //
 // The store is derived, not authoritative: git is. An object that no live ref
-// points at is garbage, which is why `vole gc` marks from the refs rather than
+// points at is garbage, which is why `vole admin gc` marks from the refs rather than
 // trusting a counter that a crash could have left wrong.
 package lfs
 
@@ -476,7 +476,7 @@ func (s *Store) Walk(fn func(oid string, size int64) error) error {
 	})
 }
 
-// Usage totals what the store holds, for `vole gc` and the repository page.
+// Usage totals what the store holds, for `vole admin gc` and the repository page.
 func (s *Store) Usage() (objects int, bytes int64, err error) {
 	err = s.Walk(func(_ string, size int64) error {
 		objects++

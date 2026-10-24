@@ -17,6 +17,8 @@ you do not own.
   a box in the closet.
 - **It is easy to run.** One binary, one config file, and no extra services to
   operate. You do not need a cloud account to get started.
+- **Admins can work from anywhere.** Instance admins can create users,
+  repositories, and access rules over the same SSH connection, from any machine.
 - **It is small on purpose.** Fewer moving parts, fewer things to break, and a
   codebase you can read. Vole focuses on the work most teams actually do.
 - **It is open source.** The whole thing is yours to read, run, and change.
@@ -32,11 +34,11 @@ forge is probably a better fit.
 ```sh
 go build -o vole ./cmd/vole
 
-./vole init --dir .                       # create config and data/users.db
-./vole user create you
-./vole user add-key you --key ~/.ssh/id_ed25519.pub
-./vole repo create demo --owner you
-./vole acl default demo read              # publish: the repo is private until you do this
+./vole admin init --dir .                       # create config and data/users.db
+./vole admin user create you
+./vole admin user add-key you --key ~/.ssh/id_ed25519.pub
+./vole admin repo create demo --owner you
+./vole admin acl default demo read              # publish: the repo is private until you do this
 ./vole serve                              # SSH :2222, web :8080
 ```
 

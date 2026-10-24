@@ -12,7 +12,7 @@ import (
 
 func cmdIndex(args []string) error {
 	if len(args) == 0 || args[0] != "rebuild" {
-		return errors.New("usage: vole index rebuild")
+		return errors.New("usage: vole admin index rebuild")
 	}
 	f, err := parseFlags(args[1:], configFlag())
 	if err != nil {

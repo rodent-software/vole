@@ -70,7 +70,7 @@ what it meant.
 You can add another file; that does not invalidate anything. An admin can repair a
 mistyped release, and the override is recorded in `data/audit.log`.
 
-Release file pointers live on the `vole` branch, so `vole gc --dry-run` treats a
+Release file pointers live on the `vole` branch, so `vole admin gc --dry-run` treats a
 published release file as something to keep.
 
 ## Build a release in CI

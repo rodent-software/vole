@@ -75,7 +75,7 @@ connection intact.
 
 | Path | What it is |
 |---|---|
-| `data/users.db` | Accounts, names, SSH keys, access rules, and locks. This is the main user database. |
+| `data/users.db` | Accounts, names, SSH keys, instance admins, access rules, and locks. This is the main user database. |
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue and finished-run index. Partly rebuildable. |

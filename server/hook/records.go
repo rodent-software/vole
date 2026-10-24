@@ -7,7 +7,7 @@ package hook
 // artifacts the build published. The gate's question is not "is this record well
 // formed" but "was this account allowed to be the one that reported this attempt",
 // and the answer is the same allowlist that decides who may lease a job —
-// `vole acl runners`. Admins are implicit there for the same reason as everywhere
+// `vole admin acl runners`. Admins are implicit there for the same reason as everywhere
 // else: they can rewrite the list.
 //
 // Two further rules make the record describe something that actually happened. The
@@ -41,7 +41,7 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, actorID, repoNa
 		}
 		return append(problems, fmt.Sprintf(
 			"%s: %s reported a run result but is not a runner for %s (runners: %s). "+
-				"An admin can allow that account with `vole acl runners %s --add %s`",
+				"An admin can allow that account with `vole admin acl runners %s --add %s`",
 			c.ref, actor, repoName, people, repoName, actor))
 	}
 	if runsDB == "" {

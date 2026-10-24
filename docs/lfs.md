@@ -39,11 +39,11 @@ lfs_warn_bytes       = 5242880      # warn about raw binaries this big
 ## Cleaning up
 
 ```sh
-vole gc --dry-run          # show what is unused
-vole gc                    # remove it
+vole admin gc --dry-run          # show what is unused
+vole admin gc                    # remove it
 ```
 
-`vole gc` keeps files that are still reachable from a repository, an archived CI
+`vole admin gc` keeps files that are still reachable from a repository, an archived CI
 log, or a published build artifact. It also repairs each repository's links into
 the shared store. Files newer than `--grace` (one hour by default) are kept,
 because an upload that has not been pushed yet is not garbage.

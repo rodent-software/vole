@@ -47,7 +47,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	}
 	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
-		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
+		return nil, fmt.Errorf("%w\nrun `vole admin init` first", err)
 	}
 	ident.AuditPath = cfg.AuditLog()
 

@@ -15,7 +15,7 @@ import (
 
 func cmdACL(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole acl show|set|default|protect|checks|approvals|runners")
+		return errors.New("usage: vole admin acl show|set|default|protect|checks|approvals|runners")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(),
@@ -80,7 +80,7 @@ func cmdACL(args []string) error {
 
 	case "set":
 		if len(f.rest) != 3 {
-			return errors.New("usage: vole acl set <repo> <user> <none|read|write|admin>")
+			return errors.New("usage: vole admin acl set <repo> <user> <none|read|write|admin>")
 		}
 		if _, err := access.ParseRole(f.rest[2]); err != nil {
 			return err
@@ -101,7 +101,7 @@ func cmdACL(args []string) error {
 
 	case "default":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole acl default <repo> <none|read|write|admin>")
+			return errors.New("usage: vole admin acl default <repo> <none|read|write|admin>")
 		}
 		if _, err := access.ParseRole(f.rest[1]); err != nil {
 			return err
@@ -120,7 +120,7 @@ func cmdACL(args []string) error {
 
 	case "protect":
 		if len(f.rest) < 2 {
-			return errors.New("usage: vole acl protect <repo> <ref-pattern>...")
+			return errors.New("usage: vole admin acl protect <repo> <ref-pattern>...")
 		}
 		a.Protected = f.rest[1:]
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
@@ -132,7 +132,7 @@ func cmdACL(args []string) error {
 
 	case "checks":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole acl checks <repo> <on|off>")
+			return errors.New("usage: vole admin acl checks <repo> <on|off>")
 		}
 		switch strings.ToLower(f.rest[1]) {
 		case "on", "true", "yes", "1":
@@ -230,7 +230,7 @@ func cmdACL(args []string) error {
 
 	case "approvals":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole acl approvals <repo> <n>")
+			return errors.New("usage: vole admin acl approvals <repo> <n>")
 		}
 		n, err := strconv.Atoi(f.rest[1])
 		if err != nil || n < 0 {

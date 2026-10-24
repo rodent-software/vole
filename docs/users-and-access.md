@@ -19,13 +19,13 @@ file locks. Nothing in the file is secret. Vole reloads it every few seconds, so
 key changes and retirements take effect without restarting the server.
 
 ```sh
-vole user create alice
-vole user add-key alice --key ~/.ssh/id_ed25519.pub
-vole user list
-vole user rm-key alice SHA256:...
-vole user rename alice a-alice
-vole user retire alice
-vole user backup backup/users.db
+vole admin user create alice
+vole admin user add-key alice --key ~/.ssh/id_ed25519.pub
+vole admin user list
+vole admin user rm-key alice SHA256:...
+vole admin user rename alice a-alice
+vole admin user retire alice
+vole admin user backup backup/users.db
 ```
 
 To see which account the current remote's key belongs to:
@@ -34,6 +34,35 @@ To see which account the current remote's key belongs to:
 vole whoami
 vole whoami --id
 ```
+
+## Remote administration
+
+By default, server management commands run on the host. To use them from another
+machine, mark an account as an **instance admin** and pass `--remote`:
+
+```sh
+vole admin user grant-admin alice
+vole admin --remote ssh://git@forge.example.com:2222 user create bob
+vole admin --remote origin user add-key bob --key bob.pub
+vole admin --remote origin repo create demo --owner bob
+vole admin --remote origin acl default demo read
+```
+
+An instance admin is not the same as a repository admin. A repository admin can
+manage that repository's branches and reviews; an instance admin can create users
+and repositories and change access rules anywhere. Only instance admins may use
+`--remote`.
+
+The first instance admin must be granted on the host. Vole refuses to remove or
+retire the last active instance admin, so a remote mistake cannot lock everyone
+out. Add `--json` to any remote command for a machine-readable response:
+
+```sh
+vole admin --remote origin --json user list
+```
+
+Backups, garbage collection, and index rebuilds stay on the host; they are
+recovery operations, not remote administration.
 
 ## Roles
 
@@ -54,20 +83,20 @@ tell whether they exist.
 To publish a repository, give the default role `read`:
 
 ```sh
-vole acl default demo read
+vole admin acl default demo read
 ```
 
 ## Changing access
 
 ```sh
-vole acl show demo
-vole acl set demo alice write
-vole acl set demo bob read
-vole acl default demo read
-vole acl protect demo refs/heads/main
-vole acl approvals demo 2
-vole acl checks demo on
-vole acl runners demo ci-runner-1
+vole admin acl show demo
+vole admin acl set demo alice write
+vole admin acl set demo bob read
+vole admin acl default demo read
+vole admin acl protect demo refs/heads/main
+vole admin acl approvals demo 2
+vole admin acl checks demo on
+vole admin acl runners demo ci-runner-1
 ```
 
 - `set` gives one account a role.

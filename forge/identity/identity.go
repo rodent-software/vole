@@ -64,6 +64,7 @@ type Account struct {
 	Status  string // active | retired
 	Former  []string
 	Keys    []Key
+	Admin   bool
 	Created time.Time
 }
 
@@ -81,6 +82,9 @@ type Snapshot struct {
 	// Reserved holds every name an account has ever held, including former names
 	// and retired accounts. A reserved name is never issued twice.
 	Reserved map[string]string
+
+	// Admins holds the account ids that may use the remote administration API.
+	Admins map[string]bool
 
 	Count int // active accounts
 }
@@ -120,11 +124,14 @@ CREATE TABLE IF NOT EXISTS user_keys (
   comment     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS user_keys_owner ON user_keys(user_id);
+CREATE TABLE IF NOT EXISTS instance_admins (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
 `
 
 func openDB(path string) (*sql.DB, error) {
 	// _txlock=immediate makes every write transaction take the write lock up
-	// front, so a second `vole user` process waits on busy_timeout instead of
+	// front, so a second `vole admin user` process waits on busy_timeout instead of
 	// failing when it tries to upgrade a read lock mid-transaction.
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
@@ -156,10 +163,16 @@ func Init(path string) error {
 // roster would silently change who can authenticate.
 func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("identity: %s is missing; run vole init", path)
+		return nil, fmt.Errorf("identity: %s is missing; run vole admin init", path)
 	}
 	db, err := openDB(path)
 	if err != nil {
+		return nil, fmt.Errorf("identity: %w", err)
+	}
+	// Applying the schema here keeps an existing roster usable when a new table
+	// is added; every statement is CREATE IF NOT EXISTS.
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
 	s := &Store{db: db, path: path}
@@ -205,6 +218,7 @@ func (s *Store) load() (*Snapshot, error) {
 		ByKey:    map[string]string{},
 		ByName:   map[string]*Account{},
 		Reserved: map[string]string{},
+		Admins:   map[string]bool{},
 	}
 	rows, err := s.db.Query(`SELECT id, name, status, created FROM users ORDER BY id`)
 	if err != nil {
@@ -293,7 +307,27 @@ func (s *Store) load() (*Snapshot, error) {
 		return nil, err
 	}
 
+	admins, err := s.db.Query(`SELECT user_id FROM instance_admins`)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read instance admins: %w", err)
+	}
+	defer admins.Close()
+	for admins.Next() {
+		var accountID string
+		if err := admins.Scan(&accountID); err != nil {
+			return nil, fmt.Errorf("identity: read instance admins: %w", err)
+		}
+		if _, ok := snap.ByID[accountID]; !ok {
+			return nil, fmt.Errorf("identity: instance admin %s is not an account", accountID)
+		}
+		snap.Admins[accountID] = true
+	}
+	if err := admins.Err(); err != nil {
+		return nil, err
+	}
+
 	for _, a := range snap.ByID {
+		a.Admin = snap.Admins[a.ID]
 		sort.Strings(a.Former)
 		sort.Slice(a.Keys, func(i, j int) bool { return a.Keys[i].Fingerprint < a.Keys[j].Fingerprint })
 		if a.Active() {
@@ -308,6 +342,60 @@ func (s *Store) load() (*Snapshot, error) {
 		}
 	}
 	return snap, nil
+}
+
+// IsAdmin reports whether an active account may use the remote admin API.
+func (s *Store) IsAdmin(accountID string) bool {
+	snap := s.Snapshot()
+	if snap == nil {
+		return false
+	}
+	a, ok := snap.ByID[accountID]
+	return ok && a.Active() && snap.Admins[accountID]
+}
+
+// SetAdmin grants or revokes instance-admin access. It refuses to remove the
+// last active instance admin, so a remote mistake cannot lock everybody out of
+// the remote API.
+func (s *Store) SetAdmin(idOrName string, admin bool, actor string) (*Account, error) {
+	action := "identity.revoke-admin"
+	if admin {
+		action = "identity.grant-admin"
+	}
+	var accountID string
+	err := s.mutate(action, actor, idOrName, "", func(tx *sql.Tx) error {
+		a, err := findTx(tx, idOrName)
+		if err != nil {
+			return err
+		}
+		if !a.Active() {
+			return fmt.Errorf("identity: %s is retired", a.Name)
+		}
+		accountID = a.ID
+		if admin {
+			_, err := tx.Exec(`INSERT OR IGNORE INTO instance_admins(user_id) VALUES(?)`, a.ID)
+			return err
+		}
+		var existing int
+		if err := tx.QueryRow(`SELECT 1 FROM instance_admins WHERE user_id=?`, a.ID).Scan(&existing); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("identity: %s is not an instance admin", a.Name)
+		} else if err != nil {
+			return err
+		}
+		var activeAdmins int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM instance_admins ia JOIN users u ON u.id=ia.user_id WHERE u.status='active'`).Scan(&activeAdmins); err != nil {
+			return err
+		}
+		if activeAdmins <= 1 {
+			return fmt.Errorf("identity: %s is the last instance admin; grant another admin before revoking this one", a.Name)
+		}
+		_, err = tx.Exec(`DELETE FROM instance_admins WHERE user_id=?`, a.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Find(accountID)
 }
 
 // Lookup resolves a key fingerprint to an active account id and name.
@@ -389,7 +477,7 @@ func (s *Store) Roster() []Account {
 // matter: a name is issued once and a key belongs to one account. The audit log
 // is the only history — there is no commit trail behind the rows any more.
 
-func (s *Store) mutate(action, account, detail string, fn func(tx *sql.Tx) error) error {
+func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("identity: %w", err)
@@ -404,7 +492,7 @@ func (s *Store) mutate(action, account, detail string, fn func(tx *sql.Tx) error
 	if err := s.Reload(); err != nil {
 		return err
 	}
-	s.audit(action, account, detail)
+	s.audit(action, actor, account, detail)
 	return nil
 }
 
@@ -418,7 +506,7 @@ func (s *Store) Create(name, actor string) (*Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.mutate("identity.create", accountID, name, func(tx *sql.Tx) error {
+	err = s.mutate("identity.create", actor, accountID, name, func(tx *sql.Tx) error {
 		if owner, err := reservedBy(tx, name); err != nil {
 			return err
 		} else if owner != "" {
@@ -446,7 +534,7 @@ func (s *Store) Rename(idOrName, newName, actor string) (*Account, error) {
 		return nil, err
 	}
 	var accountID string
-	err := s.mutate("identity.rename", idOrName, newName, func(tx *sql.Tx) error {
+	err := s.mutate("identity.rename", actor, idOrName, newName, func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
@@ -478,13 +566,25 @@ func (s *Store) Rename(idOrName, newName, actor string) (*Account, error) {
 // its name is never reissued.
 func (s *Store) Retire(idOrName, actor string) (*Account, error) {
 	var accountID string
-	err := s.mutate("identity.retire", idOrName, "", func(tx *sql.Tx) error {
+	err := s.mutate("identity.retire", actor, idOrName, "", func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
 		if a.Status == "retired" {
 			return fmt.Errorf("identity: %s is already retired", a.Name)
+		}
+		var isAdmin bool
+		if err := tx.QueryRow(`SELECT 1 FROM instance_admins WHERE user_id=?`, a.ID).Scan(&isAdmin); err == nil && isAdmin {
+			var activeAdmins int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM instance_admins ia JOIN users u ON u.id=ia.user_id WHERE u.status='active'`).Scan(&activeAdmins); err != nil {
+				return err
+			}
+			if activeAdmins <= 1 {
+				return fmt.Errorf("identity: %s is the last instance admin; grant another admin before retiring this one", a.Name)
+			}
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		if _, err := tx.Exec(`UPDATE users SET status='retired' WHERE id=?`, a.ID); err != nil {
 			return fmt.Errorf("identity: retire %s: %w", a.ID, err)
@@ -507,7 +607,7 @@ func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
 		return "", fmt.Errorf("identity: not an SSH public key: %w", err)
 	}
 	fp := ssh.FingerprintSHA256(pub)
-	err = s.mutate("identity.add-key", idOrName, fp+" "+comment, func(tx *sql.Tx) error {
+	err = s.mutate("identity.add-key", actor, idOrName, fp+" "+comment, func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
@@ -536,7 +636,7 @@ func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
 
 // RemoveKey revokes one key. An exact fingerprint or a unique prefix is accepted.
 func (s *Store) RemoveKey(idOrName, fingerprint, actor string) error {
-	return s.mutate("identity.remove-key", idOrName, fingerprint, func(tx *sql.Tx) error {
+	return s.mutate("identity.remove-key", actor, idOrName, fingerprint, func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
@@ -608,14 +708,17 @@ func findTx(tx *sql.Tx, idOrName string) (*Account, error) {
 
 // audit appends one line describing a roster change. The database holds the
 // roster; this file is the only record of who changed it and when.
-func (s *Store) audit(action, account, detail string) {
+func (s *Store) audit(action, actor, account, detail string) {
 	if s.AuditPath == "" {
 		return
+	}
+	if actor == "" {
+		actor = "unknown"
 	}
 	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}
-	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, account, detail)
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, actor, account, detail)
 	f.Close()
 }

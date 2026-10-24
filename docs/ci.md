@@ -46,6 +46,29 @@ vole workflow check
 vole workflow list
 ```
 
+## Run a workflow locally
+
+You can run the steps without a server or a runner. From the repository root:
+
+```sh
+vole workflow run                 # every job in every workflow
+vole workflow run build           # every job in build.yaml
+vole workflow run ci -j test      # one job in one workflow
+vole workflow run -j test         # the job named test in every workflow
+```
+
+A workflow can be named with or without its extension (`ci` or `ci.yaml`). Steps
+run in the working tree, in the order the workflow declares them. The command
+stops at the first failure and exits with that step's status, so it can wrap a
+script. It validates the workflow first, with the same checker a push uses.
+
+A local run is a check of the commands, not a rehearsal of the push. It ignores
+`on.push` filters and `runs-on`, and it does not publish artifacts or deploy a
+site. It sets `CI=true`, `VOLE_CI=1`, and `VOLE_CI_LOCAL=1`, gives each step its
+declared timeout, and reads no standard input. Jobs share your working tree, so
+a later job sees files an earlier one wrote; a pushed run starts each job from a
+clean checkout.
+
 ## Start a runner
 
 Start a runner anywhere it can reach the Vole server:
@@ -81,10 +104,10 @@ A job runs repository code, so Vole uses a runner allowlist for both taking a jo
 and reporting its result:
 
 ```sh
-vole acl runners demo ci-runner-1                    # replace the list
-vole acl runners demo --add ci-runner-2              # add one account
-vole acl runners demo --remove ci-runner-1           # remove one account
-vole acl runners demo --clear                        # back to admins only
+vole admin acl runners demo ci-runner-1                    # replace the list
+vole admin acl runners demo --add ci-runner-2              # add one account
+vole admin acl runners demo --remove ci-runner-1           # remove one account
+vole admin acl runners demo --clear                        # back to admins only
 ```
 
 Admins always count. For everyone else, a writer running CI on their laptop does
@@ -207,5 +230,5 @@ instance (`pages_ref`), not by the workflow.
 - If a runner disappears, its job is requeued. After five attempts the job fails
   instead of cycling forever.
 - Deleting `data/runs.db` loses attempts that were in flight. Current branch and
-  tag tips are queued again from Git, and `vole index rebuild` restores finished
+  tag tips are queued again from Git, and `vole admin index rebuild` restores finished
   history from the records on each repository's `vole` branch.

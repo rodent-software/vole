@@ -41,8 +41,8 @@ auditable.
 |---|---|---|
 | Repositories | `data/repos/<name>.git` | It is the source |
 | Issues, requests, approvals, release pointers, CI records | The `vole` branch in each repository | It is the source |
-| Accounts, SSH keys, access rules, locks | `data/users.db` | No; back it up |
-| Web/search index | `data/index.db` | Yes, with `vole index rebuild` |
+| Accounts, SSH keys, instance admins, access rules, locks | `data/users.db` | No; back it up |
+| Web/search index | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue and run index | `data/runs.db` | Partly; in-progress work is lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record |

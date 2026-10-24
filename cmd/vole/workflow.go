@@ -11,22 +11,37 @@ import (
 func workflowUsage() string {
 	return `usage: vole workflow <command>
 
-  check   [--dir <path>]   validate .vole/workflows in a working tree
-  list    [--dir <path>]   show what each workflow runs on
+  check   [--dir <path>]                validate .vole/workflows in a working tree
+  list    [--dir <path>]                show what each workflow runs on
+  run     [--dir <path>] [<workflow>...]  run workflows locally, without a server
+          [--job <id>]...                 only jobs with this id
 
-The same validator runs in pre-receive, so a file that passes here will not be
-rejected at push time for its contents.`
+A local run executes steps in the working tree and stops at the first failure.
+It ignores trigger filters and runs-on, publishes no artifacts, and deploys no
+site. The same validator runs in pre-receive, so a file that passes check will
+not be rejected at push time for its contents.`
 }
 
-// cmdWorkflow validates workflow files locally. It is the same code the hook
-// runs, so the two cannot disagree about what a valid workflow is.
+// cmdWorkflow validates and runs workflow files locally. Validation is the same
+// code the hook runs, so the two cannot disagree about what a valid workflow is.
 func cmdWorkflow(args []string) error {
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprintln(os.Stderr, workflowUsage())
+		return nil
+	}
 	sub := "check"
 	if len(args) > 0 {
 		sub = args[0]
 		args = args[1:]
 	}
-	f, err := parseFlags(args, configFlag(), flagSpec{long: "dir", short: "C"})
+	if sub != "check" && sub != "list" && sub != "run" {
+		return usagef("unknown workflow subcommand %q", sub)
+	}
+	specs := []flagSpec{configFlag(), {long: "dir", short: "C"}}
+	if sub == "run" {
+		specs = append(specs, flagSpec{long: "job", short: "j"})
+	}
+	f, err := parseFlags(args, specs...)
 	if err != nil {
 		return err
 	}
@@ -40,6 +55,8 @@ func cmdWorkflow(args []string) error {
 	}
 
 	switch sub {
+	case "run":
+		return cmdWorkflowRun(dir, f)
 	case "check", "list":
 		wfs, problems, err := ci.CheckDir(dir)
 		if err != nil {
@@ -68,5 +85,5 @@ func cmdWorkflow(args []string) error {
 		}
 		return nil
 	}
-	return usagef("unknown workflow subcommand %q", sub)
+	return nil
 }

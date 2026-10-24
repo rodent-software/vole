@@ -108,7 +108,7 @@ func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db")
 // not happened yet — a queued or leased job exists only there — while the finished
 // half is derived from the records on each repository's metadata branch, and pending
 // work is reconciled from the refs. Deleting it loses the attempts that were in
-// flight; the current tip of every ref is queued once and `vole index rebuild`
+// flight; the current tip of every ref is queued once and `vole admin index rebuild`
 // restores the finished history.
 func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
 
@@ -132,7 +132,7 @@ func (c *Config) SSHHostKey() string { return filepath.Join(c.DataDir, "ssh_host
 // "/r/<repo>/issues/<id>" without thinking about it.
 func (c *Config) BaseURL() string { return strings.TrimRight(c.PublicURL, "/") }
 
-// Sample renders a starter config for `vole init`.
+// Sample renders a starter config for `vole admin init`.
 func Sample() string {
 	return `# Vole configuration
 data_dir = "./data"

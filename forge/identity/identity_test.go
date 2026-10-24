@@ -424,3 +424,74 @@ func equal(got, want []string) bool {
 	}
 	return true
 }
+
+func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	alice, err := s.Create("alice", "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.IsAdmin(alice.ID) {
+		t.Fatal("a new account is an instance admin")
+	}
+	if _, err := s.SetAdmin("alice", true, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsAdmin(alice.ID) {
+		t.Fatal("alice was not made an instance admin")
+	}
+	if a, err := s.Find("alice"); err != nil || !a.Admin {
+		t.Fatalf("admin flag was not loaded into the account: %+v, %v", a, err)
+	}
+	log, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "identity.grant-admin\toperator\talice") {
+		t.Fatalf("admin audit line does not name the actor:\n%s", log)
+	}
+	if _, err := s.Create("bob", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetAdmin("bob", true, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetAdmin("alice", false, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if s.IsAdmin(alice.ID) {
+		t.Fatal("admin grant survived revocation")
+	}
+}
+
+func TestLastInstanceAdminCannotBeRemoved(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	alice, err := s.Create("alice", "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := s.Create("bob", "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetAdmin(alice.ID, true, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetAdmin(alice.ID, false, "operator"); err == nil {
+		t.Fatal("revoked the last instance admin")
+	}
+	if _, err := s.Retire(alice.ID, "operator"); err == nil {
+		t.Fatal("retired the last instance admin")
+	}
+	if _, err := s.SetAdmin(bob.ID, true, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetAdmin(alice.ID, false, "operator"); err != nil {
+		t.Fatalf("could not revoke an admin when another remained: %v", err)
+	}
+	if _, err := s.Retire(bob.ID, "operator"); err == nil {
+		t.Fatal("retired the last instance admin after revoking the other")
+	}
+}

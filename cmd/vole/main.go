@@ -18,6 +18,11 @@ func main() {
 	if err == nil {
 		return
 	}
+	// A remote command already printed its own error. Preserve its exit status
+	// instead of replacing it with a generic local failure message.
+	if ec, ok := err.(interface{ ExitCode() int }); ok {
+		os.Exit(ec.ExitCode())
+	}
 	fmt.Fprintln(os.Stderr, "vole: "+err.Error())
 	if isUsageErr(err) {
 		// git exits 129 for a command-line mistake, and scripts rely on it.
@@ -32,26 +37,14 @@ func usage() {
 Writes go over SSH, authenticated by your key. The web is read-only.
 
 Usage:
-  vole init [--dir path]
   vole serve [--config path]
-  vole user create <name>
-  vole user add-key --key file <name>
-  vole user rm-key <name> <fingerprint>
-  vole user rename <name|id> <new-name>
-  vole user retire <name|id>
-  vole user backup <path>
-  vole user list
-  vole repo create --owner user <name> [--description text]
-  vole repo list
-  vole repo rename <old> <new>
-  vole repo delete <name>
-  vole acl show <repo>
-  vole acl set <repo> <user> <none|read|write|admin>
-  vole acl default <repo> <none|read|write|admin>
-  vole acl protect <repo> <ref-pattern>...
-  vole acl approvals <repo> <n>
-  vole acl checks <repo> <on|off>
-  vole acl runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]
+  vole admin [--remote <name|url>] [--json] <command>...
+      init [--dir <path>]
+      user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
+      repo create|show|rename|delete|list
+      acl show|set|default|protect|approvals|checks|runners
+      gc [--dry-run] [--grace duration]
+      index rebuild
   vole issue new --title "..." [-m text | -F file] [-l label]... [-a user]...
   vole issue comment <id> [-m text | -F file]
   vole issue edit-comment|rm-comment <id> <comment-id> [-m text | -F file]
@@ -67,17 +60,16 @@ Usage:
   vole release create <tag> (-m <text> | -F <file|->)
   vole release attach <tag> <file>...
   vole pages deploy|status|unpublish [--branch <name>]
-  vole gc [--dry-run] [--grace duration]
   vole whoami [--id] [--remote <name>]
   vole request approve <id> [--as <user>]
   vole request close|reopen <id>
   vole runner --remote ssh://git@host:port
   vole workflow check [--dir path]
   vole workflow list [--dir path]
+  vole workflow run [--dir path] [workflow]... [--job id]...
 
 Options follow git convention: --long value, --long=value, -o value, -ovalue.
 Options may appear before or after arguments; -- ends option parsing.
-  vole index rebuild
   vole hook pre-receive|post-receive
   vole version
 `)
@@ -92,7 +84,9 @@ func run(args []string) error {
 	case "serve":
 		return cmdServe(args[1:])
 	case "init":
-		return cmdInit(args[1:])
+		return usagef("init is a server command; run `vole admin init` on the host")
+	case "admin":
+		return cmdAdmin(args[1:])
 	case "user":
 		return cmdUser(args[1:])
 	case "repo":

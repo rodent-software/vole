@@ -30,12 +30,12 @@ go build -o vole github.com/rodent-software/vole/cmd/vole
 
 ## Create an instance
 
-Pick a directory for the instance and run `vole init` there:
+Pick a directory for the instance and run `vole admin init` there:
 
 ```sh
 mkdir forge
 cd forge
-/path/to/vole init --dir .
+/path/to/vole admin init --dir .
 ```
 
 Vole creates:
@@ -47,15 +47,15 @@ data/repos/        your Git repositories
 data/audit.log     a record of privileged actions
 ```
 
-`vole init` stores an absolute path in `vole.toml`, so you can start Vole from
+`vole admin init` stores an absolute path in `vole.toml`, so you can start Vole from
 another directory later.
 
 ## Create an account and a repository
 
 ```sh
-vole user create you
-vole user add-key you --key ~/.ssh/id_ed25519.pub
-vole repo create demo --owner you
+vole admin user create you
+vole admin user add-key you --key ~/.ssh/id_ed25519.pub
+vole admin repo create demo --owner you
 ```
 
 An account cannot sign in until it has at least one key. The owner of a new
@@ -65,8 +65,11 @@ New repositories are private. To make the web page and anonymous clone URL
 readable, publish it:
 
 ```sh
-vole acl default demo read
+vole admin acl default demo read
 ```
+
+Once you have an instance admin, the same commands work from another machine
+with `--remote`. See [Users and access](users-and-access.md#remote-administration).
 
 ## Start Vole
 

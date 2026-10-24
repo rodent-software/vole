@@ -86,7 +86,7 @@ func checkGaps(g *git.Repo, runsDB, repo, sha, branch string, a *access.ACL, nam
 				gaps = append(gaps, fmt.Sprintf(
 					"%s: job %q passed for %s, but %s reported it and is not a runner for this "+
 						"repository (runners: %s) — so the result is recorded and does not count. "+
-						"An admin can allow that account with `vole acl runners %s --add %s`, "+
+						"An admin can allow that account with `vole admin acl runners %s --add %s`, "+
 						"or a permitted runner can run the job",
 					wf.Path, job.ID, format.SHA(sha), names(att.Signer),
 					runnerSummary(a, names), repo, att.Signer))

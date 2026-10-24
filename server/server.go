@@ -66,6 +66,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	ssh, err := ssh.New(ssh.Config{
 		Identity:       inst.Identity,
 		Repos:          inst.Repos,
+		Instance:       inst,
 		LFS:            inst.LFS,
 		LFSWarnBytes:   cfg.LFSWarnBytes,
 		Log:            log,

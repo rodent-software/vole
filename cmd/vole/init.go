@@ -21,6 +21,6 @@ func cmdInit(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("initialised in %s\n\nNext:\n  vole user create <you>\n  vole user add-key <you> --key ~/.ssh/id_ed25519.pub\n  vole repo create demo --owner <you>\n  vole serve\n", dir)
+	fmt.Printf("initialised in %s\n\nNext:\n  vole admin user create <you>\n  vole admin user add-key <you> --key ~/.ssh/id_ed25519.pub\n  vole admin repo create demo --owner <you>\n  vole serve\n", dir)
 	return nil
 }

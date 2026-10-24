@@ -194,7 +194,7 @@ func (s *Server) watchRefs(ctx context.Context) {
 // The trade is explicit: a tip nothing has ever recorded is queued, which includes
 // every branch of an instance whose queue was emptied. The unique index stops a tip
 // that already ran from running again once its row is restored from the records on
-// the metadata branch, and `vole index rebuild` restores exactly that.
+// the metadata branch, and `vole admin index rebuild` restores exactly that.
 func (s *Server) reconcileRefs() {
 	repos, err := s.Repos.List()
 	if err != nil {

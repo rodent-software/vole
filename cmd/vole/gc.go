@@ -1,6 +1,6 @@
 package main
 
-// vole gc: sweep the LFS store. It is an operator command, not a timer: running
+// vole admin gc: sweep the LFS store. It is an operator command, not a timer: running
 // it while people push is safe (young objects are spared), but there is no reason
 // to schedule one, because the store only grows when somebody pushes objects.
 
@@ -17,7 +17,7 @@ import (
 	"github.com/rodent-software/vole/internal/format"
 )
 
-const gcUsage = `usage: vole gc [--dry-run] [--grace duration]
+const gcUsage = `usage: vole admin gc [--dry-run] [--grace duration]
 
 Marks LFS objects reachable from any ref in any repository, and from archived CI
 logs and published artifacts in the run queue, then removes the rest. Objects younger than --grace
@@ -25,7 +25,7 @@ logs and published artifacts in the run queue, then removes the rest. Objects yo
 
 An object is served through a per-repository namespace, so a sweep also reconciles
 those links: it links what a repository reaches and unlinks what it no longer does.
-That is the repair path for a store whose links are missing — vole gc restores
+That is the repair path for a store whose links are missing — vole admin gc restores
 them, and the server does the same once on first boot after an upgrade.
 `
 

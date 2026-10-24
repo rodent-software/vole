@@ -11,8 +11,9 @@ with code `129`, just like Git.
 
 | Option | Used by | Meaning |
 |---|---|---|
-| `--config <path>` | Commands that read local settings | Use a different `vole.toml` (default `vole.toml`) |
-| `--remote <name>` | Issue, request, release, and pages commands | Git remote that points at the instance (default `origin`) |
+| `--config <path>` | Local server management | Use a different `vole.toml` (default `vole.toml`) |
+| `--remote <name\|url>` | `admin`, issue, release, and pages commands | Git remote or instance SSH URL to talk to |
+| `--json` | `admin --remote` | Print the server's JSON response |
 | `--no-push` | `issue`, `request` | Commit locally without pushing |
 | `--dir <path>` | `init`, `workflow`, `runner` | Working or checkout directory |
 | `--branch <name>` | `pages` | Site branch (default `pages`) |
@@ -26,50 +27,78 @@ before or after arguments.
 ## Instance
 
 ```sh
-vole init [--dir <path>]
+vole admin init [--dir <path>]
 vole serve [--config <path>] [--log debug]
 vole version
 ```
 
-## Users
+## Server management
+
+`vole admin` is the single namespace for user, repository, and access management.
+Without `--remote`, it changes the instance named by the local `vole.toml`. With
+`--remote`, it sends the same command over SSH and must be run by an instance
+admin.
 
 ```sh
-vole user create <name>
-vole user add-key --key <file|-> <name|id>
-vole user rm-key <name|id> <fingerprint>
-vole user rename <name|id> <new-name>
-vole user retire <name|id>
-vole user list
-vole user backup <path>
+vole admin user create alice
+vole admin --remote origin user create bob
+vole admin --remote ssh://git@forge.example.com:2222 user list
+```
+
+See [Users and access](users-and-access.md#remote-administration).
+
+### Users
+
+```sh
+vole admin user create <name>
+vole admin user add-key --key <file|-> <name|id>
+vole admin user rm-key <name|id> <fingerprint>
+vole admin user rename <name|id> <new-name>
+vole admin user retire <name|id>
+vole admin user grant-admin <name|id>
+vole admin user revoke-admin <name|id>
+vole admin user show <name|id>
+vole admin user list
+vole admin user backup <path>
 vole whoami [--id] [--remote <name>]
 ```
 
-See [Users and access](users-and-access.md).
+`user backup` writes a file on the host, so it is local-only.
 
-## Repositories
+### Repositories
 
 ```sh
-vole repo create --owner <user> <name> [--description <text>]
-vole repo list
-vole repo rename <old> <new>
-vole repo delete <name>
+vole admin repo create --owner <user> <name> [--description <text>]
+vole admin repo list
+vole admin repo show <name>
+vole admin repo rename <old> <new>
+vole admin repo delete <name>
 ```
 
 New repositories are private. The owner becomes the first admin.
 
-## Access
+### Access
 
 ```sh
-vole acl show <repo>
-vole acl set <repo> <user> <none|read|write|admin>
-vole acl default <repo> <none|read|write|admin>
-vole acl protect <repo> <ref-pattern>...
-vole acl approvals <repo> <n>
-vole acl checks <repo> <on|off>
-vole acl runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]
+vole admin acl show <repo>
+vole admin acl set <repo> <user> <none|read|write|admin>
+vole admin acl default <repo> <none|read|write|admin>
+vole admin acl protect <repo> <ref-pattern>...
+vole admin acl approvals <repo> <n>
+vole admin acl checks <repo> <on|off>
+vole admin acl runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]
 ```
 
 See [Users and access](users-and-access.md) and [CI](ci.md).
+
+### Maintenance
+
+```sh
+vole admin gc [--dry-run] [--grace <duration>]
+vole admin index rebuild
+```
+
+These are local-only. See [Operations](operations.md).
 
 ## Issues
 
@@ -133,18 +162,11 @@ See [Sites](sites.md).
 vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--label <name>]...
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
 ```
 
-See [CI](ci.md).
-
-## Maintenance
-
-```sh
-vole gc [--dry-run] [--grace <duration>]
-vole index rebuild
-```
-
-See [Operations](operations.md).
+`workflow run` executes steps in the working tree, with no server or runner. See
+[CI](ci.md#run-a-workflow-locally).
 
 ## Internal
 

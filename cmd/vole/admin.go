@@ -1,0 +1,167 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/rodent-software/vole/client"
+)
+
+const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...
+
+Server management:
+  init [--dir <path>]
+  user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
+  repo create|rename|delete|list
+  acl show|set|default|protect|approvals|checks|runners
+  gc [--dry-run] [--grace <duration>]
+  index rebuild
+
+With --remote, the command runs on the instance over SSH and must be run by an
+instance admin. --json prints the server's JSON response instead of text.
+  --remote accepts a Git remote name or an instance URL such as
+  ssh://git@forge.example.com:2222`
+
+// cmdAdmin is the single namespace for server management. Without --remote the
+// command runs against the local vole.toml; with it, the same command is sent to
+// the instance's SSH admin API.
+func cmdAdmin(args []string) error {
+	remote, cfgPath, jsonOut, rest, err := splitAdminGlobals(args)
+	if err != nil {
+		return err
+	}
+	if len(rest) == 0 || rest[0] == "-h" || rest[0] == "--help" {
+		fmt.Fprintln(os.Stderr, adminUsage)
+		if len(rest) == 0 {
+			return usageErr{msg: "no admin command given"}
+		}
+		return nil
+	}
+
+	resource, subargs := rest[0], rest[1:]
+	switch resource {
+	case "user", "repo", "acl":
+	case "init", "gc", "index":
+		if remote != "" {
+			return usagef("%s is not available over --remote", resource)
+		}
+	default:
+		return usagef("unknown admin command %q", resource)
+	}
+
+	if remote == "" {
+		if jsonOut {
+			return usagef("--json is only supported with --remote")
+		}
+		local := append([]string{}, subargs...)
+		if cfgPath != "" {
+			local = append(local, "--config", cfgPath)
+		}
+		switch resource {
+		case "init":
+			return cmdInit(local)
+		case "user":
+			return cmdUser(local)
+		case "repo":
+			return cmdRepo(local)
+		case "acl":
+			return cmdACL(local)
+		case "gc":
+			return cmdGC(local)
+		case "index":
+			return cmdIndex(local)
+		}
+	}
+
+	if cfgPath != "" {
+		return usagef("--config and --remote cannot be used together")
+	}
+	remoteArgs, stdin, err := prepareRemoteAdmin(resource, subargs)
+	if err != nil {
+		return err
+	}
+	remoteArgs = append([]string{resource}, remoteArgs...)
+	gitDir, _ := client.CurrentGitDir()
+	host, port, err := client.AdminTarget(gitDir, remote)
+	if err != nil {
+		return err
+	}
+	return client.RunAdmin(host, port, remoteArgs, jsonOut, stdin)
+}
+
+// splitAdminGlobals removes the flags that belong to the admin namespace, so
+// the command's own flags can be handed to the old local parser or sent to the
+// server unchanged.
+func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest []string, err error) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i:]...)
+			return
+		}
+		switch {
+		case a == "--remote" || a == "-r":
+			i++
+			if i >= len(args) {
+				return "", "", false, nil, usagef("%s needs a value", a)
+			}
+			remote = args[i]
+		case strings.HasPrefix(a, "--remote="):
+			remote = strings.TrimPrefix(a, "--remote=")
+		case a == "--config" || a == "-c":
+			i++
+			if i >= len(args) {
+				return "", "", false, nil, usagef("%s needs a value", a)
+			}
+			config = args[i]
+		case strings.HasPrefix(a, "--config="):
+			config = strings.TrimPrefix(a, "--config=")
+		case strings.HasPrefix(a, "-c") && len(a) > 2:
+			config = a[2:]
+		case a == "--json":
+			jsonOut = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return
+}
+
+// prepareRemoteAdmin handles the one command whose input is a file on the
+// client: a public key is read here and sent on stdin, because the server has no
+// access to the caller's filesystem.
+func prepareRemoteAdmin(resource string, args []string) ([]string, io.Reader, error) {
+	if resource != "user" || len(args) == 0 || args[0] != "add-key" {
+		return args, nil, nil
+	}
+	out := []string{args[0]}
+	keyPath := ""
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--key" || a == "-k":
+			i++
+			if i >= len(args) {
+				return nil, nil, usagef("%s needs a value", a)
+			}
+			keyPath = args[i]
+		case strings.HasPrefix(a, "--key="):
+			keyPath = strings.TrimPrefix(a, "--key=")
+		case strings.HasPrefix(a, "-k") && len(a) > 2:
+			keyPath = a[2:]
+		default:
+			out = append(out, a)
+		}
+	}
+	if keyPath == "" || keyPath == "-" {
+		return out, os.Stdin, nil
+	}
+	data, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, bytes.NewReader(data), nil
+}

@@ -28,6 +28,7 @@ import (
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/lfs"
+	"github.com/rodent-software/vole/forge"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
 )
@@ -37,6 +38,7 @@ const serverVersion = "SSH-2.0-vole"
 type Config struct {
 	Identity     *identity.Store
 	Repos        *repo.Store
+	Instance     *forge.Instance
 	Log          *slog.Logger
 	HostKeyPath  string
 	MaxBlobBytes int64
@@ -165,18 +167,18 @@ func (s *Server) handleConn(c net.Conn) {
 		if err != nil {
 			continue
 		}
-		go s.handleSession(ch, chReqs, user, accountID, fp)
+		go s.handleSession(ch, chReqs, user, accountID, fp, sconn.RemoteAddr().String())
 	}
 }
 
-func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user, accountID, fp string) {
+func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user, accountID, fp, remote string) {
 	defer ch.Close()
 	for req := range reqs {
 		switch req.Type {
 		case "exec":
 			var payload struct{ Command string }
 			xssh.Unmarshal(req.Payload, &payload)
-			s.exec(ch, req, payload.Command, user, accountID, fp)
+			s.exec(ch, req, payload.Command, user, accountID, fp, remote)
 			return
 		case "shell", "pty-req", "subsystem":
 			req.Reply(false, nil)
@@ -192,7 +194,7 @@ func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user,
 	}
 }
 
-func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, accountID, fp string) {
+func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, accountID, fp, remote string) {
 	// A refusal is still answered on the channel rather than at the request
 	// layer: replying false makes the client print "exec request failed on
 	// channel 0" and the reason is lost. Nothing is ever executed on these
@@ -215,6 +217,13 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 		req.Reply(true, nil)
 		s.serveRunner(ch, user, accountID)
 		exit(ch, 0)
+		return
+	}
+	// The admin API is a fixed command set, not a shell. It is available only to
+	// accounts marked as instance admins.
+	if len(argv) >= 1 && argv[0] == "vole-admin" {
+		req.Reply(true, nil)
+		exit(ch, s.serveAdmin(ch, argv[1:], user, accountID, remote))
 		return
 	}
 	// git-lfs speaks its own protocol over an SSH remote: the client runs
@@ -251,7 +260,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-roster, vole-whoami and vole-runner are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami and vole-runner are available")
 		return
 	}
 	verb := argv[0]

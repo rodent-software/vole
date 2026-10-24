@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/forge"
 )
@@ -14,7 +15,7 @@ import (
 
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: vole user create|add-key|rm-key|rename|retire|list|backup")
+		return errors.New("usage: vole admin user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup")
 	}
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"})
@@ -31,7 +32,7 @@ func cmdUser(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user create <name>")
+			return errors.New("usage: vole admin user create <name>")
 		}
 		a, err := st.Identity.Create(f.rest[0], actor)
 		if err != nil {
@@ -43,7 +44,7 @@ func cmdUser(args []string) error {
 
 	case "add-key":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user add-key --key <file|-> <name|id>")
+			return errors.New("usage: vole admin user add-key --key <file|-> <name|id>")
 		}
 		src := f.one("key")
 		var line []byte
@@ -65,7 +66,7 @@ func cmdUser(args []string) error {
 
 	case "rm-key":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole user rm-key <name|id> <fingerprint>")
+			return errors.New("usage: vole admin user rm-key <name|id> <fingerprint>")
 		}
 		if err := st.Identity.RemoveKey(f.rest[0], f.rest[1], actor); err != nil {
 			return err
@@ -75,7 +76,7 @@ func cmdUser(args []string) error {
 
 	case "rename":
 		if len(f.rest) != 2 {
-			return errors.New("usage: vole user rename <name|id> <new-name>")
+			return errors.New("usage: vole admin user rename <name|id> <new-name>")
 		}
 		a, err := st.Identity.Rename(f.rest[0], f.rest[1], actor)
 		if err != nil {
@@ -88,7 +89,7 @@ func cmdUser(args []string) error {
 
 	case "retire", "rm", "delete":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user retire <name|id>")
+			return errors.New("usage: vole admin user retire <name|id>")
 		}
 		a, err := st.Identity.Retire(f.rest[0], actor)
 		if err != nil {
@@ -98,9 +99,24 @@ func cmdUser(args []string) error {
 		fmt.Fprintln(os.Stderr, "keys stop working within 5s; the name is never reissued")
 		return nil
 
+	case "grant-admin", "revoke-admin":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user " + sub + " <name|id>")
+		}
+		a, err := st.Identity.SetAdmin(f.rest[0], sub == "grant-admin", actor)
+		if err != nil {
+			return err
+		}
+		if sub == "grant-admin" {
+			fmt.Printf("granted instance admin to %s\t%s\n", a.Name, a.ID)
+		} else {
+			fmt.Printf("revoked instance admin from %s\t%s\n", a.Name, a.ID)
+		}
+		return nil
+
 	case "backup":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole user backup <path>")
+			return errors.New("usage: vole admin user backup <path>")
 		}
 		if err := st.Identity.Backup(f.rest[0]); err != nil {
 			return err
@@ -108,6 +124,21 @@ func cmdUser(args []string) error {
 		// Safe against a running instance: VACUUM INTO takes a read transaction,
 		// so the copy cannot lose the rows still sitting in the -wal file.
 		fmt.Printf("wrote %s (every account and key; nothing in it is secret)\n", f.rest[0])
+		return nil
+
+	case "show":
+		if len(f.rest) != 1 {
+			return errors.New("usage: vole admin user show <name|id>")
+		}
+		a, err := st.Identity.Find(f.rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("name:    %s\nid:      %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
+			a.Name, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+		for _, k := range a.Keys {
+			fmt.Printf("key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
+		}
 		return nil
 
 	case "list":
@@ -121,7 +152,11 @@ func cmdUser(args []string) error {
 			if len(a.Former) > 0 {
 				status += ", formerly " + strings.Join(a.Former, ", ")
 			}
-			fmt.Printf("%-16s %s  %-28s keys=%d\n", a.Name, a.ID, status, len(a.Keys))
+			role := ""
+			if a.Admin {
+				role = " admin"
+			}
+			fmt.Printf("%-16s %s  %-28s%s keys=%d\n", a.Name, a.ID, status, role, len(a.Keys))
 			for _, k := range a.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
