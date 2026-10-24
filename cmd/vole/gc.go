@@ -9,11 +9,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/rodent-software/vole/internal/config"
-	"github.com/rodent-software/vole/internal/gc"
-	"github.com/rodent-software/vole/internal/lfs"
-	"github.com/rodent-software/vole/internal/repo"
-	"github.com/rodent-software/vole/internal/runs"
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/core/lfs"
+	"github.com/rodent-software/vole/forge"
+	"github.com/rodent-software/vole/forge/config"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/format"
 )
 
 const gcUsage = `usage: vole gc [--dry-run] [--grace duration]
@@ -62,9 +63,9 @@ func cmdGC(args []string) error {
 	if err != nil {
 		return err
 	}
-	scan := make([]gc.Repo, 0, len(repos))
+	scan := make([]forge.GCRepo, 0, len(repos))
 	for _, m := range repos {
-		scan = append(scan, gc.Repo{Name: m.Name, Dir: m.Dir})
+		scan = append(scan, forge.GCRepo{Name: m.Name, Dir: m.Dir})
 	}
 
 	// Archived logs are roots too. The queue is opened only if it exists, so gc
@@ -94,7 +95,7 @@ func cmdGC(args []string) error {
 		}
 	}
 
-	res, err := gc.Run(gc.Options{
+	res, err := forge.GC(forge.GCOptions{
 		Repos:   scan,
 		Store:   lfs.New(cfg.LFSDir(), 0), // no cap: gc reads, it does not accept
 		RunOIDs: runOIDs,
@@ -115,7 +116,7 @@ func cmdGC(args []string) error {
 	if res.Linked > 0 || res.Unlinked > 0 {
 		fmt.Printf("linked %d object(s) into their repositories, unlinked %d\n", res.Linked, res.Unlinked)
 	}
-	fmt.Printf("%s %d object(s), %s\n", verb, res.Swept, humanBytes(res.SweptB))
+	fmt.Printf("%s %d object(s), %s\n", verb, res.Swept, format.Bytes(res.SweptB))
 	if res.Within > 0 {
 		fmt.Printf("kept %d unreferenced object(s) younger than %s\n", res.Within, grace)
 	}
@@ -126,17 +127,4 @@ func cmdGC(args []string) error {
 		return fmt.Errorf("gc finished with %d problem(s)", len(res.Problems))
 	}
 	return nil
-}
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }

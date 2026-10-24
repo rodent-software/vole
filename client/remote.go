@@ -1,0 +1,210 @@
+package client
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// SSHCommand builds an ssh invocation for host, honouring GIT_SSH_COMMAND (which
+// git itself uses, and which a runner therefore already sets) and then
+// VOLE_SSH_COMMAND. The returned command's stderr is left for the caller.
+func SSHCommand(host, port string, args ...string) *exec.Cmd {
+	base := []string{"ssh"}
+	if v := strings.TrimSpace(os.Getenv("GIT_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
+	} else if v := strings.TrimSpace(os.Getenv("VOLE_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
+	}
+	argv := append([]string{}, base[1:]...)
+	argv = append(argv, "-T", "-o", "BatchMode=yes")
+	if port != "" {
+		argv = append(argv, "-p", port)
+	}
+	argv = append(argv, host)
+	argv = append(argv, args...)
+	return exec.Command(base[0], argv...)
+}
+
+// ParseSSHRemote turns a git remote URL into the pieces ssh needs. It accepts
+// the URL form (ssh://git@host:port/repo.git) and git's scp-like shorthand
+// (git@host:repo.git), because a clone URL may be either.
+func ParseSSHRemote(remote string) (host, port, path string, err error) {
+	if !strings.Contains(remote, "://") {
+		i := strings.Index(remote, ":")
+		if i < 0 {
+			return "", "", "", fmt.Errorf("%q is not an SSH remote", remote)
+		}
+		user, h := remote[:i], remote[i+1:]
+		if user == "" || h == "" {
+			return "", "", "", fmt.Errorf("%q is not an SSH remote", remote)
+		}
+		return user, "", "/" + strings.TrimPrefix(h, "/"), nil
+	}
+	u, err := url.Parse(remote)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%q is not a URL: %w", remote, err)
+	}
+	if u.Scheme != "ssh" {
+		return "", "", "", fmt.Errorf("%q is not an SSH remote: the instance answers over SSH only, "+
+			"so add an ssh one and pass --remote", remote)
+	}
+	if u.Hostname() == "" {
+		return "", "", "", fmt.Errorf("%q has no host", remote)
+	}
+	user := u.User.Username()
+	if user == "" {
+		user = "git"
+	}
+	p := u.Path
+	if p == "" {
+		return "", "", "", fmt.Errorf("%q names no repository", remote)
+	}
+	return user + "@" + u.Hostname(), u.Port(), p, nil
+}
+
+// SSHTarget turns a remote name or an ssh:// URL into what ssh needs, plus the
+// path the remote names. Both forms have to work: `--remote ssh://…` is how a
+// repository with no configured remote writes at all.
+func SSHTarget(gitDir, remote string) (host, port, path string, err error) {
+	target, err := RemoteURL(gitDir, remote)
+	if err != nil {
+		return "", "", "", err
+	}
+	return ParseSSHRemote(target)
+}
+
+// RunSSH runs one of the instance's read-only verbs over the key the caller
+// already pushes with. No new endpoint, no second credential.
+func RunSSH(host, port, verb string) (string, error) {
+	cmd := SSHCommand(host, port, verb)
+	var out, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		// A refusal is written to the channel by the server, so the useful reason
+		// is on stdout with a "vole:" prefix; ssh's own complaints are on stderr.
+		if reason, ok := strings.CutPrefix(strings.TrimSpace(out.String()), "vole:"); ok {
+			return "", errors.New(strings.TrimSpace(reason))
+		}
+		return "", fmt.Errorf("%s: %w: %s", host, err, strings.TrimSpace(stderr.String()))
+	}
+	return out.String(), nil
+}
+
+// Roster is the client's read of the instance's user roster.
+//
+// The roster is a server-side SQLite database, so the client asks the instance
+// for the one view it needs — active account id and name — over the same
+// key-authenticated SSH channel it already pushes with (`ssh host vole-roster`).
+// No new endpoint, no second credential, and nothing the client can write.
+type Roster struct {
+	byName map[string]string // active name -> id
+	byID   map[string]string // id -> current name
+}
+
+// LoadRoster asks the instance for its roster and indexes it both ways.
+func LoadRoster(gitDir, remote string) (*Roster, error) {
+	host, port, _, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return nil, err
+	}
+	out, err := RunSSH(host, port, "vole-roster")
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the instance roster from %s: %w", host, err)
+	}
+	r := &Roster{byName: map[string]string{}, byID: map[string]string{}}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.SplitN(line, "\t", 2)
+		if len(f) != 2 || f[0] == "" || f[1] == "" {
+			return nil, fmt.Errorf("roster: cannot parse %q", line)
+		}
+		r.byName[f[1]] = f[0]
+		r.byID[f[0]] = f[1]
+	}
+	return r, nil
+}
+
+// IDFor resolves a name or a full id to an account id.
+func (r *Roster) IDFor(nameOrID string) (string, error) {
+	if id, ok := r.byName[nameOrID]; ok {
+		return id, nil
+	}
+	if _, ok := r.byID[nameOrID]; ok {
+		return nameOrID, nil
+	}
+	return "", fmt.Errorf("no active account %q in the instance roster (see `vole user list` on the server)", nameOrID)
+}
+
+// NameFor renders an account id as a name when the roster knows it.
+func (r *Roster) NameFor(accountID string) string {
+	if n, ok := r.byID[accountID]; ok {
+		return n
+	}
+	return accountID
+}
+
+// Actor is who a write will be attributed to. The id and URL come from the
+// instance; Repo comes from the remote the command was given.
+type Actor struct {
+	ID, Name, URL, Repo string
+	// Guessed means the instance could not be asked and the name came from git
+	// config. It is never silent: the caller warns, and commands that need an
+	// account id (`vole request new`) refuse instead of writing a random name.
+	Guessed bool
+}
+
+// AskIdentity runs `vole-whoami` and returns the account behind the key that
+// just authenticated, plus where the instance is served (empty when public_url
+// is unset). This is the only correct source of "who am I": git config holds a
+// name somebody typed.
+func AskIdentity(gitDir, remote string) (*Actor, error) {
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return nil, err
+	}
+	out, err := RunSSH(host, port, "vole-whoami")
+	if err != nil {
+		return nil, fmt.Errorf("cannot ask %s who you are: %w", host, err)
+	}
+	f := strings.SplitN(strings.TrimSpace(out), "\t", 3)
+	if len(f) < 2 || f[0] == "" || f[1] == "" {
+		return nil, fmt.Errorf("whoami: cannot parse %q", strings.TrimSpace(out))
+	}
+	a := &Actor{ID: f[0], Name: f[1], Repo: RepoNameFromPath(path)}
+	if len(f) == 3 {
+		a.URL = strings.TrimRight(f[2], "/")
+	}
+	return a, nil
+}
+
+// ResolveActor asks the instance who the pushing key is, falling back to the name
+// git config suggests so that `--no-push` on a train still commits something. The
+// fallback is loudly reported: a wrong author is worse than a slow command.
+func ResolveActor(b *Branch) (*Actor, error) {
+	a, err := AskIdentity(b.Repo.Dir, b.Remote)
+	if err == nil {
+		return a, nil
+	}
+	fmt.Fprintf(os.Stderr, "vole: %v\nvole: committing as %q from git config; run `vole whoami` once you are online\n",
+		err, b.Author)
+	return &Actor{Name: b.Author, Repo: b.RepoName(), Guessed: true}, err
+}
+
+// Page is where a browser reads what a command just wrote, or "" when the
+// operator has not told the instance where it is served.
+func (a *Actor) Page(kind, id, anchor string) string {
+	if a == nil || a.URL == "" || a.Repo == "" {
+		return ""
+	}
+	u := fmt.Sprintf("%s/r/%s/%s/%s", a.URL, url.PathEscape(a.Repo), kind, id)
+	if anchor != "" {
+		u += "#" + anchor
+	}
+	return u
+}

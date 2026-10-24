@@ -1,0 +1,235 @@
+// Package forge opens and owns the state of a Vole instance.
+//
+// An instance is one directory of durable state: the user roster and access
+// rules (data/users.db), the derived index, the CI queue, the object store, and
+// the bare repositories. This package is the one place that knows how those fit
+// together, so the server, the CLI's administrative commands and an embedding
+// application all open the same set in the same order.
+package forge
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/core/lfs"
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/config"
+	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/repo"
+)
+
+// Instance is the state a running or administered Vole instance owns.
+type Instance struct {
+	Cfg      *config.Config
+	Repos    *repo.Store
+	Identity *identity.Store
+	Index    *index.Store
+	Runs     *runs.Store
+	ACLs     *access.Store
+	Locks    *lfs.LockStore
+	LFS      *lfs.Store
+
+	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
+	// Open, so a caller that logs startup can say so.
+	ImportedACLs int
+}
+
+// Open opens every store an instance needs, in the order their dependencies
+// require, and releases what it opened if one of them fails.
+func Open(cfg *config.Config, binPath string) (*Instance, error) {
+	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
+		return nil, err
+	}
+	ident, err := identity.Open(cfg.UsersDB())
+	if err != nil {
+		return nil, fmt.Errorf("%w\nrun `vole init` first", err)
+	}
+	ident.AuditPath = cfg.AuditLog()
+
+	ix, err := index.Open(cfg.IndexDB())
+	if err != nil {
+		ident.Close()
+		return nil, fmt.Errorf("open index: %w", err)
+	}
+	rn, err := runs.Open(cfg.RunsDB())
+	if err != nil {
+		ix.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open run queue: %w", err)
+	}
+	acls, err := access.Open(cfg.UsersDB())
+	if err != nil {
+		rn.Close()
+		ix.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open access rules: %w", err)
+	}
+	acls.AuditPath = cfg.AuditLog()
+
+	lk, err := lfs.OpenLocks(cfg.UsersDB())
+	if err != nil {
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open locks: %w", err)
+	}
+	lk.AuditPath = cfg.AuditLog()
+
+	rs := repo.New(cfg.ReposDir(), binPath, acls)
+	rs.MaxInputBytes = cfg.ReceiveMaxBytes
+	imported, err := rs.ImportACLs()
+	if err != nil {
+		lk.Close()
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		ident.Close()
+		return nil, err
+	}
+
+	return &Instance{
+		Cfg:          cfg,
+		Repos:        rs,
+		Identity:     ident,
+		Index:        ix,
+		Runs:         rn,
+		ACLs:         acls,
+		Locks:        lk,
+		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
+		ImportedACLs: imported,
+	}, nil
+}
+
+// OpenPath loads the configuration at cfgPath and opens the instance it names.
+func OpenPath(cfgPath string) (*Instance, error) {
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return Open(cfg, bin)
+}
+
+// Close releases every store, reporting the first error but closing the rest.
+func (i *Instance) Close() error {
+	if i == nil {
+		return nil
+	}
+	var err error
+	for _, closeFn := range []func() error{
+		i.Locks.Close,
+		i.ACLs.Close,
+		i.Runs.Close,
+		i.Index.Close,
+		i.Identity.Close,
+	} {
+		if closeFn == nil {
+			continue
+		}
+		if cerr := closeFn(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	return err
+}
+
+// Init creates the three things an instance lives in — the config file, the
+// repository directory and the roster database — and leaves existing state
+// alone. It returns the absolute instance directory.
+func Init(dir string) (string, error) {
+	if dir == "" {
+		dir = "."
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(abs, "vole.toml")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		// Write an absolute data_dir so `serve` works from any working directory.
+		body := strings.Replace(config.Sample(),
+			`data_dir = "./data"`, fmt.Sprintf("data_dir = %q", filepath.Join(abs, "data")), 1)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			return "", err
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
+		return "", err
+	}
+	if err := identity.Init(cfg.UsersDB()); err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+// RenameRepo moves a repository and everything keyed by its old name: the
+// derived index rows, the CI queue's rows and cursors, and the object store's
+// per-repository namespace.
+func (i *Instance) RenameRepo(old, next string) error {
+	m, err := i.Repos.Open(old)
+	if err != nil {
+		return err
+	}
+	if err := i.Repos.Rename(old, next); err != nil {
+		return err
+	}
+	_ = i.Index.Remove(m.ID)
+	if renamed, err := i.Repos.Open(next); err == nil {
+		_ = i.Index.Upsert(renamed)
+	}
+	if err := i.Runs.RenameRepo(old, next); err != nil {
+		return err
+	}
+	if err := i.LFS.RenameRepo(old, next); err != nil {
+		return fmt.Errorf("renamed in the database, but the object namespace did not move: %w", err)
+	}
+	return nil
+}
+
+// DeleteRepo removes a repository and the state that would otherwise point at
+// something nobody can clone: index rows, queue rows and cursors, and locks.
+func (i *Instance) DeleteRepo(name string) error {
+	e, _ := i.Index.Get(name)
+	if err := i.Repos.Delete(name); err != nil {
+		return err
+	}
+	if e != nil {
+		_ = i.Index.Remove(e.ID)
+	}
+	_ = i.Runs.ForgetRepo(name)
+	if e != nil {
+		_, _ = i.Locks.ForgetRepo(e.ID)
+	}
+	return nil
+}
+
+// RebuildIndex reconstructs the derived repository and issue rows, then the
+// finished half of the run queue from the records on the metadata branch.
+func (i *Instance) RebuildIndex() (repos int, runRecords int, err error) {
+	repos, err = i.Index.Rebuild(i.Repos)
+	if err != nil {
+		return 0, 0, err
+	}
+	list, err := i.Repos.List()
+	if err != nil {
+		return repos, 0, err
+	}
+	runRecords, err = i.Runs.RestoreFinished(list, "refs/heads/vole")
+	return repos, runRecords, err
+}

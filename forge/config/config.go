@@ -1,0 +1,184 @@
+// Package config loads Vole's on-disk TOML configuration. One box, one file.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Config struct {
+	DataDir string `toml:"data_dir"`
+	// HTTPAddr serves the read-only web UI and anonymous git clone.
+	HTTPAddr string `toml:"http_addr"`
+	// SSHAddr is the only write githttp.
+	SSHAddr string `toml:"ssh_addr"`
+	// MaxBlobBytes rejects individual objects in pre-receive.
+	MaxBlobBytes int64 `toml:"max_blob_bytes"`
+	// ReceiveMaxBytes caps a whole push, enforced by git's own
+	// receive.maxInputSize in each repo rather than by buffering in the proxy.
+	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
+	// LFSObjectMaxBytes caps a single LFS object.
+	LFSObjectMaxBytes int64 `toml:"lfs_object_max_bytes"`
+	// LFSWarnBytes makes a push that commits a binary larger than this carry a
+	// suggestion to track it with git-lfs. Zero disables the warning.
+	LFSWarnBytes int64 `toml:"lfs_warn_bytes"`
+	// LeaseSeconds is how long a runner may hold a job without a heartbeat before
+	// the job is handed to somebody else.
+	LeaseSeconds int `toml:"lease_seconds"`
+	// MaxJobsPerRepo bounds how many jobs one repository may have running at once.
+	// Zero means no bound: fairness is then ordering alone (the lease serves the
+	// least busy repository first), which stops a burst taking the whole fleet but
+	// does not limit one repository's footprint. A cap is what an operator wants
+	// when they need the bound itself — one repository's build saturating every
+	// runner on the instance — and it applies per repository, not per account.
+	MaxJobsPerRepo int `toml:"max_jobs_per_repo"`
+	// PagesDomain is the suffix a repository's site is served under:
+	// <repo>.<pages_domain>. Empty disables site hosting entirely.
+	PagesDomain string `toml:"pages_domain"`
+	// PagesRef is the branch a site is read from. It is a normal branch, pushed
+	// and reviewed like any other, so there is no export step to drift.
+	PagesRef string `toml:"pages_ref"`
+	// PagesProcs is how many `git cat-file --batch` processes serve blobs.
+	// Reads parallelise across processes: the Phase 0 spike measured 12.1k req/s
+	// with one and 24.8k with four.
+	PagesProcs int `toml:"pages_procs"`
+	// PagesCacheBytes caps the in-memory blob cache. The cache is required, not an
+	// optimisation: cold git reads are ~1.2 ms p50, warm ones 0.075 ms.
+	PagesCacheBytes int64 `toml:"pages_cache_bytes"`
+	// PublicURL is where this instance is reachable from a browser, when that is
+	// knowable: "https://forge.example.com" behind a proxy, or the listen address
+	// on a LAN. It is optional and used for one thing — telling a client where to
+	// read what it just wrote (the CLI prints the URL of an issue or comment it
+	// created). Empty means the CLI prints ids only, which it did before.
+	PublicURL string `toml:"public_url"`
+
+	Path string `toml:"-"`
+}
+
+func defaults() *Config {
+	return &Config{
+		DataDir:         "./data",
+		HTTPAddr:        "127.0.0.1:8080",
+		SSHAddr:         "127.0.0.1:2222",
+		MaxBlobBytes:    100 << 20, // 100 MiB per blob
+		ReceiveMaxBytes: 1 << 30,   // 1 GiB per push
+
+		LFSObjectMaxBytes: 2 << 30, // 2 GiB per LFS object
+		LFSWarnBytes:      5 << 20, // flag binaries over 5 MiB that are not in LFS
+
+		PagesRef:        "pages",
+		PagesProcs:      4,
+		PagesCacheBytes: 32 << 20, // 32 MiB holds several 10k-file sites
+	}
+}
+
+// Load reads path, filling in defaults for anything absent. A missing file is
+// not an error: `vole serve` works out of the box.
+func Load(path string) (*Config, error) {
+	c := defaults()
+	c.Path = path
+	if path != "" {
+		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+			if _, err := toml.DecodeFile(path, c); err != nil {
+				return nil, fmt.Errorf("config %s: %w", path, err)
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
+
+// UsersDB is the authoritative user roster: accounts, the names they have ever
+// held, and their SSH keys. It is not derived and not rebuildable.
+func (c *Config) UsersDB() string { return filepath.Join(c.DataDir, "users.db") }
+
+// AuditLog records privileged operations, including every roster change.
+func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
+func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
+
+// RunsDB holds the CI queue and finished runs. It is authoritative for work that has
+// not happened yet — a queued or leased job exists only there — while the finished
+// half is derived from the records on each repository's metadata branch, and pending
+// work is reconciled from the refs. Deleting it loses the attempts that were in
+// flight; the current tip of every ref is queued once and `vole index rebuild`
+// restores the finished history.
+func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
+
+// SpoolDir receives accepted push events from post-receive hooks.
+func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "spool") }
+
+// LFSDir is the instance-wide content-addressed store. Objects are shared by
+// every repository: the same artifact pushed twice costs one copy.
+func (c *Config) LFSDir() string { return filepath.Join(c.DataDir, "lfs") }
+
+// Lease returns how long a runner may hold a job without a heartbeat.
+func (c *Config) Lease() time.Duration {
+	if c.LeaseSeconds <= 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(c.LeaseSeconds) * time.Second
+}
+func (c *Config) SSHHostKey() string { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
+
+// BaseURL is PublicURL without a trailing slash, so a caller can append
+// "/r/<repo>/issues/<id>" without thinking about it.
+func (c *Config) BaseURL() string { return strings.TrimRight(c.PublicURL, "/") }
+
+// Sample renders a starter config for `vole init`.
+func Sample() string {
+	return `# Vole configuration
+data_dir = "./data"
+
+# Read-only: the web UI and anonymous git clone.
+# TLS is not Vole's job: terminate it in a proxy in front of this address and keep
+# the Host header intact, because site requests are routed by hostname.
+http_addr = "127.0.0.1:8080"
+
+# The only write githttp. Identity is the SSH key presented at handshake.
+ssh_addr = "127.0.0.1:2222"
+
+# Where a browser reads this instance, if that differs from http_addr — a proxy
+# endpoint, or a LAN address. Optional: the CLI uses it to print the page for
+# something it just created. Trailing slash is ignored.
+# public_url = "https://forge.example.com"
+
+# Reject individual blobs above this size (pre-receive). Point people at
+# git-lfs instead.
+max_blob_bytes = 104857600
+
+# LFS objects live in a content-addressed store shared by every repository.
+# This caps one object; anything larger is refused rather than spooled.
+lfs_object_max_bytes = 2147483648
+
+# A push that commits a binary bigger than this, and is not already an LFS
+# pointer, gets a warning naming the git lfs track command. Zero disables it.
+lfs_warn_bytes = 5242880
+
+# How many jobs one repository may have running at once. Zero disables the bound,
+# which leaves fairness as ordering alone: the lease serves the least busy
+# repository first, so a burst cannot take the whole fleet, but nothing limits how
+# much of it one repository uses. Set it when one repository's build saturates the
+# instance and the ordering is not enough.
+# max_jobs_per_repo = 4
+
+# Static sites: a repository's pages branch is served at
+# <repo>.<pages_domain>. Leave empty to serve no sites at all.
+# pages_domain = "pages.example.com"
+# pages_ref = "pages"
+# pages_procs = 4
+# pages_cache_bytes = 33554432
+
+# Cap a whole push. Enforced by git's receive.maxInputSize in each repo, because
+# receive-pack indexes a pack in memory and a large push costs its own size in
+# RSS.
+receive_max_bytes = 1073741824
+`
+}

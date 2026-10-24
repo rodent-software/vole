@@ -1,0 +1,230 @@
+package server_test
+
+// Site hosting end to end: a branch pushed over SSH is served as a website on its
+// own hostname, with no export step and no restart.
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/forge/config"
+)
+
+const pagesDomain = "pages.test"
+
+// noRedirect is a client that reports a redirect instead of chasing it. The
+// default client would drop the site's Host header on the way, which turns a
+// redirect test into a test of the forge UI.
+var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
+
+func pagesFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureWith(t, func(c *config.Config) {
+		c.PagesDomain = pagesDomain
+		c.PagesRef = "pages"
+		c.PagesProcs = 2
+		c.PagesCacheBytes = 1 << 20
+	})
+}
+
+// siteGet requests a page from a site host while still talking to the test
+// listener, which is what a real request with a Host header does.
+func (f *fixture) siteGet(host, path string, headers ...[2]string) (int, string, http.Header) {
+	f.t.Helper()
+	req, err := http.NewRequest(http.MethodGet, f.http.URL+path, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	req.Host = host
+	for _, h := range headers {
+		req.Header.Set(h[0], h[1])
+	}
+	// No redirect following: a 301 is part of the contract being tested.
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body), resp.Header
+}
+
+// pushPages commits files to the site branch, the way a user would.
+func (f *fixture) pushPages(t *testing.T, files map[string]string) {
+	t.Helper()
+	work := workRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/pages"); err != nil {
+		t.Fatalf("push pages: %v\n%s", err, errs)
+	}
+}
+
+func TestSiteIsServedFromThePushedBranch(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	f.pushPages(t, map[string]string{
+		"index.html":       "<!doctype html><h1>hello site</h1>\n",
+		"assets/style.css": "body { color: #123 }\n",
+		"docs/index.html":  "<p>docs home</p>\n",
+	})
+
+	host := f.repo + "." + pagesDomain
+	code, body, hdr := f.siteGet(host, "/")
+	if code != 200 {
+		t.Fatalf("GET / = %d: %s", code, body)
+	}
+	if !strings.Contains(body, "hello site") {
+		t.Fatalf("index body = %q", body)
+	}
+	if ct := hdr.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	if hdr.Get("ETag") == "" || hdr.Get("Last-Modified") == "" {
+		t.Fatalf("missing validators: ETag=%q Last-Modified=%q", hdr.Get("ETag"), hdr.Get("Last-Modified"))
+	}
+	if code, body, hdr := f.siteGet(host, "/assets/style.css"); code != 200 ||
+		!strings.HasPrefix(hdr.Get("Content-Type"), "text/css") {
+		t.Fatalf("css = %d %q (%q)", code, hdr.Get("Content-Type"), body)
+	}
+	// A directory URL without its slash redirects, so relative links keep working.
+	if code, _, hdr := f.siteGet(host, "/docs"); code != http.StatusMovedPermanently || hdr.Get("Location") != "/docs/" {
+		t.Fatalf("GET /docs = %d %q", code, hdr.Get("Location"))
+	}
+	if code, body, _ := f.siteGet(host, "/docs/"); code != 200 || !strings.Contains(body, "docs home") {
+		t.Fatalf("GET /docs/ = %d %q", code, body)
+	}
+
+	// The forge UI keeps its own host: the site only owns its subdomain.
+	if code, body := f.get("/r/" + f.repo); code != 200 || !strings.Contains(body, f.repo) {
+		t.Fatalf("forge UI on the plain host = %d", code)
+	}
+}
+
+// TestSitePushIsLiveWithinFiveSeconds is the phase's first exit criterion, and it
+// is measured rather than assumed: push, then poll the site.
+func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"index.html": "version one\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/pages"); err != nil {
+		t.Fatalf("push v1: %v\n%s", err, errs)
+	}
+
+	host := f.repo + "." + pagesDomain
+	if code, body, _ := f.siteGet(host, "/"); code != 200 || !strings.Contains(body, "version one") {
+		t.Fatalf("v1 = %d %q", code, body)
+	}
+
+	// Second push from the same working copy: a site branch is a branch, so it
+	// moves by fast-forward as usual.
+	if err := os.WriteFile(filepath.Join(work, "index.html"), []byte("version two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "v2"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/pages"); err != nil {
+		t.Fatalf("push v2: %v\n%s", err, errs)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		code, body, _ := f.siteGet(host, "/")
+		if code == 200 && strings.Contains(body, "version two") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the pushed site was not live within 5s; still serving %q", body)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestSiteConditionalRequests(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	f.pushPages(t, map[string]string{"index.html": "conditional\n"})
+	host := f.repo + "." + pagesDomain
+
+	code, _, hdr := f.siteGet(host, "/")
+	if code != 200 {
+		t.Fatalf("first GET = %d", code)
+	}
+	etag := hdr.Get("ETag")
+	code, body, _ := f.siteGet(host, "/", [2]string{"If-None-Match", etag})
+	if code != http.StatusNotModified || body != "" {
+		t.Fatalf("If-None-Match = %d with %d bytes, want an empty 304", code, len(body))
+	}
+	code, _, _ = f.siteGet(host, "/", [2]string{"If-Modified-Since", hdr.Get("Last-Modified")})
+	if code != http.StatusNotModified {
+		t.Fatalf("If-Modified-Since = %d, want 304", code)
+	}
+}
+
+func TestSiteIsNotAnEscapeHatch(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	f.pushPages(t, map[string]string{"index.html": "safe\n"})
+	host := f.repo + "." + pagesDomain
+
+	for _, path := range []string{
+		"/../../etc/passwd",
+		"/%2e%2e/%2e%2e/etc/passwd",
+		"/../../../home/keenan/.ssh/id_ed25519",
+	} {
+		if code, body, _ := f.siteGet(host, path); code != http.StatusNotFound {
+			t.Fatalf("GET %q = %d, body %q", path, code, body)
+		}
+	}
+}
+
+func TestSiteNeedsAPublicRepositoryAndAReferencedBranch(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	// Published, but no pages branch yet.
+	f.publish(f.repo)
+	host := f.repo + "." + pagesDomain
+	if code, _, _ := f.siteGet(host, "/"); code != http.StatusNotFound {
+		t.Fatalf("no pages branch = %d, want 404", code)
+	}
+
+	// A site branch on a private repository is not served: an anonymous reader
+	// has no way to authenticate, so 404 rather than a login that cannot exist.
+	f.pushPages(t, map[string]string{"index.html": "private\n"})
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Default = "none"
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Site visibility is resolved once per memo window (one second), so the
+	// change lands within that window rather than on the very next request.
+	time.Sleep(1100 * time.Millisecond)
+	if code, _, _ := f.siteGet(host, "/"); code != http.StatusNotFound {
+		t.Fatalf("private repo site = %d, want 404", code)
+	}
+
+	// An unknown site name answers the same way.
+	if code, _, _ := f.siteGet("nosuchrepo."+pagesDomain, "/"); code != http.StatusNotFound {
+		t.Fatalf("unknown repo site = %d, want 404", code)
+	}
+}

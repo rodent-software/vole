@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/rodent-software/vole/internal/workflow"
+	"github.com/rodent-software/vole/ci"
 )
 
 func workflowUsage() string {
@@ -41,7 +41,7 @@ func cmdWorkflow(args []string) error {
 
 	switch sub {
 	case "check", "list":
-		wfs, problems, err := workflow.CheckDir(dir)
+		wfs, problems, err := ci.CheckDir(dir)
 		if err != nil {
 			return err
 		}
@@ -49,10 +49,10 @@ func cmdWorkflow(args []string) error {
 			fmt.Fprintln(os.Stderr, p)
 		}
 		if len(problems) > 0 {
-			return fmt.Errorf("%d problem(s) in %s", len(problems), workflow.Dir)
+			return fmt.Errorf("%d problem(s) in %s", len(problems), ci.Dir)
 		}
 		if len(wfs) == 0 {
-			fmt.Fprintf(os.Stderr, "no workflows in %s/%s\n", strings.TrimSuffix(dir, "/"), workflow.Dir)
+			fmt.Fprintf(os.Stderr, "no workflows in %s/%s\n", strings.TrimSuffix(dir, "/"), ci.Dir)
 			return nil
 		}
 		if sub == "check" {

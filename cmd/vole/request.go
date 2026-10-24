@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/internal/issues"
-	"github.com/rodent-software/vole/internal/requests"
+	"github.com/rodent-software/vole/client"
+	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/metadata"
 )
 
 func requestUsage() string {
@@ -59,16 +60,16 @@ func cmdRequest(args []string) error {
 		return nil
 	}
 
-	c, err := newBranchCLI(f.one("remote"), issues.Ref)
+	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
 	if err != nil {
 		return err
 	}
 	// The author of a request is the account the key resolves to. Reading needs
 	// no identity; writing does.
-	var who *actor
+	var who *client.Actor
 	var whoErr error
 	if sub != "list" && sub != "show" {
-		who, whoErr = resolveActor(c)
+		who, whoErr = client.ResolveActor(c)
 	}
 	author := ""
 	if who != nil {
@@ -77,7 +78,7 @@ func cmdRequest(args []string) error {
 	noPush := f.has("no-push")
 	// Approvals are keyed by account id, so `approve --as` still needs the id for
 	// a name. The roster is one SSH verb away, on the same key.
-	ros, rosterErr := loadRoster(c.git.Dir, c.remote)
+	ros, rosterErr := client.LoadRoster(c.Repo.Dir, c.Remote)
 
 	switch sub {
 	case "new":
@@ -89,7 +90,7 @@ func cmdRequest(args []string) error {
 		if base == "" {
 			base = "main"
 		}
-		head, err := resolveHead(c, f.one("head"))
+		head, err := client.ResolveHead(c, f.one("head"))
 		if err != nil {
 			return err
 		}
@@ -100,19 +101,19 @@ func cmdRequest(args []string) error {
 		if whoErr != nil {
 			return fmt.Errorf("cannot resolve your account for a change request: %w", whoErr)
 		}
-		r, err := requests.New(title, body, author, who.ID, base, head, time.Now())
+		r, err := metadata.NewRequest(title, body, author, who.ID, base, head, time.Now())
 		if err != nil {
 			return err
 		}
-		reapply := func() error { return requests.Create(c.git, r, author) }
+		reapply := func() error { return metadata.CreateRequest(c.Repo, r, author) }
 		if err := reapply(); err != nil {
 			return err
 		}
-		if err := c.commitAndPush(noPush, reapply); err != nil {
+		if err := c.CommitAndPush(noPush, reapply); err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%s\t%s\t%s\n", r.ID, r.Base, shortID(r.Head), r.Title)
-		if u := who.page("requests", r.ID, ""); u != "" {
+		fmt.Printf("%s\t%s\t%s\t%s\n", r.ID, r.Base, format.ID(r.Head), r.Title)
+		if u := who.Page("requests", r.ID, ""); u != "" {
 			fmt.Fprintf(os.Stderr, "opened at %s\n", u)
 		}
 		return nil
@@ -121,7 +122,7 @@ func cmdRequest(args []string) error {
 		if len(f.rest) == 0 {
 			return usagef("usage: vole request %s <id> ...", sub)
 		}
-		r, err := getRequest(c, f.rest[0])
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
@@ -139,7 +140,7 @@ func cmdRequest(args []string) error {
 			if len(f.rest) != 2 {
 				return usagef("usage: vole request %s <id> <comment-id> [-m <text> | -F <file>]", sub)
 			}
-			if commentID, err = resolveRequestCommentID(c, r.ID, f.rest[1]); err != nil {
+			if commentID, err = client.ResolveRequestCommentID(c, r.ID, f.rest[1]); err != nil {
 				return err
 			}
 		} else if len(f.rest) != 1 {
@@ -149,7 +150,7 @@ func cmdRequest(args []string) error {
 		if sub == "comment" {
 			// An anchor is all of path, line and side; a half anchor is a mistake.
 			path := strings.TrimSpace(f.one("path"))
-			anchor := (*issues.Anchor)(nil)
+			anchor := (*metadata.Anchor)(nil)
 			if path != "" {
 				line, convErr := strconv.Atoi(f.one("line"))
 				if convErr != nil || line < 1 {
@@ -159,27 +160,30 @@ func cmdRequest(args []string) error {
 				if side == "" {
 					side = "new"
 				}
-				anchor, err = anchorFor(c, r, path, line, side)
+				if side != "new" && side != "old" {
+					return usagef("--side must be new (the head's file) or old (what it changed from)")
+				}
+				anchor, err = client.AnchorFor(c, r, path, line, side)
 				if err != nil {
 					return err
 				}
 			} else if f.given("line") || f.given("side") {
 				return usagef("--line and --side only mean something with --path")
 			}
-			cm, err := requests.NewComment(body, author, time.Now())
+			cm, err := metadata.NewRequestComment(body, author, time.Now())
 			if err != nil {
 				return err
 			}
 			cm.Anchor = anchor
-			reapply := func() error { return requests.AddComment(c.git, r.ID, cm, author) }
+			reapply := func() error { return metadata.AddRequestComment(c.Repo, r.ID, cm, author) }
 			if err := reapply(); err != nil {
 				return err
 			}
-			if err := c.commitAndPush(noPush, reapply); err != nil {
+			if err := c.CommitAndPush(noPush, reapply); err != nil {
 				return err
 			}
 			note := "commented on " + r.ID
-			if u := who.page("requests", r.ID, "c-"+cm.ID); u != "" {
+			if u := who.Page("requests", r.ID, "c-"+cm.ID); u != "" {
 				note += " at " + u
 			}
 			fmt.Fprintln(os.Stderr, note)
@@ -189,27 +193,27 @@ func cmdRequest(args []string) error {
 
 		reapply := func() error {
 			if sub == "edit-comment" {
-				_, err := requests.EditComment(c.git, r.ID, commentID, body, author)
+				_, err := metadata.EditRequestComment(c.Repo, r.ID, commentID, body, author)
 				return err
 			}
-			_, err := requests.DeleteComment(c.git, r.ID, commentID, author)
+			_, err := metadata.DeleteRequestComment(c.Repo, r.ID, commentID, author)
 			return err
 		}
 		if err := reapply(); err != nil {
 			return err
 		}
-		if err := c.commitAndPush(noPush, reapply); err != nil {
+		if err := c.CommitAndPush(noPush, reapply); err != nil {
 			return err
 		}
 		verb := "edited"
 		if sub == "rm-comment" {
 			verb = "deleted"
 		}
-		fmt.Fprintf(os.Stderr, "%s comment %s on %s\n", verb, shortID(commentID), r.ID)
+		fmt.Fprintf(os.Stderr, "%s comment %s on %s\n", verb, format.ID(commentID), r.ID)
 		return nil
 
 	case "list":
-		list, err := requests.Load(c.git, requests.Ref)
+		list, err := metadata.LoadRequests(c.Repo, metadata.Ref)
 		if err != nil {
 			return err
 		}
@@ -226,7 +230,7 @@ func cmdRequest(args []string) error {
 				fmt.Printf(`{"id":%q,"title":%q,"state":%q,"base":%q,"head":%q,"author":%q,"approvals":%d}`+"\n",
 					r.ID, r.Title, r.State, r.Base, r.Head, r.Author, len(r.Approvals))
 			default:
-				fmt.Printf("%s\t%s\t%s\t%d/%d\t%s\n", r.ID, r.State, r.Base, matchingApprovals(r), 1, r.Title)
+				fmt.Printf("%s\t%s\t%s\t%d/%d\t%s\n", r.ID, r.State, r.Base, r.CurrentApprovals(), 1, r.Title)
 			}
 		}
 		if n == 0 {
@@ -238,7 +242,7 @@ func cmdRequest(args []string) error {
 		if len(f.rest) != 1 {
 			return usagef("usage: vole request show <id>")
 		}
-		r, err := getRequest(c, f.rest[0])
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
@@ -248,7 +252,7 @@ func cmdRequest(args []string) error {
 		fmt.Printf("author:  %s\n", r.Author)
 		fmt.Printf("base:    %s\n", r.Base)
 		fmt.Printf("head:    %s\n", r.Head)
-		if line := mergeLine(c, r); line != "" {
+		if line := client.MergeLine(c, r); line != "" {
 			fmt.Printf("merge:   %s\n", line)
 		}
 		if len(r.Approvals) == 0 {
@@ -261,9 +265,9 @@ func cmdRequest(args []string) error {
 			}
 			who := a.Principal
 			if ros != nil {
-				who = ros.nameFor(a.Principal)
+				who = ros.NameFor(a.Principal)
 			}
-			fmt.Printf("approved: %s (%s, head %s)\n", who, mark, shortID(a.Head))
+			fmt.Printf("approved: %s (%s, head %s)\n", who, mark, format.ID(a.Head))
 		}
 		if strings.TrimSpace(r.Description) != "" {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
@@ -278,13 +282,13 @@ func cmdRequest(args []string) error {
 		if len(f.rest) != 1 {
 			return usagef("usage: vole request update <id> [--head <rev>]")
 		}
-		r, err := getRequest(c, f.rest[0])
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
 		head := r.Head
 		if v := f.one("head"); v != "" {
-			head, err = resolveHead(c, v)
+			head, err = client.ResolveHead(c, v)
 			if err != nil {
 				return err
 			}
@@ -292,49 +296,49 @@ func cmdRequest(args []string) error {
 		if head == r.Head {
 			return usagef("nothing to update: pass --head <rev>")
 		}
-		var out *requests.Request
+		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.SetHead(c.git, r.ID, head, author)
+			out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, author)
 			return uerr
 		}
 		if err := reapply(); err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%s\t%s\n", out.ID, shortID(out.Head), out.Title)
+		fmt.Printf("%s\t%s\t%s\n", out.ID, format.ID(out.Head), out.Title)
 		fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
-		return c.commitAndPush(noPush, reapply)
+		return c.CommitAndPush(noPush, reapply)
 
 	case "approve":
 		if len(f.rest) != 1 {
 			return usagef("usage: vole request approve <id> [--as <user>]")
 		}
-		principal := sanitizeAuthor(f.one("as"))
+		principal := client.SanitizeAuthor(f.one("as"))
 		if principal == "" {
 			principal = author
 		}
 		if rosterErr != nil {
 			return rosterErr
 		}
-		principalID, err := ros.idFor(principal)
+		principalID, err := ros.IDFor(principal)
 		if err != nil {
 			return err
 		}
-		r, err := getRequest(c, f.rest[0])
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
-		var out *requests.Request
+		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.Approve(c.git, r.ID, principalID, time.Now(), principal)
+			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principalID, time.Now(), principal)
 			return uerr
 		}
 		if err := reapply(); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "approved %s at head %s as %s\n", out.ID, shortID(out.Head), principal)
-		return c.commitAndPush(noPush, reapply)
+		fmt.Fprintf(os.Stderr, "approved %s at head %s as %s\n", out.ID, format.ID(out.Head), principal)
+		return c.CommitAndPush(noPush, reapply)
 
 	case "close", "reopen":
 		if len(f.rest) != 1 {
@@ -344,168 +348,21 @@ func cmdRequest(args []string) error {
 		if sub == "reopen" {
 			state = "open"
 		}
-		r, err := getRequest(c, f.rest[0])
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
-		var out *requests.Request
+		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = requests.SetState(c.git, r.ID, state, author)
+			out, uerr = metadata.SetRequestState(c.Repo, r.ID, state, author)
 			return uerr
 		}
 		if err := reapply(); err != nil {
 			return err
 		}
 		fmt.Printf("%s\t%s\t%s\n", out.ID, out.State, out.Title)
-		return c.commitAndPush(noPush, reapply)
+		return c.CommitAndPush(noPush, reapply)
 	}
 	return usagef("unknown request subcommand %q", sub)
-}
-
-// mergeLine answers the question the review page answers, from the clone: does
-// this head still merge into its base? It says nothing it cannot check, and says
-// so when the head has not been fetched — a reviewer who has not run `git fetch`
-// should learn that rather than read an unchecked branch as clean.
-func mergeLine(c *branchCLI, r *requests.Request) string {
-	if !r.Open() || r.Head == "" {
-		return ""
-	}
-	if head, _ := c.git.RevParse(r.Head); head == "" {
-		return fmt.Sprintf("cannot check: %s is not in this clone (git fetch %s)", shortID(r.Head), c.remote)
-	}
-	base := ""
-	for _, ref := range []string{"refs/remotes/" + c.remote + "/" + r.Base, "refs/heads/" + r.Base} {
-		if sha, _ := c.git.RevParse(ref); sha != "" {
-			base = sha
-			break
-		}
-	}
-	if base == "" {
-		return ""
-	}
-	paths, err := c.git.MergeConflicts(base, r.Head)
-	if err != nil {
-		return ""
-	}
-	if len(paths) > 0 {
-		return fmt.Sprintf("CONFLICT with %s in %s — rebase before landing", r.Base, strings.Join(paths, ", "))
-	}
-	return fmt.Sprintf("clean against %s", r.Base)
-}
-
-// resolveRequestCommentID resolves a typed comment id against one request's
-// thread, the way issue and comment ids are resolved: a prefix is enough, and an
-// ambiguous one names its matches instead of guessing.
-func resolveRequestCommentID(c *branchCLI, requestID, given string) (string, error) {
-	given = strings.ToUpper(strings.TrimSpace(given))
-	if given == "" {
-		return "", usagef("a comment id is required")
-	}
-	r, err := getRequest(c, requestID)
-	if err != nil {
-		return "", err
-	}
-	var matches []string
-	for _, cm := range r.Comments {
-		if cm.ID == given {
-			return cm.ID, nil
-		}
-		if strings.HasPrefix(cm.ID, given) {
-			matches = append(matches, cm.ID)
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return matches[0], nil
-	case 0:
-		return "", fmt.Errorf("no comment matching %q on %s", given, requestID)
-	default:
-		return "", fmt.Errorf("%q matches %d comments: %s", given, len(matches), strings.Join(matches, ", "))
-	}
-}
-
-// anchorFor computes the anchor a review comment will carry: the blob of the file
-// on the side being reviewed, and a check that the line exists in it. It requires
-// the commits in the clone — the reviewer was looking at them — and says so rather
-// than writing an anchor it cannot compute.
-func anchorFor(c *branchCLI, r *requests.Request, path string, line int, side string) (*issues.Anchor, error) {
-	if side != "new" && side != "old" {
-		return nil, usagef("--side must be new (the head's file) or old (what it changed from)")
-	}
-	head, _ := c.git.RevParse(r.Head)
-	if head == "" {
-		return nil, fmt.Errorf("%s is not in this clone; git fetch %s before commenting on a line",
-			shortID(r.Head), c.remote)
-	}
-	commit := head
-	if side == "old" {
-		base := ""
-		for _, ref := range []string{"refs/remotes/" + c.remote + "/" + r.Base, "refs/heads/" + r.Base} {
-			if sha, _ := c.git.RevParse(ref); sha != "" {
-				base = sha
-				break
-			}
-		}
-		if base == "" {
-			return nil, fmt.Errorf("cannot find %s in this clone; it is the old side of the review (git fetch %s)", r.Base, c.remote)
-		}
-		mb, err := c.git.MergeBase(base, head)
-		if err != nil || mb == "" {
-			return nil, fmt.Errorf("cannot find where %s diverged from %s", r.Base, shortID(head))
-		}
-		commit = mb
-	}
-	blob, err := c.git.RevParseAny(commit + ":" + path)
-	if err != nil || blob == "" {
-		return nil, fmt.Errorf("%s does not exist on the %s side (%s)", path, side, shortID(commit))
-	}
-	content, err := c.git.BlobBySHA(blob)
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Count(string(content), "\n")
-	if !strings.HasSuffix(string(content), "\n") && len(content) > 0 {
-		lines++
-	}
-	if line > lines {
-		return nil, fmt.Errorf("%s has %d line(s) on the %s side; --line %d is past the end", path, lines, side, line)
-	}
-	return &issues.Anchor{Path: path, Side: side, Line: line, Blob: blob}, nil
-}
-
-// resolveHead turns a branch, tag or commit into the full id the approval will
-// name. Ambiguous short ids are refused rather than guessed.
-func resolveHead(c *branchCLI, rev string) (string, error) {
-	if rev == "" {
-		rev = "HEAD"
-	}
-	out, err := c.git.RevParseFull(rev)
-	if err != nil || out == "" {
-		return "", fmt.Errorf("%q does not name a commit", rev)
-	}
-	return out, nil
-}
-
-func getRequest(c *branchCLI, id string) (*requests.Request, error) {
-	list, err := requests.Load(c.git, requests.Ref)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range list {
-		if r.ID == id || (len(id) >= 4 && strings.HasPrefix(r.ID, strings.ToUpper(id))) {
-			return r, nil
-		}
-	}
-	return nil, fmt.Errorf("no change request matches %q", id)
-}
-
-func matchingApprovals(r *requests.Request) int {
-	n := 0
-	for _, a := range r.Approvals {
-		if a.Head == r.Head && a.Base == r.Base {
-			n++
-		}
-	}
-	return n
 }

@@ -2,10 +2,11 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/rodent-software/vole/client"
 )
 
 // releaseCLI creates the one thing a release is: an annotated tag.
@@ -73,11 +74,10 @@ func cmdReleaseCreate(args []string) error {
 			"An annotated tag with an empty message is a bare tag; use git tag %s if that is what you want", name)
 	}
 
-	out, err := exec.Command("git", "rev-parse", "--absolute-git-dir").Output()
+	dir, err := client.CurrentGitDir()
 	if err != nil {
-		return errors.New("not inside a git repository")
+		return err
 	}
-	dir := strings.TrimSpace(string(out))
 
 	// git refuses the tag too, but its message ("already exists") does not say
 	// that the existing tag is what the web is already serving.

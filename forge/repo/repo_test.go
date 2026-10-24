@@ -1,0 +1,135 @@
+package repo
+
+// The upgrade path: an instance that stored access rules in refs/vole/acl keeps them
+// when the rules move into the database. That has to be measured, because the failure
+// mode is silent — a repository with no rules denies everybody, admins included.
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/access"
+)
+
+// withACLs returns a store whose rules live in a database beside the repositories, the
+// way the instance has them.
+func withACLs(t *testing.T) (*Store, *access.Store) {
+	t.Helper()
+	root := t.TempDir()
+	acls, err := access.Open(filepath.Join(root, "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	return New(filepath.Join(root, "repos"), "", acls), acls
+}
+
+// legacyWriteACL does what the old code did: a commit on refs/vole/acl holding
+// access.json. It is how a pre-upgrade repository looks.
+func legacyWriteACL(t *testing.T, m *Meta, a *access.ACL) {
+	t.Helper()
+	g := m.Git()
+	raw, err := a.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := g.HashObject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := g.MkTree([]git.Entry{{Mode: "100644", Type: "blob", SHA: blob, Name: ACLPath}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := g.CommitTree(tree, "", "acl: update by keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(ACLRef, commit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
+	t.Parallel()
+	st, acls := withACLs(t)
+	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Drop the row the creation wrote, so the repository looks pre-upgrade, and put the
+	// rules where they used to live.
+	if err := acls.Delete(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	legacy := access.Empty("01M5OWNER0000000000000000A")
+	if err := legacy.SetEntry("01M5WRITER000000000000000B", "write"); err != nil {
+		t.Fatal(err)
+	}
+	legacy.SetRunners([]string{"01M5RUNNER000000000000000C"})
+	legacyWriteACL(t, m, legacy)
+
+	imported, err := st.ImportACLs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported != 1 {
+		t.Fatalf("imported %d repo(s), want 1", imported)
+	}
+	// The repository the caller is already holding has to see the rules too: the gate
+	// reads them from the same store.
+	got, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RoleFor("01M5WRITER000000000000000B") != access.Write || !got.CanReport("01M5RUNNER000000000000000C") {
+		t.Fatalf("rules did not survive the import: %+v", got)
+	}
+
+	// Idempotent: a second start takes nothing, and a database row is never overwritten
+	// by a stale ref.
+	again, err := st.ImportACLs()
+	if err != nil || again != 0 {
+		t.Fatalf("second import = %d, %v", again, err)
+	}
+}
+
+func TestImportACLsLeavesRepositoriesWithoutTheRefAlone(t *testing.T) {
+	t.Parallel()
+	st, acls := withACLs(t)
+	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := acls.Delete(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ImportACLs(); err != nil || n != 0 {
+		t.Fatalf("imported %d repo(s) from nothing: %v", n, err)
+	}
+	// No rules is deny-everything, which is what a repository with no ACL ref always
+	// meant — and it is why the import has to run before anybody pushes.
+	got, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RoleFor("01M5OWNER0000000000000000A") != access.None {
+		t.Fatalf("a repository with no rules granted something: %+v", got)
+	}
+}
+
+func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
+	t.Parallel()
+	st, acls := withACLs(t)
+	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := acls.Get(m.ID); err != nil || got != nil {
+		t.Fatalf("rules outlived the repository: %+v, %v", got, err)
+	}
+}

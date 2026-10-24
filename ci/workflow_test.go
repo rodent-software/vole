@@ -1,0 +1,379 @@
+package ci
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const validCI = `version: 1
+on:
+  push:
+    branches: [main, "release/*"]
+jobs:
+  test:
+    steps:
+      - name: build
+        run: go build ./...
+      - run: go test ./...
+        timeout: 20m
+`
+
+func TestValidWorkflowParses(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/ci.yaml", validCI)
+	if len(problems) > 0 {
+		t.Fatalf("valid workflow rejected: %v", problems)
+	}
+	if len(wf.Jobs) != 1 || wf.Jobs[0].ID != "test" {
+		t.Fatalf("jobs = %+v", wf.Jobs)
+	}
+	if got := len(wf.Jobs[0].Steps); got != 2 {
+		t.Fatalf("steps = %d, want 2", got)
+	}
+	if wf.Jobs[0].Steps[0].Timeout != DefaultTimeout {
+		t.Fatalf("default timeout = %s", wf.Jobs[0].Steps[0].Timeout)
+	}
+	if wf.Jobs[0].Steps[1].Timeout != 20*time.Minute {
+		t.Fatalf("explicit timeout = %s", wf.Jobs[0].Steps[1].Timeout)
+	}
+	// A step with no run text of its own gets a readable label from the command.
+	if !strings.Contains(wf.Jobs[0].Steps[1].Name, "go test") {
+		t.Fatalf("step name = %q", wf.Jobs[0].Steps[1].Name)
+	}
+	if !wf.Applies("main") || !wf.Applies("release/1.2") {
+		t.Fatal("branch filters not applied")
+	}
+	if wf.Applies("feature/x") {
+		t.Fatal("branches filter matched an excluded branch")
+	}
+}
+
+func TestBranchesDefaultToAll(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo hi\n")
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	if !wf.Applies("anything") {
+		t.Fatal("a workflow without branch filters should run everywhere")
+	}
+}
+
+func TestInvalidWorkflowsRejected(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"no version", "jobs:\n  j:\n    steps:\n      - run: echo\n", "version is required"},
+		{"bad version", "version: 2\njobs:\n  j:\n    steps:\n      - run: echo\n", "not supported"},
+		{"no jobs", "version: 1\njobs: {}\n", "at least one job"},
+		{"no steps", "version: 1\njobs:\n  j:\n    steps: []\n", "at least one step"},
+		{"no run", "version: 1\njobs:\n  j:\n    steps:\n      - name: x\n", "run is required"},
+		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    steps:\n      - run: echo\n", "job names are"},
+		{"bad timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
+		{"huge timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
+		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    steps:\n      - run: echo\n", "is not a known key"},
+		{"empty", "", "empty"},
+		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    steps:\n      - run: echo\n", "not a branch pattern"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Parse(".vole/workflows/x.yaml", tc.src)
+			if len(problems) == 0 {
+				t.Fatalf("accepted invalid workflow:\n%s", tc.src)
+			}
+			joined := strings.Join(problems, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems do not mention %q:\n%s", tc.want, joined)
+			}
+			if !strings.Contains(joined, ".vole/workflows/x.yaml") {
+				t.Fatalf("problem does not name the file:\n%s", joined)
+			}
+		})
+	}
+}
+
+func TestCheckRejectsLayoutMistakes(t *testing.T) {
+	t.Parallel()
+	_, problems := Check(map[string]string{
+		".vole/workflows/nested/deep.yaml": "version: 1\n",
+		".vole/workflows/notes.txt":        "hello\n",
+	})
+	joined := strings.Join(problems, "\n")
+	if !strings.Contains(joined, "not in subdirectories") {
+		t.Fatalf("subdirectory accepted:\n%s", joined)
+	}
+	if !strings.Contains(joined, "must end in .yaml or .yml") {
+		t.Fatalf("non-yaml file accepted:\n%s", joined)
+	}
+}
+
+// TestEveryProblemIsReported: one rejection should list everything wrong, so a
+// person fixes the file once instead of one error per push.
+func TestEveryProblemIsReported(t *testing.T) {
+	t.Parallel()
+	_, problems := Parse(".vole/workflows/x.yaml", `version: 2
+jobs:
+  A:
+    steps:
+      - name: no command
+      - run: echo
+        timeout: 9h
+`)
+	if len(problems) < 4 {
+		t.Fatalf("%d problems reported, want 4+:\n%s", len(problems), strings.Join(problems, "\n"))
+	}
+}
+
+// TestArtifactsAreValidatedAtPush is the reason artifacts are declared rather than
+// run as a shell command: a bad path fails the push that introduced it, not a job
+// hours later.
+func TestArtifactsAreValidatedAtPush(t *testing.T) {
+	t.Parallel()
+	ok := `version: 1
+jobs:
+  build:
+    steps:
+      - run: make dist
+    artifacts:
+      - path: dist/*
+      - path: bin/tool-*
+`
+	wf, problems := Parse("ci.yaml", ok)
+	if len(problems) > 0 {
+		t.Fatalf("a valid declaration was refused: %v", problems)
+	}
+	if got := wf.Jobs[0].Artifacts; len(got) != 2 || got[0].Path != "dist/*" || got[1].Path != "bin/tool-*" {
+		t.Fatalf("artifacts = %+v", got)
+	}
+
+	bad := []string{
+		"      - path: \"\"\n",         // empty
+		"      - path: /etc/passwd\n",  // absolute
+		"      - path: ../outside/*\n", // climbs out
+		"      - path: dist/\n",        // a directory
+		"      - path: dist/**\n",      // a glob people expect to recurse
+		"      - path: dist/[\n",       // not a glob
+		"      - pathx: dist/*\n",      // unknown key
+	}
+	for _, decl := range bad {
+		body := "version: 1\njobs:\n  build:\n    steps:\n      - run: true\n    artifacts:\n" + decl
+		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
+			t.Errorf("declaration %q was accepted", strings.TrimSpace(decl))
+		}
+	}
+}
+
+// TestPagesDeclarationIsValidated covers the site deploy declaration: one directory,
+// one job per workflow, and nothing that would make "which tree is the site" a
+// question.
+func TestPagesDeclarationIsValidated(t *testing.T) {
+	t.Parallel()
+	ok := `version: 1
+jobs:
+  site:
+    steps:
+      - run: make site
+    pages:
+      path: dist/site/
+`
+	wf, problems := Parse("ci.yaml", ok)
+	if len(problems) > 0 {
+		t.Fatalf("a valid pages declaration was refused: %v", problems)
+	}
+	if wf.Jobs[0].Pages == nil || wf.Jobs[0].Pages.Path != "dist/site" {
+		t.Fatalf("pages = %+v, want dist/site without the trailing slash", wf.Jobs[0].Pages)
+	}
+
+	bad := []string{
+		"      path: \"\"\n",       // empty
+		"      path: /var/www\n",   // absolute
+		"      path: ../outside\n", // climbs out
+		"      path: dist/*\n",     // a glob: a site is one tree
+		"      pathx: dist\n",      // unknown key
+	}
+	for _, decl := range bad {
+		body := "version: 1\njobs:\n  site:\n    steps:\n      - run: true\n    pages:\n" + decl
+		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
+			t.Errorf("pages declaration %q was accepted", strings.TrimSpace(decl))
+		}
+	}
+
+	// Two publishers would race: the winner would be whichever runner finished last.
+	two := `version: 1
+jobs:
+  a:
+    steps:
+      - run: true
+    pages:
+      path: site
+  b:
+    steps:
+      - run: true
+    pages:
+      path: other
+`
+	if _, problems := Parse("ci.yaml", two); len(problems) == 0 {
+		t.Fatal("two jobs publishing the site were accepted")
+	}
+}
+
+// TestTagTriggers are the rules a release build depends on: tags have no default,
+// and saying "tags:" means you said what the workflow triggers on.
+func TestTagTriggers(t *testing.T) {
+	t.Parallel()
+	// Tag-only: no branch triggers, because the workflow said what it runs on.
+	tagOnly, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    steps:
+      - run: make dist
+    artifacts:
+      - path: dist/*
+        release: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("a tag-only workflow was refused: %v", problems)
+	}
+	wf := tagOnly
+	if len(wf.Branches) != 0 {
+		t.Fatalf("tag-only workflow also runs on branches: %v", wf.Branches)
+	}
+	if !wf.AppliesToTag("v1.0.0") || wf.AppliesToTag("nightly") {
+		t.Fatalf("tag matching is wrong for %v", wf.Tags)
+	}
+	if !wf.Jobs[0].Artifacts[0].Release {
+		t.Fatal("the release flag did not survive parsing")
+	}
+
+	// Neither list says nothing, so the default is every branch — unchanged behaviour.
+	plain, problems := Parse("ci.yaml", `version: 1
+jobs:
+  test:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 || len(plain.Branches) != 1 || plain.Branches[0] != "*" {
+		t.Fatalf("a workflow with no triggers = %+v %v", plain, problems)
+	}
+
+	// Release artifacts on a branch workflow have no tag to attach to.
+	if _, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    steps:
+      - run: true
+    artifacts:
+      - path: dist/*
+        release: true
+`); len(problems) == 0 {
+		t.Fatal("release artifacts were accepted without a tag trigger")
+	}
+
+	// An explicit empty branch list means branches too, alongside tags.
+	both, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    branches: []
+    tags: ['v*']
+jobs:
+  build:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 || len(both.Branches) != 0 || len(both.Tags) != 1 {
+		t.Fatalf("branches: [] with tags = %+v %v", both, problems)
+	}
+
+	// A tag pattern that is not a pattern is refused like a branch one.
+	if _, problems := Parse("ci.yaml", `version: 1
+on:
+  push:
+    tags: ['../x']
+jobs:
+  build:
+    steps:
+      - run: true
+`); len(problems) == 0 {
+		t.Fatal("a tag pattern with .. was accepted")
+	}
+}
+
+// runs-on names the machine a job needs. Both spellings are accepted, the labels are
+// normalised, and a label no runner could ever carry fails the push rather than
+// leaving the job queued forever behind an error nobody sees.
+func TestRunsOnLabelsAreParsedAndValidated(t *testing.T) {
+	t.Parallel()
+	// A job that says nothing keeps the pre-targeting behaviour: any agent.
+	wf, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if len(wf.Jobs[0].Labels) != 0 {
+		t.Fatalf("labels = %v, want none", wf.Jobs[0].Labels)
+	}
+
+	// One label as a scalar, several as a list.
+	for _, src := range []string{
+		"version: 1\njobs:\n  build:\n    runs-on: linux\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: [linux]\n    steps:\n      - run: true\n",
+	} {
+		wf, problems := Parse("ci.yaml", src)
+		if len(problems) > 0 {
+			t.Fatalf("problems for %q: %v", src, problems)
+		}
+		if len(wf.Jobs[0].Labels) != 1 || wf.Jobs[0].Labels[0] != "linux" {
+			t.Fatalf("labels = %v, want [linux]", wf.Jobs[0].Labels)
+		}
+	}
+
+	wf, problems = Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    runs-on: [linux, arm64, linux]
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	// A repeated label is asked for once.
+	if got := strings.Join(wf.Jobs[0].Labels, ","); got != "linux,arm64" {
+		t.Fatalf("labels = %q, want linux,arm64", got)
+	}
+
+	// A label that can never be a runner's label is refused, and the message names the
+	// rule rather than only the value.
+	for _, bad := range []string{"Linux", "-x", "a b", ""} {
+		src := "version: 1\njobs:\n  build:\n    runs-on: [" + strconv.Quote(bad) + "]\n" +
+			"    steps:\n      - run: true\n"
+		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+			t.Fatalf("runs-on label %q was accepted", bad)
+		} else if !strings.Contains(strings.Join(problems, " "), "runs-on") {
+			t.Fatalf("the problem does not name runs-on: %v", problems)
+		}
+	}
+
+	// Too many labels is describing a machine, which is what --repos is for.
+	many := make([]string, MaxLabels+1)
+	for i := range many {
+		many[i] = "l" + strconv.Itoa(i)
+	}
+	src := "version: 1\njobs:\n  build:\n    runs-on: [" + strings.Join(many, ", ") + "]\n" +
+		"    steps:\n      - run: true\n"
+	if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+		t.Fatal("a job with too many labels was accepted")
+	}
+}

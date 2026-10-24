@@ -1,0 +1,163 @@
+package server_test
+
+// Workflow artifacts, end to end: a push declares outputs, a real runner expands
+// the patterns in its checkout, uploads the bytes over SSH, and reports them with
+// the result. The run page and the download are then read-only, like everything
+// else on the web.
+
+import (
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/forge"
+	"github.com/rodent-software/vole/forge/config"
+)
+
+func artifactWorkflow() map[string]string {
+	return workflowFile(`version: 1
+jobs:
+  build:
+    steps:
+      - name: build two files
+        run: mkdir -p dist && printf 'binary bytes\n' > dist/tool-linux && printf 'notes\n' > dist/NOTES.txt
+    artifacts:
+      - path: dist/*
+`)
+}
+
+func TestWorkflowArtifactsArePublished(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, artifactWorkflow())
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning })
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
+	}
+	arts, err := f.srv.Runs.Artifacts(done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 2 || arts[0].Name != "NOTES.txt" || arts[1].Name != "tool-linux" {
+		t.Fatalf("published %+v, want the two files from dist/", arts)
+	}
+
+	// The run page names them, so a download has a description of its build.
+	code, page := f.get("/r/" + f.repo + "/runs/" + done.ID)
+	if code != 200 {
+		t.Fatalf("run page = %d", code)
+	}
+	for _, want := range []string{"tool-linux", "NOTES.txt", "download", done.Job} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("run page does not show %q:\n%s", want, page)
+		}
+	}
+
+	// The bytes come back out of the store, with the object id as the validator.
+	url := f.http.URL + "/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux"
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "binary bytes\n" {
+		t.Fatalf("artifact download = %d %q", resp.StatusCode, body)
+	}
+	if got, want := resp.Header.Get("ETag"), `"`+arts[1].OID+`"`; got != want {
+		t.Fatalf("ETag = %q, want %q", got, want)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("Content-Disposition = %q", cd)
+	}
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set("If-None-Match", `"`+arts[1].OID+`"`)
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional artifact request = %d, want 304", again.StatusCode)
+	}
+
+	if code, _ := f.get("/r/" + f.repo + "/runs/" + done.ID + "/artifacts/nope"); code != 404 {
+		t.Fatalf("unknown artifact = %d, want 404", code)
+	}
+	// The repository page links the run, so the artifacts are reachable by clicking.
+	if _, repoPage := f.get("/r/" + f.repo); !strings.Contains(repoPage, "/runs/"+done.ID) {
+		t.Fatalf("repository page does not link the run:\n%s", repoPage)
+	}
+}
+
+// TestRunArtifactsSurviveTheSweep pins the reachability rule: nothing in git names
+// a build output, so the run queue is the only thing keeping it.
+func TestRunArtifactsSurviveTheSweep(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+	work := workRepo(t, artifactWorkflow())
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+	arts, err := f.srv.Runs.Artifacts(done.ID)
+	if err != nil || len(arts) == 0 {
+		t.Fatalf("no artifacts to protect: %+v %v", arts, err)
+	}
+
+	oids, err := f.srv.Runs.ArtifactOIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := forge.GC(forge.GCOptions{
+		Repos:   []forge.GCRepo{{Name: f.repo, Dir: filepath.Join(f.cfg.ReposDir(), f.repo+".git")}},
+		Store:   f.srv.LFS,
+		RunOIDs: oids,
+		Now:     time.Now().Add(48 * time.Hour), // past every grace period
+	})
+	if err != nil {
+		t.Fatalf("gc: %v", err)
+	}
+	for _, a := range arts {
+		if !f.srv.LFS.Has(f.repo, a.OID) {
+			t.Fatalf("gc swept run artifact %q (%+v)", a.Name, res)
+		}
+	}
+}
+
+func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	// Deliberately not published: an anonymous reader may not see it exists.
+	work := workRepo(t, artifactWorkflow())
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+
+	for _, path := range []string{
+		"/r/" + f.repo + "/runs/" + done.ID,
+		"/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
+	} {
+		if code, _ := f.get(path); code != 404 {
+			t.Fatalf("%s on a private repo = %d, want 404", path, code)
+		}
+	}
+}

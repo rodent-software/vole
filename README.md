@@ -128,6 +128,27 @@ so tell it once if the web is served through a proxy or another address:
 public_url = "https://forge.example.com"   # optional; the CLI prints links to it
 ```
 
+## Extending Vole
+
+The forge is also a Go library. The public packages are grouped by
+responsibility, and a tool can talk to an instance or embed one without shelling
+out to `vole`:
+
+- `client` — the clone side: metadata branch writes, the roster and `whoami`
+  SSH verbs, object transfer, review helpers, and site deploys
+- `core/id`, `core/git`, `core/lfs` — shared primitives and storage
+- `forge` — instance lifecycle and administration; `forge/config`,
+  `forge/identity`, `forge/access`, `forge/repo`, and `forge/index` are its stores
+- `metadata` — everything on `refs/heads/vole`: issues, requests, releases,
+  comments, approvals, and their validation
+- `ci` — workflow validation and the queue (`ci/runs`); `ci/agent` is the
+  embeddable CI agent, used as `agent.Run`
+- `server` — listeners and wiring; `server/ssh`, `server/githttp`,
+  `server/web`, `server/pages`, and `server/hook` are the edge adapters
+
+`cmd/vole` stays a CLI: it parses git-style flags, chooses a command, and prints
+the result. Logic that more than one caller needs lives in the packages above.
+
 ## Filing an issue
 
 An issue is one file on the `vole` branch. No client tooling is required:
@@ -197,8 +218,9 @@ clone.
 
 Options follow git's conventions: `--long value`, `--long=value`, `-o value`,
 `-ovalue`, repeatable `-l`, `--` to end option parsing, and `-h` for usage.
-Options come before arguments — `vole issue comment -m text <id>`, not the other
-way round — and a usage mistake exits 129, as git does.
+Options may come before or after arguments, as in git itself — both
+`vole issue comment -m text <id>` and `vole issue comment <id> -m text` work — and a
+usage mistake exits 129, as git does.
 
 The CLI writes the files, commits to the `issues` branch, validates locally and
 pushes. Its author is the account your key resolves to — the CLI asks the instance

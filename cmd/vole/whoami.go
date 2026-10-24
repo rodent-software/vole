@@ -10,6 +10,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/rodent-software/vole/client"
 )
 
 func whoamiUsage() string {
@@ -34,7 +36,7 @@ func cmdWhoami(args []string) error {
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])
 	}
-	dir, err := currentGitDir()
+	dir, err := client.CurrentGitDir()
 	if err != nil {
 		return err
 	}
@@ -42,7 +44,7 @@ func cmdWhoami(args []string) error {
 	if remote == "" {
 		remote = "origin"
 	}
-	a, err := askIdentity(dir, remote)
+	a, err := client.AskIdentity(dir, remote)
 	if err != nil {
 		return err
 	}

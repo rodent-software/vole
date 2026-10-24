@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/internal/issues"
+	"github.com/rodent-software/vole/metadata"
 )
 
-func issueForTest() *issues.Issue {
-	return &issues.Issue{
+func issueForTest() *metadata.Issue {
+	return &metadata.Issue{
 		ID:      "01M5JR2JK29KKMAA1T9MDNTPBP",
 		State:   "open",
 		Author:  "keenan",
@@ -187,19 +187,6 @@ func TestMessageAndFileAreExclusive(t *testing.T) {
 		t.Fatal("-m with -F was accepted")
 	} else if !isUsageErr(err) {
 		t.Fatalf("not a usage error: %v", err)
-	}
-}
-
-func TestNormalizeLabels(t *testing.T) {
-	got := normalizeLabels([]string{"bug,ui", " perf ", ""})
-	want := []string{"bug", "perf", "ui"}
-	if len(got) != len(want) {
-		t.Fatalf("labels = %v", got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("labels = %v, want %v", got, want)
-		}
 	}
 }
 

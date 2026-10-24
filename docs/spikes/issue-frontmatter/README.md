@@ -21,7 +21,7 @@ go run . -mode diffs -no-updated   # same, with the updated field dropped
 `-mode diffs` initialises a throwaway git repo per format, commits the same edit
 sequence, and counts what `git diff --numstat` reports — not what the writer
 believes it wrote. The JSON side reproduces the `meta` struct in
-`internal/issues/issues.go` — field order, `omitempty` set, two-space
+`metadata/issues.go` — field order, `omitempty` set, two-space
 `MarshalIndent` — so the numbers describe the format that ships.
 
 ## Results: changed lines per edit
@@ -190,9 +190,9 @@ Repro: run vole.
   `author`, `created`) and should move in the same change, or the branch has two
   dialects.
 
-Touched by that change: `internal/issues/{issues,write}.go`,
-`internal/requests/requests.go`, the path whitelist and hook messages in
-`internal/hook/hook.go`, the format text in `internal/web/templates.go`, the CLI
+Touched by that change: `metadata/{issues,issue_write}.go`,
+`metadata/requests.go`, the path whitelist and hook messages in
+`server/hook/hook.go`, the format text in `server/web/templates.go`, the CLI
 sugar in `cmd/`, and the tree fixtures in the tests.
 
 Not settled here: existing issues on a live instance need either a one-shot

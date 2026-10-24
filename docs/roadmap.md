@@ -269,7 +269,7 @@ request were editing its body or approving it.
 about, on either side of the diff:
 
 ```
-path: internal/hook/hook.go
+path: server/hook/hook.go
 side: new            # new = the head's file, old = the merge base's
 line: 412
 blob: 3f2a…          # the id of the content reviewed
@@ -806,8 +806,8 @@ when they are cut, binary files are named rather than faked, and every line is e
 execute. A repository's README renders on its home page, and markdown blobs render as
 markdown, through the same sanitiser issues use.
 
-✅ **Slice 2 — releases are tags, on the web.** `internal/gitx/tags.go` lists
-`refs/tags` peeled to the commits they name, and `internal/web/releases.go` renders
+✅ **Slice 2 — releases are tags, on the web.** `core/git/tags.go` lists
+`refs/tags` peeled to the commits they name, and `server/web/releases.go` renders
 them: `/r/<repo>/releases` lists every tag and labels the lightweight ones, and
 `/r/<repo>/releases/<tag>` shows the tag message as notes (through the same markdown
 sanitiser as every other pushed body), the commits since the previous release, and two
@@ -973,8 +973,8 @@ Releases: decisions and what is left. Design settled by
   says. **Drafts are dropped with it** — a release becomes visible when its tag does, and
   attaching artifacts to a tag nobody has announced yet is the draft.
 - **An artifact is a literal LFS pointer blob** at `releases/<tag>/<name>`. Measured:
-  `gc.Run` marks only blobs that `lfs.ParsePointer` accepts (`internal/gc/gc.go:84`)
-  and walks them from `rev-list --objects --all` (`internal/gitx/gitx.go:705`), which
+  `forge.GC` marks only blobs that `lfs.ParsePointer` accepts (`forge/gc.go:84`)
+  and walks them from `rev-list --objects --all` (`core/git/git.go:705`), which
   includes `refs/heads/vole` — so published artifacts are reachable with **no GC
   change** — and `pre-receive` pointer hygiene already checks the oid and the size at
   the boundary. A JSON array of sha256 strings would parse as no pointer, count as

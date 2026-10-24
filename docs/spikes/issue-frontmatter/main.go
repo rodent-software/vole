@@ -346,7 +346,7 @@ type issue struct {
 	Body    string
 }
 
-// jsonMeta mirrors internal/issues/meta exactly, including omitempty and the
+// jsonMeta mirrors issues/meta exactly, including omitempty and the
 // 200-byte title limit the real writer applies.
 type jsonMeta struct {
 	Title     string   `json:"title"`

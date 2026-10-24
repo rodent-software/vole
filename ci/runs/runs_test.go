@@ -1,0 +1,725 @@
+package runs
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "runs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func run(id, repo string, created time.Time) Run {
+	return Run{
+		ID: id, Repo: repo, Ref: "refs/heads/main", Branch: "main",
+		SHA:      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Workflow: ".vole/workflows/ci.yaml", WorkflowSHA: "bbbb",
+		Job: "test", Created: created,
+		Steps: []Step{{Name: "build", Run: "true", Timeout: "1m0s"}},
+	}
+}
+
+// A parked lease is woken by a queue write, not by asking again: the channel closes
+// after the row is committed, so the waiter that loses the race still sees the work.
+func TestQueuingWorkWakesTheParked(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	wake := s.Work()
+
+	if _, err := s.Enqueue(run("1", "demo", time.Now().UTC()), nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("queueing a run did not wake the lease")
+	}
+
+	// Every waiter holds the channel from before its own attempt, so the next wake-up
+	// has to be a fresh one rather than a closed channel an old waiter left behind.
+	next := s.Work()
+	select {
+	case <-next:
+		t.Fatal("the wake-up channel stayed closed after the queue was read")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A duplicate enqueue adds no work, so it must not wake anyone.
+func TestADuplicateEnqueueDoesNotWakeTheParked(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	wake := s.Work()
+	if created, err := s.Enqueue(run("2", "demo", now), nil); err != nil || created {
+		t.Fatalf("a duplicate push was queued again: %v %v", created, err)
+	}
+	select {
+	case <-wake:
+		t.Fatal("a duplicate enqueue woke the lease")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// jobRun is run() with the fields a lease test needs to tell two jobs apart.
+func jobRun(id, repo, job string, created time.Time) Run {
+	r := run(id, repo, created)
+	r.Job = job
+	return r
+}
+
+// A newer tip retires the queued builds of the older one, and nothing else: a job
+// that is already running keeps running, and another ref's queue is untouched.
+func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	// The running job, then the stale one and one on another ref. The lease takes the
+	// oldest, so the job that must survive cancellation is queued first.
+	running := jobRun("3", "demo", "running", now)
+	running.SHA = strings.Repeat("c", 40)
+	if _, err := s.Enqueue(running, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	old := jobRun("1", "demo", "old", now)
+	if _, err := s.Enqueue(old, nil); err != nil {
+		t.Fatal(err)
+	}
+	other := jobRun("2", "demo", "other-ref", now)
+	other.Ref = "refs/heads/next"
+	if _, err := s.Enqueue(other, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.CancelSuperseded("demo", "refs/heads/main", strings.Repeat("b", 40), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("canceled %d run(s), want only the stale queued one", n)
+	}
+	if got, _ := s.Get("1"); got.Status != StatusCanceled {
+		t.Fatalf("the superseded run is %q, want %q", got.Status, StatusCanceled)
+	}
+	if got, _ := s.Get("2"); got.Status != StatusQueued {
+		t.Fatalf("a run on another ref was %q", got.Status)
+	}
+	if got, _ := s.Get("3"); got.Status != StatusRunning {
+		t.Fatalf("a running job was %q: canceling must not interrupt a build", got.Status)
+	}
+}
+
+// One repository's push burst must not occupy every runner on the instance: the lease
+// serves the repository with the least work in flight, then the oldest job in it.
+func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	t0 := time.Now().UTC()
+	// The busy repository's jobs are older, so age alone would hand both out first.
+	for i, id := range []string{"1", "2"} {
+		if _, err := s.Enqueue(jobRun(id, "busy", "job"+id, t0.Add(time.Duration(i)*time.Second)), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Enqueue(jobRun("3", "quiet", "job3", t0.Add(2*time.Second)), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	repos := []string{"busy", "quiet"}
+	first, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
+	if err != nil || first == nil {
+		t.Fatalf("first lease: %v %v", first, err)
+	}
+	if first.ID != "1" {
+		t.Fatalf("first lease took %s/%s, want the oldest job of the busiest-tied repository", first.Repo, first.ID)
+	}
+	second, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
+	if err != nil || second == nil {
+		t.Fatalf("second lease: %v %v", second, err)
+	}
+	if second.ID != "3" {
+		t.Fatalf("second lease took %s/%s; the quiet repository should be served while the busy one works",
+			second.Repo, second.ID)
+	}
+
+	// Without a cap, what is left is the busy repository's second job: ordering is the
+	// only fairness there is.
+	third, err := s.Lease(LeaseRequest{Owner: "runner", Repos: repos, TTL: time.Minute, MaxPerRepo: 0}, t0.Add(3*time.Second))
+	if err != nil || third == nil || third.ID != "2" {
+		t.Fatalf("third lease = %+v, %v; want the busy repository's second job", third, err)
+	}
+}
+
+// A per-repository cap bounds one repository's footprint without starving the others.
+// Ordering already stops a burst taking the whole fleet; the cap is for when the bound
+// itself is what an operator wants.
+func TestPerRepoCapBoundsOneRepositoryAndResumesWhenASlotFrees(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	t0 := time.Now().UTC()
+	// Two jobs in each repository, so a cap of 1 leaves work waiting on both sides and
+	// "no job" cannot be mistaken for "no work".
+	for _, r := range []struct{ repo, id string }{
+		{"busy", "1"}, {"busy", "2"}, {"quiet", "3"}, {"quiet", "4"},
+	} {
+		if _, err := s.Enqueue(jobRun(r.id, r.repo, "job"+r.id, t0), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repos := []string{"busy", "quiet"}
+	at := t0.Add(time.Second)
+
+	first, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at)
+	if err != nil || first == nil || first.Repo != "busy" {
+		t.Fatalf("first lease = %+v, %v; want the busy repository, which was queued first", first, err)
+	}
+	// The other repository is still served: a cap skips a saturated repository, it does
+	// not stop the lease dead.
+	second, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at)
+	if err != nil || second == nil || second.Repo != "quiet" {
+		t.Fatalf("second lease = %+v, %v; the quiet repository should be served", second, err)
+	}
+	// Both are at their cap, so a third runner gets nothing — even though two jobs wait.
+	if third, err := s.Lease(LeaseRequest{Owner: "runner-c", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at); err != nil {
+		t.Fatal(err)
+	} else if third != nil {
+		t.Fatalf("a third lease took %s/%s; both repositories are at the cap of 1", third.Repo, third.ID)
+	}
+
+	// A job finishing frees a slot, and the waiting job of that same repository is now
+	// leasable. The wake-up is the other half of that promise: a runner parked on the
+	// cap must not have to wait out its whole lease to notice.
+	wake := s.Work()
+	if _, err := s.Finish(first.ID, "runner-a", 0, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("finishing a job released a slot without waking the parked lease")
+	}
+	fourth, err := s.Lease(LeaseRequest{Owner: "runner-c", Repos: repos, TTL: time.Minute, MaxPerRepo: 1}, at.Add(time.Second))
+	if err != nil || fourth == nil {
+		t.Fatalf("the freed slot was not leasable: %+v, %v", fourth, err)
+	}
+	if fourth.Repo != "busy" {
+		t.Fatalf("leased %s/%s after busy freed a slot, want the busy repository's waiting job",
+			fourth.Repo, fourth.ID)
+	}
+
+	// The cap counts running jobs, so a job that merely waits does not count against it.
+	if depth, err := s.QueueByRepo(); err != nil {
+		t.Fatal(err)
+	} else if depth["busy"].Running != 1 || depth["busy"].Queued != 0 {
+		t.Fatalf("busy depth = %+v, want the finished one replaced and nothing queued", depth["busy"])
+	}
+}
+
+func TestEnqueueIsIdempotent(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	created, err := s.Enqueue(run("1", "demo", now), nil)
+	if err != nil || !created {
+		t.Fatalf("first enqueue: %v %v", created, err)
+	}
+	// The spool can be read twice after a crash; the same push must not run twice.
+	created, err = s.Enqueue(run("2", "demo", now), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created {
+		t.Fatal("a duplicate push event queued a second run")
+	}
+	list, _ := s.Recent("demo", 10)
+	if len(list) != 1 {
+		t.Fatalf("%d runs, want 1", len(list))
+	}
+}
+
+func TestLeaseHandsOutEachJobOnce(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now)
+	if err != nil || first == nil {
+		t.Fatalf("lease: %v %v", first, err)
+	}
+	if first.Attempts != 1 || first.Status != StatusRunning {
+		t.Fatalf("leased run = %+v", first)
+	}
+	// Nothing left for a second agent.
+	second, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != nil {
+		t.Fatalf("the same job was leased twice: %+v", second)
+	}
+	// A runner only sees repositories it was given.
+	if other, _ := s.Lease(LeaseRequest{Owner: "runner-c", Repos: []string{"other"}, TTL: time.Minute, MaxPerRepo: 0}, now); other != nil {
+		t.Fatalf("leased a job outside the runner's repositories: %+v", other)
+	}
+}
+
+func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Heartbeat("1", "runner-b", time.Minute, now); err != nil || ok {
+		t.Fatalf("a stranger extended the lease: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Finish("1", "runner-b", 0, now); err != nil || ok {
+		t.Fatalf("a stranger finished the run: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.RecordLog("1", "runner-b", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+		t.Fatalf("a stranger recorded a log: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Heartbeat("1", "runner-a", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
+		t.Fatalf("the owner could not heartbeat: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.Finish("1", "runner-a", 3, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("the owner could not finish: ok=%v err=%v", ok, err)
+	}
+	got, _ := s.Get("1")
+	if got.Status != StatusFailed || got.ExitCode != 3 {
+		t.Fatalf("finished run = %+v", got)
+	}
+	// Nothing writes log text into the queue any more: the bytes belong to the
+	// runner that uploaded them.
+	if got.Log != "" || got.LogOID != "" {
+		t.Fatalf("a finished run carries log text or an oid nobody recorded: %+v", got)
+	}
+	if ok, err := s.RecordLog("1", "runner-a", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+		t.Fatalf("a finished run accepted a log: ok=%v err=%v", ok, err)
+	}
+}
+
+// The machine is part of a finished attempt, mirrored under the same rule as the log
+// and the artifacts: only the runner that still holds the lease may record it, and a
+// finished run takes nothing. An empty pair is accepted, because a record written by a
+// build that does not know the machine is still a valid record.
+func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get("1"); got.OS != "" || got.Arch != "" {
+		t.Fatalf("a fresh run names a machine: %q/%q", got.OS, got.Arch)
+	}
+	// A runner that lost the race must not leave a claim behind.
+	if ok, err := s.RecordMachine("1", "runner-b", "openbsd", "riscv64"); err != nil || ok {
+		t.Fatalf("a stranger recorded a machine: ok=%v err=%v", ok, err)
+	}
+	if ok, err := s.RecordMachine("1", "runner-a", "linux", "arm64"); err != nil || !ok {
+		t.Fatalf("the lease holder could not record a machine: ok=%v err=%v", ok, err)
+	}
+	got, err := s.Get("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OS != "linux" || got.Arch != "arm64" {
+		t.Fatalf("machine = %q/%q, want linux/arm64", got.OS, got.Arch)
+	}
+	// It survives the lease ending, and the finish itself does not clear it.
+	if _, err := s.Finish("1", "runner-a", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get("1"); got.OS != "linux" || got.Arch != "arm64" {
+		t.Fatalf("machine after finishing = %q/%q", got.OS, got.Arch)
+	}
+	if ok, err := s.RecordMachine("1", "runner-a", "plan9", "386"); err != nil || ok {
+		t.Fatalf("a finished run accepted a machine: ok=%v err=%v", ok, err)
+	}
+}
+
+// TestLogsAreRecordedPerAttempt: a job that kills a runner is requeued, and the
+// log of the attempt that died is the one somebody wants to read. So a log is named
+// per attempt, the newest one is what a reader gets by default, and the sweep sees
+// every one of them.
+func TestLogsAreRecordedPerAttempt(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Repeat("a1", 32)
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RecordLog("1", "runner-a", first, 100, now); err != nil || !ok {
+		t.Fatalf("recording attempt 1: %v %v", ok, err)
+	}
+	// The runner dies; the job goes back and a second attempt runs.
+	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	second := strings.Repeat("b2", 32)
+	if ok, err := s.RecordLog("1", "runner-b", second, 200, now.Add(2*time.Minute)); err != nil || !ok {
+		t.Fatalf("recording attempt 2: %v %v", ok, err)
+	}
+	if _, err := s.Finish("1", "runner-b", 0, now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, err := s.AttemptLogs("1")
+	if err != nil || len(logs) != 2 {
+		t.Fatalf("logs = %+v, %v", logs, err)
+	}
+	if logs[0].Attempt != 1 || logs[0].OID != first || logs[1].Attempt != 2 || logs[1].OID != second {
+		t.Fatalf("logs are not per attempt, oldest first: %+v", logs)
+	}
+	// A reader wants the newest, and the sweep must keep both.
+	got, err := s.Get("1")
+	if err != nil || got.LogOID != second {
+		t.Fatalf("LogOID = %q, want the newest attempt", got.LogOID)
+	}
+	logsByRepo, err := s.LogOIDs()
+	if err != nil || len(logsByRepo["demo"]) != 2 {
+		t.Fatalf("sweep roots = %v, %v", logsByRepo, err)
+	}
+	// Recording the same attempt twice replaces the pointer rather than failing.
+	if ok, err := s.RecordLog("1", "runner-b", first, 100, now.Add(3*time.Minute)); err != nil || ok {
+		t.Fatalf("a finished run accepted a re-record: %v %v", ok, err)
+	}
+}
+
+// TestExpiredLeaseIsRequeued is the recovery path: the runner died, so the job goes
+// back for somebody else rather than sitting in "running" forever.
+func TestExpiredLeaseIsRequeued(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	// Before expiry nothing happens.
+	if back, failed, err := s.RequeueExpired(now.Add(30 * time.Second)); err != nil || back != 0 || failed != 0 {
+		t.Fatalf("requeued %d, failed %d, err %v", back, failed, err)
+	}
+	// After expiry the job is queued again.
+	if back, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil || back != 1 {
+		t.Fatalf("requeued %d, err %v", back, err)
+	}
+	again, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute))
+	if err != nil || again == nil {
+		t.Fatalf("the requeued job was not leasable: %v %v", again, err)
+	}
+	if again.Attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", again.Attempts)
+	}
+}
+
+// TestRunThatKeepsDyingIsFailed: a job that kills every runner must not cycle
+// forever.
+func TestRunThatKeepsDyingIsFailed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < MaxAttempts; i++ {
+		at := now.Add(time.Duration(i) * time.Hour)
+		leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, at)
+		if err != nil || leased == nil {
+			t.Fatalf("lease %d: %v %v", i, leased, err)
+		}
+		if _, _, err := s.RequeueExpired(at.Add(10 * time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := s.Get("1")
+	if got.Status != StatusFailed {
+		t.Fatalf("status after %d deaths = %s, want failed", MaxAttempts, got.Status)
+	}
+	if got.Attempts != MaxAttempts {
+		t.Fatalf("attempts = %d", got.Attempts)
+	}
+}
+
+func TestSpoolIsOrderedAndConsumable(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "spool")
+	for _, repo := range []string{"a", "b", "c"} {
+		if err := WriteSpool(dir, Event{Repo: repo, Ref: "refs/heads/main", New: "aaaa"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := Next(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("%d entries, want 3", len(entries))
+	}
+	for i, want := range []string{"a", "b", "c"} {
+		if entries[i].Event.Repo != want {
+			t.Fatalf("entry %d = %q, want %q", i, entries[i].Event.Repo, want)
+		}
+	}
+	for _, e := range entries {
+		if err := Done(e.Path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, _ := Next(dir); len(left) != 0 {
+		t.Fatalf("%d entries left after Done", len(left))
+	}
+}
+
+// TestArtifactsNeedTheLease pins the rule that an output belongs to the attempt
+// that is still running: a runner that lost the job must not attach files to it.
+func TestArtifactsNeedTheLease(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	arts := []Artifact{{Name: "tool-linux", OID: strings.Repeat("ab", 32), Size: 12}}
+
+	ok, err := s.RecordArtifacts("1", "runner-b", arts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatal("a runner that does not hold the lease recorded artifacts")
+	}
+	ok, err = s.RecordArtifacts("1", "runner-a", arts)
+	if err != nil || !ok {
+		t.Fatalf("the lease holder could not record artifacts: %v %v", ok, err)
+	}
+
+	got, err := s.Artifacts("1")
+	if err != nil || len(got) != 1 || got[0].Name != "tool-linux" || got[0].Size != 12 {
+		t.Fatalf("artifacts = %+v, %v", got, err)
+	}
+	// The sweep asks for every object a run names, grouped by the repository that can
+	// serve it: an object is only fetchable through the repository that owns it.
+	oids, err := s.ArtifactOIDs()
+	if err != nil || len(oids["demo"]) != 1 || oids["demo"][0] != arts[0].OID {
+		t.Fatalf("artifact oids = %v, %v", oids, err)
+	}
+
+	// A retry of the same name replaces the row rather than duplicating it.
+	if _, err := s.RecordArtifacts("1", "runner-a",
+		[]Artifact{{Name: "tool-linux", OID: strings.Repeat("cd", 32), Size: 99}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Artifacts("1")
+	if len(got) != 1 || got[0].Size != 99 {
+		t.Fatalf("after a retry: %+v", got)
+	}
+
+	// Once the run is finished the lease is gone, so nothing may be attached.
+	if _, err := s.Finish("1", "runner-a", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RecordArtifacts("1", "runner-a", arts); err != nil || ok {
+		t.Fatalf("a finished run accepted artifacts: %v %v", ok, err)
+	}
+}
+
+// TestTagRunsDoNotDecideBranchChecks pins a subtle one: the gate asks "did every job
+// pass for this sha", and a tag pushed on a branch tip produces a *second* run with the
+// same sha. If ForSHA counted it, a release build could satisfy — or break — the
+// required checks of the branch that was pushed.
+func TestTagRunsDoNotDecideBranchChecks(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	branchRun := run("1", "demo", now)
+
+	tagRun := run("2", "demo", now)
+	tagRun.Ref = "refs/tags/v1.0.0"
+	tagRun.Branch = ""
+	tagRun.Tag = "v1.0.0"
+	tagRun.TagAnnotated = true
+
+	for _, r := range []Run{branchRun, tagRun} {
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ForSHA("demo", branchRun.SHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("ForSHA returned %d runs, want the branch run only: %+v", len(got), got)
+	}
+	if r := got[Key(branchRun.Workflow, branchRun.Job)]; r == nil || r.ID != branchRun.ID {
+		t.Fatalf("ForSHA picked %+v, want the branch run", r)
+	}
+
+	// The tag fields survive a round trip, which is how the runner learns what it is
+	// publishing.
+	stored, err := s.Get("2")
+	if err != nil || stored == nil {
+		t.Fatal(err)
+	}
+	if stored.Tag != "v1.0.0" || !stored.TagAnnotated || stored.Branch != "" {
+		t.Fatalf("stored tag run = %+v", stored)
+	}
+}
+
+// runs-on is a set difference, not a preference: a job that asks for linux must not run
+// on a machine that is not linux. These cases pin the four ways that can go — a job
+// with no requirement, an exact match, a runner missing one of several labels, and a
+// runner carrying labels the job never asked for (which is not a match problem).
+func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	// Two jobs in the same repository: one that asks for nothing, one that asks for two
+	// labels. Same repo, so only the labels can tell them apart.
+	anyJob := jobRun("1", "demo", "free", now)
+	anyJob.Created = now.Add(-time.Minute) // older, so it would be handed out first
+	if _, err := s.Enqueue(anyJob, nil); err != nil {
+		t.Fatal(err)
+	}
+	pinned := jobRun("2", "demo", "pinned", now)
+	if _, err := s.Enqueue(pinned, []string{"linux", "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A runner with no labels takes the job that asks for nothing, and only that one.
+	got, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || got == nil {
+		t.Fatalf("an unlabelled runner could not take a job that asks for nothing: %v %v", got, err)
+	}
+	if got.ID != anyJob.ID {
+		t.Fatalf("an unlabelled runner took %q, which asked for labels", got.Job)
+	}
+	if again, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
+		t.Fatal(err)
+	} else if again != nil {
+		t.Fatalf("an unlabelled runner took %q, which asked for linux and arm64", again.Job)
+	}
+
+	// One of the two labels is not enough.
+	if half, err := s.Lease(LeaseRequest{
+		Owner: "half", Repos: []string{"demo"}, Labels: []string{"linux"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if half != nil {
+		t.Fatalf("a runner with only linux took a job that also asks for arm64: %q", half.Job)
+	}
+
+	// The wrong label is not enough either, and carrying others does not help.
+	if wrong, err := s.Lease(LeaseRequest{
+		Owner: "wrong", Repos: []string{"demo"}, Labels: []string{"darwin", "x86_64"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if wrong != nil {
+		t.Fatalf("a runner with unrelated labels took a linux/arm64 job: %q", wrong.Job)
+	}
+
+	// Both labels, plus one the job never asked for: extra labels are not a mismatch.
+	right, err := s.Lease(LeaseRequest{
+		Owner: "right", Repos: []string{"demo"}, Labels: []string{"linux", "arm64", "ssd"},
+		TTL: time.Minute,
+	}, now)
+	if err != nil || right == nil {
+		t.Fatalf("a matching runner found nothing: %v %v", right, err)
+	}
+	if right.ID != pinned.ID {
+		t.Fatalf("a matching runner took %q, want the job that asked for its labels", right.Job)
+	}
+}
+
+// A newer tip and a rebuild must not lose what a job asked for: labels are pinned at
+// enqueue, so a queued job whose workflow is edited afterwards still needs the machine
+// it was queued for.
+func TestLabelsArePinnedAtEnqueue(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := jobRun("1", "demo", "pinned", now)
+	if _, err := s.Enqueue(r, []string{"linux"}); err != nil {
+		t.Fatal(err)
+	}
+	// The same push ingested twice (a spool read after a crash) must not duplicate or
+	// drop the labels.
+	if created, err := s.Enqueue(r, []string{"linux"}); err != nil || created {
+		t.Fatalf("a duplicate enqueue: created=%v err=%v", created, err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM run_labels WHERE run_id = ?`, r.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("%d label row(s) for one run, want 1", n)
+	}
+	// And the pin is what the lease consults, not anything re-read later.
+	if got, err := s.Lease(LeaseRequest{
+		Owner: "other", Repos: []string{"demo"}, Labels: []string{"darwin"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if got != nil {
+		t.Fatalf("a darwin runner took a job pinned to linux: %q", got.Job)
+	}
+}
+
+// Deleting a repository takes its queued runs' labels with it: run_labels has no foreign
+// key, so an explicit delete is the only thing standing between the table and orphans
+// that no row can ever name.
+func TestForgettingARepositoryDropsItsLabels(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := jobRun("1", "demo", "pinned", now)
+	if _, err := s.Enqueue(r, []string{"linux", "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetRepo("demo"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM run_labels WHERE run_id = ?`, r.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d label row(s) survived the repository being forgotten", n)
+	}
+}

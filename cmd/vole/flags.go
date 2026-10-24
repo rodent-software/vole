@@ -10,8 +10,7 @@ import (
 //
 //   - options take `--long=value`, `--long value`, `-ovalue` or `-o value`;
 //   - short options are never bundled (`-ab` is not `-a -b`);
-//   - options come before arguments, and an option after an argument is an
-//     error rather than something to guess about;
+//   - options may appear before or after arguments, as in git itself;
 //   - `--` (or `--end-of-options`) ends option parsing;
 //   - `-h` prints the subcommand's usage.
 //
