@@ -36,7 +36,7 @@ func testCredential(t *testing.T, label string) Credential {
 func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 func TestNewInviteSupersedesTheOldOne(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	_, first, err := s.CreateWithInvite("alice", "operator", time.Hour)
+	_, first, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestNewInviteSupersedesTheOldOne(t *testing.T) {
 func TestExpiredInviteIsInvalid(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	_, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
+	_, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestExpiredInviteIsInvalid(t *testing.T) {
 func TestPasskeyOnlyAccountSurvivesReopen(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestUpdatePasskeyCounterAndRemove(t *testing.T) {
 func TestRetireEndsInvitesAndSessionsAndHidesCredentials(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestCreatePasskeySelfRegistration(t *testing.T) {
 	s := newStore(t)
 	id := "01M5JR2JK29KKMAA1T9MDNTPBP"
 	cred := testCredential(t, "first passkey")
-	a, err := s.CreatePasskey("alice", id, cred, "self-registration")
+	a, err := s.CreatePasskey("alice", "", id, cred, "self-registration")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestCreatePasskeySelfRegistration(t *testing.T) {
 
 	// A second registration for the same name must not leave an account behind.
 	other := "01M5JR2JK29KKMAA1T9MDNTPBQ"
-	if _, err := s.CreatePasskey("alice", other, testCredential(t, "other"), "self-registration"); err == nil {
+	if _, err := s.CreatePasskey("alice", "", other, testCredential(t, "other"), "self-registration"); err == nil {
 		t.Fatal("duplicate name was accepted")
 	}
 	if _, err := s.Find(other); err == nil {

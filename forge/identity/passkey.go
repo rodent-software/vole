@@ -88,8 +88,12 @@ type Invite struct {
 // handle is fixed when the ceremony begins; the row is only written when the
 // authenticator has actually produced a credential, so an abandoned registration
 // reserves no name.
-func (s *Store) CreatePasskey(name, accountID string, cred Credential, actor string) (*Account, error) {
+func (s *Store) CreatePasskey(name, display, accountID string, cred Credential, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	display = strings.TrimSpace(display)
+	if err := ValidateDisplay(display); err != nil {
 		return nil, err
 	}
 	if !id.Valid(accountID) {
@@ -100,7 +104,7 @@ func (s *Store) CreatePasskey(name, accountID string, cred Credential, actor str
 	}
 	now := time.Now().UTC()
 	err := s.mutate("identity.create", actor, accountID, name+" passkey", func(tx *sql.Tx) error {
-		if err := createAccount(tx, name, accountID, now, nil, nil); err != nil {
+		if err := createAccount(tx, name, display, accountID, now, nil, nil); err != nil {
 			return err
 		}
 		return insertCredential(tx, accountID, cred, now)
@@ -114,8 +118,12 @@ func (s *Store) CreatePasskey(name, accountID string, cred Credential, actor str
 // CreateWithInvite creates an account with no SSH key and an enrollment invite
 // in the same transaction. This is how a browser-only account — somebody who
 // files issues but does not push — comes into existence.
-func (s *Store) CreateWithInvite(name, actor string, ttl time.Duration) (*Account, *Invite, error) {
+func (s *Store) CreateWithInvite(name, display, actor string, ttl time.Duration) (*Account, *Invite, error) {
 	if err := ValidateName(name); err != nil {
+		return nil, nil, err
+	}
+	display = strings.TrimSpace(display)
+	if err := ValidateDisplay(display); err != nil {
 		return nil, nil, err
 	}
 	now := time.Now().UTC()
@@ -130,7 +138,7 @@ func (s *Store) CreateWithInvite(name, actor string, ttl time.Duration) (*Accoun
 	inv := &Invite{Token: token, Expires: now.Add(inviteTTL(ttl))}
 	pending := &pendingInvite{tokenHash: tokenHash, expires: inv.Expires, createdBy: actor}
 	err = s.mutate("identity.create", actor, accountID, name+" invite", func(tx *sql.Tx) error {
-		return createAccount(tx, name, accountID, now, nil, pending)
+		return createAccount(tx, name, display, accountID, now, nil, pending)
 	})
 	if err != nil {
 		return nil, nil, err

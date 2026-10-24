@@ -58,7 +58,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		{"other", &f.otherID},
 	} {
 		_, pub := writeKey(t, filepath.Join(dir, u.name))
-		acct, err := ident.Create(u.name, pub, "test")
+		acct, err := ident.Create(u.name, "", pub, "test")
 		if err != nil {
 			t.Fatal(err)
 		}

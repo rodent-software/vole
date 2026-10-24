@@ -151,6 +151,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /auth/invite/begin", w.InviteBegin)
 	mux.HandleFunc("POST /auth/invite/finish", w.InviteFinish)
 	mux.HandleFunc("GET /account", w.AccountPage)
+	mux.HandleFunc("POST /account/display", w.SetAccountDisplay)
 	mux.HandleFunc("POST /account/keys", w.AddAccountKey)
 	mux.HandleFunc("POST /account/keys/remove", w.RemoveAccountKey)
 	mux.HandleFunc("POST /account/passkeys/begin", w.AddPasskeyBegin)

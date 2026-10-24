@@ -36,6 +36,17 @@ with them because they are stored in Git.
    cannot outlive their cookies.
 5. Start `vole serve`.
 
+Release notes for an upgrade: an older `users.db` is upgraded in place when it is
+opened. The `display` column is added, and the retired `user_names` alias table is
+dropped — an account name is fixed at creation now, so there are no former names
+to remember. Take a backup first if you might roll the binary back.
+
+Contributor branches moved from `refs/heads/contrib/<account-id>/` to
+`refs/heads/contrib/<name>/`. Old refs stay in the repository and can still be
+fetched, but only a maintainer can push them; existing change requests still name
+the same head commit. A contributor who wants to keep working pushes the same
+commit under their new folder and opens a request from it.
+
 Large files, CI logs, and build artifacts live in `data/lfs/`. Back that directory
 up too if you need those files. `vole admin gc` treats files reachable from a
 repository, an archived CI log, or a published artifact as things to keep.
@@ -83,6 +94,9 @@ repository's `vole` branch.
   issue, comment, and approval writes; HTTP Git clone remains read-only. There is
   no password store. Restoring an old `users.db` should be followed by
   `vole admin user revoke-sessions --all`.
+- Account names are permanent. They name contributor branches, so an upgrade from
+  a build where names could change keeps each account's current name and forgets
+  the former ones.
 - Open registration creates accounts without email verification. Leave
   `open_registration` off unless the instance is meant to accept public
   contributions.

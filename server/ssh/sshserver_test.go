@@ -82,7 +82,7 @@ func newHarness(t *testing.T) *harness {
 		{"writer", writerPub},
 		{"reader", readerPub},
 	} {
-		acct, err := ident.Create(u.name, u.pub, "test")
+		acct, err := ident.Create(u.name, "", u.pub, "test")
 		if err != nil {
 			t.Fatal(err)
 		}

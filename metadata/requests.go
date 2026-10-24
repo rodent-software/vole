@@ -46,7 +46,7 @@ var (
 type Request struct {
 	ID          string
 	Title       string
-	Author      string // display name at the time of writing
+	Author      string // account name at the time of writing; labels are resolved for display
 	AuthorID    string // account id: what the approval gate compares against
 	Base        string // branch name, e.g. "main"
 	Head        string // commit sha under review

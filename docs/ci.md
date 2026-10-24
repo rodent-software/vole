@@ -41,7 +41,7 @@ file. Editing the workflow later does not change a job that is already queued.
 
 ## Contributor branches
 
-A push to `refs/heads/contrib/<account-id>/...` queues no work by itself. Those
+A push to `refs/heads/contrib/<name>/...` queues no work by itself. Those
 branches contain code from outside the project's maintainer group, and running a
 workflow executes it on a runner. CI is held until a maintainer or admin opens the
 repository page and chooses **Allow CI for this tip** next to the contributor

@@ -5,18 +5,25 @@ Vole has no password database. An account has two kinds of credential:
 - an **SSH key** for Git over SSH and remote administration;
 - a **passkey** for signing in to the browser.
 
-Both resolve to the same permanent account id, so access rules, approvals, and
-audit records do not care which one you used.
+Both resolve to the same account, so access rules, approvals, and audit records
+do not care which one you used.
 
 ## Accounts and keys
 
-An account has a permanent id and a name you can change. Access rules and
-approvals are attached to the permanent id, so renaming an account does not break
-anything.
+An account has three names, and they are not interchangeable:
 
-Names are never reused. When you retire an account, its keys stop working and its
-name stays reserved. An old reference can never silently point at a different
-person.
+- the **name**, chosen when the account is created and fixed for good. It is what
+  your contributor branches are named after (`refs/heads/contrib/<name>/`), so a
+  rename would strand every ref and every author field already written. Keep it.
+- the **display name**, an optional label shown next to your account on requests,
+  issues, approvals and user listings. It can be anything printable and can be
+  changed at any time. Nothing is authorized by it.
+- the **id**, a ULID Vole assigns internally. Access rules and approval files are
+  keyed by it.
+
+Names are never reused: because the account row outlives retirement, retiring
+someone keeps their name attached to them. An old reference can never silently
+point at a different person.
 
 Account data lives in `data/users.db`. It also holds passkeys, one-time
 enrollment links, browser sessions, repository access rules, and file locks.
@@ -26,10 +33,11 @@ take effect without restarting the server.
 
 ```sh
 vole admin user create alice --key ~/.ssh/id_ed25519.pub
+vole admin user create bob --display "Bob Smith" --key bob.pub
 vole admin user add-key alice --key ~/.ssh/id_ed25519_work.pub
 vole admin user list
 vole admin user rm-key alice SHA256:...
-vole admin user rename alice a-alice
+vole admin user display alice "Alice O'Brien"
 vole admin user retire alice
 vole admin user backup backup/users.db
 ```
@@ -38,7 +46,9 @@ vole admin user backup backup/users.db
 `--key` (and with no key on stdin), it creates a browser-only account and prints a
 one-time enrollment link. `user invite` issues a fresh link for an existing
 account. `user add-key` adds another SSH key; use it to rotate credentials
-without changing the account id that access rules and approvals refer to.
+without changing the account that access rules and approvals refer to.
+`user display` sets or clears the label (an empty string clears it); there is no
+command to change the account name.
 
 ## Browser sign-in
 
@@ -70,7 +80,7 @@ vole admin acl default demo contributor
 ```
 
 A registered account can add its own SSH key from **Account**, which is what lets
-it push to `refs/heads/contrib/<account-id>/`. Open registration has no email
+it push to `refs/heads/contrib/<name>/`. Open registration has no email
 verification, so leave it off on a private instance unless you want that policy.
 
 Admins can inspect and revoke sessions:
@@ -129,7 +139,7 @@ accounts.
 |---|---|
 | `none` | No access |
 | `read` | Clone, fetch, and browse the repository |
-| `contributor` | Read, file issues and comments, push only `refs/heads/contrib/<account-id>/*`, and open change requests from those branches |
+| `contributor` | Read, file issues and comments, push only `refs/heads/contrib/<name>/*`, and open change requests from those branches |
 | `maintain` | Everything a contributor can do, plus push shared branches, triage issues, and approve change requests |
 | `admin` | Everything a maintainer can do, plus manage access, push protected branches, override locks, and repair metadata |
 
@@ -175,17 +185,22 @@ vole admin acl runners demo ci-runner-1
 The `contributor` role is for open-source projects that accept outside patches.
 A contributor can read, file issues and comments, and open a change request from
 the browser. Their Git writes are confined to a branch folder named after their
-permanent account id:
+account name:
 
 ```text
-refs/heads/contrib/<account-id>/<branch>
+refs/heads/contrib/<name>/<branch>
 ```
 
-For example, account `01M5JR2JK29KKMAA1T9MDNTPBP` may push
-`refs/heads/contrib/01M5JR2JK29KKMAA1T9MDNTPBP/fix-docs`. They cannot push
-`refs/heads/main`, another account's folder, tags, or the `vole` metadata branch.
-The pre-receive hook checks the namespace, and rebasing or deleting a branch
-inside their own folder is allowed because it is not shared history.
+For example, account `alice` may push `refs/heads/contrib/alice/fix-docs`. They
+cannot push `refs/heads/main`, another account's folder, tags, or the `vole`
+metadata branch. The pre-receive hook checks the namespace, and rebasing or
+deleting a branch inside their own folder is allowed because it is not shared
+history.
+
+The namespace is the account name rather than the internal id, so a ref says
+whose work it is without decoding a ULID. It is also why names are fixed at
+creation: renaming an account would otherwise orphan every branch under its old
+folder. A display name is safe to change because no ref is named after it.
 
 The browser's **Open change request** form lists only the branches the account
 may use as a head. The head commit is resolved from that branch; a contributor

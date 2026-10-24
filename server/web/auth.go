@@ -152,7 +152,7 @@ func (w *Web) page(r *http.Request, title string) Page {
 	p := Page{Title: title}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
-		p.User = pr.account.Name
+		p.User = pr.account.Label()
 		p.AccountID = pr.account.ID
 		p.CSRF = pr.session.CSRF
 	}
@@ -234,6 +234,7 @@ type ceremony struct {
 	AccountID   string
 	InviteToken string
 	Name        string
+	Display     string
 	Label       string
 	Expires     time.Time
 }
@@ -422,7 +423,7 @@ const authJS = `(function(){
           await post('/auth/invite/finish',resp(c));
           location.href='/';
         }else if(form.dataset.auth==='register'){
-          const b=await post('/auth/register/begin',{username:form.username.value.trim()});
+          const b=await post('/auth/register/begin',{username:form.username.value.trim(),display:form.display?form.display.value.trim():''});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/auth/register/finish',resp(c));
           location.href='/';

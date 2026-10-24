@@ -93,11 +93,15 @@ func cmdACL(args []string) error {
 		fmt.Printf("repo:    %s (%s)\n", m.Name, vis)
 		fmt.Printf("default: %s\n", a.Default)
 		for _, p := range a.Principals() {
-			// Entries are account ids; render the current name beside them so a
-			// rename is visible without decoding ULIDs by hand.
+			// Entries are account ids; render the fixed name beside them — with the
+			// display label when there is one — so the list is readable without
+			// decoding ULIDs by hand.
 			name := p
 			if a2, err := st.Identity.Find(p); err == nil {
 				name = a2.Name
+				if a2.Display != "" {
+					name = a2.Display + " (" + a2.Name + ")"
+				}
 			}
 			fmt.Printf("  %-16s %-28s %s\n", name, p, a.Entries[p])
 		}
@@ -111,7 +115,7 @@ func cmdACL(args []string) error {
 		} else {
 			names := make([]string, 0, len(a.Runners))
 			for _, r := range a.Runners {
-				names = append(names, st.Identity.Name(r)+" ("+r+")")
+				names = append(names, st.Identity.Label(r)+" ("+r+")")
 			}
 			fmt.Printf("runners: %s (admins too)\n", strings.Join(names, ", "))
 		}
@@ -311,7 +315,7 @@ func runnerAccount(st *forge.Instance, name string) (string, error) {
 // count".
 func printRunners(st *forge.Instance, a *access.ACL, repo string) {
 	for _, r := range a.Runners {
-		fmt.Printf("runner %-28s %s\n", r, st.Identity.Name(r))
+		fmt.Printf("runner %-28s %s\n", r, st.Identity.Label(r))
 	}
 	if len(a.Runners) > 0 {
 		fmt.Println("(admins may also report CI results)")
@@ -320,7 +324,7 @@ func printRunners(st *forge.Instance, a *access.ACL, repo string) {
 	fmt.Printf("runners: none named; only admins may report CI results for %s\n", repo)
 	for _, p := range a.Principals() {
 		if a.CanReport(p) {
-			fmt.Printf("  admin        %-28s %s\n", p, st.Identity.Name(p))
+			fmt.Printf("  admin        %-28s %s\n", p, st.Identity.Label(p))
 		}
 	}
 }

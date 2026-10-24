@@ -116,7 +116,7 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 		t.Fatalf("login page lost the next path: %s", body)
 	}
 
-	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
+	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 		t.Fatalf("login begin: status=%d body=%v", resp.StatusCode, out)
 	}
 
-	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
+	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,12 +292,12 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 	}
 }
 
-func TestContributorNamespaceAndRequestSurviveRename(t *testing.T) {
+func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
-	contrib, err := f.srv.Identity.Create("contrib", pub, "test")
+	contrib, err := f.srv.Identity.Create("contrib", "", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,8 @@ func TestContributorNamespaceAndRequestSurviveRename(t *testing.T) {
 		t.Fatalf("owner push: %v\n%s", err, errs)
 	}
 	work := workRepo(t, map[string]string{"readme.md": "contribution\n"})
-	headRef := "contrib/" + contrib.ID + "/fix"
+	// The namespace is the account name, chosen at creation and fixed forever.
+	headRef := "contrib/" + contrib.Name + "/fix"
 	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "main:refs/heads/"+headRef); err != nil {
 		t.Fatalf("contributor push: %v\n%s", err, errs)
 	}
@@ -330,9 +331,9 @@ func TestContributorNamespaceAndRequestSurviveRename(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, contrib.ID)
-	// A rename keeps the account id, which is the branch namespace and the ACL
-	// key. The session remains valid, and the request author uses the new name.
-	if _, err := f.srv.Identity.Rename(contrib.ID, "renamed", "test"); err != nil {
+	// The display name is a label: it may change, and neither the branch
+	// namespace, the session, nor an existing request depends on it.
+	if _, err := f.srv.Identity.SetDisplay(contrib.ID, "Contributor Pat", "test"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -360,7 +361,7 @@ func TestContributorNamespaceAndRequestSurviveRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].AuthorID != contrib.ID || list[0].Author != "renamed" || list[0].Base != "main" {
+	if len(list) != 1 || list[0].AuthorID != contrib.ID || list[0].Author != "contrib" || list[0].Base != "main" {
 		t.Fatalf("request = %+v", list)
 	}
 	want, _ := m.Git().RevParse("refs/heads/" + headRef)
@@ -383,7 +384,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_ci_contrib"))
-	contrib, err := f.srv.Identity.Create("ci-contrib", pub, "test")
+	contrib, err := f.srv.Identity.Create("ci-contrib", "", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +412,7 @@ jobs:
 		t.Fatal(err)
 	}
 	head = strings.TrimSpace(head)
-	ref := "contrib/" + contrib.ID + "/ci"
+	ref := "contrib/" + contrib.Name + "/ci"
 	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/"+ref); err != nil {
 		t.Fatalf("contributor push: %v\n%s", err, errs)
 	}
@@ -486,6 +487,16 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid name status = %d, want 400", resp.StatusCode)
 	}
+	// The display name is optional and validated with the same rules the roster
+	// applies, so a form cannot hand the store something it would reject.
+	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie", "display": strings.Repeat("x", 100)})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("overlong display status = %d, want 400", resp.StatusCode)
+	}
+	resp, out = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie", "display": "New Bie"})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("register begin with a display name: status=%d body=%v", resp.StatusCode, out)
+	}
 
 	// An account is not created until the authenticator completes the ceremony.
 	if _, err := f.srv.Identity.Find("newbie"); err == nil {
@@ -552,5 +563,85 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 		if key.Fingerprint == fp {
 			t.Fatal("removed key is still on the account")
 		}
+	}
+}
+
+// TestAccountDisplayNameIsALabelNotAnIdentity: the display name is what pages
+// show, and it may change; the account name is what refs and metadata files were
+// written with, and it may not.
+func TestAccountDisplayNameIsALabelNotAnIdentity(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	// The signed-in person sets their own label; no administrator involved.
+	resp, body := f.browserPost(t, "/account/display", cookie, url.Values{
+		"csrf": {sess.CSRF}, "display": {"Keenan O'Brien"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("set display: status=%d body=%s", resp.StatusCode, body)
+	}
+	a, err := f.srv.Identity.Find(f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != "keenan" || a.Display != "Keenan O'Brien" {
+		t.Fatalf("account = %+v, want name keenan and the display label", a)
+	}
+
+	// Pages show the label; metadata still records the name.
+	if _, body := f.browserGet(t, "/account", cookie); !strings.Contains(body, "Keenan O&#39;Brien") {
+		t.Fatalf("account page does not show the display name: %s", body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Label check"}, "body": {"who wrote this?"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: status=%d body=%s", resp.StatusCode, body)
+	}
+	loc := resp.Header.Get("Location")
+	if _, body := f.browserGet(t, loc, cookie); !strings.Contains(body, "Keenan O&#39;Brien") {
+		t.Fatalf("issue page does not show the display name: %s", body)
+	}
+	iss, err := index.LoadIssue(mustRepo(t, f), strings.TrimPrefix(loc, "/r/"+f.repo+"/issues/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iss.Author != "keenan" {
+		t.Fatalf("issue author = %q; metadata must keep the account name", iss.Author)
+	}
+
+	// A display name is not an identity: it cannot be used to resolve an account.
+	if _, err := f.srv.Identity.Find("Keenan O'Brien"); err == nil {
+		t.Fatal("a display name resolved as an account")
+	}
+	if _, ok := f.srv.Identity.ResolveID("Keenan O'Brien"); ok {
+		t.Fatal("a display name resolved to an account id")
+	}
+
+	// Invalid labels are refused before anything is written, and a write without
+	// the token never reaches the roster.
+	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
+		"csrf": {sess.CSRF}, "display": {strings.Repeat("x", 100)},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("overlong display status = %d, want 400", resp.StatusCode)
+	}
+	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
+		"display": {"forged"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("display without CSRF status = %d, want 403", resp.StatusCode)
+	}
+
+	// Clearing the label falls back to the name.
+	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
+		"csrf": {sess.CSRF}, "display": {""},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("clear display: status=%d", resp.StatusCode)
+	}
+	if a, err := f.srv.Identity.Find(f.ownerID); err != nil || a.Display != "" || a.Label() != "keenan" {
+		t.Fatalf("cleared display = %+v, %v", a, err)
 	}
 }

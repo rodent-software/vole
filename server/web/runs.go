@@ -113,7 +113,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if att != nil {
 		signer = att.Signer
 		if w.Ident != nil {
-			if name := w.Ident.Name(att.Signer); name != "" {
+			if name := w.Ident.Label(att.Signer); name != "" {
 				signer = name
 			}
 		}

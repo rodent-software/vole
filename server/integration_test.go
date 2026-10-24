@@ -110,7 +110,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := ident.Create("keenan", pub, "test")
+	owner, err := ident.Create("keenan", "", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 func (f *fixture) addWriter(t *testing.T) string {
 	t.Helper()
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_writer"))
-	writer, err := f.srv.Identity.Create("wilbur", pub, "test")
+	writer, err := f.srv.Identity.Create("wilbur", "", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2482,11 +2482,11 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 	}
 }
 
-// TestRenameKeepsAccessAndApprovalOwnership is the whole point of putting a
-// stable id on the account: ACL entries and approval files hold the id, so
-// changing a person's name must not change what they may do, nor who owns their
-// past approvals.
-func TestRenameKeepsAccessAndApprovalOwnership(t *testing.T) {
+// TestDisplayNameChangeKeepsAccessAndApprovalOwnership: ACL entries and approval
+// files hold the account id, metadata authors hold the fixed account name, and a
+// display name is only a label — so relabelling a person must not change what
+// they may do, who owns their past approvals, or whose name their comments carry.
+func TestDisplayNameChangeKeepsAccessAndApprovalOwnership(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
@@ -2512,25 +2512,27 @@ func TestRenameKeepsAccessAndApprovalOwnership(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 
-	renamed, err := f.srv.Identity.Rename("wilbur", "robert", "test")
-	if err != nil {
+	if _, err := f.srv.Identity.SetDisplay("wilbur", "Wilbur Wright", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if renamed.ID != f.writerID {
-		t.Fatalf("rename changed the account id: %s -> %s", f.writerID, renamed.ID)
+	if got := f.srv.Identity.Label(f.writerID); got != "Wilbur Wright" {
+		t.Fatalf("label = %q, want the display name", got)
+	}
+	if got := f.srv.Identity.Name(f.writerID); got != "wilbur" {
+		t.Fatalf("name changed to %q; the name is not a display label", got)
 	}
 
-	// Access follows the id: the same key still has write, with a new name.
+	// Access follows the id: the same key still has write, under the same name.
 	issue := f.newMetaRepo(t)
 	issue.key = writerKey
 	if err := issue.apply(map[string]string{
-		"issues/01M5JR2JK29KKMAA1T9MDNTZ01/issue.md": issueFile("after rename", "robert", "open", "2026-10-22T22:00:00Z", nil, ""),
-	}, "issue after rename"); err != nil {
-		t.Fatalf("the renamed account lost its access: %v", err)
+		"issues/01M5JR2JK29KKMAA1T9MDNTZ01/issue.md": issueFile("after display change", "wilbur", "open", "2026-10-22T22:00:00Z", nil, ""),
+	}, "issue after display change"); err != nil {
+		t.Fatalf("the account lost its access: %v", err)
 	}
 
-	// Ownership follows the id too: robert may withdraw the approval he wrote as
-	// wilbur, because the file is named after the account, not the person.
+	// Ownership follows the id too: wilbur may withdraw the approval they wrote,
+	// because the file is named after the account, not the display name.
 	withdraw := f.newMetaRepo(t)
 	withdraw.key = writerKey
 	withdraw.sync()
@@ -2540,11 +2542,11 @@ func TestRenameKeepsAccessAndApprovalOwnership(t *testing.T) {
 	if _, errs, err := runGit(t, withdraw.dir, "add", "-A"); err != nil {
 		t.Fatalf("add: %v: %s", err, errs)
 	}
-	if _, errs, err := runGit(t, withdraw.dir, "commit", "-qm", "withdraw after rename"); err != nil {
+	if _, errs, err := runGit(t, withdraw.dir, "commit", "-qm", "withdraw after display change"); err != nil {
 		t.Fatalf("commit: %v: %s", err, errs)
 	}
 	if _, errs, err := fgit(t, writerKey, withdraw.dir, "push", "origin", "HEAD:refs/heads/vole"); err != nil {
-		t.Fatalf("the renamed account could not withdraw its own approval: %s", errs)
+		t.Fatalf("the account could not withdraw its own approval: %s", errs)
 	}
 }
 
@@ -2564,7 +2566,7 @@ func TestRetiredNameCannotBeReissued(t *testing.T) {
 		t.Fatal(err)
 	}
 	reissue, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_reissued"))
-	if _, err := f.srv.Identity.Create("wilbur", reissue, "test"); err == nil {
+	if _, err := f.srv.Identity.Create("wilbur", "", reissue, "test"); err == nil {
 		t.Fatal("the retired name was reissued")
 	}
 	// And the retired key no longer authenticates.

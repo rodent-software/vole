@@ -105,9 +105,10 @@ func PreReceive(cfg Config) int {
 	}
 
 	actor := strings.TrimSpace(cfg.Actor)
-	// The account id is the authorization identity; the name is only for
-	// messages. ACL entries and approval files are keyed by id, so a rename
-	// changes nothing about what a person may do.
+	// The account id is the authorization identity; the name is what contributor
+	// branches are named after and what messages show. Both come from the SSH key
+	// the server resolved, never from the client. ACL entries and approval files
+	// are keyed by id, so the two answer different questions about the same person.
 	actorID := strings.TrimSpace(cfg.ActorID)
 	if actorID == "" {
 		actorID = actor // tolerate callers that only set a name (tests, manual runs)
@@ -116,9 +117,9 @@ func PreReceive(cfg Config) int {
 		reject(cfg.Out, "pushes must be authenticated; no user was supplied")
 		return 1
 	}
-	// Names are a courtesy for the person reading the rejection; ids decide.
-	names := openNames(cfg.UsersDB)
-	who := func(accountID string) string { return names(accountID) }
+	// Labels are a courtesy for the person reading the rejection; ids decide.
+	labels := openLabels(cfg.UsersDB)
+	who := func(accountID string) string { return labels(accountID) }
 
 	role := a.RoleFor(actorID)
 	if !role.AtLeast(access.Contributor) {
@@ -158,14 +159,16 @@ func PreReceive(cfg Config) int {
 				"%s: only refs/heads/* and refs/tags/* may be pushed", c.ref))
 			continue
 		}
-		// A contributor gets one branch namespace, named after the account id.
-		// Everything else — metadata, shared branches, tags — belongs to write or
-		// admin access. The check is here rather than at the role gate because the
-		// gate only knows that the account may push something.
-		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actorID, c.ref) {
+		// A contributor gets one branch namespace, named after the account name.
+		// The name is fixed at creation and never reissued, so it identifies the
+		// owner without a lookup and no rename can strand a branch. Everything
+		// else — metadata, shared branches, tags — belongs to write or admin
+		// access. The check is here rather than at the role gate because the gate
+		// only knows that the account may push something.
+		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) {
 			problems = append(problems, fmt.Sprintf(
 				"%s: contributors may only push branches under %s (role: %s)",
-				c.ref, access.ContributorBranchPrefix(actorID), role))
+				c.ref, access.ContributorBranchPrefix(actor), role))
 			continue
 		}
 		// The metadata branch is append-only in shape: linear history, no merge
@@ -191,7 +194,7 @@ func PreReceive(cfg Config) int {
 				case role.AtLeast(access.Admin):
 					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
 						c.ref, format.SHA(c.old), format.SHA(c.new), actor, m.Name))
-				case role == access.Contributor && access.IsContributorRef(actorID, c.ref):
+				case role == access.Contributor && access.IsContributorRef(actor, c.ref):
 					// The namespace is theirs: rebasing or deleting their own branch is
 					// not a rewrite of shared history.
 				default:
@@ -316,7 +319,7 @@ func PreReceive(cfg Config) int {
 			// Approvals say a person read the change; checks say it works. Both are
 			// required unless the repository turns checks off.
 			if a.RequiresChecks() {
-				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a, names)
+				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a, who)
 				if err != nil {
 					problems = append(problems, fmt.Sprintf("%s: cannot verify required checks: %v", c.ref, err))
 					continue
@@ -470,8 +473,7 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 }
 
 // commentOwnership enforces that a comment is changed or removed by the account
-// whose words it is.
-//
+// whose words it is.//
 // The author of a comment is a name in a file, and a name is not authentication.
 // What makes this check sound is *which* file it reads: the old blob was
 // validated when it landed, whereas the new one is whatever the pusher wrote.
@@ -561,20 +563,19 @@ func commentOwnership(g *git.Repo, c change, actor, actorID string, role access.
 	return problems
 }
 
-// ownsAuthor reports whether the name on a file is the pushing account. Names are
-// never reissued, so a former name still resolves to the same account.
+// ownsAuthor reports whether the name on a file is the pushing account. An
+// account name is fixed at creation and never reissued, so the name written into
+// a comment stays that account's for as long as the file exists.
 //
 // Without a roster the name the handshake supplied is all there is, and the
-// comparison fails closed: after a rename that refuses the edit instead of
-// opening it to anyone.
+// comparison fails closed.
 func ownsAuthor(roster *identity.Store, author, actor, actorID string) bool {
 	if roster != nil {
 		if id, ok := roster.ResolveID(author); ok {
 			return id == actorID
 		}
 		// ResolveID covers active names; Find also covers retired ones, so an
-		// account editing a comment it wrote before it renamed or retired still
-		// owns it.
+		// account editing a comment it wrote before it retired still owns it.
 		if a, err := roster.Find(author); err == nil {
 			return a.ID == actorID
 		}
@@ -622,10 +623,10 @@ func repoNameFromDir(dir string) string {
 	return strings.TrimSuffix(filepath.Base(abs), ".git")
 }
 
-// openNames returns a function rendering account ids as names, falling back to
-// the id when the roster is unavailable. Display only: nothing is authorized by
-// the result.
-func openNames(usersDB string) func(string) string {
+// openLabels returns a function rendering account ids as display labels, falling
+// back to the id when the roster is unavailable. Display only: nothing is
+// authorized by the result.
+func openLabels(usersDB string) func(string) string {
 	if usersDB == "" {
 		return func(accountID string) string { return accountID }
 	}
@@ -633,7 +634,7 @@ func openNames(usersDB string) func(string) string {
 	if err != nil {
 		return func(accountID string) string { return accountID }
 	}
-	return store.Name
+	return store.Label
 }
 
 // auditLine is best-effort: failing to write the log must not change policy.

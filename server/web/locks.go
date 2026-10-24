@@ -53,7 +53,7 @@ func (w *Web) LocksPage(rw http.ResponseWriter, r *http.Request) {
 		for _, l := range found {
 			name := l.Owner
 			if w.Ident != nil {
-				if n := w.Ident.Name(l.Owner); n != "" {
+				if n := w.Ident.Label(l.Owner); n != "" {
 					name = n
 				}
 			}

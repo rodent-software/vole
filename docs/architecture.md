@@ -16,7 +16,10 @@ Vole uses one rule everywhere:
 > A credential proves which account you are. Vole checks every change before
 > accepting it, and records the decision in `data/audit.log`.
 
-There are two credentials, and they resolve to the same stable account id:
+There are two credentials, and they resolve to the same account: a **name** fixed
+at creation, which contributor branches and metadata authors are written with, and
+an internal **id**, which access rules and approval files are keyed by. A
+**display name** is a third, purely presentational label that anyone may change.
 
 - an **SSH key** for Git over SSH, administration, and CI;
 - a **passkey** for browser sessions.
@@ -28,7 +31,7 @@ token whose hash alone is in `users.db`.
 Browser writes are deliberately narrow: file or comment on an issue, open a
 change request from a branch the account may push, and approve a change request.
 An untrusted contributor's Git writes are confined to
-`refs/heads/contrib/<account-id>/`; the pre-receive gate enforces the namespace,
+`refs/heads/contrib/<name>/`; the pre-receive gate enforces the namespace,
 and CI for that branch does not run until a maintainer allows the exact tip. They are built by the same metadata writers the CLI uses, so
 the file format and its validation do not fork. Everything else still changes by
 pushing over SSH. Approvals, comments, and CI results belong to the account the
@@ -86,7 +89,7 @@ is checked when it is pushed.
 | Choice | Reason |
 |---|---|
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
-| SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account id |
+| SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account |
 | Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
 | Store metadata in Git, rules in SQLite | Project content travels with clones; local settings stay local |
 | Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an administrator-issued enrollment link |

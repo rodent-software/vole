@@ -66,6 +66,10 @@ var (
 	blobRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
+// Issue is one file on the metadata branch. Author is the account name at the
+// time of writing: it is load-bearing, because the push boundary resolves it to
+// decide who may edit a comment. Display labels are resolved for rendering and
+// never written here.
 type Issue struct {
 	ID          string
 	Title       string

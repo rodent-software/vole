@@ -139,3 +139,54 @@ func TestUsageMistakesAreUsageErrors(t *testing.T) {
 		t.Fatalf("init with an argument = %v, want a usage error", err)
 	}
 }
+
+// TestUserDisplayIsTheOnlyThingAnAccountMayCallItself: the name is fixed because
+// it names contributor branches; a display name is a label and can move freely.
+func TestUserDisplayIsTheOnlyThingAnAccountMayCallItself(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VOLE_CONFIG", "")
+	t.Chdir(t.TempDir())
+
+	if err := cmdInit([]string{"--dir", filepath.Join(home, ".vole")}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if err := cmdUser([]string{"create", "alice", "--display", "Alice O'Brien"}); err != nil {
+		t.Fatalf("user create --display: %v", err)
+	}
+	inst, err := forge.OpenPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	a, err := inst.Identity.Find("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Display != "Alice O'Brien" || a.Label() != "Alice O'Brien" {
+		t.Fatalf("display = %q, label = %q", a.Display, a.Label())
+	}
+
+	if err := cmdUser([]string{"display", "alice", "Alice"}); err != nil {
+		t.Fatalf("user display: %v", err)
+	}
+	if err := cmdUser([]string{"display", "alice", ""}); err != nil {
+		t.Fatalf("clearing the display: %v", err)
+	}
+	if err := inst.Identity.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := inst.Identity.Find("alice"); err != nil || a.Display != "" || a.Name != "alice" {
+		t.Fatalf("after clear: %+v, %v", a, err)
+	}
+
+	// A rename is refused with an explanation, and nothing changes.
+	err = cmdUser([]string{"rename", "alice", "bob"})
+	if err == nil || !strings.Contains(err.Error(), "permanent") {
+		t.Fatalf("rename error = %v", err)
+	}
+	if _, err := inst.Identity.Find("bob"); err == nil {
+		t.Fatal("rename renamed the account")
+	}
+}

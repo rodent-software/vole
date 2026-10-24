@@ -198,26 +198,29 @@ func (a *ACL) RoleFor(user string) Role {
 func (a *ACL) Can(user string, need Role) bool { return a.RoleFor(user).AtLeast(need) }
 
 // ContributorBranchPrefix is the only branch namespace a contributor may push.
-// The account id is in the path, so one contributor cannot move another's branch
-// and a maintainer can see whose work a ref belongs to without a join.
-func ContributorBranchPrefix(accountID string) string {
-	return "refs/heads/contrib/" + accountID + "/"
+// The account name is in the path: it is chosen by the person, fixed at creation
+// and never reissued, so one contributor cannot move another's branch and a
+// maintainer can see whose work a ref belongs to without a join. No rename can
+// strand a branch, because there is nothing to rename.
+func ContributorBranchPrefix(name string) string {
+	return "refs/heads/contrib/" + name + "/"
 }
 
-// IsContributorRef reports whether ref is a non-empty branch inside accountID's
-// namespace.
-func IsContributorRef(accountID, ref string) bool {
-	if accountID == "" {
+// IsContributorRef reports whether ref is a non-empty branch inside name's
+// namespace. name is the account name, never a display name.
+func IsContributorRef(name, ref string) bool {
+	if name == "" {
 		return false
 	}
-	prefix := ContributorBranchPrefix(accountID)
+	prefix := ContributorBranchPrefix(name)
 	return strings.HasPrefix(ref, prefix) && len(ref) > len(prefix)
 }
 
-// ContributorRefAccount returns the account id embedded in a contributor ref.
+// ContributorRefName returns the account name embedded in a contributor ref.
 // It is the reverse of ContributorBranchPrefix, used by the CI gate before it
-// has a principal in hand.
-func ContributorRefAccount(ref string) (accountID string, ok bool) {
+// has a principal in hand. The name is a path component, so it is returned as
+// written; resolving it to an account is the roster's job.
+func ContributorRefName(ref string) (name string, ok bool) {
 	const prefix = "refs/heads/contrib/"
 	if !strings.HasPrefix(ref, prefix) {
 		return "", false
@@ -238,18 +241,11 @@ func (a *ACL) CanDiscuss(user string) bool { return a.RoleFor(user).AtLeast(Cont
 // branch the caller may push: the web checks the contributor namespace.
 func (a *ACL) CanOpenRequest(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
 
-// CanPush says the account may push somewhere. Use CanPushRef to ask about a
-// particular ref; a contributor may only push their own namespace.
+// CanPush says the account may push somewhere. Which refs a contributor may
+// write is a namespace question and needs the account *name*, not the id the ACL
+// is keyed by, so that half of the rule lives where the push is gate-kept: the
+// pre-receive hook, which has the name the SSH key resolved to.
 func (a *ACL) CanPush(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
-
-// CanPushRef is the ref-level answer the pre-receive gate needs.
-func (a *ACL) CanPushRef(user, ref string) bool {
-	role := a.RoleFor(user)
-	if role.AtLeast(Maintain) {
-		return true
-	}
-	return role == Contributor && IsContributorRef(user, ref)
-}
 
 // CanTriage covers changing somebody else's issue: labels, assignees, state.
 func (a *ACL) CanTriage(user string) bool { return a.RoleFor(user).AtLeast(Maintain) }

@@ -50,24 +50,42 @@ type Web struct {
 }
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
-	t, err := template.New("vole").Funcs(template.FuncMap{
+	auth, err := newAuth(cfg)
+	if err != nil {
+		return nil, err
+	}
+	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg,
+		Auth: auth, Ceremonies: newCeremonyStore(), sem: make(chan struct{}, archiveConc)}
+	// The templates are parsed after the Web exists so the roster-backed helper
+	// below can be a method: metadata files carry account names and approvals are
+	// keyed by ids, and a page should show the display label for either.
+	w.Tmpl, err = template.New("vole").Funcs(template.FuncMap{
 		"since":  humanSince,
 		"short":  format.SHA,
 		"esc":    url.PathEscape,
 		"bytes":  format.Bytes,
 		"credid": identity.CredentialIDString,
+		"who":    w.who,
 	}).Parse(templates)
 	if err != nil {
 		return nil, err
 	}
-	auth, err := newAuth(cfg)
-	if err != nil {
-		return nil, err
-	}
-	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg, Tmpl: t,
-		Auth: auth, Ceremonies: newCeremonyStore(), sem: make(chan struct{}, archiveConc)}
 	w.Logger = func(string, ...any) {}
 	return w, nil
+}
+
+// who renders the account an id or name refers to as its display label. It is a
+// presentation helper only: authors on disk stay account names and approvals
+// stay ids, and nothing is authorized by what this returns.
+func (w *Web) who(idOrName string) string {
+	if w.Ident == nil || idOrName == "" {
+		return idOrName
+	}
+	a, err := w.Ident.Find(idOrName)
+	if err != nil {
+		return idOrName
+	}
+	return a.Label()
 }
 
 // Page is embedded by every view. Exported so html/template can promote its
@@ -213,7 +231,7 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	sort.Strings(names)
 	var contributorBranches []string
 	for _, name := range names {
-		if _, ok := access.ContributorRefAccount("refs/heads/" + name); ok {
+		if _, ok := access.ContributorRefName("refs/heads/" + name); ok {
 			contributorBranches = append(contributorBranches, name)
 		}
 	}

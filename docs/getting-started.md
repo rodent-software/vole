@@ -61,8 +61,10 @@ vole admin repo create demo --owner you
 
 Creating an account requires its first SSH key: the account and key are written
 together, so a name is never claimed by an account that cannot sign in. Use
-`vole admin user add-key` afterwards to attach more keys. The owner of a new
-repository is its first admin.
+`vole admin user add-key` afterwards to attach more keys. The account name is
+permanent — contributor branches live under `refs/heads/contrib/<name>/` — so pass
+`--display "Your Name"` if you want a friendlier label on pages. The owner of a
+new repository is its first admin.
 
 New repositories are private. To make the web page and anonymous clone URL
 readable, publish it:

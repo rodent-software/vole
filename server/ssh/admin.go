@@ -136,7 +136,11 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 				if a.Admin {
 					role = " admin"
 				}
-				fmt.Fprintf(out, "%-16s %s  %-28s%s keys=%d\n", a.Name, a.ID, a.Status, role, len(a.Keys))
+				display := a.Display
+				if display == "" {
+					display = "-"
+				}
+				fmt.Fprintf(out, "%-16s %s  %-24s %-8s%s keys=%d\n", a.Name, a.ID, display, a.Status, role, len(a.Keys))
 				for _, k := range a.Keys {
 					fmt.Fprintf(out, "  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 				}
@@ -152,23 +156,28 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			return nil, nil, err
 		}
 		return userData(a), func(out, _ io.Writer) {
-			fmt.Fprintf(out, "name:    %s\nid:      %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
-				a.Name, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+			display := a.Display
+			if display == "" {
+				display = "-"
+			}
+			fmt.Fprintf(out, "name:    %s\ndisplay: %s\nid:      %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
+				a.Name, display, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
 			for _, k := range a.Keys {
 				fmt.Fprintf(out, "key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
 		}, nil
 
 	case "create":
-		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true})
+		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true}, adminFlagSpec{long: "display"})
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(f.rest) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] <name> (public key on stdin unless --no-key)"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] [--display <label>] <name> (public key on stdin unless --no-key)"}
 		}
+		display := f.one("display")
 		if f.has("no-key") {
-			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], actor, 0)
+			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], display, actor, 0)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -182,7 +191,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		if err != nil {
 			return nil, nil, err
 		}
-		a, err := s.cfg.Identity.Create(f.rest[0], key, actor)
+		a, err := s.cfg.Identity.Create(f.rest[0], display, key, actor)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -341,16 +350,22 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		}, nil
 
 	case "rename":
+		return nil, nil, &adminUsageError{msg: "account names are permanent; use vole-admin user display <name|id> <display-name>"}
+
+	case "display":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rename <name|id> <new-name>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user display <name|id> <display-name>"}
 		}
-		a, err := s.cfg.Identity.Rename(args[0], args[1], actor)
+		a, err := s.cfg.Identity.SetDisplay(args[0], args[1], actor)
 		if err != nil {
 			return nil, nil, err
 		}
-		return userData(a), func(out, errOut io.Writer) {
-			fmt.Fprintf(out, "%s\t%s\n", a.Name, a.ID)
-			fmt.Fprintln(errOut, "ACL entries and approvals refer to this id and are unaffected")
+		return userData(a), func(out, _ io.Writer) {
+			if a.Display == "" {
+				fmt.Fprintf(out, "cleared the display name for %s; showing %s\n", a.Name, a.Name)
+			} else {
+				fmt.Fprintf(out, "%s now shows as %s\n", a.Name, a.Display)
+			}
 		}, nil
 
 	case "retire", "rm", "delete":
@@ -685,16 +700,18 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 	entries := make([]map[string]string, 0, len(a.Entries))
 	for _, principal := range a.Principals() {
 		entries = append(entries, map[string]string{
-			"id":   principal,
-			"name": s.cfg.Identity.Name(principal),
-			"role": a.Entries[principal],
+			"id":      principal,
+			"name":    s.cfg.Identity.Name(principal),
+			"display": s.cfg.Identity.Label(principal),
+			"role":    a.Entries[principal],
 		})
 	}
 	runners := make([]map[string]string, 0, len(a.Runners))
 	for _, runner := range a.Runners {
 		runners = append(runners, map[string]string{
-			"id":   runner,
-			"name": s.cfg.Identity.Name(runner),
+			"id":      runner,
+			"name":    s.cfg.Identity.Name(runner),
+			"display": s.cfg.Identity.Label(runner),
 		})
 	}
 	data := map[string]any{
@@ -715,7 +732,7 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 		fmt.Fprintf(out, "repo:    %s (%s)\n", m.Name, vis)
 		fmt.Fprintf(out, "default: %s\n", a.Default)
 		for _, e := range entries {
-			fmt.Fprintf(out, "  %-16s %-28s %s\n", e["name"], e["id"], e["role"])
+			fmt.Fprintf(out, "  %-16s %-28s %s\n", e["display"], e["id"], e["role"])
 		}
 		if len(a.Protected) > 0 {
 			fmt.Fprintf(out, "protected: %s\n", strings.Join(a.Protected, ", "))
@@ -731,7 +748,7 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			return
 		}
 		for _, r := range runners {
-			fmt.Fprintf(out, "runner %-28s %s\n", r["id"], r["name"])
+			fmt.Fprintf(out, "runner %-28s %s\n", r["id"], r["display"])
 		}
 		fmt.Fprintln(out, "(admins may also report CI results)")
 	}, nil
@@ -775,9 +792,9 @@ func userData(a *identity.Account) map[string]any {
 	return map[string]any{
 		"id":      a.ID,
 		"name":    a.Name,
+		"display": a.Display,
 		"status":  a.Status,
 		"admin":   a.Admin,
-		"former":  a.Former,
 		"keys":    a.Keys,
 		"created": a.Created,
 	}

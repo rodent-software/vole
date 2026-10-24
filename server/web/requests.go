@@ -61,10 +61,16 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	acl, _ := m.ACL()
 	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
 	if acl != nil && acl.RoleFor(accountID) == access.Contributor {
+		// The namespace is named after the account name, which is fixed at
+		// creation, so this filter can never disagree with what the hook allows.
+		name := accountID
+		if w.Ident != nil {
+			name = w.Ident.Name(accountID)
+		}
 		headBranches = nil
-		for _, name := range branches {
-			if access.IsContributorRef(accountID, "refs/heads/"+name) {
-				headBranches = append(headBranches, name)
+		for _, branch := range branches {
+			if access.IsContributorRef(name, "refs/heads/"+branch) {
+				headBranches = append(headBranches, branch)
 			}
 		}
 	}
@@ -124,7 +130,7 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	for _, a := range req.Approvals {
 		name := a.Principal
 		if w.Ident != nil {
-			name = w.Ident.Name(a.Principal)
+			name = w.Ident.Label(a.Principal)
 		}
 		approvals = append(approvals, requestApproval{
 			Approval: a,

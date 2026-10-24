@@ -15,11 +15,13 @@ requests/<ulid>/approvals/<account-id>.md  # one approval per account
 ## Opening and landing a request
 
 A contributor opens a request from the web after pushing a branch under
-`refs/heads/contrib/<account-id>/`. The **Open change request** form on the
+`refs/heads/contrib/<name>/`. The **Open change request** form on the
 repository's change-request page lists their namespaced branches; the browser
 builds the request from the branch's current commit. A contributor cannot name an
-arbitrary commit or another account's branch. CI for that commit is held until a
-maintainer allows the exact tip from the repository page.
+arbitrary commit or another account's branch. The namespace is the account name,
+which is fixed at creation, so changing a display name never moves a branch. CI
+for that commit is held until a maintainer allows the exact tip from the
+repository page.
 
 Maintainers can still use the CLI:
 
@@ -60,9 +62,10 @@ signed-in account has maintain access. The approver is the session's account id,
 a name from the page.
 
 An approval is stored at `approvals/<account-id>.md`. Only the account named in
-that path can create, change, or remove it. The `author` field on a request is for
-display and carries no authority. An admin can repair an approval, and the
-override is recorded in `data/audit.log`.
+that path can create, change, or remove it. `request.md` records the author's
+account name in `author` and their id in `author_id`; the page shows the author's
+display name, but neither field carries authority. An admin can repair an
+approval, and the override is recorded in `data/audit.log`.
 
 The request page shows:
 

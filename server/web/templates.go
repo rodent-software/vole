@@ -269,7 +269,7 @@ form.inline{display:inline}
       <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
       <td class="code">{{.Text}}</td>
     </tr>
-    {{if .Comments}}<tr class="note"><td colspan="3">{{range .Comments}}<a class="label" href="#c-{{.ID}}">{{.Author}} commented</a>{{end}}</td></tr>{{end}}
+    {{if .Comments}}<tr class="note"><td colspan="3">{{range .Comments}}<a class="label" href="#c-{{.ID}}">{{who .Author}} commented</a>{{end}}</td></tr>{{end}}
     {{end}}
     {{end}}
   </table>
@@ -347,7 +347,7 @@ form.inline{display:inline}
     <td class="sha">{{short .ID}}</td>
     <td><a href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>{{range .Labels}}<span class="label">{{.}}</span>{{end}}{{range .Assignees}} <a class="label" href="/r/{{$.Name}}/issues?assignee={{.}}">@{{.}}</a>{{end}}</td>
     <td class="muted">{{.State}}</td>
-    <td class="muted">{{.Author}}</td>
+    <td class="muted">{{who .Author}}</td>
     <td class="muted">{{.Comments}}</td>
     <td class="muted">{{since .Created.Unix}}</td>
   </tr>
@@ -369,7 +369,7 @@ labels, then the body as markdown, which you can write with any editor.</p>
 {{template "header" .}}
 <h1>{{.Issue.Title}}</h1>
 <p class="crumbs">
-  <span class="sha">{{.Issue.ID}}</span> · {{.Issue.State}} · opened by {{.Issue.Author}} {{since .Issue.Created.Unix}}
+  <span class="sha">{{.Issue.ID}}</span> · {{.Issue.State}} · opened by {{who .Issue.Author}} {{since .Issue.Created.Unix}}
   {{if .Labels}}<span class="label">{{.Labels}}</span>{{end}}
   {{range .Issue.Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{.}}">@{{.}}</a>{{end}}
 </p>
@@ -377,7 +377,7 @@ labels, then the body as markdown, which you can write with any editor.</p>
 <h2>{{len .Comments}} comment(s)</h2>
 {{range .Comments}}
 <div class="card" id="c-{{.ID}}">
-  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{who .Author}} · {{since .Created.Unix}}
   {{if .Anchor}}· on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)
   {{if not .Current}}· <span class="conflict">the file has changed since this comment</span>{{end}}{{end}}
   </p>
@@ -433,7 +433,7 @@ labels, then the body as markdown, which you can write with any editor.</p>
   </div>
   <label>Description <textarea name="body" placeholder="Why should this land?"></textarea></label>
   <button type="submit">Open change request</button>
-  {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-id&gt;/</code>.</p>{{end}}
+  {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-name&gt;/</code>.</p>{{end}}
 </form>
 {{end}}
 {{if .Rows}}
@@ -466,7 +466,7 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 <h1>{{.Request.Title}}</h1>
 <p class="muted">
   {{.Request.State}} · <span class="sha">{{short .Request.ID}}</span> ·
-  by {{.Request.Author}} · {{since .Request.Created.Unix}}
+  by {{who .Request.Author}} · {{since .Request.Created.Unix}}
 </p>
 <p>
   <strong>{{.Request.Base}}</strong> ← <span class="sha">{{short .Request.Head}}</span>
@@ -477,7 +477,7 @@ commit to land, plus <code>approvals/&lt;account-id&gt;.md</code> from each appr
 <h2>Discussion</h2>
 {{range .Comments}}
 <div class="card" id="c-{{.ID}}">
-  <p class="muted"><span class="sha">{{short .ID}}</span> · {{.Author}} · {{since .Created.Unix}}
+  <p class="muted"><span class="sha">{{short .ID}}</span> · {{who .Author}} · {{since .Created.Unix}}
   {{if .Anchor}}· on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)
   {{if not .Current}}· <span class="conflict">the file has changed since this comment</span>{{end}}{{end}}
   </p>
@@ -693,10 +693,15 @@ release a description; the tarball below works either way.</p>
   <label>Account name
     <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
   </label>
+  <label>Display name <span class="muted">(optional, shown to other people)</span>
+    <input type="text" name="display" maxlength="64" autocomplete="name">
+  </label>
   <button type="submit">Create account and passkey</button>
   <p class="error" data-auth-error></p>
 </form>
-<p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.</p>
+<p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.
+The account name is permanent — it is the folder your branches live under and cannot be
+changed later. The display name is a label and can be changed any time.</p>
 </div>
 {{template "footer" .}}
 {{end}}
@@ -728,7 +733,19 @@ release a description; the tarball below works either way.</p>
 {{define "account"}}
 {{template "header" .}}
 <h1>Account</h1>
-<p><strong>{{.Account.Name}}</strong> <span class="muted">{{.Account.ID}}</span></p>
+<p><strong>{{.Account.Label}}</strong> <span class="muted">{{.Account.Name}} · {{.Account.ID}}</span></p>
+
+<h2>Display name</h2>
+<p class="muted">Shown next to your account on requests, issues and approvals. Your account
+name <strong>{{.Account.Name}}</strong> is permanent: your branches live under
+<code>refs/heads/contrib/{{.Account.Name}}/</code>.</p>
+<form method="post" action="/account/display" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Display name
+    <input type="text" name="display" maxlength="64" value="{{.Account.Display}}" placeholder="{{.Account.Name}}">
+  </label>
+  <button type="submit">Save display name</button>
+</form>
 
 <h2>SSH keys</h2>
 {{if .Account.Keys}}

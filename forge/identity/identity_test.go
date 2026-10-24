@@ -49,7 +49,7 @@ func mustCreate(t *testing.T, s *Store, name string) *Account {
 func mustCreateBy(t *testing.T, s *Store, name, actor string) *Account {
 	t.Helper()
 	line, _ := pubLine(t)
-	a, err := s.Create(name, line, actor)
+	a, err := s.Create(name, "", line, actor)
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
@@ -75,7 +75,7 @@ func TestCreateAccountWithKeyAndAddKey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, wantFP := pubLine(t)
-	a, err := s.Create("keenan", line, "test")
+	a, err := s.Create("keenan", "", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCreateRequiresAKeyAndDoesNotReserveTheName(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	for _, bad := range []string{"", "not an SSH key"} {
-		if _, err := s.Create("alice", bad, "test"); err == nil {
+		if _, err := s.Create("alice", "", bad, "test"); err == nil {
 			t.Fatalf("Create accepted key %q", bad)
 		}
 	}
@@ -119,7 +119,7 @@ func TestCreateRequiresAKeyAndDoesNotReserveTheName(t *testing.T) {
 		t.Fatal("a failed create left an account behind")
 	}
 	line, _ := pubLine(t)
-	a, err := s.Create("alice", line, "test")
+	a, err := s.Create("alice", "", line, "test")
 	if err != nil {
 		t.Fatalf("the failed attempts reserved the name: %v", err)
 	}
@@ -134,10 +134,10 @@ func TestCreateRejectsAKeyAlreadyRegistered(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("alice", line, "test"); err != nil {
+	if _, err := s.Create("alice", "", line, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create("bob", line, "test"); err == nil {
+	if _, err := s.Create("bob", "", line, "test"); err == nil {
 		t.Fatal("a registered key was accepted for a second account")
 	} else if !strings.Contains(err.Error(), "already registered") {
 		t.Fatalf("unclear error: %v", err)
@@ -146,7 +146,7 @@ func TestCreateRejectsAKeyAlreadyRegistered(t *testing.T) {
 		t.Fatal("the duplicate-key failure left an account behind")
 	}
 	fresh, _ := pubLine(t)
-	if _, err := s.Create("bob", fresh, "test"); err != nil {
+	if _, err := s.Create("bob", "", fresh, "test"); err != nil {
 		t.Fatalf("the duplicate-key failure reserved bob's name: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("keenan", line, "test"); err != nil {
+	if _, err := s.Create("keenan", "", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	var fps []string
@@ -188,11 +188,11 @@ func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("alice", line, "test"); err != nil {
+	if _, err := s.Create("alice", "", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	bobLine, _ := pubLine(t)
-	if _, err := s.Create("bob", bobLine, "test"); err != nil {
+	if _, err := s.Create("bob", "", bobLine, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddKey("bob", line, "test"); err == nil {
@@ -260,7 +260,7 @@ func TestRemoveKey(t *testing.T) {
 	s := newStore(t)
 	keepLine, keepFP := pubLine(t)
 	dropLine, dropFP := pubLine(t)
-	if _, err := s.Create("keenan", keepLine, "test"); err != nil {
+	if _, err := s.Create("keenan", "", keepLine, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddKey("keenan", dropLine, "test"); err != nil {
@@ -283,7 +283,7 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("wilbur", line, "test")
+	a, err := s.Create("wilbur", "", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 		t.Fatal("a retired name still resolves")
 	}
 	reissue, _ := pubLine(t)
-	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
+	if _, err := s.Create("wilbur", "", reissue, "test"); err == nil {
 		t.Fatalf("the retired name was reissued to a new account")
 	} else if !strings.Contains(err.Error(), "cannot be reused") {
 		t.Fatalf("unclear error: %v", err)
@@ -308,48 +308,82 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 	}
 }
 
-// TestRenameKeepsTheIdAndReservesBothNames: the id is what ACLs and approvals
-// hold, so a rename must not disturb it, and neither name may be reused.
-func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
+// TestDisplayNameIsALabelAndTheNameIsFixed: the display name is what people
+// read, and it may change; the account name is what refs and metadata files were
+// written with, so it may not.
+func TestDisplayNameIsALabelAndTheNameIsFixed(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("wilbur", line, "test")
+	a, err := s.Create("wilbur", "Wilbur Wright", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	renamed, err := s.Rename("wilbur", "robert", "test")
+	if a.Label() != "Wilbur Wright" {
+		t.Fatalf("Label = %q, want the display name", a.Label())
+	}
+	// The display name is not an identity: only the fixed name resolves.
+	if _, ok := s.ResolveID("Wilbur Wright"); ok {
+		t.Fatal("a display name resolved as an account name")
+	}
+	if got, ok := s.ResolveID("wilbur"); !ok || got != a.ID {
+		t.Fatalf("ResolveID(wilbur) = %q,%v; want %s", got, ok, a.ID)
+	}
+
+	changed, err := s.SetDisplay("wilbur", "Wilbur", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if renamed.ID != a.ID {
-		t.Fatalf("rename changed the id: %s -> %s", a.ID, renamed.ID)
+	if changed.ID != a.ID || changed.Name != "wilbur" {
+		t.Fatalf("SetDisplay touched the name: %+v", changed)
+	}
+	if changed.Label() != "Wilbur" {
+		t.Fatalf("Label after SetDisplay = %q", changed.Label())
 	}
 	if got, _, ok := s.Lookup(fp); !ok || got != a.ID {
-		t.Fatalf("Lookup after rename = %q,%v; want %s", got, ok, a.ID)
+		t.Fatalf("Lookup after SetDisplay = %q,%v; want %s", got, ok, a.ID)
 	}
-	if _, ok := s.ResolveID("wilbur"); ok {
-		t.Fatal("the old name still resolves to an active account")
-	}
-	if got, ok := s.ResolveID("robert"); !ok || got != a.ID {
-		t.Fatalf("new name does not resolve: %q,%v", got, ok)
-	}
-	// Both names stay reserved.
-	reissue, _ := pubLine(t)
-	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
-		t.Fatal("the former name was handed to a new account")
-	}
-	otherLine, _ := pubLine(t)
-	other, err := s.Create("dana", otherLine, "test")
+
+	// Clearing the display falls back to the name.
+	cleared, err := s.SetDisplay(a.ID, "", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Rename(other.ID, "wilbur", "test"); err == nil {
-		t.Fatal("another account took the former name")
+	if cleared.Display != "" || cleared.Label() != "wilbur" {
+		t.Fatalf("cleared display = %q, label %q", cleared.Display, cleared.Label())
 	}
-	// The old name still identifies the same account for display.
-	if got, err := s.Find("wilbur"); err != nil || got.ID != a.ID {
-		t.Fatalf("Find(former name) = %v, %v", got, err)
+
+	// The name cannot be taken by a second account, and the API that used to
+	// move it is gone.
+	reissue, _ := pubLine(t)
+	if _, err := s.Create("wilbur", "", reissue, "test"); err == nil {
+		t.Fatal("a second account took the name")
+	}
+	if _, err := s.SetDisplay("nobody", "x", "test"); err == nil {
+		t.Fatal("SetDisplay accepted an unknown account")
+	}
+}
+
+func TestInvalidDisplaysRefused(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, _ := pubLine(t)
+	if _, err := s.Create("keenan", "", line, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, display := range []string{"two\nlines", "tab\there", strings.Repeat("x", maxDisplayRunes+1)} {
+		if err := ValidateDisplay(display); err == nil {
+			t.Fatalf("ValidateDisplay accepted %q", display)
+		}
+		if _, err := s.SetDisplay("keenan", display, "test"); err == nil {
+			t.Fatalf("SetDisplay accepted %q", display)
+		}
+	}
+	// Spaces, capitals and non-Latin scripts are exactly what a label is for.
+	for _, display := range []string{"Keenan O'Brien", "田中 健", "  padded  "} {
+		if _, err := s.SetDisplay("keenan", display, "test"); err != nil {
+			t.Fatalf("SetDisplay(%q): %v", display, err)
+		}
 	}
 }
 
@@ -358,7 +392,7 @@ func TestInvalidNamesRefused(t *testing.T) {
 	s := newStore(t)
 	line, _ := pubLine(t)
 	for _, name := range []string{"Keenan", "has space", "a", "with/slash", "trailing."} {
-		if _, err := s.Create(name, line, "test"); err == nil {
+		if _, err := s.Create(name, "", line, "test"); err == nil {
 			t.Fatalf("%q accepted as a name", name)
 		}
 	}
@@ -374,7 +408,7 @@ func TestConcurrentAddsAllLand(t *testing.T) {
 	for i := range lines {
 		lines[i], _ = pubLine(t)
 	}
-	if _, err := s.Create("keenan", lines[0], "test"); err != nil {
+	if _, err := s.Create("keenan", "", lines[0], "test"); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -404,17 +438,17 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	if _, err := s.Create("keenan", line, "test"); err != nil {
+	if _, err := s.Create("keenan", "", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	second, secondFP := pubLine(t)
 	if _, err := s.AddKey("keenan", second, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Rename("keenan", "robert", "test"); err != nil {
+	if _, err := s.SetDisplay("keenan", "Keenan", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveKey("robert", secondFP, "test"); err != nil {
+	if err := s.RemoveKey("keenan", secondFP, "test"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(s.AuditPath)
@@ -422,10 +456,66 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := string(data)
-	for _, want := range []string{"identity.create", "identity.add-key", "identity.rename", "identity.remove-key", fp, secondFP} {
+	for _, want := range []string{"identity.create", "identity.add-key", "identity.display", "identity.remove-key", fp, secondFP} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("audit log missing %q:\n%s", want, log)
 		}
+	}
+}
+
+// TestRosterUpgradesFromTheAliasTable: rosters written before names were fixed
+// kept a user_names alias table and no display column. Opening one must add the
+// column, keep every account readable, and drop the alias table rather than
+// leave a list of former names nothing resolves.
+func TestRosterUpgradesFromTheAliasTable(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "users.db")
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+CREATE TABLE users (
+  id      TEXT PRIMARY KEY,
+  name    TEXT NOT NULL UNIQUE,
+  status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  created INTEGER NOT NULL
+);
+CREATE TABLE user_names (
+  name    TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
+INSERT INTO users(id, name, status, created) VALUES('01M5JR2JK29KKMAA1T9MDNTPBP', 'wilbur', 'active', 0);
+INSERT INTO user_names(name, user_id) VALUES('wilbur', '01M5JR2JK29KKMAA1T9MDNTPBP');
+INSERT INTO user_names(name, user_id) VALUES('robert', '01M5JR2JK29KKMAA1T9MDNTPBP');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a, err := s.Find("wilbur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Display != "" || a.Label() != "wilbur" {
+		t.Fatalf("upgraded account display = %q label = %q", a.Display, a.Label())
+	}
+	// The former name was only ever an alias, so it no longer resolves.
+	if _, err := s.Find("robert"); err == nil {
+		t.Fatal("an entry from the dropped alias table still resolves")
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name='user_names'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatal("the user_names table survived the upgrade")
 	}
 }
 
@@ -436,11 +526,8 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("keenan", line, "test")
+	a, err := s.Create("keenan", "Keenan O'Brien", line, "test")
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Rename(a.ID, "robert", "test"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -453,14 +540,14 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	if got, ok := other.ResolveID("robert"); !ok || got != a.ID {
-		t.Fatalf("copied roster resolves robert to %q,%v; want %s", got, ok, a.ID)
+	if got, ok := other.ResolveID("keenan"); !ok || got != a.ID {
+		t.Fatalf("copied roster resolves keenan to %q,%v; want %s", got, ok, a.ID)
 	}
 	if _, _, ok := other.Lookup(fp); !ok {
 		t.Fatal("copied roster lost the key")
 	}
-	if want := []string{"keenan"}; !equal(other.Snapshot().ByID[a.ID].Former, want) {
-		t.Fatalf("copied roster former names = %v, want %v", other.Snapshot().ByID[a.ID].Former, want)
+	if got := other.Label(a.ID); got != "Keenan O'Brien" {
+		t.Fatalf("copied roster display = %q", got)
 	}
 
 	for _, absent := range []string{"system.git", "trusted_keys"} {
@@ -468,18 +555,6 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 			t.Fatalf("%s exists; the roster is supposed to be one database file", absent)
 		}
 	}
-}
-
-func equal(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
@@ -506,7 +581,7 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 		t.Fatalf("admin audit line does not name the actor:\n%s", log)
 	}
 	bobKey, _ := pubLine(t)
-	if _, err := s.Create("bob", bobKey, "operator"); err != nil {
+	if _, err := s.Create("bob", "", bobKey, "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetAdmin("bob", true, "operator"); err != nil {

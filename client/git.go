@@ -112,7 +112,9 @@ func DefaultAuthor(gitDir string) string {
 	return SanitizeAuthor(os.Getenv("USER"))
 }
 
-// SanitizeAuthor turns a display name into the shape of a Vole account name.
+// SanitizeAuthor turns a person's name from git config into the shape of a Vole
+// account name. A Vole display name is a separate, freer label and is never a
+// fallback identity.
 func SanitizeAuthor(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	var b strings.Builder

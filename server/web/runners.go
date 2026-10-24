@@ -70,7 +70,7 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 				Idle: s.RunID == "", Labels: strings.Join(s.Labels, ", "),
 			}
 			if w.Ident != nil {
-				if name := w.Ident.Name(s.Account); name != "" {
+				if name := w.Ident.Label(s.Account); name != "" {
 					v.Account = name
 				}
 			}

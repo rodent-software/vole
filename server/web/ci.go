@@ -35,7 +35,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := strings.TrimSpace(r.PostFormValue("ref"))
-	if _, ok := access.ContributorRefAccount(ref); !ok {
+	if _, ok := access.ContributorRefName(ref); !ok {
 		http.Error(rw, "that is not a contributor branch", http.StatusBadRequest)
 		return
 	}

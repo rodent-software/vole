@@ -262,6 +262,7 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Username string `json:"username"`
+		Display  string `json:"display"`
 	}
 	if err := decodeJSONBody(r, &body); err != nil {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
@@ -269,6 +270,11 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(body.Username)
 	if err := identity.ValidateName(name); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	display := strings.TrimSpace(body.Display)
+	if err := identity.ValidateDisplay(display); err != nil {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -281,9 +287,10 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create an account")
 		return
 	}
-	// The user handle is fixed now and written only when the ceremony succeeds.
-	// An abandoned registration therefore reserves neither a name nor an account.
-	user := &waUser{account: &identity.Account{ID: accountID, Name: name, Status: "active"}}
+	// The user handle and display name are fixed now and written only when the
+	// ceremony succeeds. An abandoned registration therefore reserves neither a
+	// name nor an account.
+	user := &waUser{account: &identity.Account{ID: accountID, Name: name, Display: display, Status: "active"}}
 	creation, data, err := w.Auth.WA.BeginRegistration(user,
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
 	if err != nil {
@@ -291,7 +298,7 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := w.beginCeremony(rw, ceremony{
-		Kind: "register", Data: *data, AccountID: accountID, Name: name,
+		Kind: "register", Data: *data, AccountID: accountID, Name: name, Display: display,
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
 	}
@@ -316,7 +323,7 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "registration failed: "+err.Error())
 		return
 	}
-	acct, err := w.Ident.CreatePasskey(c.Name, c.AccountID, fromWebAuthn(cred, "first passkey"), "self-registration")
+	acct, err := w.Ident.CreatePasskey(c.Name, c.Display, c.AccountID, fromWebAuthn(cred, "first passkey"), "self-registration")
 	if err != nil {
 		writeJSONError(rw, http.StatusConflict, "cannot create the account: "+err.Error())
 		return

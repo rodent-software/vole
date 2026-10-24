@@ -4,18 +4,22 @@
 // the CI queue (runs.db). A roster is small and written by a handful of operator
 // commands, so the whole thing is a handful of rows:
 //
-//	users            one row per account: stable id, current name, status, created
-//	user_names       every name an account has ever held; the primary key is what
-//	                 stops a name being handed out twice
+//	users            one row per account: stable id, fixed name, display, status, created
 //	user_keys        one row per authorized SSH key, unique by fingerprint
 //	user_credentials one row per passkey: the browser credential's public half
 //	user_invites     one-time enrollment tokens, stored only as hashes
 //	sessions         browser sessions, stored only as token hashes
 //
-// An account has a stable id and a mutable name. The id is what ACL entries and
-// approvals refer to, so renaming somebody touches no repository state, and a
-// retired name is never handed to a second account — which is what stops a new
-// user from inheriting an old one's access and approvals.
+// An account has a stable id and a name that is fixed the moment it is created.
+// The name is what contributor branches and metadata authors are written in, so
+// it can never move: a rename would strand every ref under the old folder. The
+// id is what ACL entries and approval files are keyed by. Because the users row
+// is kept after retirement, the UNIQUE constraint on the name stops a retired
+// name being handed to a second account — which is what stops a new user from
+// inheriting an old one's access and approvals.
+//
+// A display name is optional and mutable. It is a label for people, never an
+// identity: nothing is authorized by it and nothing on disk is keyed by it.
 //
 // The credentials anchor the account. An SSH key is resolved at the SSH
 // handshake; a passkey is resolved in the browser login ceremony. Both yield the
@@ -41,6 +45,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -50,10 +56,36 @@ import (
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 
-// ValidateName reports whether s may be an account name.
+// ValidateName reports whether s may be an account name. Names are also branch
+// path components (refs/heads/contrib/<name>/...), which is why they are limited
+// to the characters git accepts in a ref component.
 func ValidateName(s string) error {
 	if !nameRE.MatchString(s) {
 		return fmt.Errorf("name %q is not valid: 2-32 characters, lowercase letters, digits, - and _", s)
+	}
+	return nil
+}
+
+// maxDisplayRunes bounds a display name. It is a label, not an identity, so the
+// limit only has to keep a page or a table readable.
+const maxDisplayRunes = 64
+
+// ValidateDisplay reports whether s may be a display name. Anything printable is
+// allowed, including spaces, capitals and non-Latin scripts; control characters
+// are not, because a newline or tab would break the one-line listings a display
+// name shows up in.
+func ValidateDisplay(s string) error {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if n := utf8.RuneCountInString(s); n > maxDisplayRunes {
+		return fmt.Errorf("display name is %d characters; the limit is %d", n, maxDisplayRunes)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("display name %q contains a control character", s)
+		}
 	}
 	return nil
 }
@@ -67,15 +99,27 @@ type Key struct {
 
 type Account struct {
 	ID      string
-	Name    string
+	Name    string // fixed at creation; contributor branches are named after it
+	Display string // optional human-friendly label; may change
 	Status  string // active | retired
-	Former  []string
 	Keys    []Key
 	Admin   bool
 	Created time.Time
 }
 
 func (a *Account) Active() bool { return a.Status == "active" }
+
+// Label is what a person is shown: the display name when one is set, the
+// immutable name otherwise.
+func (a *Account) Label() string {
+	if a == nil {
+		return ""
+	}
+	if a.Display != "" {
+		return a.Display
+	}
+	return a.Name
+}
 
 // Snapshot is an immutable view of the roster, swapped atomically so the SSH
 // auth callback stays a map lookup.
@@ -84,11 +128,9 @@ type Snapshot struct {
 	// ByKey maps a key fingerprint to an active account id. Retired accounts are
 	// absent, so revoking is immediate.
 	ByKey map[string]string
-	// ByName maps an active name to its account.
+	// ByName maps a name to its account, including retired accounts: a name is
+	// fixed at creation and remains attached to the account that took it.
 	ByName map[string]*Account
-	// Reserved holds every name an account has ever held, including former names
-	// and retired accounts. A reserved name is never issued twice.
-	Reserved map[string]string
 
 	// Admins holds the account ids that may use the remote administration API.
 	Admins map[string]bool
@@ -116,12 +158,9 @@ const schema = `
 CREATE TABLE IF NOT EXISTS users (
   id      TEXT PRIMARY KEY,
   name    TEXT NOT NULL UNIQUE,
+  display TEXT NOT NULL DEFAULT '',
   status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
   created INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS user_names (
-  name    TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS user_keys (
   fingerprint TEXT PRIMARY KEY,
@@ -198,7 +237,28 @@ func Init(path string) error {
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("identity: create roster: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		return fmt.Errorf("identity: migrate roster: %w", err)
+	}
 	return nil
+}
+
+// migrate upgrades a roster written by an older build in place. It is idempotent
+// and runs on every open, so an operator who restores an old backup does not
+// have to remember which version produced it.
+func migrate(db *sql.DB) error {
+	// Display names were added after the first release. A roster without the
+	// column is upgraded rather than rejected; a roster that already has it keeps
+	// its values.
+	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN display TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+	// Names used to be mutable, so every name an account had ever held was kept
+	// in a separate table to stop it being reissued. A name is now fixed at
+	// creation and the users row outlives retirement, so that table is redundant
+	// and its contents would otherwise be a list of aliases nothing resolves.
+	_, err := db.Exec(`DROP TABLE IF EXISTS user_names`)
+	return err
 }
 
 // Open loads the roster. An empty roster is valid: it means nobody can write yet.
@@ -215,6 +275,10 @@ func Open(path string) (*Store, error) {
 	// Applying the schema here keeps an existing roster usable when a new table
 	// is added; every statement is CREATE IF NOT EXISTS.
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity: %w", err)
+	}
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
@@ -257,13 +321,12 @@ func (s *Store) Reload() error {
 
 func (s *Store) load() (*Snapshot, error) {
 	snap := &Snapshot{
-		ByID:     map[string]*Account{},
-		ByKey:    map[string]string{},
-		ByName:   map[string]*Account{},
-		Reserved: map[string]string{},
-		Admins:   map[string]bool{},
+		ByID:   map[string]*Account{},
+		ByKey:  map[string]string{},
+		ByName: map[string]*Account{},
+		Admins: map[string]bool{},
 	}
-	rows, err := s.db.Query(`SELECT id, name, status, created FROM users ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, name, display, status, created FROM users ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
@@ -272,13 +335,16 @@ func (s *Store) load() (*Snapshot, error) {
 		var a Account
 		var status string
 		var created int64
-		if err := rows.Scan(&a.ID, &a.Name, &status, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Display, &status, &created); err != nil {
 			return nil, fmt.Errorf("identity: read roster: %w", err)
 		}
 		if !id.Valid(a.ID) {
 			return nil, fmt.Errorf("identity: %q is not a valid account id", a.ID)
 		}
 		if err := ValidateName(a.Name); err != nil {
+			return nil, fmt.Errorf("identity: account %s: %w", a.ID, err)
+		}
+		if err := ValidateDisplay(a.Display); err != nil {
 			return nil, fmt.Errorf("identity: account %s: %w", a.ID, err)
 		}
 		switch status {
@@ -293,33 +359,6 @@ func (s *Store) load() (*Snapshot, error) {
 		snap.ByID[a.ID] = &a
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Every name ever held, so both the current and former names stay reserved.
-	names, err := s.db.Query(`SELECT name, user_id FROM user_names`)
-	if err != nil {
-		return nil, fmt.Errorf("identity: read roster: %w", err)
-	}
-	defer names.Close()
-	for names.Next() {
-		var name, owner string
-		if err := names.Scan(&name, &owner); err != nil {
-			return nil, fmt.Errorf("identity: read roster: %w", err)
-		}
-		a, ok := snap.ByID[owner]
-		if !ok {
-			return nil, fmt.Errorf("identity: the name %q points at unknown account %s", name, owner)
-		}
-		if other, taken := snap.Reserved[name]; taken && other != owner {
-			return nil, fmt.Errorf("identity: the name %q is claimed by both %s and %s", name, other, owner)
-		}
-		snap.Reserved[name] = owner
-		if name != a.Name {
-			a.Former = append(a.Former, name)
-		}
-	}
-	if err := names.Err(); err != nil {
 		return nil, err
 	}
 
@@ -371,17 +410,15 @@ func (s *Store) load() (*Snapshot, error) {
 
 	for _, a := range snap.ByID {
 		a.Admin = snap.Admins[a.ID]
-		sort.Strings(a.Former)
 		sort.Slice(a.Keys, func(i, j int) bool { return a.Keys[i].Fingerprint < a.Keys[j].Fingerprint })
-		if a.Active() {
-			if other, ok := snap.ByName[a.Name]; ok {
-				return nil, fmt.Errorf("identity: two active accounts are called %q (%s and %s)", a.Name, other.ID, a.ID)
-			}
-			snap.ByName[a.Name] = a
-			snap.Count++
+		// Every account, retired or not, keeps its name: the users row is the
+		// reservation, so a name can never be issued twice.
+		if other, ok := snap.ByName[a.Name]; ok {
+			return nil, fmt.Errorf("identity: two accounts are called %q (%s and %s)", a.Name, other.ID, a.ID)
 		}
-		if _, ok := snap.Reserved[a.Name]; !ok {
-			return nil, fmt.Errorf("identity: account %s is called %q but reserves nothing", a.ID, a.Name)
+		snap.ByName[a.Name] = a
+		if a.Active() {
+			snap.Count++
 		}
 	}
 	return snap, nil
@@ -450,17 +487,19 @@ func (s *Store) Lookup(fingerprint string) (accountID, name string, ok bool) {
 	return a.ID, a.Name, true
 }
 
-// ResolveID maps a name to an active account id.
+// ResolveID maps an active name to its account id. A retired name resolves to
+// nothing: the account is still known, but it is not a principal any more.
 func (s *Store) ResolveID(name string) (string, bool) {
 	a, ok := s.Snapshot().ByName[name]
-	if !ok {
+	if !ok || !a.Active() {
 		return "", false
 	}
 	return a.ID, true
 }
 
-// Name returns the display name for an account id, or the id itself when the
-// account is unknown.
+// Name returns the immutable name for an account id, or the id itself when the
+// account is unknown. This is the identifier that may be written into a ref or a
+// metadata file.
 func (s *Store) Name(accountID string) string {
 	if a, ok := s.Snapshot().ByID[accountID]; ok {
 		return a.Name
@@ -468,7 +507,17 @@ func (s *Store) Name(accountID string) string {
 	return accountID
 }
 
-// Find resolves an id, an active name, a former name or a retired name.
+// Label returns the human-friendly form for an account id: the display name when
+// one is set, the immutable name otherwise, and the id when the account is
+// unknown. Nothing is authorized by the result, so it is only used for output.
+func (s *Store) Label(accountID string) string {
+	if a, ok := s.Snapshot().ByID[accountID]; ok {
+		return a.Label()
+	}
+	return accountID
+}
+
+// Find resolves an id or a name, including the name of a retired account.
 func (s *Store) Find(idOrName string) (*Account, error) {
 	snap := s.Snapshot()
 	if a, ok := snap.ByID[idOrName]; ok {
@@ -476,11 +525,6 @@ func (s *Store) Find(idOrName string) (*Account, error) {
 	}
 	if a, ok := snap.ByName[idOrName]; ok {
 		return a, nil
-	}
-	if owner, ok := snap.Reserved[idOrName]; ok {
-		if a, ok := snap.ByID[owner]; ok {
-			return a, nil
-		}
 	}
 	return nil, fmt.Errorf("identity: no account %q", idOrName)
 }
@@ -539,14 +583,18 @@ func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx
 	return nil
 }
 
-// Create adds an account with a fresh id and its first SSH key. The account,
-// the name reservation, and the key are written in one transaction, so a name
-// is never claimed by an account that cannot authenticate.
+// Create adds an account with a fresh id, a fixed name, an optional display name
+// and its first SSH key. The account, the name and the key are written in one
+// transaction, so a name is never claimed by an account that cannot authenticate.
 //
 // An account that will use a passkey instead is created with CreateWithInvite;
 // the invite is the credential-shaped way in.
-func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
+func (s *Store) Create(name, display, authorizedKey, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	display = strings.TrimSpace(display)
+	if err := ValidateDisplay(display); err != nil {
 		return nil, err
 	}
 	key, err := parseKey(authorizedKey)
@@ -559,7 +607,7 @@ func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
 		return nil, err
 	}
 	err = s.mutate("identity.create", actor, accountID, name+" "+key.Fingerprint, func(tx *sql.Tx) error {
-		return createAccount(tx, name, accountID, now, &key, nil)
+		return createAccount(tx, name, display, accountID, now, &key, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -575,11 +623,11 @@ type pendingInvite struct {
 	createdBy string
 }
 
-func createAccount(tx *sql.Tx, name, accountID string, now time.Time, key *Key, invite *pendingInvite) error {
-	if owner, err := reservedBy(tx, name); err != nil {
+func createAccount(tx *sql.Tx, name, display, accountID string, now time.Time, key *Key, invite *pendingInvite) error {
+	if owner, err := nameOwner(tx, name); err != nil {
 		return err
 	} else if owner != "" {
-		return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a retired or former name is never handed out twice", name, owner)
+		return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a name is never handed out twice", name, owner)
 	}
 	if key != nil {
 		if owner, err := keyOwner(tx, key.Fingerprint); err != nil {
@@ -588,11 +636,8 @@ func createAccount(tx *sql.Tx, name, accountID string, now time.Time, key *Key, 
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO users(id, name, status, created) VALUES(?,?, 'active', ?)`,
-		accountID, name, now.Unix()); err != nil {
-		return fmt.Errorf("identity: create %s: %w", name, err)
-	}
-	if _, err := tx.Exec(`INSERT INTO user_names(name, user_id) VALUES(?,?)`, name, accountID); err != nil {
+	if _, err := tx.Exec(`INSERT INTO users(id, name, display, status, created) VALUES(?,?,?, 'active', ?)`,
+		accountID, name, display, now.Unix()); err != nil {
 		return fmt.Errorf("identity: create %s: %w", name, err)
 	}
 	if key != nil {
@@ -615,31 +660,22 @@ func insertInvite(tx *sql.Tx, accountID string, invite *pendingInvite, now time.
 	return nil
 }
 
-// Rename changes the name on an account. The old name stays reserved forever, so
-// nobody can inherit it later.
-func (s *Store) Rename(idOrName, newName, actor string) (*Account, error) {
-	if err := ValidateName(newName); err != nil {
+// SetDisplay replaces the human-friendly label shown next to an account's fixed
+// name. An empty display clears it and the name is shown instead. The name is
+// not touched: it is what refs and metadata files were written with.
+func (s *Store) SetDisplay(idOrName, display, actor string) (*Account, error) {
+	display = strings.TrimSpace(display)
+	if err := ValidateDisplay(display); err != nil {
 		return nil, err
 	}
 	var accountID string
-	err := s.mutate("identity.rename", actor, idOrName, newName, func(tx *sql.Tx) error {
+	err := s.mutate("identity.display", actor, idOrName, display, func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
-		if a.Name == newName {
-			return fmt.Errorf("identity: %s is already called %q", a.ID, newName)
-		}
-		if owner, err := reservedBy(tx, newName); err != nil {
-			return err
-		} else if owner != "" && owner != a.ID {
-			return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused", newName, owner)
-		}
-		if _, err := tx.Exec(`UPDATE users SET name=? WHERE id=?`, newName, a.ID); err != nil {
-			return fmt.Errorf("identity: rename %s: %w", a.ID, err)
-		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO user_names(name, user_id) VALUES(?,?)`, newName, a.ID); err != nil {
-			return fmt.Errorf("identity: rename %s: %w", a.ID, err)
+		if _, err := tx.Exec(`UPDATE users SET display=? WHERE id=?`, display, a.ID); err != nil {
+			return fmt.Errorf("identity: display %s: %w", a.ID, err)
 		}
 		accountID = a.ID
 		return nil
@@ -800,10 +836,12 @@ func (s *Store) RemoveKey(idOrName, fingerprint, actor string) error {
 	})
 }
 
-// reservedBy returns the account id holding name, or "" when the name is unused.
-func reservedBy(tx *sql.Tx, name string) (string, error) {
+// nameOwner returns the account id holding name, or "" when the name is unused.
+// Retired accounts count: their row is the reservation that stops a name being
+// reissued.
+func nameOwner(tx *sql.Tx, name string) (string, error) {
 	var owner string
-	err := tx.QueryRow(`SELECT user_id FROM user_names WHERE name=?`, name).Scan(&owner)
+	err := tx.QueryRow(`SELECT id FROM users WHERE name=?`, name).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

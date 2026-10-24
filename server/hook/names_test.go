@@ -7,7 +7,7 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 )
 
-func TestOpenNamesResolves(t *testing.T) {
+func TestOpenLabelsResolves(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "users.db")
 	if err := identity.Init(path); err != nil {
@@ -19,12 +19,12 @@ func TestOpenNamesResolves(t *testing.T) {
 	}
 	defer s.Close()
 	_, pub := writeKey(t, filepath.Join(t.TempDir(), "key"))
-	a, err := s.Create("keenan", pub, "test")
+	a, err := s.Create("keenan", "Keenan O'Brien", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := openNames(path)(a.ID)
-	if got != "keenan" {
-		t.Fatalf("openNames = %q, want keenan (id %s)", got, a.ID)
+	got := openLabels(path)(a.ID)
+	if got != "Keenan O'Brien" {
+		t.Fatalf("openLabels = %q, want the display name (id %s)", got, a.ID)
 	}
 }

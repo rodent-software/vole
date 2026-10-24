@@ -69,7 +69,7 @@ func (s *Server) enqueue(ev runs.Event) {
 	// A contributor branch is untrusted code. It does not reach a runner until a
 	// writer has allowed this exact tip; the approval is keyed by SHA, so a new
 	// push is a new decision. This check covers both the spool and reconciliation.
-	if _, contributorBranch := access.ContributorRefAccount(ev.Ref); contributorBranch {
+	if _, contributorBranch := access.ContributorRefName(ev.Ref); contributorBranch {
 		allowed, err := s.Runs.CIAllowed(ev.Repo, ev.Ref, ev.New)
 		if err != nil {
 			s.Log.Warn("ci: cannot read contributor approval", "repo", ev.Repo, "ref", ev.Ref, "err", err)
@@ -244,7 +244,7 @@ func (s *Server) reconcileRefs() {
 			// A contributor tip without an approval is not owed. Leave the cursor
 			// untouched: the allow action queues the tip, and if that enqueue hits a
 			// transient error the next reconciliation can retry it.
-			if _, contributorBranch := access.ContributorRefAccount(ref); contributorBranch {
+			if _, contributorBranch := access.ContributorRefName(ref); contributorBranch {
 				allowed, err := s.Runs.CIAllowed(m.Name, ref, tip)
 				if err != nil {
 					s.Log.Warn("ci: cannot read contributor approval", "repo", m.Name, "ref", ref, "err", err)
@@ -357,7 +357,7 @@ func (s *Server) watchLeases(ctx context.Context) {
 // still the contributor branch tip that was approved, records the decision, and
 // queues it. The approval is keyed by SHA, so the next push waits again.
 func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
-	if _, ok := access.ContributorRefAccount(ref); !ok {
+	if _, ok := access.ContributorRefName(ref); !ok {
 		return fmt.Errorf("ci: %s is not a contributor branch", ref)
 	}
 	m, err := s.Repos.Open(repo)

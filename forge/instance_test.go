@@ -37,7 +37,7 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alice, err := inst.Identity.Create("alice", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
+	alice, err := inst.Identity.Create("alice", "", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
 	if err != nil {
 		t.Fatal(err)
 	}

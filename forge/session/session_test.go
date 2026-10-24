@@ -52,7 +52,7 @@ func (f *fixture) account(t *testing.T, name string) *identity.Account {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.ident.Create(name, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
+	a, err := f.ident.Create(name, "", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
 	if err != nil {
 		t.Fatal(err)
 	}

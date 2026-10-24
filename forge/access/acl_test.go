@@ -103,16 +103,15 @@ func TestCapabilitiesFollowTheRole(t *testing.T) {
 
 func TestContributorRefNamespace(t *testing.T) {
 	t.Parallel()
-	a := &ACL{Entries: map[string]string{"alice": "contributor"}}
 	own := "refs/heads/contrib/alice/topic"
-	if id, ok := ContributorRefAccount(own); !ok || id != "alice" {
-		t.Fatalf("ContributorRefAccount(%q)=%q,%v", own, id, ok)
+	if name, ok := ContributorRefName(own); !ok || name != "alice" {
+		t.Fatalf("ContributorRefName(%q)=%q,%v", own, name, ok)
 	}
-	if _, ok := ContributorRefAccount("refs/heads/contrib/alice"); ok {
+	if _, ok := ContributorRefName("refs/heads/contrib/alice"); ok {
 		t.Fatal("an empty contributor namespace parsed as a branch")
 	}
-	if !a.CanPushRef("alice", own) {
-		t.Fatalf("contributor cannot push %s", own)
+	if !IsContributorRef("alice", own) {
+		t.Fatalf("alice cannot push %s", own)
 	}
 	for _, ref := range []string{
 		"refs/heads/main",
@@ -121,12 +120,19 @@ func TestContributorRefNamespace(t *testing.T) {
 		"refs/tags/contrib/alice/v1",
 		"refs/heads/vole",
 	} {
-		if a.CanPushRef("alice", ref) {
-			t.Errorf("contributor was allowed to push %s", ref)
+		if IsContributorRef("alice", ref) {
+			t.Errorf("alice was allowed to push %s", ref)
 		}
 	}
-	if a.CanPushRef("bob", own) {
+	if IsContributorRef("bob", own) {
 		t.Fatal("a different account could push alice's namespace")
+	}
+	// A name is a whole path component: alice's namespace is not alice-b's.
+	if IsContributorRef("alice", "refs/heads/contrib/alice-b/topic") {
+		t.Fatal("the namespace prefix matched a longer account name")
+	}
+	if got := ContributorBranchPrefix("alice"); got != "refs/heads/contrib/alice/" {
+		t.Fatalf("ContributorBranchPrefix = %q", got)
 	}
 }
 
