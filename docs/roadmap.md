@@ -302,13 +302,15 @@ branch or a head that was never pushed produces silence, because a page that say
 same view now states the requirement ("0 of 1 required approval(s)"), which used
 to be a number the reviewer had to remember.
 
-**Exit criteria:** met, except review comments. Verified end to end: a
+**Exit criteria:** met. Verified end to end: a
 writer cannot land on a protected branch without approvals, an amended head invalidates a
 prior approval, an approval for `main` cannot be repointed at another branch, a
 self-approval or impersonated approval is refused, an admin bypass works, and each merge
-is written to the audit log with the request id and approvers.
+is written to the audit log with the request id and approvers. Review comments were the
+one item outstanding when this was written; they landed in the two sections above, so
+nothing on the original list is left.
 
-### Phase 3.5 — the roster
+### Phase 3.5 — the roster — ✅ complete
 
 ✅ **Done.** `data/users.db` is the user roster: one account per row with a stable
 id, a mutable name, a status and its SSH public keys. `user_names` holds every name
@@ -337,7 +339,7 @@ was a commit on a second repository that existed only for this, the client read 
 key) fell out of table keys instead of a parse step. The instance landing page it was
 also meant to host is served from trees by Phase 6, so nothing else depended on it.
 
-### Phase 4 — CI/CD
+### Phase 4 — CI/CD — ✅ complete
 
 ✅ **Slice 1 — workflow format and validation.** `.vole/workflows/*.yaml` is parsed and
 validated in `pre-receive` for any push that touches it, so an invalid file fails the
@@ -606,7 +608,7 @@ a push whose spool file was never written still runs ✅ (the refs are reconcile
 by `TestReconcileRebuildsAQueueThatWasDeleted`, which deletes the queue and its WAL and
 gets the live tip queued again).
 
-### Phase 5 — LFS — ✅ complete (artifact uploads and locking deferred)
+### Phase 5 — LFS — ✅ complete (locking deferred)
 
 ✅ **Slice 1 — the store, and reads through the proxy.** Objects live at
 `data/lfs/objects/<aa>/<bb>/<sha256>`, shared by every repository on the instance, and
@@ -1101,15 +1103,20 @@ Filled in as phases land. Append; don't rewrite.
 
 ## Open questions
 
-- Workflow YAML dialect: own minimal schema, or a subset of GitHub Actions for familiarity?
-  Leaning own schema — a subset that silently differs from the real thing is worse than a
-  clearly separate one.
-- Whether Phase 1 ships SSH transport early because operators expect it, despite HTTP
-  being sufficient. Defer until someone actually complains.
 - Email deliverability: rely on operator SMTP, or bundle a fallback? Leaning operator SMTP
-  only, with a loud warning when unconfigured.
-- **Change-request approvals need an authenticated write surface**, which the
-  read-only web cannot provide. Either review moves to the CLI over SSH
-  (`vole review approve 12`, authenticated by the same key, updating a CR ref),
-  or authentication returns for that one surface in Phase 3. Decide before
-  designing the review UI.
+  only, with a loud warning when unconfigured. This is really a Phase 8 question now: it
+  exists only to serve the notifications Phase 2 deliberately did not build.
+
+Answered since this list was written, kept here so the answers stay findable:
+
+- **The workflow dialect is Vole's own minimal schema**, not a subset of GitHub Actions —
+  a subset that silently differs from the real thing is worse than a clearly separate one.
+  `runs-on` (Phase 4 slice 12) was added on that basis: one label or a list, lowercase,
+  validated at push, with its own error messages rather than GitHub's.
+- **SSH shipped first and answered itself.** It arrived in Phase 1, and HTTP ended up
+  read-only, so there was never a "should SSH come early" trade to make: SSH is the only
+  write transport and HTTP is anonymous read.
+- **Change-request approvals needed no authenticated write surface.** They are push-based:
+  `vole request approve` commits an approval file on `refs/heads/vole`, and `pre-receive`
+  refuses any approval whose name is not the account the SSH key resolved to. The web
+  stayed read-only, which is the decision that made the rest of the phase small.
