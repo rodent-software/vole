@@ -318,7 +318,7 @@ func tarContents(t *testing.T, r io.Reader, gzipped bool) map[string]string {
 // matters, and the hook enforces it — see the ordering test below.
 func attachArtifact(t *testing.T, f *fixture, tag, name string, data []byte) (string, string) {
 	t.Helper()
-	oid, err := f.srv.LFS.PutBytes(data)
+	oid, err := f.srv.LFS.PutBytes(f.repo, data)
 	if err != nil {
 		t.Fatalf("store the artifact: %v", err)
 	}
@@ -435,13 +435,13 @@ func TestGCCountsReleaseArtifactsAsReachable(t *testing.T) {
 	keep := []byte("published artifact")
 	drop := []byte("an upload nobody referenced")
 	keepOID, _ := attachArtifact(t, f, "v1.0.0", "keep.bin", keep)
-	dropOID, err := f.srv.LFS.PutBytes(drop)
+	dropOID, err := f.srv.LFS.PutBytes(f.repo, drop)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	res, err := gc.Run(gc.Options{
-		Repos: []string{filepath.Join(f.cfg.ReposDir(), f.repo+".git")},
+		Repos: []gc.Repo{{Name: f.repo, Dir: filepath.Join(f.cfg.ReposDir(), f.repo+".git")}},
 		Store: f.srv.LFS,
 		// Far enough ahead that the grace period protects nothing.
 		Now: time.Now().Add(48 * time.Hour),
@@ -449,10 +449,10 @@ func TestGCCountsReleaseArtifactsAsReachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gc: %v", err)
 	}
-	if !f.srv.LFS.Has(keepOID) {
+	if !f.srv.LFS.Has(f.repo, keepOID) {
 		t.Fatalf("gc swept the published artifact (%+v)", res)
 	}
-	if f.srv.LFS.Has(dropOID) {
+	if f.srv.LFS.Has(f.repo, dropOID) {
 		t.Fatalf("gc kept an object nothing reaches (%+v)", res)
 	}
 }
@@ -507,7 +507,7 @@ func pushMetaAs(t *testing.T, f *fixture, key string, files map[string]string, r
 
 func pointerFor(t *testing.T, f *fixture, data []byte) string {
 	t.Helper()
-	oid, err := f.srv.LFS.PutBytes(data)
+	oid, err := f.srv.LFS.PutBytes(f.repo, data)
 	if err != nil {
 		t.Fatal(err)
 	}

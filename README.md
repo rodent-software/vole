@@ -320,6 +320,25 @@ forever. `/r/<repo>/locks` shows what is held.
 Locks are not part of a clone: they live beside the roster in `data/users.db`, because
 they are ephemeral state that must not be resurrected from history.
 
+## LFS
+
+Large files live in a content-addressed store outside git, one instance-wide pool with an
+object stored once however many repositories refer to it. Objects move over the SSH
+connection that carries the push, so there is no token and no second endpoint:
+
+```sh
+git lfs install && git lfs track "*.psd"
+git add .gitattributes art/hero.psd && git commit -m "add the hero art" && git push
+```
+
+An object is only fetchable through a repository that actually holds it: knowing a sha256
+is not enough, because each repository has its own view of the store. `vole gc` reconciles
+those views from the refs and sweeps what nothing refers to, so it is also the repair
+command — and an instance that stored objects before this existed links them on first
+boot.
+
+For files git cannot merge, see [Locking](#locking).
+
 ## CI
 
 Workflows live in `.vole/workflows/*.yaml`, are validated by the push that introduces

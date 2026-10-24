@@ -151,6 +151,9 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	go s.watchSpool(s.ctx)
 	go s.watchRefs(s.ctx)
 	go s.watchLeases(s.ctx)
+	// An instance that stored objects before they were scoped by repository needs its
+	// links, and nobody reads an upgrade note. This is idempotent and deletes nothing.
+	s.scopeLFSStore()
 	return s, nil
 }
 

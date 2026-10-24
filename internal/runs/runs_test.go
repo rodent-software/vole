@@ -406,9 +406,9 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if err != nil || got.LogOID != second {
 		t.Fatalf("LogOID = %q, want the newest attempt", got.LogOID)
 	}
-	oids, err := s.LogOIDs()
-	if err != nil || len(oids) != 2 {
-		t.Fatalf("sweep roots = %v, %v", oids, err)
+	logsByRepo, err := s.LogOIDs()
+	if err != nil || len(logsByRepo["demo"]) != 2 {
+		t.Fatalf("sweep roots = %v, %v", logsByRepo, err)
 	}
 	// Recording the same attempt twice replaces the pointer rather than failing.
 	if ok, err := s.RecordLog("1", "runner-b", first, 100, now.Add(3*time.Minute)); err != nil || ok {
@@ -533,9 +533,10 @@ func TestArtifactsNeedTheLease(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Name != "tool-linux" || got[0].Size != 12 {
 		t.Fatalf("artifacts = %+v, %v", got, err)
 	}
-	// The sweep asks for every object a run names.
+	// The sweep asks for every object a run names, grouped by the repository that can
+	// serve it: an object is only fetchable through the repository that owns it.
 	oids, err := s.ArtifactOIDs()
-	if err != nil || len(oids) != 1 || oids[0] != arts[0].OID {
+	if err != nil || len(oids["demo"]) != 1 || oids["demo"][0] != arts[0].OID {
 		t.Fatalf("artifact oids = %v, %v", oids, err)
 	}
 

@@ -9,6 +9,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"github.com/rodent-software/vole/internal/gc"
 	"io"
 	"net/http"
 	"os"
@@ -72,7 +74,7 @@ func TestLFSClientPushThenClone(t *testing.T) {
 	}
 
 	// The pointer, not the bytes, is what git received.
-	if !f.srv.LFS.Has(wantOID) {
+	if !f.srv.LFS.Has(f.repo, wantOID) {
 		t.Fatalf("LFS object %s is not in the store after the push", wantOID)
 	}
 
@@ -132,7 +134,7 @@ func TestLFSPointerWithoutObjectIsRejected(t *testing.T) {
 	}
 
 	// After the object is uploaded, the same push is accepted.
-	if _, _, err := f.srv.LFS.Put(oid, int64(len(data)), bytes.NewReader(data)); err != nil {
+	if _, _, err := f.srv.LFS.Put(f.repo, oid, int64(len(data)), bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	if out, errs, err := f.git(dir, "push", "--no-verify", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -148,7 +150,7 @@ func TestLFSBatchProtocol(t *testing.T) {
 	f.publish(f.repo)
 
 	content := []byte("downloadable artifact")
-	oid, err := f.srv.LFS.PutBytes(content)
+	oid, err := f.srv.LFS.PutBytes(f.repo, content)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +225,7 @@ func TestLFSBatchProtocol(t *testing.T) {
 func TestLFSIsHiddenInPrivateRepos(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t) // deliberately not published
-	oid, err := f.srv.LFS.PutBytes([]byte("private artifact"))
+	oid, err := f.srv.LFS.PutBytes(f.repo, []byte("private artifact"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,5 +242,83 @@ func TestLFSIsHiddenInPrivateRepos(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("batch in a private repo = %d, want 404", resp.StatusCode)
+	}
+}
+
+// The LFS object endpoint takes an arbitrary object id, so it is the one read path where
+// "may this repository see these bytes" is a real question. A repository that does not
+// hold the object answers 404 even though the store has the bytes and the id is exact.
+func TestAnObjectIsNotFetchableThroughAnotherRepository(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	secret := []byte("an asset that belongs to one repository")
+	oid, err := f.srv.LFS.PutBytes("somewhere-else", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The bytes are in the shared store.
+	if _, err := os.Stat(f.srv.LFS.ObjectPath(oid)); err != nil {
+		t.Fatalf("the fixture did not store the object: %v", err)
+	}
+	// But not through this repository.
+	code, _ := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + oid)
+	if code != 404 {
+		t.Fatalf("another repository's object answered %d, want 404", code)
+	}
+
+	// Once the repository holds it, it is served — and deduplicated, not copied.
+	if _, _, err := f.srv.LFS.Put(f.repo, oid, int64(len(secret)), bytes.NewReader(secret)); err != nil {
+		t.Fatal(err)
+	}
+	code, body := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + oid)
+	if code != 200 || body != string(secret) {
+		t.Fatalf("own object = %d %q", code, body)
+	}
+}
+
+// An instance upgrading from the unscoped store has a pool and no namespaces. Rather than
+// leaving every fetch broken until somebody reads an upgrade note, the server links the
+// store on first boot.
+func TestAnUnscopedStoreIsLinkedOnStartup(t *testing.T) {
+	// Not parallel: it mutates the fixture's store layout before the server starts.
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	// A committed pointer, and the bytes in the shared pool, but no link — exactly what an
+	// older instance looks like.
+	secret := []byte("bytes an older instance already had")
+	oid := fmt.Sprintf("%x", sha256.Sum256(secret))
+	if _, _, err := f.srv.LFS.Put(f.repo, oid, int64(len(secret)), bytes.NewReader(secret)); err != nil {
+		t.Fatal(err)
+	}
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(secret))
+	work := workRepo(t, map[string]string{"art.psd": pointer})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	// Remove the namespace, as an instance that never had one would have none.
+	if err := os.RemoveAll(filepath.Join(f.cfg.LFSDir(), "repos")); err != nil {
+		t.Fatal(err)
+	}
+	if f.srv.LFS.NamespaceExists() {
+		t.Fatal("the namespace still exists")
+	}
+	// The repair pass, which is what the server runs at startup.
+	repos, err := f.srv.Repos.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := make([]gc.Repo, 0, len(repos))
+	for _, m := range repos {
+		scan = append(scan, gc.Repo{Name: m.Name, Dir: m.Dir})
+	}
+	if _, err := gc.Link(gc.Options{Repos: scan, Store: f.srv.LFS}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.srv.LFS.Has(f.repo, oid) {
+		t.Fatal("the repair did not restore the repository's view of its object")
 	}
 }

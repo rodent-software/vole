@@ -66,7 +66,7 @@ func TestTransferClientUploadsAndVerifies(t *testing.T) {
 		t.Fatalf("size = %d, want %d", ptr.Size, len(data))
 	}
 	// The pointer's claim is checked against the store, not against the client.
-	f, size, err := store.Open(ptr.OID)
+	f, size, err := store.Open("demo", ptr.OID)
 	if err != nil {
 		t.Fatalf("object is not in the store: %v", err)
 	}

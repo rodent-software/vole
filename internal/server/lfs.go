@@ -89,7 +89,7 @@ func (s *Server) LFSBatch(w http.ResponseWriter, r *http.Request) {
 		case !lfs.ValidOID(o.OID):
 			item.Error = &lfs.ObjectError{Code: 422, Message: "malformed object id"}
 		default:
-			if size, err := s.LFS.Stat(o.OID); err == nil {
+			if size, err := s.LFS.Stat(m.Name, o.OID); err == nil {
 				item.Size = size
 				item.Actions = map[string]lfs.Action{
 					"download": {Href: base + "/" + o.OID},
@@ -122,7 +122,7 @@ func (s *Server) LFSObject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "vole: malformed object id", http.StatusBadRequest)
 		return
 	}
-	f, size, err := s.LFS.Open(oid)
+	f, size, err := s.LFS.Open(m.Name, oid)
 	if err != nil {
 		if errors.Is(err, lfs.ErrNotFound) {
 			http.Error(w, "vole: object not found", http.StatusNotFound)

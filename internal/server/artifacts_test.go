@@ -125,7 +125,7 @@ func TestRunArtifactsSurviveTheSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := gc.Run(gc.Options{
-		Repos:   []string{filepath.Join(f.cfg.ReposDir(), f.repo+".git")},
+		Repos:   []gc.Repo{{Name: f.repo, Dir: filepath.Join(f.cfg.ReposDir(), f.repo+".git")}},
 		Store:   f.srv.LFS,
 		RunOIDs: oids,
 		Now:     time.Now().Add(48 * time.Hour), // past every grace period
@@ -134,7 +134,7 @@ func TestRunArtifactsSurviveTheSweep(t *testing.T) {
 		t.Fatalf("gc: %v", err)
 	}
 	for _, a := range arts {
-		if !f.srv.LFS.Has(a.OID) {
+		if !f.srv.LFS.Has(f.repo, a.OID) {
 			t.Fatalf("gc swept run artifact %q (%+v)", a.Name, res)
 		}
 	}

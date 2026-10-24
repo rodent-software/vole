@@ -76,7 +76,7 @@ func TestPointerWithObjectIsAccepted(t *testing.T) {
 	content := []byte("artifact bytes that were uploaded")
 	p, pointer := pointerFor(content)
 	store := testStore(t)
-	if _, _, err := store.Put(p.OID, p.Size, bytes.NewReader(content)); err != nil {
+	if _, _, err := store.Put("demo", p.OID, p.Size, bytes.NewReader(content)); err != nil {
 		t.Fatal(err)
 	}
 	f := filesFixture(t, map[string][]byte{"artifact.bin": pointer})
@@ -91,7 +91,7 @@ func TestPointerSizeMismatchIsAProblem(t *testing.T) {
 	content := []byte("artifact bytes that were uploaded")
 	p, _ := pointerFor(content)
 	store := testStore(t)
-	if _, _, err := store.Put(p.OID, p.Size, bytes.NewReader(content)); err != nil {
+	if _, _, err := store.Put("demo", p.OID, p.Size, bytes.NewReader(content)); err != nil {
 		t.Fatal(err)
 	}
 	// Same object id, a size that does not describe it: a client would stall or

@@ -172,7 +172,7 @@ func (t *Transfer) batch(op string, pr *pktReader, pw *pktWriter) error {
 		size, _ := strconv.ParseInt(f[1], 10, 64)
 		switch op {
 		case "upload":
-			if t.Store.Has(oid) {
+			if t.Store.Has(t.Repo, oid) {
 				out = append(out, oid+" "+strconv.FormatInt(size, 10)+" noop")
 			} else {
 				out = append(out, oid+" "+strconv.FormatInt(size, 10)+" upload")
@@ -180,7 +180,7 @@ func (t *Transfer) batch(op string, pr *pktReader, pw *pktWriter) error {
 		case "download":
 			// An object we do not have gets no action; the client then reports
 			// the missing object by oid, which is the only thing it can say.
-			if n, err := t.Store.Stat(oid); err == nil {
+			if n, err := t.Store.Stat(t.Repo, oid); err == nil {
 				out = append(out, oid+" "+strconv.FormatInt(n, 10)+" download")
 			}
 		}
@@ -215,7 +215,7 @@ func (t *Transfer) put(op, oid string, pr *pktReader, pw *pktWriter) error {
 			size, _ = strconv.ParseInt(v, 10, 64)
 		}
 	}
-	n, created, err := t.Store.Put(oid, size, data)
+	n, created, err := t.Store.Put(t.Repo, oid, size, data)
 	// Drain whatever the client still has queued so the session stays in sync.
 	if _, derr := io.Copy(io.Discard, data); derr != nil && err == nil {
 		err = derr
@@ -246,7 +246,7 @@ func (t *Transfer) get(oid string, pr *pktReader, pw *pktWriter) error {
 	if !t.CanRead {
 		return pw.statusLines(403, []string{t.denied()}, []string{t.denied()})
 	}
-	f, size, err := t.Store.Open(oid)
+	f, size, err := t.Store.Open(t.Repo, oid)
 	if err != nil {
 		code := 404
 		if !errors.Is(err, ErrNotFound) {
@@ -281,7 +281,7 @@ func (t *Transfer) verify(oid string, pr *pktReader, pw *pktWriter) error {
 			want, _ = strconv.ParseInt(v, 10, 64)
 		}
 	}
-	n, err := t.Store.Stat(oid)
+	n, err := t.Store.Stat(t.Repo, oid)
 	if err != nil {
 		return pw.statusLines(404, nil, []string{err.Error()})
 	}

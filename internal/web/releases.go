@@ -160,7 +160,7 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	f, size, err := w.LFS.Open(art.OID)
+	f, size, err := w.LFS.Open(m.Name, art.OID)
 	if err != nil {
 		// A pointer whose object is gone is a store that lost bytes, not a
 		// client mistake; it still cannot be served.

@@ -21,6 +21,11 @@ const gcUsage = `usage: vole gc [--dry-run] [--grace duration]
 Marks LFS objects reachable from any ref in any repository, and from archived CI
 logs and published artifacts in the run queue, then removes the rest. Objects younger than --grace
 (default 1h) are kept: an upload that has not been pushed yet is not garbage.
+
+An object is served through a per-repository namespace, so a sweep also reconciles
+those links: it links what a repository reaches and unlinks what it no longer does.
+That is the repair path for a store whose links are missing — vole gc restores
+them, and the server does the same once on first boot after an upgrade.
 `
 
 func cmdGC(args []string) error {
@@ -57,14 +62,16 @@ func cmdGC(args []string) error {
 	if err != nil {
 		return err
 	}
-	dirs := make([]string, 0, len(repos))
+	scan := make([]gc.Repo, 0, len(repos))
 	for _, m := range repos {
-		dirs = append(dirs, m.Dir)
+		scan = append(scan, gc.Repo{Name: m.Name, Dir: m.Dir})
 	}
 
 	// Archived logs are roots too. The queue is opened only if it exists, so gc
 	// works on an instance whose CI has never run.
-	var runOIDs []string
+	// Run objects are attributed to their repository: an object is served through the
+	// repository that owns it, so a flat list would keep the bytes and lose the link.
+	runOIDs := map[string][]string{}
 	if _, err := os.Stat(cfg.RunsDB()); err == nil {
 		rs, err := runs.Open(cfg.RunsDB())
 		if err != nil {
@@ -79,11 +86,16 @@ func cmdGC(args []string) error {
 		if err != nil {
 			return fmt.Errorf("list run artifacts: %w", err)
 		}
-		runOIDs = append(logs, arts...)
+		for repo, oids := range logs {
+			runOIDs[repo] = append(runOIDs[repo], oids...)
+		}
+		for repo, oids := range arts {
+			runOIDs[repo] = append(runOIDs[repo], oids...)
+		}
 	}
 
 	res, err := gc.Run(gc.Options{
-		Repos:   dirs,
+		Repos:   scan,
 		Store:   lfs.New(cfg.LFSDir(), 0), // no cap: gc reads, it does not accept
 		RunOIDs: runOIDs,
 		Grace:   grace,
@@ -98,6 +110,11 @@ func cmdGC(args []string) error {
 		verb = "would remove"
 	}
 	fmt.Printf("scanned %d object(s); %d reachable root(s)\n", res.Scanned, res.Marked)
+	// Links are the repair signal: a non-zero count means this repository-scoped store was
+	// missing them, which is what an instance upgrading from the shared pool looks like.
+	if res.Linked > 0 || res.Unlinked > 0 {
+		fmt.Printf("linked %d object(s) into their repositories, unlinked %d\n", res.Linked, res.Unlinked)
+	}
 	fmt.Printf("%s %d object(s), %s\n", verb, res.Swept, humanBytes(res.SweptB))
 	if res.Within > 0 {
 		fmt.Printf("kept %d unreferenced object(s) younger than %s\n", res.Within, grace)

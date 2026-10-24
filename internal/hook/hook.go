@@ -214,7 +214,7 @@ func PreReceive(cfg Config) int {
 		// LFS objects live outside the pack, so receive-pack cannot notice that a
 		// pointer names nothing. This is the only place that can.
 		if cfg.LFS != nil && c.new != gitx.ZeroSHA {
-			lfsProblems, warnings, err := lfsFindings(g, c.new, cfg.LFS, cfg.LFSWarnBytes)
+			lfsProblems, warnings, err := lfsFindings(g, m.Name, c.new, cfg.LFS, cfg.LFSWarnBytes)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: cannot check LFS pointers: %v", c.ref, err))
 			} else {

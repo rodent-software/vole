@@ -61,14 +61,14 @@ func TestStorePutOpenDedupe(t *testing.T) {
 	data := []byte("some bytes worth storing")
 	oid := oidOf(data)
 
-	n, created, err := s.Put(oid, int64(len(data)), bytes.NewReader(data))
+	n, created, err := s.Put("demo", oid, int64(len(data)), bytes.NewReader(data))
 	if err != nil || n != int64(len(data)) || !created {
 		t.Fatalf("Put = %d, %v, %v; want %d, true, nil", n, created, err, len(data))
 	}
-	if size, err := s.Stat(oid); err != nil || size != int64(len(data)) {
+	if size, err := s.Stat("demo", oid); err != nil || size != int64(len(data)) {
 		t.Fatalf("Stat = %d, %v", size, err)
 	}
-	f, size, err := s.Open(oid)
+	f, size, err := s.Open("demo", oid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestStorePutOpenDedupe(t *testing.T) {
 		t.Fatalf("Open returned %q (%d bytes)", got, size)
 	}
 	// The same content twice is one object.
-	if _, created, err := s.Put(oid, int64(len(data)), bytes.NewReader(data)); err != nil || created {
+	if _, created, err := s.Put("demo", oid, int64(len(data)), bytes.NewReader(data)); err != nil || created {
 		t.Fatalf("second Put created=%v err=%v; want deduplicated", created, err)
 	}
 
@@ -89,7 +89,7 @@ func TestStorePutOpenDedupe(t *testing.T) {
 	if err := s.Remove(oid); err != nil {
 		t.Fatal(err)
 	}
-	if s.Has(oid) {
+	if s.Has("demo", oid) {
 		t.Fatal("object still present after Remove")
 	}
 	if err := s.Remove(oid); err != nil {
@@ -103,28 +103,28 @@ func TestStoreRefusesWhatDoesNotMatchItsKey(t *testing.T) {
 	data := []byte("real content")
 	oid := oidOf([]byte("different content"))
 
-	if _, _, err := s.Put(oid, int64(len(data)), bytes.NewReader(data)); !errors.Is(err, ErrMismatch) {
+	if _, _, err := s.Put("demo", oid, int64(len(data)), bytes.NewReader(data)); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("Put of mismatched content = %v; want ErrMismatch", err)
 	}
-	if s.Has(oid) {
+	if s.Has("demo", oid) {
 		t.Fatal("mismatched content was stored under the wrong id")
 	}
 
 	tight := New(t.TempDir(), 1024)
 	big := bytes.Repeat([]byte("x"), 2048)
-	if _, _, err := tight.Put(oidOf(big), 0, bytes.NewReader(big)); !errors.Is(err, ErrTooLarge) {
+	if _, _, err := tight.Put("demo", oidOf(big), 0, bytes.NewReader(big)); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("oversized Put = %v; want ErrTooLarge", err)
 	}
 
 	small := []byte("declared size lies")
-	if _, _, err := s.Put(oidOf(small), 9999, bytes.NewReader(small)); !errors.Is(err, ErrMismatch) {
+	if _, _, err := s.Put("demo", oidOf(small), 9999, bytes.NewReader(small)); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("Put with a lying size = %v; want ErrMismatch", err)
 	}
 
-	if _, err := s.Stat("not-an-oid"); !errors.Is(err, ErrBadOID) {
+	if _, err := s.Stat("demo", "not-an-oid"); !errors.Is(err, ErrBadOID) {
 		t.Fatalf("Stat of a malformed id = %v", err)
 	}
-	if _, err := s.Stat(strings.Repeat("f", 64)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Stat("demo", strings.Repeat("f", 64)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Stat of an absent object = %v", err)
 	}
 }
@@ -137,7 +137,7 @@ func TestStoreWalkFindsShardedObjects(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		data := []byte(strings.Repeat("ab", i+1))
 		oid := oidOf(data)
-		if _, _, err := s.Put(oid, int64(len(data)), bytes.NewReader(data)); err != nil {
+		if _, _, err := s.Put("demo", oid, int64(len(data)), bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
 		}
 		want = append(want, oid)
@@ -153,7 +153,7 @@ func TestStoreWalkFindsShardedObjects(t *testing.T) {
 		t.Fatalf("Walk saw %d objects, want %d (%v)", len(seen), len(want), seen)
 	}
 	for _, oid := range want {
-		if !s.Has(oid) {
+		if !s.Has("demo", oid) {
 			t.Fatalf("Walk did not see %s, which is at %s", oid, s.ObjectPath(oid))
 		}
 	}

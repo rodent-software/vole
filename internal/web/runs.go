@@ -55,7 +55,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 
 	text := run.Log
 	if oid != "" && w.LFS != nil {
-		f, _, err := w.LFS.Open(oid)
+		f, _, err := w.LFS.Open(m.Name, oid)
 		if err != nil {
 			w.Logger("run log %s: read object: %v", run.ID, err)
 			http.Error(rw, "vole: log object is missing from the store", http.StatusInternalServerError)
@@ -194,7 +194,7 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	f, _, err := w.LFS.Open(art.OID)
+	f, _, err := w.LFS.Open(m.Name, art.OID)
 	if err != nil {
 		w.Logger("run artifact %s/%s: %v", run.ID, name, err)
 		http.NotFound(rw, r)

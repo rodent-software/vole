@@ -211,7 +211,7 @@ func TestTransferUploadThenDownload(t *testing.T) {
 	c.send("quit")
 	done()
 
-	if !store.Has(oid) {
+	if !store.Has("demo", oid) {
 		t.Fatal("the uploaded object is not in the store")
 	}
 
@@ -276,7 +276,7 @@ func TestTransferRejectsContentThatDoesNotMatchItsID(t *testing.T) {
 	if code != 422 {
 		t.Fatalf("put-object answered %d (%v); want 422", code, lines)
 	}
-	if store.Has(claimed) {
+	if store.Has("demo", claimed) {
 		t.Fatal("mismatched content was stored")
 	}
 
@@ -305,7 +305,7 @@ func TestTransferBatchReportsNoopForObjectsItAlreadyHas(t *testing.T) {
 	store := New(t.TempDir(), 1<<20)
 	data := []byte("already uploaded")
 	oid := oidOf(data)
-	if _, _, err := store.Put(oid, int64(len(data)), bytes.NewReader(data)); err != nil {
+	if _, _, err := store.Put("demo", oid, int64(len(data)), bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	tr := &Transfer{Store: store, Repo: "demo", CanRead: true, CanWrite: true}

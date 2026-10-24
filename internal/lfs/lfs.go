@@ -120,19 +120,94 @@ type Store struct {
 
 func New(root string, maxBytes int64) *Store { return &Store{Root: root, MaxBytes: maxBytes} }
 
-// ObjectPath is the on-disk location of an object. Two levels of sharding keeps
-// any one directory readable at a million objects; the file keeps the whole id so
-// a store can be read by eye and a sweep never has to reassemble a name.
+// ObjectPath is the on-disk location of an object in the shared pool. Two levels of
+// sharding keeps any one directory readable at a million objects; the file keeps the
+// whole id so a store can be read by eye and a sweep never has to reassemble a name.
 func (s *Store) ObjectPath(oid string) string {
 	return filepath.Join(s.Root, "objects", oid[:2], oid[2:4], oid)
 }
 
-// Stat returns the stored size, or ErrNotFound.
-func (s *Store) Stat(oid string) (int64, error) {
+// RepoPath is the same object as one repository sees it: a hard link into that
+// repository's namespace.
+//
+// Why a link at all: the pool is content-addressed, so a plain lookup by id would let
+// anyone who knows an id read an object through any repository whose read rule they pass.
+// A repository's namespace is the set of objects it may serve, and a fetch reads only
+// that, so "which repository owns these bytes" stops being a database question that can
+// be stale and becomes a fact about the filesystem. The link costs no bytes: the same
+// artifact uploaded to two repositories is still stored once, and removing one
+// repository's link leaves the other's data alone.
+func (s *Store) RepoPath(repo, oid string) string {
+	return filepath.Join(s.Root, "repos", repo, oid[:2], oid[2:4], oid)
+}
+
+// Link gives repo its view of an object already in the pool. It is idempotent, and a
+// no-op when the object is not stored: the caller decides whether that is an error.
+func (s *Store) Link(repo, oid string) error {
+	if !ValidOID(oid) {
+		return ErrBadOID
+	}
+	if err := validRepo(repo); err != nil {
+		return err
+	}
+	dst := s.RepoPath(repo, oid)
+	if _, err := os.Lstat(dst); err == nil {
+		return nil
+	}
+	src := s.ObjectPath(oid)
+	if _, err := os.Stat(src); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Link(src, dst); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// Unlink removes repo's view. The bytes survive while any other name refers to them,
+// which is what lets two repositories share one artifact.
+func (s *Store) Unlink(repo, oid string) error {
+	if !ValidOID(oid) {
+		return ErrBadOID
+	}
+	if err := validRepo(repo); err != nil {
+		return err
+	}
+	err := os.Remove(s.RepoPath(repo, oid))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// validRepo refuses a repository name that could escape the namespace. Repository names
+// are already restricted to [a-z0-9._-], so this is a belt for callers that are not the
+// repository store.
+func validRepo(repo string) error {
+	switch {
+	case repo == "":
+		return fmt.Errorf("lfs: a repository name is required")
+	case repo == "." || repo == ".." || strings.ContainsAny(repo, "/\\\x00"):
+		return fmt.Errorf("lfs: %q is not a repository name", repo)
+	}
+	return nil
+}
+
+// Stat returns the stored size as repo sees it, or ErrNotFound.
+func (s *Store) Stat(repo, oid string) (int64, error) {
 	if !ValidOID(oid) {
 		return 0, ErrBadOID
 	}
-	st, err := os.Stat(s.ObjectPath(oid))
+	st, err := os.Stat(s.RepoPath(repo, oid))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return 0, ErrNotFound
@@ -142,18 +217,19 @@ func (s *Store) Stat(oid string) (int64, error) {
 	return st.Size(), nil
 }
 
-// Has reports whether the object is present.
-func (s *Store) Has(oid string) bool {
-	_, err := s.Stat(oid)
+// Has reports whether repo may serve the object.
+func (s *Store) Has(repo, oid string) bool {
+	_, err := s.Stat(repo, oid)
 	return err == nil
 }
 
-// StoredAt is when an object was written, used by the sweep's grace period.
-func (s *Store) StoredAt(oid string) (time.Time, error) {
+// StoredAt is when an object was written, used by the sweep's grace period. A link shares
+// the pool object's inode, so this reads the same time either way.
+func (s *Store) StoredAt(repo, oid string) (time.Time, error) {
 	if !ValidOID(oid) {
 		return time.Time{}, ErrBadOID
 	}
-	st, err := os.Stat(s.ObjectPath(oid))
+	st, err := os.Stat(s.RepoPath(repo, oid))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return time.Time{}, ErrNotFound
@@ -163,12 +239,12 @@ func (s *Store) StoredAt(oid string) (time.Time, error) {
 	return st.ModTime(), nil
 }
 
-// Open returns the object for reading with its size. The caller closes it.
-func (s *Store) Open(oid string) (*os.File, int64, error) {
+// Open returns the object for reading with its size, as repo sees it. The caller closes it.
+func (s *Store) Open(repo, oid string) (*os.File, int64, error) {
 	if !ValidOID(oid) {
 		return nil, 0, ErrBadOID
 	}
-	f, err := os.Open(s.ObjectPath(oid))
+	f, err := os.Open(s.RepoPath(repo, oid))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, 0, ErrNotFound
@@ -183,13 +259,19 @@ func (s *Store) Open(oid string) (*os.File, int64, error) {
 	return f, st.Size(), nil
 }
 
-// Put streams r into the store as oid. It verifies the sha256 and the size
-// before the object becomes visible: a store whose key does not match its
-// content is worse than an empty one, because every reader trusts it.
-// It returns the number of bytes written and whether the object was new.
-func (s *Store) Put(oid string, size int64, r io.Reader) (int64, bool, error) {
+// Put streams r into the store as oid on behalf of repo. It verifies the sha256 and the
+// size before the object becomes visible: a store whose key does not match its content is
+// worse than an empty one, because every reader trusts it.
+//
+// It returns the number of bytes written and whether this is new to *this repository* —
+// which is the answer that matters, since a second repository referring to an object that
+// is already stored costs a link and no transfer.
+func (s *Store) Put(repo, oid string, size int64, r io.Reader) (int64, bool, error) {
 	if !ValidOID(oid) {
 		return 0, false, ErrBadOID
+	}
+	if err := validRepo(repo); err != nil {
+		return 0, false, err
 	}
 	tmpDir := filepath.Join(s.Root, "tmp")
 	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
@@ -238,37 +320,136 @@ func (s *Store) Put(oid string, size int64, r io.Reader) (int64, bool, error) {
 	}
 
 	dst := s.ObjectPath(oid)
+	createdPool := false
 	if st, err := os.Stat(dst); err == nil && st.Size() == n {
-		return n, false, nil // deduplicated
+		// Already stored: the bytes are deduplicated and only the link is new.
+	} else {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return 0, false, err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			return 0, false, err
+		}
+		createdPool = true
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	// The repository's view is what a reader will look up, so an object that is stored
+	// but not linked is an object nobody can fetch. A failure here fails the upload: a
+	// successful put that leaves the object unreachable is the worse outcome.
+	hadLink := s.Has(repo, oid)
+	if err := s.Link(repo, oid); err != nil {
 		return 0, false, err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		return 0, false, err
-	}
-	return n, true, nil
+	return n, !hadLink && (createdPool || !hadLink), nil
 }
 
 // PutBytes is Put for an in-memory payload (CI logs, small artifacts).
-func (s *Store) PutBytes(data []byte) (string, error) {
+func (s *Store) PutBytes(repo string, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	oid := hex.EncodeToString(sum[:])
-	_, _, err := s.Put(oid, int64(len(data)), strings.NewReader(string(data)))
+	_, _, err := s.Put(repo, oid, int64(len(data)), strings.NewReader(string(data)))
 	return oid, err
 }
 
-// Remove deletes an object. Missing is not an error: a sweep races with nothing
-// that recreates an object, but two sweeps can overlap.
+// Remove deletes an object everywhere: the pool's bytes and every repository's link to
+// them. Missing is not an error, because two sweeps can overlap.
+//
+// A sweep has usually unlinked each repository's name already — it must, to tell "still
+// reachable in that repository" from "not" — so in practice this drops the pool name and
+// finds nothing else. It is written the slow, complete way anyway, because `Remove` means
+// the object is gone: a function that left a link behind would leave something fetchable
+// that the caller believes it deleted.
 func (s *Store) Remove(oid string) error {
 	if !ValidOID(oid) {
 		return ErrBadOID
 	}
-	err := os.Remove(s.ObjectPath(oid))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	var firstErr error
+	names, err := os.ReadDir(filepath.Join(s.Root, "repos"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return err
+	for _, e := range names {
+		if !e.IsDir() {
+			continue
+		}
+		if err := os.Remove(s.RepoPath(e.Name(), oid)); err != nil &&
+			!errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if err := os.Remove(s.ObjectPath(oid)); err != nil && !errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
+}
+
+// PoolStoredAt is when the pool object was written, whatever any repository thinks. The
+// sweep's grace period is about the bytes, not about who has a link to them.
+func (s *Store) PoolStoredAt(oid string) (time.Time, error) {
+	if !ValidOID(oid) {
+		return time.Time{}, ErrBadOID
+	}
+	st, err := os.Stat(s.ObjectPath(oid))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return time.Time{}, ErrNotFound
+		}
+		return time.Time{}, err
+	}
+	return st.ModTime(), nil
+}
+
+// RepoWalk visits every object one repository may serve.
+func (s *Store) RepoWalk(repo string, fn func(oid string, size int64) error) error {
+	if err := validRepo(repo); err != nil {
+		return err
+	}
+	root := filepath.Join(s.Root, "repos", repo)
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !ValidOID(d.Name()) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return fn(d.Name(), info.Size())
+	})
+}
+
+// NamespaceExists reports whether this store has ever been scoped by repository. It is
+// how a server knows to run the repair pass once on an instance that predates it.
+func (s *Store) NamespaceExists() bool {
+	_, err := os.Stat(filepath.Join(s.Root, "repos"))
+	return err == nil
+}
+
+// RenameRepo moves a repository's namespace, so a rename does not strand every object it
+// can serve. Missing is not an error: a repository with no objects has no namespace.
+func (s *Store) RenameRepo(oldName, newName string) error {
+	if err := validRepo(oldName); err != nil {
+		return err
+	}
+	if err := validRepo(newName); err != nil {
+		return err
+	}
+	from := filepath.Join(s.Root, "repos", oldName)
+	to := filepath.Join(s.Root, "repos", newName)
+	if _, err := os.Stat(from); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return os.Rename(from, to)
 }
 
 // Walk visits every stored object.

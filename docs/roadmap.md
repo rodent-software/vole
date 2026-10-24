@@ -608,7 +608,7 @@ a push whose spool file was never written still runs ✅ (the refs are reconcile
 by `TestReconcileRebuildsAQueueThatWasDeleted`, which deletes the queue and its WAL and
 gets the live tip queued again).
 
-### Phase 5 — LFS — ✅ complete (object scoping outstanding)
+### Phase 5 — LFS — ✅ complete
 
 ✅ **Slice 1 — the store, and reads through the proxy.** Objects live at
 `data/lfs/objects/<aa>/<bb>/<sha256>`, shared by every repository on the instance, and
@@ -652,13 +652,45 @@ Remaining:
 - (Artifact uploads from workflows landed in Phase 7 as run artifacts: a job declares
   `artifacts:`, the runner publishes the matches to the object store, and the run page
   serves them. See Phase 7 slice 6.)
-- Per-repository object scoping. The store is instance-wide, so an object is fetchable
-  from any repository whose read rule you pass, if you know its id. Acceptable for
-  release artifacts, worth revisiting if repositories ever need to be isolated from
-  each other.
-- Reference counting was replaced by mark-and-sweep. A counter that is one too low
-  deletes somebody's artifact after a crash; a walk over the refs cannot be wrong about
-  what is reachable, only slow — and `gc` is an operator command, not a hot path.
+✅ **Slice 6 — objects are scoped to the repository that owns them.** The store was
+instance-wide and content-addressed, so an object was fetchable through *any* repository
+whose read rule you passed, provided you knew its sha256. That is now impossible, and the
+fix is structural rather than a check: the pool still holds the bytes once, and each
+repository has a hard link into a namespace of its own (`data/lfs/repos/<repo>/…`). A fetch
+reads only that namespace, so "which repository owns these bytes" stops being a database
+question that can go stale and becomes a fact about the filesystem — and `gc` reconciles
+the links from the refs, which keeps the project's promise that derived state can always
+be thrown away and rebuilt.
+
+The alternatives were worse. A `(repo, oid)` table would have made the read path depend on
+the index, so deleting `data/index.db` — which the roadmap promises loses nothing — would
+have stopped LFS fetches until a rebuild. Namespacing the storage itself would have cost
+the deduplication the store exists for. Hard links give both: one copy of the bytes, one
+directory entry per repository, and removing one repository's link leaves the other's data
+untouched.
+
+Three consequences that had to be handled, not assumed:
+
+- **`pre-receive` checks pointers against the pushing repository**, not against the pool. A
+  pointer to an object that exists only in another repository would otherwise pass the push
+  and then 404 on clone. The client re-uploads, the pool deduplicates, and the link lands —
+  which is exactly the transfer cost isolation implies.
+- **The sweep walks per repository**, because reachability is per repository: an object
+  reachable in one and not another keeps the first link and loses the second, while the
+  bytes stay. `vole gc` is therefore also the repair — it links what a repository reaches
+  and unlinks what it no longer does.
+- **An instance upgrading from the shared pool has no namespaces at all.** Every fetch
+  would 404 until somebody read an upgrade note. So `server.New` notices a store with no
+  namespace and runs the link pass in the background once, using `gc.Link` — the half of gc
+  that creates links and deletes nothing, so an interrupted pass leaves the store more
+  reachable than it found it and the next boot finishes the job. A repository rename moves
+  its namespace with it.
+
+Reference counting stays rejected. A counter that is one too low deletes somebody's
+artifact after a crash; a walk over the refs cannot be wrong about what is reachable, only
+slow — and `gc` is an operator command, not a hot path. The link pass makes that argument
+stronger: the thing that repairs the store is the same walk that cleans it, and it cannot
+invent a reference that does not exist.
 
 ✅ **Slice 5 — file locking.** `git lfs lock <path>` works over the SSH transfer, so a
 binary that git cannot merge can be reserved by one person before they edit it: a push
@@ -1139,6 +1171,7 @@ Filled in as phases land. Append; don't rewrite.
 | 2026-10-23 | A runner's `--repos` filter is applied by the server, as an intersection with the allowlist | A filter and a grant are different things: `--repos` says what one machine is *for*, and the runner allowlist says what its account *may do*. Applying the filter server-side, against the grant, means the client's list can only shrink the answer — if the server honoured the request list directly, an SSH flag would have become an access-control decision, and the first person to notice would be whoever read the flag's name and assumed otherwise. An empty filter means "no narrowing" rather than "nothing" so an unfiltered runner keeps following allowlist edits instead of freezing at connect time. The cost is a filter that matches nothing, which presents as a healthy idle runner, so `ping` reports the grant and the runner refuses at startup instead. `Lease` consequently takes a struct: it now holds two lists of names, and adjacent `[]string` arguments are the shape that transposes silently |
 | 2026-10-23 | `runs-on` labels are pinned at enqueue, and a runner's labels are a claim rather than a grant | Pinning reuses the rule that already governs steps and artifact patterns: a workflow edited after a push must not change what an already-queued job is. That settles the derived-store question too — `run_labels` is queue state, not history, because a finished run's requirement is recoverable from the pinned workflow blob, so `index rebuild` does not restore labels and nothing needs it to. The asymmetry with `--repos` is the interesting part: a runner's labels are a claim about itself, so lying only wins it work it will do badly, while a runner's repository list is enforced by the server because an SSH flag must not become an access-control decision. Both are in the same lease request and neither is trusted for the same reason. Labels are lowercase and validated by `pre-receive` and by the runner with one shared rule, because a label no runner can carry leaves a job queued forever behind an error nobody sees |
 | 2026-10-23 | LFS locking rides the SSH transfer protocol, and the refusal lives in `pre-receive` | The HTTP locking API is a write surface, and this instance has none: HTTP is anonymous read-only. The SSH adapter defines `lock`, `list-lock` and `unlock`, so locking costs no new authentication — the key that pushed is the key that locks. Where the refusal lives is the part worth remembering. git-lfs checks locks on the *client*, which means a plain `git push`, or a client with its hook disabled, walks past a lock entirely — so the rule also sits in `pre-receive`, at the one place this forge enforces everything else. The client-side check becomes a faster error message rather than the authority. Narrow on purpose: only the paths the push writes, so branching and merging untouched history are unaffected. Admin override is audited, for the same reason force-push is: a lock whose holder has left would otherwise make a path unpushable forever |
+| 2026-10-23 | An LFS object is served only through a repository that holds a link to it | The store is content-addressed, so a plain lookup by id let anybody who knew a sha256 read another repository's artifact through a repository whose read rule they passed. Two fixes were available and one was rejected: an oid→repo table would have made the read path depend on derived state, so deleting index.db — which the project promises loses nothing — would have broken every LFS fetch until a rebuild. Hard links into a per-repository namespace keep the promise (the links are reconciled from the refs, so they are rebuildable too) and keep the deduplication (one copy of the bytes, two directory entries). The consequences are the interesting part: pre-receive has to check pointers against the *pushing* repository or a cross-repo pointer passes the push and 404s on clone; the sweep has to walk per repository, which makes it the repair tool as well; and an instance upgrading from the shared pool has no namespaces, so the server runs the link pass on first boot rather than leaving every fetch broken behind an upgrade note |
 
 ## Open questions
 

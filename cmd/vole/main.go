@@ -523,6 +523,12 @@ func cmdRepo(args []string) error {
 				return err
 			}
 		}
+		// Objects are served through a per-repository namespace, so it has to move too.
+		// Leaving it behind would 404 every LFS fetch of the renamed repository, and the
+		// objects would look like garbage to the sweep.
+		if err := lfs.New(st.cfg.LFSDir(), 0).RenameRepo(f.rest[0], f.rest[1]); err != nil {
+			return fmt.Errorf("renamed in the database, but the object namespace did not move: %w", err)
+		}
 		fmt.Printf("renamed %s -> %s\n", f.rest[0], f.rest[1])
 		return nil
 

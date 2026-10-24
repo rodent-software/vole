@@ -882,22 +882,24 @@ func (s *Store) Artifacts(id string) ([]Artifact, error) {
 	return out, rows.Err()
 }
 
-// ArtifactOIDs names every object a run artifact points at, for the sweep. It
-// covers rows recorded before artifacts became pointer files in a record; a record
-// is marked by the sweep's walk over the refs, which is now the ordinary case.
-func (s *Store) ArtifactOIDs() ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT oid FROM run_artifacts`)
+// ArtifactOIDs names every object a run artifact points at, per repository, for the
+// sweep. The repository matters because a store object is only fetchable through the
+// repository that owns it: a sweep that knew an object was reachable somewhere would
+// still have removed the one link that makes it reachable where it belongs.
+func (s *Store) ArtifactOIDs() (map[string][]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT r.repo, a.oid FROM run_artifacts a
+		JOIN runs r ON r.id = a.run_id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []string
+	out := map[string][]string{}
 	for rows.Next() {
-		var oid string
-		if err := rows.Scan(&oid); err != nil {
+		var repo, oid string
+		if err := rows.Scan(&repo, &oid); err != nil {
 			return nil, err
 		}
-		out = append(out, oid)
+		out[repo] = append(out[repo], oid)
 	}
 	return out, rows.Err()
 }
@@ -991,22 +993,25 @@ type scannable interface{ Scan(...any) error }
 // written before logs were named by a record on the metadata branch. A record's
 // log pointer is marked by the sweep's ordinary walk over the refs, so this is
 // here for the rows that predate record-keeping, not for new work.
-func (s *Store) LogOIDs() ([]string, error) {
+func (s *Store) LogOIDs() (map[string][]string, error) {
 	// Both shapes: every attempt's log in run_logs, and the single column an older
-	// build wrote. Sweeping either would delete a log somebody can still open.
-	rows, err := s.db.Query(`SELECT oid FROM run_logs
-		UNION SELECT log_oid FROM runs WHERE log_oid != ''`)
+	// build wrote. Sweeping either would delete a log somebody can still open. The
+	// repository comes along because a log is only fetchable through the repository
+	// whose run produced it.
+	rows, err := s.db.Query(`SELECT r.repo, l.oid FROM run_logs l JOIN runs r ON r.id = l.run_id
+		UNION
+		SELECT repo, log_oid FROM runs WHERE log_oid != ''`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []string
+	out := map[string][]string{}
 	for rows.Next() {
-		var oid string
-		if err := rows.Scan(&oid); err != nil {
+		var repo, oid string
+		if err := rows.Scan(&repo, &oid); err != nil {
 			return nil, err
 		}
-		out = append(out, oid)
+		out[repo] = append(out[repo], oid)
 	}
 	return out, rows.Err()
 }

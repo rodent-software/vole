@@ -22,7 +22,7 @@ import (
 
 // lfsFindings scans the blobs of the tree a pushed ref will serve. problems
 // reject the push, warnings are printed and the push proceeds.
-func lfsFindings(g *gitx.Repo, new string, store *lfs.Store, warnBytes int64) (problems, warnings []string, err error) {
+func lfsFindings(g *gitx.Repo, repo, new string, store *lfs.Store, warnBytes int64) (problems, warnings []string, err error) {
 	if store == nil {
 		return nil, nil, fmt.Errorf("no LFS store configured")
 	}
@@ -47,7 +47,7 @@ func lfsFindings(g *gitx.Repo, new string, store *lfs.Store, warnBytes int64) (p
 			if !ok {
 				continue
 			}
-			problems = append(problems, pointerProblem(store, p, b.Path)...)
+			problems = append(problems, pointerProblem(store, repo, p, b.Path)...)
 			continue
 		}
 		if warnBytes <= 0 || b.Size <= warnBytes {
@@ -69,8 +69,8 @@ func lfsFindings(g *gitx.Repo, new string, store *lfs.Store, warnBytes int64) (p
 	return problems, warnings, nil
 }
 
-func pointerProblem(store *lfs.Store, p lfs.Pointer, path string) []string {
-	size, err := store.Stat(p.OID)
+func pointerProblem(store *lfs.Store, repo string, p lfs.Pointer, path string) []string {
+	size, err := store.Stat(repo, p.OID)
 	if err != nil {
 		return []string{fmt.Sprintf(
 			"%s points at LFS object %s (%s), which is not on this server. "+
