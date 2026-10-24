@@ -44,8 +44,8 @@ type Config struct {
 	// and reviewed like any other, so there is no export step to drift.
 	PagesRef string `toml:"pages_ref"`
 	// PagesProcs is how many `git cat-file --batch` processes serve blobs.
-	// Reads parallelise across processes: the Phase 0 spike measured 12.1k req/s
-	// with one and 24.8k with four.
+	// Reads parallelise across processes: measured at 12.1k req/s with one and
+	// 24.8k with four.
 	PagesProcs int `toml:"pages_procs"`
 	// PagesCacheBytes caps the in-memory blob cache. The cache is required, not an
 	// optimisation: cold git reads are ~1.2 ms p50, warm ones 0.075 ms.

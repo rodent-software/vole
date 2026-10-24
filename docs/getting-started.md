@@ -1,0 +1,117 @@
+# Getting started
+
+This guide takes you from the source code to a repository you can clone. Vole is
+built to get out of the way: no sign-up, no external database, and no web server
+to configure. You can have a working forge in a few minutes.
+
+## What you need
+
+- Go 1.27 or newer, to build Vole.
+- Git.
+- An SSH key. Vole uses the key to recognize you when you push. If you already use
+  GitHub or another forge with SSH, you can reuse that key.
+- Optional: `git-lfs`, if you plan to store large files.
+
+## Build Vole
+
+From a source checkout:
+
+```sh
+git clone <repository-url>
+cd vole
+go build -o vole ./cmd/vole
+```
+
+Or build it directly:
+
+```sh
+go build -o vole github.com/rodent-software/vole/cmd/vole
+```
+
+## Create an instance
+
+Pick a directory for the instance and run `vole init` there:
+
+```sh
+mkdir forge
+cd forge
+/path/to/vole init --dir .
+```
+
+Vole creates:
+
+```text
+vole.toml          settings
+data/users.db      accounts, SSH keys, access rules, and locks
+data/repos/        your Git repositories
+data/audit.log     a record of privileged actions
+```
+
+`vole init` stores an absolute path in `vole.toml`, so you can start Vole from
+another directory later.
+
+## Create an account and a repository
+
+```sh
+vole user create you
+vole user add-key you --key ~/.ssh/id_ed25519.pub
+vole repo create demo --owner you
+```
+
+An account cannot sign in until it has at least one key. The owner of a new
+repository is its first admin.
+
+New repositories are private. To make the web page and anonymous clone URL
+readable, publish it:
+
+```sh
+vole acl default demo read
+```
+
+## Start Vole
+
+```sh
+vole serve
+```
+
+By default, Vole listens on:
+
+- `127.0.0.1:2222` for SSH. This is how you write to repositories.
+- `127.0.0.1:8080` for the web interface and anonymous cloning. This side is
+  read-only.
+
+If you start Vole from another directory, point it at the config file:
+
+```sh
+vole serve --config /srv/forge/vole.toml
+```
+
+Most administrative commands also accept `--config`.
+
+## Clone and push
+
+```sh
+git clone ssh://git@127.0.0.1:2222/demo.git     # read and write, using your key
+git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
+```
+
+To check which account your key belongs to:
+
+```sh
+cd demo
+vole whoami
+```
+
+Try creating an issue:
+
+```sh
+vole issue new --title "Docs are blank" -m "The index page renders nothing."
+```
+
+## Where to go next
+
+- [Configuration](configuration.md) — change addresses, limits, and the public URL.
+- [Users and access](users-and-access.md) — invite teammates and set permissions.
+- [CI](ci.md) — add a workflow and run your first build.
+- [Sites](sites.md) — publish a website from a repository.
+- [Operations](operations.md) — back up your instance.

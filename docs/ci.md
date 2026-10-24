@@ -1,0 +1,211 @@
+# CI
+
+CI should run where the work is, not only where a vendor says it can. Vole sends
+jobs over SSH to runners you control: a server, a spare desktop, or a machine in
+the next room. The runner executes your steps and reports the result, which is
+stored with the repository.
+
+## Add a workflow
+
+Workflows live in `.vole/workflows/*.yaml`. When you push a new workflow, Vole
+checks it before accepting the push, so a broken workflow is rejected early.
+
+```yaml
+version: 1
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: [linux, arm64]  # only a runner with both labels takes this job
+    steps:
+      - name: test
+        run: go test ./...
+      - name: build
+        run: make dist
+    artifacts:
+      - path: dist/*
+    pages:
+      path: site/            # publish this directory as the repository's site
+```
+
+Triggers work like this:
+
+- `on.push.branches` limits a workflow to certain branches.
+- `on.push.tags` limits it to tag pushes.
+- A workflow with neither runs on every branch.
+- A workflow that names `tags:` runs only on tags.
+
+When a push starts a job, Vole remembers the exact commit and the exact workflow
+file. Editing the workflow later does not change a job that is already queued.
+
+You can check workflows locally before pushing:
+
+```sh
+vole workflow check
+vole workflow list
+```
+
+## Start a runner
+
+Start a runner anywhere it can reach the Vole server:
+
+```sh
+vole runner --remote ssh://git@host:2222
+vole runner --remote ssh://git@host:2222 --once          # run one job, then exit
+```
+
+You can describe the machine and limit which repositories it serves:
+
+```sh
+vole runner --remote ssh://git@host:2222 --label linux --label arm64
+vole runner --remote ssh://git@host:2222 --repos demo --repos docs
+```
+
+- `--label` says what the machine is. A job is sent only to a runner that has
+  every label in its `runs-on`. A job with no `runs-on` can run anywhere.
+- `--repos` narrows what the account is already allowed to run. It cannot grant
+  access to a repository.
+- `--dir` chooses where checkouts are kept.
+
+All runners share one pool. An idle runner waits for work instead of asking
+repeatedly, and Vole gives the next job to the repository with the least work in
+progress. Set `max_jobs_per_repo` when you need a hard limit per repository.
+
+The `/runners` page shows who is connected, what each runner is building, and how
+much work is queued.
+
+## Who can run jobs and report results
+
+A job runs repository code, so Vole uses a runner allowlist for both taking a job
+and reporting its result:
+
+```sh
+vole acl runners demo ci-runner-1                    # replace the list
+vole acl runners demo --add ci-runner-2              # add one account
+vole acl runners demo --remove ci-runner-1           # remove one account
+vole acl runners demo --clear                        # back to admins only
+```
+
+Admins always count. For everyone else, a writer running CI on their laptop does
+not turn a required check green. The result is still recorded, and the run page
+says whether it counts.
+
+When a job finishes, the runner uploads its log, writes a record under
+`runs/<run id>/<attempt>/`, and pushes the record together with artifact pointers
+and any release pointers. Vole checks that the account is allowed, that the record
+names that account, and that it describes the job the account was given. The run
+page names the account and links to the commit that holds the record.
+
+The runner did the work, so the runner reports the result. The SSH key behind the
+push identifies the runner, and `data/audit.log` records the decision.
+
+## Logs
+
+The runner uploads the log before reporting the exit code. Vole does not stream
+logs: a log assembled by the server would not be the runner's own record.
+
+```text
+/r/<repo>/runs/<id>/log             # latest attempt
+/r/<repo>/runs/<id>/log?attempt=N   # a particular retry
+```
+
+If a runner is killed, its attempt has no log.
+
+## Artifacts
+
+Use `artifacts:` to list files that a build should publish. Vole expands the
+patterns in the checkout after the steps pass, then uploads the files to the same
+storage used by LFS and CI logs.
+
+```yaml
+artifacts:
+  - path: dist/*
+```
+
+Artifacts appear on the run page with a download link:
+
+```sh
+curl -OJ http://host/r/demo/runs/01M5.../artifacts/tool-linux
+sha256sum tool-linux
+```
+
+A pattern that matches nothing fails the job. A build that stopped producing the
+declared file is exactly what the declaration is meant to catch. If two matches
+have the same base name, Vole refuses them so nothing is published under an
+unexpected name.
+
+A run artifact belongs to its run. It is not a release artifact. Moving one into a
+release is a separate step (`vole release attach`). Run artifacts are kept for as
+long as the run exists.
+
+## Build a release in CI
+
+A tag push can build a release. Mark the artifacts `release: true`:
+
+```yaml
+version: 1
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    steps:
+      - name: build
+        run: make dist
+    artifacts:
+      - path: dist/*
+        release: true
+```
+
+```sh
+git tag -a v1.0.0 -m "first release"     # needs notes and a tagger
+git push origin refs/tags/v1.0.0         # the runner builds and publishes
+```
+
+The record on the `vole` branch names the build (`release: v1.0.0 artifacts from
+run 01M5...`), so `git log vole` shows which run shipped the files. A lightweight
+tag is refused: it has no release notes and no tagger. A tag run never counts as a
+branch's required check, even if the tag points at that branch's tip.
+
+See [Releases](releases.md) for the release page and artifact rules.
+
+## Publish a website in CI
+
+`pages:` publishes a directory as the repository's website, using the same rules
+as `vole pages deploy`: the branch contains exactly those files, so a page removed
+from the build stops being served.
+
+```yaml
+pages:
+  path: site/
+```
+
+The commit names the build (`site: main from run 01M5... (6beaa53)`), so
+`git log pages` shows what put that tree there.
+
+Vole refuses the deploy if the run is no longer the newest commit on its branch.
+An older build finishing late must not silently roll the site back. The run log
+explains why:
+
+```text
+this run built f1f415ec but main is at 6beaa530 now; the site was not deployed
+```
+
+Only one job per workflow can publish the site. The branch name is set by the
+instance (`pages_ref`), not by the workflow.
+
+## How the queue works
+
+- Finished runs are stored as records on the `vole` branch. `data/runs.db` only
+  stores work that has not happened yet.
+- A push normally reaches the queue in under a second. Every 30 seconds Vole also
+  compares each branch and tag with the last tip it queued, so a missed
+  notification still produces a run.
+- Pushing again cancels queued runs for the commit it replaced. It never cancels a
+  run that is already in progress.
+- If a runner disappears, its job is requeued. After five attempts the job fails
+  instead of cycling forever.
+- Deleting `data/runs.db` loses attempts that were in flight. Current branch and
+  tag tips are queued again from Git, and `vole index rebuild` restores finished
+  history from the records on each repository's `vole` branch.

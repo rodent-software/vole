@@ -20,9 +20,8 @@ import (
 
 // archiveConc bounds concurrent compressed archives. Plain tar streams at
 // ~1 GiB/s and needs no bound; gzip is single-threaded per stream, and eight
-// concurrent gzipped archives of a 100 MiB tree cost 13 s of CPU (see
-// docs/spikes/archive-streaming). Queueing a request is better than making every
-// request late.
+// concurrent gzipped archives of a 100 MiB tree cost 13 s of CPU. Queueing a
+// request is better than making every request late.
 const archiveConc = 4
 
 // maxReleaseCommits bounds the "since the previous release" list. A release a
@@ -86,10 +85,10 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		artifactBytes += a.Size
 	}
 
-	// git archive copies LFS pointer files verbatim (measured in spike D), so a
-	// tarball of an LFS repository holds shopping lists where the reader expects
-	// bytes. Saying so is cheaper than resolving pointers, and a silent pointer is
-	// the kind of surprise that costs an afternoon.
+	// git archive copies LFS pointer files verbatim, so a tarball of an LFS
+	// repository holds shopping lists where the reader expects bytes. Saying so is
+	// cheaper than resolving pointers, and a silent pointer is the kind of surprise
+	// that costs an afternoon.
 	lfsPointers := usesLFS(g, t.Commit)
 
 	// Only an annotated tag has notes of its own; a lightweight tag's message is

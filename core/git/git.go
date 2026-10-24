@@ -740,7 +740,7 @@ func (r *Repo) CommitBody(rev string) (string, error) {
 }
 
 // AllBlobs lists every blob reachable from any ref, with its size. It is the
-// mark phase of garbage collection, so it walks history rather than tips: an
+// marking step of garbage collection, so it walks history rather than tips: an
 // old commit still serves its files.
 func (r *Repo) AllBlobs() (map[string]int64, error) {
 	out, errs, err := r.run(nil, "rev-list", "--objects", "--all")

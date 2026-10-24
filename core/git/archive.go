@@ -5,7 +5,7 @@ package git
 // (entry mtimes come from the commit), so caching it would be an optimisation
 // that cannot serve stale bytes, and skipping the store means a tarball cannot
 // drift from the tag it claims to be. Measured at 54 ms tar / 221 ms tar.gz for
-// a real repository — see docs/spikes/archive-streaming.
+// a real repository.
 
 import (
 	"bytes"

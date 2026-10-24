@@ -2,11 +2,10 @@ package git
 
 // Tags, because a release is an annotated tag and nothing else.
 //
-// The roadmap deliberately does not give releases their own store: the tag is
-// authoritative (immutable, present in every clone, `git show v1.2.0` works), so
-// a release page is a view over refs/tags plus the commits the tag ranges over.
-// The one thing a tag cannot say — draft versus published, or an artifact list —
-// belongs on the metadata branch, and that is a later slice.
+// Vole does not give releases their own store: the tag is authoritative
+// (immutable, present in every clone, `git show v1.2.0` works), so a release page
+// is a view over refs/tags plus the commits the tag ranges over. An artifact list
+// belongs on the metadata branch.
 
 import (
 	"fmt"

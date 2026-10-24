@@ -10,9 +10,9 @@ package runs
 //
 // What it does not give you is a proof that travels with a clone: a reader of a bare
 // repository has to trust that the instance enforced the rule. That is the trade this
-// project makes everywhere, and it is written down in the roadmap rather than implied.
-// The instance's promise is kept by recording what it decided, in one log (see the push
-// log in the hook), because a trust-the-box model with no record is the worst of both.
+// project makes everywhere. The instance's promise is kept by recording what it decided,
+// in one log (see the push log in the hook), because a trust-the-box model with no
+// record is the worst of both.
 
 import (
 	"crypto/sha256"

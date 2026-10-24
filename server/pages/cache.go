@@ -1,9 +1,8 @@
 package pages
 
-// The blob cache. The Phase 0 spike made this a requirement rather than a
-// nicety: cold git reads are ~1.2 ms p50, and the same reads served from memory
-// are 0.075 ms — the difference between a docs site that feels like a file
-// server and one that feels like a database.
+// The blob cache is required, not a nicety: cold git reads are ~1.2 ms p50,
+// and the same reads served from memory are 0.075 ms — the difference between a
+// docs site that feels like a file server and one that feels like a database.
 
 import (
 	"container/list"

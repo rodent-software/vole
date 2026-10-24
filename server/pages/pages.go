@@ -1,8 +1,8 @@
 // Package pages serves a repository's site straight out of its git tree.
 //
 // There is no export step and no build to drift: the site is a branch, a push
-// moves the tip, and the next request reads the new tree. Two consequences shape
-// the design, both measured in docs/spikes/tree-serving:
+// moves the tip, and the next request reads the new tree. Two measurements shape
+// the design:
 //
 //   - Blobs come through a pool of `git cat-file --batch` processes, because one
 //     process serialises every read (12.1k req/s vs 24.8k with four).
@@ -33,8 +33,8 @@ import (
 
 const (
 	// tipTTL is how long a resolved branch tip is trusted. A push is live within
-	// this window, well inside the phase's five-second criterion, and in exchange
-	// git sees one ref read per second per site instead of one per request.
+	// this window, well under five seconds, and in exchange git sees one ref read
+	// per second per site instead of one per request.
 	tipTTL = time.Second
 	// poolIdle is how long an unused cat-file pool lives. A forge with a hundred
 	// repositories should not keep four hundred processes because somebody once
@@ -76,9 +76,9 @@ type poolRef struct {
 
 // siteState is everything a request needs to route and authorize, resolved in one
 // place and reused for the memo window. Resolving it means git subprocesses —
-// `Open` reads the default branch, `ACL` reads a ref — and the Phase 6 benchmark
-// showed three spawns per request costing ~3.8 ms, forty times the cost of serving
-// the blob itself.
+// `Open` reads the default branch, `ACL` reads a ref — and benchmarking showed
+// three spawns per request costing ~3.8 ms, forty times the cost of serving the
+// blob itself.
 type siteState struct {
 	m      *repo.Meta
 	public bool

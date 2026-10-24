@@ -107,8 +107,8 @@ func TestSiteIsServedFromThePushedBranch(t *testing.T) {
 	}
 }
 
-// TestSitePushIsLiveWithinFiveSeconds is the phase's first exit criterion, and it
-// is measured rather than assumed: push, then poll the site.
+// TestSitePushIsLiveWithinFiveSeconds checks that a push is live within five
+// seconds, and it is measured rather than assumed: push, then poll the site.
 func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {
 	t.Parallel()
 	f := pagesFixture(t)

@@ -2059,7 +2059,7 @@ func issueFile(title, author, state, created string, labels []string, body strin
 	return string(out)
 }
 
-// TestProtectedBranchRequiresApprovedRequest is the whole Phase 3 contract: a
+// TestProtectedBranchRequiresApprovedRequest is the protected-branch contract: a
 // writer cannot land on a protected branch until a change request for that exact
 // commit has the required approvals, and an admin still bypasses.
 func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {

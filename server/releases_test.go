@@ -141,9 +141,9 @@ func TestReleaseNotesAreSanitised(t *testing.T) {
 	}
 }
 
-// TestReleasePageWarnsAboutLFSPointers pins the finding from spike D: git archive
-// copies pointer files verbatim, so a tarball of an LFS repository is not the
-// bytes the reader expects. The page has to say so.
+// TestReleasePageWarnsAboutLFSPointers checks that git archive copies pointer
+// files verbatim, so a tarball of an LFS repository is not the bytes the reader
+// expects. The page has to say so.
 func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

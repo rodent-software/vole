@@ -43,7 +43,7 @@ func lfsRepo(t *testing.T, f *fixture) string {
 	return dir
 }
 
-// TestLFSClientPushThenClone is the phase's first exit criterion: a clone pulls
+// TestLFSClientPushThenClone checks the main LFS flow: a clone pulls
 // real objects through the HTTP proxy, and the push that put them there happened
 // over SSH with no token of any kind.
 func TestLFSClientPushThenClone(t *testing.T) {

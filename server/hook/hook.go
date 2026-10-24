@@ -187,8 +187,8 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
-		// Workflows are executable policy for the CI phase, so the version being
-		// pushed is validated here rather than when a runner picks it up.
+		// Workflows are executable policy, so the version being pushed is validated
+		// here rather than when a runner picks it up.
 		if strings.HasPrefix(c.ref, "refs/heads/") && c.new != "" && c.new != git.ZeroSHA {
 			touches, err := touchesWorkflows(g, c)
 			if err != nil {

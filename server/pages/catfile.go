@@ -2,8 +2,8 @@ package pages
 
 // A pool of `git cat-file --batch` processes: the read path for site blobs.
 //
-// The Phase 0 spike measured that one process is not the ceiling — 1 to 4
-// processes doubled throughput (12.1k to 24.8k req/s) — so the pool exists to
+// Measurements show that one process is not the ceiling — 1 to 4 processes
+// doubled throughput (12.1k to 24.8k req/s) — so the pool exists to
 // let reads run in parallel. Each process is a pipe pair guarded by one mutex;
 // a process that dies is restarted on the next read rather than taking the site
 // down with it.
