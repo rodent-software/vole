@@ -46,7 +46,7 @@ func isUsageErr(err error) bool {
 }
 
 func parseFlags(args []string, specs ...flagSpec) (*flags, error) {
-	f := &flags{cfgPath: "vole.toml", vals: map[string][]string{}, bools: map[string]bool{}}
+	f := &flags{cfgPath: "", vals: map[string][]string{}, bools: map[string]bool{}}
 	byLong := map[string]flagSpec{}
 	byShort := map[string]flagSpec{}
 	for _, s := range specs {

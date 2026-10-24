@@ -19,7 +19,7 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := config.Load(f.cfgPath)
+	cfg, err := config.Load(config.ResolvePath(f.cfgPath))
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func cmdServe(args []string) error {
 	defer srv.Close()
 
 	if n := srv.Identity.Snapshot().Count; n == 0 {
-		log.Warn("no users yet; add one with: vole admin user create <name> && vole admin user add-key <name>")
+		log.Warn("no users yet; add one with: vole admin user create <name> --key ~/.ssh/id_ed25519.pub")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

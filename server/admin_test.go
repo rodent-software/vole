@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -59,15 +60,24 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 	}
 
 	out, errOut, err := f.adminSSH(f.keyPath, nil, "user", "create", "alice")
+	if err == nil {
+		t.Fatalf("user create without a key succeeded: %s%s", out, errOut)
+	}
+
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice"))
+	out, errOut, err = f.adminSSH(f.keyPath, []byte(pub), "user", "create", "alice")
 	if err != nil {
 		t.Fatalf("user create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if !strings.Contains(out, "alice") {
 		t.Fatalf("user create did not name alice: %s", out)
 	}
+	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 1 {
+		t.Fatalf("user create did not attach the key: %+v, %v", a, err)
+	}
 
-	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice"))
-	out, errOut, err = f.adminSSH(f.keyPath, []byte(pub), "user", "add-key", "alice")
+	second, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice_second"))
+	out, errOut, err = f.adminSSH(f.keyPath, []byte(second), "user", "add-key", "alice")
 	if err != nil {
 		t.Fatalf("user add-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
@@ -170,7 +180,11 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	// The client reads a key file and sends it on stdin; the server never sees
 	// the client's filesystem.
 	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_cli_alice"))
-	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "create", "alice")
+	pubPath := filepath.Join(f.cfg.DataDir, "id_cli_alice.pub")
+	if err := os.WriteFile(pubPath, []byte(pub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "create", "alice", "--key", pubPath)
 	cmd.Env = append(cmd.Environ(),
 		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
@@ -178,16 +192,17 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("remote user create: %v", err)
 	}
+	second, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_cli_alice_second"))
 	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "add-key", "alice")
 	cmd.Env = append(cmd.Environ(),
 		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 	)
-	cmd.Stdin = strings.NewReader(pub)
+	cmd.Stdin = strings.NewReader(second)
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("remote user add-key: %v", err)
 	}
-	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 1 {
-		t.Fatalf("alice's key did not land: %+v, %v", a, err)
+	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 2 {
+		t.Fatalf("alice's keys did not land: %+v, %v", a, err)
 	}
 }

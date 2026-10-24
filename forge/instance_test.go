@@ -1,11 +1,15 @@
 package forge
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rodent-software/vole/forge/config"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestInitOpenAndRepoLifecycle(t *testing.T) {
@@ -25,7 +29,15 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	}
 	defer inst.Close()
 
-	alice, err := inst.Identity.Create("alice", "test")
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := inst.Identity.Create("alice", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
 	if err != nil {
 		t.Fatal(err)
 	}

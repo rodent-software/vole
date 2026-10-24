@@ -35,8 +35,7 @@ forge is probably a better fit.
 go build -o vole ./cmd/vole
 
 ./vole admin init --dir .                       # create config and data/users.db
-./vole admin user create you
-./vole admin user add-key you --key ~/.ssh/id_ed25519.pub
+./vole admin user create you --key ~/.ssh/id_ed25519.pub
 ./vole admin repo create demo --owner you
 ./vole admin acl default demo read              # publish: the repo is private until you do this
 ./vole serve                              # SSH :2222, web :8080

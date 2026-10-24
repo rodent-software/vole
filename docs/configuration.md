@@ -15,6 +15,27 @@ ssh_addr = "127.0.0.1:2222"
 # public_url = "https://forge.example.com"
 ```
 
+## Which config Vole reads
+
+Local commands look for a config in this order:
+
+1. `--config <path>`
+2. the `VOLE_CONFIG` environment variable
+3. `./vole.toml`
+4. `~/.vole/vole.toml`
+
+If none exists, Vole uses the built-in defaults with `data_dir = "./data"`.
+This is why `vole admin init --dir ~/.vole` works from any directory: later
+commands find `~/.vole/vole.toml` without repeating the path. For an instance
+somewhere else, run commands from that directory, pass `--config`, or set
+`VOLE_CONFIG`:
+
+```sh
+vole admin --config /srv/vole/vole.toml user list
+export VOLE_CONFIG=/srv/vole/vole.toml
+vole admin user list
+```
+
 ## Settings
 
 | Setting | Default | What it does |

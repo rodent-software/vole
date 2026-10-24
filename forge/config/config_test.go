@@ -6,6 +6,58 @@ import (
 	"testing"
 )
 
+// TestDefaultPathFindsThePerUserInstance is the flow `vole admin init --dir
+// ~/.vole` promises: later commands find that config without --config.
+func TestDefaultPathFindsThePerUserInstance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VOLE_CONFIG", "")
+	t.Chdir(t.TempDir())
+
+	if got := DefaultPath(); got != "vole.toml" {
+		t.Fatalf("default path with no instance = %q, want vole.toml", got)
+	}
+
+	homeConfig := filepath.Join(home, ".vole", "vole.toml")
+	if err := os.MkdirAll(filepath.Dir(homeConfig), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(homeConfig, []byte("data_dir = \"/tmp/vole-data\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultPath(); got != homeConfig {
+		t.Fatalf("default path = %q, want %q", got, homeConfig)
+	}
+
+	// A config in the working directory belongs to the checkout or instance the
+	// operator is standing in, so it wins over the home instance.
+	if err := os.WriteFile("vole.toml", []byte("data_dir = \"./data\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := DefaultPath(); got != "vole.toml" {
+		t.Fatalf("local config did not win: %q", got)
+	}
+
+	// An explicit environment choice wins over both.
+	t.Setenv("VOLE_CONFIG", "/srv/vole/vole.toml")
+	if got := DefaultPath(); got != "/srv/vole/vole.toml" {
+		t.Fatalf("VOLE_CONFIG did not win: %q", got)
+	}
+}
+
+// TestResolvePathKeepsExplicitChoice: an empty path means discover, but a named
+// path must never be silently replaced.
+func TestResolvePathKeepsExplicitChoice(t *testing.T) {
+	t.Setenv("VOLE_CONFIG", "/from/env.toml")
+	if got := ResolvePath("/explicit/vole.toml"); got != "/explicit/vole.toml" {
+		t.Fatalf("ResolvePath explicit = %q", got)
+	}
+	if got := ResolvePath(""); got != "/from/env.toml" {
+		t.Fatalf("ResolvePath empty = %q", got)
+	}
+}
+
 // A mistyped TOML tag does not fail anything: the key is simply ignored and the
 // default applies, which is invisible until somebody's cap does nothing. So the one
 // setting whose absence is a *silent* policy change is pinned here.

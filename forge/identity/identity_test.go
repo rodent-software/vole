@@ -41,6 +41,21 @@ func pubLine(t *testing.T) (string, string) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))), ssh.FingerprintSHA256(k)
 }
 
+func mustCreate(t *testing.T, s *Store, name string) *Account {
+	t.Helper()
+	return mustCreateBy(t, s, name, "test")
+}
+
+func mustCreateBy(t *testing.T, s *Store, name, actor string) *Account {
+	t.Helper()
+	line, _ := pubLine(t)
+	a, err := s.Create(name, line, actor)
+	if err != nil {
+		t.Fatalf("create %s: %v", name, err)
+	}
+	return a
+}
+
 func TestEmptyRosterLoads(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -56,41 +71,95 @@ func TestMissingDatabaseIsAnError(t *testing.T) {
 	}
 }
 
-func TestCreateAccountAndAddKey(t *testing.T) {
+func TestCreateAccountWithKeyAndAddKey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, err := s.Create("keenan", "test")
+	line, wantFP := pubLine(t)
+	a, err := s.Create("keenan", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !id.Valid(a.ID) {
 		t.Fatalf("account id %q is not a ULID", a.ID)
 	}
-	line, wantFP := pubLine(t)
-	fp, err := s.AddKey("keenan", line, "test")
-	if err != nil {
-		t.Fatal(err)
+	if len(a.Keys) != 1 || a.Keys[0].Fingerprint != wantFP {
+		t.Fatalf("created account keys = %+v, want the supplied key %s", a.Keys, wantFP)
 	}
-	if fp != wantFP {
-		t.Fatalf("fingerprint = %s, want %s", fp, wantFP)
-	}
-	accountID, name, ok := s.Lookup(fp)
+	accountID, name, ok := s.Lookup(wantFP)
 	if !ok || accountID != a.ID || name != "keenan" {
 		t.Fatalf("Lookup = %q,%q,%v; want %q,keenan,true", accountID, name, ok, a.ID)
 	}
 	if got, ok := s.ResolveID("keenan"); !ok || got != a.ID {
 		t.Fatalf("ResolveID = %q,%v", got, ok)
 	}
+
+	// add-key remains the way to attach a second credential.
+	second, secondFP := pubLine(t)
+	fp, err := s.AddKey("keenan", second, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fp != secondFP {
+		t.Fatalf("added fingerprint = %s, want %s", fp, secondFP)
+	}
+}
+
+// TestCreateRequiresAKeyAndDoesNotReserveTheName: a failed attempt must leave
+// neither an account nor a name reservation behind, or open registration could
+// claim names without presenting a credential.
+func TestCreateRequiresAKeyAndDoesNotReserveTheName(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	for _, bad := range []string{"", "not an SSH key"} {
+		if _, err := s.Create("alice", bad, "test"); err == nil {
+			t.Fatalf("Create accepted key %q", bad)
+		}
+	}
+	if _, err := s.Find("alice"); err == nil {
+		t.Fatal("a failed create left an account behind")
+	}
+	line, _ := pubLine(t)
+	a, err := s.Create("alice", line, "test")
+	if err != nil {
+		t.Fatalf("the failed attempts reserved the name: %v", err)
+	}
+	if got := len(a.Keys); got != 1 {
+		t.Fatalf("keys = %d, want 1", got)
+	}
+}
+
+// TestCreateRejectsAKeyAlreadyRegistered: two accounts cannot share a key, and
+// the second account must not be created at all.
+func TestCreateRejectsAKeyAlreadyRegistered(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, _ := pubLine(t)
+	if _, err := s.Create("alice", line, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create("bob", line, "test"); err == nil {
+		t.Fatal("a registered key was accepted for a second account")
+	} else if !strings.Contains(err.Error(), "already registered") {
+		t.Fatalf("unclear error: %v", err)
+	}
+	if _, err := s.Find("bob"); err == nil {
+		t.Fatal("the duplicate-key failure left an account behind")
+	}
+	fresh, _ := pubLine(t)
+	if _, err := s.Create("bob", fresh, "test"); err != nil {
+		t.Fatalf("the duplicate-key failure reserved bob's name: %v", err)
+	}
 }
 
 func TestMultipleKeysPerAccount(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	if _, err := s.Create("keenan", "test"); err != nil {
+	line, _ := pubLine(t)
+	if _, err := s.Create("keenan", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	var fps []string
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		line, fp := pubLine(t)
 		if _, err := s.AddKey("keenan", line, "test"); err != nil {
 			t.Fatal(err)
@@ -118,13 +187,12 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	for _, n := range []string{"alice", "bob"} {
-		if _, err := s.Create(n, "test"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	line, _ := pubLine(t)
-	if _, err := s.AddKey("alice", line, "test"); err != nil {
+	if _, err := s.Create("alice", line, "test"); err != nil {
+		t.Fatal(err)
+	}
+	bobLine, _ := pubLine(t)
+	if _, err := s.Create("bob", bobLine, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddKey("bob", line, "test"); err == nil {
@@ -140,11 +208,8 @@ func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 func TestOneKeyBelongsToOneAccount(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	for _, n := range []string{"alice", "bob"} {
-		if _, err := s.Create(n, "test"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustCreate(t, s, "alice")
+	mustCreate(t, s, "bob")
 	line, fp := pubLine(t)
 	if _, err := s.AddKey("alice", line, "test"); err != nil {
 		t.Fatal(err)
@@ -170,9 +235,7 @@ func TestOneKeyBelongsToOneAccount(t *testing.T) {
 func TestCorruptRosterFailsStartup(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	if _, err := s.Create("alice", "test"); err != nil {
-		t.Fatal(err)
-	}
+	mustCreate(t, s, "alice")
 	raw, err := openDB(s.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -195,15 +258,13 @@ func TestCorruptRosterFailsStartup(t *testing.T) {
 func TestRemoveKey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	if _, err := s.Create("keenan", "test"); err != nil {
-		t.Fatal(err)
-	}
 	keepLine, keepFP := pubLine(t)
 	dropLine, dropFP := pubLine(t)
-	for _, l := range []string{keepLine, dropLine} {
-		if _, err := s.AddKey("keenan", l, "test"); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := s.Create("keenan", keepLine, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddKey("keenan", dropLine, "test"); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.RemoveKey("keenan", dropFP, "test"); err != nil {
 		t.Fatal(err)
@@ -221,12 +282,9 @@ func TestRemoveKey(t *testing.T) {
 func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, err := s.Create("wilbur", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
 	line, fp := pubLine(t)
-	if _, err := s.AddKey("wilbur", line, "test"); err != nil {
+	a, err := s.Create("wilbur", line, "test")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Retire("wilbur", "test"); err != nil {
@@ -238,7 +296,8 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 	if _, ok := s.ResolveID("wilbur"); ok {
 		t.Fatal("a retired name still resolves")
 	}
-	if _, err := s.Create("wilbur", "test"); err == nil {
+	reissue, _ := pubLine(t)
+	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatalf("the retired name was reissued to a new account")
 	} else if !strings.Contains(err.Error(), "cannot be reused") {
 		t.Fatalf("unclear error: %v", err)
@@ -254,12 +313,9 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, err := s.Create("wilbur", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
 	line, fp := pubLine(t)
-	if _, err := s.AddKey("wilbur", line, "test"); err != nil {
+	a, err := s.Create("wilbur", line, "test")
+	if err != nil {
 		t.Fatal(err)
 	}
 	renamed, err := s.Rename("wilbur", "robert", "test")
@@ -279,10 +335,12 @@ func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
 		t.Fatalf("new name does not resolve: %q,%v", got, ok)
 	}
 	// Both names stay reserved.
-	if _, err := s.Create("wilbur", "test"); err == nil {
+	reissue, _ := pubLine(t)
+	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatal("the former name was handed to a new account")
 	}
-	other, err := s.Create("dana", "test")
+	otherLine, _ := pubLine(t)
+	other, err := s.Create("dana", otherLine, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +356,9 @@ func TestRenameKeepsTheIdAndReservesBothNames(t *testing.T) {
 func TestInvalidNamesRefused(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
+	line, _ := pubLine(t)
 	for _, name := range []string{"Keenan", "has space", "a", "with/slash", "trailing."} {
-		if _, err := s.Create(name, "test"); err == nil {
+		if _, err := s.Create(name, line, "test"); err == nil {
 			t.Fatalf("%q accepted as a name", name)
 		}
 	}
@@ -310,17 +369,17 @@ func TestInvalidNamesRefused(t *testing.T) {
 func TestConcurrentAddsAllLand(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	if _, err := s.Create("keenan", "test"); err != nil {
-		t.Fatal(err)
-	}
 	const n = 8
 	lines := make([]string, n)
 	for i := range lines {
 		lines[i], _ = pubLine(t)
 	}
+	if _, err := s.Create("keenan", lines[0], "test"); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	errs := make([]error, n)
-	for i := 0; i < n; i++ {
+	for i := 1; i < n; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -344,17 +403,18 @@ func TestConcurrentAddsAllLand(t *testing.T) {
 func TestAuditLogRecordsChanges(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	if _, err := s.Create("keenan", "test"); err != nil {
+	line, fp := pubLine(t)
+	if _, err := s.Create("keenan", line, "test"); err != nil {
 		t.Fatal(err)
 	}
-	line, fp := pubLine(t)
-	if _, err := s.AddKey("keenan", line, "test"); err != nil {
+	second, secondFP := pubLine(t)
+	if _, err := s.AddKey("keenan", second, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Rename("keenan", "robert", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveKey("robert", fp, "test"); err != nil {
+	if err := s.RemoveKey("robert", secondFP, "test"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(s.AuditPath)
@@ -362,7 +422,7 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := string(data)
-	for _, want := range []string{"identity.create", "identity.add-key", "identity.rename", "identity.remove-key", fp} {
+	for _, want := range []string{"identity.create", "identity.add-key", "identity.rename", "identity.remove-key", fp, secondFP} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("audit log missing %q:\n%s", want, log)
 		}
@@ -375,12 +435,9 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 func TestRosterIsOneDatabaseFile(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, err := s.Create("keenan", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
 	line, fp := pubLine(t)
-	if _, err := s.AddKey(a.ID, line, "test"); err != nil {
+	a, err := s.Create("keenan", line, "test")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Rename(a.ID, "robert", "test"); err != nil {
@@ -428,10 +485,7 @@ func equal(got, want []string) bool {
 func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	alice, err := s.Create("alice", "operator")
-	if err != nil {
-		t.Fatal(err)
-	}
+	alice := mustCreateBy(t, s, "alice", "operator")
 	if s.IsAdmin(alice.ID) {
 		t.Fatal("a new account is an instance admin")
 	}
@@ -451,7 +505,8 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 	if !strings.Contains(string(log), "identity.grant-admin\toperator\talice") {
 		t.Fatalf("admin audit line does not name the actor:\n%s", log)
 	}
-	if _, err := s.Create("bob", "operator"); err != nil {
+	bobKey, _ := pubLine(t)
+	if _, err := s.Create("bob", bobKey, "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetAdmin("bob", true, "operator"); err != nil {
@@ -468,14 +523,8 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 func TestLastInstanceAdminCannotBeRemoved(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	alice, err := s.Create("alice", "operator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bob, err := s.Create("bob", "operator")
-	if err != nil {
-		t.Fatal(err)
-	}
+	alice := mustCreateBy(t, s, "alice", "operator")
+	bob := mustCreateBy(t, s, "bob", "operator")
 	if _, err := s.SetAdmin(alice.ID, true, "operator"); err != nil {
 		t.Fatal(err)
 	}

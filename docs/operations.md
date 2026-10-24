@@ -18,7 +18,7 @@ cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 `users.db` by hand can miss recent changes that have not been written to the main
 database file yet.
 
-If you lose the user database, you need to recreate accounts and add their keys
+If you lose the user database, you need to recreate accounts with their keys
 again. You do not lose repositories. Nothing in the user database is secret, so a
 copied backup does not expose anything.
 

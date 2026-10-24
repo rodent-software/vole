@@ -57,15 +57,9 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		{"runner", &f.runnerID},
 		{"other", &f.otherID},
 	} {
-		acct, err := ident.Create(u.name, "test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		// A key is still needed for the account to be a plausible pusher; nothing signs
-		// with it, but the roster refuses an account with no key at some call sites and
-		// the fixture should look like an instance.
 		_, pub := writeKey(t, filepath.Join(dir, u.name))
-		if _, err := ident.AddKey(acct.ID, pub, "test"); err != nil {
+		acct, err := ident.Create(u.name, pub, "test")
+		if err != nil {
 			t.Fatal(err)
 		}
 		*u.into = acct.ID

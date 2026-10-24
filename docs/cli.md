@@ -11,7 +11,7 @@ with code `129`, just like Git.
 
 | Option | Used by | Meaning |
 |---|---|---|
-| `--config <path>` | Local server management | Use a different `vole.toml` (default `vole.toml`) |
+| `--config <path>` | Local server management | Use a different `vole.toml` (default: `./vole.toml`, then `~/.vole/vole.toml`; `VOLE_CONFIG` overrides both) |
 | `--remote <name\|url>` | `admin`, issue, release, and pages commands | Git remote or instance SSH URL to talk to |
 | `--json` | `admin --remote` | Print the server's JSON response |
 | `--no-push` | `issue`, `request` | Commit locally without pushing |
@@ -40,8 +40,8 @@ Without `--remote`, it changes the instance named by the local `vole.toml`. With
 admin.
 
 ```sh
-vole admin user create alice
-vole admin --remote origin user create bob
+vole admin user create alice --key ~/.ssh/id_ed25519.pub
+vole admin --remote origin user create bob --key bob.pub
 vole admin --remote ssh://git@forge.example.com:2222 user list
 ```
 
@@ -50,7 +50,7 @@ See [Users and access](users-and-access.md#remote-administration).
 ### Users
 
 ```sh
-vole admin user create <name>
+vole admin user create --key <file|-> <name>
 vole admin user add-key --key <file|-> <name|id>
 vole admin user rm-key <name|id> <fingerprint>
 vole admin user rename <name|id> <new-name>

@@ -161,15 +161,21 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "create":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create <name>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create <name> (public key on stdin)"}
 		}
-		a, err := s.cfg.Identity.Create(args[0], actor)
+		key, err := readAdminKey(in)
+		if err != nil {
+			return nil, nil, err
+		}
+		a, err := s.cfg.Identity.Create(args[0], key, actor)
 		if err != nil {
 			return nil, nil, err
 		}
 		return userData(a), func(out, errOut io.Writer) {
 			fmt.Fprintf(out, "%s\t%s\n", a.Name, a.ID)
-			fmt.Fprintln(errOut, "no keys yet: this account cannot authenticate until you add one")
+			if len(a.Keys) > 0 {
+				fmt.Fprintf(errOut, "key %s\n", a.Keys[0].Fingerprint)
+			}
 		}, nil
 
 	case "add-key":

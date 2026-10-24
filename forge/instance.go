@@ -108,7 +108,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 
 // OpenPath loads the configuration at cfgPath and opens the instance it names.
 func OpenPath(cfgPath string) (*Instance, error) {
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(config.ResolvePath(cfgPath))
 	if err != nil {
 		return nil, err
 	}

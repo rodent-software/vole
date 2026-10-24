@@ -496,9 +496,15 @@ func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx
 	return nil
 }
 
-// Create adds an account with a fresh id and no keys.
-func (s *Store) Create(name, actor string) (*Account, error) {
+// Create adds an account with a fresh id and its first key. The account, the
+// name reservation, and the key are written in one transaction, so a name is
+// never claimed by an account that cannot authenticate.
+func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	key, err := parseKey(authorizedKey)
+	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
@@ -506,17 +512,26 @@ func (s *Store) Create(name, actor string) (*Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.mutate("identity.create", actor, accountID, name, func(tx *sql.Tx) error {
+	err = s.mutate("identity.create", actor, accountID, name+" "+key.Fingerprint, func(tx *sql.Tx) error {
 		if owner, err := reservedBy(tx, name); err != nil {
 			return err
 		} else if owner != "" {
 			return fmt.Errorf("identity: the name %q belongs to %s and cannot be reused; a retired or former name is never handed out twice", name, owner)
+		}
+		if owner, err := keyOwner(tx, key.Fingerprint); err != nil {
+			return err
+		} else if owner != "" {
+			return fmt.Errorf("identity: that key is already registered to %s", owner)
 		}
 		if _, err := tx.Exec(`INSERT INTO users(id, name, status, created) VALUES(?,?, 'active', ?)`,
 			accountID, name, now.Unix()); err != nil {
 			return fmt.Errorf("identity: create %s: %w", name, err)
 		}
 		if _, err := tx.Exec(`INSERT INTO user_names(name, user_id) VALUES(?,?)`, name, accountID); err != nil {
+			return fmt.Errorf("identity: create %s: %w", name, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line, comment) VALUES(?,?,?,?,?)`,
+			key.Fingerprint, accountID, key.Type, key.Line, key.Comment); err != nil {
 			return fmt.Errorf("identity: create %s: %w", name, err)
 		}
 		return nil
@@ -598,32 +613,62 @@ func (s *Store) Retire(idOrName, actor string) (*Account, error) {
 	return s.Find(accountID)
 }
 
-// AddKey attaches an authorized_keys line to an account and returns its
-// fingerprint.
-func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
+// parseKey validates one authorized_keys line and extracts what the roster stores.
+func parseKey(authorizedKey string) (Key, error) {
 	line := strings.TrimSpace(authorizedKey)
+	if line == "" {
+		return Key{}, errors.New("identity: no public key given")
+	}
 	pub, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
-		return "", fmt.Errorf("identity: not an SSH public key: %w", err)
+		return Key{}, fmt.Errorf("identity: not an SSH public key: %w", err)
 	}
-	fp := ssh.FingerprintSHA256(pub)
-	err = s.mutate("identity.add-key", actor, idOrName, fp+" "+comment, func(tx *sql.Tx) error {
+	return Key{
+		Fingerprint: ssh.FingerprintSHA256(pub),
+		Type:        pub.Type(),
+		Line:        line,
+		Comment:     comment,
+	}, nil
+}
+
+// keyOwner returns the account name already holding a fingerprint, or "" when
+// the key is unclaimed.
+func keyOwner(tx *sql.Tx, fingerprint string) (string, error) {
+	var owner string
+	err := tx.QueryRow(`SELECT u.name FROM user_keys k JOIN users u ON u.id=k.user_id WHERE k.fingerprint=?`, fingerprint).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("identity: read keys: %w", err)
+	}
+	return owner, nil
+}
+
+// AddKey attaches an authorized_keys line to an account and returns its
+// fingerprint. Creation requires a key; this is for adding another one.
+func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
+	key, err := parseKey(authorizedKey)
+	if err != nil {
+		return "", err
+	}
+	err = s.mutate("identity.add-key", actor, idOrName, key.Fingerprint+" "+key.Comment, func(tx *sql.Tx) error {
 		a, err := findTx(tx, idOrName)
 		if err != nil {
 			return err
 		}
-		var owner string
-		err = tx.QueryRow(`SELECT u.name FROM user_keys k JOIN users u ON u.id=k.user_id WHERE k.fingerprint=?`, fp).Scan(&owner)
+		owner, err := keyOwner(tx, key.Fingerprint)
+		if err != nil {
+			return err
+		}
 		switch {
-		case err == nil && owner == a.Name:
+		case owner == a.Name:
 			return fmt.Errorf("identity: %s already has that key", a.Name)
-		case err == nil:
+		case owner != "":
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("identity: read keys: %w", err)
 		}
 		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line, comment) VALUES(?,?,?,?,?)`,
-			fp, a.ID, pub.Type(), line, comment); err != nil {
+			key.Fingerprint, a.ID, key.Type, key.Line, key.Comment); err != nil {
 			return fmt.Errorf("identity: add key: %w", err)
 		}
 		return nil
@@ -631,7 +676,7 @@ func (s *Store) AddKey(idOrName, authorizedKey, actor string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fp, nil
+	return key.Fingerprint, nil
 }
 
 // RemoveKey revokes one key. An exact fingerprint or a unique prefix is accepted.

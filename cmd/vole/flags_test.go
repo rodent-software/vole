@@ -141,8 +141,8 @@ func TestShortOptionsAreNotBundled(t *testing.T) {
 }
 
 // TestConfigFlagSetsPath: the parser stores flags generically, so --config has to
-// be copied to cfgPath explicitly. Missing that silently falls back to vole.toml
-// in the current directory, which is how a test caught it.
+// be copied to cfgPath explicitly. Missing that silently discards an operator's
+// chosen instance and falls back to discovery.
 func TestConfigFlagSetsPath(t *testing.T) {
 	for _, args := range [][]string{
 		{"--config", "/tmp/x.toml"},
@@ -161,8 +161,8 @@ func TestConfigFlagSetsPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.cfgPath != "vole.toml" {
-		t.Fatalf("default cfgPath = %q", f.cfgPath)
+	if f.cfgPath != "" {
+		t.Fatalf("default cfgPath = %q, want empty (resolved later)", f.cfgPath)
 	}
 }
 

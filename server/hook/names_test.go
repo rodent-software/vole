@@ -18,7 +18,8 @@ func TestOpenNamesResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	a, err := s.Create("keenan", "test")
+	_, pub := writeKey(t, filepath.Join(t.TempDir(), "key"))
+	a, err := s.Create("keenan", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

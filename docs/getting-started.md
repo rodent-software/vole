@@ -48,17 +48,20 @@ data/audit.log     a record of privileged actions
 ```
 
 `vole admin init` stores an absolute path in `vole.toml`, so you can start Vole from
-another directory later.
+another directory later. If you initialise into `~/.vole`, commands run from
+anywhere find that instance. For another location, pass `--config` or set
+`VOLE_CONFIG` (see [Configuration](configuration.md#which-config-vole-reads)).
 
 ## Create an account and a repository
 
 ```sh
-vole admin user create you
-vole admin user add-key you --key ~/.ssh/id_ed25519.pub
+vole admin user create you --key ~/.ssh/id_ed25519.pub
 vole admin repo create demo --owner you
 ```
 
-An account cannot sign in until it has at least one key. The owner of a new
+Creating an account requires its first SSH key: the account and key are written
+together, so a name is never claimed by an account that cannot sign in. Use
+`vole admin user add-key` afterwards to attach more keys. The owner of a new
 repository is its first admin.
 
 New repositories are private. To make the web page and anonymous clone URL

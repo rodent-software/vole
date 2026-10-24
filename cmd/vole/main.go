@@ -40,7 +40,8 @@ Usage:
   vole serve [--config path]
   vole admin [--remote <name|url>] [--json] <command>...
       init [--dir <path>]
-      user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
+      user create --key <file|-> <name>
+      user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
       acl show|set|default|protect|approvals|checks|runners
       gc [--dry-run] [--grace duration]

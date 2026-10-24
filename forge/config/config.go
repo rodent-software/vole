@@ -94,6 +94,40 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
+// DefaultPath returns the config file to use when the operator did not name
+// one. VOLE_CONFIG wins, then a vole.toml in the current directory, then the
+// per-user instance at ~/.vole/vole.toml. If none exists it returns "vole.toml",
+// which Load treats as the built-in defaults.
+func DefaultPath() string {
+	if p := strings.TrimSpace(os.Getenv("VOLE_CONFIG")); p != "" {
+		return p
+	}
+	if fileExists("vole.toml") {
+		return "vole.toml"
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		p := filepath.Join(home, ".vole", "vole.toml")
+		if fileExists(p) {
+			return p
+		}
+	}
+	return "vole.toml"
+}
+
+// ResolvePath applies DefaultPath when path is empty, so a command that did not
+// receive --config still finds the instance the operator initialised.
+func ResolvePath(path string) string {
+	if path != "" {
+		return path
+	}
+	return DefaultPath()
+}
+
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
 func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
 // UsersDB is the authoritative user roster: accounts, the names they have ever

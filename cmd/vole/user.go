@@ -13,6 +13,17 @@ import (
 
 // ---------- user ----------
 
+// readKeyInput reads one authorized_keys line from a file, or from stdin when
+// src is empty or "-".
+func readKeyInput(src string) (string, error) {
+	if src == "" || src == "-" {
+		line, err := io.ReadAll(os.Stdin)
+		return string(line), err
+	}
+	line, err := os.ReadFile(src)
+	return string(line), err
+}
+
 func cmdUser(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: vole admin user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup")
@@ -32,31 +43,31 @@ func cmdUser(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return errors.New("usage: vole admin user create <name>")
+			return errors.New("usage: vole admin user create --key <file|-> <name>")
 		}
-		a, err := st.Identity.Create(f.rest[0], actor)
+		key, err := readKeyInput(f.one("key"))
+		if err != nil {
+			return err
+		}
+		a, err := st.Identity.Create(f.rest[0], key, actor)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("%s\t%s\n", a.Name, a.ID)
-		fmt.Fprintln(os.Stderr, "no keys yet: this account cannot authenticate until you add one")
+		if len(a.Keys) > 0 {
+			fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
+		}
 		return nil
 
 	case "add-key":
 		if len(f.rest) != 1 {
 			return errors.New("usage: vole admin user add-key --key <file|-> <name|id>")
 		}
-		src := f.one("key")
-		var line []byte
-		if src == "" || src == "-" {
-			line, err = io.ReadAll(os.Stdin)
-		} else {
-			line, err = os.ReadFile(src)
-		}
+		key, err := readKeyInput(f.one("key"))
 		if err != nil {
 			return err
 		}
-		fp, err := st.Identity.AddKey(f.rest[0], string(line), actor)
+		fp, err := st.Identity.AddKey(f.rest[0], key, actor)
 		if err != nil {
 			return err
 		}

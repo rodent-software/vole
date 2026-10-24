@@ -14,7 +14,8 @@ const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>
 
 Server management:
   init [--dir <path>]
-  user create|add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
+  user create --key <file|-> <name>    create an account with its first key
+  user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
   repo create|rename|delete|list
   acl show|set|default|protect|approvals|checks|runners
   gc [--dry-run] [--grace <duration>]
@@ -130,11 +131,11 @@ func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest
 	return
 }
 
-// prepareRemoteAdmin handles the one command whose input is a file on the
-// client: a public key is read here and sent on stdin, because the server has no
-// access to the caller's filesystem.
+// prepareRemoteAdmin handles the commands whose input is a file on the client:
+// user create and user add-key read a public key here and send it on stdin,
+// because the server has no access to the caller's filesystem.
 func prepareRemoteAdmin(resource string, args []string) ([]string, io.Reader, error) {
-	if resource != "user" || len(args) == 0 || args[0] != "add-key" {
+	if resource != "user" || len(args) == 0 || (args[0] != "add-key" && args[0] != "create") {
 		return args, nil, nil
 	}
 	out := []string{args[0]}

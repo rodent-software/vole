@@ -54,7 +54,7 @@ func cmdGC(args []string) error {
 	}
 	dryRun := f.has("dry-run")
 
-	cfg, err := config.Load(f.cfgPath)
+	cfg, err := config.Load(config.ResolvePath(f.cfgPath))
 	if err != nil {
 		return err
 	}

@@ -110,11 +110,8 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := ident.Create("keenan", "test")
+	owner, err := ident.Create("keenan", pub, "test")
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ident.AddKey("keenan", pub, "test"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,11 +171,8 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 func (f *fixture) addWriter(t *testing.T) string {
 	t.Helper()
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_writer"))
-	writer, err := f.srv.Identity.Create("wilbur", "test")
+	writer, err := f.srv.Identity.Create("wilbur", pub, "test")
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.srv.Identity.AddKey(writer.ID, pub, "test"); err != nil {
 		t.Fatal(err)
 	}
 	m := mustRepo(t, f)
@@ -2569,7 +2563,8 @@ func TestRetiredNameCannotBeReissued(t *testing.T) {
 	if _, err := f.srv.Identity.Retire("wilbur", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.srv.Identity.Create("wilbur", "test"); err == nil {
+	reissue, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_reissued"))
+	if _, err := f.srv.Identity.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatal("the retired name was reissued")
 	}
 	// And the retired key no longer authenticates.

@@ -19,14 +19,18 @@ file locks. Nothing in the file is secret. Vole reloads it every few seconds, so
 key changes and retirements take effect without restarting the server.
 
 ```sh
-vole admin user create alice
-vole admin user add-key alice --key ~/.ssh/id_ed25519.pub
+vole admin user create alice --key ~/.ssh/id_ed25519.pub
+vole admin user add-key alice --key ~/.ssh/id_ed25519_work.pub
 vole admin user list
 vole admin user rm-key alice SHA256:...
 vole admin user rename alice a-alice
 vole admin user retire alice
 vole admin user backup backup/users.db
 ```
+
+`user create` requires the first key and writes the account and key together.
+`user add-key` adds another key; use it to rotate credentials without changing
+the account id that access rules and approvals refer to.
 
 To see which account the current remote's key belongs to:
 
@@ -42,8 +46,7 @@ machine, mark an account as an **instance admin** and pass `--remote`:
 
 ```sh
 vole admin user grant-admin alice
-vole admin --remote ssh://git@forge.example.com:2222 user create bob
-vole admin --remote origin user add-key bob --key bob.pub
+vole admin --remote ssh://git@forge.example.com:2222 user create bob --key bob.pub
 vole admin --remote origin repo create demo --owner bob
 vole admin --remote origin acl default demo read
 ```
