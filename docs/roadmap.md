@@ -647,51 +647,6 @@ reachable from every ref in every repository — plus archived logs, which no re
 — and removes the rest. Anything younger than the grace period (default 1h) is kept,
 because an upload that has not been pushed yet is not garbage.
 
-Remaining:
-
-- (Artifact uploads from workflows landed in Phase 7 as run artifacts: a job declares
-  `artifacts:`, the runner publishes the matches to the object store, and the run page
-  serves them. See Phase 7 slice 6.)
-✅ **Slice 6 — objects are scoped to the repository that owns them.** The store was
-instance-wide and content-addressed, so an object was fetchable through *any* repository
-whose read rule you passed, provided you knew its sha256. That is now impossible, and the
-fix is structural rather than a check: the pool still holds the bytes once, and each
-repository has a hard link into a namespace of its own (`data/lfs/repos/<repo>/…`). A fetch
-reads only that namespace, so "which repository owns these bytes" stops being a database
-question that can go stale and becomes a fact about the filesystem — and `gc` reconciles
-the links from the refs, which keeps the project's promise that derived state can always
-be thrown away and rebuilt.
-
-The alternatives were worse. A `(repo, oid)` table would have made the read path depend on
-the index, so deleting `data/index.db` — which the roadmap promises loses nothing — would
-have stopped LFS fetches until a rebuild. Namespacing the storage itself would have cost
-the deduplication the store exists for. Hard links give both: one copy of the bytes, one
-directory entry per repository, and removing one repository's link leaves the other's data
-untouched.
-
-Three consequences that had to be handled, not assumed:
-
-- **`pre-receive` checks pointers against the pushing repository**, not against the pool. A
-  pointer to an object that exists only in another repository would otherwise pass the push
-  and then 404 on clone. The client re-uploads, the pool deduplicates, and the link lands —
-  which is exactly the transfer cost isolation implies.
-- **The sweep walks per repository**, because reachability is per repository: an object
-  reachable in one and not another keeps the first link and loses the second, while the
-  bytes stay. `vole gc` is therefore also the repair — it links what a repository reaches
-  and unlinks what it no longer does.
-- **An instance upgrading from the shared pool has no namespaces at all.** Every fetch
-  would 404 until somebody read an upgrade note. So `server.New` notices a store with no
-  namespace and runs the link pass in the background once, using `gc.Link` — the half of gc
-  that creates links and deletes nothing, so an interrupted pass leaves the store more
-  reachable than it found it and the next boot finishes the job. A repository rename moves
-  its namespace with it.
-
-Reference counting stays rejected. A counter that is one too low deletes somebody's
-artifact after a crash; a walk over the refs cannot be wrong about what is reachable, only
-slow — and `gc` is an operator command, not a hot path. The link pass makes that argument
-stronger: the thing that repairs the store is the same walk that cleans it, and it cannot
-invent a reference that does not exist.
-
 ✅ **Slice 5 — file locking.** `git lfs lock <path>` works over the SSH transfer, so a
 binary that git cannot merge can be reserved by one person before they edit it: a push
 that changes a locked path is refused, naming the holder, and the lock is released when
@@ -731,6 +686,46 @@ the protocol was implemented against `docs/proposals/ssh_adapter.md` and verifie
 client written to that document, not with a shipped client. The framing, the 201/409
 argument blocks and the five-line lock-spec records are the spec's; whether a real
 `git lfs lock` agrees is the first thing to check on a machine that has one.
+
+✅ **Slice 6 — objects are scoped to the repository that owns them.** The store was
+instance-wide and content-addressed, so an object was fetchable through *any* repository
+whose read rule you passed, provided you knew its sha256. That is now impossible, and the
+fix is structural rather than a check: the pool still holds the bytes once, and each
+repository has a hard link into a namespace of its own (`data/lfs/repos/<repo>/…`). A fetch
+reads only that namespace, so "which repository owns these bytes" stops being a database
+question that can go stale and becomes a fact about the filesystem — and `gc` reconciles
+the links from the refs, which keeps the project's promise that derived state can always
+be thrown away and rebuilt.
+
+The alternatives were worse. A `(repo, oid)` table would have made the read path depend on
+the index, so deleting `data/index.db` — which the roadmap promises loses nothing — would
+have stopped LFS fetches until a rebuild. Namespacing the storage itself would have cost
+the deduplication the store exists for. Hard links give both: one copy of the bytes, one
+directory entry per repository, and removing one repository's link leaves the other's data
+untouched.
+
+Three consequences that had to be handled, not assumed:
+
+- **`pre-receive` checks pointers against the pushing repository**, not against the pool. A
+  pointer to an object that exists only in another repository would otherwise pass the push
+  and then 404 on clone. The client re-uploads, the pool deduplicates, and the link lands —
+  which is exactly the transfer cost isolation implies.
+- **The sweep walks per repository**, because reachability is per repository: an object
+  reachable in one and not another keeps the first link and loses the second, while the
+  bytes stay. `vole gc` is therefore also the repair — it links what a repository reaches
+  and unlinks what it no longer does.
+- **An instance upgrading from the shared pool has no namespaces at all.** Every fetch
+  would 404 until somebody read an upgrade note. So `server.New` notices a store with no
+  namespace and runs the link pass in the background once, using `gc.Link` — the half of gc
+  that creates links and deletes nothing, so an interrupted pass leaves the store more
+  reachable than it found it and the next boot finishes the job. A repository rename moves
+  its namespace with it.
+
+Reference counting stays rejected. A counter that is one too low deletes somebody's
+artifact after a crash; a walk over the refs cannot be wrong about what is reachable, only
+slow — and `gc` is an operator command, not a hot path. The link pass makes that argument
+stronger: the thing that repairs the store is the same walk that cleans it, and it cannot
+invent a reference that does not exist.
 
 **Exit criteria:** a clone of an LFS repository pulls real objects through the proxy
 (measured: a 256 KiB artifact pushed over SSH and pulled back byte-identical via
