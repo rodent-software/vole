@@ -283,10 +283,10 @@ func RecordAt(g *gitx.Repo, treeish, runID string, attempt int) (*Record, error)
 // only partly: a record that does not validate is reported, not skipped, because a
 // half-read history is worse than a refused rebuild.
 //
-// It does not re-verify the commit signature. The push verified it, under a key the
-// account held then; keys are retired, and a reader who wants the proof asks git
-// (`verify-commit` against a roster they trust). A rebuild that re-verified would
-// refuse to restore history the moment somebody rotated a key.
+// There is nothing to re-verify: a record is attributable because `pre-receive` refused
+// any push that did not come from the account it names, and that decision is in the push
+// log, not in the object. A rebuild therefore restores history without asking anybody's
+// permission, which is the property the finished half of the queue depends on.
 func Records(g *gitx.Repo, ref string) ([]Record, error) {
 	paths, err := recordPaths(g, ref)
 	if err != nil {
