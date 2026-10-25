@@ -79,35 +79,17 @@
   <aside class="thread-side" id="request-sidebar">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     <section>
-      <h2>{{icon "circle-dot"}}State</h2>
-      <p><span class="state {{.Request.State}}">{{.Request.State}}</span></p>
-      {{if .CanClose}}
-      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/state" hx-target="#request-sidebar" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
-        <button class="secondary" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close change{{else}}{{icon "rotate-ccw"}}Reopen change{{end}}</button>
-      </form>
-      {{end}}
-    </section>
-
-    <section>
       <h2>{{icon "git-branch"}}Review</h2>
       <dl class="meta-list">
         <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
         <dt>Head</dt><dd><a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
       </dl>
-      <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
-      {{if .CanApprove}}
-      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-target="#request-sidebar" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit">{{icon "check"}}Approve this head</button>
-      </form>
-      <p class="muted">Approving names the current head; a new head starts over.</p>
-      {{end}}
     </section>
 
     <section>
       <h2>{{icon "check"}}Approvals</h2>
+      <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
+      <p class="muted">Approving names the current head; a new head starts over.</p>
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}
@@ -118,13 +100,14 @@
         </li>
         {{end}}
       </ul>
-      {{else}}
-      <p class="muted">No approvals yet. An approval names one commit, so pushing a new head starts over.</p>
       {{end}}
     </section>
 
     <section>
       <h2>{{icon "circle-check"}}Checks</h2>
+      {{with .ContributorCI}}
+      <p class="muted">CI is waiting for a maintainer to allow <code>{{.Ref}}</code> at this commit.</p>
+      {{end}}
       {{if .Checks}}
       <ul class="check-list">
         {{range .Checks}}
@@ -134,19 +117,9 @@
         </li>
         {{end}}
       </ul>
-      {{else}}
+      {{else if not .ContributorCI}}
       <p class="muted">No CI run for this commit yet.</p>
       {{end}}
-    </section>
-
-    <section>
-      <h2>{{icon "info"}}Details</h2>
-      <dl class="meta-list">
-        <dt>Author</dt><dd>{{who .Request.Author}}</dd>
-        <dt>Opened</dt><dd>{{since .Request.Created.Unix}}</dd>
-        <dt>Reference</dt><dd class="sha">#{{short .Request.ID}}</dd>
-        <dt>Comments</dt><dd>{{.CommentCount}}</dd>
-      </dl>
     </section>
   </aside>
 {{end}}
@@ -198,6 +171,31 @@
       · by {{who .Request.Author}} {{since .Request.Created.Unix}}
     </p>
   </div>
+  {{if or .CanApprove .CanClose .ContributorCI}}
+  <div class="page-head-actions">
+    {{with .ContributorCI}}{{if .CanAllow}}
+    <form method="post" action="/r/{{$.Name}}/ci/allow">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="request" value="{{$.Request.ID}}">
+      <input type="hidden" name="ref" value="refs/heads/{{.Ref}}">
+      <button type="submit">{{icon "play"}}Allow CI for this tip</button>
+    </form>
+    {{end}}{{end}}
+    {{if .CanApprove}}
+    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit">{{icon "check"}}Approve this head</button>
+    </form>
+    {{end}}
+    {{if .CanClose}}
+    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
+      <button class="secondary" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close change{{else}}{{icon "rotate-ccw"}}Reopen change{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
 </div>
 
 <div class="thread">

@@ -95,7 +95,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 ### CI
 
 - done — runner list, queue, run detail/log/artifacts
-- done — contributor-branch CI approval on the Runs tab, not the code browser
+- done — contributor-branch CI approval on the change request, not the Runs tab or code browser
 - todo — workflow/job list per repository
 - todo — rerun/cancel from the browser (only if the queue model supports it)
 

@@ -331,15 +331,6 @@ func TestIssueSidebarFragmentsUpdateWithHtmx(t *testing.T) {
 		t.Fatalf("labels response is not the expected fragment:\n%s", body)
 	}
 
-	// State: closing returns the state fragment with the reopen action.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+id+"/state", cookie, url.Values{
-		"csrf": {sess.CSRF}, "state": {"closed"},
-	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="issue-state"`) ||
-		!strings.Contains(body, "Reopen issue") {
-		t.Fatalf("state response is not the expected fragment (%d):\n%s", resp.StatusCode, body)
-	}
-
 	// Assignees: the replacement fragment seeds the token input and keeps the
 	// save control.
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+id+"/assignees", cookie, url.Values{
@@ -402,15 +393,6 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-discussion"`) ||
 		!strings.Contains(body, "Review note over HTMX.") {
 		t.Fatalf("discussion response is not the expected fragment (%d):\n%s", resp.StatusCode, body)
-	}
-
-	// Closing swaps the sidebar and changes the action to reopen.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/state", ownerCookie, url.Values{
-		"csrf": {ownerSess.CSRF}, "state": {"closed"},
-	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-sidebar"`) ||
-		!strings.Contains(body, "Reopen change") {
-		t.Fatalf("state response is not the expected sidebar (%d):\n%s", resp.StatusCode, body)
 	}
 }
 

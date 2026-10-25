@@ -212,9 +212,9 @@ metadata branch directly, so those commands need `maintain`. Contributors use th
 web for those actions.
 
 Contributor branches are ordinary branches except for one rule: CI does not run
-for them automatically. A maintainer or admin must choose **Allow CI for this tip** on
-the Runs tab. The approval names the exact commit, so every new push waits
-again. Treat runner isolation as part of the trust decision before granting
+for them automatically. A maintainer or admin opens the change request for the
+branch and chooses **Allow CI for this tip** there. The approval names the exact
+commit, so every new push waits again. Treat runner isolation as part of the trust decision before granting
 `contributor` on a public project.
 
 ## When rules are checked

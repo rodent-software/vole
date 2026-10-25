@@ -464,7 +464,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "you do not have permission to change this issue", http.StatusForbidden)
 		return
 	}
-	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
+	_, err = metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
 		if iss.State == state {
 			return metadata.ErrNoChange
 		}
@@ -472,23 +472,12 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		return nil
 	}, pr.account.Name)
 	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
-		if htmxRequest(r) {
-			w.render(rw, "issue_state", w.issueSidebar(r, m, iss, "", err.Error()), 0)
-			return
-		}
 		http.Error(rw, "cannot change the issue: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.audit("web.issue.state", pr.account.ID, m.Name+" "+id+" "+state)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue state %s left the metadata tree invalid: %v", id, problems)
-	}
-	if htmxRequest(r) {
-		if updated == nil {
-			updated = iss
-		}
-		w.render(rw, "issue_state", w.issueSidebar(r, m, updated, "", ""), 0)
-		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
@@ -626,25 +615,12 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := metadata.SetRequestState(m.Git(), id, state, pr.account.Name); err != nil {
-		if htmxRequest(r) {
-			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
-			return
-		}
 		http.Error(rw, "cannot change the change request: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.audit("web.request.state", pr.account.ID, m.Name+" "+id+" "+state)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
-	}
-	if htmxRequest(r) {
-		updated, err := metadata.GetRequest(m.Git(), id)
-		if err != nil {
-			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
-			return
-		}
-		w.render(rw, "request_sidebar", w.requestSidebar(r, m, updated, "", ""), 0)
-		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }

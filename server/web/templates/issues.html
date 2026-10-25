@@ -92,21 +92,6 @@
 </div>
 {{end}}
 
-{{define "issue_state"}}
-<section id="issue-state">
-  <h2>{{icon "circle-dot"}}State</h2>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-  <p><span class="state {{.Issue.State}}">{{.Issue.State}}</span></p>
-  {{if .CanClose}}
-  <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/state" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/state" hx-target="#issue-state" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="state" value="{{if eq .Issue.State "open"}}closed{{else}}open{{end}}">
-    <button class="secondary" type="submit">{{if eq .Issue.State "open"}}{{icon "circle-x"}}Close issue{{else}}{{icon "rotate-ccw"}}Reopen issue{{end}}</button>
-  </form>
-  {{end}}
-</section>
-{{end}}
-
 {{define "issue_labels"}}
 <section id="issue-labels">
   <h2>{{icon "tag"}}Labels</h2>
@@ -192,6 +177,15 @@
       · opened by {{who .Issue.Author}} {{since .Issue.Created.Unix}}
     </p>
   </div>
+  {{if .CanClose}}
+  <div class="page-head-actions">
+    <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/state">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="state" value="{{if eq .Issue.State "open"}}closed{{else}}open{{end}}">
+      <button class="secondary" type="submit">{{if eq .Issue.State "open"}}{{icon "circle-x"}}Close issue{{else}}{{icon "rotate-ccw"}}Reopen issue{{end}}</button>
+    </form>
+  </div>
+  {{end}}
 </div>
 
 <div class="thread">
@@ -229,18 +223,8 @@
   </div>
 
   <aside class="thread-side">
-    {{template "issue_state" .}}
     {{template "issue_labels" .}}
     {{template "issue_assignees" .}}
-
-    <section>
-      <h2>{{icon "info"}}Details</h2>
-      <dl class="meta-list">
-        <dt>Author</dt><dd>{{who .Issue.Author}}</dd>
-        <dt>Opened</dt><dd>{{since .Issue.Created.Unix}}</dd>
-        <dt>Reference</dt><dd class="sha">#{{short .Issue.ID}}</dd>
-      </dl>
-    </section>
   </aside>
 </div>
 {{template "footer" .}}

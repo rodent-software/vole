@@ -199,6 +199,14 @@ type requestCheck struct {
 	Exit                      int
 }
 
+// requestCI is the approval a contributor branch needs before its workflow may
+// run. It belongs on the request because that is where a maintainer reviews the
+// code the tip contains.
+type requestCI struct {
+	Ref      string
+	CanAllow bool
+}
+
 type requestCommentView struct {
 	metadata.Comment
 	Body template.HTML
@@ -213,17 +221,17 @@ type requestCommentView struct {
 // refresh the whole sidebar without rebuilding the rest of the review.
 type requestSidebarView struct {
 	Page
-	Name         string
-	Request      *metadata.Request
-	Approvals    []requestApproval
-	Checks       []requestCheck
-	Required     int
-	Current      int
-	CanApprove   bool
-	CanClose     bool
-	CanDiscuss   bool
-	CommentCount int
-	Error        string
+	Name          string
+	Request       *metadata.Request
+	Approvals     []requestApproval
+	Checks        []requestCheck
+	Required      int
+	Current       int
+	CanApprove    bool
+	CanClose      bool
+	CanDiscuss    bool
+	ContributorCI *requestCI
+	Error         string
 }
 
 type commentTarget struct {
@@ -289,13 +297,54 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	if pr := w.principal(r); pr != nil && acl != nil {
 		canClose = acl.CanTriage(pr.account.ID) || req.AuthorID == pr.account.ID
 	}
+	var contributorCI *requestCI
+	if req.Open() {
+		if ref := w.pendingContributorCI(m, req.Head); ref != "" {
+			canAllow := false
+			if id := w.accountID(r); id != "" && acl != nil && acl.CanApprove(id) {
+				canAllow = true
+			}
+			contributorCI = &requestCI{Ref: strings.TrimPrefix(ref, "refs/heads/"), CanAllow: canAllow}
+		}
+	}
 	return requestSidebarView{
 		Page: w.page(r, title), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: canApprove, CanClose: canClose,
-		CanDiscuss:   acl != nil && w.canDiscuss(r, acl),
-		CommentCount: len(req.Comments), Error: errMsg,
+		CanDiscuss:    acl != nil && w.canDiscuss(r, acl),
+		ContributorCI: contributorCI,
+		Error:         errMsg,
 	}
+}
+
+// pendingContributorCI finds the contributor branch whose tip is head and whose
+// CI still waits for a maintainer. It is keyed by the commit: a branch that has
+// moved past this request is not what is under review here.
+func (w *Web) pendingContributorCI(m *repo.Meta, head string) string {
+	if w.Runs == nil || head == "" {
+		return ""
+	}
+	refs, err := m.Git().ListRefs("refs/heads/")
+	if err != nil {
+		return ""
+	}
+	var candidates []string
+	for ref, tip := range refs {
+		if tip != head {
+			continue
+		}
+		if _, ok := access.ContributorRefName(ref); ok {
+			candidates = append(candidates, ref)
+		}
+	}
+	sort.Strings(candidates)
+	for _, ref := range candidates {
+		allowed, err := w.Runs.CIAllowed(m.Name, ref, head)
+		if err == nil && !allowed {
+			return ref
+		}
+	}
+	return ""
 }
 
 func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []requestCommentView {

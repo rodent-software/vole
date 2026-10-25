@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/metadata"
 )
 
 // AllowContributorCI records a maintainer's decision that the current tip of one
@@ -53,5 +54,13 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.ci.allow", pr.account.ID, m.Name+" "+ref+" "+tip)
-	http.Redirect(rw, r, "/r/"+m.Name+"/runs", http.StatusSeeOther)
+	// The control lives on the change request now, so return there when the form
+	// named one. A direct CLI or old-form post still lands on the run history.
+	next := "/r/" + m.Name + "/runs"
+	if id := strings.TrimSpace(r.PostFormValue("request")); id != "" {
+		if req, err := metadata.GetRequest(m.Git(), id); err == nil {
+			next = "/r/" + m.Name + "/requests/" + req.ID
+		}
+	}
+	http.Redirect(rw, r, next, http.StatusSeeOther)
 }

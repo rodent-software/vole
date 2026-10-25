@@ -400,6 +400,10 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	base := workRepo(t, map[string]string{"readme.md": "base\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("owner base push: %v\n%s", err, errs)
+	}
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
@@ -433,31 +437,60 @@ jobs:
 	}
 
 	contribSess, contribCookie := f.browserSession(t, contrib.ID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", contribCookie, url.Values{
+		"csrf": {contribSess.CSRF}, "title": {"CI gate"}, "body": {"please review"},
+		"base": {"main"}, "head": {ref},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("contributor request: status=%d body=%s", resp.StatusCode, body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("requests = %v, err = %v", list, err)
+	}
+	requestID := list[0].ID
+	requestURL := "/r/" + f.repo + "/requests/" + requestID
+
+	// The Runs tab is history only; the approval belongs with the code under review.
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "waiting for a maintainer") || strings.Contains(body, "Allow CI for this tip") {
+		t.Fatalf("runs tab still owns CI approval: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserGet(t, requestURL, contribCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "waiting for a maintainer") {
-		t.Fatalf("contributor branch status: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("contributor request CI status: status=%d body=%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "Allow CI for this tip") {
+		t.Fatalf("contributor saw the Allow CI control: body=%s", body)
 	}
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/ci/allow", contribCookie, url.Values{
-		"csrf": {contribSess.CSRF}, "ref": {"refs/heads/" + ref},
+		"csrf": {contribSess.CSRF}, "ref": {"refs/heads/" + ref}, "request": {requestID},
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("contributor allowed their own CI: status=%d", resp.StatusCode)
 	}
 
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", ownerCookie)
+	resp, body = f.browserGet(t, requestURL, ownerCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI for this tip") {
-		t.Fatalf("maintainer CI control missing: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("maintainer CI control missing from request: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, runsPage := f.browserGet(t, "/r/"+f.repo+"/runs", ownerCookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(runsPage, "Allow CI for this tip") || strings.Contains(runsPage, "Awaiting CI approval") {
+		t.Fatalf("runs tab should not show contributor CI approval: status=%d body=%s", resp.StatusCode, runsPage)
 	}
 	resp, codePage := f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI for this tip") {
 		t.Fatalf("contributor CI control should not be in the code browser: status=%d body=%s", resp.StatusCode, codePage)
 	}
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/ci/allow", ownerCookie, url.Values{
-		"csrf": {ownerSess.CSRF}, "ref": {"refs/heads/" + ref},
+		"csrf": {ownerSess.CSRF}, "ref": {"refs/heads/" + ref}, "request": {requestID},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("maintainer allow: status=%d body=%s", resp.StatusCode, body)
+	}
+	if loc := resp.Header.Get("Location"); loc != requestURL {
+		t.Fatalf("allow redirect = %q, want %q", loc, requestURL)
 	}
 	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == head })
 	if run.Ref != "refs/heads/"+ref || run.Status != runs.StatusQueued {

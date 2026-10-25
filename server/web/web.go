@@ -298,27 +298,6 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 	return v
 }
 
-// contributorBranchState lists the branches whose CI is waiting for a maintainer
-// and reports whether this viewer may approve them. The Runs page owns the
-// control; the code browser is only for reading files.
-func (w *Web) contributorBranchState(r *http.Request, m *repo.Meta) ([]string, bool) {
-	refs, _ := m.Git().ListRefs("refs/heads/")
-	var names []string
-	for ref := range refs {
-		if _, ok := access.ContributorRefName(ref); ok {
-			names = append(names, strings.TrimPrefix(ref, "refs/heads/"))
-		}
-	}
-	sort.Strings(names)
-	canAllow := false
-	if acl, err := m.ACL(); err == nil {
-		if id := w.accountID(r); id != "" && acl.CanApprove(id) {
-			canAllow = true
-		}
-	}
-	return names, canAllow
-}
-
 func (w *Web) Tree(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
