@@ -68,8 +68,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   recovered into it, and the detail is logged rather than rendered
 - todo — search across visible repositories
 - todo — instance-wide activity feed on the home page (after the repo feed)
-- wip — instance admin: repository ACL editor and users (invite, admin,
-  retire, keys, sessions) are done; repository create is still todo
+- done — instance admin: repository creation and access rules, users,
+  invitations, admin grants, keys, and sessions
 - todo — health/status page (currently JSON at `/healthz`)
 
 ### Repository
@@ -118,10 +118,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 4. **Activity and settings** — done: repository activity feed with state
    changes and actor/assignee filters, repository settings (description, default
    branch, visibility, danger zone), and the instance-admin ACL editor.
-5. **Instance admin** — access rules are done at
-   `/admin/repos/{name}/access`, rename/delete live in repository settings, and
-   `/admin/users` covers invitations, admin grants, retirement, keys, and
-   sessions. Remaining: repository create.
+5. **Instance admin** — done: repository create, access rules at
+   `/admin/repos/{name}/access`, rename/delete in repository settings, and
+   `/admin/users` for invitations, admin grants, retirement, keys, and sessions.
 6. **CI** — workflow/job list, rerun/cancel.
 7. **Polish** — search, responsive pass, accessibility pass, light theme,
    empty states, pagination.
@@ -166,7 +165,7 @@ state changes, commits, releases, and runs.
 
 ## Admin scope
 
-Instance admin covers the operations that are currently CLI-only:
+Instance admin covers the operations that used to be CLI-only:
 
 - users: create by invitation, retire, grant/revoke admin; inspect/revoke keys
   and sessions
@@ -182,9 +181,9 @@ visibility, danger zone). Every admin write uses the existing stores, CSRF, and
 the audit log; the web is a second surface over the same operations, not a
 second implementation.
 
-The first instance-admin surface is the per-repository ACL editor at
-`/admin/repos/{name}/access`; the rest of the operations above are still CLI
-only.
+The web admin covers all of the operations above: repository create, the
+per-repository ACL editor, rename/delete, and users with their keys, sessions,
+and enrollment links.
 
 ## Icons
 

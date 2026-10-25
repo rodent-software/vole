@@ -166,6 +166,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /auth.js", w.AuthJS)
 	mux.HandleFunc("GET /runners", w.RunnersPage)
 	mux.HandleFunc("GET /admin", w.AdminPage)
+	mux.HandleFunc("GET /admin/repos/new", w.AdminNewRepoPage)
+	mux.HandleFunc("POST /admin/repos", w.CreateAdminRepo)
 	mux.HandleFunc("GET /admin/users", w.AdminUsersPage)
 	mux.HandleFunc("POST /admin/users", w.CreateAdminUser)
 	mux.HandleFunc("GET /admin/users/{id}", w.AdminUserPage)

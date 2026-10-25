@@ -119,10 +119,11 @@ manage that repository's branches and reviews; an instance admin can create user
 and repositories and change access rules anywhere. Only instance admins may use
 `--remote`.
 
-Instance admins also get an **Admin** section in the browser. Today it covers
-per-repository access rules and accounts: create an account from an enrollment
-link, grant or revoke instance admin, retire an account, start a fresh enrollment
-link, and inspect or revoke SSH keys and browser sessions.
+Instance admins also get an **Admin** section in the browser. It covers
+repository creation and per-repository access rules, plus accounts: create an
+account from an enrollment link, grant or revoke instance admin, retire an
+account, start a fresh enrollment link, and inspect or revoke SSH keys and
+browser sessions.
 
 The first instance admin must be granted on the host. Vole refuses to remove or
 retire the last active instance admin, so a remote mistake cannot lock everyone
