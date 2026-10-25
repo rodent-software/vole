@@ -175,6 +175,9 @@ See [Sites](sites.md).
 
 ```sh
 vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--label <name>]...
+            [--image <ref> [--container-runtime <name>] [--container-network none|bridge]
+             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
+             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]]
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
 vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...

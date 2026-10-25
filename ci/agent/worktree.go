@@ -1,0 +1,158 @@
+package agent
+
+// A job gets a disposable checkout, and the runner keeps a trusted clone beside it.
+//
+// The workflow may edit anything in the job tree, including its .git directory, so
+// the host must never run Git from that tree after the steps finish. The record and
+// site pushes use the trusted cache, which is never mounted into the container. The
+// job tree is a clone of that cache with its own .git, so builds that use Git history
+// still work, and a poisoned hook dies with the job.
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/client"
+)
+
+// cacheMarker says the cache was created by a runner that never gave the job
+// access to it. A cache without the marker predates disposable job trees and may
+// have hooks or config written by a workflow, so it is rebuilt instead of trusted.
+const cacheMarker = ".vole-trusted-cache"
+
+type checkout struct {
+	// Work is the disposable tree the steps run in and the container mounts. It is
+	// removed when the job ends.
+	Work string
+	// GitDir is the trusted cache's git directory. It is used only by the runner
+	// process, never mounted into the job, and survives between jobs.
+	GitDir string
+}
+
+func (c checkout) cleanup() {
+	_ = os.RemoveAll(c.Work)
+}
+
+// cleanupJobTrees removes job trees left by a crashed runner. It is age-based so a
+// second runner sharing the same --dir cannot delete work another process is using.
+func cleanupJobTrees(cache string) {
+	root := filepath.Join(cache, "jobs")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(root, e.Name()))
+		}
+	}
+}
+
+// prepareWorktree fetches the exact commit into the trusted cache, then makes a
+// disposable clone for the job. The cache is updated but never checked out for the
+// job; its .git is what the record push uses.
+func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (checkout, error) {
+	cloneURL, err := client.RepoURL(remote, repo)
+	if err != nil {
+		return checkout{}, err
+	}
+	cacheDir := filepath.Join(cache, repo)
+
+	_, gitErr := os.Stat(filepath.Join(cacheDir, ".git"))
+	_, markerErr := os.Stat(filepath.Join(cacheDir, cacheMarker))
+	if gitErr != nil || markerErr != nil {
+		if err := os.RemoveAll(cacheDir); err != nil {
+			return checkout{}, err
+		}
+		if err := os.MkdirAll(filepath.Dir(cacheDir), 0o755); err != nil {
+			return checkout{}, err
+		}
+		cmd := exec.Command("git", "clone", "--quiet", cloneURL, cacheDir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return checkout{}, fmt.Errorf("git clone: %v: %s", err, out)
+		}
+	} else {
+		cmd := exec.Command("git", "-C", cacheDir, "fetch", "--quiet", "--prune", "--tags",
+			"origin", "+refs/heads/*:refs/remotes/origin/*")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return checkout{}, fmt.Errorf("git fetch: %v: %s", err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, cacheMarker), []byte("1\n"), 0o644); err != nil {
+		return checkout{}, fmt.Errorf("mark the trusted cache: %w", err)
+	}
+
+	if !hasCommit(cacheDir, sha) {
+		cmd := exec.Command("git", "-C", cacheDir, "fetch", "--quiet", "origin", sha)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return checkout{}, fmt.Errorf("git fetch %s: %v: %s", sha, err, out)
+		}
+	}
+	if !hasCommit(cacheDir, sha) {
+		return checkout{}, fmt.Errorf("the cache does not have commit %s after fetching it", sha)
+	}
+	// A commit fetched by id may not be on a branch, and a local clone only copies
+	// reachable objects. A temporary ref makes it reachable for the job clone; the
+	// ref lives in the trusted cache and is removed before the job runs.
+	jobRef := "refs/vole/jobs/" + runID + "-" + strconv.Itoa(attempt)
+	if out, err := exec.Command("git", "-C", cacheDir, "update-ref", jobRef, sha).CombinedOutput(); err != nil {
+		return checkout{}, fmt.Errorf("git update-ref %s: %v: %s", jobRef, err, out)
+	}
+	defer func() {
+		_ = exec.Command("git", "-C", cacheDir, "update-ref", "-d", jobRef).Run()
+	}()
+
+	gitDir, err := client.GitDirOf(cacheDir)
+	if err != nil {
+		return checkout{}, err
+	}
+
+	jobDir := filepath.Join(cache, "jobs", repo, runID+"-"+strconv.Itoa(attempt))
+	if err := os.MkdirAll(filepath.Dir(jobDir), 0o755); err != nil {
+		return checkout{}, err
+	}
+	if err := os.RemoveAll(jobDir); err != nil {
+		return checkout{}, err
+	}
+	cmd := exec.Command("git", "clone", "--quiet", "--no-hardlinks", cacheDir, jobDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return checkout{}, fmt.Errorf("git clone the job tree: %v: %s", err, out)
+	}
+	// The local clone may not carry a commit that is not on a branch. Fetch the
+	// temporary ref from the cache before pointing origin at the server, which the
+	// job cannot reach without the runner's key.
+	if !hasCommit(jobDir, sha) {
+		cmd := exec.Command("git", "-C", jobDir, "fetch", "--quiet", "origin", jobRef)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(jobDir)
+			return checkout{}, fmt.Errorf("git fetch the job tree: %v: %s", err, out)
+		}
+	}
+	_ = exec.Command("git", "-C", jobDir, "remote", "set-url", "origin", cloneURL).Run()
+
+	for _, args := range [][]string{
+		{"checkout", "--quiet", "--force", "--detach", sha},
+		{"clean", "-qffdx"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", jobDir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(jobDir)
+			return checkout{}, fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	return checkout{Work: jobDir, GitDir: gitDir}, nil
+}
+
+func hasCommit(dir, sha string) bool {
+	return exec.Command("git", "-C", dir, "cat-file", "-e", sha+"^{commit}").Run() == nil
+}

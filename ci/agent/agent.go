@@ -1,10 +1,11 @@
 // Package agent implements the Vole CI agent.
 //
 // A runner connects to the instance over SSH with the key its account pushes
-// with, leases one job at a time, runs its steps in a persistent checkout, then
-// uploads the log and artifacts and publishes the attempt as a signed commit.
-// This package is the agent; argument parsing and the CLI's messages stay in
-// cmd/vole.
+// with, leases one job at a time, and gives the job a disposable checkout. Steps
+// run either on the host or in a container from the operator's image; the runner's
+// key and trusted Git cache stay outside both. When the job ends the runner uploads
+// the log and artifacts and publishes the attempt as a signed commit. This package
+// is the agent; argument parsing and the CLI's messages stay in cmd/vole.
 package agent
 
 import (
@@ -133,6 +134,29 @@ type Options struct {
 	Labels []string
 	// Once runs one job and exits, which is what a scheduled container wants.
 	Once bool
+	// Image runs each job's steps in a container built from this image. Empty runs
+	// them directly on the runner host. The image belongs to the machine, not to the
+	// workflow: a workflow asks for labels, and the operator decides what those
+	// labels mean.
+	Image string
+	// ContainerRuntime is the CLI used to run containers: docker, podman, or nerdctl.
+	ContainerRuntime string
+	// ContainerNetwork is the network mode: none (the default) or bridge.
+	ContainerNetwork string
+	// ContainerPull is the image pull policy: missing (the default), always, or never.
+	ContainerPull string
+	// ContainerUser is the user the job runs as inside the container, uid:gid.
+	// Empty means the runner user's uid:gid.
+	ContainerUser string
+	// ContainerUserns is the user namespace mode passed to the runtime. Empty uses
+	// keep-id for rootless Podman, which is what makes a bind-mounted job tree
+	// writable by the runner user.
+	ContainerUserns string
+	// ContainerMemory, ContainerCPUs, and ContainerPIDs are optional resource limits
+	// passed to the container runtime. Zero or empty leaves the runtime's default.
+	ContainerMemory string
+	ContainerCPUs   string
+	ContainerPIDs   int
 }
 
 // Run leases and executes CI jobs until the connection fails, the context ends,
@@ -149,9 +173,20 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		cache = filepath.Join(base, "vole-runner")
 	}
+	cache, err := filepath.Abs(cache)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return err
 	}
+
+	box, err := containerOptions(opts, cache)
+	if err != nil {
+		return err
+	}
+	cleanupJobTrees(cache)
+	cleanupStaleContainers(box)
 
 	// A label has to be one the workflow validator would accept, or the machine would
 	// advertise something no job can ask for — a typo with no symptom at all.
@@ -186,6 +221,11 @@ func Run(ctx context.Context, opts Options) error {
 	sess.account, sess.name = who.Account, who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
 	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name))
+	if box.enabled() {
+		fmt.Fprintf(os.Stderr, "vole runner: jobs run in %s via %s\n", box.image, box.runtime)
+	} else {
+		fmt.Fprintln(os.Stderr, "vole runner: no --image given; jobs run directly on this host")
+	}
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
@@ -221,7 +261,7 @@ func Run(ctx context.Context, opts Options) error {
 		if lease <= 0 {
 			lease = 60 * time.Second
 		}
-		sess.run(opts.Remote, cache, rep.Run, lease)
+		sess.run(opts.Remote, cache, rep.Run, lease, box)
 		if opts.Once {
 			return nil
 		}
@@ -360,9 +400,9 @@ func (s *runnerSession) close() {
 
 // run executes a leased job and reports the outcome. A lost lease ends the job
 // without reporting a result: another runner owns it now.
-func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration) {
+func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration, box containerConfig) {
 	log := &strings.Builder{}
-	work, err := prepareWorktree(remote, cache, job.Repo, job.SHA)
+	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
 		// No checkout means no branch to commit a record to, so there is nothing to
 		// report: the lease expires and the queue gives the job to a runner that can.
@@ -370,17 +410,39 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			job.Repo, format.SHA(job.SHA), err)
 		return
 	}
+	defer co.cleanup()
+	// recordBox is set only after the container actually starts. A failed start is
+	// not evidence that the job ran in that image, so its record stays on the host.
+	recordBox := containerConfig{}
 	fail := func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, work, job, log, 1, nil, nil)
+		s.finish(remote, co, job, log, 1, nil, nil, recordBox)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
+	if box.enabled() {
+		fmt.Fprintf(log, "environment: %s via %s\n", box.image, box.runtime)
+	}
+
+	var sandbox *container
+	if box.enabled() {
+		sandbox, err = startContainer(box, job, co.Work)
+		if err != nil {
+			fail("%s", err)
+			return
+		}
+		recordBox = box
+		defer func() {
+			if sandbox != nil {
+				sandbox.stop()
+			}
+		}()
+	}
 
 	for _, step := range job.Steps {
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
-		code, chunk, lost := s.execStep(job.ID, work, step, lease)
+		code, chunk, lost := s.execStep(job.ID, co, sandbox, step, lease)
 		log.WriteString(chunk)
 		if lost {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
@@ -388,11 +450,22 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			s.finish(remote, work, job, log, code, nil, nil)
+			if sandbox != nil {
+				sandbox.stop()
+				sandbox = nil
+			}
+			s.finish(remote, co, job, log, code, nil, nil, recordBox)
 			return
 		}
 	}
-	arts, releaseArts, err := publishArtifacts(remote, work, job, log)
+	// The steps are done. Stop the container before reading artifacts or deploying a
+	// site, so a process the workflow left in the background cannot change the files
+	// while the runner is publishing them.
+	if sandbox != nil {
+		sandbox.stop()
+		sandbox = nil
+	}
+	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {
 		fail("%s", err)
 		return
@@ -405,11 +478,11 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			return
 		}
 	}
-	if err := publishSite(remote, work, job, log); err != nil {
+	if err := publishSite(remote, co, job, log); err != nil {
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, work, job, log, 0, arts, releaseArts)
+	s.finish(remote, co, job, log, 0, arts, releaseArts, recordBox)
 }
 
 // finish uploads this attempt's log, commits its record and pushes it, and only then
@@ -425,7 +498,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record that cannot be
 // pushed is not reported at all, because there is nothing for the server to read.
-func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact) {
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact, box containerConfig) {
 	oid, size, err := uploadLog(remote, job.Repo, log.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
@@ -444,6 +517,9 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 		// and a platform quirk for a fact the binary already knows.
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
+	if box.enabled() {
+		rec.Image, rec.Runtime = box.image, box.runtime
+	}
 	if oid != "" {
 		rec.Log = &lfs.Pointer{OID: oid, Size: size}
 	}
@@ -458,7 +534,7 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 		return
 	}
 
-	if err := publishRecord(remote, work, job, rec, releaseArts, log); err != nil {
+	if err := publishRecord(remote, co, job, rec, releaseArts, log); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not publish the record for %s: %v\n", job.ID, err)
 		return
 	}
@@ -481,16 +557,14 @@ func (s *runnerSession) finish(remote, work string, job *runnerJob, log *strings
 // commit, so a release cannot carry bytes whose build has no record and a run does not
 // pay a push per output. A lost race against somebody else's issue is re-applied on
 // the new tip, the same way every other metadata write is.
-func publishRecord(remote, work string, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder) error {
+func publishRecord(remote string, co checkout, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder) error {
 	url, err := client.RepoURL(remote, job.Repo)
 	if err != nil {
 		return err
 	}
-	gitDir, err := client.GitDirOf(work)
-	if err != nil {
-		return err
-	}
-	c, err := client.OpenBranch(gitDir, url, strings.TrimPrefix(metadata.Ref, "refs/heads/"), "vole-runner")
+	// Use the trusted cache, never the job tree: the workflow may have edited the
+	// job tree's .git, and a push from there could run a hook the workflow wrote.
+	c, err := client.OpenBranch(co.GitDir, url, strings.TrimPrefix(metadata.Ref, "refs/heads/"), "vole-runner")
 	if err != nil {
 		return err
 	}
@@ -622,7 +696,7 @@ func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder)
 // newer commit has landed would quietly revert the site to an older build. Refusing
 // is the honest outcome — the log says why, and the job fails instead of publishing
 // a stale tree that nobody notices for a week.
-func publishSite(remote, work string, job *runnerJob, log *strings.Builder) error {
+func publishSite(remote string, co checkout, job *runnerJob, log *strings.Builder) error {
 	if job.Pages == nil || job.Pages.Path == "" {
 		return nil
 	}
@@ -630,7 +704,7 @@ func publishSite(remote, work string, job *runnerJob, log *strings.Builder) erro
 	if err != nil {
 		return err
 	}
-	tip, err := client.LSRemote(work, url, "refs/heads/"+job.Branch)
+	tip, err := client.LSRemote(co.GitDir, url, "refs/heads/"+job.Branch)
 	if err != nil {
 		return fmt.Errorf("check %s before deploying the site: %w", job.Branch, err)
 	}
@@ -642,15 +716,11 @@ func publishSite(remote, work string, job *runnerJob, log *strings.Builder) erro
 			format.SHA(job.SHA), job.Branch, format.SHA(tip))
 	}
 
-	gitDir, err := client.GitDirOf(work)
+	c, err := client.OpenBranch(co.GitDir, url, job.Pages.Ref, "vole-runner")
 	if err != nil {
 		return err
 	}
-	c, err := client.OpenBranch(gitDir, url, job.Pages.Ref, "vole-runner")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(work, filepath.FromSlash(job.Pages.Path))
+	dir := filepath.Join(co.Work, filepath.FromSlash(job.Pages.Path))
 	msg := fmt.Sprintf("site: %s from run %s (%s)", job.Branch, format.SHA(job.SHA), job.ID)
 	if len(msg) > 200 {
 		msg = fmt.Sprintf("site: %s from run %s", job.Branch, job.ID)
@@ -755,7 +825,7 @@ func (w *logBuffer) String() string {
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time.Duration) (int, string, bool) {
+func (s *runnerSession) execStep(runID string, co checkout, sandbox *container, step runnerStep, lease time.Duration) (int, string, bool) {
 	timeout := 10 * time.Minute
 	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
 		timeout = d
@@ -763,9 +833,15 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", step.Run)
-	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "CI=true", "VOLE_CI=1")
+	var cmd *exec.Cmd
+	if sandbox != nil {
+		cmd = sandbox.execCommand(ctx, step)
+		cmd.Dir = co.Work
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", step.Run)
+		cmd.Dir = co.Work
+		cmd.Env = append(os.Environ(), "CI=true", "VOLE_CI=1")
+	}
 	// Own process group: a step that spawns children must not outlive its timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	w := &logBuffer{}
@@ -802,6 +878,12 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 			}
 			return 1, chunk + fmt.Sprintf("\n%v\n", err), false
 		case <-ctx.Done():
+			// Killing the docker exec client is not enough: the process inside the
+			// container would keep running. Remove the whole container, which also
+			// makes the timeout the end of this job rather than one hung step.
+			if sandbox != nil {
+				sandbox.stop()
+			}
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
@@ -816,50 +898,4 @@ func (s *runnerSession) execStep(runID, work string, step runnerStep, lease time
 			}
 		}
 	}
-}
-
-// prepareWorktree fetches the commit to run and checks it out, from a cache that
-// persists between jobs so a second run of the same repository is cheap.
-func prepareWorktree(remote, cache, repo, sha string) (string, error) {
-	cloneURL, err := client.RepoURL(remote, repo)
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(cache, repo)
-
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		if err := os.RemoveAll(dir); err != nil {
-			return "", err
-		}
-		if out, err := exec.Command("git", "clone", "--quiet", cloneURL, dir).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("git clone: %v: %s", err, out)
-		}
-	} else {
-		cmd := exec.Command("git", "-C", dir, "fetch", "--quiet", "--prune", "origin",
-			"+refs/heads/*:refs/remotes/origin/*")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return "", fmt.Errorf("git fetch: %v: %s", err, out)
-		}
-	}
-	// Start from the exact commit, with no leftovers from a previous run.
-	for _, args := range [][]string{
-		{"checkout", "--quiet", "--force", "--detach", sha},
-		{"clean", "-qffdx"},
-	} {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			// The commit may not be reachable from any branch yet: fetch it by id.
-			if args[0] == "checkout" {
-				if out2, err2 := exec.Command("git", "-C", dir, "fetch", "--quiet", "origin", sha).CombinedOutput(); err2 == nil {
-					if out3, err3 := exec.Command("git", "-C", dir, "checkout", "--quiet", "--force", "--detach", sha).CombinedOutput(); err3 == nil {
-						_ = out2
-						_ = out3
-						continue
-					}
-				}
-			}
-			return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, out)
-		}
-	}
-	return dir, nil
 }

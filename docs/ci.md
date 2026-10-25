@@ -109,6 +109,56 @@ vole runner --remote ssh://git@host:2222 --repos demo --repos docs
   access to a repository.
 - `--dir` chooses where checkouts are kept.
 
+### Run each job in a container
+
+A runner can execute every job's steps in a container built from an image you
+choose. The image belongs to the machine, not to the workflow: the workflow still
+asks only for labels, and the operator decides what those labels mean.
+
+```sh
+vole runner --remote ssh://git@host:2222 \
+  --image golang:1.27-bookworm@sha256:... \
+  --container-runtime podman \
+  --label linux --label go1.27
+```
+
+One container is created per job and removed afterward. The workflow's steps run
+inside it, but the runner process stays on the host: the SSH key, the trusted Git
+cache, and the record push are never exposed to the job. Each job gets a fresh
+clone, so a job cannot leave a Git hook or a modified checkout behind for the next
+one.
+
+The image is the dependency manifest. It should contain the toolchains and system
+packages the builds need, plus `/bin/sh` and a POSIX `sleep` (Vole runs shell steps
+and keeps the container alive between them). Pin it by digest; a mutable tag under
+the same label silently changes what a build means.
+
+Container defaults are intentionally closed:
+
+- no network (`--container-network none`); add `bridge` only when a build needs it;
+- read-only root filesystem, with `/tmp` as a writable tmpfs;
+- no capabilities, `no-new-privileges`, and no host mounts except the job tree;
+- no Docker socket, SSH agent, or host environment;
+- the steps run as the runner user's `uid:gid` by default.
+
+Use `--container-runtime` to choose `docker`, `podman`, or `nerdctl`. The runner
+user must be able to talk to that runtime: rootless Podman is preferred, because
+membership in the Docker group is effectively root on the host. Do not mount the
+host's Docker socket into a job; that would undo the isolation.
+
+`--container-pull` controls whether an image is pulled (`missing`, `always`, or
+`never`). `--container-user`, `--container-userns`, `--container-memory`,
+`--container-cpus`, and `--container-pids` override the user, namespace mode, and
+resource limits. Rootless Podman uses `keep-id` by default so the numeric user can
+write the bind-mounted job tree; for rootless Docker, choose a user that matches
+the runtime's mapping (container root is the runner user) or use a runtime with
+`keep-id`.
+
+Without `--image`, jobs run directly on the runner host, as they did before. That
+is useful for a trusted machine, but it is not a sandbox. The run record names the
+image and runtime when a container was used, so the run page says what actually
+executed.
+
 All runners share one pool. An idle runner waits for work instead of asking
 repeatedly, and Vole gives the next job to the repository with the least work in
 progress. Set `max_jobs_per_repo` when you need a hard limit per repository.

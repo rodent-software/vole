@@ -77,6 +77,13 @@ type Record struct {
 	// because a record is never rewritten.
 	OS   string
 	Arch string
+	// Image and Runtime name the environment the steps ran in when the runner
+	// executed them in a container. Both are empty for a job that ran directly on
+	// the runner host, which is also what older records say. The record names them
+	// so a reader can tell what the build actually ran in, even though the image is
+	// chosen by the runner and never appears in the workflow.
+	Image   string
+	Runtime string
 	// Log is nil when the attempt produced no log — an empty log is not uploaded.
 	Log *lfs.Pointer
 	// Artifacts are the files the attempt published.
@@ -115,6 +122,12 @@ func (r Record) Files() (map[string][]byte, error) {
 	}
 	if r.Arch != "" {
 		doc.Word("arch", r.Arch)
+	}
+	if r.Image != "" {
+		doc.Word("image", r.Image)
+	}
+	if r.Runtime != "" {
+		doc.Word("runtime", r.Runtime)
 	}
 	head, err := doc.Bytes("")
 	if err != nil {
@@ -179,6 +192,7 @@ func (r Record) Same(o Record) bool {
 		r.SHA != o.SHA || r.Workflow != o.Workflow || r.WorkflowSHA != o.WorkflowSHA ||
 		r.Job != o.Job || r.StepsSHA != o.StepsSHA || r.Exit != o.Exit ||
 		r.Signer != o.Signer || r.OS != o.OS || r.Arch != o.Arch ||
+		r.Image != o.Image || r.Runtime != o.Runtime ||
 		!r.Finished.Equal(o.Finished) {
 		return false
 	}
@@ -398,6 +412,8 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 		Signer      string `yaml:"signer"`
 		OS          string `yaml:"os"`
 		Arch        string `yaml:"arch"`
+		Image       string `yaml:"image"`
+		Runtime     string `yaml:"runtime"`
 	}
 	if err := metadata.Decode(head, &doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", recordFile, err)
@@ -413,7 +429,8 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 		RunID: runID, Attempt: attempt, Repo: doc.Repo, Ref: doc.Ref, SHA: doc.SHA,
 		Workflow: doc.Workflow, WorkflowSHA: doc.WorkflowSHA, Job: doc.Job,
 		StepsSHA: doc.StepsSHA, Exit: doc.Exit, Finished: finished,
-		Signer: doc.Signer, OS: doc.OS, Arch: doc.Arch, Commit: found.commit,
+		Signer: doc.Signer, OS: doc.OS, Arch: doc.Arch,
+		Image: doc.Image, Runtime: doc.Runtime, Commit: found.commit,
 	}
 	log, err := read(logFile)
 	if err != nil {

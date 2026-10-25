@@ -318,11 +318,12 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	}
 }
 
-// The machine is part of a finished attempt, mirrored under the same rule as the log
-// and the artifacts: only the runner that still holds the lease may record it, and a
-// finished run takes nothing. An empty pair is accepted, because a record written by a
-// build that does not know the machine is still a valid record.
-func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
+// The machine and container environment are part of a finished attempt, mirrored
+// under the same rule as the log and the artifacts: only the runner that still holds
+// the lease may record them, and a finished run takes nothing. Empty values are
+// accepted, because a record written by a build that does not know the environment is
+// still a valid record.
+func TestEnvironmentIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
@@ -332,32 +333,33 @@ func TestMachineIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Get("1"); got.OS != "" || got.Arch != "" {
-		t.Fatalf("a fresh run names a machine: %q/%q", got.OS, got.Arch)
+	if got, _ := s.Get("1"); got.OS != "" || got.Arch != "" || got.Image != "" || got.Runtime != "" {
+		t.Fatalf("a fresh run names an environment: %q/%q/%q/%q", got.OS, got.Arch, got.Image, got.Runtime)
 	}
 	// A runner that lost the race must not leave a claim behind.
-	if ok, err := s.RecordMachine("1", "runner-b", "openbsd", "riscv64"); err != nil || ok {
-		t.Fatalf("a stranger recorded a machine: ok=%v err=%v", ok, err)
+	if ok, err := s.RecordEnvironment("1", "runner-b", "openbsd", "riscv64", "alpine:3", "docker"); err != nil || ok {
+		t.Fatalf("a stranger recorded an environment: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.RecordMachine("1", "runner-a", "linux", "arm64"); err != nil || !ok {
-		t.Fatalf("the lease holder could not record a machine: ok=%v err=%v", ok, err)
+	if ok, err := s.RecordEnvironment("1", "runner-a", "linux", "arm64", "golang:1.27", "podman"); err != nil || !ok {
+		t.Fatalf("the lease holder could not record an environment: ok=%v err=%v", ok, err)
 	}
 	got, err := s.Get("1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OS != "linux" || got.Arch != "arm64" {
-		t.Fatalf("machine = %q/%q, want linux/arm64", got.OS, got.Arch)
+	if got.OS != "linux" || got.Arch != "arm64" || got.Image != "golang:1.27" || got.Runtime != "podman" {
+		t.Fatalf("environment = %q/%q/%q/%q, want linux/arm64/golang:1.27/podman",
+			got.OS, got.Arch, got.Image, got.Runtime)
 	}
 	// It survives the lease ending, and the finish itself does not clear it.
 	if _, err := s.Finish("1", "runner-a", 0, now); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Get("1"); got.OS != "linux" || got.Arch != "arm64" {
-		t.Fatalf("machine after finishing = %q/%q", got.OS, got.Arch)
+	if got, _ := s.Get("1"); got.OS != "linux" || got.Arch != "arm64" || got.Image != "golang:1.27" {
+		t.Fatalf("environment after finishing = %q/%q/%q", got.OS, got.Arch, got.Image)
 	}
-	if ok, err := s.RecordMachine("1", "runner-a", "plan9", "386"); err != nil || ok {
-		t.Fatalf("a finished run accepted a machine: ok=%v err=%v", ok, err)
+	if ok, err := s.RecordEnvironment("1", "runner-a", "plan9", "386", "alpine:3", "docker"); err != nil || ok {
+		t.Fatalf("a finished run accepted an environment: ok=%v err=%v", ok, err)
 	}
 }
 

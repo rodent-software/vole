@@ -117,6 +117,9 @@ caller lives in the packages above.
 ## Scope
 
 Vole is built for one team on one server. It does not support multiple tenants,
-federation, container-isolated CI steps, custom domains with automatic
-certificates, horizontal scaling, or a Kubernetes deployment story. These are not
-part of Vole today.
+federation, custom domains with automatic certificates, horizontal scaling, or a
+Kubernetes deployment story. These are not part of Vole today.
+
+CI isolation is a runner decision rather than a workflow feature: the runner can
+execute each job in a container from an image the operator chooses, but Vole does
+not pull images, choose dependencies, or orchestrate containers from the server.

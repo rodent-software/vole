@@ -329,10 +329,11 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 					continue
 				}
 			}
-			// The machine is a claim from the record, mirrored under the same rule as the
-			// log and the artifacts: written only while this runner still holds the lease,
-			// so a runner that was overtaken leaves no claim behind.
-			if mirrored, err := cfg.Runs.RecordMachine(run.ID, owner, rec.OS, rec.Arch); err != nil {
+			// The machine and container environment are claims from the record, mirrored
+			// under the same rule as the log and the artifacts: written only while this
+			// runner still holds the lease, so a runner that was overtaken leaves no claim
+			// behind.
+			if mirrored, err := cfg.Runs.RecordEnvironment(run.ID, owner, rec.OS, rec.Arch, rec.Image, rec.Runtime); err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			} else if !mirrored {

@@ -43,6 +43,8 @@ func testRecord(t *testing.T) Record {
 		Signer:      "01M5ACCNT00000000000000000X",
 		OS:          "linux",
 		Arch:        "amd64",
+		Image:       "golang:1.27@sha256:" + strings.Repeat("f", 64),
+		Runtime:     "podman",
 		Log:         &lfs.Pointer{OID: strings.Repeat("d", 64), Size: 128},
 		Artifacts:   []Artifact{{Name: "tool-linux", OID: strings.Repeat("e", 64), Size: 4096}},
 	}
@@ -104,7 +106,7 @@ func TestRecordWithoutMachineStillReads(t *testing.T) {
 	t.Parallel()
 	g := bareRepo(t)
 	rec := testRecord(t)
-	rec.OS, rec.Arch = "", ""
+	rec.OS, rec.Arch, rec.Image, rec.Runtime = "", "", "", ""
 
 	commit, err := WriteRecord(g, testRef, rec, "keenan", nil)
 	if err != nil {
@@ -117,13 +119,14 @@ func TestRecordWithoutMachineStillReads(t *testing.T) {
 	if got == nil {
 		t.Fatal("no record after writing one")
 	}
-	if got.OS != "" || got.Arch != "" {
-		t.Fatalf("machine = %q/%q, want empty", got.OS, got.Arch)
+	if got.OS != "" || got.Arch != "" || got.Image != "" || got.Runtime != "" {
+		t.Fatalf("environment = %q/%q/%q/%q, want empty", got.OS, got.Arch, got.Image, got.Runtime)
 	}
-	// Same reports false when only the machine differs, or a re-applied record would
-	// look like a rewrite of evidence.
+	// Same reports false when only the machine or environment differs, or a re-applied
+	// record would look like a rewrite of evidence.
 	different := rec
 	different.OS, different.Arch = "openbsd", "riscv64"
+	different.Image, different.Runtime = "alpine:3", "docker"
 	if got.Same(different) {
 		t.Fatal("two records that name different machines compared equal")
 	}
