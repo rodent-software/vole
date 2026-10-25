@@ -345,7 +345,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 		t.Fatalf("contributor issue: status=%d body=%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests", cookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change request") {
 		t.Fatalf("request form: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -433,7 +433,7 @@ jobs:
 	}
 
 	contribSess, contribCookie := f.browserSession(t, contrib.ID)
-	resp, body := f.browserGet(t, "/r/"+f.repo, contribCookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/code", contribCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "waiting for a maintainer") {
 		t.Fatalf("contributor branch status: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -445,7 +445,7 @@ jobs:
 	}
 
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
-	resp, body = f.browserGet(t, "/r/"+f.repo, ownerCookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI for this tip") {
 		t.Fatalf("maintainer CI control missing: status=%d body=%s", resp.StatusCode, body)
 	}

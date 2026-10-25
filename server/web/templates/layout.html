@@ -1,0 +1,130 @@
+{{define "header"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf" content="{{.CSRF}}">
+<meta name="color-scheme" content="dark">
+<title>{{.Title}} · Vole</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/vole.css">
+<script src="/static/htmx.min.js" defer></script>
+<script src="/auth.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Vole home"><span class="mark" aria-hidden="true">v</span>vole</a>
+  <nav class="topnav" aria-label="Global">
+    <a href="/">{{icon "book-open"}}Repositories</a>
+    <a href="/runners">{{icon "server"}}Runners</a>
+  </nav>
+  <div class="topright">
+    {{if .LoggedIn}}
+    <a class="account" href="/account">{{icon "user"}}{{.User}}</a>
+    {{if .DevLogin}}<span class="label" title="Development login">dev</span>{{end}}
+    <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link" type="submit">Log out</button></form>
+    {{else}}{{if .DevLogin}}<a href="/dev/login">Dev login</a> · {{end}}<a href="/login">Log in</a>{{end}}
+  </div>
+</header>
+<main class="page">
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{end}}
+
+{{define "footer"}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "repohead"}}
+<div class="repohead">
+  <a class="reponame" href="/r/{{.Name}}">{{.Name}}</a>
+  <nav class="tabs" aria-label="Repository">
+    <a href="/r/{{.Name}}"{{if eq .Tab "overview"}} class="active" aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
+    <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
+    <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
+    <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues</a>
+    <a href="/r/{{.Name}}/requests"{{if eq .Tab "requests"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes</a>
+    <a href="/r/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
+    <a href="/r/{{.Name}}/runs"{{if eq .Tab "runs"}} class="active" aria-current="page"{{end}}>{{icon "play"}}Runs</a>
+    <a href="/r/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
+  </nav>
+</div>
+{{end}}
+
+{{define "notfound"}}
+{{template "header" .}}
+<div class="empty-page">
+  <p class="eyebrow">Error</p>
+  <h1>{{.Title}}</h1>
+  <p class="muted">{{.Message}}</p>
+  <p><a class="button" href="/">Back to repositories</a></p>
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "token_input"}}
+<div class="label-input" data-label-input data-label-item="{{.Item}}">
+  <div class="label-tokens" data-label-tokens>
+    <input type="text" class="label-entry" name="{{.Field}}" value="{{join .Selected ", "}}" data-label-entry autocomplete="off" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+  </div>
+  <div class="label-suggest" data-label-suggest hidden>
+    {{range .All}}<button type="button" class="label-option" data-label-option="{{.}}">{{.}}</button>{{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "commitlist"}}
+{{if .Commits}}
+<table class="commits">
+  <tbody>
+  {{range .Commits}}
+  <tr>
+    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+    <td class="muted">{{.Author}}</td>
+    <td class="muted nowrap">{{since .When}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No commits yet.</p>
+{{end}}
+{{end}}
+
+{{define "diff"}}
+<div class="diffsum muted">{{len .Files}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</div>
+{{range .Files}}
+{{$file := .}}
+<section class="diff">
+  <h3><span class="path">{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}} <span class="label">binary</span>{{end}}</h3>
+  {{if .Binary}}
+  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
+  {{end}}
+  {{if .Hunks}}
+  <table>
+    <tbody>
+    {{range .Hunks}}
+    <tr class="hunk"><td colspan="4">{{.Header}}</td></tr>
+    {{range .Lines}}
+    {{$side := "new"}}{{$path := $file.NewPath}}
+    {{if eq .Kind "del"}}{{$side = "old"}}{{$path = $file.OldPath}}{{end}}
+    <tr class="{{.Kind}}">
+      <td class="comment">
+        {{if and $.LineCommentURL $path}}<a href="{{$.LineCommentURL}}?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}#request-comment-form" title="Comment on this line" aria-label="Comment on this line">{{icon "plus"}}</a>{{end}}
+      </td>
+      <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
+      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
+      <td class="code">{{.Text}}</td>
+    </tr>
+    {{if .Comments}}<tr class="note"><td colspan="4">{{range .Comments}}<a class="label" href="#c-{{.ID}}">{{who .Author}} commented</a>{{end}}</td></tr>{{end}}
+    {{end}}
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}
+{{end}}

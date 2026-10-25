@@ -10,13 +10,16 @@ package web
 // field. That is the whole point of making the browser authenticate.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -49,8 +52,14 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "an issue needs a title", http.StatusBadRequest)
 		return
 	}
+	labels := normalizeLabelSet(append([]string{r.PostFormValue("labels")}, r.PostForm["label"]...))
+	assignees := metadata.NormalizeAssignees(append([]string{r.PostFormValue("assignees")}, r.PostForm["assignee"]...))
+	if bad := unknownNames(assignees, w.assignableAccounts(m)); len(bad) > 0 {
+		http.Error(rw, "unknown or unavailable assignee: "+strings.Join(bad, ", "), http.StatusBadRequest)
+		return
+	}
 	now := time.Now().UTC()
-	iss, err := metadata.NewIssue(title, body, pr.account.Name, nil, nil, now)
+	iss, err := metadata.NewIssue(title, body, pr.account.Name, labels, assignees, now)
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
@@ -64,6 +73,140 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: issue %s left the metadata tree invalid: %v", iss.ID, problems)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+iss.ID, http.StatusSeeOther)
+}
+
+// SetIssueLabels replaces an issue's labels. Labels are shared state, but the
+// author may label their own issue; a maintainer may label any issue as triage.
+// The form sends existing labels as checkboxes and new ones as free text.
+func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+		http.Error(rw, "you do not have permission to edit these labels", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	labels := normalizeLabelSet(append([]string{r.PostFormValue("labels")}, r.PostForm["label"]...))
+	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
+		if sameStrings(metadata.NormalizeLabels(iss.Labels), labels) {
+			return metadata.ErrNoChange
+		}
+		iss.Labels = labels
+		return nil
+	}, pr.account.Name)
+	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
+		if htmxRequest(r) {
+			w.render(rw, "issue_labels", w.issueSidebar(r, m, iss, "", err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot update the labels: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.audit("web.issue.labels", pr.account.ID, m.Name+" "+id+" "+strings.Join(labels, ","))
+	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: issue labels %s left the metadata tree invalid: %v", id, problems)
+	}
+	if htmxRequest(r) {
+		if updated == nil {
+			updated = iss
+		}
+		w.render(rw, "issue_labels", w.issueSidebar(r, m, updated, "", ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
+}
+
+// SetIssueAssignees replaces an issue's assignees. Same rule as labels: the
+// author may manage their own issue, a maintainer may triage any issue.
+func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+		http.Error(rw, "you do not have permission to edit these assignees", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	assignees := metadata.NormalizeAssignees(append([]string{r.PostFormValue("assignees")}, r.PostForm["assignee"]...))
+	// A current assignee may have lost access since being assigned. Keep them in
+	// the allowed set so an edit can remove the others without silently dropping
+	// that name.
+	if bad := unknownNames(assignees, mergeNames(w.assignableAccounts(m), iss.Assignees)); len(bad) > 0 {
+		if htmxRequest(r) {
+			w.render(rw, "issue_assignees", w.issueSidebar(r, m, iss, "", "unknown or unavailable assignee: "+strings.Join(bad, ", ")), 0)
+			return
+		}
+		http.Error(rw, "unknown or unavailable assignee: "+strings.Join(bad, ", "), http.StatusBadRequest)
+		return
+	}
+	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
+		if sameStrings(metadata.NormalizeAssignees(iss.Assignees), assignees) {
+			return metadata.ErrNoChange
+		}
+		iss.Assignees = assignees
+		return nil
+	}, pr.account.Name)
+	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
+		if htmxRequest(r) {
+			w.render(rw, "issue_assignees", w.issueSidebar(r, m, iss, "", err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot update the assignees: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.audit("web.issue.assignees", pr.account.ID, m.Name+" "+id+" "+strings.Join(assignees, ","))
+	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: issue assignees %s left the metadata tree invalid: %v", id, problems)
+	}
+	if htmxRequest(r) {
+		if updated == nil {
+			updated = iss
+		}
+		w.render(rw, "issue_assignees", w.issueSidebar(r, m, updated, "", ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
 
 func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
@@ -86,28 +229,54 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
 	if body == "" {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "a comment needs a body"), 0)
+			return
+		}
 		http.Error(rw, "a comment needs a body", http.StatusBadRequest)
 		return
 	}
 	now := time.Now().UTC()
 	c, err := metadata.NewIssueComment(body, pr.account.Name, now)
 	if err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, err.Error()), 0)
+			return
+		}
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if err := metadata.AddIssueComment(m.Git(), id, c, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "cannot add the comment: "+err.Error()), 0)
+			return
+		}
 		http.Error(rw, "cannot add the comment: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	w.audit("web.issue.comment", pr.account.ID, m.Name+" "+id+" "+c.ID)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: comment %s left the metadata tree invalid: %v", c.ID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := index.LoadIssue(m, id)
+		if err != nil {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, err.Error()), 0)
+			return
+		}
+		w.render(rw, "issue_thread", w.issueThread(r, m, updated, ""), 0)
+		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id+"#c-"+c.ID, http.StatusSeeOther)
 }
@@ -146,12 +315,25 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := metadata.ApproveRequest(m.Git(), id, pr.account.ID, time.Now().UTC(), pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			return
+		}
 		http.Error(rw, "cannot approve: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	w.audit("web.request.approve", pr.account.ID, m.Name+" "+id+" "+req.Head)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: approval left the request tree invalid: %v", problems)
+	}
+	if htmxRequest(r) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			return
+		}
+		w.render(rw, "request_sidebar", w.requestSidebar(r, m, updated, "", ""), 0)
+		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }
@@ -243,4 +425,226 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: request %s left the request tree invalid: %v", req.ID, problems)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+req.ID, http.StatusSeeOther)
+}
+
+// ChangeIssueState closes or reopens an issue. The author can do this without a
+// maintainer, and a maintainer can do it to anybody's issue: closing your own
+// mistake should not need a second person, but triage is a maintainer's job.
+func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	state := strings.TrimSpace(r.PostFormValue("state"))
+	if state != "open" && state != "closed" {
+		http.Error(rw, "state must be open or closed", http.StatusBadRequest)
+		return
+	}
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+		http.Error(rw, "you do not have permission to change this issue", http.StatusForbidden)
+		return
+	}
+	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
+		if iss.State == state {
+			return metadata.ErrNoChange
+		}
+		iss.State = state
+		return nil
+	}, pr.account.Name)
+	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
+		if htmxRequest(r) {
+			w.render(rw, "issue_state", w.issueSidebar(r, m, iss, "", err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot change the issue: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.audit("web.issue.state", pr.account.ID, m.Name+" "+id+" "+state)
+	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: issue state %s left the metadata tree invalid: %v", id, problems)
+	}
+	if htmxRequest(r) {
+		if updated == nil {
+			updated = iss
+		}
+		w.render(rw, "issue_state", w.issueSidebar(r, m, updated, "", ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
+}
+
+// AddRequestComment is the browser counterpart of `vole change comment`. It uses
+// the same writer, so a comment from the web and a comment from a clone are the
+// same file with the same ownership rule.
+func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 2<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
+		return
+	}
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	body := strings.TrimSpace(r.PostFormValue("body"))
+	path := strings.TrimSpace(r.PostFormValue("path"))
+	line, _ := strconv.Atoi(r.PostFormValue("line"))
+	side := strings.TrimSpace(r.PostFormValue("side"))
+	if side == "" {
+		side = "new"
+	}
+	var target *commentTarget
+	var anchor *metadata.Anchor
+	if path != "" {
+		target = &commentTarget{Path: path, Line: line, Side: side}
+		anchor, err = w.commentAnchor(m, req, path, line, side)
+		if err != nil {
+			if htmxRequest(r) {
+				w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, target, err.Error()), 0)
+				return
+			}
+			http.Error(rw, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if body == "" {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, target, "a comment needs a body"), 0)
+			return
+		}
+		http.Error(rw, "a comment needs a body", http.StatusBadRequest)
+		return
+	}
+	c, err := metadata.NewRequestComment(body, pr.account.Name, time.Now().UTC())
+	if err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, target, err.Error()), 0)
+			return
+		}
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
+	c.Anchor = anchor
+	if err := metadata.AddRequestComment(m.Git(), id, c, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, "cannot add the comment: "+err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot add the comment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.audit("web.request.comment", pr.account.ID, m.Name+" "+id+" "+c.ID)
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: request comment %s left the request tree invalid: %v", c.ID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, err.Error()), 0)
+			return
+		}
+		w.render(rw, "request_discussion", w.requestDiscussion(r, m, updated, nil, ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"#c-"+c.ID, http.StatusSeeOther)
+}
+
+// ChangeRequestState closes or reopens a change request. Closing is not merging:
+// it records that the proposal was withdrawn, and a closed request can be
+// reopened without losing its discussion or approvals.
+func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || (!acl.CanTriage(pr.account.ID) && req.AuthorID != pr.account.ID) {
+		http.Error(rw, "you do not have permission to change this change request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	state := strings.TrimSpace(r.PostFormValue("state"))
+	if state != "open" && state != "closed" {
+		http.Error(rw, "state must be open or closed", http.StatusBadRequest)
+		return
+	}
+	if _, err := metadata.SetRequestState(m.Git(), id, state, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot change the change request: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.audit("web.request.state", pr.account.ID, m.Name+" "+id+" "+state)
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			return
+		}
+		w.render(rw, "request_sidebar", w.requestSidebar(r, m, updated, "", ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }

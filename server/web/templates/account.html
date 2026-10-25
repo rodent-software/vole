@@ -1,0 +1,97 @@
+{{define "account"}}
+{{template "header" .}}
+<h1>Account</h1>
+<p><strong>{{.Account.Label}}</strong> <span class="muted">{{.Account.Name}} · {{.Account.ID}}</span></p>
+
+<h2>Display name</h2>
+<p class="muted">Shown next to your account on requests, issues and approvals. Your account
+name <strong>{{.Account.Name}}</strong> is permanent: your branches live under
+<code>refs/heads/contrib/{{.Account.Name}}/</code>.</p>
+<form method="post" action="/account/display" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Display name
+      <input type="text" name="display" maxlength="64" value="{{.Account.Display}}" placeholder="{{.Account.Name}}">
+    </label>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "check"}}Save display name</button></div>
+</form>
+
+<h2>SSH keys</h2>
+{{if .Account.Keys}}
+<table>
+  <tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr>
+  {{range .Account.Keys}}
+  <tr>
+    <td class="sha">{{.Fingerprint}}</td>
+    <td class="muted">{{.Type}}</td>
+    <td class="muted">{{.Comment}}</td>
+    <td>
+      <form method="post" action="/account/keys/remove">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+        <button class="link" type="submit">remove</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No SSH keys yet.</p>
+{{end}}
+<form method="post" action="/account/keys" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Public key <textarea name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea></label>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
+</form>
+
+<h2>Passkeys</h2>
+{{if .Credentials}}
+<table>
+  <tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th></tr>
+  {{range .Credentials}}
+  <tr>
+    <td class="sha">{{credid .ID}}</td>
+    <td>{{if .Label}}{{.Label}}{{else}}passkey{{end}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+    <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No passkeys yet.</p>
+{{end}}
+
+{{if .Enabled}}
+<h2>Add a passkey</h2>
+<form data-auth="passkey" class="form-block">
+  <div class="card form-card">
+    <label>Label <input type="text" name="label" placeholder="laptop, phone, security key"></label>
+    <p class="error" data-auth-error></p>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "plus"}}Register this device</button></div>
+</form>
+{{else}}
+<p class="muted">{{.Reason}}</p>
+{{end}}
+
+<h2>Sessions</h2>
+{{if .Sessions}}
+<table>
+  <tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr>
+  {{range .Sessions}}
+  <tr>
+    <td class="muted">{{since .Created.Unix}}</td>
+    <td class="muted">{{since .LastSeen.Unix}}</td>
+    <td class="muted">{{.Expires.Format "2006-01-02 15:04"}}</td>
+    <td class="muted">{{.UserAgent}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No sessions.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}

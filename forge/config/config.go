@@ -60,6 +60,11 @@ type Config struct {
 	// because WebAuthn is bound to that origin. It is also what the CLI uses to
 	// print a link to something it just created.
 	PublicURL string `toml:"public_url"`
+	// DevLogin is a development-only escape hatch: when set to an account name,
+	// a browser request from loopback is signed in as that account. It is refused
+	// unless http_addr is itself a loopback address, and the instance logs a
+	// warning at startup. Never enable it on a shared instance.
+	DevLogin string `toml:"dev_login"`
 
 	Path string `toml:"-"`
 }
@@ -187,6 +192,10 @@ ssh_addr = "127.0.0.1:2222"
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to
 # print the page for something it just created. Trailing slash is ignored.
 # public_url = "https://forge.example.com"
+
+# Development only: sign loopback browser requests in as this account. Refused
+# unless http_addr is a loopback address. Never enable this on a shared instance.
+# dev_login = "you"
 
 # Let anyone create an account by registering a passkey. New accounts have no
 # repository-specific access; each repository's default role still applies.

@@ -1,48 +1,31 @@
 package web
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
 
-// Requests lists a repo's change requests. They are read straight from git: the
-// volume is small and the branch is authoritative, so there is no index to go
-// stale here.
-func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
-	if !ok {
-		return
-	}
-	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
-	if err != nil {
-		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	want := r.URL.Query().Get("state")
-	rows := make([]*metadata.Request, 0, len(list))
-	open := 0
-	for _, req := range list {
-		if req.State == "open" {
-			open++
-		}
-		if want == "" || req.State == want {
-			rows = append(rows, req)
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if (rows[i].State == "open") != (rows[j].State == "open") {
-			return rows[i].State == "open"
-		}
-		return rows[i].ID > rows[j].ID
-	})
-	// The head picker is the interesting one: a contributor may only open a
-	// request from their own namespace, so the branches they can choose are
-	// filtered before the page is rendered. The handler checks again.
+// requestRow is a request plus the number of approvals that still name its
+// current head and base. The count is per row because an approval of an older
+// head is history, not a vote for what is being proposed now.
+// requestFormData is shared by the list page's New change button and the
+// dedicated form page: the same branch rules must decide what the picker offers.
+type requestFormData struct {
+	Base         string
+	BaseBranches []string
+	HeadBranches []string
+	CanOpen      bool
+}
+
+func (w *Web) requestForm(r *http.Request, m *repo.Meta) requestFormData {
 	var branches []string
 	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 	if refs, err := m.Git().ListRefs("refs/heads/"); err == nil {
@@ -61,8 +44,6 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	acl, _ := m.ACL()
 	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
 	if acl != nil && acl.RoleFor(accountID) == access.Contributor {
-		// The namespace is named after the account name, which is fixed at
-		// creation, so this filter can never disagree with what the hook allows.
 		name := accountID
 		if w.Ident != nil {
 			name = w.Ident.Name(accountID)
@@ -74,22 +55,131 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	base := m.DefaultBranch
-	w.render(rw, "requests", struct {
+	return requestFormData{
+		Base: m.DefaultBranch, BaseBranches: baseBranches,
+		HeadBranches: headBranches, CanOpen: canOpen,
+	}
+}
+
+type requestRow struct {
+	*metadata.Request
+	Current int
+}
+
+// Requests lists a repo's change requests. They are read straight from git: the
+// volume is small and the branch is authoritative, so there is no index to go
+// stale here.
+func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil {
+		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	if state == "" {
+		state = "open"
+	}
+	if state != "open" && state != "closed" && state != "all" {
+		state = "open"
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
+	rows := make([]requestRow, 0, len(list))
+	open := 0
+	for _, req := range list {
+		if req.State == "open" {
+			open++
+		}
+		if state != "all" && req.State != state {
+			continue
+		}
+		if needle != "" {
+			haystack := strings.ToLower(req.Title + "\n" + req.Description + "\n" + req.Author)
+			if !strings.Contains(haystack, needle) {
+				continue
+			}
+		}
+		current := 0
+		for _, a := range req.Approvals {
+			if a.Head == req.Head && a.Base == req.Base {
+				current++
+			}
+		}
+		rows = append(rows, requestRow{Request: req, Current: current})
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if (rows[i].State == "open") != (rows[j].State == "open") {
+			return rows[i].State == "open"
+		}
+		return rows[i].ID > rows[j].ID
+	})
+	form := w.requestForm(r, m)
+
+	acl, _ := m.ACL()
+	required := 0
+	if acl != nil {
+		required = acl.RequiredApprovals()
+	}
+	view := struct {
 		Page
 		Name         string
-		Rows         []*metadata.Request
+		Rows         []requestRow
 		State        string
+		Query        string
 		Open         int
 		Total        int
+		Closed       int
+		Required     int
+		Filtered     bool
 		CanOpen      bool
 		Base         string
 		BaseBranches []string
 		HeadBranches []string
 	}{
-		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: want,
-		Open: open, Total: len(list), CanOpen: canOpen, Base: base,
-		BaseBranches: baseBranches, HeadBranches: headBranches,
+		Page: w.page(r, m.Name+" · changes"), Name: m.Name, Rows: rows, State: state,
+		Query: query, Open: open, Total: len(list), Closed: len(list) - open,
+		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
+		CanOpen: form.CanOpen, Base: form.Base,
+		BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
+	}
+	if htmxRequest(r) {
+		w.render(rw, "change_list", view, 0)
+		return
+	}
+	w.render(rw, "requests", view, 0)
+}
+
+// NewChangePage serves the dedicated new-change form. The list page only links
+// here when the viewer can open a request, and the handler checks again because
+// a link is not an authorization.
+func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || !acl.CanOpenRequest(pr.account.ID) {
+		http.Error(rw, "you do not have permission to open change requests here", http.StatusForbidden)
+		return
+	}
+	form := w.requestForm(r, m)
+	w.render(rw, "request_new", struct {
+		Page
+		Name         string
+		Base         string
+		BaseBranches []string
+		HeadBranches []string
+	}{
+		Page: w.page(r, m.Name+" · new change"), Name: m.Name,
+		Base: form.Base, BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
 	}, 0)
 }
 
@@ -104,50 +194,87 @@ type requestApproval struct {
 	Current bool
 }
 
-func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
-	if err != nil {
-		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	var req *metadata.Request
-	for _, x := range list {
-		if x.ID == id {
-			req = x
-			break
-		}
-	}
-	if req == nil {
-		http.NotFound(rw, r)
-		return
-	}
+type requestCheck struct {
+	ID, Workflow, Job, Status string
+	Exit                      int
+}
+
+type requestCommentView struct {
+	metadata.Comment
+	Body template.HTML
+	// Current reports whether the file still holds the content this comment was
+	// written about. A stale comment keeps its place in the thread and loses its
+	// marker on the diff.
+	Current bool
+}
+
+// requestSidebarView is the data the change sidebar fragments need. One type for
+// the full page and the HTMX replacements, so an approval or state change can
+// refresh the whole sidebar without rebuilding the rest of the review.
+type requestSidebarView struct {
+	Page
+	Name         string
+	Request      *metadata.Request
+	Approvals    []requestApproval
+	Checks       []requestCheck
+	Required     int
+	Current      int
+	CanApprove   bool
+	CanClose     bool
+	CanDiscuss   bool
+	CommentCount int
+	Error        string
+}
+
+type commentTarget struct {
+	Path string
+	Line int
+	Side string
+}
+
+type requestPageView struct {
+	requestSidebarView
+	Description    template.HTML
+	CommentTarget  *commentTarget
+	LineCommentURL string
+	Files          []diffFile
+	Added          int
+	Removed        int
+	Truncated      bool
+	AlreadyMerged  bool
+	Comments       []requestCommentView
+	Conflicts      []string
+	MergeChecked   bool
+	ThreadError    string
+}
+
+func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+	acl, _ := m.ACL()
 	approvals := make([]requestApproval, 0, len(req.Approvals))
+	current := 0
 	for _, a := range req.Approvals {
 		name := a.Principal
 		if w.Ident != nil {
 			name = w.Ident.Label(a.Principal)
 		}
-		approvals = append(approvals, requestApproval{
-			Approval: a,
-			Name:     name,
-			Current:  a.Head == req.Head && a.Base == req.Base,
-		})
+		c := a.Head == req.Head && a.Base == req.Base
+		if c {
+			current++
+		}
+		approvals = append(approvals, requestApproval{Approval: a, Name: name, Current: c})
 	}
-	// CI state for the commit under review: the same question the gate asks.
-	type checkRow struct {
-		Workflow, Job, Status string
-		Exit                  int
+	required := 0
+	if acl != nil {
+		required = acl.RequiredApprovals()
 	}
-	var checks []checkRow
+	var checks []requestCheck
 	if w.Runs != nil && req.Head != "" {
 		if res, err := w.Runs.ForSHA(m.Name, req.Head); err == nil {
 			for _, run := range res {
-				checks = append(checks, checkRow{run.Workflow, run.Job, run.Status, run.ExitCode})
+				checks = append(checks, requestCheck{
+					ID: run.ID, Workflow: run.Workflow, Job: run.Job,
+					Status: run.Status, Exit: run.ExitCode,
+				})
 			}
 			sort.Slice(checks, func(i, j int) bool {
 				if checks[i].Workflow != checks[j].Workflow {
@@ -157,40 +284,21 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	canApprove := acl != nil && req.Open() && w.canApprove(r, acl, req.AuthorID)
+	canClose := false
+	if pr := w.principal(r); pr != nil && acl != nil {
+		canClose = acl.CanTriage(pr.account.ID) || req.AuthorID == pr.account.ID
+	}
+	return requestSidebarView{
+		Page: w.page(r, title), Name: m.Name, Request: req,
+		Approvals: approvals, Checks: checks, Required: required, Current: current,
+		CanApprove: canApprove, CanClose: canClose,
+		CanDiscuss:   acl != nil && w.canDiscuss(r, acl),
+		CommentCount: len(req.Comments), Error: errMsg,
+	}
+}
 
-	// The diff is computed from git on every view: it is cheap for one branch and
-	// always matches what the approver is being asked to approve. Three-dot range:
-	// a review is about what the branch adds since it diverged, not about every
-	// commit main gained meanwhile.
-	var files []diffFile
-	truncated := false
-	alreadyMerged := false
-	if req.Head != "" {
-		if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
-			files = parseDiff(patch)
-			truncated = cut
-		}
-		// An empty diff means one of two very different things, so say which.
-		if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
-			alreadyMerged = true
-		}
-	}
-	// The review thread. Comments arrive by push, so they cross the same markdown
-	// boundary every other pushed body does — sanitised, never rendered raw.
-	//
-	// An anchored comment names a line and the blob it saw. Whether it is still
-	// about that content is answered here rather than trusted from the file: one
-	// rev-parse per distinct (side, path) is a handful for a review thread, and it
-	// is exact where the diff's abbreviated ids would need prefix matching.
-	type renderedComment struct {
-		metadata.Comment
-		Body template.HTML
-		// Current reports whether the file still holds the content this comment was
-		// written about. A stale comment keeps its place in the thread and loses its
-		// marker on the diff, because a marker on a line that has changed points at
-		// something the comment never saw.
-		Current bool
-	}
+func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []requestCommentView {
 	head := req.Head
 	baseTip := ""
 	if req.Base != "" {
@@ -221,14 +329,124 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		blobs[key] = blob
 		return blob
 	}
-	comments := make([]renderedComment, 0, len(req.Comments))
+	comments := make([]requestCommentView, 0, len(req.Comments))
 	for _, cm := range req.Comments {
-		rc := renderedComment{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)}
+		rc := requestCommentView{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)}
 		if cm.Anchor != nil {
 			rc.Current = currentBlob(cm.Anchor.Side, cm.Anchor.Path) == cm.Anchor.Blob
 		}
 		comments = append(comments, rc)
 	}
+	return comments
+}
+
+// requestDiscussionView is the comment thread fragment, separate from the
+// sidebar so posting a comment swaps only the conversation.
+type requestDiscussionView struct {
+	Page
+	Name          string
+	Request       *metadata.Request
+	Comments      []requestCommentView
+	CanDiscuss    bool
+	CommentTarget *commentTarget
+	ThreadError   string
+}
+
+func (w *Web) requestDiscussion(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string) requestDiscussionView {
+	acl, _ := m.ACL()
+	return requestDiscussionView{
+		Page: w.page(r, ""), Name: m.Name, Request: req,
+		Comments: w.requestComments(m, req), CommentTarget: target,
+		CanDiscuss: acl != nil && w.canDiscuss(r, acl), ThreadError: errMsg,
+	}
+}
+
+func commentTargetFromQuery(r *http.Request) *commentTarget {
+	q := r.URL.Query()
+	path := strings.TrimSpace(q.Get("path"))
+	side := strings.TrimSpace(q.Get("side"))
+	if side == "" {
+		side = "new"
+	}
+	line, _ := strconv.Atoi(q.Get("line"))
+	if path == "" || line <= 0 || (side != "new" && side != "old") || !safePath(path) {
+		return nil
+	}
+	return &commentTarget{Path: path, Line: line, Side: side}
+}
+
+// commentAnchor resolves a line anchor against the content the reviewer saw.
+// The blob is what later answers "has this comment gone stale?"; storing only a
+// path and line would make the comment slide to whatever now occupies that line.
+func (w *Web) commentAnchor(m *repo.Meta, req *metadata.Request, path string, line int, side string) (*metadata.Anchor, error) {
+	if !safePath(path) {
+		return nil, fmt.Errorf("invalid anchor path")
+	}
+	if line <= 0 {
+		return nil, fmt.Errorf("invalid anchor line")
+	}
+	commit := req.Head
+	if side == "old" {
+		baseTip, err := m.Git().RevParse("refs/heads/" + req.Base)
+		if err != nil || baseTip == "" {
+			return nil, fmt.Errorf("the base branch is not available")
+		}
+		mergeBase, err := m.Git().MergeBase(baseTip, req.Head)
+		if err != nil || mergeBase == "" {
+			return nil, fmt.Errorf("cannot find the merge base for this change")
+		}
+		commit = mergeBase
+	} else if side != "new" {
+		return nil, fmt.Errorf("anchor side must be new or old")
+	}
+	if commit == "" {
+		return nil, fmt.Errorf("this change has no head commit to comment on")
+	}
+	blob, err := m.Git().RevParseAny(commit + ":" + path)
+	if err != nil || blob == "" {
+		return nil, fmt.Errorf("that file is not part of this change")
+	}
+	return &metadata.Anchor{Path: path, Line: line, Side: side, Blob: blob}, nil
+}
+
+func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+
+	// The diff is computed from git on every view: it is cheap for one branch and
+	// always matches what the approver is being asked to approve. Three-dot range:
+	// a review is about what the branch adds since it diverged, not about every
+	// commit main gained meanwhile.
+	var files []diffFile
+	truncated := false
+	alreadyMerged := false
+	if req.Head != "" {
+		if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
+			files = parseDiff(patch)
+			truncated = cut
+		}
+		// An empty diff means one of two very different things, so say which.
+		if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
+			alreadyMerged = true
+		}
+	}
+
+	// The review thread. Comments arrive by push, so they cross the same markdown
+	// boundary every other pushed body does — sanitised, never rendered raw.
+	//
+	// An anchored comment names a line and the blob it saw. Whether it is still
+	// about that content is answered here rather than trusted from the file: one
+	// rev-parse per distinct (side, path) is a handful for a review thread, and it
+	// is exact where the diff's abbreviated ids would need prefix matching.
+	comments := w.requestComments(m, req)
+
 	// A marker on the line each current anchored comment is about. The side decides
 	// which path and which line number: a comment on a deleted line belongs to the
 	// file as it stood at the merge base.
@@ -269,43 +487,19 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// How many approvals the gate wants, and how many currently apply. The page
-	// used to show the approvals and leave the requirement to memory.
-	required := 0
-	if a, err := m.ACL(); err == nil {
-		required = a.RequiredApprovals()
-	}
-	current := 0
-	for _, a := range approvals {
-		if a.Current {
-			current++
-		}
-	}
-	acl, _ := m.ACL()
-	canApprove := acl != nil && req.Open() && w.canApprove(r, acl, req.AuthorID)
 
-	w.render(rw, "request", struct {
-		Page
-		Name          string
-		Request       *metadata.Request
-		Description   template.HTML
-		Approvals     []requestApproval
-		Checks        []checkRow
-		Files         []diffFile
-		Added         int
-		Removed       int
-		Truncated     bool
-		AlreadyMerged bool
-		Comments      []renderedComment
-		Conflicts     []string
-		MergeChecked  bool
-		Required      int
-		Current       int
-		CanApprove    bool
-	}{Page: w.page(r, m.Name+" · "+req.Title), Name: m.Name, Request: req,
-		Description: w.renderMarkdown(m.Name, req.Description), Approvals: approvals, Checks: checks,
-		Files: files, Added: added, Removed: removed, Truncated: truncated, AlreadyMerged: alreadyMerged,
-		Comments:  comments,
-		Conflicts: conflicts, MergeChecked: mergeChecked, Required: required, Current: current,
-		CanApprove: canApprove}, 0)
+	w.render(rw, "request", requestPageView{
+		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title, ""),
+		Description:        w.renderMarkdown(m.Name, req.Description),
+		CommentTarget:      commentTargetFromQuery(r),
+		LineCommentURL:     "/r/" + m.Name + "/requests/" + req.ID,
+		Files:              files,
+		Added:              added,
+		Removed:            removed,
+		Truncated:          truncated,
+		AlreadyMerged:      alreadyMerged,
+		Comments:           comments,
+		Conflicts:          conflicts,
+		MergeChecked:       mergeChecked,
+	}, 0)
 }

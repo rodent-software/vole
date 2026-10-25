@@ -232,9 +232,10 @@ func TestLocksPageIsNotShownWithoutLocks(t *testing.T) {
 	if !strings.Contains(body, "No path is locked") {
 		t.Fatalf("an empty lock table does not say so:\n%s", body)
 	}
-	// The repo page only mentions locks when there are some.
-	if _, page := f.get("/r/" + f.repo); strings.Contains(page, "/locks") {
-		t.Fatalf("the repository page links to locks it does not have:\n%s", page)
+	// Locks are a permanent tab, so the page is discoverable before the first lock
+	// exists; the page itself is what says there are none.
+	if _, page := f.get("/r/" + f.repo); !strings.Contains(page, "/locks") {
+		t.Fatalf("the repository page does not link to locks:\n%s", page)
 	}
 }
 

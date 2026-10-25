@@ -1,0 +1,81 @@
+{{define "login"}}
+{{template "header" .}}
+{{if not .Enabled}}
+<div class="auth">
+  <div class="card">
+    <h1>Log in</h1>
+    <p class="muted">{{.Reason}}</p>
+  </div>
+</div>
+{{else}}
+<form class="auth" data-auth="login" data-next="{{.Next}}">
+  <div class="card form-card">
+    <h1>Log in</h1>
+    <label>Account name
+      <input type="text" name="username" autocomplete="username webauthn" required autofocus>
+    </label>
+    <p class="error" data-auth-error></p>
+    {{if .Registration}}
+    <p class="muted">No account yet? <a href="/register">Create one</a>.</p>
+    {{else}}
+    <p class="muted">No account yet? Ask an administrator for a one-time enrollment link.</p>
+    {{end}}
+  </div>
+  <div class="form-actions"><button type="submit">Use a passkey</button></div>
+</form>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "register"}}
+{{template "header" .}}
+<form class="auth" data-auth="register">
+  <div class="card form-card">
+    <h1>Create an account</h1>
+    <p class="muted">Pick a name and register a passkey. You can add an SSH key after signing in.</p>
+    <label>Account name
+      <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
+    </label>
+    <label>Display name <span class="muted">(optional, shown to other people)</span>
+      <input type="text" name="display" maxlength="64" autocomplete="name">
+    </label>
+    <p class="error" data-auth-error></p>
+    <p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.
+    The account name is permanent — it is the folder your branches live under and cannot be
+    changed later. The display name is a label and can be changed any time.</p>
+  </div>
+  <div class="form-actions"><button type="submit">Create account and passkey</button></div>
+</form>
+{{template "footer" .}}
+{{end}}
+
+{{define "invite"}}
+{{template "header" .}}
+{{if and .Account .Enabled .Token}}
+<form class="auth" data-auth="invite" data-token="{{.Token}}">
+  <div class="card form-card">
+    <h1>Join {{.Account.Name}}</h1>
+    <p class="muted">Register this device as a passkey for <strong>{{.Account.Name}}</strong>. The link works once.</p>
+    <p class="error" data-auth-error></p>
+  </div>
+  <div class="form-actions"><button type="submit">Create a passkey</button></div>
+</form>
+{{else}}
+<div class="auth">
+  <div class="card">
+    {{if .Account}}
+    <h1>Join {{.Account.Name}}</h1>
+    {{if not .Enabled}}
+    <p class="muted">{{.Reason}}</p>
+    {{else}}
+    <p class="error">This enrollment link is no longer valid.</p>
+    {{end}}
+    {{else}}
+    <h1>Enrollment link</h1>
+    <p class="error">This enrollment link is invalid or has expired. Ask an administrator for a new one.</p>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{template "footer" .}}
+{{end}}

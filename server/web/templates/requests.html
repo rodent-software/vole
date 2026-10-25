@@ -1,0 +1,237 @@
+{{define "requests"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "requests")}}
+
+<div class="page-head">
+  <div>
+    <h1>Changes</h1>
+    <p class="page-sub">{{.Open}} open · {{.Closed}} closed · {{.Total}} total</p>
+  </div>
+  {{if .CanOpen}}<a class="button" href="/r/{{.Name}}/requests/new">{{icon "plus"}}New change</a>{{end}}
+</div>
+
+{{template "change_list" .}}
+{{template "footer" .}}
+{{end}}
+
+{{define "change_list"}}
+<div id="change-list">
+<div class="chips" hx-boost="true" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
+  <a class="chip{{if eq .State "open"}} active{{end}}" href="/r/{{.Name}}/requests?state=open{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Open <span class="chip-count">{{.Open}}</span></a>
+  <a class="chip{{if eq .State "closed"}} active{{end}}" href="/r/{{.Name}}/requests?state=closed{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Closed <span class="chip-count">{{.Closed}}</span></a>
+  <a class="chip{{if eq .State "all"}} active{{end}}" href="/r/{{.Name}}/requests?state=all{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
+</div>
+
+<form method="get" action="/r/{{.Name}}/requests" class="filters" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
+  <input type="hidden" name="state" value="{{.State}}">
+  <input name="q" type="text" placeholder="Search title, description and author" value="{{.Query}}">
+  <button type="submit">{{icon "sliders-horizontal"}}Filter</button>
+  {{if .Filtered}}<a href="/r/{{.Name}}/requests" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">clear</a>{{end}}
+</form>
+
+{{if .Rows}}
+<div class="panel">
+<table class="change-list">
+  <thead>
+    <tr><th>Status</th><th>Change</th><th>Base ← Head</th><th>Author</th><th>Approvals</th><th>Age</th></tr>
+  </thead>
+  <tbody>
+  {{range .Rows}}
+  <tr>
+    <td class="fit"><span class="state {{.State}}">{{.State}}</span></td>
+    <td>
+      <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
+      <div class="row-meta"><span class="sha">#{{short .ID}}</span><span>{{len .Comments}} comment(s)</span></div>
+    </td>
+    <td><code>{{.Base}}</code> <span class="muted">←</span> <span class="sha">{{short .Head}}</span></td>
+    <td class="muted nowrap">{{who .Author}}</td>
+    <td class="muted">{{.Current}}/{{$.Required}}</td>
+    <td class="muted nowrap">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if and (eq .State "open") .Closed}}
+<div class="empty-state">
+  <p>No open changes. {{.Closed}} closed.</p>
+  <a href="/r/{{.Name}}/requests?state=closed" hx-get="/r/{{.Name}}/requests?state=closed" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View closed changes</a>
+</div>
+{{else if .Filtered}}
+<div class="empty-state">
+  <p>No changes match this filter.</p>
+  <a href="/r/{{.Name}}/requests" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Clear filters</a>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>No changes yet.</p>
+  <p class="muted">From a clone of this repository:</p>
+  <pre>vole change new --title "..." --base {{.Base}}</pre>
+  <p class="muted">A change is also just a directory on the <code>vole</code> branch:
+  <code>requests/&lt;ulid&gt;/request.md</code> naming the base branch and the head
+  commit, plus <code>approvals/&lt;account-id&gt;.md</code> from each approver.</p>
+</div>
+{{end}}
+</div>
+{{end}}
+
+{{define "request_sidebar"}}
+  <aside class="thread-side" id="request-sidebar">
+    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    <section>
+      <h2>{{icon "circle-dot"}}State</h2>
+      <p><span class="state {{.Request.State}}">{{.Request.State}}</span></p>
+      {{if .CanClose}}
+      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/state" hx-target="#request-sidebar" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
+        <button class="secondary" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close change{{else}}{{icon "rotate-ccw"}}Reopen change{{end}}</button>
+      </form>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>{{icon "git-branch"}}Review</h2>
+      <dl class="meta-list">
+        <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
+        <dt>Head</dt><dd><a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
+      </dl>
+      <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
+      {{if .CanApprove}}
+      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-target="#request-sidebar" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit">{{icon "check"}}Approve this head</button>
+      </form>
+      <p class="muted">Approving names the current head; a new head starts over.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>{{icon "check"}}Approvals</h2>
+      {{if .Approvals}}
+      <ul class="approval-list">
+        {{range .Approvals}}
+        <li>
+          <span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
+          <span class="cname">{{.Name}}</span>
+          <span class="muted">{{if .Current}}current{{else}}stale{{end}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="muted">No approvals yet. An approval names one commit, so pushing a new head starts over.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>{{icon "circle-check"}}Checks</h2>
+      {{if .Checks}}
+      <ul class="check-list">
+        {{range .Checks}}
+        <li>
+          <span class="status {{.Status}}">{{.Status}}</span>
+          <a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="muted">No CI run for this commit yet.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>{{icon "info"}}Details</h2>
+      <dl class="meta-list">
+        <dt>Author</dt><dd>{{who .Request.Author}}</dd>
+        <dt>Opened</dt><dd>{{since .Request.Created.Unix}}</dd>
+        <dt>Reference</dt><dd class="sha">#{{short .Request.ID}}</dd>
+        <dt>Comments</dt><dd>{{.CommentCount}}</dd>
+      </dl>
+    </section>
+  </aside>
+{{end}}
+
+{{define "request_discussion"}}
+<div id="request-discussion">
+{{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
+{{with .CommentTarget}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="/r/{{$.Name}}/requests/{{$.Request.ID}}#request-comment-form">cancel</a></p>{{end}}
+<h2>{{icon "message-square"}}Discussion <span class="muted">({{len .Comments}})</span></h2>
+{{range .Comments}}
+<article class="comment" id="c-{{.ID}}">
+  <header class="comment-head">
+    <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
+    <span class="comment-author">{{who .Author}}</span>
+    <span class="muted">{{since .Created.Unix}}</span>
+    {{if .Anchor}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side){{if not .Current}} · <span class="conflict">the file has changed since this comment</span>{{end}}</span>{{end}}
+  </header>
+  <div class="comment-body md">{{.Body}}</div>
+</article>
+{{else}}
+<p class="muted">No discussion yet. From a clone of this repository:
+<code>vole change comment {{.Request.ID}} -m "..."</code></p>
+{{end}}
+
+{{if .CanDiscuss}}
+<form id="request-comment-form" method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/comments" class="form-block" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/comments" hx-target="#request-discussion" hx-swap="outerHTML" hx-push-url="/r/{{.Name}}/requests/{{.Request.ID}}" hx-disabled-elt="find button[type='submit']">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{with .CommentTarget}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
+  <div class="card form-card">
+    <label>Comment <textarea name="body" required placeholder="Leave a comment. Markdown is welcome."{{if .CommentTarget}} autofocus{{end}}></textarea></label>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
+</form>
+{{end}}
+
+</div>
+{{end}}
+
+{{define "request"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "requests")}}
+
+<div class="page-head">
+  <div>
+    <h1>{{.Request.Title}}</h1>
+    <p class="page-sub">
+      <span class="state {{.Request.State}}">{{.Request.State}}</span>
+      · <span class="sha">#{{short .Request.ID}}</span>
+      · by {{who .Request.Author}} {{since .Request.Created.Unix}}
+    </p>
+  </div>
+</div>
+
+<div class="thread">
+  <div class="thread-main">
+    <article class="comment">
+      <header class="comment-head">
+        <span class="avatar c{{tone .Request.Author}}" aria-hidden="true">{{initial (who .Request.Author)}}</span>
+        <span class="comment-author">{{who .Request.Author}}</span>
+        <span class="muted">opened this {{since .Request.Created.Unix}}</span>
+      </header>
+      <div class="comment-body md">
+        {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
+      </div>
+    </article>
+
+    {{template "request_discussion" .}}
+
+    <h2>{{icon "git-pull-request"}}What would land</h2>
+    {{if .MergeChecked}}{{if .Conflicts}}
+    <p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
+    {{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
+    {{else}}
+    <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
+    {{end}}{{end}}
+    {{if .AlreadyMerged}}
+    <p class="muted">Already merged into {{.Request.Base}}.</p>
+    {{else if .Files}}
+    {{template "diff" .}}
+    {{else}}
+    <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
+    {{end}}
+  </div>
+
+  {{template "request_sidebar" .}}
+</div>
+{{template "footer" .}}
+{{end}}

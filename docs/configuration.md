@@ -44,6 +44,7 @@ vole admin user list
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
+| `dev_login` | empty | Development only: sign loopback browser requests in as this account |
 | `open_registration` | `false` | Let anyone create an account by registering a passkey; requires `public_url` to be HTTPS |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
@@ -96,6 +97,25 @@ vole admin acl default demo contributor
 A registered account can add its own SSH key from **Account**, so it can push to
 the contributor namespace without an administrator. There is no email
 verification; registration is a deliberate policy choice, not a safe default.
+
+## Development login
+
+Browsers require HTTPS for passkeys, which makes a local `http://127.0.0.1:8080`
+preview awkward to use for write testing. `dev_login` is an explicit escape hatch:
+
+```toml
+http_addr = "127.0.0.1:8080"
+dev_login = "you"
+```
+
+When set, a request from loopback is signed in as that account using a normal
+server-side session. Vole refuses to start if `http_addr` is not a loopback
+address, and logs a warning when the setting is active. The session cookie is
+deliberately not named `__Host-` so a browser will store it over plain HTTP.
+Never enable this on an instance other people can reach.
+
+Logging out opts the browser out of automatic dev login; visit `/dev/login` to
+sign back in. Remove `dev_login` and restart to turn it off entirely.
 
 ## Running behind a proxy
 

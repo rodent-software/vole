@@ -1,0 +1,45 @@
+{{define "request_new"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "requests")}}
+
+<div class="page-head">
+  <div>
+    <h1>New change</h1>
+    <p class="page-sub">Propose a branch for a base branch. A maintainer reviews the exact head commit.</p>
+  </div>
+</div>
+
+<form method="post" action="/r/{{.Name}}/requests" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Title
+      <input type="text" name="title" required maxlength="200" autofocus>
+    </label>
+    <div class="row">
+      <div>
+        <label>Base
+          <select name="base">
+            {{range .BaseBranches}}<option value="{{.}}"{{if eq . $.Base}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+        </label>
+      </div>
+      <div>
+        <label>Head
+          <select name="head">
+            {{range .HeadBranches}}<option value="{{.}}">{{.}}</option>{{end}}
+          </select>
+        </label>
+      </div>
+    </div>
+    <label>Description
+      <textarea name="body" placeholder="Why should this land?"></textarea>
+    </label>
+    {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-name&gt;/</code>.</p>{{end}}
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/requests">{{icon "x"}}Cancel</a>
+    <button type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "plus"}}Open change request</button>
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}

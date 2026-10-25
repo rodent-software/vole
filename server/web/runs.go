@@ -211,3 +211,56 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Cache-Control", "public, max-age=300")
 	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
 }
+
+// RunsPage lists a repository's recent jobs. It is the history a run page cannot
+// give you: the queue row is the only place a build that never produced a
+// record is visible, so the list includes queued and running work too.
+func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	all, err := w.Runs.Recent(m.Name, 100)
+	if err != nil {
+		w.Logger("runs page %s: %v", m.Name, err)
+		http.Error(rw, "vole: cannot read the queue", http.StatusInternalServerError)
+		return
+	}
+	state := r.URL.Query().Get("state")
+	var shown []*runs.Run
+	var counts struct{ Success, Failed, Running, Queued int }
+	for _, run := range all {
+		switch run.Status {
+		case runs.StatusSuccess:
+			counts.Success++
+		case runs.StatusFailed:
+			counts.Failed++
+		case runs.StatusRunning:
+			counts.Running++
+		case runs.StatusQueued:
+			counts.Queued++
+		}
+		if state == "" || run.Status == state {
+			shown = append(shown, run)
+		}
+	}
+	w.render(rw, "runs", struct {
+		Page
+		Name    string
+		Runs    []*runs.Run
+		State   string
+		Success int
+		Failed  int
+		Running int
+		Queued  int
+		Total   int
+	}{
+		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
+		Success: counts.Success, Failed: counts.Failed, Running: counts.Running,
+		Queued: counts.Queued, Total: len(all),
+	}, 0)
+}

@@ -128,9 +128,9 @@ func TestCommitPageEscapesFileContent(t *testing.T) {
 	}
 }
 
-// TestReadmeIsTheRepoFrontPage: a forge that shows a bare file list is a
-// filesystem, not a project page.
-func TestReadmeIsTheRepoFrontPage(t *testing.T) {
+// TestReadmeIsTheProjectOverview: the project page has the README, while the
+// chronological feed has its own tab.
+func TestReadmeIsTheProjectOverview(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -143,16 +143,26 @@ func TestReadmeIsTheRepoFrontPage(t *testing.T) {
 	}
 	code, body := f.get("/r/" + f.repo)
 	if code != 200 {
-		t.Fatalf("repo page = %d", code)
+		t.Fatalf("overview page = %d", code)
 	}
 	if !strings.Contains(body, "<h1>Demo project</h1>") || !strings.Contains(body, "How to run it.") {
-		t.Fatalf("README was not rendered on the repo page:\n%s", body)
+		t.Fatalf("README was not rendered on the overview page:\n%s", body)
+	}
+	// The feed has its own tab, and the code tab still renders the README too.
+	if code, feed := f.get("/r/" + f.repo + "/activity"); code != 200 || !strings.Contains(feed, "Activity") {
+		t.Fatalf("repo activity page = %d", code)
+	}
+	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "Demo project") {
+		t.Fatalf("code page = %d", code)
 	}
 	// Markdown blobs render too, while source files stay source.
 	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 || !strings.Contains(body, "<h1>Demo project</h1>") {
 		t.Fatalf("markdown blob = %d:\n%s", code, body)
 	}
-	if code, body := f.get("/r/" + f.repo + "/blob/main/main.go"); code != 200 || !strings.Contains(body, "package main") {
+	// Source is highlighted, so "package main" arrives as token spans rather than
+	// one contiguous string; what matters is that it is code, not rendered markdown.
+	if code, body := f.get("/r/" + f.repo + "/blob/main/main.go"); code != 200 ||
+		!strings.Contains(body, `class="chroma"`) || !strings.Contains(body, `>package</span>`) {
 		t.Fatalf("source blob = %d", code)
 	}
 }

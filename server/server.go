@@ -97,6 +97,9 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
+	if cfg.DevLogin != "" {
+		log.Warn("development login enabled", "account", cfg.DevLogin, "http_addr", cfg.HTTPAddr)
+	}
 	if wp.Auth != nil && !wp.Auth.Enabled() {
 		log.Info("browser login disabled", "reason", wp.Auth.Disabled)
 	} else if cfg.OpenRegistration {
@@ -139,8 +142,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	w := s.Web
 
+	mux.Handle("GET /static/", web.Static())
 	mux.HandleFunc("GET /{$}", w.IndexPage)
 	mux.HandleFunc("GET /login", w.LoginPage)
+	mux.HandleFunc("GET /dev/login", w.DevLogin)
 	mux.HandleFunc("GET /register", w.RegisterPage)
 	mux.HandleFunc("POST /auth/register/begin", w.RegisterBegin)
 	mux.HandleFunc("POST /auth/register/finish", w.RegisterFinish)
@@ -158,20 +163,29 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
 	mux.HandleFunc("GET /auth.js", w.AuthJS)
 	mux.HandleFunc("GET /runners", w.RunnersPage)
-	mux.HandleFunc("GET /r/{name}", w.Repo)
+	mux.HandleFunc("GET /r/{name}", w.Overview)
+	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
+	mux.HandleFunc("GET /r/{name}/code", w.Code)
 	mux.HandleFunc("GET /r/{name}/tree/{ref}/{path...}", w.Tree)
 	mux.HandleFunc("GET /r/{name}/blob/{ref}/{path...}", w.Blob)
 	mux.HandleFunc("GET /r/{name}/raw/{ref}/{path...}", w.Raw)
 	mux.HandleFunc("GET /r/{name}/commits/{ref}", w.Commits)
 	mux.HandleFunc("GET /r/{name}/commit/{sha}", w.CommitView)
 	mux.HandleFunc("GET /r/{name}/issues", w.Issues)
+	mux.HandleFunc("GET /r/{name}/issues/new", w.NewIssuePage)
 	mux.HandleFunc("POST /r/{name}/issues", w.CreateIssue)
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
 	mux.HandleFunc("POST /r/{name}/issues/{id}/comments", w.AddIssueComment)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/state", w.ChangeIssueState)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/labels", w.SetIssueLabels)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/assignees", w.SetIssueAssignees)
 	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
+	mux.HandleFunc("GET /r/{name}/requests/new", w.NewChangePage)
 	mux.HandleFunc("POST /r/{name}/requests", w.CreateChangeRequest)
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/approve", w.ApproveRequest)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/comments", w.AddRequestComment)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/state", w.ChangeRequestState)
 	mux.HandleFunc("POST /r/{name}/ci/allow", w.AllowContributorCI)
 	// A tag may contain "/", so the detail route takes the rest of the path; the
 	// two archive routes are more specific and win for their suffixes.
@@ -181,9 +195,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/artifacts/{artifact}", w.ReleaseArtifact)
+	mux.HandleFunc("GET /r/{name}/runs", w.RunsPage)
 	mux.HandleFunc("GET /r/{name}/runs/{id}", w.RunPage)
 	mux.HandleFunc("GET /r/{name}/runs/{id}/log", w.RunLog)
 	mux.HandleFunc("GET /r/{name}/runs/{id}/artifacts/{artifact}", w.RunArtifact)
+
+	// Unknown paths get the same styled 404 as a missing or private repository.
+	// More specific patterns above still win; this only catches the rest.
+	mux.HandleFunc("/{path...}", w.NotFoundPage)
 
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")

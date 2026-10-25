@@ -1,0 +1,129 @@
+{{define "overview"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "overview")}}
+
+<div class="repo-sub">
+  <a class="button" href="/r/{{.Name}}/code">{{icon "code"}}Browse code</a>
+  <details class="clone">
+    <summary>{{icon "copy"}}Clone</summary>
+    <div class="clone-pop">
+      <p class="muted">Read only, no credentials:</p>
+      <code>{{.CloneURL}}</code>
+      <p class="muted">Write over SSH with a registered key:</p>
+      <code>git clone {{.SSHURL}}</code>
+      <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
+    </div>
+  </details>
+  {{if .Site}}<a class="item" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
+  <span class="item">default branch <code>{{.Ref}}</code></span>
+</div>
+
+<div class="overview">
+  <div class="overview-main">
+    {{if .Readme}}
+    <div class="filehead">
+      <span>{{.ReadmeName}}</span>
+      <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{.ReadmeName}}">view source</a>
+    </div>
+    <article class="md readme">{{.Readme}}</article>
+    {{else if not .Commit}}
+    <div class="card">
+      <h2>Empty repository</h2>
+      <p class="muted">Nothing has been pushed yet. Add this repository and push a branch:</p>
+      <pre>git remote add origin {{.SSHURL}}
+git push -u origin {{.Ref}}</pre>
+    </div>
+    {{end}}
+  </div>
+
+  <aside class="overview-side">
+    <section>
+      <h2 class="with-more"><span>{{icon "git-commit-horizontal"}}Recent commits</span> <a class="more" href="/r/{{.Name}}/commits/{{esc .Ref}}">all</a></h2>
+      {{if .Commits}}
+      <div class="side-list">
+        {{range .Commits}}
+        <a class="side-commit" href="/r/{{$.Name}}/commit/{{.SHA}}">
+          <span class="side-subject">{{.Subject}}</span>
+          <span class="side-meta"><span class="sha">{{short .SHA}}</span><span>{{since .When}}</span></span>
+        </a>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No commits yet.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2 class="with-more"><span>{{icon "play"}}Recent runs</span> <a class="more" href="/r/{{.Name}}/runs">all</a></h2>
+      {{if .Runs}}
+      <div class="side-list">
+        {{range .Runs}}
+        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+          <span class="side-run-top">
+            <span class="status {{.Status}}">{{.Status}}</span>
+            <span class="side-subject">{{.Job}}</span>
+          </span>
+          <span class="side-meta">{{if .Tag}}tag {{.Tag}}{{else}}{{.Branch}}{{end}}<span>{{since .Created.Unix}}</span></span>
+        </a>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No runs yet.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>{{icon "tag"}}Releases</h2>
+      {{if .Tags}}
+      <div class="side-list">
+        {{range .Tags}}
+        <div class="side-row">
+          <a href="/r/{{$.Name}}/releases/{{.Name}}">{{.Name}}</a>
+          <span class="muted">{{since .When}}{{if not .Annotated}} · lightweight{{end}}</span>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No releases yet. A release is an annotated tag.</p>
+      {{end}}
+    </section>
+
+    <section id="contributors">
+      <h2>{{icon "users"}}Contributors</h2>
+      {{if .Contributors}}
+      <ul class="contributors">
+        {{range .Contributors}}
+        <li>
+          <span class="avatar c{{.Tone}}" aria-hidden="true">{{.Initial}}</span>
+          <span class="cname">{{.Name}}</span>
+          <span class="muted">{{.Commits}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="muted">No commits yet.</p>
+      {{end}}
+    </section>
+
+    {{if .Languages}}
+    <section>
+      <h2>{{icon "code"}}Languages</h2>
+      {{range .Languages}}
+      <div class="lang">
+        <span>{{.Name}}</span>
+        <span class="muted">{{.Percent}}%</span>
+        <progress class="bar" max="100" value="{{.Percent}}">{{.Percent}}%</progress>
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+
+    <section>
+      <h2>{{icon "list"}}Size</h2>
+      <p class="side-size">{{bytes .Size}}</p>
+      <p class="muted">on <code>{{.Ref}}</code></p>
+    </section>
+  </aside>
+</div>
+{{template "footer" .}}
+{{end}}

@@ -1,0 +1,34 @@
+{{define "issue_new"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "issues")}}
+
+<div class="page-head">
+  <div>
+    <h1>New issue</h1>
+    <p class="page-sub">Describe the problem and what you expected to happen. Markdown is welcome.</p>
+  </div>
+</div>
+
+<form method="post" action="/r/{{.Name}}/issues" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Title
+      <input type="text" name="title" required maxlength="200" autofocus>
+    </label>
+    <label>Description
+      <textarea name="body" placeholder="What happened? What did you expect?"></textarea>
+    </label>
+    <label>Labels
+      {{template "token_input" (tokenPicker nil .Labels "labels" "label" "Add labels…")}}
+    </label>
+    <label>Assignees
+      {{template "token_input" (tokenPicker nil .Assignees "assignees" "assignee" "Add assignees…")}}
+    </label>
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/issues">{{icon "x"}}Cancel</a>
+    <button type="submit">{{icon "plus"}}Open issue</button>
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}

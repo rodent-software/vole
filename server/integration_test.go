@@ -417,7 +417,7 @@ func TestPushOverSSHThenReadOverBothTransports(t *testing.T) {
 
 	// The web shows it without any login.
 	if code, body := f.get("/r/" + f.repo); code != 200 || !strings.Contains(body, "readme.md") {
-		t.Fatalf("repo page: %d", code)
+		t.Fatalf("overview page: %d", code)
 	}
 	if code, body := f.get("/r/" + f.repo + "/blob/main/readme.md"); code != 200 || !strings.Contains(body, "hello from vole") {
 		t.Fatalf("blob page: %d", code)
@@ -1491,7 +1491,7 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 	}
 
 	for _, c := range []struct{ query, want string }{
-		{"", "Docs typo"},
+		{"?state=all", "Docs typo"},
 		{"?label=bug", "Segfault on startup"},
 		{"?state=closed", "Docs typo"},
 		{"?q=parser", "Slow parser"},

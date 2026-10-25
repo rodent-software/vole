@@ -1,0 +1,77 @@
+{{define "runners"}}
+{{template "header" .}}
+<h1>Runners</h1>
+<p class="muted">A runner is an SSH connection that leases jobs. Nothing is registered: a
+channel that is open and being refreshed is a runner, and it disappears when it closes.</p>
+{{if .Sessions}}
+<table>
+  <tr><th>Runner</th><th>Takes</th><th>State</th><th>Last seen</th></tr>
+  {{range .Sessions}}
+  <tr>
+    <td>{{.Account}}</td>
+    <td class="muted">{{if .Labels}}{{.Labels}}{{else}}<span class="muted">any job</span>{{end}}</td>
+    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/r/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/r/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
+    <td class="muted">{{since .Seen.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No runner is connected: none has been seen in the last {{.Window}}. Start one
+with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with
+<code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
+{{end}}
+
+<h2>Queue</h2>
+{{if .Queue}}
+<table>
+  <tr><th>Repository</th><th>Waiting</th><th>Running</th></tr>
+  {{range .Queue}}
+  <tr>
+    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{.Queued}}</td>
+    <td class="muted">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">Nothing is waiting and nothing is running.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "run"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "runs")}}
+<h1>Run · {{.Run.Job}}</h1>
+<p class="muted">
+  {{.Run.Workflow}} · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}} at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
+  · {{.Run.Status}}{{if eq .Run.Status "failed"}} (exit {{.Run.ExitCode}}){{end}}
+  · attempt {{.Run.Attempts}}
+  · {{since .Run.Created.Unix}}
+</p>
+{{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}{{if .Run.Image}} · in {{if .Run.ImageFile}}image-file <code>{{.Run.ImageFile}}</code> ({{short .Run.ImageSHA}}){{else}}<code>{{.Run.Image}}</code>{{end}} via {{.Run.Runtime}}{{end}}</p>{{end}}
+{{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong>{{if .Attestation.CommitID}} · <a href="/r/{{.Name}}/commit/{{.Attestation.CommitID}}">the commit that records it</a>{{end}} · the instance accepted this from that account's key at the push boundary, and logged it</p>{{end}}
+{{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
+{{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a>{{if gt (len .Logs) 1}} · by attempt:
+{{range .Logs}}<a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{.Attempt}}</a> {{end}}{{end}}</p>{{end}}
+
+<h2>Artifacts</h2>
+{{if .Artifacts}}
+<table>
+  <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+  {{range .Artifacts}}
+  <tr>
+    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{bytes .Size}}</td>
+    <td class="muted"><code>{{short .OID}}</code></td>
+    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
+  </tr>
+  {{end}}
+</table>
+<p class="muted">Built from {{short .Run.SHA}} by this run. The bytes live once in the
+instance's content-addressed store, and are swept only when nothing names them.</p>
+{{else}}
+<p class="muted">No artifacts published by this run.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}

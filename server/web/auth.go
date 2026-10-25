@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,6 +34,12 @@ const (
 	sessionCookieName  = "__Host-vole_session"
 	ceremonyCookieName = "__Host-vole_ceremony"
 	ceremonyTTL        = 5 * time.Minute
+
+	// Development login uses its own cookie because __Host- requires Secure,
+	// and a loopback HTTP preview cannot set a Secure cookie. The name is
+	// deliberately not a __Host- name: the browser must be willing to store it.
+	devSessionCookieName = "vole_dev_session"
+	devOffCookieName     = "vole_dev_login_off"
 )
 
 type Auth struct {
@@ -95,21 +102,135 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.securityHeaders(rw)
 		if w.Sessions != nil {
-			if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-				sess, serr := w.Sessions.Lookup(c.Value)
-				if serr == nil {
-					if acct, aerr := w.Ident.Find(sess.AccountID); aerr == nil && acct.Active() {
-						r = r.WithContext(context.WithValue(r.Context(), principalKey{}, &principal{account: acct, session: sess}))
-					} else {
-						w.clearCookie(rw, sessionCookieName)
-					}
+			sess, cookieName := w.sessionFromCookie(r)
+			if sess != nil {
+				if acct, err := w.Ident.Find(sess.AccountID); err == nil && acct.Active() {
+					r = w.withPrincipal(r, acct, sess)
 				} else {
-					w.clearCookie(rw, sessionCookieName)
+					w.clearCookieFor(rw, cookieName, cookieName != devSessionCookieName)
+				}
+			} else if cookieName != "" {
+				w.clearCookieFor(rw, cookieName, cookieName != devSessionCookieName)
+			}
+			// Development login: only when configured, only from loopback, and
+			// only after an explicit logout has not opted out for this browser.
+			if w.principal(r) == nil && w.devLoginRequest(r) {
+				if sess := w.ensureDevSession(); sess != nil {
+					if acct, err := w.Ident.Find(sess.AccountID); err == nil && acct.Active() {
+						w.setDevSessionCookie(rw, sess)
+						r = w.withPrincipal(r, acct, sess)
+					}
 				}
 			}
 		}
 		next.ServeHTTP(rw, r)
 	})
+}
+
+// sessionFromCookie returns the first valid session cookie and the name it came
+// from. The dev cookie is only considered when dev login is enabled, so a stray
+// cookie on a normal instance is never a credential.
+func (w *Web) sessionFromCookie(r *http.Request) (*session.Session, string) {
+	names := []string{sessionCookieName}
+	if w.devLoginRequest(r) {
+		names = append(names, devSessionCookieName)
+	}
+	for _, name := range names {
+		c, err := r.Cookie(name)
+		if err != nil || c.Value == "" {
+			continue
+		}
+		sess, err := w.Sessions.Lookup(c.Value)
+		if err == nil {
+			return sess, name
+		}
+		return nil, name
+	}
+	return nil, ""
+}
+
+func (w *Web) withPrincipal(r *http.Request, acct *identity.Account, sess *session.Session) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), principalKey{}, &principal{account: acct, session: sess}))
+}
+
+// enableDevLogin resolves the configured account once. It refuses to start when
+// the listener is not loopback: a typo must not turn a shared instance into one
+// that signs everybody in as the same person.
+func (w *Web) enableDevLogin(cfg *config.Config) error {
+	name := strings.TrimSpace(cfg.DevLogin)
+	if name == "" {
+		return nil
+	}
+	if !loopbackListen(cfg.HTTPAddr) {
+		return fmt.Errorf("dev_login requires http_addr on a loopback address, got %q", cfg.HTTPAddr)
+	}
+	acct, err := w.Ident.Find(name)
+	if err != nil {
+		return fmt.Errorf("dev_login %q: %w", name, err)
+	}
+	if !acct.Active() {
+		return fmt.Errorf("dev_login %q: account is not active", name)
+	}
+	w.devAccount = acct
+	return nil
+}
+
+func (w *Web) devLoginRequest(r *http.Request) bool {
+	if w.devAccount == nil || !isLoopbackRequest(r) {
+		return false
+	}
+	if c, err := r.Cookie(devOffCookieName); err == nil && c.Value != "" {
+		return false
+	}
+	return true
+}
+
+func (w *Web) ensureDevSession() *session.Session {
+	w.devMu.Lock()
+	defer w.devMu.Unlock()
+	if w.devSess != nil {
+		if sess, err := w.Sessions.Lookup(w.devSess.Token); err == nil {
+			return sess
+		}
+	}
+	sess, err := w.Sessions.Create(w.devAccount.ID, nil, "dev-login")
+	if err != nil {
+		w.Logger("dev login: create session: %v", err)
+		return nil
+	}
+	w.devSess = sess
+	return sess
+}
+
+func loopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	return err == nil && loopbackHost(host)
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// isLoopbackRequest checks both ends. A loopback listener behind a reverse proxy
+// sees loopback as RemoteAddr, so the Host check is what stops a public request
+// from inheriting a development session.
+func isLoopbackRequest(r *http.Request) bool {
+	remote, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !loopbackHost(remote) {
+		return false
+	}
+	if r.Host == "" {
+		return true
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return loopbackHost(host)
 }
 
 func (w *Web) securityHeaders(rw http.ResponseWriter) {
@@ -156,6 +277,9 @@ func (w *Web) page(r *http.Request, title string) Page {
 		p.AccountID = pr.account.ID
 		p.CSRF = pr.session.CSRF
 	}
+	if w.devAccount != nil {
+		p.DevLogin = w.devAccount.Name
+	}
 	return p
 }
 
@@ -172,13 +296,31 @@ func (w *Web) setSessionCookie(rw http.ResponseWriter, sess *session.Session) {
 	})
 }
 
+func (w *Web) setDevSessionCookie(rw http.ResponseWriter, sess *session.Session) {
+	http.SetCookie(rw, &http.Cookie{
+		Name:     devSessionCookieName,
+		Value:    sess.Token,
+		Path:     "/",
+		HttpOnly: true,
+		// Secure is false on purpose: dev login exists for a loopback HTTP
+		// preview. It is never set unless dev_login is configured.
+		SameSite: http.SameSiteLaxMode,
+		Expires:  sess.Expires,
+		MaxAge:   int(time.Until(sess.Expires).Seconds()),
+	})
+}
+
 func (w *Web) clearCookie(rw http.ResponseWriter, name string) {
+	w.clearCookieFor(rw, name, true)
+}
+
+func (w *Web) clearCookieFor(rw http.ResponseWriter, name string, secure bool) {
 	http.SetCookie(rw, &http.Cookie{
 		Name:     name,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   true,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})

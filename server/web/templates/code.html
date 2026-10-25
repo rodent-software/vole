@@ -1,0 +1,182 @@
+{{define "code"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code")}}
+
+<div class="repo-sub">
+  <form method="get" action="/r/{{.Name}}/code" class="inline">
+    <select name="ref" data-autosubmit aria-label="Branch">
+      {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    <noscript><button class="secondary" type="submit">Go</button></noscript>
+  </form>
+  <span class="item">{{.Count}} commit(s)</span>
+  <details class="clone">
+    <summary>{{icon "copy"}}Clone</summary>
+    <div class="clone-pop">
+      <p class="muted">Read only, no credentials:</p>
+      <code>{{.CloneURL}}</code>
+      <p class="muted">Write over SSH with a registered key:</p>
+      <code>git clone {{.SSHURL}}</code>
+      <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
+    </div>
+  </details>
+  <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
+  {{if .Site}}<a class="item" href="{{.Site}}">Site</a>{{end}}
+</div>
+
+{{range .Latest}}
+<div class="latest">
+  <a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a>
+  <span class="muted">{{.Author}} · {{since .When}}</span>
+  <a class="sha" href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a>
+</div>
+{{end}}
+
+<h2>Files{{if .Ref}} <span class="muted">on {{.Ref}}</span>{{end}}</h2>
+{{if .Entries}}
+<div class="panel">
+<table>
+  <tbody>
+  {{range .Entries}}
+  <tr>
+    {{if eq .Type "tree"}}
+    <td><a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Name}}">{{.Name}}/</a></td>
+    {{else}}
+    <td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{.Name}}">{{.Name}}</a></td>
+    {{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">This repository is empty. Push a branch to fill it:</p>
+<pre>git push origin HEAD:refs/heads/{{.Ref}}</pre>
+{{end}}
+
+{{if .Readme}}
+<div class="filehead">
+  <span>{{.ReadmeName}}</span>
+  <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{.ReadmeName}}">view source</a>
+</div>
+<article class="md readme">{{.Readme}}</article>
+{{end}}
+
+{{if .ContributorBranches}}
+<h2>Contributor branches</h2>
+<p class="muted">CI does not run for these branches until a maintainer allows the current commit.</p>
+<div class="panel">
+<table>
+  <thead><tr><th>Branch</th><th>CI</th></tr></thead>
+  <tbody>
+  {{range .ContributorBranches}}
+  <tr>
+    <td><code>{{.}}</code></td>
+    <td>
+      {{if $.CanAllowCI}}
+      <form method="post" action="/r/{{$.Name}}/ci/allow">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="ref" value="refs/heads/{{.}}">
+        <button type="submit">Allow CI for this tip</button>
+      </form>
+      {{else}}<span class="muted">waiting for a maintainer to allow it</span>{{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{template "footer" .}}
+{{end}}
+
+{{define "tree"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code")}}
+<p class="crumbs">
+  <a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a>
+  {{range .Crumbs}} / <a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Path}}">{{.Name}}</a>{{end}}
+</p>
+{{if .Entries}}
+<div class="panel">
+<table>
+  <tbody>
+  {{range .Entries}}
+  <tr>
+    {{if eq .Type "tree"}}
+    <td><a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{$.Path}}{{if $.Path}}/{{end}}{{.Name}}">{{.Name}}/</a></td>
+    {{else}}
+    <td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{$.Path}}{{if $.Path}}/{{end}}{{.Name}}">{{.Name}}</a></td>
+    {{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">This directory is empty.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "blob"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code")}}
+<h1 class="path-title">{{.Path}}</h1>
+<p class="crumbs">
+  <a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a>
+  {{range .Crumbs}} / <a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Path}}">{{.Name}}</a>{{end}}
+  <span class="crumb-actions">
+    <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{.Path}}">raw</a>
+    <span class="muted">{{bytes .Size}}</span>
+  </span>
+</p>
+{{if .Binary}}
+<div class="card">
+  <p class="muted">Binary file · {{bytes .Size}}. It is not shown inline.</p>
+  <p><a class="button secondary" href="/r/{{.Name}}/raw/{{esc .Ref}}/{{.Path}}">Download</a></p>
+</div>
+{{else}}
+{{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}
+{{if .LineCut}}<p class="muted">Showing the first 5,000 lines.</p>{{end}}
+{{if .Markdown}}<div class="md filebody">{{.Markdown}}</div>
+{{else if .Highlight}}<div class="highlight">{{.Highlight}}</div>
+{{else}}
+<div class="panel blob">
+<table class="code">
+  <tbody>
+  {{range $i, $line := .Lines}}
+  <tr><td class="ln">{{inc $i}}</td><td class="code">{{$line}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "commits"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code")}}
+<h1>History</h1>
+<p class="crumbs"><a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
+<div class="panel">
+{{template "commitlist" .}}
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "commit"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code")}}
+<h1>{{.Commit.Subject}}</h1>
+<p class="muted">
+  <span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}
+  {{if .Parents}} · parent {{range .Parents}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}">{{short .}}</a> {{end}}{{end}}
+</p>
+{{if and .Body (ne .Body .Commit.Subject)}}<pre>{{.Body}}</pre>{{end}}
+{{template "diff" .}}
+{{template "footer" .}}
+{{end}}

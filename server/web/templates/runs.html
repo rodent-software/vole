@@ -1,0 +1,43 @@
+{{define "runs"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "runs")}}
+
+<h1>Runs</h1>
+<p class="muted">{{.Total}} recent run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
+
+<div class="filters">
+  <a class="chip{{if eq .State ""}} active{{end}}" href="/r/{{.Name}}/runs">All</a>
+  <a class="chip{{if eq .State "queued"}} active{{end}}" href="/r/{{.Name}}/runs?state=queued">Queued</a>
+  <a class="chip{{if eq .State "running"}} active{{end}}" href="/r/{{.Name}}/runs?state=running">Running</a>
+  <a class="chip{{if eq .State "success"}} active{{end}}" href="/r/{{.Name}}/runs?state=success">Succeeded</a>
+  <a class="chip{{if eq .State "failed"}} active{{end}}" href="/r/{{.Name}}/runs?state=failed">Failed</a>
+</div>
+
+{{if .Runs}}
+<div class="panel">
+<table>
+  <thead>
+    <tr><th>Status</th><th>Job</th><th>Ref</th><th>Commit</th><th>Attempt</th><th>Age</th><th></th></tr>
+  </thead>
+  <tbody>
+  {{range .Runs}}
+  <tr>
+    <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
+    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
+    <td class="muted">{{if .Tag}}tag {{.Tag}}{{else}}{{.Branch}}{{end}}</td>
+    <td class="sha">{{short .SHA}}</td>
+    <td class="muted">{{.Attempts}}</td>
+    <td class="muted nowrap">{{since .Created.Unix}}</td>
+    <td>{{if or .LogOID .Log}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if .State}}
+<p class="muted">No {{.State}} runs in the last {{.Total}}.</p>
+{{else}}
+<p class="muted">No runs yet. Add a workflow under <code>.vole/workflows/</code> and push a branch.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}

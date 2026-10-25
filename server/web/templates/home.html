@@ -1,0 +1,19 @@
+{{define "index"}}
+{{template "header" .}}
+<h1>Repositories</h1>
+{{if .Repos}}
+<table>
+  <tr><th>Name</th><th>Description</th><th>Created</th></tr>
+  {{range .Repos}}
+  <tr>
+    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{.Description}}</td>
+    <td class="muted">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No public repositories.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}

@@ -39,16 +39,19 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 	body, _ := g.CommitBody(sha)
 	files := parseDiff(patch)
 	added, removed := diffSummary(files)
+	parents, _ := g.CommitParents(sha)
 
 	w.render(rw, "commit", struct {
 		Page
-		Name      string
-		Commit    git.Commit
-		Body      string
-		Files     []diffFile
-		Added     int
-		Removed   int
-		Truncated bool
+		Name           string
+		Commit         git.Commit
+		Body           string
+		Files          []diffFile
+		Added          int
+		Removed        int
+		Truncated      bool
+		Parents        []string
+		LineCommentURL string
 	}{
 		Page:    w.page(r, m.Name+" · "+log[0].Subject),
 		Name:    m.Name,
@@ -59,6 +62,8 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 		Removed: removed,
 		// A cut patch and a patch with nothing in it look the same to a parser;
 		// the flag is what tells the reader which one they have.
-		Truncated: truncated,
+		Truncated:      truncated,
+		Parents:        parents,
+		LineCommentURL: "",
 	}, 0)
 }

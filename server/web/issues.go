@@ -14,6 +14,7 @@ import (
 
 	"github.com/rodent-software/vole/core/git"
 	voleid "github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
@@ -73,11 +74,31 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "issue index unavailable: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	if state == "" {
+		state = "open"
+	}
+	if state != "open" && state != "closed" && state != "all" {
+		state = "open"
+	}
 	filter := index.Filter{
-		State:    strings.TrimSpace(r.URL.Query().Get("state")),
+		State:    state,
 		Label:    strings.TrimSpace(r.URL.Query().Get("label")),
 		Assignee: strings.TrimSpace(r.URL.Query().Get("assignee")),
 		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
+	}
+	// Counts describe the whole repository, not the filtered page: an "open"
+	// badge that changes when you search would be a lie.
+	all, err := w.Index.Issues(m.ID, index.Filter{})
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	open := 0
+	for _, row := range all {
+		if row.State == "open" {
+			open++
+		}
 	}
 	rows, err := w.Index.Issues(m.ID, filter)
 	if err != nil {
@@ -99,23 +120,18 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		assignees = nil
 	}
-	total, _ := w.Index.IssueCount(m.ID)
-	open := 0
-	for _, row := range rows {
-		if row.State == "open" {
-			open++
-		}
-	}
 	acl, _ := m.ACL()
-	w.render(rw, "issues", struct {
+	view := struct {
 		Page
 		Name       string
 		Issues     []index.IssueRow
 		Labels     []string
 		Assignees  []string
 		Filter     index.Filter
+		State      string
 		Total      int
 		Open       int
+		Closed     int
 		Filtered   bool
 		CanDiscuss bool
 	}{
@@ -125,11 +141,97 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		Labels:     labels,
 		Assignees:  assignees,
 		Filter:     filter,
-		Total:      total,
+		State:      state,
+		Total:      len(all),
 		Open:       open,
-		Filtered:   filter.State != "" || filter.Label != "" || filter.Assignee != "" || filter.Query != "",
+		Closed:     len(all) - open,
+		Filtered:   filter.Label != "" || filter.Assignee != "" || filter.Query != "" || (state != "open" && len(all) > 0),
 		CanDiscuss: acl != nil && w.canDiscuss(r, acl),
-	}, 0)
+	}
+	if htmxRequest(r) {
+		w.render(rw, "issue_list", view, 0)
+		return
+	}
+	w.render(rw, "issues", view, 0)
+}
+
+// issueCommentView is a comment with its body already rendered through the
+// markdown boundary.
+type issueCommentView struct {
+	metadata.Comment
+	Body template.HTML
+}
+
+// issueSidebarView is the data every sidebar fragment needs. Keeping it one
+// type is what lets a fragment replace one section after an HTMX write without
+// rebuilding the whole page.
+type issueSidebarView struct {
+	Page
+	Name             string
+	Issue            *metadata.Issue
+	CanClose         bool
+	CanDiscuss       bool
+	CanEditLabels    bool
+	CanEditAssignees bool
+	AllLabels        []string
+	Assignable       []string
+	Error            string
+}
+
+// issuePageView is the full issue page: the sidebar plus the conversation.
+type issuePageView struct {
+	issueSidebarView
+	Description template.HTML
+	Comments    []issueCommentView
+	Backlinks   []git.Commit
+	ThreadError string
+}
+
+func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, title, errMsg string) issueSidebarView {
+	acl, _ := m.ACL()
+	pr := w.principal(r)
+	canManage := pr != nil && acl != nil && (acl.CanTriage(pr.account.ID) || iss.Author == pr.account.Name)
+	_ = w.Index.EnsureIssues(m)
+	labels, _ := w.Index.Labels(m.ID)
+	assignable := mergeNames(w.assignableAccounts(m), iss.Assignees)
+	return issueSidebarView{
+		Page:             w.page(r, title),
+		Name:             m.Name,
+		Issue:            iss,
+		CanClose:         canManage,
+		CanDiscuss:       acl != nil && w.canDiscuss(r, acl),
+		CanEditLabels:    canManage,
+		CanEditAssignees: canManage,
+		AllLabels:        labels,
+		Assignable:       assignable,
+		Error:            errMsg,
+	}
+}
+
+type issueThreadView struct {
+	Page
+	Name        string
+	Issue       *metadata.Issue
+	Comments    []issueCommentView
+	CanDiscuss  bool
+	ThreadError string
+}
+
+func (w *Web) issueComments(m *repo.Meta, iss *metadata.Issue) []issueCommentView {
+	comments := make([]issueCommentView, 0, len(iss.Comments))
+	for _, c := range iss.Comments {
+		comments = append(comments, issueCommentView{Comment: c, Body: w.renderMarkdown(m.Name, c.Body)})
+	}
+	return comments
+}
+
+func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, errMsg string) issueThreadView {
+	acl, _ := m.ACL()
+	return issueThreadView{
+		Page: w.page(r, ""), Name: m.Name, Issue: iss,
+		Comments: w.issueComments(m, iss), CanDiscuss: acl != nil && w.canDiscuss(r, acl),
+		ThreadError: errMsg,
+	}
 }
 
 // IssueView renders one issue and its thread. The issue is read from git rather
@@ -149,33 +251,12 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	type rendered struct {
-		metadata.Comment
-		Body template.HTML
-	}
-	comments := make([]rendered, 0, len(iss.Comments))
-	for _, c := range iss.Comments {
-		comments = append(comments, rendered{Comment: c, Body: w.renderMarkdown(m.Name, c.Body)})
-	}
-	acl, _ := m.ACL()
-	w.render(rw, "issue", struct {
-		Page
-		Name        string
-		Issue       *metadata.Issue
-		Description template.HTML
-		Comments    []rendered
-		Labels      string
-		Backlinks   []git.Commit
-		CanDiscuss  bool
-	}{
-		Page:        w.page(r, m.Name+" · "+iss.Title),
-		Name:        m.Name,
-		Issue:       iss,
-		Description: w.renderMarkdown(m.Name, iss.Description),
-		Comments:    comments,
-		Labels:      strings.Join(iss.Labels, ", "),
-		Backlinks:   w.backlinks(m, iss.ID),
-		CanDiscuss:  acl != nil && w.canDiscuss(r, acl),
+	comments := w.issueComments(m, iss)
+	w.render(rw, "issue", issuePageView{
+		issueSidebarView: w.issueSidebar(r, m, iss, m.Name+" · "+iss.Title, ""),
+		Description:      w.renderMarkdown(m.Name, iss.Description),
+		Comments:         comments,
+		Backlinks:        w.backlinks(m, iss.ID),
 	}, 0)
 }
 
@@ -190,4 +271,121 @@ func (w *Web) backlinks(m *repo.Meta, id string) []git.Commit {
 		return nil
 	}
 	return commits
+}
+
+// NewIssuePage serves the dedicated new-issue form. A form that creates a
+// durable object belongs on its own page; a popover is for filters and menus.
+func (w *Web) NewIssuePage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+		http.Error(rw, "you do not have permission to file issues here", http.StatusForbidden)
+		return
+	}
+	_ = w.Index.EnsureIssues(m)
+	labels, _ := w.Index.Labels(m.ID)
+	w.render(rw, "issue_new", struct {
+		Page
+		Name      string
+		Labels    []string
+		Assignees []string
+	}{w.page(r, m.Name+" · new issue"), m.Name, labels, w.assignableAccounts(m)}, 0)
+}
+
+// tokenPickerData is the small view model behind the token input. It is used for
+// labels and assignees: Selected is the current set, All is what to suggest, and
+// Field/Item name the form values the browser and the no-JS fallback submit.
+type tokenPickerData struct {
+	Selected    []string
+	All         []string
+	Field       string
+	Item        string
+	Placeholder string
+}
+
+func tokenPicker(selected, all []string, field, item, placeholder string) tokenPickerData {
+	return tokenPickerData{Selected: selected, All: all, Field: field, Item: item, Placeholder: placeholder}
+}
+
+// assignableAccounts lists active accounts that can see this repository. A
+// read-only account is still a valid assignee: the point is that they can read
+// the issue they were given, even if they cannot comment on it.
+func (w *Web) assignableAccounts(m *repo.Meta) []string {
+	if w.Ident == nil {
+		return nil
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		return nil
+	}
+	snap := w.Ident.Snapshot()
+	if snap == nil {
+		return nil
+	}
+	var names []string
+	for _, acct := range snap.ByID {
+		if acct.Active() && acl.Can(acct.ID, access.Read) {
+			names = append(names, acct.Name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// unknownNames reports names that are not in the allowed set. It keeps the
+// browser from storing an assignee nobody can resolve.
+func unknownNames(want, allowed []string) []string {
+	set := map[string]bool{}
+	for _, n := range allowed {
+		set[n] = true
+	}
+	var bad []string
+	for _, n := range want {
+		if !set[n] {
+			bad = append(bad, n)
+		}
+	}
+	return bad
+}
+
+// mergeNames returns the union of two name lists, sorted, without duplicates.
+func mergeNames(a, b []string) []string {
+	set := map[string]bool{}
+	for _, n := range a {
+		set[n] = true
+	}
+	for _, n := range b {
+		set[n] = true
+	}
+	return metadata.SortedNames(set)
+}
+
+// normalizeLabelSet is what the browser writes: NormalizeLabels plus dedupe, so
+// checking two spellings of the same label cannot store it twice.
+func normalizeLabelSet(in []string) []string {
+	set := map[string]bool{}
+	for _, v := range metadata.NormalizeLabels(in) {
+		set[v] = true
+	}
+	return metadata.SortedNames(set)
+}
+
+// sameStrings compares the normalised label lists a writer would store.
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

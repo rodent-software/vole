@@ -346,7 +346,19 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" && w.Sessions != nil {
 		_ = w.Sessions.Revoke(c.Value)
 	}
+	if c, err := r.Cookie(devSessionCookieName); err == nil && c.Value != "" && w.Sessions != nil {
+		_ = w.Sessions.Revoke(c.Value)
+	}
 	w.clearCookie(rw, sessionCookieName)
+	if w.devAccount != nil {
+		// Log out must stick even though loopback would otherwise sign us back
+		// in. /dev/login clears this opt-out.
+		w.clearCookieFor(rw, devSessionCookieName, false)
+		http.SetCookie(rw, &http.Cookie{
+			Name: devOffCookieName, Value: "1", Path: "/", HttpOnly: true,
+			SameSite: http.SameSiteLaxMode, MaxAge: 3600,
+		})
+	}
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }
 
@@ -461,4 +473,28 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true})
+}
+
+// DevLogin signs a loopback browser in as the account named by dev_login. It is
+// a development shortcut, not a second authentication path: the listener must be
+// loopback, the account is resolved at startup, and a normal instance has no
+// devAccount at all.
+func (w *Web) DevLogin(rw http.ResponseWriter, r *http.Request) {
+	if w.devAccount == nil || !isLoopbackRequest(r) {
+		http.NotFound(rw, r)
+		return
+	}
+	if w.Sessions == nil {
+		http.Error(rw, "sessions are unavailable", http.StatusInternalServerError)
+		return
+	}
+	// Visiting /dev/login is the explicit way back after a logout opted out.
+	w.clearCookieFor(rw, devOffCookieName, false)
+	sess := w.ensureDevSession()
+	if sess == nil {
+		http.Error(rw, "cannot create a development session", http.StatusInternalServerError)
+		return
+	}
+	w.setDevSessionCookie(rw, sess)
+	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }

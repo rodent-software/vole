@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,6 +48,12 @@ type Web struct {
 
 	// sem bounds compressed archive streams; see releases.go.
 	sem chan struct{}
+
+	// Development login, configured by dev_login. It is resolved once at startup
+	// and only ever used for loopback requests; the session is created lazily.
+	devAccount *identity.Account
+	devSess    *session.Session
+	devMu      sync.Mutex
 }
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
@@ -60,17 +67,28 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	// below can be a method: metadata files carry account names and approvals are
 	// keyed by ids, and a page should show the display label for either.
 	w.Tmpl, err = template.New("vole").Funcs(template.FuncMap{
-		"since":  humanSince,
-		"short":  format.SHA,
-		"esc":    url.PathEscape,
-		"bytes":  format.Bytes,
-		"credid": identity.CredentialIDString,
-		"who":    w.who,
-	}).Parse(templates)
+		"since":       humanSince,
+		"short":       format.SHA,
+		"esc":         url.PathEscape,
+		"bytes":       format.Bytes,
+		"credid":      identity.CredentialIDString,
+		"who":         w.who,
+		"nav":         repoNav,
+		"inc":         func(i int) int { return i + 1 },
+		"initial":     initial,
+		"tone":        tone,
+		"urlquery":    url.QueryEscape,
+		"join":        strings.Join,
+		"tokenPicker": tokenPicker,
+		"icon":        icon,
+	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
 	w.Logger = func(string, ...any) {}
+	if err := w.enableDevLogin(cfg); err != nil {
+		return nil, err
+	}
 	return w, nil
 }
 
@@ -88,6 +106,15 @@ func (w *Web) who(idOrName string) string {
 	return a.Label()
 }
 
+// repoNav is the repository header's data: which repository, and which tab is
+// current. Templates call it as {{template "repohead" (nav .Name "issues")}}.
+func repoNav(name, tab string) repoNavData { return repoNavData{Name: name, Tab: tab} }
+
+type repoNavData struct {
+	Name string
+	Tab  string
+}
+
 // Page is embedded by every view. Exported so html/template can promote its
 // fields; an unexported embedded type is not reachable from a template.
 type Page struct {
@@ -99,6 +126,9 @@ type Page struct {
 	// CSRF is derived from the session token and must be on every state-changing
 	// form or fetch.
 	CSRF string
+	// DevLogin names the account a loopback browser is signed in as. Empty on a
+	// normal instance; the header uses it to make the development state visible.
+	DevLogin string
 }
 
 // canRead reports whether the viewer may see the repository. An anonymous
@@ -115,6 +145,22 @@ func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	}
 	return a.Can(accountID, access.Read)
 }
+
+// htmxRequest reports whether a request came from HTMX. The same handler still
+// supports the ordinary form POST; the header only changes the response shape.
+func htmxRequest(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// notFound is the one answer for a missing page and for a repository the viewer
+// may not see: the two must be indistinguishable or a private repository leaks.
+func (w *Web) notFound(rw http.ResponseWriter, r *http.Request) {
+	w.render(rw, "notfound", struct {
+		Page
+		Message string
+	}{w.page(r, "Not found"), "That page does not exist, or you do not have access to it."}, http.StatusNotFound)
+}
+
+// NotFoundPage is the catch-all route. It uses the same view as every other 404.
+func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) { w.notFound(rw, r) }
 
 func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -155,13 +201,15 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
 	m, err := w.Repos.Open(r.PathValue("name"))
 	if err != nil || !w.canRead(r, m) {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return nil, false
 	}
 	return m, true
 }
 
-func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
+// Code is the file browser: the branch, its tree, and the README at the tip.
+// The repository overview (Overview) is the page that summarises the project.
+func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return
@@ -173,55 +221,19 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 	}
 	commit, _ := g.RevParse(ref)
 	var entries []git.Entry
-	var commits []git.Commit
+	var latest []git.Commit
 	count := 0
 	if commit != "" {
 		entries, _ = g.LsTree(commit)
-		commits, _ = g.Log(commit, 10)
+		latest, _ = g.Log(commit, 1)
 		count, _ = g.CountCommits(commit)
 	}
-	issueCount := 0
-	if err := w.Index.EnsureIssues(m); err == nil {
-		issueCount, _ = w.Index.IssueCount(m.ID)
-	}
-	// Locks are worth a count on the front page: a held lock is the reason somebody's
-	// push was refused, and it is the last place they would think to look.
-	lockCount := 0
-	if w.Locks != nil {
-		if held, err := w.Locks.Paths(m.ID); err == nil {
-			lockCount = len(held)
-		}
-	}
-	var recentRuns []*runs.Run
-	if w.Runs != nil {
-		recentRuns, _ = w.Runs.Recent(m.Name, 8)
-	}
-	// A repository's README is the front page of most projects; showing the file
-	// list without it makes the repo page look like a directory listing.
-	var readme template.HTML
-	if commit != "" {
-		for _, name := range []string{"README.md", "readme.md", "Readme.md", "README.markdown"} {
-			if data, err := g.BlobAt(commit, name); err == nil {
-				readme = w.renderMarkdown(m.Name, string(data))
-				break
-			}
-		}
-	}
+	readme, readmeName := w.readmeAt(m, commit)
 	// A site is a branch, so the page can link to it whether or not the branch
 	// exists yet: pushing it makes the link true, and until then it 404s.
 	site := ""
 	if w.Cfg.PagesDomain != "" {
 		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
-	}
-	// A release is an annotated tag, so the count comes from the tag list rather
-	// than from anything the web has to maintain.
-	releaseCount := 0
-	if tags, err := g.Tags(); err == nil {
-		for _, t := range tags {
-			if t.Annotated {
-				releaseCount++
-			}
-		}
 	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
@@ -241,44 +253,36 @@ func (w *Web) Repo(rw http.ResponseWriter, r *http.Request) {
 			canAllowCI = true
 		}
 	}
-	w.render(rw, "repo", struct {
+	w.render(rw, "code", struct {
 		Page
 		Name                string
-		Description         string
 		Ref                 string
 		CloneURL            string
 		SSHURL              string
 		Entries             []git.Entry
-		Commits             []git.Commit
+		Latest              []git.Commit
 		Commit              string
 		Count               int
 		Branches            []string
-		IssueCount          int
-		ReleaseCount        int
-		LockCount           int
 		Site                string
 		Readme              template.HTML
-		Runs                []*runs.Run
+		ReadmeName          string
 		ContributorBranches []string
 		CanAllowCI          bool
 	}{
-		Page:                w.page(r, m.Name),
+		Page:                w.page(r, m.Name+" · code"),
 		Name:                m.Name,
-		Description:         m.Description,
 		Ref:                 ref,
 		CloneURL:            cloneURL(r, m.Name),
 		SSHURL:              sshURL(w.Cfg.SSHAddr, m.Name),
 		Entries:             entries,
-		Commits:             commits,
+		Latest:              latest,
 		Commit:              commit,
 		Count:               count,
 		Branches:            names,
-		IssueCount:          issueCount,
-		ReleaseCount:        releaseCount,
-		LockCount:           lockCount,
 		Site:                site,
 		Readme:              readme,
-		Runs:                recentRuns,
+		ReadmeName:          readmeName,
 		ContributorBranches: contributorBranches,
 		CanAllowCI:          canAllowCI,
 	}, 0)
@@ -358,6 +362,22 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		content = string(data[:maxInlineBytes])
 		truncated = true
 	}
+	// A table row per line is pleasant to read and cheap for a source file, but a
+	// million blank lines would be neither. Past the cap the page falls back to a
+	// preformatted block.
+	const maxNumberedLines = 5000
+	lines := strings.Split(content, "\n")
+	lineCut := false
+	if len(lines) > maxNumberedLines {
+		lines = lines[:maxNumberedLines]
+		lineCut = true
+	}
+	// Highlight the same bytes the table would show. A language we cannot name
+	// stays plain, which is better than guessing wrong about its grammar.
+	var highlighted template.HTML
+	if !binary && !isMarkdown(p) {
+		highlighted = highlightCode(p, strings.Join(lines, "\n"))
+	}
 	// Markdown is the one thing a reader expects to see rendered; everything else
 	// is shown as bytes in a <pre>, which is what a source file is.
 	var rendered template.HTML
@@ -373,9 +393,12 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		Markdown  template.HTML
 		Binary    bool
 		Truncated bool
+		LineCut   bool
+		Lines     []string
+		Highlight template.HTML
 		Size      int64
 		Crumbs    []crumb
-	}{w.page(r, m.Name+" · "+p), m.Name, ref, p, content, rendered, binary, truncated, int64(len(data)), crumbs(p)}, 0)
+	}{w.page(r, m.Name+" · "+p), m.Name, ref, p, content, rendered, binary, truncated, lineCut, lines, highlighted, int64(len(data)), crumbs(p)}, 0)
 }
 
 func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,49 @@
+{{define "activity"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "activity")}}
+
+<div class="page-head">
+  <div>
+    <h1>Activity</h1>
+    <p class="page-sub">Commits, issues, changes, releases, and runs in one stream.</p>
+  </div>
+</div>
+
+{{template "activity_feed" .}}
+{{template "footer" .}}
+{{end}}
+
+{{define "activity_feed"}}
+<div id="activity-feed">
+  <div class="chips" hx-boost="true" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
+    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/r/{{.Name}}/activity?kind=all">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Kind "commit"}} active{{end}}" href="/r/{{.Name}}/activity?kind=commits">{{icon "git-commit-horizontal"}}Commits</a>
+    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/r/{{.Name}}/activity?kind=issues">{{icon "circle-dot"}}Issues</a>
+    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/r/{{.Name}}/activity?kind=changes">{{icon "git-pull-request"}}Changes</a>
+    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/r/{{.Name}}/activity?kind=releases">{{icon "tag"}}Releases</a>
+    <a class="chip{{if eq .Kind "run"}} active{{end}}" href="/r/{{.Name}}/activity?kind=runs">{{icon "play"}}Runs</a>
+  </div>
+
+  {{if .Events}}
+  <div class="activity-list">
+    {{range .Events}}
+    <article class="activity-event">
+      <span class="activity-icon {{.Kind}}" aria-hidden="true">{{icon .Icon}}</span>
+      <div class="activity-body">
+        <a class="activity-title" href="{{.URL}}">{{.Title}}</a>
+        <div class="activity-meta">
+          {{.Detail}}{{if .Actor}} · {{.Actor}}{{end}} · {{since .Time.Unix}}
+          {{if .Badge}} · <span class="status {{.BadgeClass}}">{{.Badge}}</span>{{end}}
+        </div>
+      </div>
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p>No activity yet.</p>
+    <p class="muted">Push a commit, open an issue, or queue a run.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

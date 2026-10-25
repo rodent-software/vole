@@ -1,0 +1,172 @@
+# UI plan
+
+Working notes for Vole's web surface. Decisions here are the brief; change them
+deliberately rather than by drift.
+
+## Direction
+
+- **Compact, not sparse.** Take Linear's information density and restraint.
+  Avoid GitHub's whitespace-heavy chrome; avoid Sourcehut's bareness. A row of
+  data should be readable at a glance, and a page should fit on one screen when
+  it can.
+- **Dark only for now.** Every colour comes from a custom property on `:root`.
+  A light theme is a second block of variables, not a rewrite.
+- **Server rendered.** Go `html/template` produces the page. HTMX is the default
+  dynamic layer, vendored into the binary; JavaScript remains for passkeys,
+  clipboard copy, and rich widgets such as the label/assignee token input.
+  No SPA, no client-side router, no npm build.
+- **Progressive enhancement.** Forms keep a normal `method`/`action` fallback.
+  Handlers answer a fragment when `HX-Request: true` and a redirect otherwise.
+- **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
+  type, radius, and spacing in tokens so a real identity is a token swap.
+- **Single tenant.** No organisation/workspace switcher. The global bar has
+  three destinations; the repository owns its own horizontal tabs.
+
+## Navigation model
+
+Global bar (slim): `Repositories` · `Runners` · account/login.
+
+Repository header: name, then horizontal tabs directly beneath it:
+
+`Overview` · `Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
+
+No sidebar. A sidebar only pays for its width when there are many persistent
+destinations; here the repository has seven, and they fit on one row at desktop
+widths. On narrow screens the row scrolls horizontally rather than collapsing
+into a menu.
+
+Overview is the project page: README in the main column; recent commits, recent
+runs, releases, contributors, languages, and size in the sidebar. Activity is the
+chronological feed: commits, issues, changes, releases, and runs with type
+filters. Code is the file browser. Settings appears once the page exists and the
+viewer has an admin role.
+
+## Surfaces
+
+Status: `done` exists today · `wip` in progress · `todo` missing.
+
+### Global
+
+- done — repository list (`/`)
+- done — login, registration, enrollment link
+- done — account (display name, keys, passkeys, sessions)
+- done — runners and queue
+- todo — styled 404 / 500 pages everywhere
+- todo — search across visible repositories
+- todo — instance-wide activity feed on the home page (after the repo feed)
+- todo — instance admin: users, invites, keys, repos, permissions
+- todo — health/status page (currently JSON at `/healthz`)
+
+### Repository
+
+- done — code tab, tree, blob with line numbers, raw
+- done — commit history, commit view, parent links, diff
+- done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
+- done — changes list/detail, discussion composer, approvals, inline-comment markers, close/reopen
+- done — releases list/detail, artifacts, archives
+- done — locks
+- done — run detail, log, artifacts
+- done — runs list per repository (`/r/{name}/runs`) with status filters
+- done — repository activity feed on `/r/{name}/activity`: commits, issues,
+  changes, releases, runs, type filters, and HTMX fragment updates
+- todo — activity events from metadata-log state changes (closed/reopened),
+  actor filter, and assignee filter
+- todo — repository settings: description, default branch, ACL, visibility,
+  danger zone
+- todo — compare view (`/r/{name}/compare/{base}...{head}`)
+- todo — file history and blame
+- todo — syntax highlighting in the blob view
+- todo — language-aware file icons
+- todo — code search within a repository
+- todo — release create/edit from the browser (today CLI/tag push)
+- done — inline review comments on diff lines; the marker appears on the next
+  page load
+
+### CI
+
+- done — runner list, queue, run detail/log/artifacts
+- todo — workflow/job list per repository
+- todo — rerun/cancel from the browser (only if the queue model supports it)
+
+## Slice order
+
+1. ~~**Foundations**~~ — embedded template files, tokenised CSS, slim shell,
+   repo tabs, styled not-found.
+2. **Code browsing** — overview/code split, stats, contributors, runs list,
+   tree, line-numbered blobs, commit/diff. Syntax highlighting remains.
+3. **Issues and changes** — done: list/detail layout, composer, filters,
+   close/reopen, discussion. Remaining: label/assignee triage, writing inline
+   review comments.
+4. **Activity and settings** — repository activity feed, repository settings,
+   ACL editor.
+5. **Instance admin** — users, invitations, keys, repositories, permissions.
+6. **CI** — workflow/job list, rerun/cancel.
+7. **Polish** — search, responsive pass, accessibility pass, light theme,
+   empty states, pagination.
+
+## Dynamic layer
+
+HTMX 2.0.11 is pinned at `server/web/static/htmx.min.js` (Zero-Clause BSD,
+license beside it). It is served from the embedded static assets and loaded on
+every page. Interactions are converted one flow at a time:
+
+- done — issue close/reopen, labels, assignees, and comments update their
+  section in place. Labels and assignees save on token change; there is no
+  visible save button.
+- done — change approve/close updates the sidebar, and comments update the
+  discussion fragment.
+- done — Issues and Changes filters swap their list fragment and push the URL.
+- done — repository activity feed swaps its event fragment for type filters and
+  pushes the URL.
+- done — diff lines link to an anchored review composer; posted anchors are
+  stored with the reviewed blob.
+
+The token input and passkey ceremonies stay custom JavaScript: HTMX moves HTML
+from the server, it does not manage client-side chip state or credential APIs.
+
+## Activity feed
+
+No notification table and no per-user inbox. The feed is derived from Git, the
+metadata branch, tags, and the run queue. Events carry a type, time, actor,
+title, link, and (for issue/change events) assignees so the same feed can later
+be filtered by assignee.
+
+Repository feed is done on `/r/{name}/activity`; Overview stays the project
+summary. The home page will become the instance-wide feed over visible
+repositories. State changes such as closed and reopened need the metadata branch
+log; the first feed covers creation, comments, approvals, commits, releases, and
+runs.
+
+## Admin scope
+
+Instance admin covers the operations that are currently CLI-only:
+
+- users: create by invitation, retire, grant/revoke admin; inspect/revoke keys
+  and sessions
+- repositories: create, rename, delete
+- per-repository ACL: set roles, default role, approvals, checks, runners
+
+The web admin will not ask an admin to paste a user's SSH key. Account creation
+uses the existing `identity.CreateWithInvite` path and returns a one-time
+enrollment link; browser auth must be enabled for that link to work.
+
+Repository admins still own repository settings (description, default branch,
+visibility, danger zone). Every admin write uses the existing stores, CSRF, and
+the audit log; the web is a second surface over the same operations, not a
+second implementation.
+
+## Icons
+
+Icons are Lucide 0.468.0 SVGs (ISC, license at `server/web/static/lucide.LICENSE`),
+stored as path data in `server/web/icons.go` and rendered inline with
+`{{icon "name"}}`. No icon font, no CDN, no network request; they inherit
+`currentColor` and size with the surrounding text. A test checks that every icon
+named in a template exists.
+
+## Rules
+
+- Every state-changing form carries the CSRF hidden input.
+- A private repository answers 404, never 403.
+- No inline CSS or JS in templates; assets live in `server/web/static/`.
+- Tables are for tabular data; navigation and page chrome are not tables.
+- Test the page at 1440, 1024, and 390 px wide before calling it done.

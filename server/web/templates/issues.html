@@ -1,0 +1,247 @@
+{{define "issues"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "issues")}}
+
+<div class="page-head">
+  <div>
+    <h1>Issues</h1>
+    <p class="page-sub">{{.Open}} open · {{.Closed}} closed · {{.Total}} total</p>
+  </div>
+  {{if .CanDiscuss}}<a class="button" href="/r/{{.Name}}/issues/new">{{icon "plus"}}New issue</a>{{end}}
+</div>
+
+{{template "issue_list" .}}
+{{template "footer" .}}
+{{end}}
+
+{{define "issue_list"}}
+<div id="issue-list">
+<div class="chips" hx-boost="true" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">
+  <a class="chip{{if eq .State "open"}} active{{end}}" href="/r/{{.Name}}/issues?state=open{{if .Filter.Query}}&amp;q={{urlquery .Filter.Query}}{{end}}{{if .Filter.Label}}&amp;label={{urlquery .Filter.Label}}{{end}}{{if .Filter.Assignee}}&amp;assignee={{urlquery .Filter.Assignee}}{{end}}">Open <span class="chip-count">{{.Open}}</span></a>
+  <a class="chip{{if eq .State "closed"}} active{{end}}" href="/r/{{.Name}}/issues?state=closed{{if .Filter.Query}}&amp;q={{urlquery .Filter.Query}}{{end}}{{if .Filter.Label}}&amp;label={{urlquery .Filter.Label}}{{end}}{{if .Filter.Assignee}}&amp;assignee={{urlquery .Filter.Assignee}}{{end}}">Closed <span class="chip-count">{{.Closed}}</span></a>
+  <a class="chip{{if eq .State "all"}} active{{end}}" href="/r/{{.Name}}/issues?state=all{{if .Filter.Query}}&amp;q={{urlquery .Filter.Query}}{{end}}{{if .Filter.Label}}&amp;label={{urlquery .Filter.Label}}{{end}}{{if .Filter.Assignee}}&amp;assignee={{urlquery .Filter.Assignee}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
+</div>
+
+<form method="get" action="/r/{{.Name}}/issues" class="filters" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">
+  <input type="hidden" name="state" value="{{.State}}">
+  <input name="q" type="text" placeholder="Search title and body" value="{{.Filter.Query}}">
+  {{if .Labels}}
+  <span class="filter-label">Labels:</span>
+  <select name="label" aria-label="Label">
+    <option value="">all labels</option>
+    {{range .Labels}}<option value="{{.}}"{{if eq . $.Filter.Label}} selected{{end}}>{{.}}</option>{{end}}
+  </select>
+  {{end}}
+  {{if .Assignees}}
+  <span class="filter-label">Assignees:</span>
+  <select name="assignee" aria-label="Assignee">
+    <option value="">all assignees</option>
+    {{range .Assignees}}<option value="{{.}}"{{if eq . $.Filter.Assignee}} selected{{end}}>@{{.}}</option>{{end}}
+  </select>
+  {{end}}
+  <button type="submit">{{icon "sliders-horizontal"}}Filter</button>
+  {{if .Filtered}}<a href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">clear</a>{{end}}
+</form>
+
+{{if .Issues}}
+<div class="panel">
+<table class="issue-list">
+  <thead>
+    <tr><th>Status</th><th>Issue</th><th>Author</th><th>Replies</th><th>Age</th></tr>
+  </thead>
+  <tbody>
+  {{range .Issues}}
+  <tr>
+    <td class="fit"><span class="state {{.State}}">{{.State}}</span></td>
+    <td>
+      <a class="row-title" href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>
+      <div class="row-meta">
+        <span class="sha">#{{short .ID}}</span>
+        {{range .Labels}}<span class="label">{{.}}</span>{{end}}
+        {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a>{{end}}
+      </div>
+    </td>
+    <td class="muted nowrap">{{who .Author}}</td>
+    <td class="muted">{{.Comments}}</td>
+    <td class="muted nowrap">{{since .Created.Unix}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if and (eq .State "open") .Closed}}
+<div class="empty-state">
+  <p>No open issues. {{.Closed}} closed.</p>
+  <a href="/r/{{.Name}}/issues?state=closed" hx-get="/r/{{.Name}}/issues?state=closed" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">View closed issues</a>
+</div>
+{{else if .Filtered}}
+<div class="empty-state">
+  <p>No issues match this filter.</p>
+  <a href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">Clear filters</a>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>No issues yet.</p>
+  <p class="muted">From a clone of this repository:</p>
+  <pre>vole issue new --title "..." -m "..."</pre>
+  <p class="muted">An issue is also just a file on the <code>vole</code> branch:
+  <code>issues/&lt;ulid&gt;/issue.md</code> — frontmatter with the title, state and labels,
+  then the body as markdown.</p>
+</div>
+{{end}}
+</div>
+{{end}}
+
+{{define "issue_state"}}
+<section id="issue-state">
+  <h2>{{icon "circle-dot"}}State</h2>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <p><span class="state {{.Issue.State}}">{{.Issue.State}}</span></p>
+  {{if .CanClose}}
+  <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/state" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/state" hx-target="#issue-state" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="state" value="{{if eq .Issue.State "open"}}closed{{else}}open{{end}}">
+    <button class="secondary" type="submit">{{if eq .Issue.State "open"}}{{icon "circle-x"}}Close issue{{else}}{{icon "rotate-ccw"}}Reopen issue{{end}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+
+{{define "issue_labels"}}
+<section id="issue-labels">
+  <h2>{{icon "tag"}}Labels</h2>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .CanEditLabels}}
+  <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/labels" class="label-form" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/labels" hx-target="#issue-labels" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "token_input" (tokenPicker .Issue.Labels .AllLabels "labels" "label" "Add labels…")}}
+    <noscript><div class="form-actions"><button class="secondary" type="submit">{{icon "check"}}Save labels</button></div></noscript>
+  </form>
+  {{else}}
+  {{if .Issue.Labels}}
+  <div class="label-row">{{range .Issue.Labels}}<span class="label">{{.}}</span>{{end}}</div>
+  {{else}}
+  <p class="muted">No labels.</p>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{define "issue_assignees"}}
+<section id="issue-assignees">
+  <h2>{{icon "users"}}Assignees</h2>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .CanEditAssignees}}
+  <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/assignees" class="label-form" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/assignees" hx-target="#issue-assignees" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "token_input" (tokenPicker .Issue.Assignees .Assignable "assignees" "assignee" "Add assignees…")}}
+    <noscript><div class="form-actions"><button class="secondary" type="submit">{{icon "check"}}Save assignees</button></div></noscript>
+  </form>
+  {{else}}
+  {{if .Issue.Assignees}}
+  <div class="label-row">{{range .Issue.Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a>{{end}}</div>
+  {{else}}
+  <p class="muted">No assignees.</p>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{define "issue_thread"}}
+<div id="issue-thread">
+{{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
+<h2>{{icon "message-square"}}Comments <span class="muted">({{len .Comments}})</span></h2>
+{{range .Comments}}
+<article class="comment" id="c-{{.ID}}">
+  <header class="comment-head">
+    <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
+    <span class="comment-author">{{who .Author}}</span>
+    <span class="muted">{{since .Created.Unix}}</span>
+    {{if .Anchor}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side){{if not .Current}} · <span class="conflict">the file has changed since this comment</span>{{end}}</span>{{end}}
+  </header>
+  <div class="comment-body md">{{.Body}}</div>
+</article>
+{{else}}
+<p class="muted">No comments yet. From a clone of this repository:
+<code>vole issue comment {{.Issue.ID}} -m "..."</code></p>
+{{end}}
+
+{{if .CanDiscuss}}
+<form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/comments" class="form-block" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/comments" hx-target="#issue-thread" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Comment <textarea name="body" required placeholder="Leave a comment. Markdown is welcome."></textarea></label>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
+</form>
+{{end}}
+
+</div>
+{{end}}
+
+{{define "issue"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "issues")}}
+
+<div class="page-head">
+  <div>
+    <h1>{{.Issue.Title}}</h1>
+    <p class="page-sub">
+      <span class="state {{.Issue.State}}">{{.Issue.State}}</span>
+      · <span class="sha">#{{short .Issue.ID}}</span>
+      · opened by {{who .Issue.Author}} {{since .Issue.Created.Unix}}
+    </p>
+  </div>
+</div>
+
+<div class="thread">
+  <div class="thread-main">
+    <article class="comment">
+      <header class="comment-head">
+        <span class="avatar c{{tone .Issue.Author}}" aria-hidden="true">{{initial (who .Issue.Author)}}</span>
+        <span class="comment-author">{{who .Issue.Author}}</span>
+        <span class="muted">opened this {{since .Issue.Created.Unix}}</span>
+      </header>
+      <div class="comment-body md">
+        {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
+      </div>
+    </article>
+
+    {{template "issue_thread" .}}
+
+    {{if .Backlinks}}
+    <h2>{{icon "git-branch"}}Referenced in commits</h2>
+    <div class="panel">
+      <table>
+        <tbody>
+        {{range .Backlinks}}
+        <tr>
+          <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+          <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+          <td class="muted">{{.Author}}</td>
+          <td class="muted nowrap">{{since .When}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+  </div>
+
+  <aside class="thread-side">
+    {{template "issue_state" .}}
+    {{template "issue_labels" .}}
+    {{template "issue_assignees" .}}
+
+    <section>
+      <h2>{{icon "info"}}Details</h2>
+      <dl class="meta-list">
+        <dt>Author</dt><dd>{{who .Issue.Author}}</dd>
+        <dt>Opened</dt><dd>{{since .Issue.Created.Unix}}</dd>
+        <dt>Reference</dt><dd class="sha">#{{short .Issue.ID}}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{{template "footer" .}}
+{{end}}
