@@ -33,6 +33,9 @@ type activityEvent struct {
 	// Assignees is kept on issue events so a filter can narrow the feed to
 	// "things assigned to me" without changing the event source.
 	Assignees []string
+	// Repo is set only by the instance-wide feed, so an event row can name the
+	// repository it came from without every repository page repeating itself.
+	Repo string
 }
 
 type activityActor struct {

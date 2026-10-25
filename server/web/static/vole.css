@@ -1730,3 +1730,19 @@ textarea:focus-visible {
 .blame td.blame-meta .sha { font-size: 11px; }
 .blame td.ln { width: 6ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: 11px; }
 .blame td.code { font-family: var(--mono); font-size: 12px; white-space: pre; }
+
+/* Home: the instance feed is the main column and the repository list is a
+   compact index beside it. On narrow screens the list comes first. */
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; }
+.home-side { position: sticky; top: 60px; }
+.home-side h2 { margin-top: 0; }
+.side-search { margin: 0 0 8px; }
+.side-search input[type="search"] { width: 100%; max-width: none; }
+.repo-side .side-row { display: block; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.repo-side .side-row:last-child { border-bottom: 0; }
+.repo-side .row-title { display: block; }
+.repo-side .muted { display: block; font-size: 11.5px; margin-top: 1px; }
+@media (max-width: 900px) {
+  .home { grid-template-columns: 1fr; }
+  .home-side { position: static; order: -1; }
+}

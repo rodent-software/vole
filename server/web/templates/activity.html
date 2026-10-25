@@ -43,20 +43,7 @@
   </form>
 
   {{if .Events}}
-  <div class="activity-list">
-    {{range .Events}}
-    <article class="activity-event">
-      <span class="activity-icon {{.Kind}}" aria-hidden="true">{{icon .Icon}}</span>
-      <div class="activity-body">
-        <a class="activity-title" href="{{.URL}}">{{.Title}}</a>
-        <div class="activity-meta">
-          {{.Detail}}{{if .Actor}} · {{.Actor}}{{end}} · {{since .Time.Unix}}
-          {{if .Badge}} · <span class="status {{.BadgeClass}}">{{.Badge}}</span>{{end}}
-        </div>
-      </div>
-    </article>
-    {{end}}
-  </div>
+{{template "activity_events" .}}
   {{else}}
   <div class="empty-state">
     {{if or .Actor .Assignee}}
@@ -67,6 +54,23 @@
     <p class="muted">Push a commit, open an issue, or queue a run.</p>
     {{end}}
   </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "activity_events"}}
+<div class="activity-list">
+  {{range .Events}}
+  <article class="activity-event">
+    <span class="activity-icon {{.Kind}}" aria-hidden="true">{{icon .Icon}}</span>
+    <div class="activity-body">
+      <a class="activity-title" href="{{.URL}}">{{.Title}}</a>
+      <div class="activity-meta">
+        {{if .Repo}}<a href="/r/{{.Repo}}">{{.Repo}}</a> · {{end}}{{.Detail}}{{if .Actor}} · {{.Actor}}{{end}} · {{since .Time.Unix}}
+        {{if .Badge}} · <span class="status {{.BadgeClass}}">{{.Badge}}</span>{{end}}
+      </div>
+    </div>
+  </article>
   {{end}}
 </div>
 {{end}}

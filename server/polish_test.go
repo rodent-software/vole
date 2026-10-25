@@ -123,3 +123,36 @@ func TestCodeSearchFindsNamesAndContents(t *testing.T) {
 		t.Fatalf("unknown ref = %d, want an empty search page", code)
 	}
 }
+
+func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "public\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("public push: %s", errs)
+	}
+
+	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secret); err != nil {
+		t.Fatal(err)
+	}
+	privateWork := workRepo(t, map[string]string{"hidden.md": "private\n"})
+	if _, errs, err := runGit(t, privateWork, "commit", "--allow-empty", "-qm", "private-marker"); err != nil {
+		t.Fatalf("private commit: %s", errs)
+	}
+	if _, errs, err := f.git(privateWork, "push", f.sshURL("secret"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("private push: %s", errs)
+	}
+
+	_, body := f.get("/")
+	if !strings.Contains(body, "initial") || !strings.Contains(body, `href="/r/demo"`) {
+		t.Fatalf("home feed does not show the public repository:\n%s", body)
+	}
+	if strings.Contains(body, "private-marker") || strings.Contains(body, `href="/r/secret"`) {
+		t.Fatalf("home feed leaked a private repository:\n%s", body)
+	}
+}

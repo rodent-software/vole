@@ -1,16 +1,17 @@
 {{define "index"}}
 {{template "header" .}}
+{{if .Query}}
 <div class="page-head">
   <div class="page-head-main">
     <h1>Repositories</h1>
-    <p class="page-sub">{{if .Query}}Matches for “{{.Query}}”{{else}}Every repository you can read{{end}}</p>
+    <p class="page-sub">Matches for “{{.Query}}”</p>
   </div>
 </div>
 
 <form class="filters" method="get" action="/" role="search">
   <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
   <button type="submit">{{icon "search"}}Search</button>
-  {{if .Query}}<a href="/">clear</a>{{end}}
+  <a href="/">clear</a>
 </form>
 
 {{if .Repos}}
@@ -28,16 +29,55 @@
   </tbody>
 </table>
 </div>
-{{else if .Query}}
+{{else}}
 <div class="empty-state">
   <p>No repositories match “{{.Query}}”.</p>
   <p class="muted">Search looks at repository names and descriptions. Private repositories you cannot read are not included.</p>
   <a href="/">Clear the search</a>
 </div>
+{{end}}
 {{else}}
-<div class="empty-state">
-  <p>No repositories yet.</p>
-  <p class="muted">An instance admin can create one.{{if .InstanceAdmin}} <a href="/admin/repos/new">Create a repository</a>.{{end}}</p>
+<div class="home">
+  <section class="home-main">
+    <div class="page-head">
+      <div class="page-head-main">
+        <h1>Recent activity</h1>
+        <p class="page-sub">Across every repository you can read.</p>
+      </div>
+    </div>
+    {{if .Events}}
+    {{template "activity_events" .}}
+    {{else if .Repos}}
+    <div class="empty-state">
+      <p>No activity yet.</p>
+      <p class="muted">Push a commit, open an issue, or queue a run in one of the repositories.</p>
+    </div>
+    {{else}}
+    <div class="empty-state">
+      <p>No repositories yet.</p>
+      <p class="muted">An instance admin can create one.{{if .InstanceAdmin}} <a href="/admin/repos/new">Create a repository</a>.{{end}}</p>
+    </div>
+    {{end}}
+  </section>
+
+  <aside class="home-side">
+    <h2>Repositories</h2>
+    <form class="side-search" method="get" action="/" role="search">
+      <input type="search" name="q" placeholder="Search repositories" aria-label="Search repositories">
+    </form>
+    {{if .Repos}}
+    <div class="side-list repo-side">
+      {{range .Repos}}
+      <a class="side-row" href="/r/{{.Name}}">
+        <span class="row-title">{{.Name}}</span>
+        {{if .Description}}<span class="muted">{{.Description}}</span>{{end}}
+      </a>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="muted">No repositories.</p>
+    {{end}}
+  </aside>
 </div>
 {{end}}
 {{template "footer" .}}

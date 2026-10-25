@@ -69,7 +69,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   recovered into it, and the detail is logged rather than rendered
 - done — search across visible repositories, by name and description, in the
   chrome and on the index page
-- todo — instance-wide activity feed on the home page (after the repo feed)
+- done — instance-wide activity feed on the home page, merged from every
+  repository the viewer can read, with the repository named on each event
 - done — instance admin: repository creation and access rules, users,
   invitations, admin grants, keys, and sessions
 - todo — health/status page (currently JSON at `/healthz`)
@@ -166,11 +167,12 @@ title, link, and (for issue/change events) assignees, so the same feed can be
 filtered by actor and assignee.
 
 Repository feed is done on `/r/{name}/activity`; Overview stays the project
-summary. The home page will become the instance-wide feed over visible
-repositories. State changes such as closed and reopened come from the metadata
-branch log, which carries a canonical `issue: <id> <state>` and
-`request: <id> <state>` subject. The feed covers creation, comments, approvals,
-state changes, commits, releases, and runs.
+summary. The home page is the instance-wide feed over visible repositories, with
+the repository named on each event and the repository list beside it. State
+changes such as closed and reopened come from the metadata branch log, which
+carries a canonical `issue: <id> <state>` and `request: <id> <state>` subject.
+The feed covers creation, comments, approvals, state changes, commits, releases,
+and runs.
 
 ## Admin scope
 

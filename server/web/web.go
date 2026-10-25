@@ -245,11 +245,39 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	page := w.page(r, "Repositories")
 	page.Query = query
+	var events []activityEvent
+	if query == "" {
+		events = w.instanceActivity(visible)
+	}
 	w.render(rw, "index", struct {
 		Page
-		Repos []index.Entry
-		Query string
-	}{page, visible, query}, 0)
+		Repos  []index.Entry
+		Query  string
+		Events []activityEvent
+	}{page, visible, query, events}, 0)
+}
+
+// instanceActivity merges the visible repositories' feeds. It is intentionally
+// bounded after the merge: a single-tenant instance has few repositories, and a
+// per-repository cap would hide a quiet repository's only event.
+func (w *Web) instanceActivity(entries []index.Entry) []activityEvent {
+	const limit = 50
+	var events []activityEvent
+	for _, e := range entries {
+		m, err := w.Repos.Open(e.Name)
+		if err != nil {
+			continue
+		}
+		for _, ev := range w.repoActivity(m, "", "", "").Events {
+			ev.Repo = m.Name
+			events = append(events, ev)
+		}
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].Time.After(events[j].Time) })
+	if len(events) > limit {
+		events = events[:limit]
+	}
+	return events
 }
 
 // open resolves a repository for the viewer, answering 404 when it is missing
