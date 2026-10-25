@@ -66,6 +66,26 @@ func CreateIssue(g *git.Repo, iss *Issue, author string) error {
 
 // Update applies mutate to an existing issue and commits the result.
 func UpdateIssue(g *git.Repo, id string, mutate func(*Issue) error, actor string) (*Issue, error) {
+	return updateIssue(g, id, mutate, actor, "issue: update "+id)
+}
+
+// SetIssueState closes or reopens an issue with a log subject that names the
+// state, so the activity feed can derive state changes from the metadata branch
+// without diffing every historical issue file.
+func SetIssueState(g *git.Repo, id, state, actor string) (*Issue, error) {
+	if state != "open" && state != "closed" {
+		return nil, fmt.Errorf("issues: state must be open or closed")
+	}
+	return updateIssue(g, id, func(iss *Issue) error {
+		if iss.State == state {
+			return ErrNoChange
+		}
+		iss.State = state
+		return nil
+	}, actor, fmt.Sprintf("issue: %s %s", id, state))
+}
+
+func updateIssue(g *git.Repo, id string, mutate func(*Issue) error, actor, message string) (*Issue, error) {
 	list, err := LoadIssues(g, Ref)
 	if err != nil {
 		return nil, err
@@ -97,7 +117,7 @@ func UpdateIssue(g *git.Repo, id string, mutate func(*Issue) error, actor string
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		files[base+issueName] = raw
 		return nil
-	}, fmt.Sprintf("issue: update %s", target.ID), actorOr(actor, target.Author))
+	}, message, actorOr(actor, target.Author))
 	if err != nil {
 		return nil, err
 	}

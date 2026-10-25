@@ -625,13 +625,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "you do not have permission to change this issue", http.StatusForbidden)
 		return
 	}
-	_, err = metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
-		if iss.State == state {
-			return metadata.ErrNoChange
-		}
-		iss.State = state
-		return nil
-	}, pr.account.Name)
+	_, err = metadata.SetIssueState(m.Git(), id, state, pr.account.Name)
 	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
 		w.serverError(rw, r, "cannot change the issue: "+err.Error())
 		return

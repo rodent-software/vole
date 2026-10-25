@@ -16,13 +16,31 @@
 {{define "activity_feed"}}
 <div id="activity-feed">
   <div class="chips" hx-boost="true" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
-    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/r/{{.Name}}/activity?kind=all">{{icon "activity"}}All</a>
-    <a class="chip{{if eq .Kind "commit"}} active{{end}}" href="/r/{{.Name}}/activity?kind=commits">{{icon "git-commit-horizontal"}}Commits</a>
-    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/r/{{.Name}}/activity?kind=issues">{{icon "circle-dot"}}Issues</a>
-    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/r/{{.Name}}/activity?kind=changes">{{icon "git-pull-request"}}Changes</a>
-    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/r/{{.Name}}/activity?kind=releases">{{icon "tag"}}Releases</a>
-    <a class="chip{{if eq .Kind "run"}} active{{end}}" href="/r/{{.Name}}/activity?kind=runs">{{icon "play"}}Runs</a>
+    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/r/{{.Name}}/activity?kind=all{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Kind "commit"}} active{{end}}" href="/r/{{.Name}}/activity?kind=commits{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "git-commit-horizontal"}}Commits</a>
+    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/r/{{.Name}}/activity?kind=issues{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "circle-dot"}}Issues</a>
+    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/r/{{.Name}}/activity?kind=changes{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "git-pull-request"}}Changes</a>
+    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/r/{{.Name}}/activity?kind=releases{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "tag"}}Releases</a>
+    <a class="chip{{if eq .Kind "run"}} active{{end}}" href="/r/{{.Name}}/activity?kind=runs{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "play"}}Runs</a>
   </div>
+
+  <form class="filters" method="get" action="/r/{{.Name}}/activity" hx-get="/r/{{.Name}}/activity" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
+    <input type="hidden" name="kind" value="{{.Kind}}">
+    <span class="filter-label">Actor</span>
+    <select name="actor" aria-label="Filter by actor">
+      <option value="">Anyone</option>
+      {{range .Actors}}<option value="{{.Name}}"{{if eq .Name $.Actor}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+    {{if .Assignees}}
+    <span class="filter-label">Assignee</span>
+    <select name="assignee" aria-label="Filter by assignee">
+      <option value="">Anyone</option>
+      {{range .Assignees}}<option value="{{.}}"{{if eq . $.Assignee}} selected{{end}}>{{who .}}</option>{{end}}
+    </select>
+    {{end}}
+    <button type="submit" class="secondary">{{icon "sliders-horizontal"}}Filter</button>
+    {{if or .Actor .Assignee}}<a class="button secondary" href="/r/{{.Name}}/activity{{if .Kind}}?kind={{.Kind}}{{end}}">{{icon "x"}}Clear</a>{{end}}
+  </form>
 
   {{if .Events}}
   <div class="activity-list">
@@ -41,8 +59,13 @@
   </div>
   {{else}}
   <div class="empty-state">
+    {{if or .Actor .Assignee}}
+    <p>No activity matches these filters.</p>
+    <p class="muted">Clear the filters or choose another type.</p>
+    {{else}}
     <p>No activity yet.</p>
     <p class="muted">Push a commit, open an issue, or queue a run.</p>
+    {{end}}
   </div>
   {{end}}
 </div>

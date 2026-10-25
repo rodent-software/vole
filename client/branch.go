@@ -228,6 +228,31 @@ func (b *Branch) ApplyIssue(id string, mutate func(*metadata.Issue) error, actor
 	return updated, nil
 }
 
+// SetIssueState closes or reopens one issue. It is a dedicated path rather than
+// ApplyIssue so the metadata commit names the state, which is what the activity
+// feed reads.
+func (b *Branch) SetIssueState(id, state, actor string, noPush bool) (*metadata.Issue, error) {
+	var updated *metadata.Issue
+	reapply := func() error {
+		var uerr error
+		updated, uerr = metadata.SetIssueState(b.Repo, id, state, actor)
+		if errors.Is(uerr, metadata.ErrNoChange) {
+			return nil
+		}
+		return uerr
+	}
+	if err := reapply(); err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, nil
+	}
+	if err := b.CommitAndPush(noPush, reapply); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
 // ResolveCommentID turns a typed comment id into a full one, the way
 // ResolveIssueID does for issues: a prefix has to work or printed ids are unusable.
 func (b *Branch) ResolveCommentID(issueID, given string) (string, error) {

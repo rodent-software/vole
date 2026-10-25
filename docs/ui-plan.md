@@ -85,7 +85,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — runs list per repository (`/r/{name}/runs`) with status filters
 - done — repository activity feed on `/r/{name}/activity`: commits, issues,
   changes, releases, runs, type filters, and HTMX fragment updates
-- todo — activity events from metadata-log state changes (closed/reopened),
+- done — activity events from metadata-log state changes (closed/reopened),
   actor filter, and assignee filter
 - done — repository settings: description, default branch, visibility
 - done — danger zone: rename and delete with typed confirmation
@@ -115,10 +115,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 3. **Issues and changes** — done: list/detail layout, composer, filters,
    close/reopen, discussion, label/assignee triage, writing inline review
    comments.
-4. **Activity and settings** — repository activity feed, repository settings
-   (description, default branch, visibility, danger zone), and the
-   instance-admin ACL editor are done. Remaining: metadata-backed close/reopen
-   events.
+4. **Activity and settings** — done: repository activity feed with state
+   changes and actor/assignee filters, repository settings (description, default
+   branch, visibility, danger zone), and the instance-admin ACL editor.
 5. **Instance admin** — access rules are done at
    `/admin/repos/{name}/access`, and rename/delete live in repository settings.
    Remaining: users, invitations, keys, and repository create.
@@ -154,14 +153,15 @@ from the server, it does not manage client-side chip state or credential APIs.
 
 No notification table and no per-user inbox. The feed is derived from Git, the
 metadata branch, tags, and the run queue. Events carry a type, time, actor,
-title, link, and (for issue/change events) assignees so the same feed can later
-be filtered by assignee.
+title, link, and (for issue/change events) assignees, so the same feed can be
+filtered by actor and assignee.
 
 Repository feed is done on `/r/{name}/activity`; Overview stays the project
 summary. The home page will become the instance-wide feed over visible
-repositories. State changes such as closed and reopened need the metadata branch
-log; the first feed covers creation, comments, approvals, commits, releases, and
-runs.
+repositories. State changes such as closed and reopened come from the metadata
+branch log, which carries a canonical `issue: <id> <state>` and
+`request: <id> <state>` subject. The feed covers creation, comments, approvals,
+state changes, commits, releases, and runs.
 
 ## Admin scope
 

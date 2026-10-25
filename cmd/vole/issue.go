@@ -350,13 +350,7 @@ func cmdIssue(args []string) error {
 		if sub == "reopen" {
 			state = "open"
 		}
-		updated, err := c.ApplyIssue(id, func(i *metadata.Issue) error {
-			if i.State == state {
-				return metadata.ErrNoChange
-			}
-			i.State = state
-			return nil
-		}, author, noPush)
+		updated, err := c.SetIssueState(id, state, author, noPush)
 		if err != nil {
 			return err
 		}

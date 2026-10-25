@@ -8,6 +8,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,9 +30,30 @@ type activityEvent struct {
 	URL        string
 	Badge      string
 	BadgeClass string
-	// Assignees is kept on issue events so a later filter can narrow the feed to
+	// Assignees is kept on issue events so a filter can narrow the feed to
 	// "things assigned to me" without changing the event source.
 	Assignees []string
+}
+
+type activityActor struct {
+	Name  string
+	Label string
+}
+
+type activityFeed struct {
+	Events    []activityEvent
+	Assignees []string
+}
+
+type activityView struct {
+	Page
+	Name      string
+	Kind      string
+	Actor     string
+	Assignee  string
+	Actors    []activityActor
+	Assignees []string
+	Events    []activityEvent
 }
 
 func normalizeActivityKind(kind string) string {
@@ -50,9 +72,16 @@ func normalizeActivityKind(kind string) string {
 	return ""
 }
 
-func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
+func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityFeed {
 	g := m.Git()
 	var events []activityEvent
+
+	var stateChanges []metadata.StateChange
+	if kind == "" || kind == "issue" || kind == "change" {
+		stateChanges, _ = metadata.LoadStateChanges(g, 200)
+	}
+	issuesByID := map[string]*metadata.Issue{}
+	requestsByID := map[string]*metadata.Request{}
 
 	if kind == "" || kind == "commit" {
 		if commit, _ := g.RevParse(m.DefaultBranch); commit != "" {
@@ -60,7 +89,7 @@ func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
 				for _, c := range commits {
 					events = append(events, activityEvent{
 						Kind: "commit", Icon: "git-commit-horizontal",
-						Time: time.Unix(c.When, 0).UTC(), Actor: c.Author,
+						Time: time.Unix(c.When, 0).UTC(), Actor: c.Author, ActorName: c.Author,
 						Title: c.Subject, Detail: "committed",
 						URL: "/r/" + m.Name + "/commit/" + c.SHA,
 					})
@@ -72,6 +101,7 @@ func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
 	if kind == "" || kind == "issue" {
 		if issues, err := metadata.LoadIssues(g, metadata.Ref); err == nil {
 			for _, iss := range issues {
+				issuesByID[iss.ID] = iss
 				actor := w.who(iss.Author)
 				events = append(events, activityEvent{
 					Kind: "issue", Icon: "circle-dot", Time: iss.Created,
@@ -95,6 +125,7 @@ func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
 	if kind == "" || kind == "change" {
 		if requests, err := metadata.LoadRequests(g, metadata.Ref); err == nil {
 			for _, req := range requests {
+				requestsByID[req.ID] = req
 				events = append(events, activityEvent{
 					Kind: "change", Icon: "git-pull-request", Time: req.Created,
 					Actor: w.who(req.Author), ActorName: req.Author, Title: req.Title,
@@ -125,12 +156,46 @@ func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
 		}
 	}
 
+	// State changes come from the metadata log rather than the current files:
+	// a reopened issue is two events, and the file only knows the latest one.
+	for _, sc := range stateChanges {
+		switch sc.Kind {
+		case "issue":
+			if kind != "" && kind != "issue" {
+				continue
+			}
+			iss := issuesByID[sc.ID]
+			if iss == nil {
+				continue
+			}
+			events = append(events, activityEvent{
+				Kind: "issue", Icon: "circle-dot", Time: sc.Time,
+				Actor: w.who(sc.Actor), ActorName: sc.Actor, Title: iss.Title,
+				Detail: issueStateDetail(sc.State), URL: "/r/" + m.Name + "/issues/" + sc.ID,
+				Assignees: iss.Assignees,
+			})
+		case "request":
+			if kind != "" && kind != "change" {
+				continue
+			}
+			req := requestsByID[sc.ID]
+			if req == nil {
+				continue
+			}
+			events = append(events, activityEvent{
+				Kind: "change", Icon: "git-pull-request", Time: sc.Time,
+				Actor: w.who(sc.Actor), ActorName: sc.Actor, Title: req.Title,
+				Detail: requestStateDetail(sc.State), URL: "/r/" + m.Name + "/requests/" + sc.ID,
+			})
+		}
+	}
+
 	if kind == "" || kind == "release" {
 		if tags, err := g.Tags(); err == nil {
 			for _, t := range tags {
 				events = append(events, activityEvent{
 					Kind: "release", Icon: "tag", Time: time.Unix(t.When, 0).UTC(),
-					Actor: t.Tagger, Title: t.Name, Detail: "released",
+					Actor: t.Tagger, ActorName: t.Tagger, Title: t.Name, Detail: "released",
 					URL: "/r/" + m.Name + "/releases/" + t.Name,
 				})
 			}
@@ -161,10 +226,70 @@ func (w *Web) repoActivity(m *repo.Meta, kind string) []activityEvent {
 	sort.SliceStable(events, func(i, j int) bool {
 		return events[i].Time.After(events[j].Time)
 	})
+	assignees := activityAssignees(events)
+	if actor != "" || assignee != "" {
+		filtered := events[:0]
+		for _, e := range events {
+			if actor != "" && e.ActorName != actor {
+				continue
+			}
+			if assignee != "" && !slices.Contains(e.Assignees, assignee) {
+				continue
+			}
+			filtered = append(filtered, e)
+		}
+		events = filtered
+	}
 	if len(events) > activityLimit {
 		events = events[:activityLimit]
 	}
-	return events
+	return activityFeed{Events: events, Assignees: assignees}
+}
+
+func activityAssignees(events []activityEvent) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range events {
+		for _, a := range e.Assignees {
+			if a != "" && !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func issueStateDetail(state string) string {
+	if state == "closed" {
+		return "closed issue"
+	}
+	return "reopened issue"
+}
+
+func requestStateDetail(state string) string {
+	switch state {
+	case "closed":
+		return "closed change"
+	case "merged":
+		return "merged change"
+	}
+	return "reopened change"
+}
+
+func (w *Web) activityActors() []activityActor {
+	if w.Ident == nil {
+		return nil
+	}
+	var out []activityActor
+	for _, acct := range w.Ident.All() {
+		if !acct.Active() {
+			continue
+		}
+		out = append(out, activityActor{Name: acct.Name, Label: acct.Label()})
+	}
+	return out
 }
 
 // Activity serves the repository activity tab. It is separate from Overview so
@@ -176,14 +301,13 @@ func (w *Web) Activity(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := normalizeActivityKind(r.URL.Query().Get("kind"))
-	view := struct {
-		Page
-		Name   string
-		Kind   string
-		Events []activityEvent
-	}{
+	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
+	assignee := strings.TrimSpace(r.URL.Query().Get("assignee"))
+	feed := w.repoActivity(m, kind, actor, assignee)
+	view := activityView{
 		Page: w.page(r, m.Name+" · activity"), Name: m.Name, Kind: kind,
-		Events: w.repoActivity(m, kind),
+		Actor: actor, Assignee: assignee,
+		Actors: w.activityActors(), Assignees: feed.Assignees, Events: feed.Events,
 	}
 	if htmxRequest(r) {
 		w.render(rw, "activity_feed", view, 0)
