@@ -240,6 +240,7 @@ func (s *Server) routes() *http.ServeMux {
 	// More specific patterns above still win; this only catches the rest.
 	mux.HandleFunc("/{path...}", w.NotFoundPage)
 
+	mux.HandleFunc("GET /status", w.StatusPage)
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintf(rw, "ok\nusers=%d\n", s.Identity.Snapshot().Count)

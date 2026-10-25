@@ -73,7 +73,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   repository the viewer can read, with the repository named on each event
 - done — instance admin: repository creation and access rules, users,
   invitations, admin grants, keys, and sessions
-- todo — health/status page (currently JSON at `/healthz`)
+- done — health/status page at `/status`; `/healthz` stays the plain-text probe
 
 ### Repository
 
@@ -95,7 +95,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — compare view (`/r/{name}/compare/{base}...{head}`), with three-dot
   merge-base or two-dot endpoint semantics, commit list, and diff
 - done — file history and blame, with links from the blob toolbar
-- todo — language-aware file icons
+- done — language-aware file icons in the code tree, directory list, and file
+  search results
 - done — code search within a repository: file names and plain-text contents at
   a chosen branch, with line anchors
 - todo — release create/edit from the browser (today CLI/tag push)

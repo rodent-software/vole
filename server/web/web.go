@@ -50,6 +50,9 @@ type Web struct {
 	DeleteRepo func(name string) error
 	Logger     func(format string, args ...any)
 
+	// Started is the process start, shown on the status page as uptime.
+	Started time.Time
+
 	// sem bounds compressed archive streams; see releases.go.
 	sem chan struct{}
 
@@ -66,7 +69,8 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		return nil, err
 	}
 	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg,
-		Auth: auth, Ceremonies: newCeremonyStore(), sem: make(chan struct{}, archiveConc)}
+		Auth: auth, Ceremonies: newCeremonyStore(), Started: time.Now().UTC(),
+		sem: make(chan struct{}, archiveConc)}
 	// The templates are parsed after the Web exists so the roster-backed helper
 	// below can be a method: metadata files carry account names and approvals are
 	// keyed by ids, and a page should show the display label for either.
@@ -90,6 +94,8 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		"pathurl":           pathURL,
 		"pathjoin":          joinPath,
 		"parentpath":        parentPath,
+		"fileicon":          fileIcon,
+		"fileclass":         fileClass,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

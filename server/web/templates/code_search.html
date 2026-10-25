@@ -38,7 +38,7 @@
 <table class="search-files">
   <tbody>
   {{range .FileHits}}
-  <tr><td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "file"}}{{.}}</a></td></tr>
+  <tr><td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon (fileicon .)}}{{.}}</a></td></tr>
   {{end}}
   </tbody>
 </table>

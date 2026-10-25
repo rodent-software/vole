@@ -1,0 +1,30 @@
+package web
+
+import "testing"
+
+func TestFileIconsChooseByExtension(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, icon, class string
+	}{
+		{"main.go", "file-code", "lang-go"},
+		{"src/lib.rs", "file-code", "lang-rust"},
+		{"docs/readme.md", "book-open", "lang-text"},
+		{"config.yml", "sliders-horizontal", "lang-config"},
+		{"run.sh", "terminal", "lang-sh"},
+		{"logo.svg", "image", "lang-image"},
+		{"go.sum", "file-code", "lang-go"},
+		{"Dockerfile", "server", "lang-build"},
+		{"LICENSE", "file", ""},
+	} {
+		if got := fileIcon(c.name); got != c.icon {
+			t.Errorf("%s icon = %q, want %q", c.name, got, c.icon)
+		}
+		if got := fileClass(c.name); got != c.class {
+			t.Errorf("%s class = %q, want %q", c.name, got, c.class)
+		}
+		if _, ok := iconPaths[c.icon]; !ok {
+			t.Errorf("%s uses unknown icon %q", c.name, c.icon)
+		}
+	}
+}

@@ -1,0 +1,39 @@
+{{define "status"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Status</h1>
+    <p class="page-sub">Core services and queue state. Uptime counted from {{since .Started.Unix}}.</p>
+  </div>
+</div>
+
+{{if .Healthy}}
+<div class="flash good">All core services are responding.</div>
+{{else}}
+<div class="flash bad">One or more core services are failing. Check the detail below.</div>
+{{end}}
+
+<div class="status-grid">
+  <div class="card"><span class="muted">Accounts</span><strong>{{.Users}}</strong></div>
+  <div class="card"><span class="muted">Repositories</span><strong>{{.Repos}}</strong></div>
+  <div class="card"><span class="muted">Queued runs</span><strong>{{.Queued}}</strong></div>
+  <div class="card"><span class="muted">Running runs</span><strong>{{.Running}}</strong></div>
+  <div class="card"><span class="muted">Runners</span><strong>{{.Runners}}</strong></div>
+</div>
+
+<div class="panel">
+<table>
+  <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+  <tbody>
+  {{range .Checks}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td><span class="check-state {{.State}}">{{.State}}</span></td>
+    <td class="muted">{{.Detail}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{template "footer" .}}
+{{end}}

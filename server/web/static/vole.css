@@ -1746,3 +1746,36 @@ textarea:focus-visible {
   .home { grid-template-columns: 1fr; }
   .home-side { position: static; order: -1; }
 }
+
+/* Status page: a small metrics row above the per-service checks. */
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin: 14px 0; }
+.status-grid .card { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.status-grid strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.check-state { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.check-state.ok { color: var(--good); }
+.check-state.warn { color: var(--warn); }
+.check-state.fail { color: var(--bad); }
+.pagefoot { max-width: 1440px; margin: 0 auto; padding: 0 24px 32px; color: var(--fg-faint); font-size: 11.5px; }
+@media (max-width: 720px) { .pagefoot { padding: 0 12px 24px; } }
+
+/* Language hints for file rows. Active tree rows still win through specificity. */
+.tree-icon.lang-go, .dirlist a.file.lang-go .icon { color: #00add8; }
+.tree-icon.lang-rust, .dirlist a.file.lang-rust .icon { color: #dea584; }
+.tree-icon.lang-js, .dirlist a.file.lang-js .icon { color: #f1e05a; }
+.tree-icon.lang-ts, .dirlist a.file.lang-ts .icon { color: #3178c6; }
+.tree-icon.lang-py, .dirlist a.file.lang-py .icon { color: #3572a5; }
+.tree-icon.lang-rb, .dirlist a.file.lang-rb .icon { color: #cc342d; }
+.tree-icon.lang-jvm, .dirlist a.file.lang-jvm .icon { color: #b07219; }
+.tree-icon.lang-c, .dirlist a.file.lang-c .icon { color: #a8b9cc; }
+.tree-icon.lang-cpp, .dirlist a.file.lang-cpp .icon { color: #f34b7d; }
+.tree-icon.lang-cs, .dirlist a.file.lang-cs .icon { color: #178600; }
+.tree-icon.lang-php, .dirlist a.file.lang-php .icon { color: #8f9ad8; }
+.tree-icon.lang-sh, .dirlist a.file.lang-sh .icon { color: #89e051; }
+.tree-icon.lang-html, .dirlist a.file.lang-html .icon { color: #e34c26; }
+.tree-icon.lang-css, .dirlist a.file.lang-css .icon { color: #a074c4; }
+.tree-icon.lang-config, .dirlist a.file.lang-config .icon { color: #cbcb41; }
+.tree-icon.lang-text, .dirlist a.file.lang-text .icon { color: #519aba; }
+.tree-icon.lang-sql, .dirlist a.file.lang-sql .icon { color: #e38c00; }
+.tree-icon.lang-image, .dirlist a.file.lang-image .icon { color: #a074c4; }
+.tree-icon.lang-lock, .dirlist a.file.lang-lock .icon { color: var(--fg-muted); }
+.tree-icon.lang-build, .dirlist a.file.lang-build .icon { color: var(--fg-muted); }
