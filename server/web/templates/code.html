@@ -114,6 +114,8 @@
     <a class="{{if not .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">source</a>
     <a class="{{if .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">preview</a>
     {{end}}
+    <a href="/r/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">history</a>
+    <a href="/r/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">blame</a>
     <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">raw</a>
     <span class="muted">{{bytes .Size}}</span>
     {{else if and (eq .Mode "overview") .Readme}}

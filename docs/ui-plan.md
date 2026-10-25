@@ -93,7 +93,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — danger zone: rename and delete with typed confirmation
 - done — compare view (`/r/{name}/compare/{base}...{head}`), with three-dot
   merge-base or two-dot endpoint semantics, commit list, and diff
-- todo — file history and blame
+- done — file history and blame, with links from the blob toolbar
 - todo — language-aware file icons
 - done — code search within a repository: file names and plain-text contents at
   a chosen branch, with line anchors

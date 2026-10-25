@@ -1,0 +1,42 @@
+{{define "blame"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Blame · {{.Path}}</h1>
+    <p class="page-sub">Line attribution on <code>{{.Ref}}</code> · {{.Lines}} line(s){{if .Truncated}} · showing the first 1 MiB{{end}}</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
+    <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">{{icon "history"}}History</a>
+  </div>
+</div>
+
+{{if .Blocks}}
+<div class="panel blame-panel">
+<table class="blame">
+  <tbody>
+  {{range .Blocks}}{{$block := .}}
+  {{range $i, $line := .Lines}}
+  <tr>
+    {{if eq $i 0}}
+    <td class="blame-meta" rowspan="{{len $block.Lines}}">
+      <a class="sha" href="/r/{{$.Name}}/commit/{{$block.SHA}}">{{short $block.SHA}}</a>
+      <div>{{who $block.Author}}</div>
+      <div class="muted">{{since $block.When}}</div>
+    </td>
+    {{end}}
+    <td class="ln">{{$line.Line}}</td>
+    <td class="code">{{$line.Text}}</td>
+  </tr>
+  {{end}}
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="empty-state"><p>That file is empty.</p></div>
+{{end}}
+{{template "footer" .}}
+{{end}}

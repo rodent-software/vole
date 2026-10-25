@@ -1,0 +1,21 @@
+{{define "file_history"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{.Path}}</h1>
+    <p class="page-sub">History on <code>{{.Ref}}</code> · {{len .Commits}} commit(s)</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
+    {{if .IsBlob}}<a class="button secondary" href="/r/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">{{icon "git-commit-horizontal"}}Blame</a>{{end}}
+    <a class="button secondary" href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
+  </div>
+</div>
+
+<div class="panel">
+{{template "commitlist" .}}
+</div>
+{{template "footer" .}}
+{{end}}

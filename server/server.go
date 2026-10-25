@@ -189,6 +189,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/blob/{ref}/{path...}", w.Blob)
 	mux.HandleFunc("GET /r/{name}/raw/{ref}/{path...}", w.Raw)
 	mux.HandleFunc("GET /r/{name}/commits/{ref}", w.Commits)
+	mux.HandleFunc("GET /r/{name}/commits/{ref}/{path...}", w.FileHistory)
+	mux.HandleFunc("GET /r/{name}/blame/{ref}/{path...}", w.Blame)
 	mux.HandleFunc("GET /r/{name}/commit/{sha}", w.CommitView)
 	mux.HandleFunc("GET /r/{name}/issues", w.Issues)
 	mux.HandleFunc("GET /r/{name}/issues/new", w.NewIssuePage)

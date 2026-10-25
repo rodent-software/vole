@@ -641,6 +641,75 @@ func (r *Repo) Grep(rev, pattern string, maxBytes int) ([]byte, bool, error) {
 	return out, truncated, nil
 }
 
+// LogPath lists commits that touched one path. follow asks git to follow a
+// rename; it is only valid for a single file, so directory history uses false.
+func (r *Repo) LogPath(rev, path string, n int, follow bool) ([]Commit, error) {
+	args := []string{"log", "--format=" + commitFormat, "-n", strconv.Itoa(n)}
+	if follow {
+		args = append(args, "--follow")
+	}
+	args = append(args, rev, "--", path)
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("log %q -- %q: %w: %s", rev, path, err, errs)
+	}
+	return parseCommits(out), nil
+}
+
+// BlameLine is one line of `git blame` output with the commit that last touched
+// it. Line is the line number in the blamed revision.
+type BlameLine struct {
+	SHA    string
+	Author string
+	When   int64
+	Line   int
+	Text   string
+}
+
+// Blame reads line attribution for one file, bounded by maxBytes. A cut result
+// is reported rather than silently shown as the whole file.
+func (r *Repo) Blame(rev, path string, maxBytes int) ([]BlameLine, bool, error) {
+	if maxBytes < 1 {
+		maxBytes = 1
+	}
+	out, _, err := r.runHead(maxBytes+1,
+		"blame", "--line-porcelain", rev, "--", path)
+	if err != nil {
+		return nil, false, fmt.Errorf("blame %q -- %q: %w", rev, path, err)
+	}
+	truncated := len(out) > maxBytes
+	if truncated {
+		out = out[:maxBytes]
+	}
+	var lines []BlameLine
+	var cur BlameLine
+	have := false
+	for _, line := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "\t"):
+			if have {
+				cur.Text = line[1:]
+				lines = append(lines, cur)
+				have = false
+			}
+		case strings.HasPrefix(line, "author "):
+			cur.Author = strings.TrimPrefix(line, "author ")
+		case strings.HasPrefix(line, "author-time "):
+			cur.When, _ = strconv.ParseInt(strings.TrimPrefix(line, "author-time "), 10, 64)
+		default:
+			fields := strings.Fields(line)
+			if len(fields) >= 3 {
+				sha := strings.TrimPrefix(fields[0], "^")
+				if n, err := strconv.Atoi(fields[2]); err == nil && len(sha) == 40 {
+					cur = BlameLine{SHA: sha, Line: n}
+					have = true
+				}
+			}
+		}
+	}
+	return lines, truncated, nil
+}
+
 func (r *Repo) CountCommits(rev string) (int, error) {
 	out, _, err := r.run(nil, "rev-list", "--count", rev)
 	if err != nil {
