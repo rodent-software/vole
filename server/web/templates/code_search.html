@@ -1,0 +1,72 @@
+{{define "code_search"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Search code</h1>
+    <p class="page-sub">File names and contents on <code>{{.Ref}}</code>. Content search is case-insensitive and treats the query as plain text.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
+  </div>
+</div>
+
+<form class="filters" method="get" action="/r/{{.Name}}/search" role="search">
+  <input type="hidden" name="ref" value="{{.Ref}}">
+  <input type="search" name="q" value="{{.Query}}" placeholder="Find in files" aria-label="Find in files" autofocus>
+  <button type="submit">{{icon "search"}}Search</button>
+</form>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+{{if not .Commit}}
+<div class="empty-state">
+  <p>There is no commit on <code>{{.Ref}}</code> to search.</p>
+</div>
+{{else if not .Query}}
+<div class="empty-state">
+  <p>Search this repository.</p>
+  <p class="muted">Names and file contents are searched at the selected branch. Binary files are skipped.</p>
+</div>
+{{else}}
+<p class="muted">{{.Hits}} content match(es){{if .FileHits}} · {{len .FileHits}} file name match(es){{end}} for “{{.Query}}”{{if .Truncated}} · showing a partial result set{{end}}</p>
+
+<h2>Files</h2>
+{{if .FileHits}}
+<div class="panel">
+<table class="search-files">
+  <tbody>
+  {{range .FileHits}}
+  <tr><td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "file"}}{{.}}</a></td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">No file names match.</p>
+{{end}}
+
+<h2>Content</h2>
+{{if .Groups}}
+{{range .Groups}}{{$g := .}}
+<section class="search-group">
+  <h3><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}">{{.Path}}</a></h3>
+  <table class="search-lines">
+    <tbody>
+    {{range .Lines}}
+    <tr id="L{{.Line}}">
+      <td class="ln"><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl $g.Path}}#L{{.Line}}">{{.Line}}</a></td>
+      <td class="code">{{.Text}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+{{else}}
+<p class="muted">No file content matches.</p>
+{{end}}
+{{end}}
+{{template "footer" .}}
+{{end}}

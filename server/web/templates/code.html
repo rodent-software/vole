@@ -8,6 +8,11 @@
     <p class="page-sub">{{.Count}} commit(s) on <code>{{.Ref}}</code></p>
   </div>
   <div class="page-head-actions">
+    <form method="get" action="/r/{{.Name}}/search" class="inline search-code" role="search">
+      <input type="hidden" name="ref" value="{{.Ref}}">
+      <input type="search" name="q" placeholder="Search code" aria-label="Search code">
+      <button class="secondary" type="submit">{{icon "search"}}</button>
+    </form>
     <form method="get" action="/r/{{.Name}}/code" class="inline">
       <select name="ref" data-autosubmit aria-label="Branch">
         {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
@@ -181,7 +186,7 @@ git push -u origin {{.Ref}}</pre>
 <table class="code">
   <tbody>
   {{range $i, $line := .Lines}}
-  <tr><td class="ln">{{inc $i}}</td><td class="code">{{$line}}</td></tr>
+  <tr id="L{{inc $i}}"><td class="ln">{{inc $i}}</td><td class="code">{{$line}}</td></tr>
   {{end}}
   </tbody>
 </table>

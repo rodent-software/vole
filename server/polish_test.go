@@ -87,3 +87,39 @@ func TestIssueListPaginates(t *testing.T) {
 		t.Fatalf("page 2 has no previous link:\n%s", page2)
 	}
 }
+
+func TestCodeSearchFindsNamesAndContents(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		"main.go":       "package main\n// HelloNeedle lives here\n",
+		"docs/guide.md": "# Guide\nneedle in docs\n",
+		"README.md":     "nothing to find\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/search?q=needle&ref=main")
+	if code != 200 {
+		t.Fatalf("search page = %d", code)
+	}
+	for _, want := range []string{"main.go", "docs/guide.md", "HelloNeedle", "needle in docs"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("content search does not show %q:\n%s", want, body)
+		}
+	}
+	if !strings.Contains(body, "main.go#L2") {
+		t.Fatalf("content search has no line anchor:\n%s", body)
+	}
+	if _, body := f.get("/r/" + f.repo + "/search?q=guide&ref=main"); !strings.Contains(body, "docs/guide.md") {
+		t.Fatalf("file name search missed docs/guide.md:\n%s", body)
+	}
+	if _, body := f.get("/r/" + f.repo + "/search?q=nothingmatches&ref=main"); !strings.Contains(body, "No file names match") || !strings.Contains(body, "No file content matches") {
+		t.Fatalf("empty search state missing:\n%s", body)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/search?q=needle&ref=nope"); code != 200 {
+		t.Fatalf("unknown ref = %d, want an empty search page", code)
+	}
+}

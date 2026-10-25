@@ -622,6 +622,25 @@ func parseCommits(out []byte) []Commit {
 	return cs
 }
 
+// Grep returns fixed-string, case-insensitive, non-binary matches as raw
+// path:line:text records. It stops reading after maxBytes, so a broad query
+// cannot make the server hold an unbounded result set.
+func (r *Repo) Grep(rev, pattern string, maxBytes int) ([]byte, bool, error) {
+	if maxBytes < 1 {
+		maxBytes = 1
+	}
+	out, _, err := r.runHead(maxBytes+1,
+		"grep", "-n", "-I", "-i", "-F", "-e", pattern, rev, "--")
+	if err != nil {
+		return nil, false, fmt.Errorf("grep %q: %w", pattern, err)
+	}
+	truncated := len(out) > maxBytes
+	if truncated {
+		out = out[:maxBytes]
+	}
+	return out, truncated, nil
+}
+
 func (r *Repo) CountCommits(rev string) (int, error) {
 	out, _, err := r.run(nil, "rev-list", "--count", rev)
 	if err != nil {

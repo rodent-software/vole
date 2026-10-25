@@ -1703,3 +1703,15 @@ textarea:focus-visible {
 }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 .pager .button { font-size: 12px; }
+
+/* Code search results: one block per file, line numbers linked to blob anchors. */
+.search-code input[type="search"] { width: 10rem; }
+.search-group { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); overflow: hidden; }
+.search-group h3 { margin: 0; padding: 7px 10px; background: var(--bg-raised); border-bottom: 1px solid var(--border); font-size: 12px; }
+.search-group h3 a { color: var(--fg); }
+.search-lines td.code { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.search-lines td.ln { width: 5ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: 11px; }
+.search-lines td.ln a { color: var(--fg-faint); }
+.search-lines tr:hover td.ln a { color: var(--accent); }
+@media (max-width: 720px) { .search-code { display: none; } }
+.code-main tr:target { background: var(--accent-soft); }

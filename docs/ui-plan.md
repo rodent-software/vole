@@ -94,7 +94,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - todo — compare view (`/r/{name}/compare/{base}...{head}`)
 - todo — file history and blame
 - todo — language-aware file icons
-- todo — code search within a repository
+- done — code search within a repository: file names and plain-text contents at
+  a chosen branch, with line anchors
 - todo — release create/edit from the browser (today CLI/tag push)
 - done — inline review comments render beneath the diff line; the composer opens
   in place and a posted comment returns to its line note. Conversation comments
@@ -127,10 +128,10 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
    `/admin/users` for invitations, admin grants, retirement, keys, and sessions.
 6. **CI** — done: workflow/job list, cancel a queued run, rerun a finished
    one as another attempt.
-7. **Polish** — done: repository search, issue/change pagination, empty states,
-   a light token block, skip link, and focus-visible outlines. Remaining: a
-   deliberate responsive and accessibility audit across 1440/1024/390 px, and
-   code search within a repository.
+7. **Polish** — done: repository search, code search, issue/change pagination,
+   empty states, a light token block, skip link, focus-visible outlines, and
+   narrow-screen table handling. Remaining: a deliberate responsive and
+   accessibility audit at 1440/1024/390 px with a real browser.
 
 ## Dynamic layer
 
