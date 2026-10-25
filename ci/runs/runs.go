@@ -391,6 +391,63 @@ func (s *Store) RenameRepo(oldName, newName string) error {
 	return tx.Commit()
 }
 
+// CancelQueued retires one waiting run. Running work is not interrupted: the
+// runner holding the lease has already started, and the queue cannot stop a
+// process it does not own.
+func (s *Store) CancelQueued(id, repo string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+		WHERE id = ? AND repo = ? AND status = ?`,
+		StatusCanceled, now.Unix(), id, repo, StatusQueued)
+	if err != nil {
+		return false, fmt.Errorf("runs: cancel %s: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("runs: cancel %s: %w", id, err)
+	}
+	return n > 0, nil
+}
+
+// Requeue puts a finished run back on the queue as another attempt. It is a
+// rerun of the same pinned job, not a new row: the unique index keeps one run per
+// (repo, ref, sha, workflow, job), and attempts already have their own logs and
+// attestations. Attempts is left alone so the cap still applies.
+func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
+		exit_code = -1, log = '', lease_owner = '', lease_until = 0
+		WHERE id = ? AND repo = ? AND status IN (?, ?, ?)`,
+		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled)
+	if err != nil {
+		return false, fmt.Errorf("runs: requeue %s: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("runs: requeue %s: %w", id, err)
+	}
+	if n > 0 {
+		s.notify()
+	}
+	return n > 0, nil
+}
+
+// Labels returns the runner labels pinned with a run.
+func (s *Store) Labels(id string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT label FROM run_labels WHERE run_id=? ORDER BY label`, id)
+	if err != nil {
+		return nil, fmt.Errorf("runs: labels: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var label string
+		if err := rows.Scan(&label); err != nil {
+			return nil, fmt.Errorf("runs: labels: %w", err)
+		}
+		out = append(out, label)
+	}
+	return out, rows.Err()
+}
+
 // CancelSuperseded retires the queued runs of a ref that a newer tip replaced. Only
 // waiting rows are touched: a job that is already running is not interrupted, because
 // a canceled build is a different promise from a build nobody started. The caller

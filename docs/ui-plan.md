@@ -102,8 +102,10 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 - done — runner list, queue, run detail/log/artifacts
 - done — contributor-branch CI approval on the change request, not the Runs tab or code browser
-- todo — workflow/job list per repository
-- todo — rerun/cancel from the browser (only if the queue model supports it)
+- done — workflow/job list per repository at `/r/{name}/workflows`: triggers,
+  jobs, runner labels, image, steps, outputs, and the latest run for each job
+- done — cancel a queued run and rerun a finished one as another attempt; a
+  running job is not interrupted
 
 ## Slice order
 
@@ -121,7 +123,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 5. **Instance admin** — done: repository create, access rules at
    `/admin/repos/{name}/access`, rename/delete in repository settings, and
    `/admin/users` for invitations, admin grants, retirement, keys, and sessions.
-6. **CI** — workflow/job list, rerun/cancel.
+6. **CI** — done: workflow/job list, cancel a queued run, rerun a finished
+   one as another attempt.
 7. **Polish** — search, responsive pass, accessibility pass, light theme,
    empty states, pagination.
 

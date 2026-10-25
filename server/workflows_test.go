@@ -1,0 +1,105 @@
+package server_test
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+)
+
+func TestWorkflowListAndRunActions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    image: alpine:3.22
+    steps:
+      - name: build
+        run: go build ./...
+`,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	enqueue := func(id, status string) {
+		run := runs.Run{
+			ID: id, Repo: f.repo, Ref: "refs/heads/main", Branch: "main",
+			SHA: strings.Repeat("a", 40), Workflow: ".vole/workflows/ci.yaml",
+			WorkflowSHA: "bbbb", Job: "test", Status: status, Created: time.Now().UTC(),
+			Steps: []runs.Step{{Name: "build", Run: "go build ./...", Timeout: "1m0s"}},
+		}
+		if status == runs.StatusSuccess {
+			run.Finished = time.Now().UTC()
+			run.Attempts = 1
+		}
+		if _, err := f.srv.Runs.Enqueue(run, []string{"linux"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enqueue("01M5R8XR12EZ5WYJDM0F1928D1", runs.StatusQueued)
+
+	code, body := f.get("/r/" + f.repo + "/workflows")
+	if code != 200 {
+		t.Fatalf("workflows page = %d", code)
+	}
+	for _, want := range []string{".vole/workflows/ci.yaml", "test", "alpine:3.22", "any runner", "queued"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("workflows page does not show %q:\n%s", want, body)
+		}
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Cancel queued run") || strings.Contains(body, ">Rerun<") {
+		t.Fatalf("queued run actions = %d:\n%s", resp.StatusCode, body)
+	}
+
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/cancel", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != 303 {
+		t.Fatalf("cancel = %d", resp.StatusCode)
+	}
+	run, err := f.srv.Runs.Get("01M5R8XR12EZ5WYJDM0F1928D1")
+	if err != nil || run.Status != runs.StatusCanceled {
+		t.Fatalf("canceled run = %+v, %v", run, err)
+	}
+	if resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Rerun") {
+		t.Fatalf("canceled run page = %d:\n%s", resp.StatusCode, body)
+	}
+
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/rerun", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != 303 {
+		t.Fatalf("rerun = %d", resp.StatusCode)
+	}
+	if resp.Header.Get("Location") != "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1" {
+		t.Fatalf("rerun location = %q", resp.Header.Get("Location"))
+	}
+	next, err := f.srv.Runs.Get("01M5R8XR12EZ5WYJDM0F1928D1")
+	if err != nil || next.Status != runs.StatusQueued || next.Job != "test" || next.Workflow != ".vole/workflows/ci.yaml" {
+		t.Fatalf("rerun = %+v, %v", next, err)
+	}
+	labels, err := f.srv.Runs.Labels(next.ID)
+	if err != nil || strings.Join(labels, ",") != "linux" {
+		t.Fatalf("rerun labels = %v, %v", labels, err)
+	}
+
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+next.ID+"/rerun", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != 400 {
+		t.Fatalf("rerun queued = %d, want 400", resp.StatusCode)
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+next.ID+"/cancel", cookie, url.Values{})
+	if resp.StatusCode != 403 {
+		t.Fatalf("cancel without CSRF = %d, want 403", resp.StatusCode)
+	}
+}

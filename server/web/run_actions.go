@@ -1,0 +1,83 @@
+package web
+
+// CI actions on one run: cancel a queued job, or enqueue the same pinned job
+// again. A running job is not interrupted; the queue does not own the process.
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/forge/repo"
+)
+
+func (w *Web) runAction(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *runs.Run, string, bool) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return nil, nil, "", false
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return nil, nil, "", false
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	acl, err := m.ACL()
+	if err != nil || !acl.CanTriage(pr.account.ID) {
+		http.Error(rw, "only a maintainer or admin may manage CI", http.StatusForbidden)
+		return nil, nil, "", false
+	}
+	run, err := w.Runs.Get(r.PathValue("id"))
+	if err != nil || run == nil || run.Repo != m.Name {
+		w.notFound(rw, r)
+		return nil, nil, "", false
+	}
+	return m, run, pr.account.ID, true
+}
+
+func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {
+	m, run, accountID, ok := w.runAction(rw, r)
+	if !ok {
+		return
+	}
+	canceled, err := w.Runs.CancelQueued(run.ID, m.Name, time.Now().UTC())
+	if err != nil {
+		w.serverError(rw, r, "cannot cancel the run: "+err.Error())
+		return
+	}
+	if !canceled {
+		http.Error(rw, "only a queued run can be canceled", http.StatusBadRequest)
+		return
+	}
+	w.audit("web.run.cancel", accountID, m.Name+" "+run.ID)
+	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
+}
+
+func (w *Web) Rerun(rw http.ResponseWriter, r *http.Request) {
+	m, run, accountID, ok := w.runAction(rw, r)
+	if !ok {
+		return
+	}
+	if run.Status == runs.StatusQueued || run.Status == runs.StatusRunning {
+		http.Error(rw, "this run has not finished yet", http.StatusBadRequest)
+		return
+	}
+	queued, err := w.Runs.Requeue(run.ID, m.Name, time.Now().UTC())
+	if err != nil {
+		w.serverError(rw, r, "cannot queue the run: "+err.Error())
+		return
+	}
+	if !queued {
+		http.Error(rw, "only a finished run can be rerun", http.StatusBadRequest)
+		return
+	}
+	w.audit("web.run.rerun", accountID, m.Name+" "+run.ID)
+	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
+}

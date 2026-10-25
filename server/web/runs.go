@@ -137,6 +137,10 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	} else {
 		counts = true
 	}
+	canManage := false
+	if pr := w.principal(r); pr != nil && ac != nil {
+		canManage = ac.CanTriage(pr.account.ID)
+	}
 	w.render(rw, "run", struct {
 		Page
 		Name        string
@@ -148,6 +152,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Signer      string
 		Counts      bool
 		CountsWhy   string
+		CanCancel   bool
+		CanRerun    bool
 	}{
 		Page:        w.page(r, m.Name+" · run "+run.Job),
 		Name:        m.Name,
@@ -159,6 +165,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Signer:      signer,
 		Counts:      counts,
 		CountsWhy:   countsWhy,
+		CanCancel:   canManage && run.Status == runs.StatusQueued,
+		CanRerun:    canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
 	}, 0)
 }
 

@@ -224,7 +224,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/artifacts/{artifact}", w.ReleaseArtifact)
 	mux.HandleFunc("GET /r/{name}/runs", w.RunsPage)
+	mux.HandleFunc("GET /r/{name}/workflows", w.WorkflowsPage)
 	mux.HandleFunc("GET /r/{name}/runs/{id}", w.RunPage)
+	mux.HandleFunc("POST /r/{name}/runs/{id}/cancel", w.CancelRun)
+	mux.HandleFunc("POST /r/{name}/runs/{id}/rerun", w.Rerun)
 	mux.HandleFunc("GET /r/{name}/runs/{id}/log", w.RunLog)
 	mux.HandleFunc("GET /r/{name}/runs/{id}/artifacts/{artifact}", w.RunArtifact)
 

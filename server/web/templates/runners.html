@@ -52,6 +52,18 @@ with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for
       · {{since .Run.Created.Unix}}
     </p>
   </div>
+  {{if or .CanCancel .CanRerun}}
+  <div class="page-head-actions">
+    {{if .CanCancel}}<form class="inline" method="post" action="/r/{{.Name}}/runs/{{.Run.ID}}/cancel">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="warn">{{icon "circle-x"}}Cancel queued run</button>
+    </form>{{end}}
+    {{if .CanRerun}}<form class="inline" method="post" action="/r/{{.Name}}/runs/{{.Run.ID}}/rerun">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="secondary">{{icon "rotate-ccw"}}Rerun</button>
+    </form>{{end}}
+  </div>
+  {{end}}
 </div>
 {{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}{{if .Run.Image}} · in {{if .Run.ImageFile}}image-file <code>{{.Run.ImageFile}}</code> ({{short .Run.ImageSHA}}){{else}}<code>{{.Run.Image}}</code>{{end}} via {{.Run.Runtime}}{{end}}</p>{{end}}
 {{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong>{{if .Attestation.CommitID}} · <a href="/r/{{.Name}}/commit/{{.Attestation.CommitID}}">the commit that records it</a>{{end}} · the instance accepted this from that account's key at the push boundary, and logged it</p>{{end}}

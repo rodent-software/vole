@@ -7,6 +7,9 @@
     <h1>Runs</h1>
     <p class="page-sub">{{.Total}} recent run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
   </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/workflows">{{icon "list"}}Workflows</a>
+  </div>
 </div>
 
 <div class="filters">

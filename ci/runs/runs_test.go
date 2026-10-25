@@ -761,3 +761,78 @@ func TestCIApprovalIsPerTipAndFollowsRepositoryRename(t *testing.T) {
 		t.Fatalf("approval survived deletion: %v %v", ok, err)
 	}
 }
+
+func TestCancelQueuedOnlyTouchesWaitingWork(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run("1", "demo", now)
+	queued.Status = StatusQueued
+	if _, err := s.Enqueue(queued, []string{"linux", "amd64"}); err != nil {
+		t.Fatal(err)
+	}
+	running := run("2", "demo", now)
+	running.Status = StatusRunning
+	if _, err := s.Enqueue(running, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, err := s.CancelQueued("1", "demo", now)
+	if err != nil || !ok {
+		t.Fatalf("cancel queued = %t, %v", ok, err)
+	}
+	got, err := s.Get("1")
+	if err != nil || got.Status != StatusCanceled || got.Finished.IsZero() {
+		t.Fatalf("canceled run = %+v, %v", got, err)
+	}
+	if ok, _ := s.CancelQueued("1", "demo", now); ok {
+		t.Fatal("a canceled run was canceled twice")
+	}
+	if ok, _ := s.CancelQueued("2", "demo", now); ok {
+		t.Fatal("a running run was canceled")
+	}
+
+	labels, err := s.Labels("1")
+	if err != nil || strings.Join(labels, ",") != "amd64,linux" {
+		t.Fatalf("labels = %v, %v", labels, err)
+	}
+}
+
+func TestRequeueRestartsAFinishedRunWithoutANewRow(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := run("1", "demo", now.Add(-time.Hour))
+	if _, err := s.Enqueue(r, []string{"linux"}); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, Labels: []string{"linux"}, TTL: time.Minute}, now.Add(-30*time.Minute))
+	if err != nil || leased == nil {
+		t.Fatalf("lease = %+v, %v", leased, err)
+	}
+	finished, err := s.Finish("1", "runner", 1, now.Add(-29*time.Minute))
+	if err != nil || !finished {
+		t.Fatalf("finish = %t, %v", finished, err)
+	}
+	ok, err := s.Requeue("1", "demo", now)
+	if err != nil || !ok {
+		t.Fatalf("requeue = %t, %v", ok, err)
+	}
+	got, err := s.Get("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusQueued || got.Attempts != 1 || got.ExitCode != -1 || !got.Finished.IsZero() {
+		t.Fatalf("requeued run = %+v", got)
+	}
+	if got.Created.Before(now.Add(-time.Minute)) {
+		t.Fatalf("requeued run kept its old queue time: %s", got.Created)
+	}
+	if ok, _ := s.Requeue("1", "demo", now); ok {
+		t.Fatal("a queued run was requeued")
+	}
+	labels, err := s.Labels("1")
+	if err != nil || strings.Join(labels, ",") != "linux" {
+		t.Fatalf("labels after requeue = %v, %v", labels, err)
+	}
+}

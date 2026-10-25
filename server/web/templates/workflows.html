@@ -1,0 +1,55 @@
+{{define "workflows"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "runs" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Workflows</h1>
+    <p class="page-sub">Jobs defined on <code>{{.Ref}}</code>. A push that matches a trigger queues them.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/runs">{{icon "play"}}Runs</a>
+  </div>
+</div>
+
+{{range .Problems}}<div class="flash bad">{{.}}</div>{{end}}
+
+{{if .Workflows}}
+{{range .Workflows}}{{$wf := .}}
+<div class="card">
+  <h2>{{icon "list"}}{{.Path}}</h2>
+  <p class="muted">branches {{join .Branches ", "}}{{if .Tags}} · tags {{join .Tags ", "}}{{end}}</p>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Job</th><th>Runs on</th><th>Image</th><th>Steps</th><th>Outputs</th><th>Last run</th></tr></thead>
+      <tbody>
+      {{range .Jobs}}
+      <tr>
+        <td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl $wf.Path}}">{{.ID}}</a></td>
+        <td class="muted">{{if .Labels}}{{join .Labels ", "}}{{else}}any runner{{end}}</td>
+        <td>{{if .Image}}<code>{{.Image}}</code>{{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="muted">{{.Steps}}</td>
+        <td class="muted">{{.Artifacts}} artifact(s){{if .Pages}} · site{{end}}</td>
+        <td>
+          {{if .Last}}<a href="/r/{{$.Name}}/runs/{{.Last.ID}}">{{.Last.Status}}</a> <span class="muted">{{since .Last.Created.Unix}}</span>{{else}}<span class="muted">never</span>{{end}}
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+{{else if .HasCommit}}
+<div class="empty-state">
+  <p>No workflows on <code>{{.Ref}}</code>.</p>
+  <p class="muted">Add a file under <code>.vole/workflows/</code> and push to a matching branch.</p>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>The repository has no commits yet.</p>
+  <p class="muted">Push a workflow under <code>.vole/workflows/</code> to get started.</p>
+</div>
+{{end}}
+{{template "footer" .}}
+{{end}}
