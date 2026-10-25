@@ -240,8 +240,12 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 	}
 	path := RequestCommentPath(requestID, c.ID)
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
+		r, err := loadFrom(files, requestID)
+		if err != nil {
 			return err
+		}
+		if prob := checkCommentReply(r.Comments, c); prob != "" {
+			return fmt.Errorf("requests: %s", prob)
 		}
 		if _, exists := files[path]; exists {
 			return fmt.Errorf("requests: comment %s already exists", c.ID)
@@ -259,6 +263,9 @@ func EditRequestComment(g *git.Repo, requestID, commentID, body, actor string) (
 	c, path, err := findRequestComment(g, requestID, commentID)
 	if err != nil {
 		return nil, err
+	}
+	if c.Deleted {
+		return nil, fmt.Errorf("requests: cannot edit a deleted comment")
 	}
 	c.Body = strings.TrimRight(body, "\n")
 	if err := validateComment(c); err != nil {
@@ -281,10 +288,21 @@ func EditRequestComment(g *git.Repo, requestID, commentID, body, actor string) (
 	return c, nil
 }
 
-// DeleteComment removes a comment's file. The text stays in history: deleting is
-// not redaction, which is an admin force-push.
+// DeleteComment replaces a comment with a tombstone. The text stays in history:
+// deleting is not redaction, which is an admin force-push. Replies keep the
+// parent they answer.
 func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Comment, error) {
 	c, path, err := findRequestComment(g, requestID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Deleted {
+		return nil, fmt.Errorf("requests: comment %s is already deleted", commentID)
+	}
+	c.Deleted = true
+	c.Body = ""
+	c.Anchor = nil
+	raw, err := RenderComment(c)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +310,7 @@ func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Com
 		if _, ok := files[path]; !ok {
 			return fmt.Errorf("requests: no comment %s", commentID)
 		}
-		delete(files, path)
+		files[path] = raw
 		return nil
 	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID), actorOr(actor, c.Author))
 	if err != nil {

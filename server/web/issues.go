@@ -159,7 +159,19 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 // markdown boundary.
 type issueCommentView struct {
 	metadata.Comment
-	Body template.HTML
+	Body    template.HTML
+	Replies []issueCommentView
+	// ReplyToName names the account this comment answers. ReplyToDeleted marks a
+	// parent that is a tombstone, so the UI can say so instead of showing no one.
+	ReplyToName    string
+	ReplyToDeleted bool
+	CanReply       bool
+	CanEdit        bool
+	CanDelete      bool
+	Source         string
+	CSRF           string
+	EditURL        string
+	DeleteURL      string
 }
 
 // issueSidebarView is the data every sidebar fragment needs. Keeping it one
@@ -220,17 +232,107 @@ type issueThreadView struct {
 func (w *Web) issueComments(m *repo.Meta, iss *metadata.Issue) []issueCommentView {
 	comments := make([]issueCommentView, 0, len(iss.Comments))
 	for _, c := range iss.Comments {
-		comments = append(comments, issueCommentView{Comment: c, Body: w.renderMarkdown(m.Name, c.Body)})
+		comments = append(comments, issueCommentView{Comment: c, Body: w.renderMarkdown(m.Name, c.Body), Source: c.Body})
 	}
-	return comments
+	return threadIssueComments(comments)
+}
+
+// threadIssueComments puts every descendant under its top-level root. The
+// metadata allows a reply to any comment; the page still shows one level. Missing
+// parents become tombstones, so replies to a deleted comment keep their thread.
+func threadIssueComments(comments []issueCommentView) []issueCommentView {
+	nodes := make(map[string]issueCommentView, len(comments))
+	for _, c := range comments {
+		nodes[c.ID] = c
+	}
+	for _, c := range comments {
+		if c.ReplyTo != "" {
+			if _, ok := nodes[c.ReplyTo]; !ok {
+				nodes[c.ReplyTo] = issueCommentView{Comment: metadata.Comment{ID: c.ReplyTo, Deleted: true}}
+			}
+		}
+	}
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	children := make(map[string][]string, len(nodes))
+	var roots []string
+	for _, id := range ids {
+		c := nodes[id]
+		if c.ReplyTo == "" || c.ReplyTo == id {
+			roots = append(roots, id)
+			continue
+		}
+		if _, ok := nodes[c.ReplyTo]; ok {
+			children[c.ReplyTo] = append(children[c.ReplyTo], id)
+		} else {
+			roots = append(roots, id)
+		}
+	}
+	out := make([]issueCommentView, 0, len(roots))
+	for _, id := range roots {
+		root := nodes[id]
+		seen := map[string]bool{id: true}
+		var replies []string
+		var walk func(string)
+		walk = func(parent string) {
+			for _, child := range children[parent] {
+				if seen[child] {
+					continue
+				}
+				seen[child] = true
+				replies = append(replies, child)
+				walk(child)
+			}
+		}
+		walk(id)
+		sort.Strings(replies)
+		for _, rid := range replies {
+			reply := nodes[rid]
+			if parent, ok := nodes[reply.ReplyTo]; ok {
+				reply.ReplyToName = parent.Author
+				reply.ReplyToDeleted = parent.Deleted
+			}
+			root.Replies = append(root.Replies, reply)
+		}
+		out = append(out, root)
+	}
+	return out
 }
 
 func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, errMsg string) issueThreadView {
 	acl, _ := m.ACL()
+	canDiscuss := acl != nil && w.canDiscuss(r, acl)
+	comments := w.issueComments(m, iss)
+	w.markIssueCommentActions(r, m, iss.ID, comments, canDiscuss)
 	return issueThreadView{
 		Page: w.page(r, ""), Name: m.Name, Issue: iss,
-		Comments: w.issueComments(m, iss), CanDiscuss: acl != nil && w.canDiscuss(r, acl),
-		ThreadError: errMsg,
+		Comments: comments, CanDiscuss: canDiscuss, ThreadError: errMsg,
+	}
+}
+
+func (w *Web) markIssueCommentActions(r *http.Request, m *repo.Meta, issueID string, comments []issueCommentView, canDiscuss bool) {
+	pr := w.principal(r)
+	acl, _ := m.ACL()
+	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+	csrf := ""
+	if pr != nil {
+		csrf = pr.session.CSRF
+	}
+	for i := range comments {
+		c := &comments[i]
+		c.CSRF = csrf
+		c.CanReply = canDiscuss && !c.Deleted
+		c.CanEdit = !c.Deleted && pr != nil && (c.Author == pr.account.Name || admin)
+		c.CanDelete = c.CanEdit
+		if c.CanEdit {
+			base := "/r/" + m.Name + "/issues/" + issueID + "/comments/" + c.ID
+			c.EditURL = base + "/edit"
+			c.DeleteURL = base + "/delete"
+		}
+		w.markIssueCommentActions(r, m, issueID, c.Replies, canDiscuss)
 	}
 }
 
@@ -252,8 +354,10 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	comments := w.issueComments(m, iss)
+	sidebar := w.issueSidebar(r, m, iss, m.Name+" · "+iss.Title, "")
+	w.markIssueCommentActions(r, m, iss.ID, comments, sidebar.CanDiscuss)
 	w.render(rw, "issue", issuePageView{
-		issueSidebarView: w.issueSidebar(r, m, iss, m.Name+" · "+iss.Title, ""),
+		issueSidebarView: sidebar,
 		Description:      w.renderMarkdown(m.Name, iss.Description),
 		Comments:         comments,
 		Backlinks:        w.backlinks(m, iss.ID),

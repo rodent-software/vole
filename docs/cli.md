@@ -120,7 +120,7 @@ These are local-only. See [Operations](operations.md).
 
 ```sh
 vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
-vole issue comment <id> [-m <text> | -F <file>]
+vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
 vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole issue rm-comment <id> <comment-id>
 vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <user>]... [--unassign <user>]...
@@ -140,7 +140,7 @@ Ids and comment ids accept a unique prefix. See [Issues](issues.md).
 vole change new --title <title> --base <branch> [--head <rev>] [-m <text> | -F <file>]
 vole change list [--state open|closed|all] [--format <fmt>]
 vole change show <id>
-vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
+vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
 vole change update <id> --head <rev>

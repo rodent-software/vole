@@ -9,6 +9,7 @@ package metadata
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -129,5 +130,53 @@ func TestCommentPaths(t *testing.T) {
 		if IsRequestCommentPath(other) {
 			t.Fatalf("%q was mistaken for a request comment", other)
 		}
+	}
+}
+
+func TestRepliesAllowAnyCommentAsParent(t *testing.T) {
+	t.Parallel()
+	const (
+		rootID   = "01M5JR2JK29KKMAA1T9MDNTRC1"
+		replyID  = "01M5JR2JK29KKMAA1T9MDNTRC2"
+		deeperID = "01M5JR2JK29KKMAA1T9MDNTRC3"
+	)
+	requestPath := RequestsDir + "/" + reqIDA + "/request.md"
+	commentPath := func(id string) string {
+		return RequestsDir + "/" + reqIDA + "/comments/" + id + ".md"
+	}
+	root := "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nRoot.\n"
+	reply := "---\nauthor: keenan\ncreated: 2026-10-22T23:01:00Z\nreply_to: " + rootID + "\n---\nReply.\n"
+	deeper := "---\nauthor: wilbur\ncreated: 2026-10-22T23:02:00Z\nreply_to: " + replyID + "\n---\nDeeper.\n"
+
+	list, err := ParseRequests(map[string]string{
+		requestPath:           requestBody(headSHA),
+		commentPath(rootID):   root,
+		commentPath(replyID):  reply,
+		commentPath(deeperID): deeper,
+	})
+	if err != nil {
+		t.Fatalf("nested replies: %v", err)
+	}
+	comments := list[0].Comments
+	if len(comments) != 3 || comments[1].ReplyTo != rootID || comments[2].ReplyTo != replyID {
+		t.Fatalf("replies were not read: %+v", comments)
+	}
+
+	raw, err := RenderComment(&Comment{
+		ID: replyID, Author: "keenan", Created: time.Date(2026, 10, 22, 23, 1, 0, 0, time.UTC),
+		Body: "Reply.\n", ReplyTo: rootID,
+	})
+	if err != nil || !strings.Contains(string(raw), "reply_to: "+rootID) {
+		t.Fatalf("render reply: %v\n%s", err, raw)
+	}
+
+	// A missing parent is not a parse error: the UI synthesizes a tombstone for
+	// it, which also keeps older metadata readable.
+	_, err = ParseRequests(map[string]string{
+		requestPath:          requestBody(headSHA),
+		commentPath(replyID): "---\nauthor: keenan\ncreated: 2026-10-22T23:01:00Z\nreply_to: 01M5JR2JK29KKMAA1T9MDNTRZZ\n---\nOrphan.\n",
+	})
+	if err != nil {
+		t.Fatalf("orphan reply was rejected: %v", err)
 	}
 }

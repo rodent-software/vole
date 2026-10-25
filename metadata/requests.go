@@ -186,6 +186,7 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
 		sort.Slice(req.Comments, func(i, j int) bool { return req.Comments[i].ID < req.Comments[j].ID })
+		problems = append(problems, commentReplyProblems(req.Comments, RequestsDir+"/"+req.ID)...)
 		out = append(out, req)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

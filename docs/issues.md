@@ -119,17 +119,25 @@ vole issue new --title "the docs page is blank" \
 
 ## Comments
 
-A comment is a file at `issues/<id>/comments/<ulid>.md` with `author` and
-`created` metadata.
+A comment is a file at `issues/<id>/comments/<ulid>.md` with `author`,
+`created`, and optionally `reply_to` metadata. `reply_to` names any comment in
+the same thread. The web renders one level of nesting by collecting a root's
+descendants beneath it.
 
 Only the author of a comment can edit or delete it. Vole compares the author on
 the old version of the file with the account behind the SSH key. An admin can
 override this, for example to repair a thread after someone leaves, and the
 override is recorded in `data/audit.log`.
 
-Deleting a comment removes the file, but the text remains in Git history. Editing
-a comment does not add an "edited" field; the commit carries the time. Deleting is
-not redaction. Redaction means an admin force-push.
+Deleting a comment replaces it with a tombstone ("Comment deleted") so replies
+keep the thread they answer. The text remains in Git history, and a deleted
+comment cannot be edited. Editing a comment does not add an "edited" field; the
+commit carries the time. Deleting is not redaction. Redaction means an admin
+force-push.
+
+The web comment menu offers Reply, Copy, Edit and Delete. Editing and deleting
+are limited to the author or an admin, and deletion leaves a tombstone so replies
+keep their thread.
 
 The issue itself works differently. Closing, relabeling, or assigning someone
 else's issue is normal triage, not a claim of authorship.

@@ -13,7 +13,7 @@ import (
 
 func issueUsage() string {
 	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
-   or: vole issue comment <id> [-m <text> | -F <file>]
+   or: vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
    or: vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
    or: vole issue rm-comment <id> <comment-id>
    or: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]...
@@ -45,6 +45,7 @@ func cmdIssue(args []string) error {
 		{long: "title", short: "t"},
 		{long: "message", short: "m"},
 		{long: "file", short: "F"},
+		{long: "reply-to"},
 		{long: "label", short: "l"},
 		{long: "assign", short: "a"},
 		{long: "unassign"},
@@ -64,7 +65,7 @@ func cmdIssue(args []string) error {
 	}
 	issueFlags := map[string][]string{
 		"new":          {"title", "message", "file", "label", "assign", "remote", "no-push"},
-		"comment":      {"message", "file", "remote", "no-push"},
+		"comment":      {"message", "file", "reply-to", "remote", "no-push"},
 		"edit-comment": {"message", "file", "remote", "no-push"},
 		"rm-comment":   {"remote", "no-push"},
 		"edit":         {"title", "message", "file", "label", "assign", "unassign", "remote", "no-push"},
@@ -153,10 +154,17 @@ func cmdIssue(args []string) error {
 		if strings.TrimSpace(body) == "" {
 			return usagef("a comment needs a body: use -m or -F")
 		}
+		replyTo := strings.TrimSpace(f.one("reply-to"))
+		if replyTo != "" {
+			if replyTo, err = c.ResolveCommentID(id, replyTo); err != nil {
+				return err
+			}
+		}
 		cm, err := metadata.NewIssueComment(body, author, time.Now())
 		if err != nil {
 			return err
 		}
+		cm.ReplyTo = replyTo
 		reapply := func() error { return metadata.AddIssueComment(c.Repo, id, cm, author) }
 		if err := reapply(); err != nil {
 			return err
@@ -424,8 +432,12 @@ func cmdIssue(args []string) error {
 			}
 			fmt.Printf("\n%s\n", strings.TrimRight(iss.Description, "\n"))
 			for _, cm := range iss.Comments {
+				body := strings.TrimRight(cm.Body, "\n")
+				if cm.Deleted {
+					body = "(comment deleted)"
+				}
 				fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
-					cm.Created.Format(time.RFC3339), strings.TrimRight(cm.Body, "\n")+"\n")
+					cm.Created.Format(time.RFC3339), body+"\n")
 			}
 			return nil
 		}

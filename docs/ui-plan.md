@@ -73,7 +73,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   line numbers, raw, markdown source with an explicit full-width preview
 - done — commit history, commit view, parent links, diff
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
-- done — changes list/detail, discussion composer, approvals, inline-comment markers, close/reopen
+- done — changes list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen
 - done — releases list/detail, artifacts, archives
 - done — locks
 - done — run detail, log, artifacts
@@ -89,8 +89,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - todo — language-aware file icons
 - todo — code search within a repository
 - todo — release create/edit from the browser (today CLI/tag push)
-- done — inline review comments on diff lines; the marker appears on the next
-  page load
+- done — inline review comments render beneath the diff line; the composer opens
+  in place and a posted comment returns to its line note. Conversation comments
+  carry a collapsed excerpt from the blob they anchored to
 
 ### CI
 
@@ -125,13 +126,17 @@ every page. Interactions are converted one flow at a time:
 - done — issue close/reopen, labels, assignees, and comments update their
   section in place. Labels and assignees save on token change; there is no
   visible save button.
-- done — change approve/close updates the sidebar, and comments update the
-  discussion fragment.
+- done — change approval updates the sidebar, comments update the discussion
+  fragment, and close/reopen are page actions.
 - done — Issues and Changes filters swap their list fragment and push the URL.
 - done — repository activity feed swaps its event fragment for type filters and
   pushes the URL.
-- done — diff lines link to an anchored review composer; posted anchors are
-  stored with the reviewed blob.
+- done — diff lines open an anchored composer in place; posted anchors are
+  stored with the reviewed blob and returned to beneath the line.
+- done — the Files tab swaps only the selected file's diff pane from its tree,
+  and pushes the file URL.
+- done — the Runs tab lists the head commit's workflow results and links to each
+  run.
 
 The token input and passkey ceremonies stay custom JavaScript: HTMX moves HTML
 from the server, it does not manage client-side chip state or credential APIs.

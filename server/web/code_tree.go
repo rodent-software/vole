@@ -62,6 +62,9 @@ type treeNode struct {
 	Children []*treeNode
 	Open     bool
 	Active   bool
+	// Status is A, M, D or R on review-tree file rows. The code browser leaves
+	// it empty.
+	Status string
 }
 
 // treeView is the context passed to the recursive tree template. Templates

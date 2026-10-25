@@ -239,6 +239,7 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
+	replyTo := strings.TrimSpace(r.PostFormValue("reply_to"))
 	if body == "" {
 		if htmxRequest(r) {
 			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "a comment needs a body"), 0)
@@ -257,6 +258,7 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
+	c.ReplyTo = replyTo
 	if err := metadata.AddIssueComment(m.Git(), id, c, pr.account.Name); err != nil {
 		if htmxRequest(r) {
 			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "cannot add the comment: "+err.Error()), 0)
@@ -279,6 +281,165 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id+"#c-"+c.ID, http.StatusSeeOther)
+}
+
+func canManageComment(pr *principal, acl *access.ACL, author string) bool {
+	if pr == nil {
+		return false
+	}
+	if pr.account.Name == author {
+		return true
+	}
+	return acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+}
+
+func issueCommentByID(iss *metadata.Issue, id string) *metadata.Comment {
+	for i := range iss.Comments {
+		if iss.Comments[i].ID == id {
+			return &iss.Comments[i]
+		}
+	}
+	return nil
+}
+
+func requestCommentByID(req *metadata.Request, id string) *metadata.Comment {
+	for i := range req.Comments {
+		if req.Comments[i].ID == id {
+			return &req.Comments[i]
+		}
+	}
+	return nil
+}
+
+// EditIssueComment rewrites one comment. Only its author, or an admin repairing
+// a thread, may do so.
+func (w *Web) EditIssueComment(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 2<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id, commentID := r.PathValue("id"), r.PathValue("comment")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	c := issueCommentByID(iss, commentID)
+	if c == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, _ := m.ACL()
+	if !canManageComment(pr, acl, c.Author) {
+		http.Error(rw, "only the author or an admin may edit this comment", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	body := strings.TrimSpace(r.PostFormValue("body"))
+	if body == "" {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "a comment needs a body"), 0)
+			return
+		}
+		http.Error(rw, "a comment needs a body", http.StatusBadRequest)
+		return
+	}
+	if _, err := metadata.EditIssueComment(m.Git(), id, commentID, body, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "cannot edit the comment: "+err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot edit the comment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	detail := m.Name + " " + id + " " + commentID
+	if pr.account.Name != c.Author {
+		detail += " (author " + c.Author + ", admin override)"
+	}
+	w.audit("web.issue.comment.edit", pr.account.ID, detail)
+	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: edit comment %s left the metadata tree invalid: %v", commentID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := index.LoadIssue(m, id)
+		if err != nil {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, err.Error()), 0)
+			return
+		}
+		w.render(rw, "issue_thread", w.issueThread(r, m, updated, ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id+"#c-"+commentID, http.StatusSeeOther)
+}
+
+// DeleteIssueComment replaces a comment with its tombstone.
+func (w *Web) DeleteIssueComment(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id, commentID := r.PathValue("id"), r.PathValue("comment")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	c := issueCommentByID(iss, commentID)
+	if c == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, _ := m.ACL()
+	if !canManageComment(pr, acl, c.Author) {
+		http.Error(rw, "only the author or an admin may delete this comment", http.StatusForbidden)
+		return
+	}
+	if _, err := metadata.DeleteIssueComment(m.Git(), id, commentID, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, "cannot delete the comment: "+err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot delete the comment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	detail := m.Name + " " + id + " " + commentID
+	if pr.account.Name != c.Author {
+		detail += " (author " + c.Author + ", admin override)"
+	}
+	w.audit("web.issue.comment.delete", pr.account.ID, detail)
+	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: delete comment %s left the metadata tree invalid: %v", commentID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := index.LoadIssue(m, id)
+		if err != nil {
+			w.render(rw, "issue_thread", w.issueThread(r, m, iss, err.Error()), 0)
+			return
+		}
+		w.render(rw, "issue_thread", w.issueThread(r, m, updated, ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id+"#c-"+commentID, http.StatusSeeOther)
 }
 
 func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
@@ -515,11 +676,21 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
+	replyTo := strings.TrimSpace(r.PostFormValue("reply_to"))
 	path := strings.TrimSpace(r.PostFormValue("path"))
 	line, _ := strconv.Atoi(r.PostFormValue("line"))
 	side := strings.TrimSpace(r.PostFormValue("side"))
 	if side == "" {
 		side = "new"
+	}
+	if replyTo != "" && path != "" {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil,
+				"a reply belongs to its parent thread, not a line"), 0)
+			return
+		}
+		http.Error(rw, "a reply belongs to its parent thread, not a line", http.StatusBadRequest)
+		return
 	}
 	var target *commentTarget
 	var anchor *metadata.Anchor
@@ -553,6 +724,7 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Anchor = anchor
+	c.ReplyTo = replyTo
 	if err := metadata.AddRequestComment(m.Git(), id, c, pr.account.Name); err != nil {
 		if htmxRequest(r) {
 			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, "cannot add the comment: "+err.Error()), 0)
@@ -574,7 +746,145 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "request_discussion", w.requestDiscussion(r, m, updated, nil, ""), 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"#c-"+c.ID, http.StatusSeeOther)
+	// An anchored comment belongs to the Files tab, so return to the note beneath
+	// its line. A general comment still lands in the conversation thread.
+	next := "/r/" + m.Name + "/requests/" + id + "#c-" + c.ID
+	if c.Anchor != nil {
+		path := w.reviewPathFor(m, req, c.Anchor.Path)
+		next = "/r/" + m.Name + "/requests/" + id + "/files/" + pathURL(path) + "#inline-c-" + c.ID
+	}
+	http.Redirect(rw, r, next, http.StatusSeeOther)
+}
+
+// EditRequestComment rewrites one discussion comment. Only its author, or an
+// admin repairing a thread, may do so.
+func (w *Web) EditRequestComment(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 2<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id, commentID := r.PathValue("id"), r.PathValue("comment")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	c := requestCommentByID(req, commentID)
+	if c == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, _ := m.ACL()
+	if !canManageComment(pr, acl, c.Author) {
+		http.Error(rw, "only the author or an admin may edit this comment", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	body := strings.TrimSpace(r.PostFormValue("body"))
+	if body == "" {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, "a comment needs a body"), 0)
+			return
+		}
+		http.Error(rw, "a comment needs a body", http.StatusBadRequest)
+		return
+	}
+	if _, err := metadata.EditRequestComment(m.Git(), id, commentID, body, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, "cannot edit the comment: "+err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot edit the comment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	detail := m.Name + " " + id + " " + commentID
+	if pr.account.Name != c.Author {
+		detail += " (author " + c.Author + ", admin override)"
+	}
+	w.audit("web.request.comment.edit", pr.account.ID, detail)
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: edit comment %s left the metadata tree invalid: %v", commentID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, err.Error()), 0)
+			return
+		}
+		w.render(rw, "request_discussion", w.requestDiscussion(r, m, updated, nil, ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"#c-"+commentID, http.StatusSeeOther)
+}
+
+// DeleteRequestComment replaces a discussion comment with its tombstone.
+func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	id, commentID := r.PathValue("id"), r.PathValue("comment")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	c := requestCommentByID(req, commentID)
+	if c == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	acl, _ := m.ACL()
+	if !canManageComment(pr, acl, c.Author) {
+		http.Error(rw, "only the author or an admin may delete this comment", http.StatusForbidden)
+		return
+	}
+	if _, err := metadata.DeleteRequestComment(m.Git(), id, commentID, pr.account.Name); err != nil {
+		if htmxRequest(r) {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, "cannot delete the comment: "+err.Error()), 0)
+			return
+		}
+		http.Error(rw, "cannot delete the comment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	detail := m.Name + " " + id + " " + commentID
+	if pr.account.Name != c.Author {
+		detail += " (author " + c.Author + ", admin override)"
+	}
+	w.audit("web.request.comment.delete", pr.account.ID, detail)
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: delete comment %s left the metadata tree invalid: %v", commentID, problems)
+	}
+	if htmxRequest(r) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			w.render(rw, "request_discussion", w.requestDiscussion(r, m, req, nil, err.Error()), 0)
+			return
+		}
+		w.render(rw, "request_discussion", w.requestDiscussion(r, m, updated, nil, ""), 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"#c-"+commentID, http.StatusSeeOther)
 }
 
 // ChangeRequestState closes or reopens a change request. Closing is not merging:

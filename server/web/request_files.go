@@ -1,0 +1,177 @@
+package web
+
+// The Files tab is the review counterpart of the code browser: a tree of the
+// files this change touches beside the diff for the selected file. The change
+// conversation stays on its own page, so neither surface has to share width
+// with the other.
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/rodent-software/vole/metadata"
+)
+
+// reviewTreeView is the recursive context for the changed-file tree. The
+// request id is carried alongside the repository name because every row links
+// back into this change, not into the source browser.
+type reviewTreeView struct {
+	Name      string
+	RequestID string
+	Nodes     []*treeNode
+}
+
+func reviewTreeContext(name, requestID string, nodes []*treeNode) reviewTreeView {
+	return reviewTreeView{Name: name, RequestID: requestID, Nodes: nodes}
+}
+
+// reviewFilePath is the path a changed file is known by in the review tree.
+// Deleted files only have their old path; everything else uses the new one.
+func reviewFilePath(f diffFile) string {
+	if f.NewPath != "" {
+		return f.NewPath
+	}
+	return f.OldPath
+}
+
+// reviewFileStatus is the one-letter mark shown beside a file in the tree.
+func reviewFileStatus(f diffFile) string {
+	switch {
+	case f.OldPath == "":
+		return "A"
+	case f.NewPath == "":
+		return "D"
+	case f.OldPath != f.NewPath:
+		return "R"
+	default:
+		return "M"
+	}
+}
+
+// buildReviewTree folds the changed paths into the same nested shape the code
+// browser uses. Only changed files are present, so the tree stays an index of
+// the review rather than a second copy of the repository.
+func buildReviewTree(files []diffFile, active string) []*treeNode {
+	root := &treeNode{Type: "tree"}
+	for _, f := range files {
+		path := reviewFilePath(f)
+		if path == "" {
+			continue
+		}
+		parts := strings.Split(path, "/")
+		cur := root
+		for i, part := range parts {
+			nodePath := strings.Join(parts[:i+1], "/")
+			last := i == len(parts)-1
+			if last {
+				cur.Children = append(cur.Children, &treeNode{
+					Name: part, Path: nodePath, Type: "blob",
+					Status: reviewFileStatus(f), Active: nodePath == active,
+				})
+				continue
+			}
+			var next *treeNode
+			for _, child := range cur.Children {
+				if child.Type == "tree" && child.Name == part {
+					next = child
+					break
+				}
+			}
+			if next == nil {
+				next = &treeNode{Name: part, Path: nodePath, Type: "tree"}
+				cur.Children = append(cur.Children, next)
+			}
+			if active == nodePath || strings.HasPrefix(active, nodePath+"/") {
+				next.Open = true
+			}
+			cur = next
+		}
+	}
+	sortTree(root)
+	return root.Children
+}
+
+// reviewMainView is what the Files pane renders, both as the full page's main
+// column and as the HTMX fragment a tree click swaps in.
+type reviewMainView struct {
+	Name           string
+	Request        *metadata.Request
+	Path           string
+	Files          []diffFile
+	Added          int
+	Removed        int
+	Truncated      bool
+	AlreadyMerged  bool
+	LineCommentURL string
+}
+
+type requestFilesView struct {
+	requestSidebarView
+	Tab       string
+	FileCount int
+	Tree      []*treeNode
+	Main      reviewMainView
+}
+
+// RequestFiles serves the Files tab for one change. /files opens the first
+// changed file; /files/<path> deep-links one file, and tree clicks fetch only
+// the diff pane over HTMX.
+func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	files, truncated, alreadyMerged := w.requestDiff(m, req)
+	comments := w.requestComments(m, req)
+	attachRequestComments(files, comments)
+
+	selected := r.PathValue("path")
+	if selected == "" && len(files) > 0 {
+		selected = reviewFilePath(files[0])
+	}
+	var chosen *diffFile
+	for i := range files {
+		if reviewFilePath(files[i]) == selected {
+			chosen = &files[i]
+			break
+		}
+	}
+	if selected != "" && chosen == nil {
+		http.NotFound(rw, r)
+		return
+	}
+
+	active := ""
+	if chosen != nil {
+		active = reviewFilePath(*chosen)
+	}
+	main := reviewMainView{
+		Name:           m.Name,
+		Request:        req,
+		Path:           active,
+		Truncated:      truncated,
+		AlreadyMerged:  alreadyMerged,
+		LineCommentURL: "/r/" + m.Name + "/requests/" + req.ID,
+	}
+	if chosen != nil {
+		main.Files = []diffFile{*chosen}
+		main.Added = chosen.Added
+		main.Removed = chosen.Removed
+	}
+	if htmxRequest(r) {
+		w.render(rw, "review_main", main, 0)
+		return
+	}
+	w.render(rw, "request_files", requestFilesView{
+		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · files", ""),
+		Tab:                "files",
+		FileCount:          len(files),
+		Tree:               buildReviewTree(files, active),
+		Main:               main,
+	}, 0)
+}

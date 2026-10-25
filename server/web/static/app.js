@@ -36,6 +36,58 @@
   });
 })();
 
+// One discussion composer per page. Reply buttons only select their target; the
+// visible "Replying to ..." chip can be cleared without losing the draft.
+(() => {
+  document.addEventListener('click', (event) => {
+    const pick = event.target.closest('[data-reply-to]');
+    if (pick) {
+      event.preventDefault();
+      const form = document.querySelector('.discussion-composer');
+      if (!form) return;
+      const input = form.querySelector('[data-reply-input]');
+      const box = form.querySelector('[data-reply-target]');
+      const name = form.querySelector('[data-reply-name]');
+      if (!input || !box || !name) return;
+      input.value = pick.dataset.replyTo || '';
+      name.textContent = pick.dataset.replyAuthor || '';
+      box.hidden = false;
+      const textarea = form.querySelector('textarea[name="body"]');
+      form.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      if (textarea) textarea.focus({ preventScroll: true });
+      return;
+    }
+    const clear = event.target.closest('[data-reply-clear]');
+    if (!clear) return;
+    const form = clear.closest('.discussion-composer');
+    if (!form) return;
+    const input = form.querySelector('[data-reply-input]');
+    const box = form.querySelector('[data-reply-target]');
+    const name = form.querySelector('[data-reply-name]');
+    if (input) input.value = '';
+    if (name) name.textContent = '';
+    if (box) box.hidden = true;
+  });
+})();
+
+// Inline review comments: the composer is inserted beneath a diff line. Cancel
+// removes it, Escape closes it, and opening another line keeps one composer.
+(() => {
+  const close = (row) => { if (row) row.remove(); };
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-inline-comment-cancel]')) {
+      close(event.target.closest('tr.inline-comment'));
+    } else if (event.target.closest('[data-inline-comment-add]')) {
+      document.querySelectorAll('tr.inline-comment').forEach(close);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const form = event.target.closest('.inline-comment-form');
+    if (form) close(form.closest('tr.inline-comment'));
+  });
+})();
+
 // Label token input. Without JavaScript the text field still submits labels as a
 // comma-separated value; with it, labels become removable chips and existing
 // labels are offered as suggestions.
@@ -145,12 +197,123 @@
   document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
 
+// Comment card menus: one small menu holds Reply, Copy, Edit and Delete. The
+// edit form is part of the card, so opening it does not navigate away.
+(() => {
+  const closeMenus = (except) => {
+    document.querySelectorAll('[data-comment-menu]').forEach((menu) => {
+      const list = menu.querySelector('[data-comment-menu-list]');
+      const toggle = menu.querySelector('[data-comment-menu-toggle]');
+      if (!list || list === except) return;
+      list.hidden = true;
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    });
+  };
+  const copy = (value) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(value).catch(() => {});
+      return;
+    }
+    const area = document.createElement('textarea');
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  };
+  document.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-comment-menu-toggle]');
+    if (toggle) {
+      event.preventDefault();
+      const menu = toggle.closest('[data-comment-menu]');
+      const list = menu && menu.querySelector('[data-comment-menu-list]');
+      if (!list) return;
+      const open = list.hidden;
+      closeMenus(list);
+      list.hidden = !open;
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
+
+    const item = event.target.closest('[data-comment-menu-list] button, [data-comment-menu-list] a');
+    if (item) {
+      if (item.hasAttribute('data-comment-edit')) {
+        const article = item.closest('.comment');
+        const form = article && article.querySelector('[data-comment-edit-form]');
+        if (article && form) {
+          article.classList.add('editing');
+          form.hidden = false;
+          const textarea = form.querySelector('textarea');
+          if (textarea) textarea.focus();
+        }
+      } else if (item.hasAttribute('data-copy-link')) {
+        const id = item.getAttribute('data-copy-link');
+        copy(window.location.href.split('#')[0] + '#c-' + id);
+      }
+      if (item.type !== 'submit') closeMenus();
+      return;
+    }
+
+    if (!event.target.closest('[data-comment-menu]')) closeMenus();
+    const cancel = event.target.closest('[data-comment-edit-cancel]');
+    if (cancel) {
+      const article = cancel.closest('.comment');
+      const form = article && article.querySelector('[data-comment-edit-form]');
+      if (article && form) {
+        article.classList.remove('editing');
+        form.hidden = true;
+      }
+    }
+  });
+  document.addEventListener('submit', (event) => {
+    if (event.target.closest('[data-comment-menu]')) closeMenus();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenus();
+  });
+})();
+
+// A hash can point at a reply inside a collapsed thread. Open its ancestors
+// before the browser tries to scroll, and repeat on click so a second click on
+// the same "replying to" link still finds the comment.
+(() => {
+  const reveal = (id) => {
+    if (!id) return;
+    const node = document.getElementById(id);
+    if (!node) return;
+    let details = node.closest('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement && details.parentElement.closest('details');
+    }
+    if (node.matches('details')) node.open = true;
+    requestAnimationFrame(() => node.scrollIntoView({ block: 'center' }));
+  };
+  const fromHash = () => {
+    let id = window.location.hash.slice(1);
+    if (!id) return;
+    try { id = decodeURIComponent(id); } catch (_) {}
+    reveal(id);
+  };
+  window.addEventListener('hashchange', fromHash);
+  window.addEventListener('load', fromHash);
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    let id = link.getAttribute('href').slice(1);
+    if (!id) return;
+    try { id = decodeURIComponent(id); } catch (_) {}
+    reveal(id);
+  });
+  fromHash();
+})();
+
 // Code browser: keep the file tree's active row and expanded ancestors in sync
 // when HTMX replaces the main pane. The full-page render already resolves this
 // server-side; this only closes the gap for fragment navigation.
 (() => {
-  const sync = (main) => {
-    const tree = document.getElementById('file-tree');
+  const sync = (treeID, main) => {
+    const tree = document.getElementById(treeID);
     if (!tree || !main) return;
     const path = main.dataset.path || '';
     tree.querySelectorAll('.active').forEach((el) => el.classList.remove('active'));
@@ -167,8 +330,10 @@
   };
   document.body.addEventListener('htmx:afterSwap', (event) => {
     const main = event.target;
-    if (!main || main.id !== 'code-main') return;
-    sync(main);
+    if (!main) return;
+    const treeID = main.id === 'code-main' ? 'file-tree' : main.id === 'review-main' ? 'review-tree' : '';
+    if (!treeID) return;
+    sync(treeID, main);
     // If the old file had scrolled the page down, the next file should start at
     // its own top rather than midway through.
     if (main.getBoundingClientRect().top < 60) {

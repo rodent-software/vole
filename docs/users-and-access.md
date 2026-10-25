@@ -213,7 +213,7 @@ web for those actions.
 
 Contributor branches are ordinary branches except for one rule: CI does not run
 for them automatically. A maintainer or admin opens the change request for the
-branch and chooses **Allow CI for this tip** there. The approval names the exact
+branch and chooses **Allow CI** there. The approval names the exact
 commit, so every new push waits again. Treat runner isolation as part of the trust decision before granting
 `contributor` on a public project.
 

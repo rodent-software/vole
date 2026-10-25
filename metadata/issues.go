@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/git"
+	voleid "github.com/rodent-software/vole/core/id"
 )
 
 const (
@@ -88,6 +89,12 @@ type Comment struct {
 	Author  string
 	Created time.Time
 	Body    string
+	// ReplyTo names the comment this one answers. Any comment may be replied to;
+	// the web renders one level of nesting by collecting a root's descendants.
+	ReplyTo string
+	// Deleted marks a tombstone left in place when a comment is removed, so its
+	// replies keep their thread and can still say what they were answering.
+	Deleted bool
 	// Anchor, when set, says which line of which file the comment is about. It is
 	// only meaningful on a review thread — the issue page ignores it — but it is
 	// part of the comment's file so that a comment and its subject travel together
@@ -207,6 +214,7 @@ func ParseIssues(contents map[string]string) ([]*Issue, error) {
 			}
 		}
 		sort.Slice(iss.Comments, func(a, b int) bool { return iss.Comments[a].ID < iss.Comments[b].ID })
+		problems = append(problems, commentReplyProblems(iss.Comments, iss.Path)...)
 		out = append(out, iss)
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].ID < out[b].ID })
@@ -296,6 +304,8 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	var m struct {
 		Author  string `yaml:"author"`
 		Created string `yaml:"created"`
+		ReplyTo string `yaml:"reply_to"`
+		Deleted bool   `yaml:"deleted"`
 		Path    string `yaml:"path"`
 		Side    string `yaml:"side"`
 		Line    int    `yaml:"line"`
@@ -316,11 +326,73 @@ func ParseComment(id, raw, path string) (Comment, string) {
 		return c, fmt.Sprintf("%s: created is required and must be RFC3339: %v", path, err)
 	}
 	c.Created = t.UTC()
+	c.ReplyTo = strings.TrimSpace(m.ReplyTo)
+	if c.ReplyTo != "" && !voleid.Valid(c.ReplyTo) {
+		return c, fmt.Sprintf("%s: reply_to must be the id of the comment being answered", path)
+	}
+	c.Deleted = m.Deleted
 	c.Body = strings.TrimLeft(body, "\n")
+	if c.Deleted && strings.TrimSpace(c.Body) != "" {
+		return c, fmt.Sprintf("%s: a deleted comment keeps no body", path)
+	}
 	if prob := applyAnchor(&c, m.Path, m.Side, m.Line, m.Blob, path); prob != "" {
 		return c, prob
 	}
 	return c, ""
+}
+
+// checkCommentReply answers whether c may be a reply when it is written. Any
+// comment can be a parent, including one that already has replies.
+func checkCommentReply(comments []Comment, c *Comment) string {
+	if c.ReplyTo == "" {
+		return ""
+	}
+	if c.ReplyTo == c.ID {
+		return "a comment cannot reply to itself"
+	}
+	for i := range comments {
+		if comments[i].ID == c.ReplyTo {
+			if comments[i].Deleted {
+				return fmt.Sprintf("reply_to %s is a deleted comment", c.ReplyTo)
+			}
+			return ""
+		}
+	}
+	return fmt.Sprintf("reply_to %s is not a comment in this thread", c.ReplyTo)
+}
+
+// commentReplyProblems refuses self-replies and cycles. A missing parent is not
+// an error: the parent may have been deleted after these replies were written.
+func commentReplyProblems(comments []Comment, where string) []string {
+	byID := make(map[string]Comment, len(comments))
+	for _, c := range comments {
+		byID[c.ID] = c
+	}
+	var problems []string
+	for i := range comments {
+		c := &comments[i]
+		if c.ReplyTo == "" {
+			continue
+		}
+		if c.ReplyTo == c.ID {
+			problems = append(problems, fmt.Sprintf("%s: comment %s cannot reply to itself", where, c.ID))
+			continue
+		}
+		seen := map[string]bool{c.ID: true}
+		for next := c.ReplyTo; next != ""; {
+			if seen[next] {
+				problems = append(problems, fmt.Sprintf("%s: comment %s is in a reply cycle", where, c.ID))
+				break
+			}
+			seen[next] = true
+			parent, ok := byID[next]
+			if !ok {
+				break
+			}
+			next = parent.ReplyTo
+		}
+	}
+	return problems
 }
 
 // applyAnchor validates the four anchor fields as a set: an anchor is all of them

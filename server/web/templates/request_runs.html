@@ -1,0 +1,43 @@
+{{define "request_runs"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "requests")}}
+{{template "request_head" .}}
+{{template "request_tabs" .}}
+
+<div class="thread">
+  <div class="thread-main">
+    <div class="with-more">
+      <h2>{{icon "play"}}Workflow results</h2>
+      <span class="muted">{{len .Runs}} result(s) for <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></span>
+    </div>
+
+    {{if .Runs}}
+    <div class="panel">
+      <table>
+        <thead>
+          <tr><th>Status</th><th>Job</th><th>Attempts</th><th>Age</th><th></th></tr>
+        </thead>
+        <tbody>
+        {{range .Runs}}
+        <tr>
+          <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
+          <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
+          <td class="muted">{{.Attempts}}</td>
+          <td class="muted nowrap">{{since .Created.Unix}}</td>
+          <td>{{if or .LogOID .Log}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted">No workflow runs for this commit yet.</p>
+    {{end}}
+  </div>
+
+  <aside class="thread-side">
+    {{template "request_sidebar" .}}
+  </aside>
+</div>
+{{template "footer" .}}
+{{end}}

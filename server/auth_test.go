@@ -453,14 +453,14 @@ jobs:
 
 	// The Runs tab is history only; the approval belongs with the code under review.
 	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)
-	if resp.StatusCode != http.StatusOK || strings.Contains(body, "waiting for a maintainer") || strings.Contains(body, "Allow CI for this tip") {
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "waiting for a maintainer") || strings.Contains(body, "Allow CI</button>") {
 		t.Fatalf("runs tab still owns CI approval: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, body = f.browserGet(t, requestURL, contribCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "waiting for a maintainer") {
 		t.Fatalf("contributor request CI status: status=%d body=%s", resp.StatusCode, body)
 	}
-	if strings.Contains(body, "Allow CI for this tip") {
+	if strings.Contains(body, "Allow CI</button>") {
 		t.Fatalf("contributor saw the Allow CI control: body=%s", body)
 	}
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/ci/allow", contribCookie, url.Values{
@@ -472,15 +472,17 @@ jobs:
 
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
 	resp, body = f.browserGet(t, requestURL, ownerCookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI for this tip") {
-		t.Fatalf("maintainer CI control missing from request: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI</button>") ||
+		!strings.Contains(body, `class="warn"`) || !strings.Contains(body, "Approve</button>") ||
+		!strings.Contains(body, `class="success"`) || !strings.Contains(body, "View runs") {
+		t.Fatalf("maintainer actions missing from request: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, runsPage := f.browserGet(t, "/r/"+f.repo+"/runs", ownerCookie)
-	if resp.StatusCode != http.StatusOK || strings.Contains(runsPage, "Allow CI for this tip") || strings.Contains(runsPage, "Awaiting CI approval") {
+	if resp.StatusCode != http.StatusOK || strings.Contains(runsPage, "Allow CI</button>") || strings.Contains(runsPage, "Awaiting CI approval") {
 		t.Fatalf("runs tab should not show contributor CI approval: status=%d body=%s", resp.StatusCode, runsPage)
 	}
 	resp, codePage := f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
-	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI for this tip") {
+	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI</button>") {
 		t.Fatalf("contributor CI control should not be in the code browser: status=%d body=%s", resp.StatusCode, codePage)
 	}
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/ci/allow", ownerCookie, url.Values{
@@ -495,6 +497,13 @@ jobs:
 	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == head })
 	if run.Ref != "refs/heads/"+ref || run.Status != runs.StatusQueued {
 		t.Fatalf("queued run = %+v", run)
+	}
+
+	resp, body = f.browserGet(t, requestURL+"/runs", ownerCookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "/runs/"+run.ID) ||
+		!strings.Contains(body, "queued") || !strings.Contains(body, "Workflow results") ||
+		!strings.Contains(body, "View runs") || !strings.Contains(body, "</html>") {
+		t.Fatalf("request runs tab: status=%d body=%s", resp.StatusCode, body)
 	}
 }
 

@@ -40,7 +40,7 @@ func TestIssueCanBeClosedAndReopenedInTheBrowser(t *testing.T) {
 		t.Fatalf("close issue: %d\n%s", resp.StatusCode, body)
 	}
 	_, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+id, cookie)
-	if !strings.Contains(page, "Reopen issue") || !strings.Contains(page, `class="state closed"`) {
+	if !strings.Contains(page, "Reopen</button>") || !strings.Contains(page, `class="state closed"`) {
 		t.Fatalf("closed issue does not offer a reopen:\n%s", page)
 	}
 	// The default list is open issues; the closed one is behind the All filter.
@@ -57,7 +57,8 @@ func TestIssueCanBeClosedAndReopenedInTheBrowser(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("reopen issue: %d\n%s", resp.StatusCode, body)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+id, cookie); !strings.Contains(page, "Close issue") {
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+id, cookie); !strings.Contains(page, "Close</button>") ||
+		!strings.Contains(page, `class="danger"`) {
 		t.Fatalf("reopened issue does not offer a close:\n%s", page)
 	}
 }
@@ -112,7 +113,7 @@ func TestChangeCanBeDiscussedAndClosedInTheBrowser(t *testing.T) {
 	if _, list := f.browserGet(t, "/r/"+f.repo+"/requests?state=all", cookie); !strings.Contains(list, "Browser change") {
 		t.Fatalf("closed change is missing from the All list:\n%s", list)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Reopen change") {
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Reopen</button>") {
 		t.Fatalf("closed change does not offer a reopen:\n%s", page)
 	}
 
@@ -122,7 +123,8 @@ func TestChangeCanBeDiscussedAndClosedInTheBrowser(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("reopen change: %d\n%s", resp.StatusCode, body)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Close change") {
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Close</button>") ||
+		!strings.Contains(page, `class="danger"`) {
 		t.Fatalf("reopened change does not offer a close:\n%s", page)
 	}
 }
@@ -470,13 +472,36 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
 
-	// The diff offers a per-line comment link on the added line.
-	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
-	if !strings.Contains(page, "path=readme.md") || !strings.Contains(page, "line=2") {
-		t.Fatalf("diff has no line comment link:\n%s", page)
+	// The Files tab brings the changed file and its per-line comment button.
+	filesURL := "/r/" + f.repo + "/requests/" + id + "/files"
+	_, page := f.browserGet(t, filesURL, cookie)
+	if !strings.Contains(page, `id="review-tree"`) || !strings.Contains(page, `data-status="M"`) ||
+		!strings.Contains(page, filesURL+"/readme.md") {
+		t.Fatalf("files tab has no changed-file tree:\n%s", page)
+	}
+	if !strings.Contains(page, "path=readme.md") || !strings.Contains(page, "line=2") ||
+		!strings.Contains(page, "/comment-form?path=readme.md") {
+		t.Fatalf("diff has no line comment control:\n%s", page)
 	}
 
-	// Following it opens the composer with the anchor pre-filled.
+	// A tree click returns only the review pane.
+	resp, piece := f.htmxGet(t, filesURL+"/readme.md", cookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(piece, "<!doctype html>") ||
+		!strings.Contains(piece, `id="review-main"`) || !strings.Contains(piece, "readme.md") {
+		t.Fatalf("review fragment = %d:\n%s", resp.StatusCode, piece)
+	}
+
+	// HTMX inserts the composer under the line, with the anchor already filled in.
+	resp, form := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/comment-form?path=readme.md&line=2&side=new", cookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(form, "<!doctype html>") ||
+		!strings.Contains(form, `class="inline-comment"`) ||
+		!strings.Contains(form, `name="path" value="readme.md"`) ||
+		!strings.Contains(form, `name="line" value="2"`) ||
+		!strings.Contains(form, "data-inline-comment-cancel") {
+		t.Fatalf("inline composer = %d:\n%s", resp.StatusCode, form)
+	}
+
+	// The old full-page fallback still opens the composer with the anchor filled in.
 	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id+"?path=readme.md&line=2&side=new", cookie)
 	if !strings.Contains(page, "Commenting on") || !strings.Contains(page, `name="path" value="readme.md"`) ||
 		!strings.Contains(page, `name="line" value="2"`) {
@@ -502,5 +527,248 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	a := req.Comments[0].Anchor
 	if a.Path != "readme.md" || a.Line != 2 || a.Side != "new" || a.Blob == "" {
 		t.Fatalf("anchor = %+v", a)
+	}
+
+	// The Files full page puts the comment beneath the line it belongs to.
+	_, page = f.browserGet(t, filesURL+"/readme.md", cookie)
+	if !strings.Contains(page, `id="inline-c-`+req.Comments[0].ID+`"`) ||
+		!strings.Contains(page, "This line needs a second look.") {
+		t.Fatalf("anchored comment is not rendered inline:\n%s", page)
+	}
+
+	// A normal form post from the Files tab returns to that file's line note.
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Another line note."},
+		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("inline comment post = %d:\n%s", resp.StatusCode, body)
+	}
+	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, filesURL+"/readme.md#inline-c-") {
+		t.Fatalf("inline comment redirect = %q", loc)
+	}
+}
+
+func TestIssueAndChangeCommentsThreadOneLevel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	commentID := func(resp *http.Response) string {
+		loc := resp.Header.Get("Location")
+		if i := strings.LastIndex(loc, "#c-"); i >= 0 {
+			return loc[i+3:]
+		}
+		return ""
+	}
+
+	// Issue: replies are rendered under their root, even when replying to a reply.
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Threaded issue"}, "body": {"body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
+	}
+	issueID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/issues/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Root comment."},
+	})
+	rootID := commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || rootID == "" {
+		t.Fatalf("issue root comment: %d %q\n%s", resp.StatusCode, rootID, body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Issue reply."}, "reply_to": {rootID},
+	})
+	replyID := commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || replyID == "" {
+		t.Fatalf("issue reply: %d %q\n%s", resp.StatusCode, replyID, body)
+	}
+	_, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
+	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+replyID+`"`) ||
+		!strings.Contains(page, "Issue reply.") || !strings.Contains(page, "data-comment-menu") ||
+		!strings.Contains(page, `data-reply-to="`+replyID+`"`) ||
+		!strings.Contains(page, `class="reply-context"`) || !strings.Contains(page, `href="#c-`+rootID+`"`) {
+		t.Fatalf("issue reply is not nested:\n%s", page)
+	}
+	if !strings.Contains(page, `<div id="issue-thread">`) ||
+		!strings.Contains(page, `class="thread-replies"`) ||
+		strings.Contains(page, `class="discussion-panel"`) || strings.Contains(page, `class="comment-scroll"`) ||
+		strings.Count(page, `discussion-composer`) != 1 ||
+		!strings.Contains(page, "data-reply-input") || !strings.Contains(page, "Cancel reply") {
+		t.Fatalf("issue discussion is not a full thread with one composer:\n%s", page)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Reply to a reply."}, "reply_to": {replyID},
+	})
+	deeperID := commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || deeperID == "" {
+		t.Fatalf("reply to a reply: %d %q\n%s", resp.StatusCode, deeperID, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
+	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+deeperID+`"`) ||
+		!strings.Contains(page, "Reply to a reply.") || !strings.Contains(page, `data-reply-to="`+deeperID+`"`) ||
+		!strings.Contains(page, `href="#c-`+replyID+`"`) {
+		t.Fatalf("a reply to a reply was not flattened under its root:\n%s", page)
+	}
+
+	// Change: the same flattening rule applies to the review discussion.
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Threaded change"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Change root."},
+	})
+	rootID = commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || rootID == "" {
+		t.Fatalf("change root comment: %d %q\n%s", resp.StatusCode, rootID, body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Change reply."}, "reply_to": {rootID},
+	})
+	replyID = commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || replyID == "" {
+		t.Fatalf("change reply: %d %q\n%s", resp.StatusCode, replyID, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+replyID+`"`) ||
+		!strings.Contains(page, "Change reply.") || !strings.Contains(page, `data-reply-to="`+replyID+`"`) ||
+		!strings.Contains(page, `class="reply-context"`) || !strings.Contains(page, `href="#c-`+rootID+`"`) ||
+		!strings.Contains(page, `<div id="request-discussion">`) ||
+		!strings.Contains(page, `class="thread-replies"`) ||
+		strings.Count(page, `discussion-composer`) != 1 {
+		t.Fatalf("change reply is not nested:\n%s", page)
+	}
+}
+
+func TestCommentEditAndDeleteFromTheWeb(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	f.addWriter(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	commentID := func(resp *http.Response) string {
+		loc := resp.Header.Get("Location")
+		if i := strings.LastIndex(loc, "#c-"); i >= 0 {
+			return loc[i+3:]
+		}
+		return ""
+	}
+
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Editable issue"}, "body": {"body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
+	}
+	issueID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/issues/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Original root."},
+	})
+	rootID := commentID(resp)
+	if resp.StatusCode != http.StatusSeeOther || rootID == "" {
+		t.Fatalf("root comment: %d %q\n%s", resp.StatusCode, rootID, body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"A surviving reply."}, "reply_to": {rootID},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reply: %d\n%s", resp.StatusCode, body)
+	}
+
+	_, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
+	for _, want := range []string{"data-comment-menu-toggle", "Copy text", "Copy link", "data-comment-edit", "Delete"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("comment menu is missing %q:\n%s", want, page)
+		}
+	}
+
+	// A maintainer who is not the author cannot rewrite or remove the comment.
+	writerSess, writerCookie := f.browserSession(t, f.writerID)
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments/"+rootID+"/edit", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "body": {"Not mine."},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("foreign edit = %d, want 403", resp.StatusCode)
+	}
+
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments/"+rootID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Edited root."},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="issue-thread"`) ||
+		!strings.Contains(body, "Edited root.") || strings.Contains(body, "Original root.") {
+		t.Fatalf("edit response = %d:\n%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments/"+rootID+"/delete", cookie, url.Values{
+		"csrf": {sess.CSRF},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete = %d:\n%s", resp.StatusCode, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
+	if !strings.Contains(page, "Comment deleted") || !strings.Contains(page, "A surviving reply.") {
+		t.Fatalf("deleted root did not become a tombstone:\n%s", page)
+	}
+
+	// The same routes work for a change discussion.
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Editable change"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Original change root."},
+	})
+	rootID = commentID(resp)
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Change reply survives."}, "reply_to": {rootID},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("change reply: %d\n%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments/"+rootID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"Edited change root."},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("change edit: %d\n%s", resp.StatusCode, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	if !strings.Contains(page, "Edited change root.") || strings.Contains(page, "Original change root.") {
+		t.Fatalf("change edit did not replace the comment:\n%s", page)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments/"+rootID+"/delete", cookie, url.Values{
+		"csrf": {sess.CSRF},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("change delete: %d\n%s", resp.StatusCode, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	if !strings.Contains(page, "Comment deleted") || !strings.Contains(page, "Change reply survives.") {
+		t.Fatalf("deleted change root did not become a tombstone:\n%s", page)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
@@ -207,6 +208,23 @@ type requestCI struct {
 	CanAllow bool
 }
 
+type commentSnippetLine struct {
+	No     int
+	Text   string
+	Anchor bool
+}
+
+// commentSnippet is a few lines around an anchored review comment. It comes
+// from the blob the comment names, not the current file, so a stale comment
+// still shows the code the reviewer actually saw.
+type commentSnippet struct {
+	Path     string
+	Line     int
+	Side     string
+	Lines    []commentSnippetLine
+	FilesURL string
+}
+
 type requestCommentView struct {
 	metadata.Comment
 	Body template.HTML
@@ -214,6 +232,19 @@ type requestCommentView struct {
 	// written about. A stale comment keeps its place in the thread and loses its
 	// marker on the diff.
 	Current bool
+	Snippet *commentSnippet
+	Replies []requestCommentView
+	// ReplyToName names the account this comment answers. ReplyToDeleted marks a
+	// parent that is a tombstone, so the UI can say so instead of showing no one.
+	ReplyToName    string
+	ReplyToDeleted bool
+	CanReply       bool
+	CanEdit        bool
+	CanDelete      bool
+	Source         string
+	CSRF           string
+	EditURL        string
+	DeleteURL      string
 }
 
 // requestSidebarView is the data the change sidebar fragments need. One type for
@@ -240,15 +271,25 @@ type commentTarget struct {
 	Side string
 }
 
+// requestInlineCommentView is the row-shaped composer inserted under a diff
+// line. It carries the anchor in hidden fields so the posted comment lands on
+// the same line the reviewer clicked.
+type requestInlineCommentView struct {
+	Page
+	Name    string
+	Request *metadata.Request
+	Target  *commentTarget
+}
+
 type requestPageView struct {
 	requestSidebarView
+	Tab            string
 	Description    template.HTML
 	CommentTarget  *commentTarget
 	LineCommentURL string
-	Files          []diffFile
+	FileCount      int
 	Added          int
 	Removed        int
-	Truncated      bool
 	AlreadyMerged  bool
 	Comments       []requestCommentView
 	Conflicts      []string
@@ -378,15 +419,132 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []requestComm
 		blobs[key] = blob
 		return blob
 	}
+	snippetBlobs := map[string][]string{}
 	comments := make([]requestCommentView, 0, len(req.Comments))
 	for _, cm := range req.Comments {
-		rc := requestCommentView{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body)}
-		if cm.Anchor != nil {
+		rc := requestCommentView{Comment: cm, Body: w.renderMarkdown(m.Name, cm.Body), Source: cm.Body}
+		if cm.Anchor != nil && !cm.Deleted {
 			rc.Current = currentBlob(cm.Anchor.Side, cm.Anchor.Path) == cm.Anchor.Blob
+			rc.Snippet = buildCommentSnippet(m.Git(), cm.Anchor, snippetBlobs)
+			if rc.Snippet != nil {
+				rc.Snippet.FilesURL = "/r/" + m.Name + "/requests/" + req.ID +
+					"/files/" + pathURL(rc.Snippet.Path) + "#inline-c-" + cm.ID
+			}
 		}
 		comments = append(comments, rc)
 	}
-	return comments
+	return threadRequestComments(comments)
+}
+
+// threadRequestComments puts every descendant under its top-level root. Replies
+// may answer any comment, but the page shows one level; a missing parent becomes
+// a tombstone so replies to a deleted comment stay in their thread.
+func threadRequestComments(comments []requestCommentView) []requestCommentView {
+	nodes := make(map[string]requestCommentView, len(comments))
+	for _, c := range comments {
+		nodes[c.ID] = c
+	}
+	for _, c := range comments {
+		if c.ReplyTo != "" {
+			if _, ok := nodes[c.ReplyTo]; !ok {
+				nodes[c.ReplyTo] = requestCommentView{Comment: metadata.Comment{ID: c.ReplyTo, Deleted: true}}
+			}
+		}
+	}
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	children := make(map[string][]string, len(nodes))
+	var roots []string
+	for _, id := range ids {
+		c := nodes[id]
+		if c.ReplyTo == "" || c.ReplyTo == id {
+			roots = append(roots, id)
+			continue
+		}
+		if _, ok := nodes[c.ReplyTo]; ok {
+			children[c.ReplyTo] = append(children[c.ReplyTo], id)
+		} else {
+			roots = append(roots, id)
+		}
+	}
+	out := make([]requestCommentView, 0, len(roots))
+	for _, id := range roots {
+		root := nodes[id]
+		seen := map[string]bool{id: true}
+		var replies []string
+		var walk func(string)
+		walk = func(parent string) {
+			for _, child := range children[parent] {
+				if seen[child] {
+					continue
+				}
+				seen[child] = true
+				replies = append(replies, child)
+				walk(child)
+			}
+		}
+		walk(id)
+		sort.Strings(replies)
+		for _, rid := range replies {
+			reply := nodes[rid]
+			if parent, ok := nodes[reply.ReplyTo]; ok {
+				reply.ReplyToName = parent.Author
+				reply.ReplyToDeleted = parent.Deleted
+			}
+			root.Replies = append(root.Replies, reply)
+		}
+		out = append(out, root)
+	}
+	return out
+}
+
+// commentSnippet reads the anchored blob and returns the lines around the
+// comment, with the anchored line marked. The blob cache is per page, so many
+// comments on one file cost one cat-file.
+func buildCommentSnippet(g *git.Repo, a *metadata.Anchor, cache map[string][]string) *commentSnippet {
+	const contextLines = 3
+	if a == nil || a.Blob == "" || a.Line <= 0 {
+		return nil
+	}
+	lines, ok := cache[a.Blob]
+	if !ok {
+		data, err := g.BlobBySHA(a.Blob)
+		if err != nil || len(data) > 1<<20 {
+			cache[a.Blob] = nil
+			return nil
+		}
+		text := string(data)
+		if strings.IndexByte(text, 0) >= 0 {
+			cache[a.Blob] = nil
+			return nil
+		}
+		lines = strings.Split(text, "\n")
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		cache[a.Blob] = lines
+	}
+	if a.Line > len(lines) {
+		return nil
+	}
+	start := a.Line - contextLines
+	if start < 1 {
+		start = 1
+	}
+	end := a.Line + contextLines
+	if end > len(lines) {
+		end = len(lines)
+	}
+	out := &commentSnippet{Path: a.Path, Line: a.Line, Side: a.Side}
+	for no := start; no <= end; no++ {
+		out.Lines = append(out.Lines, commentSnippetLine{
+			No: no, Text: lines[no-1], Anchor: no == a.Line,
+		})
+	}
+	return out
 }
 
 // requestDiscussionView is the comment thread fragment, separate from the
@@ -403,10 +561,36 @@ type requestDiscussionView struct {
 
 func (w *Web) requestDiscussion(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string) requestDiscussionView {
 	acl, _ := m.ACL()
+	canDiscuss := acl != nil && w.canDiscuss(r, acl)
+	comments := w.requestComments(m, req)
+	w.markRequestCommentActions(r, m, req.ID, comments, canDiscuss)
 	return requestDiscussionView{
 		Page: w.page(r, ""), Name: m.Name, Request: req,
-		Comments: w.requestComments(m, req), CommentTarget: target,
-		CanDiscuss: acl != nil && w.canDiscuss(r, acl), ThreadError: errMsg,
+		Comments: comments, CommentTarget: target,
+		CanDiscuss: canDiscuss, ThreadError: errMsg,
+	}
+}
+
+func (w *Web) markRequestCommentActions(r *http.Request, m *repo.Meta, requestID string, comments []requestCommentView, canDiscuss bool) {
+	pr := w.principal(r)
+	acl, _ := m.ACL()
+	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+	csrf := ""
+	if pr != nil {
+		csrf = pr.session.CSRF
+	}
+	for i := range comments {
+		c := &comments[i]
+		c.CSRF = csrf
+		c.CanReply = canDiscuss && !c.Deleted
+		c.CanEdit = !c.Deleted && pr != nil && (c.Author == pr.account.Name || admin)
+		c.CanDelete = c.CanEdit
+		if c.CanEdit {
+			base := "/r/" + m.Name + "/requests/" + requestID + "/comments/" + c.ID
+			c.EditURL = base + "/edit"
+			c.DeleteURL = base + "/delete"
+		}
+		w.markRequestCommentActions(r, m, requestID, c.Replies, canDiscuss)
 	}
 }
 
@@ -422,6 +606,42 @@ func commentTargetFromQuery(r *http.Request) *commentTarget {
 		return nil
 	}
 	return &commentTarget{Path: path, Line: line, Side: side}
+}
+
+// RequestCommentForm returns the inline composer for one diff line. The link in
+// the diff is a normal request fallback; with HTMX the row is inserted directly
+// beneath the line instead of sending the reviewer to the bottom of the page.
+func (w *Web) RequestCommentForm(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	acl, err := m.ACL()
+	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	target := commentTargetFromQuery(r)
+	if target == nil {
+		http.Error(rw, "choose a line to comment on", http.StatusBadRequest)
+		return
+	}
+	if _, err := w.commentAnchor(m, req, target.Path, target.Line, target.Side); err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.render(rw, "request_inline_comment", requestInlineCommentView{
+		Page: w.page(r, ""), Name: m.Name, Request: req, Target: target,
+	}, 0)
 }
 
 // commentAnchor resolves a line anchor against the content the reviewer saw.
@@ -469,56 +689,9 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The diff is computed from git on every view: it is cheap for one branch and
-	// always matches what the approver is being asked to approve. Three-dot range:
-	// a review is about what the branch adds since it diverged, not about every
-	// commit main gained meanwhile.
-	var files []diffFile
-	truncated := false
-	alreadyMerged := false
-	if req.Head != "" {
-		if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
-			files = parseDiff(patch)
-			truncated = cut
-		}
-		// An empty diff means one of two very different things, so say which.
-		if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
-			alreadyMerged = true
-		}
-	}
-
-	// The review thread. Comments arrive by push, so they cross the same markdown
-	// boundary every other pushed body does — sanitised, never rendered raw.
-	//
-	// An anchored comment names a line and the blob it saw. Whether it is still
-	// about that content is answered here rather than trusted from the file: one
-	// rev-parse per distinct (side, path) is a handful for a review thread, and it
-	// is exact where the diff's abbreviated ids would need prefix matching.
+	files, _, alreadyMerged := w.requestDiff(m, req)
 	comments := w.requestComments(m, req)
-
-	// A marker on the line each current anchored comment is about. The side decides
-	// which path and which line number: a comment on a deleted line belongs to the
-	// file as it stood at the merge base.
-	for i := range files {
-		f := &files[i]
-		for h := range f.Hunks {
-			lines := f.Hunks[h].Lines
-			for l := range lines {
-				for _, rc := range comments {
-					if rc.Anchor == nil || !rc.Current {
-						continue
-					}
-					path, no := f.NewPath, lines[l].NewNo
-					if rc.Anchor.Side == "old" {
-						path, no = f.OldPath, lines[l].OldNo
-					}
-					if path == rc.Anchor.Path && no == rc.Anchor.Line {
-						lines[l].Comments = append(lines[l].Comments, diffComment{ID: rc.ID, Author: rc.Author})
-					}
-				}
-			}
-		}
-	}
+	attachRequestComments(files, comments)
 	added, removed := diffSummary(files)
 
 	// Would it land? A diff says what changed; it cannot say whether the branch
@@ -537,18 +710,79 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, "")
+	w.markRequestCommentActions(r, m, req.ID, comments, sidebar.CanDiscuss)
 	w.render(rw, "request", requestPageView{
-		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title, ""),
+		requestSidebarView: sidebar,
+		Tab:                "conversation",
 		Description:        w.renderMarkdown(m.Name, req.Description),
 		CommentTarget:      commentTargetFromQuery(r),
 		LineCommentURL:     "/r/" + m.Name + "/requests/" + req.ID,
-		Files:              files,
+		FileCount:          len(files),
 		Added:              added,
 		Removed:            removed,
-		Truncated:          truncated,
 		AlreadyMerged:      alreadyMerged,
 		Comments:           comments,
 		Conflicts:          conflicts,
 		MergeChecked:       mergeChecked,
 	}, 0)
+}
+
+// requestDiff computes the three-dot patch for a change and answers whether it
+// is already merged. The diff is cheap for one branch and always matches what
+// the approver is being asked to approve.
+func (w *Web) requestDiff(m *repo.Meta, req *metadata.Request) (files []diffFile, truncated, alreadyMerged bool) {
+	if req.Head == "" {
+		return nil, false, false
+	}
+	if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
+		files = parseDiff(patch)
+		truncated = cut
+	}
+	// An empty diff means one of two very different things, so say which.
+	if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
+		alreadyMerged = true
+	}
+	return files, truncated, alreadyMerged
+}
+
+// reviewPathFor maps an anchor's path to the file row a review URL should open.
+// A comment on the old side of a rename names the old path, while the Files tree
+// keys the change by its new path.
+func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) string {
+	files, _, _ := w.requestDiff(m, req)
+	for _, f := range files {
+		if f.NewPath == path || f.OldPath == path {
+			return reviewFilePath(f)
+		}
+	}
+	return path
+}
+
+// attachRequestComments puts each current anchored comment beneath the line it
+// names. A comment on a deleted line belongs to the file as it stood at the
+// merge base; stale comments stay in the discussion and lose their line note.
+func attachRequestComments(files []diffFile, comments []requestCommentView) {
+	for i := range files {
+		f := &files[i]
+		for h := range f.Hunks {
+			lines := f.Hunks[h].Lines
+			for l := range lines {
+				for _, rc := range comments {
+					if rc.Anchor == nil || rc.Deleted || !rc.Current {
+						continue
+					}
+					path, no := f.NewPath, lines[l].NewNo
+					if rc.Anchor.Side == "old" {
+						path, no = f.OldPath, lines[l].OldNo
+					}
+					if path == rc.Anchor.Path && no == rc.Anchor.Line {
+						lines[l].Comments = append(lines[l].Comments, diffComment{
+							ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
+						})
+					}
+				}
+			}
+		}
+	}
 }

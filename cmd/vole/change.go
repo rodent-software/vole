@@ -18,7 +18,7 @@ func changeUsage() string {
   new          --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
   list         [--state open|closed|all] [--format <fmt>]
   show         <id>
-  comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]]
+  comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
   edit-comment <id> <comment-id> [-m <text> | -F <file>]
   rm-comment   <id> <comment-id>
   update       <id> [--head <rev>]
@@ -51,6 +51,7 @@ func cmdChange(args []string) error {
 		{long: "path"},
 		{long: "line"},
 		{long: "side"},
+		{long: "reply-to"},
 		{long: "state"},
 		{long: "remote"},
 		{long: "format"},
@@ -66,7 +67,7 @@ func cmdChange(args []string) error {
 	}
 	changeFlags := map[string][]string{
 		"new":          {"title", "base", "head", "message", "file", "remote", "no-push"},
-		"comment":      {"message", "file", "path", "line", "side", "remote", "no-push"},
+		"comment":      {"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"},
 		"edit-comment": {"message", "file", "remote", "no-push"},
 		"rm-comment":   {"remote", "no-push"},
 		"list":         {"state", "format", "remote"},
@@ -198,11 +199,21 @@ func cmdChange(args []string) error {
 			} else if f.given("line") || f.given("side") {
 				return usagef("--line and --side only mean something with --path")
 			}
+			replyTo := strings.TrimSpace(f.one("reply-to"))
+			if replyTo != "" && path != "" {
+				return usagef("--reply-to cannot be combined with --path: a reply belongs to its parent thread")
+			}
+			if replyTo != "" {
+				if replyTo, err = client.ResolveRequestCommentID(c, r.ID, replyTo); err != nil {
+					return err
+				}
+			}
 			cm, err := metadata.NewRequestComment(body, author, time.Now())
 			if err != nil {
 				return err
 			}
 			cm.Anchor = anchor
+			cm.ReplyTo = replyTo
 			reapply := func() error { return metadata.AddRequestComment(c.Repo, r.ID, cm, author) }
 			if err := reapply(); err != nil {
 				return err
@@ -307,8 +318,12 @@ func cmdChange(args []string) error {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
 		}
 		for _, cm := range r.Comments {
+			body := strings.TrimRight(cm.Body, "\n")
+			if cm.Deleted {
+				body = "(comment deleted)"
+			}
 			fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
-				cm.Created.Format(time.RFC3339), strings.TrimRight(cm.Body, "\n")+"\n")
+				cm.Created.Format(time.RFC3339), body+"\n")
 		}
 		return nil
 

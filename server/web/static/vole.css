@@ -27,6 +27,7 @@
   --bad: #eb5757;
   --bad-soft: rgba(235, 87, 87, 0.12);
   --warn: #f2c94c;
+  --warn-soft: rgba(242, 201, 76, 0.14);
 
   /* shape and type */
   --radius: 6px;
@@ -239,6 +240,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .button.secondary:hover { background: var(--bg-hover); }
 
+/* Action colours are outlined rather than filled: the border and label carry
+   the meaning, and hover adds only a soft tint. */
+.button.success, button.success {
+  background: transparent;
+  color: var(--good);
+  border-color: var(--good);
+}
+.button.success:hover, button.success:hover { background: var(--good-soft); }
+.button.warn, button.warn {
+  background: transparent;
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.button.warn:hover, button.warn:hover { background: var(--warn-soft); }
+.button.danger, button.danger {
+  background: transparent;
+  color: var(--bad);
+  border-color: var(--bad);
+}
+.button.danger:hover, button.danger:hover { background: var(--bad-soft); }
+
 button.link, .link {
   background: none;
   border: 0;
@@ -448,7 +470,10 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   font-family: var(--mono);
   font-size: 11.5px;
   border-collapse: collapse;
+  table-layout: fixed;
 }
+.diff col.comment-col { width: 2.25rem; }
+.diff col.ln-col { width: 3.5rem; }
 .diff td {
   border: 0;
   padding: 1px 10px;
@@ -457,7 +482,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 }
 .diff tbody tr:hover { background: none; }
 .diff td.ln {
-  width: 3.5rem;
   text-align: right;
   color: var(--fg-faint);
   user-select: none;
@@ -482,11 +506,68 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   border-bottom: 1px solid var(--border);
 }
 .diff tr.note td {
-  background: var(--accent-soft);
-  padding: 3px 12px 4px;
-  font-size: 11px;
+  background: var(--bg-panel);
+  padding: 8px 12px;
+  font-size: 12px;
 }
-.diff tr.note a.label { color: var(--accent); border-color: var(--accent); }
+.inline-note {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  scroll-margin-top: 72px;
+}
+.inline-note + .inline-note { margin-top: 8px; }
+.inline-note:target { border-color: var(--accent); }
+.inline-note:target .inline-note-head .comment-author { color: var(--accent); }
+.inline-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.inline-note-head .avatar { width: 17px; height: 17px; font-size: 8px; }
+.inline-note-head .comment-author { color: var(--fg); font-size: 12px; }
+.inline-note .comment-body {
+  padding: 0;
+  max-width: none;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.inline-note .comment-body p { margin: 4px 0; }
+.diff tr.inline-comment td {
+  background: var(--bg-panel);
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.inline-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 52rem;
+}
+.inline-comment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.inline-comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.inline-comment-head code { color: var(--fg); }
+.inline-comment-form textarea { min-height: 5.5rem; max-width: none; }
+.inline-comment-form .form-actions { margin-top: 0; }
 .diff .binary { padding: 10px 12px; color: var(--fg-muted); font-size: 12px; margin: 0; }
 
 /* ---------- responsive ---------- */
@@ -771,6 +852,44 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .tree-note, .tree-empty { margin: 0; padding: 8px 10px; font-size: 11px; }
 .tree-note { border-top: 1px solid var(--border); }
 
+/* Review files: the changed-file tree reuses the code browser's shape, with a
+   status mark in place of the file icon. */
+.review-tree .tree-file { padding-left: 7px; gap: 7px; }
+.review-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  color: var(--fg-muted);
+  font: 600 9px/1 var(--mono);
+}
+.review-mark[data-status="A"] { color: var(--good); background: var(--good-soft); }
+.review-mark[data-status="D"] { color: var(--bad); background: var(--bad-soft); }
+.review-mark[data-status="R"] { color: var(--accent); background: var(--accent-soft); }
+.review-mark[data-status="M"] { color: var(--warn); background: var(--warn-soft); }
+.review-main { min-width: 0; scroll-margin-top: 60px; }
+/* The review pane opens with a bar the same height as the tree header, so both
+   columns start on the same line instead of dropping by a summary paragraph. */
+.review-main .diffsum {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  font-size: 11px;
+}
+.review-main .diff {
+  margin-top: 0;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
 .code-main .filebody { max-width: none; }
 .code-main .readme > *,
 .code-main .filebody > * { max-width: none; }
@@ -945,6 +1064,28 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .page-head-actions .clone-pop { left: auto; right: 0; }
 .page-sub { color: var(--fg-muted); font-size: 12.5px; margin: 0; }
 
+/* Secondary navigation inside a change: conversation and the review files. */
+.subtabs {
+  display: flex;
+  gap: 2px;
+  margin: -2px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.subtabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.subtabs a:hover { color: var(--fg); text-decoration: none; }
+.subtabs a.active { color: var(--fg); border-bottom-color: var(--accent); }
+.subtabs .icon { width: 13px; height: 13px; }
+.subtabs .chip-count { margin-left: 0; }
+
 .state {
   display: inline-flex;
   align-items: center;
@@ -1022,8 +1163,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .thread-main { min-width: 0; }
 .thread-side section { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
-.thread-side section:first-child { padding-top: 0; }
-.thread-side section:last-child { border-bottom: 0; }
+.thread-side > section:first-child { padding-top: 0; }
+.thread-side > section:last-child,
+.thread-side #request-sidebar > section:last-child { border-bottom: 0; }
+.section-link { margin: 9px 0 0; font-size: 12px; }
 .thread-side h2 { margin: 0 0 8px; }
 .thread-side form { margin: 8px 0 0; }
 .thread-side .meta-list { margin-bottom: 0; }
@@ -1033,8 +1176,14 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   margin: 10px 0;
-  overflow: hidden;
+  overflow: visible;
+  scroll-margin-top: 72px;
 }
+.comment:target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.comment:target .comment-head { background: var(--accent-soft); }
 .comment-head {
   display: flex;
   flex-wrap: wrap;
@@ -1043,13 +1192,198 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding: 7px 12px;
   background: var(--bg-raised);
   border-bottom: 1px solid var(--border);
+  border-top-left-radius: calc(var(--radius-lg) - 1px);
+  border-top-right-radius: calc(var(--radius-lg) - 1px);
   font-size: 12px;
 }
 .comment-author { font-weight: 550; }
 .comment-head .muted { font-size: 11.5px; }
+.reply-context { color: var(--fg-muted); font-size: 11.5px; }
+.reply-context a { color: var(--fg-muted); }
+.reply-context a:hover { color: var(--accent); }
 .comment-body { padding: 12px 14px; }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
+
+.comment.deleted {
+  border-style: dashed;
+  background: transparent;
+}
+.comment-deleted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  color: var(--fg-faint);
+  font-size: 12px;
+  font-style: italic;
+}
+.comment-deleted .icon { width: 13px; height: 13px; }
+
+/* Replies are displayed one level deep: a root comment leads, all its
+   descendants sit in an indented rail, and the reply composer joins the thread. */
+.comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px 26px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+.comment-replies .comment {
+  margin: 0;
+  background: var(--bg-raised);
+}
+.comment-menu { position: relative; margin-left: auto; }
+.comment-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: 600 16px/1 var(--font);
+  cursor: pointer;
+}
+.comment-menu-toggle:hover { background: var(--bg-hover); color: var(--fg); }
+.comment-menu-list {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 10rem;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.comment-menu-list[hidden] { display: none; }
+.comment-menu-list button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  font: 400 12px/1.4 var(--font);
+  cursor: pointer;
+}
+.comment-menu-list button:hover { background: var(--bg-hover); }
+.comment-menu-list form { margin: 0; }
+.comment-menu-list .menu-danger { color: var(--bad); }
+.comment-menu-list .menu-danger:hover { background: var(--bad-soft); }
+.comment-edit-form { padding: 10px 14px 12px; }
+.comment-edit-form[hidden] { display: none; }
+.comment-edit-form textarea { min-height: 6rem; max-width: none; }
+.comment-edit-form .form-actions { margin-top: 8px; }
+.comment.editing > .comment-body,
+.comment.editing > .comment-snippet { display: none; }
+
+/* A thread keeps its root visible and lets the replies fold away. */
+.thread-replies { margin: 0 0 10px 26px; }
+.thread-replies > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  padding: 2px 0;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  list-style: none;
+}
+.thread-replies > summary::-webkit-details-marker { display: none; }
+.thread-replies > summary:hover { color: var(--accent); }
+.thread-replies[open] > summary { margin-bottom: 6px; }
+.thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform 0.12s ease; }
+.thread-chevron .icon { width: 12px; height: 12px; }
+.thread-replies[open] .thread-chevron { transform: rotate(90deg); }
+.thread-replies .comment-replies { margin: 6px 0 0; }
+
+.discussion-composer { margin: 16px 0 0; }
+.discussion-composer textarea {
+  width: 100%;
+  max-width: none;
+  min-height: 7rem;
+  padding: 12px 14px;
+  background: var(--bg-panel);
+  border-color: var(--border);
+  border-radius: var(--radius-lg);
+  line-height: 1.55;
+}
+.discussion-composer .form-actions { margin-top: 8px; }
+.reply-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.reply-target[hidden] { display: none; }
+.reply-target strong { color: var(--fg); }
+
+/* An anchored comment can show the lines it was written about. The details
+   element keeps the conversation compact; nothing here needs JavaScript. */
+.comment-snippet {
+  margin: 0 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.comment-snippet > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 7px 10px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  list-style: none;
+}
+.comment-snippet > summary::-webkit-details-marker { display: none; }
+.comment-snippet > summary:hover { background: var(--bg-hover); }
+.comment-snippet code { color: var(--fg); font-family: var(--mono); }
+.comment-snippet[open] > summary { border-bottom: 1px solid var(--border); }
+.snippet-chevron { display: inline-flex; color: var(--fg-faint); transition: transform 0.12s ease; }
+.snippet-chevron .icon { width: 12px; height: 12px; }
+.comment-snippet[open] .snippet-chevron { transform: rotate(90deg); }
+.snippet-code {
+  overflow-x: auto;
+  background: var(--bg-panel);
+  font: 11.5px/1.55 var(--mono);
+}
+.snippet-line { display: flex; min-width: max-content; }
+.snippet-line.anchor { background: var(--accent-soft); }
+.snippet-no {
+  flex: 0 0 3.2rem;
+  padding-right: 8px;
+  text-align: right;
+  color: var(--fg-faint);
+  user-select: none;
+  border-right: 1px solid var(--border);
+}
+.snippet-text { padding: 0 10px; white-space: pre; color: var(--fg); }
+.snippet-actions {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+}
 
 .meta-list {
   display: grid;
@@ -1216,23 +1550,35 @@ h2 .icon { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; c
    while its request is in flight. */
 form.htmx-request .label-tokens { opacity: 0.6; }
 
-/* Line-anchored review comments: a small plus on each line opens the composer. */
-.diff td.comment { width: 1.7rem; padding: 0 3px; text-align: center; white-space: nowrap; }
-.diff td.comment a {
+/* Line-anchored review comments: a small button on each line opens the composer. */
+.diff td.comment-cell {
+  padding: 0 3px;
+  text-align: center;
+  white-space: nowrap;
+}
+.diff td.comment-cell a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 3px;
-  color: var(--fg-faint);
-  opacity: 0.3;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  opacity: 0.55;
+  transition: opacity 0.12s ease, color 0.12s ease;
 }
-.diff tr:hover td.comment a,
-.diff td.comment a:focus-visible { opacity: 1; background: var(--bg-hover); color: var(--accent); }
-.diff td.comment .icon { width: 11px; height: 11px; }
+.diff tr:hover td.comment-cell a { opacity: 1; color: var(--accent); }
+.diff td.comment-cell a:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+.diff td.comment-cell .icon { width: 12px; height: 12px; }
 .anchor-note { margin: 0 0 8px; font-size: 12px; }
-@media (max-width: 720px) { .diff td.comment a { opacity: .7; } }
+@media (max-width: 720px) { .diff td.comment-cell a { opacity: 0.8; } }
 
 /* Repository activity feed. */
 .activity-list {

@@ -7,9 +7,11 @@ package web
 // as cut off rather than as a smaller change.
 
 import (
+	"html/template"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type diffFile struct {
@@ -41,15 +43,17 @@ type diffLine struct {
 	NewNo int
 	Text  string
 	// Comments are review comments anchored to this line, filled in by the request
-	// view rather than by the parser: a marker links to the thread, it does not
-	// duplicate it.
+	// view rather than by the parser. They are rendered beneath the line so the
+	// reviewer can read the note where it applies.
 	Comments []diffComment
 }
 
-// diffComment is the marker for a review comment on one line.
+// diffComment is one review comment shown beneath the line it is anchored to.
 type diffComment struct {
-	ID     string
-	Author string
+	ID      string
+	Author  string
+	Created time.Time
+	Body    template.HTML
 }
 
 var (

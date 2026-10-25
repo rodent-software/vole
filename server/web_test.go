@@ -86,14 +86,24 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
-	for _, want := range []string{"Land the feature", "readme.md", "feature line", "why this change", `class="add"`} {
+	for _, want := range []string{"Land the feature", "why this change", "Review files"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("request page does not show %q:\n%s", want, body)
 		}
 	}
-	// The request page is the approval surface, so it must not need a clone.
+
+	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files")
+	if code != 200 {
+		t.Fatalf("request files page = %d", code)
+	}
+	for _, want := range []string{"readme.md", "feature line", `class="add"`, `id="review-tree"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("request files page does not show %q:\n%s", want, body)
+		}
+	}
+	// The Files tab is the approval surface, so it must not need a clone.
 	if strings.Contains(body, "No changes, or the head is not reachable") {
-		t.Fatalf("request page found no diff for a branch with a change:\n%s", body)
+		t.Fatalf("request files page found no diff for a branch with a change:\n%s", body)
 	}
 }
 

@@ -872,6 +872,22 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if len(cid) < 8 {
 		t.Fatalf("no comment id printed: %q", cmtOut)
 	}
+	replyOut, errs, err := run("issue", "comment", "-m", "A threaded answer.", "--reply-to", cid, short)
+	if err != nil {
+		t.Fatalf("reply: %v\n%s", err, errs)
+	}
+	replyID := strings.TrimSpace(replyOut)
+	if len(replyID) < 8 {
+		t.Fatalf("no reply id printed: %q", replyOut)
+	}
+	_, issuePage := f.get("/r/" + f.repo + "/issues/" + id)
+	if !strings.Contains(issuePage, `class="comment-replies"`) || !strings.Contains(issuePage, `id="c-`+replyID+`"`) ||
+		!strings.Contains(issuePage, "A threaded answer.") {
+		t.Fatalf("the CLI reply is not nested:\n%s", issuePage)
+	}
+	if _, errs, err := run("issue", "rm-comment", short, replyID); err != nil {
+		t.Fatalf("rm reply: %v\n%s", err, errs)
+	}
 	if _, errs, err := run("issue", "edit-comment", short, cid, "-m", "A corrected reply."); err != nil {
 		t.Fatalf("edit-comment: %v\n%s", err, errs)
 	}
@@ -893,6 +909,30 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	}
 	if _, body := f.get("/r/" + f.repo + "/issues/" + id); strings.Contains(body, "A corrected reply.") {
 		t.Fatal("the deleted comment is still rendered")
+	}
+
+	// A parent can be deleted while its replies remain. The parent becomes a
+	// tombstone, so the replies keep the thread they answer.
+	rootOut, errs, err := run("issue", "comment", "-m", "Tombstone root.", short)
+	if err != nil {
+		t.Fatalf("tombstone root: %v\n%s", err, errs)
+	}
+	tombstoneRoot := strings.TrimSpace(rootOut)
+	replyOut, errs, err = run("issue", "comment", "-m", "Still here.", "--reply-to", tombstoneRoot, short)
+	if err != nil {
+		t.Fatalf("tombstone reply: %v\n%s", err, errs)
+	}
+	tombstoneReply := strings.TrimSpace(replyOut)
+	if _, errs, err := run("issue", "rm-comment", short, tombstoneRoot); err != nil {
+		t.Fatalf("delete parent: %v\n%s", err, errs)
+	}
+	_, body = f.get("/r/" + f.repo + "/issues/" + id)
+	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, `id="c-`+tombstoneReply+`"`) ||
+		!strings.Contains(body, "Still here.") || !strings.Contains(body, "a deleted comment") {
+		t.Fatalf("the deleted parent left no tombstone for its reply:\n%s", body)
+	}
+	if _, errs, err := run("issue", "rm-comment", short, tombstoneReply); err != nil {
+		t.Fatalf("rm tombstone reply: %v\n%s", err, errs)
 	}
 
 	if _, errs, err := run("issue", "close", short); err != nil {
@@ -1307,6 +1347,19 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 		!strings.Contains(out, "--- "+cid+" keenan") {
 		t.Fatalf("request show does not print the thread: %v\n%s", err, out)
 	}
+	replyOut, errs, err := f.cli(clone, "change", "comment", reqID, "--reply-to", cid, "-m", "A threaded reply.")
+	if err != nil {
+		t.Fatalf("threaded request comment: %v\n%s", err, errs)
+	}
+	replyID := strings.TrimSpace(replyOut)
+	if len(replyID) != 26 {
+		t.Fatalf("no reply id printed: %q", replyOut)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, `class="comment-replies"`) || !strings.Contains(body, `id="c-`+replyID+`"`) ||
+		!strings.Contains(body, "A threaded reply.") {
+		t.Fatalf("the CLI request reply is not nested:\n%s", body)
+	}
 
 	commentPath := func(id string) string { return "requests/" + reqID + "/comments/" + id + ".md" }
 	const created = "2026-10-22T23:00:00Z"
@@ -1346,6 +1399,15 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	// An empty comment is refused by the CLI before anything is pushed.
 	if _, _, err := f.cli(clone, "change", "comment", reqID, "-m", "   "); err == nil {
 		t.Fatal("an empty comment was accepted")
+	}
+
+	// Deleting the parent leaves a tombstone so the reply keeps its thread.
+	if _, errs, err := f.cli(clone, "change", "rm-comment", reqID, cid); err != nil {
+		t.Fatalf("delete parent comment: %v\n%s", err, errs)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, "A threaded reply.") {
+		t.Fatalf("the deleted request parent left no tombstone:\n%s", body)
 	}
 }
 
@@ -1397,13 +1459,18 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 			t.Fatalf("the anchor is missing %q:\n%s", want, got)
 		}
 	}
-	// The page puts a marker on that line and labels the card with where it points.
-	_, body := f.get("/r/" + f.repo + "/requests/" + reqID)
-	if !strings.Contains(body, "keenan commented") || !strings.Contains(body, "#c-"+newCm) {
-		t.Fatalf("the diff has no marker for the comment:\n%s", body)
+	// The Files tab puts the comment beneath that line; the conversation still
+	// labels the card with where it points.
+	_, body := f.get("/r/" + f.repo + "/requests/" + reqID + "/files/code.txt")
+	if !strings.Contains(body, `id="inline-c-`+newCm+`"`) || !strings.Contains(body, "#c-"+newCm) ||
+		!strings.Contains(body, "why FEATURE?") {
+		t.Fatalf("the diff has no inline note for the comment:\n%s", body)
 	}
-	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") {
-		t.Fatalf("the comment card does not name its line:\n%s", body)
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") ||
+		!strings.Contains(body, `class="comment-snippet"`) || !strings.Contains(body, `class="snippet-line anchor"`) ||
+		!strings.Contains(body, "View in Files") {
+		t.Fatalf("the comment card does not show its code:\n%s", body)
 	}
 
 	// Old side: a line of the file as it stood at the merge base.
@@ -1456,11 +1523,13 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
 	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
-	if !strings.Contains(body, "the file has changed since this comment") {
-		t.Fatalf("a moved file did not make the anchored comment stale:\n%s", body)
+	if !strings.Contains(body, "the file has changed since this comment") ||
+		!strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
+		t.Fatalf("a moved file did not keep the original snippet for the stale comment:\n%s", body)
 	}
-	if strings.Contains(body, "#c-"+newCm+`">keenan commented`) {
-		t.Fatalf("the stale comment kept its marker:\n%s", body)
+	_, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files/code.txt")
+	if strings.Contains(body, `id="inline-c-`+newCm+`"`) {
+		t.Fatalf("the stale comment kept its inline note:\n%s", body)
 	}
 	_ = next
 }

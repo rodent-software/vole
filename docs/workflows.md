@@ -110,7 +110,7 @@ mutable tag changes what a build means.
 A push to `refs/heads/contrib/<name>/...` queues no work by itself. Those
 branches contain code from outside the project's maintainer group, and running a
 workflow executes it on a runner. CI is held until a maintainer or admin opens the
-change request for the branch and chooses **Allow CI for this tip** there.
+change request for the branch and chooses **Allow CI** there.
 
 The approval is keyed by the exact commit, not by the branch. A new commit or a
 force-push is a new decision, so the contributor cannot push once and inherit

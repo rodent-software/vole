@@ -67,7 +67,13 @@ account name in `author` and their id in `author_id`; the page shows the author'
 display name, but neither field carries authority. An admin can repair an
 approval, and the override is recorded in `data/audit.log`.
 
-The request page shows:
+The request page has three tabs. **Conversation** holds the description,
+discussion, approvals and checks. **Files** is the review surface: a tree of the
+changed files beside the selected file's diff, with line comments and their
+composer in place. **Runs** lists the workflow results recorded for the head
+commit, with links to the run pages and logs.
+
+Together they show:
 
 - the changes compared with the branch it would merge into,
 - CI checks for the head commit,
@@ -83,13 +89,25 @@ example, if the base branch no longer exists.
 ```sh
 vole change comment <id> -m "Does this hold for the empty repository case?"
 vole change comment <id> -m "Good catch, amended."     # prints the comment id
+vole change comment <id> --reply-to <comment-id> -m "A follow-up."
 vole change edit-comment <id> <comment-id> -m "Rephrased."
 vole change rm-comment <id> <comment-id>
 ```
 
+A comment can reply to any comment with `--reply-to`. The web shows one level of
+nesting by collecting a root's descendants under it. Each comment has a context menu with
+Reply, Copy, Edit and Delete. Reply targets the one composer at the foot of the
+discussion; **Cancel reply** clears the target without clearing the draft. Replies
+can be folded under their root, while the root comment stays visible. Editing and
+deleting are limited to the author or an admin. Deleting a comment leaves a
+tombstone so its replies keep the thread they answer.
+
 Only the author can edit or delete a comment. An admin can override that, and the
-override is recorded in `data/audit.log`. Comments appear on the request page with
-an anchor for each one (`#c-<ulid>`).
+override is recorded in `data/audit.log`. Comments appear in the Conversation tab
+with an anchor for each one (`#c-<ulid>`); a line comment also appears beneath its
+line in the Files tab (`#inline-c-<ulid>`). A line comment in the conversation
+carries a collapsed excerpt of the lines around it, read from the exact blob the
+comment named, so a stale comment still shows the code that was reviewed.
 
 You can attach a comment to a line on either side of the diff:
 

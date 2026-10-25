@@ -110,15 +110,18 @@ func AddIssueComment(g *git.Repo, id string, c *Comment, actor string) error {
 	if err != nil {
 		return err
 	}
-	found := false
+	var target *Issue
 	for _, iss := range list {
 		if iss.ID == id {
-			found = true
+			target = iss
 			break
 		}
 	}
-	if !found {
+	if target == nil {
 		return fmt.Errorf("issues: no issue %s", id)
+	}
+	if prob := checkCommentReply(target.Comments, c); prob != "" {
+		return fmt.Errorf("issues: %s", prob)
 	}
 	if strings.TrimSpace(c.Author) == "" {
 		c.Author = actor
@@ -158,6 +161,9 @@ func EditIssueComment(g *git.Repo, issueID, commentID, body, actor string) (*Com
 	if err != nil {
 		return nil, err
 	}
+	if c.Deleted {
+		return nil, fmt.Errorf("issues: cannot edit a deleted comment")
+	}
 	body = strings.TrimRight(body, "\n")
 	if strings.TrimSpace(body) == "" {
 		return nil, fmt.Errorf("issues: a comment needs a body")
@@ -180,11 +186,21 @@ func EditIssueComment(g *git.Repo, issueID, commentID, body, actor string) (*Com
 	return c, nil
 }
 
-// DeleteComment removes a comment's file. The text stays in history — deleting is
-// not redaction, which is still an admin force-push — but the thread no longer
-// shows it. A flat thread keyed by ULID has no replies to orphan.
+// DeleteComment replaces a comment with a tombstone. The text stays in history —
+// deleting is not redaction, which is still an admin force-push — and the marker
+// remains so replies keep the parent they answer.
 func DeleteIssueComment(g *git.Repo, issueID, commentID, actor string) (*Comment, error) {
 	c, path, err := findIssueComment(g, issueID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Deleted {
+		return nil, fmt.Errorf("issues: comment %s is already deleted", commentID)
+	}
+	c.Deleted = true
+	c.Body = ""
+	c.Anchor = nil
+	raw, err := RenderComment(c)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +208,7 @@ func DeleteIssueComment(g *git.Repo, issueID, commentID, actor string) (*Comment
 		if _, ok := files[path]; !ok {
 			return fmt.Errorf("issues: no comment %s", commentID)
 		}
-		delete(files, path)
+		files[path] = raw
 		return nil
 	}, fmt.Sprintf("issue: delete comment %s on %s", commentID, issueID), actorOr(actor, c.Author))
 	if err != nil {
@@ -229,6 +245,10 @@ func RenderComment(c *Comment) ([]byte, error) {
 	d := NewDoc()
 	d.Word("author", c.Author)
 	d.Word("created", c.Created.UTC().Format(time.RFC3339))
+	d.Word("reply_to", c.ReplyTo)
+	if c.Deleted {
+		d.Word("deleted", "true")
+	}
 	if c.Anchor != nil {
 		// The anchor goes after the header fields so a reader that only wants the
 		// thread still sees author and time first, and one added anchor is one
