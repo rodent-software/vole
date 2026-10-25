@@ -33,6 +33,7 @@ func siteWorkflow(headline string) map[string]string {
 	return workflowFile(`version: 1
 jobs:
   site:
+    image: alpine:3.22
     steps:
       - name: build the site
         run: mkdir -p site && printf '` + headline + `\n' > site/index.html
@@ -50,6 +51,7 @@ func gatedSiteWorkflow(headline, sentinel string) map[string]string {
 	return workflowFile(`version: 1
 jobs:
   site:
+    image: alpine:3.22
     steps:
       - name: build the site
         run: while [ ! -f ` + sentinel + ` ]; do sleep 0.1; done; mkdir -p site && printf '` + headline + `\n' > site/index.html

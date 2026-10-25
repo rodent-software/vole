@@ -116,4 +116,5 @@ vole admin acl checks demo on                 # also require passing CI checks
 
 Admins can push a protected branch directly. Every merge through review is
 recorded in `data/audit.log` with the request id and approvers. For the runner
-allowlist behind required checks, see [CI](ci.md).
+allowlist behind required checks, see
+[Runners](runner.md#who-can-run-jobs-and-report-results).

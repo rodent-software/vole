@@ -1,0 +1,142 @@
+# Runners
+
+A runner is a machine that leases jobs over SSH, executes their steps in
+containers, and reports the result. Workflows themselves are described in
+[Workflows](workflows.md); this page is about the machines that run them.
+
+## Start a runner
+
+A runner needs an OCI runtime: Docker, rootless Podman, or nerdctl. Rootless
+Podman is preferred, because membership in the Docker group is effectively root on
+the host. Start a runner anywhere it can reach the Vole server and that runtime:
+
+```sh
+vole runner --remote ssh://git@host:2222 --container-runtime podman
+vole runner --remote ssh://git@host:2222 --container-runtime podman --once
+```
+
+You can describe the machine and limit which repositories it serves:
+
+```sh
+vole runner --remote ssh://git@host:2222 --label linux --label arm64
+vole runner --remote ssh://git@host:2222 --repos demo --repos docs
+```
+
+- `--label` says what the machine is. A job is sent only to a runner that has
+  every label in its `runs-on`. A job with no `runs-on` can run anywhere.
+- `--repos` narrows what the account is already allowed to run. It cannot grant
+  access to a repository.
+- `--dir` chooses where checkouts and caches are kept.
+- `--once` leases one job and exits, which is useful for a runner that is
+  scheduled per job.
+
+## Images and image builds
+
+Every job names its image in the workflow. A registry reference is used as
+written; an `image-file` definition is built locally first. The definition fields
+are described in the [Image reference](reference/image-reference.md).
+
+For a custom definition, the runner receives the pinned definition text and its
+digest from the queue, so it cannot build a definition that changed after the job
+was queued. It renders the definition to a Dockerfile, builds it with the
+configured OCI runtime, and tags the result by the definition digest. A later job
+with the same definition reuses that tag.
+
+The image build uses the runtime's own default network. `--container-network`
+applies to the job container, not to the image build.
+
+An image definition is code. Its build runs on the runner through the OCI
+builder, so approving a contributor tip that changes a definition also approves
+that build. Prefer rootless Podman, and pin the base image by digest.
+
+## How a job runs
+
+One container is created per job and removed afterward. The workflow's steps run
+inside it, but the runner process stays on the host: the SSH key, the trusted Git
+cache, and the record push are never exposed to the job. Each job gets a fresh
+clone, so a job cannot leave a Git hook or a modified checkout behind for the next
+one.
+
+Container defaults are intentionally closed:
+
+- no network (`--container-network none`); add `bridge` only when a job needs it;
+- read-only root filesystem, with `/tmp` as a writable tmpfs;
+- no capabilities, `no-new-privileges`, and no host mounts except the job tree;
+- no Docker socket, SSH agent, or host environment;
+- the steps run as the runner user's `uid:gid` by default.
+
+Use `--container-runtime` to choose `docker`, `podman`, or `nerdctl`. The runner
+user must be able to talk to that runtime; rootless Podman is preferred. Do not
+mount the host's Docker socket into a job; that would undo the isolation.
+
+`--container-pull` controls whether an image is pulled (`missing`, `always`, or
+`never`). `--container-user`, `--container-userns`, `--container-memory`,
+`--container-cpus`, and `--container-pids` override the user, namespace mode, and
+resource limits. Rootless Podman uses `keep-id` by default so the numeric user can
+write the bind-mounted job tree; for rootless Docker, choose a user that matches
+the runtime's mapping (container root is the runner user) or use a runtime with
+`keep-id`.
+
+The run record names the image, the definition digest when there is one, and the
+runtime, so the run page says what actually executed.
+
+## Who can run jobs and report results
+
+A job runs repository code, so Vole uses a runner allowlist for both taking a job
+and reporting its result:
+
+```sh
+vole admin acl runners demo ci-runner-1                    # replace the list
+vole admin acl runners demo --add ci-runner-2              # add one account
+vole admin acl runners demo --remove ci-runner-1           # remove one account
+vole admin acl runners demo --clear                        # back to admins only
+```
+
+Admins always count. For everyone else, a maintainer running CI on their laptop does
+not turn a required check green. The result is still recorded, and the run page
+says whether it counts.
+
+When a job finishes, the runner uploads its log, writes a record under
+`runs/<run id>/<attempt>/`, and pushes the record together with artifact pointers
+and any release pointers. Vole checks that the account is allowed, that the record
+names that account, and that it describes the job the account was given. The run
+page names the account and links to the commit that holds the record.
+
+The runner did the work, so the runner reports the result. The SSH key behind the
+push identifies the runner, and `data/audit.log` records the decision.
+
+## Logs
+
+The runner uploads the log before reporting the exit code. Vole does not stream
+logs: a log assembled by the server would not be the runner's own record.
+
+```text
+/r/<repo>/runs/<id>/log             # latest attempt
+/r/<repo>/runs/<id>/log?attempt=N   # a particular retry
+```
+
+If a runner is killed, its attempt has no log.
+
+## Scheduling and the queue
+
+All runners share one pool. An idle runner waits for work instead of asking
+repeatedly, and Vole gives the next job to the repository with the least work in
+progress. Set `max_jobs_per_repo` when you need a hard limit per repository.
+
+The `/runners` page shows who is connected, what each runner is building, and how
+much work is queued.
+
+How the queue behaves:
+
+- Finished runs are stored as records on the `vole` branch. `data/runs.db` only
+  stores work that has not happened yet.
+- A push normally reaches the queue in under a second. Every 30 seconds Vole also
+  compares each branch and tag with the last tip it queued, so a missed
+  notification still produces a run.
+- Pushing again cancels queued runs for the commit it replaced. It never cancels a
+  run that is already in progress.
+- If a runner disappears, its job is requeued. After five attempts the job fails
+  instead of cycling forever.
+- Deleting `data/runs.db` loses attempts that were in flight. Current branch and
+  tag tips are queued again from Git, and `vole admin index rebuild` restores
+  finished history from the records on each repository's `vole` branch.

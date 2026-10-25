@@ -16,10 +16,18 @@ After that, pick the page that matches what you want to do.
 | [Getting started](getting-started.md) | Build Vole, create an account, and make your first repository |
 | [Issues](issues.md) | Track bugs and tasks, comment on them, and edit them |
 | [Change requests](change-requests.md) | Ask for a change to be reviewed, approved, and merged |
-| [CI](ci.md) | Add workflows, run builds, and collect artifacts |
+| [Workflows](workflows.md) | Add workflows, define jobs, and publish artifacts |
+| [Runners](runner.md) | Start a machine, execute jobs, and report results |
 | [LFS](lfs.md) | Store large files and lock files that Git cannot merge |
 | [Releases](releases.md) | Publish a release with notes, source archives, and binaries |
 | [Sites](sites.md) | Serve a repository branch as a website |
+
+## Reference
+
+| Page | What it helps you do |
+|---|---|
+| [Workflow reference](reference/workflow-reference.md) | Look up every workflow field, limit, and default |
+| [Image reference](reference/image-reference.md) | Look up every `.vole/images` field, limit, and default |
 
 ## Running an instance
 

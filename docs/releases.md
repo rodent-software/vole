@@ -85,4 +85,4 @@ artifacts:
 
 The run records the same pointers that `vole release attach` writes, so the
 release page, download behavior, and immutability rules stay the same. See
-[CI § Build a release in CI](ci.md#build-a-release-in-ci).
+[Workflows § Build a release](workflows.md#build-a-release).

@@ -104,7 +104,8 @@ func recordProblems(g *git.Repo, store *runs.Store, rec runs.Record, actor, acto
 		out = append(out, fmt.Sprintf("%s: the queue is on attempt %d for %s, not %d",
 			where, run.Attempts, rec.RunID, rec.Attempt))
 	case rec.SHA != run.SHA || rec.Ref != run.Ref || rec.Workflow != run.Workflow ||
-		rec.WorkflowSHA != run.WorkflowSHA || rec.Job != run.Job || rec.StepsSHA != run.StepsSHA:
+		rec.WorkflowSHA != run.WorkflowSHA || rec.Job != run.Job || rec.StepsSHA != run.StepsSHA ||
+		(run.Image != "" && (rec.Image != run.Image || rec.ImageFile != run.ImageFile || rec.ImageSHA != run.ImageSHA)):
 		out = append(out, fmt.Sprintf(
 			"%s: the record describes a different job than the one this instance queued for %s "+
 				"(it must name the commit, workflow and job it was handed)", where, rec.RunID))

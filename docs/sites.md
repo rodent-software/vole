@@ -67,4 +67,4 @@ keep the `Host` header; it is how Vole knows which site was requested. See
 [Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
 
 A workflow can publish the site as its last step. See
-[CI § Publish a website in CI](ci.md#publish-a-website-in-ci).
+[Workflows § Publish a website](workflows.md#publish-a-website).

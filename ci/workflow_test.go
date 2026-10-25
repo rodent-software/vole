@@ -13,6 +13,7 @@ on:
     branches: [main, "release/*"]
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - name: build
         run: go build ./...
@@ -52,7 +53,7 @@ func TestValidWorkflowParses(t *testing.T) {
 
 func TestBranchesDefaultToAll(t *testing.T) {
 	t.Parallel()
-	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo hi\n")
+	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo hi\n")
 	if len(problems) > 0 {
 		t.Fatalf("rejected: %v", problems)
 	}
@@ -71,17 +72,17 @@ func TestInvalidWorkflowsRejected(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"no version", "jobs:\n  j:\n    steps:\n      - run: echo\n", "version is required"},
-		{"bad version", "version: 2\njobs:\n  j:\n    steps:\n      - run: echo\n", "not supported"},
+		{"no version", "jobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "version is required"},
+		{"bad version", "version: 2\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "not supported"},
 		{"no jobs", "version: 1\njobs: {}\n", "at least one job"},
-		{"no steps", "version: 1\njobs:\n  j:\n    steps: []\n", "at least one step"},
-		{"no run", "version: 1\njobs:\n  j:\n    steps:\n      - name: x\n", "run is required"},
-		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    steps:\n      - run: echo\n", "job names are"},
-		{"bad timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
-		{"huge timeout", "version: 1\njobs:\n  j:\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
-		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    steps:\n      - run: echo\n", "is not a known key"},
+		{"no steps", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    steps: []\n", "at least one step"},
+		{"no run", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - name: x\n", "run is required"},
+		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "job names are"},
+		{"bad timeout", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
+		{"huge timeout", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
+		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "is not a known key"},
 		{"empty", "", "empty"},
-		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    steps:\n      - run: echo\n", "not a branch pattern"},
+		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "not a branch pattern"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,6 +123,7 @@ func TestEveryProblemIsReported(t *testing.T) {
 	_, problems := Parse(".vole/workflows/x.yaml", `version: 2
 jobs:
   A:
+    image: alpine:3.22
     steps:
       - name: no command
       - run: echo
@@ -140,6 +142,7 @@ func TestArtifactsAreValidatedAtPush(t *testing.T) {
 	ok := `version: 1
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - run: make dist
     artifacts:
@@ -164,7 +167,7 @@ jobs:
 		"      - pathx: dist/*\n",      // unknown key
 	}
 	for _, decl := range bad {
-		body := "version: 1\njobs:\n  build:\n    steps:\n      - run: true\n    artifacts:\n" + decl
+		body := "version: 1\njobs:\n  build:\n    image: alpine:3.22\n    steps:\n      - run: true\n    artifacts:\n" + decl
 		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
 			t.Errorf("declaration %q was accepted", strings.TrimSpace(decl))
 		}
@@ -179,6 +182,7 @@ func TestPagesDeclarationIsValidated(t *testing.T) {
 	ok := `version: 1
 jobs:
   site:
+    image: alpine:3.22
     steps:
       - run: make site
     pages:
@@ -200,7 +204,7 @@ jobs:
 		"      pathx: dist\n",      // unknown key
 	}
 	for _, decl := range bad {
-		body := "version: 1\njobs:\n  site:\n    steps:\n      - run: true\n    pages:\n" + decl
+		body := "version: 1\njobs:\n  site:\n    image: alpine:3.22\n    steps:\n      - run: true\n    pages:\n" + decl
 		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
 			t.Errorf("pages declaration %q was accepted", strings.TrimSpace(decl))
 		}
@@ -210,11 +214,13 @@ jobs:
 	two := `version: 1
 jobs:
   a:
+    image: alpine:3.22
     steps:
       - run: true
     pages:
       path: site
   b:
+    image: alpine:3.22
     steps:
       - run: true
     pages:
@@ -236,6 +242,7 @@ on:
     tags: ['v*']
 jobs:
   release:
+    image: alpine:3.22
     steps:
       - run: make dist
     artifacts:
@@ -260,6 +267,7 @@ jobs:
 	plain, problems := Parse("ci.yaml", `version: 1
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - run: true
 `)
@@ -271,6 +279,7 @@ jobs:
 	if _, problems := Parse("ci.yaml", `version: 1
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - run: true
     artifacts:
@@ -288,6 +297,7 @@ on:
     tags: ['v*']
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - run: true
 `)
@@ -302,6 +312,7 @@ on:
     tags: ['../x']
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - run: true
 `); len(problems) == 0 {
@@ -318,6 +329,7 @@ func TestRunsOnLabelsAreParsedAndValidated(t *testing.T) {
 	wf, problems := Parse("ci.yaml", `version: 1
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - run: true
 `)
@@ -330,8 +342,8 @@ jobs:
 
 	// One label as a scalar, several as a list.
 	for _, src := range []string{
-		"version: 1\njobs:\n  build:\n    runs-on: linux\n    steps:\n      - run: true\n",
-		"version: 1\njobs:\n  build:\n    runs-on: [linux]\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: linux\n    image: alpine:3.22\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: [linux]\n    image: alpine:3.22\n    steps:\n      - run: true\n",
 	} {
 		wf, problems := Parse("ci.yaml", src)
 		if len(problems) > 0 {
@@ -346,6 +358,7 @@ jobs:
 jobs:
   build:
     runs-on: [linux, arm64, linux]
+    image: alpine:3.22
     steps:
       - run: true
 `)

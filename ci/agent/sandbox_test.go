@@ -12,7 +12,6 @@ func TestContainerRunArgsAreClosed(t *testing.T) {
 	t.Parallel()
 	cfg := containerConfig{
 		runtime: "podman",
-		image:   "golang:1.27@sha256:abc",
 		network: "none",
 		pull:    "missing",
 		user:    "1000:1000",
@@ -22,7 +21,7 @@ func TestContainerRunArgsAreClosed(t *testing.T) {
 		pids:    512,
 		id:      "runner1",
 	}
-	args := strings.Join(containerRunArgs(cfg, "vole-runner1-run1-1", "/work/job", "run1"), " ")
+	args := strings.Join(containerRunArgs(cfg, "golang:1.27@sha256:abc", "vole-runner1-run1-1", "/work/job", "run1"), " ")
 
 	for _, want := range []string{
 		"run -d --rm",
@@ -65,10 +64,10 @@ func TestContainerRunArgsAreClosed(t *testing.T) {
 func TestContainerRunArgsOmitEmptyLimits(t *testing.T) {
 	t.Parallel()
 	cfg := containerConfig{
-		runtime: "docker", image: "alpine:3", network: "none", pull: "never",
+		runtime: "docker", network: "none", pull: "never",
 		user: "1000:1000", id: "runner1",
 	}
-	args := strings.Join(containerRunArgs(cfg, "name", "/work", "run"), " ")
+	args := strings.Join(containerRunArgs(cfg, "alpine:3", "name", "/work", "run"), " ")
 	for _, unwanted := range []string{"--memory", "--cpus", "--pids-limit"} {
 		if strings.Contains(args, unwanted) {
 			t.Fatalf("an unset limit was passed as %q:\n%s", unwanted, args)
@@ -76,11 +75,8 @@ func TestContainerRunArgsOmitEmptyLimits(t *testing.T) {
 	}
 }
 
-func TestContainerOptionsNeedImage(t *testing.T) {
-	if _, err := containerOptions(Options{ContainerNetwork: "bridge"}, "/tmp/cache"); err == nil {
-		t.Fatal("container options without --image were accepted")
-	}
-	if cfg, err := containerOptions(Options{}, "/tmp/cache"); err != nil || cfg.enabled() {
-		t.Fatalf("host mode = %+v, %v", cfg, err)
+func TestContainerOptionsRequireRuntime(t *testing.T) {
+	if _, err := containerOptions(Options{ContainerRuntime: "definitely-not-a-runtime"}, "/tmp/cache"); err == nil {
+		t.Fatal("an unknown container runtime was accepted")
 	}
 }

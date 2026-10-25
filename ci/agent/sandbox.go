@@ -4,13 +4,13 @@ package agent
 //
 // The runner process stays on the host: it holds the SSH key and the trusted Git
 // cache, leases work, publishes the record, and uploads artifacts. The workflow
-// steps run in a container started from the image the operator chose with --image.
-// One container per job is the isolation boundary: a job cannot see the runner's
-// key, and the next job starts with a clean container and a fresh job tree.
+// steps run in a container built from the image the job names. One container per
+// job is the isolation boundary: a job cannot see the runner's key, and the next
+// job starts with a clean container and a fresh job tree.
 //
-// The image is deliberately a runner option rather than a workflow field. The
-// workflow asks for a machine with runs-on; the operator decides what that machine
-// runs, and the workflow schema does not grow a package manager.
+// The image is part of the workflow, so a job carries the environment it needs.
+// A custom .vole/images definition is built by the runner before the container
+// starts; a registry reference is used as written.
 
 import (
 	"context"
@@ -32,7 +32,6 @@ const keepAlive = `trap 'exit 0' TERM INT; while :; do sleep 3600; done`
 
 type containerConfig struct {
 	runtime string
-	image   string
 	network string
 	pull    string
 	user    string
@@ -48,29 +47,13 @@ type containerConfig struct {
 	pid int
 }
 
-func (c containerConfig) enabled() bool { return c.image != "" }
-
 // containerOptions validates the runner's container settings and fills in the
-// defaults. It runs before the runner connects, so a bad image reference or a
-// missing runtime is a startup error rather than a job that fails mysteriously
-// after it has been leased.
+// defaults. It runs before the runner connects, so a missing runtime or an invalid
+// option is a startup error rather than a job that fails mysteriously after it has
+// been leased.
 func containerOptions(opts Options, cache string) (containerConfig, error) {
-	if strings.TrimSpace(opts.Image) == "" {
-		if strings.TrimSpace(opts.ContainerRuntime) != "" ||
-			strings.TrimSpace(opts.ContainerNetwork) != "" ||
-			strings.TrimSpace(opts.ContainerPull) != "" ||
-			strings.TrimSpace(opts.ContainerUser) != "" ||
-			strings.TrimSpace(opts.ContainerUserns) != "" ||
-			strings.TrimSpace(opts.ContainerMemory) != "" ||
-			strings.TrimSpace(opts.ContainerCPUs) != "" ||
-			opts.ContainerPIDs != 0 {
-			return containerConfig{}, fmt.Errorf("container options need --image")
-		}
-		return containerConfig{}, nil
-	}
 	cfg := containerConfig{
 		runtime: strings.TrimSpace(opts.ContainerRuntime),
-		image:   strings.TrimSpace(opts.Image),
 		network: strings.TrimSpace(opts.ContainerNetwork),
 		pull:    strings.TrimSpace(opts.ContainerPull),
 		user:    strings.TrimSpace(opts.ContainerUser),
@@ -89,11 +72,6 @@ func containerOptions(opts Options, cache string) (containerConfig, error) {
 	}
 	if _, err := exec.LookPath(cfg.runtime); err != nil {
 		return containerConfig{}, fmt.Errorf("--container-runtime %s is not on PATH: %w", cfg.runtime, err)
-	}
-	// The image is passed as its own argument, never through a shell, but a leading
-	// dash would still be read as an option by the container CLI.
-	if strings.HasPrefix(cfg.image, "-") || strings.ContainsAny(cfg.image, " \t\r\n") {
-		return containerConfig{}, fmt.Errorf("--image %q is not an image reference", cfg.image)
 	}
 	if cfg.network == "" {
 		cfg.network = "none"
@@ -143,9 +121,6 @@ func containerOptions(opts Options, cache string) (containerConfig, error) {
 // runner's cache. Normally the executor removes its own container, but a killed
 // runner leaves the keepalive process behind.
 func cleanupStaleContainers(cfg containerConfig) {
-	if !cfg.enabled() {
-		return
-	}
 	out, err := exec.Command(cfg.runtime, "ps", "-a",
 		"--filter", "label=vole.runner.id="+cfg.id,
 		"--format", `{{.ID}}	{{.Label "vole.runner.pid"}}`).Output()
@@ -174,7 +149,7 @@ func cleanupStaleContainers(cfg containerConfig) {
 // containerRunArgs is pure so the argument list can be checked without a daemon.
 // The defaults are deliberately closed: no host mounts beyond the job tree, no
 // capabilities, no writable root, and no network unless the operator asked for it.
-func containerRunArgs(cfg containerConfig, name, work, runID string) []string {
+func containerRunArgs(cfg containerConfig, image, name, work, runID string) []string {
 	args := []string{
 		"run", "-d", "--rm",
 		"--name", name,
@@ -215,7 +190,7 @@ func containerRunArgs(cfg containerConfig, name, work, runID string) []string {
 	}
 	return append(args,
 		"--entrypoint", "/bin/sh",
-		cfg.image,
+		image,
 		"-c", keepAlive,
 	)
 }
@@ -228,18 +203,19 @@ func processAlive(pid int) bool {
 type container struct {
 	cfg  containerConfig
 	name string
+	work string
 }
 
-func startContainer(cfg containerConfig, job *runnerJob, work string) (*container, error) {
+func startContainer(cfg containerConfig, image string, job *runnerJob, work string) (*container, error) {
 	name := fmt.Sprintf("vole-%s-%s-%d", cfg.id, strings.ToLower(job.ID), job.Attempt)
-	c := &container{cfg: cfg, name: name}
-	cmd := exec.Command(cfg.runtime, containerRunArgs(cfg, name, work, job.ID)...)
+	c := &container{cfg: cfg, name: name, work: work}
+	cmd := exec.Command(cfg.runtime, containerRunArgs(cfg, image, name, work, job.ID)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		_ = exec.Command(cfg.runtime, "rm", "-f", name).Run()
 		return nil, fmt.Errorf("%s could not start %s: %w: %s",
-			cfg.runtime, cfg.image, err, strings.TrimSpace(stderr.String()))
+			cfg.runtime, image, err, strings.TrimSpace(stderr.String()))
 	}
 	return c, nil
 }
@@ -248,8 +224,13 @@ func startContainer(cfg containerConfig, job *runnerJob, work string) (*containe
 // exec, which is what gives it its own log, timeout and exit status while keeping
 // the filesystem and background processes shared with the steps around it.
 func (c *container) execCommand(ctx context.Context, step runnerStep) *exec.Cmd {
-	return exec.CommandContext(ctx, c.cfg.runtime, "exec",
+	cmd := exec.CommandContext(ctx, c.cfg.runtime, "exec",
 		"-w", "/workspace", c.name, "/bin/sh", "-c", step.Run)
+	// The runtime ignores the client's working directory, but keeping it at the job
+	// tree lets a test runtime execute the step in the same place without pretending
+	// to be a container.
+	cmd.Dir = c.work
+	return cmd
 }
 
 // stop kills and removes the container. `rm -f` is one command that also handles a

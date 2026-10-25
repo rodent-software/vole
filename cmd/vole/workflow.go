@@ -17,8 +17,8 @@ func workflowUsage() string {
           [--job <id>]...                 only jobs with this id
 
 A local run executes steps in the working tree and stops at the first failure.
-It ignores trigger filters and runs-on, publishes no artifacts, and deploys no
-site. The same validator runs in pre-receive, so a file that passes check will
+It ignores trigger filters, runs-on, and the job image, publishes no artifacts,
+and deploys no site. The same validator runs in pre-receive, so a file that passes check will
 not be rejected at push time for its contents.`
 }
 

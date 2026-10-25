@@ -1,0 +1,293 @@
+# Workflow reference
+
+This page lists every field Vole accepts in `.vole/workflows/*.yaml`, with its
+defaults and limits. For a task-oriented introduction, see [Workflows](../workflows.md).
+For `.vole/images` definitions, see [Image reference](image-reference.md).
+
+Unknown keys are rejected. A workflow is validated when it is pushed and again by
+`vole workflow check`, so a typo fails before a job is queued.
+
+## File location and limits
+
+| Item | Value |
+|---|---|
+| Location | Directly under `.vole/workflows/`; subdirectories are rejected |
+| Extension | `.yaml` or `.yml` |
+| Maximum file size | 256 KiB |
+| Schema version | `1` |
+| Maximum jobs per workflow | 50 |
+| Maximum steps per job | 100 |
+| Maximum artifact declarations per job | 32 |
+| Maximum `runs-on` labels per job | 8 |
+| Maximum step command size | 64 KiB |
+| Default step timeout | 10 minutes |
+| Maximum step timeout | 1 hour |
+
+## Top-level fields
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `version` | integer | yes | — | Schema version. Must be `1`. |
+| `on` | mapping | no | — | Trigger configuration. Only `on.push` is supported. |
+| `on.push.branches` | list of strings | no | `["*"]` when neither `branches` nor `tags` is present | Branch patterns that trigger the workflow. |
+| `on.push.tags` | list of strings | no | none | Tag patterns that trigger the workflow. |
+| `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
+
+### `version`
+
+The only supported value is `1`:
+
+```yaml
+version: 1
+```
+
+### `on.push.branches`
+
+A list of branch patterns. The default depends on what else is present:
+
+- Neither `branches` nor `tags`: the workflow runs on every branch.
+- `branches` present: only matching branches trigger it.
+- `tags` present without `branches`: the workflow runs only on matching tags.
+
+Patterns use `path.Match` semantics with one special case: a lone `*` matches every
+branch, including names containing `/`. Other patterns keep the one-segment rule,
+so `release/*` does not match `release/1.0/hotfix`.
+
+Patterns may contain letters, digits, `*`, `?`, `[`, `]`, `!`, `.`, `_`, `/` and
+`-`. Empty patterns and patterns containing `..` are rejected.
+
+```yaml
+on:
+  push:
+    branches: [main, "release/*"]
+```
+
+An explicitly empty list means no branches trigger the workflow.
+
+### `on.push.tags`
+
+A list of tag patterns. Tags have no default: a workflow runs on a tag only when
+`tags:` is present and the tag matches.
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+```
+
+Patterns follow the same rules as branch patterns. A workflow with `tags` and no
+`branches` runs on tags only. A workflow with both runs on matching branches and
+matching tags.
+
+### `jobs`
+
+A mapping of job IDs to job definitions. Job IDs must match:
+
+```text
+^[a-z][a-z0-9_-]{0,31}$
+```
+
+That is 1–32 characters: lowercase letters, digits, `_` and `-`, starting with a
+letter. At least one job is required.
+
+## Job fields
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
+| `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
+| `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
+| `steps` | list | yes | — | Commands the job runs. At least one is required. |
+| `artifacts` | list | no | none | Files the job publishes. |
+| `pages` | mapping | no | none | Directory published as the repository's website. |
+
+Exactly one of `image` and `image-file` must be present. Declaring both, or
+neither, is an error.
+
+### `image`
+
+An OCI image reference used exactly as written:
+
+```yaml
+jobs:
+  build:
+    image: golang:1.27-bookworm@sha256:...
+```
+
+The runner pulls and runs this image. Pin it by digest when reproducibility
+matters; a mutable tag can change between runs.
+
+References are limited to 255 bytes and must start with a letter or digit. They may
+contain letters, digits, `.`, `_`, `/`, `:`, `@`, `+`, `~` and `-`. A leading `-`,
+`..`, `://`, or a `file:` prefix is rejected. `file:` is reserved for
+`image-file:`.
+
+### `image-file`
+
+The name of a definition under `.vole/images/`:
+
+```yaml
+jobs:
+  build:
+    image-file: go
+```
+
+`image-file: go` resolves `.vole/images/go.yaml`. The `.yaml` or `.yml` extension
+is optional in the reference; `image-file: go.yaml` is also accepted.
+
+Names are 1–64 characters: lowercase letters, digits, `.`, `_` and `-`, starting
+with a letter or digit. A definition must live directly under `.vole/images/`, not
+in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
+rejected as ambiguous.
+
+The definition is validated and pinned when the run is queued. See
+[Image reference](image-reference.md) for its fields and limits.
+
+### `runs-on`
+
+A single label or a list of labels:
+
+```yaml
+runs-on: linux
+runs-on: [linux, arm64]
+```
+
+A runner must carry every listed label to receive the job. An absent or empty
+`runs-on` means any runner may take the job. Duplicate labels are ignored; at most
+8 labels may be declared. Each label must match:
+
+```text
+^[a-z0-9][a-z0-9._-]{0,31}$
+```
+
+That is 1–32 characters: lowercase letters, digits, `.`, `_` and `-`, starting
+with a letter or digit.
+
+See [Runners § Start a runner](../runner.md#start-a-runner) for how a machine
+advertises labels.
+
+### `steps`
+
+A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
+non-zero stops the job and becomes the job's exit code.
+
+Steps run inside the job's image, in the disposable checkout. They share the
+container and filesystem with the other steps in the same job.
+
+#### Step fields
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `name` | string | no | first line of `run` | Display name in the log. |
+| `run` | string | yes | — | Shell command executed with `/bin/sh -c`. |
+| `timeout` | duration string | no | `10m` | Maximum time for this step. |
+
+```yaml
+steps:
+  - name: test
+    run: go test ./...
+    timeout: 20m
+```
+
+`run` is trimmed and must not be empty. The maximum size is 64 KiB. `name` is
+trimmed; when omitted it is derived from the first line of `run`, shortened to 60
+characters.
+
+`timeout` uses Go duration syntax (`90s`, `10m`, `1h`). It must be positive and no
+more than `1h`. When a step times out, the job fails and its container is stopped.
+
+### `artifacts`
+
+A list of file patterns to publish when the steps succeed. At most 32 declarations
+are allowed.
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `path` | glob string | yes | — | Files to publish, relative to the checkout. |
+| `release` | boolean | no | `false` | Also attach the matches to the tag's release. |
+
+```yaml
+artifacts:
+  - path: dist/*
+  - path: dist/checksums.txt
+    release: true
+```
+
+`path` rules:
+
+- Must be relative to the checkout; absolute paths and `..` segments are rejected.
+- Maximum 256 bytes.
+- Must name files, not a directory: a trailing `/` is rejected.
+- Uses one-segment glob semantics. `dist/*` matches files directly in `dist/` but
+  not files in `dist/sub/`.
+- `**` is rejected; use `dist/*` or declare more patterns.
+- A pattern that matches nothing fails the job.
+- Two matches with the same base name are refused because they would publish under
+  the same download name.
+- `.git` is never published; symlinks and non-regular files are skipped.
+
+`release: true` requires the workflow to declare `on.push.tags`. The job must run
+for an annotated tag; a branch run or a lightweight tag cannot publish a release.
+Release artifacts are attached to the tag's release in addition to being run
+artifacts. See [Releases](../releases.md).
+
+### `pages`
+
+Publishes one directory as the repository's website.
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `path` | directory string | yes | — | Directory to publish, relative to the checkout. |
+
+```yaml
+pages:
+  path: site/
+```
+
+`path` must be relative, at most 256 bytes, and must not climb out of the
+checkout with a `..` path segment or contain glob characters (`*`, `?`, `[`). A trailing `/` is accepted and trimmed. The directory
+is published after the steps pass, using the same rules as
+`vole pages deploy`.
+
+Only one job in a workflow may declare `pages`. The target branch is set by the
+instance (`pages_ref`), not by the workflow. The deploy is refused if the run is no
+longer the newest commit on its branch. See [Workflows § Publish a website](../workflows.md#publish-a-website).
+
+## Validation and pinning
+
+- The whole file is validated before a push is accepted.
+- Unknown keys are errors; use the field names on this page.
+- `version` must be `1`.
+- The commit, workflow blob, and image definition are pinned when a run is queued.
+  Later edits do not change that run.
+- `vole workflow check` and `vole workflow run` use the same validation as a push.
+  A local run ignores `on.push`, `runs-on`, and the image.
+
+## Complete example
+
+```yaml
+version: 1
+on:
+  push:
+    branches: [main, "release/*"]
+    tags: ["v*"]
+jobs:
+  test:
+    runs-on: [linux, arm64]
+    image: golang:1.27-bookworm@sha256:...
+    steps:
+      - name: unit tests
+        run: go test ./...
+        timeout: 20m
+    artifacts:
+      - path: coverage/*
+  release:
+    runs-on: linux
+    image-file: release-toolchain
+    steps:
+      - name: build
+        run: make dist
+    artifacts:
+      - path: dist/*
+        release: true
+```

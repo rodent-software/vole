@@ -21,6 +21,7 @@ on:
     tags: ['v*']
 jobs:
   release:
+    image: alpine:3.22
     steps:
       - name: build
         run: mkdir -p dist && printf 'release binary\n' > dist/tool-linux

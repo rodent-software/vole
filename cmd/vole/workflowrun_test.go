@@ -56,9 +56,11 @@ func selectionFixture(t *testing.T) string {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   one:
+    image: alpine:3.22
     steps:
       - run: printf one > one.txt
   two:
+    image: alpine:3.22
     steps:
       - run: printf two > two.txt
 `)
@@ -68,6 +70,7 @@ on:
     tags: ['v*']
 jobs:
   ship:
+    image: alpine:3.22
     steps:
       - run: printf ship > ship.txt
 `)
@@ -108,6 +111,7 @@ jobs:
       - path: built.txt
     pages:
       path: site/
+    image: alpine:3.22
     steps:
       - name: first
         run: |
@@ -218,6 +222,7 @@ func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   fail:
+    image: alpine:3.22
     steps:
       - name: first
         run: printf 'before\n' > before.txt
@@ -249,6 +254,7 @@ func TestWorkflowRunTimesOutAStep(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
+    image: alpine:3.22
     steps:
       - name: wait
         run: sleep 10

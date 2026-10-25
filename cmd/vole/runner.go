@@ -12,10 +12,10 @@ import (
 func runnerUsage() string {
 	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path]
                      [--repos name]... [--label name]...
-                     [--image ref [--container-runtime docker|podman|nerdctl]
-                      [--container-network none|bridge] [--container-pull missing|always|never]
-                      [--container-user uid:gid] [--container-userns mode] [--container-memory size]
-                      [--container-cpus n] [--container-pids n]]
+                     [--container-runtime docker|podman|nerdctl]
+                     [--container-network none|bridge] [--container-pull missing|always|never]
+                     [--container-user uid:gid] [--container-userns mode]
+                     [--container-memory size] [--container-cpus n] [--container-pids n]]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
@@ -38,15 +38,17 @@ push authenticates with the same key, and pre-receive checks the allowlist.
            every label it asks for. Without labels a runner only takes jobs that ask
            for nothing, which is what every job did before runs-on existed.
 
-Container execution (optional):
-  --image  run each job's steps in a container from this image. The image is the
-           machine's environment: it belongs here, not in the workflow. Without it,
-           jobs run directly on the host. One container is created per job and
-           removed afterward; the runner's key and trusted checkout stay outside it.
-           The image must have /bin/sh and a POSIX sleep, because Vole runs shell
-           steps and keeps the container alive between them.
+Container execution:
+  A runner always needs an OCI runtime. Each job names its image in the workflow,
+  and the runner starts one container per job and removes it afterward. The runner's
+  key and trusted checkout stay outside the container. The image must have /bin/sh
+  and a POSIX sleep, because Vole runs shell steps and keeps the container alive
+  between them. A workflow image-file definition is built locally before the job
+  starts and cached by definition digest; the image build uses the runtime's own
+  network, not --container-network.
+
   --container-runtime  docker (default), podman, or nerdctl.
-  --container-network  none (default) or bridge. A build that needs the network
+  --container-network  none (default) or bridge. A job that needs the network
            must ask for bridge; the image is expected to contain its dependencies.
   --container-pull     missing (default), always, or never.
   --container-user     uid:gid the steps run as (default: this user).
@@ -59,7 +61,7 @@ Container execution (optional):
 func cmdRunner(args []string) error {
 	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
 		flagSpec{long: "repos"}, flagSpec{long: "label"},
-		flagSpec{long: "image"}, flagSpec{long: "container-runtime"},
+		flagSpec{long: "container-runtime"},
 		flagSpec{long: "container-network"}, flagSpec{long: "container-pull"},
 		flagSpec{long: "container-user"}, flagSpec{long: "container-userns"},
 		flagSpec{long: "container-memory"},
@@ -88,7 +90,6 @@ func cmdRunner(args []string) error {
 		Repos:            f.all("repos"),
 		Labels:           f.all("label"),
 		Once:             f.has("once"),
-		Image:            f.one("image"),
 		ContainerRuntime: f.one("container-runtime"),
 		ContainerNetwork: f.one("container-network"),
 		ContainerPull:    f.one("container-pull"),

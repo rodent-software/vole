@@ -22,6 +22,7 @@ func artifactWorkflow() map[string]string {
 	return workflowFile(`version: 1
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - name: build two files
         run: mkdir -p dist && printf 'binary bytes\n' > dist/tool-linux && printf 'notes\n' > dist/NOTES.txt

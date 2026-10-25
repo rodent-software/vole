@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/config"
@@ -39,6 +40,55 @@ import (
 // binPath is the binary under test, built once by TestMain. It is read by every test
 // and written by none, which is what makes it safe for them to run concurrently.
 var binPath string
+
+// fakeRuntimeDir holds a docker-shaped script for the integration tests. The real
+// runner now requires an OCI runtime, but these tests are about the queue, SSH
+// boundary and records, not about isolation. The script runs a step in the job tree
+// and otherwise answers the runtime commands the agent uses.
+var fakeRuntimeDir string
+
+const fakeDocker = `#!/bin/sh
+# A Docker-shaped test runtime. It does not isolate anything; it runs the step in
+# the job tree so integration tests can exercise the runner without a daemon.
+cmd="$1"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  ps)
+    exit 0
+    ;;
+  image)
+    exit 0
+    ;;
+  build)
+    exit 0
+    ;;
+  run)
+    exit 0
+    ;;
+  exec)
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -w) shift 2 ;;
+        --*) shift ;;
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    [ $# -gt 0 ] && shift
+    [ $# -gt 0 ] && shift
+    [ $# -gt 0 ] && shift
+    script="$1"
+    CI=true VOLE_CI=1 HOME=/tmp GIT_TERMINAL_PROMPT=0 /bin/sh -c "$script"
+    exit $?
+    ;;
+  rm)
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+`
 
 // Every test here calls t.Parallel(). These are integration tests: each one starts a
 // server, pushes over SSH and runs `git` subprocesses, so it spends almost all of its
@@ -65,6 +115,15 @@ func TestMain(m *testing.M) {
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build vole:", err)
+		os.Exit(1)
+	}
+	fakeRuntimeDir = filepath.Join(dir, "runtime")
+	if err := os.MkdirAll(fakeRuntimeDir, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(filepath.Join(fakeRuntimeDir, "docker"), []byte(fakeDocker), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	code := m.Run()
@@ -2584,7 +2643,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	f.publish(f.repo)
 
 	broken := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    steps:\n      - name: forgot the command\n",
+		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - name: forgot the command\n",
 	})
 	_, errs, err := f.git(broken, "push", f.sshURL(f.repo), "main:refs/heads/main")
 	if err == nil {
@@ -2598,7 +2657,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 
 	// The same push with a valid file is accepted.
 	good := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    steps:\n      - run: go test ./...\n",
+		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: go test ./...\n",
 	})
 	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("valid workflow rejected: %s", errs)
@@ -2612,8 +2671,17 @@ func (f *fixture) ciEnv() []string { return f.ciEnvFor(f.keyPath) }
 
 func (f *fixture) ciEnvFor(keyPath string) []string {
 	sshCmd := "ssh -i " + keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
-	return append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
+	env := append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	// The runner requires an OCI runtime. Put the test script first so this package
+	// does not depend on Docker being installed or usable in a sandboxed test host.
+	for i, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			env[i] = "PATH=" + fakeRuntimeDir + string(os.PathListSeparator) + strings.TrimPrefix(kv, "PATH=")
+			break
+		}
+	}
+	return env
 }
 
 func (f *fixture) sshBase() string { return "ssh://git@" + f.sshAddr }
@@ -2653,6 +2721,7 @@ func TestPushRunsWorkflow(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - name: say hello
         run: echo "hello from the runner"
@@ -2727,6 +2796,63 @@ jobs:
 	}
 }
 
+// A workflow can name a definition under .vole/images. The queue pins the
+// definition, the runner builds or finds the digest tag, and the record says which
+// definition ran.
+func TestWorkflowUsesAFileImage(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+
+	definition := "version: 1\nfrom: alpine:3.22\nrun:\n  - echo image-built\n"
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  test:
+    image-file: go
+    steps:
+      - name: say hello
+        run: echo "hello from a file image"
+`,
+		".vole/images/go.yaml": definition,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	wantSHA := ci.ImageDigest(definition)
+	if queued.Image != "file:go" || queued.ImageFile != "go" || queued.ImageSHA != wantSHA ||
+		queued.ImageDefinition != definition {
+		t.Fatalf("queued image = %+v, want file:go with digest %s", queued, wantSHA)
+	}
+
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess || done.Image != "file:go" || done.ImageFile != "go" ||
+		done.ImageSHA != wantSHA {
+		t.Fatalf("finished run = %+v", done)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := runs.ReadRecord(m.Git(), metadata.Ref, done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec == nil || rec.Image != "file:go" || rec.ImageFile != "go" || rec.ImageSHA != wantSHA {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // A runner started with --repos for something its account may not run refuses at
 // startup. That is the whole point of checking it before the loop: a filter that
 // matches nothing looks exactly like a quiet instance, so a runner that started
@@ -2761,6 +2887,7 @@ func TestRunRecordIsPortable(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - name: say hello
         run: echo "recorded, not just queued"
@@ -2890,6 +3017,7 @@ func TestKilledRunnerIsRequeued(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   slow:
+    image: alpine:3.22
     steps:
       - name: hold the lease
         # Long enough that the runner is certainly still working when it is killed
@@ -2956,6 +3084,7 @@ func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - run: while [ ! -f `+sentinel+` ]; do sleep 0.1; done; echo first-version
 `))
@@ -2979,7 +3108,7 @@ jobs:
 
 	// Second push rewrites the workflow, while the first run is executing.
 	if err := os.WriteFile(filepath.Join(work, ".vole/workflows/ci.yaml"),
-		[]byte("version: 1\njobs:\n  test:\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
+		[]byte("version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
@@ -3086,7 +3215,7 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -3122,7 +3251,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -3291,7 +3420,7 @@ func TestFailingCheckBlocksTheMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    steps:\n      - run: exit 3\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: exit 3\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -3330,7 +3459,7 @@ func TestMissingRunBlocksWithAHint(t *testing.T) {
 	}
 
 	// This workflow filters to main, so pushing a feature branch queues nothing.
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -3391,6 +3520,7 @@ func TestRunsOnWaitsForARunnerThatCarriesTheLabel(t *testing.T) {
 jobs:
   build:
     runs-on: [linux, fast]
+    image: alpine:3.22
     steps:
       - run: echo "on the right machine"
 `))

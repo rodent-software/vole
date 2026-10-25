@@ -12,9 +12,9 @@ you do not own.
 - **Your project survives outages.** Issues, reviews, approvals, releases, and
   build records clone with the code, so they are not trapped in a vendor's
   database. When a hosting service goes down, your project does not.
-- **CI is not tied to a vendor.** Add a workflow, start a runner anywhere, and Vole
-  sends it work over SSH. Your build machines can be a server, a spare desktop, or
-  a box in the closet.
+- **CI is not tied to a vendor.** Add a workflow, start a runner anywhere it can run
+  an OCI runtime (Docker, rootless Podman, or nerdctl), and Vole sends it work over
+  SSH. Your build machines can be a server, a spare desktop, or a box in the closet.
 - **It is easy to run.** One binary, one config file, and no extra services to
   operate. You do not need a cloud account to get started.
 - **Browser sign-in without passwords.** People who file issues can enroll a
@@ -74,7 +74,9 @@ never confirms that it is there.
 | Add people and choose who can do what | [Users and access](docs/users-and-access.md) |
 | Keep issues with the code | [Issues](docs/issues.md) |
 | Review and merge changes | [Change requests](docs/change-requests.md) |
-| Run builds on your own machines | [CI](docs/ci.md) |
+| Write CI workflows | [Workflows](docs/workflows.md) |
+| Look up workflow and image fields | [Workflow reference](docs/reference/workflow-reference.md) · [Image reference](docs/reference/image-reference.md) |
+| Run builds on your own machines | [Runners](docs/runner.md) |
 | Store large files or lock editable files | [LFS](docs/lfs.md) |
 | Publish a release | [Releases](docs/releases.md) |
 | Host a website from a repository | [Sites](docs/sites.md) |

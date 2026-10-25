@@ -10,6 +10,7 @@ package ci
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -91,6 +92,18 @@ type Job struct {
 	// had before targeting existed. A job is only leased to a runner carrying every
 	// label here, so this is a filter on machines, not a preference among them.
 	Labels []string
+	// Image is the image the job runs in. It is either a registry reference from
+	// `image:` or `file:<name>` for a definition under .vole/images.
+	Image string
+	// ImageFile names the custom definition when `image-file:` was used. It is empty
+	// for a registry image.
+	ImageFile string
+	// ImageDefinition is the pinned definition text for an image-file job. It is set
+	// when the workflow is validated against the tree, so a queued run keeps the
+	// definition it was queued from.
+	ImageDefinition string
+	// ImageSHA is the digest of ImageDefinition.
+	ImageSHA string
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
 	// Pages, when set, publishes a directory as the repository's site. It is on the
@@ -164,6 +177,8 @@ type rawPages struct {
 type rawJob struct {
 	Steps     []rawStep     `yaml:"steps"`
 	RunsOn    rawLabels     `yaml:"runs-on"`
+	Image     string        `yaml:"image"`
+	ImageFile string        `yaml:"image-file"`
 	Artifacts []rawArtifact `yaml:"artifacts"`
 	Pages     *rawPages     `yaml:"pages"`
 }
@@ -292,6 +307,32 @@ func Parse(file string, content string) (*Workflow, []string) {
 			bad("jobs.%s: %d steps, limit %d", id, len(jr.Steps), MaxSteps)
 		}
 		job := Job{ID: id}
+		// Every job names the environment it runs in. Either a registry image or a
+		// definition under .vole/images; one or the other, never both and never
+		// neither. The definition content is resolved in CheckWithImages, where the
+		// rest of the tree is available.
+		image := strings.TrimSpace(jr.Image)
+		imageFile := strings.TrimSpace(jr.ImageFile)
+		switch {
+		case image != "" && imageFile != "":
+			bad("jobs.%s: image and image-file are mutually exclusive", id)
+		case image == "" && imageFile == "":
+			bad("jobs.%s: image or image-file is required", id)
+		case image != "":
+			if err := ValidImageRef(image); err != nil {
+				bad("jobs.%s.image: %v", id, err)
+			} else {
+				job.Image = image
+			}
+		default:
+			name, err := ImageName(imageFile)
+			if err != nil {
+				bad("jobs.%s.image-file: %v", id, err)
+			} else {
+				job.ImageFile = name
+				job.Image = "file:" + name
+			}
+		}
 		// runs-on is validated here rather than at lease time: a label a job asks for and
 		// no runner can ever carry leaves the job queued forever, which looks like a busy
 		// pool rather than a mistake. A typo fails the push that introduced it.
@@ -412,8 +453,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 	return wf, nil
 }
 
-// Check validates workflow files given as path to contents, e.g. a pushed tree.
+// Check validates workflow files given as path to contents, e.g. a pushed tree. It
+// has no image definitions to resolve, so a workflow that uses image-file is
+// reported as missing its definition. Callers with a tree use CheckWithImages.
 func Check(files map[string]string) ([]*Workflow, []string) {
+	return CheckWithImages(files, nil)
+}
+
+// CheckWithImages validates workflows and the .vole/images definitions they
+// reference. Every image file is parsed, even when unreferenced, so a broken
+// definition fails the push that introduced it rather than a later build.
+func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 	var out []*Workflow
 	var problems []string
 
@@ -444,6 +494,69 @@ func Check(files map[string]string) ([]*Workflow, []string) {
 			out = append(out, wf)
 		}
 	}
+
+	// One name per definition. A go.yaml and a go.yml would make image-file: go
+	// ambiguous, which is a mistake better caught here than at build time.
+	type foundImage struct {
+		path    string
+		content string
+	}
+	byName := map[string]foundImage{}
+	imagePaths := make([]string, 0, len(images))
+	for p := range images {
+		imagePaths = append(imagePaths, p)
+	}
+	sort.Strings(imagePaths)
+	for _, p := range imagePaths {
+		if !strings.HasPrefix(p, ImageDir+"/") {
+			continue
+		}
+		rel := strings.TrimPrefix(p, ImageDir+"/")
+		if strings.Contains(rel, "/") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: image definitions live directly in %s, not in subdirectories", p, ImageDir))
+			continue
+		}
+		if !strings.HasSuffix(rel, ".yaml") && !strings.HasSuffix(rel, ".yml") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: an image definition must end in .yaml or .yml", p))
+			continue
+		}
+		name, err := ImageName(rel)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+			continue
+		}
+		def, probs := ParseImage(p, images[p])
+		problems = append(problems, probs...)
+		if def == nil {
+			continue
+		}
+		if prev, exists := byName[name]; exists {
+			problems = append(problems, fmt.Sprintf(
+				"%s: image name %q is already defined by %s", p, name, prev.path))
+			continue
+		}
+		byName[name] = foundImage{path: p, content: images[p]}
+	}
+
+	for _, wf := range out {
+		for i := range wf.Jobs {
+			job := &wf.Jobs[i]
+			if job.ImageFile == "" {
+				continue
+			}
+			found, ok := byName[job.ImageFile]
+			if !ok {
+				problems = append(problems, fmt.Sprintf(
+					"%s: jobs.%s.image-file: %q has no %s",
+					wf.Path, job.ID, job.ImageFile, ImagePath(job.ImageFile)))
+				continue
+			}
+			job.ImageDefinition = found.content
+			job.ImageSHA = ImageDigest(found.content)
+		}
+	}
 	return out, problems
 }
 
@@ -456,6 +569,7 @@ func tidyYAMLError(err error) string {
 		" not found in type ci.rawJob",
 		" not found in type ci.rawStep",
 		" not found in type ci.rawWorkflow",
+		" not found in type ci.rawImageDef",
 		" not found in type ci.raw",
 	} {
 		msg = strings.ReplaceAll(msg, suffix, " is not a known key here")
@@ -486,19 +600,26 @@ func At(g *git.Repo, commit string) ([]*Workflow, []string) {
 		return nil, []string{fmt.Sprintf("cannot read %s: %v", Dir, err)}
 	}
 	files := map[string]string{}
+	images := map[string]string{}
 	shas := map[string]string{}
 	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, Dir+"/") {
-			continue
+		switch {
+		case strings.HasPrefix(e.Name, Dir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			files[e.Name] = string(data)
+			shas[e.Name] = e.SHA
+		case strings.HasPrefix(e.Name, ImageDir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			images[e.Name] = string(data)
 		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
-		}
-		files[e.Name] = string(data)
-		shas[e.Name] = e.SHA
 	}
-	wfs, problems := Check(files)
+	wfs, problems := CheckWithImages(files, images)
 	for _, wf := range wfs {
 		wf.BlobSHA = shas[wf.Path]
 	}
@@ -516,39 +637,63 @@ func ValidateTree(g *git.Repo, commit string) []string {
 		return []string{fmt.Sprintf("cannot read %s: %v", Dir, err)}
 	}
 	files := map[string]string{}
+	images := map[string]string{}
 	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, Dir+"/") {
-			continue
+		switch {
+		case strings.HasPrefix(e.Name, Dir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			files[e.Name] = string(data)
+		case strings.HasPrefix(e.Name, ImageDir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			images[e.Name] = string(data)
 		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
-		}
-		files[e.Name] = string(data)
 	}
-	_, problems := Check(files)
+	_, problems := CheckWithImages(files, images)
 	return problems
 }
 
 // CheckDir validates the workflows in a working tree, for `vole workflow check`.
 func CheckDir(root string) ([]*Workflow, []string, error) {
-	pattern := filepath.Join(root, filepath.FromSlash(Dir), "*.y*ml")
-	paths, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil, nil, err
+	read := func(dir string, into map[string]string) error {
+		return filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if os.IsNotExist(err) {
+					return nil
+				}
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".yaml") && !strings.HasSuffix(d.Name(), ".yml") {
+				return nil
+			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				rel = p
+			}
+			into[filepath.ToSlash(rel)] = string(data)
+			return nil
+		})
 	}
 	files := map[string]string{}
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil, nil, err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			rel = p
-		}
-		files[filepath.ToSlash(rel)] = string(data)
+	images := map[string]string{}
+	if err := read(Dir, files); err != nil {
+		return nil, nil, err
 	}
-	wfs, problems := Check(files)
+	if err := read(ImageDir, images); err != nil {
+		return nil, nil, err
+	}
+	wfs, problems := CheckWithImages(files, images)
 	return wfs, problems, nil
 }

@@ -337,10 +337,10 @@ func TestEnvironmentIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 		t.Fatalf("a fresh run names an environment: %q/%q/%q/%q", got.OS, got.Arch, got.Image, got.Runtime)
 	}
 	// A runner that lost the race must not leave a claim behind.
-	if ok, err := s.RecordEnvironment("1", "runner-b", "openbsd", "riscv64", "alpine:3", "docker"); err != nil || ok {
+	if ok, err := s.RecordEnvironment("1", "runner-b", "openbsd", "riscv64", "alpine:3", "", "", "docker"); err != nil || ok {
 		t.Fatalf("a stranger recorded an environment: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.RecordEnvironment("1", "runner-a", "linux", "arm64", "golang:1.27", "podman"); err != nil || !ok {
+	if ok, err := s.RecordEnvironment("1", "runner-a", "linux", "arm64", "golang:1.27", "", "", "podman"); err != nil || !ok {
 		t.Fatalf("the lease holder could not record an environment: ok=%v err=%v", ok, err)
 	}
 	got, err := s.Get("1")
@@ -358,7 +358,7 @@ func TestEnvironmentIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	if got, _ := s.Get("1"); got.OS != "linux" || got.Arch != "arm64" || got.Image != "golang:1.27" {
 		t.Fatalf("environment after finishing = %q/%q/%q", got.OS, got.Arch, got.Image)
 	}
-	if ok, err := s.RecordEnvironment("1", "runner-a", "plan9", "386", "alpine:3", "docker"); err != nil || ok {
+	if ok, err := s.RecordEnvironment("1", "runner-a", "plan9", "386", "alpine:3", "", "", "docker"); err != nil || ok {
 		t.Fatalf("a finished run accepted an environment: ok=%v err=%v", ok, err)
 	}
 }

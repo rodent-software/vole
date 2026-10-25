@@ -178,7 +178,7 @@ vole admin acl runners demo ci-runner-1
   admin-only.
 - `checks` requires CI checks to pass before a protected branch can be updated.
 - `runners` names the accounts whose CI results this repository trusts. Admins
-  always count. See [CI](ci.md#who-can-run-jobs-and-report-results).
+  always count. See [Runners](runner.md#who-can-run-jobs-and-report-results).
 
 ## Contributors and their branches
 

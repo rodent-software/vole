@@ -106,10 +106,16 @@ type Run struct {
 	// machine was recorded.
 	OS   string
 	Arch string
-	// Image and Runtime are the container environment the newest attempt ran in,
-	// mirrored from its record. Empty for jobs that ran directly on the runner host
-	// and for records written before the environment was recorded.
-	Image   string
+	// Image is the image requirement pinned when the run was queued: a registry
+	// reference or "file:<name>" for a definition under .vole/images. ImageFile,
+	// ImageDefinition, and ImageSHA are set for the latter, so the runner builds the
+	// exact definition the run was queued from.
+	Image           string
+	ImageFile       string
+	ImageDefinition string
+	ImageSHA        string
+	// Runtime is the container runtime the newest attempt ran in, mirrored from its
+	// record. Empty for records written before the environment was recorded.
 	Runtime string
 }
 
@@ -153,8 +159,11 @@ CREATE TABLE IF NOT EXISTS runs (
   log          TEXT NOT NULL DEFAULT '',
   os           TEXT NOT NULL DEFAULT '',
   arch         TEXT NOT NULL DEFAULT '',
-  image        TEXT NOT NULL DEFAULT '',
-  runtime      TEXT NOT NULL DEFAULT ''
+  image            TEXT NOT NULL DEFAULT '',
+  image_file       TEXT NOT NULL DEFAULT '',
+  image_definition TEXT NOT NULL DEFAULT '',
+  image_sha        TEXT NOT NULL DEFAULT '',
+  runtime          TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
 -- run_labels is the machine a queued job asks for, pinned at enqueue like the steps and
@@ -248,6 +257,9 @@ CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);`)
 		`ALTER TABLE runs ADD COLUMN os TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN arch TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN image TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN image_file TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
@@ -320,11 +332,13 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	defer tx.Rollback()
 	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
+		 image, image_file, image_definition, image_sha,
 		 artifacts, release_artifacts, pages_path, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
-		r.WorkflowSHA, r.Job, string(steps), r.StepsSHA, string(arts), string(rel), r.PagesPath,
-		r.Status, r.Created.Unix())
+		r.WorkflowSHA, r.Job, string(steps), r.StepsSHA,
+		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
+		string(arts), string(rel), r.PagesPath, r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -796,10 +810,10 @@ func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (boo
 // the walk to the tree. Empty values are written as empty rather than refused,
 // because a record written by a build that does not report an environment is still a
 // valid record.
-func (s *Store) RecordEnvironment(id, owner, osName, arch, image, runtime string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE runs SET os = ?, arch = ?, image = ?, runtime = ?
+func (s *Store) RecordEnvironment(id, owner, osName, arch, image, imageFile, imageSHA, runtime string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?, runtime = ?
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
-		osName, arch, image, runtime, id, owner, StatusRunning)
+		osName, arch, image, imageFile, imageSHA, runtime, id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -993,7 +1007,7 @@ const logOIDExpr = `COALESCE((SELECT oid FROM run_logs WHERE run_id = runs.id OR
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -1002,7 +1016,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
 		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -1026,7 +1040,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -1194,11 +1208,13 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 		if _, err := tx.Exec(`INSERT INTO runs
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 			 artifacts, release_artifacts, pages_path, status, attempts, lease_owner, lease_until,
-			 created, started, finished, exit_code, log, log_oid, os, arch, image, runtime)
-			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?)`,
+			 created, started, finished, exit_code, log, log_oid, os, arch,
+			 image, image_file, image_definition, image_sha, runtime)
+			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?)`,
 			runID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
 			rec.WorkflowSHA, rec.Job, rec.StepsSHA, StatusOf(rec.Exit), rec.Attempt,
-			finished, finished, rec.Exit, logOID, rec.OS, rec.Arch, rec.Image, rec.Runtime); err != nil {
+			finished, finished, rec.Exit, logOID, rec.OS, rec.Arch,
+			rec.Image, rec.ImageFile, "", rec.ImageSHA, rec.Runtime); err != nil {
 			return 0, err
 		}
 		for _, a := range rec.Artifacts {
@@ -1221,7 +1237,7 @@ func scanRun(row scannable) (*Run, error) {
 		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID, &r.OS, &r.Arch,
-		&r.Image, &r.Runtime); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime); err != nil {
 		return nil, err
 	}
 	r.TagAnnotated = tagAnnotated != 0

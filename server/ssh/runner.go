@@ -88,6 +88,12 @@ type runnerJob struct {
 	Workflow    string       `json:"workflow"`
 	Job         string       `json:"job"`
 	Steps       []runnerStep `json:"steps"`
+	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
+	// is the pinned recipe and ImageSHA is its digest; the runner builds it locally.
+	Image           string `json:"image"`
+	ImageFile       string `json:"image_file,omitempty"`
+	ImageDefinition string `json:"image_definition,omitempty"`
+	ImageSHA        string `json:"image_sha,omitempty"`
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
@@ -223,7 +229,9 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Attempt: run.Attempts, Branch: run.Branch,
 				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
-				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
+				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
+				ImageSHA: run.ImageSHA,
+				Tag:      run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {
 				ref := cfg.PagesRef
@@ -333,7 +341,8 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 			// under the same rule as the log and the artifacts: written only while this
 			// runner still holds the lease, so a runner that was overtaken leaves no claim
 			// behind.
-			if mirrored, err := cfg.Runs.RecordEnvironment(run.ID, owner, rec.OS, rec.Arch, rec.Image, rec.Runtime); err != nil {
+			if mirrored, err := cfg.Runs.RecordEnvironment(run.ID, owner, rec.OS, rec.Arch,
+				rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime); err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			} else if !mirrored {

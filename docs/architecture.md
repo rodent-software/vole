@@ -120,6 +120,7 @@ Vole is built for one team on one server. It does not support multiple tenants,
 federation, custom domains with automatic certificates, horizontal scaling, or a
 Kubernetes deployment story. These are not part of Vole today.
 
-CI isolation is a runner decision rather than a workflow feature: the runner can
-execute each job in a container from an image the operator chooses, but Vole does
-not pull images, choose dependencies, or orchestrate containers from the server.
+CI isolation is a runner responsibility: every job names its OCI image in the
+workflow, or references a definition under `.vole/images`, and the runner executes
+it in a container. The runner pulls or builds the image and owns the container
+runtime; the server only pins the image and definition and records what ran.

@@ -2,10 +2,11 @@
 //
 // A runner connects to the instance over SSH with the key its account pushes
 // with, leases one job at a time, and gives the job a disposable checkout. Steps
-// run either on the host or in a container from the operator's image; the runner's
-// key and trusted Git cache stay outside both. When the job ends the runner uploads
-// the log and artifacts and publishes the attempt as a signed commit. This package
-// is the agent; argument parsing and the CLI's messages stay in cmd/vole.
+// run in a container built from the image the workflow names, or from a pinned
+// .vole/images definition; the runner's key and trusted Git cache stay outside.
+// When the job ends the runner uploads the log and artifacts and publishes the
+// attempt as a signed commit. This package is the agent; argument parsing and the
+// CLI's messages stay in cmd/vole.
 package agent
 
 import (
@@ -39,6 +40,10 @@ import (
 // invisible in the queue's load.
 const leaseWait = 25 * time.Second
 
+// errLeaseLost means the queue took the job away while the runner was still
+// preparing its environment. There is nothing to report in that case.
+var errLeaseLost = errors.New("lease lost")
+
 type runnerStep struct {
 	Name    string `json:"name"`
 	Run     string `json:"run"`
@@ -62,6 +67,12 @@ type runnerJob struct {
 	Workflow    string       `json:"workflow"`
 	Job         string       `json:"job"`
 	Steps       []runnerStep `json:"steps"`
+	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
+	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
+	Image           string `json:"image"`
+	ImageFile       string `json:"image_file,omitempty"`
+	ImageDefinition string `json:"image_definition,omitempty"`
+	ImageSHA        string `json:"image_sha,omitempty"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
 	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
@@ -134,12 +145,8 @@ type Options struct {
 	Labels []string
 	// Once runs one job and exits, which is what a scheduled container wants.
 	Once bool
-	// Image runs each job's steps in a container built from this image. Empty runs
-	// them directly on the runner host. The image belongs to the machine, not to the
-	// workflow: a workflow asks for labels, and the operator decides what those
-	// labels mean.
-	Image string
 	// ContainerRuntime is the CLI used to run containers: docker, podman, or nerdctl.
+	// A runner always requires one; the image itself comes from each job's workflow.
 	ContainerRuntime string
 	// ContainerNetwork is the network mode: none (the default) or bridge.
 	ContainerNetwork string
@@ -221,11 +228,7 @@ func Run(ctx context.Context, opts Options) error {
 	sess.account, sess.name = who.Account, who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
 	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name))
-	if box.enabled() {
-		fmt.Fprintf(os.Stderr, "vole runner: jobs run in %s via %s\n", box.image, box.runtime)
-	} else {
-		fmt.Fprintln(os.Stderr, "vole runner: no --image given; jobs run directly on this host")
-	}
+	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.runtime)
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
@@ -411,38 +414,45 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	defer co.cleanup()
-	// recordBox is set only after the container actually starts. A failed start is
-	// not evidence that the job ran in that image, so its record stays on the host.
-	recordBox := containerConfig{}
+	if job.Image == "" {
+		// A run queued before images were required has no environment to start.
+		// Fail it with a record rather than guessing at the host.
+		fmt.Fprintf(log, "\nthis run has no image; re-queue it from a workflow that declares image or image-file\n")
+		s.finish(remote, co, job, log, 1, nil, nil, box)
+		return
+	}
 	fail := func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, co, job, log, 1, nil, nil, recordBox)
+		s.finish(remote, co, job, log, 1, nil, nil, box)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
-	if box.enabled() {
-		fmt.Fprintf(log, "environment: %s via %s\n", box.image, box.runtime)
-	}
+	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.runtime)
 
-	var sandbox *container
-	if box.enabled() {
-		sandbox, err = startContainer(box, job, co.Work)
-		if err != nil {
-			fail("%s", err)
+	image, err := s.resolveImage(job, box, log, lease)
+	if err != nil {
+		if errors.Is(err, errLeaseLost) {
+			fmt.Fprintf(os.Stderr, "vole runner: lease lost while building %s; stopping\n", job.Image)
 			return
 		}
-		recordBox = box
-		defer func() {
-			if sandbox != nil {
-				sandbox.stop()
-			}
-		}()
+		fail("%s", err)
+		return
 	}
+	sandbox, err := startContainer(box, image, job, co.Work)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
+	defer func() {
+		if sandbox != nil {
+			sandbox.stop()
+		}
+	}()
 
 	for _, step := range job.Steps {
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
-		code, chunk, lost := s.execStep(job.ID, co, sandbox, step, lease)
+		code, chunk, lost := s.execStep(job.ID, sandbox, step, lease)
 		log.WriteString(chunk)
 		if lost {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
@@ -450,21 +460,17 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			if sandbox != nil {
-				sandbox.stop()
-				sandbox = nil
-			}
-			s.finish(remote, co, job, log, code, nil, nil, recordBox)
+			sandbox.stop()
+			sandbox = nil
+			s.finish(remote, co, job, log, code, nil, nil, box)
 			return
 		}
 	}
 	// The steps are done. Stop the container before reading artifacts or deploying a
 	// site, so a process the workflow left in the background cannot change the files
 	// while the runner is publishing them.
-	if sandbox != nil {
-		sandbox.stop()
-		sandbox = nil
-	}
+	sandbox.stop()
+	sandbox = nil
 	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {
 		fail("%s", err)
@@ -482,7 +488,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, co, job, log, 0, arts, releaseArts, recordBox)
+	s.finish(remote, co, job, log, 0, arts, releaseArts, box)
 }
 
 // finish uploads this attempt's log, commits its record and pushes it, and only then
@@ -517,9 +523,8 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		// and a platform quirk for a fact the binary already knows.
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
-	if box.enabled() {
-		rec.Image, rec.Runtime = box.image, box.runtime
-	}
+	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
+	rec.Runtime = box.runtime
 	if oid != "" {
 		rec.Log = &lfs.Pointer{OID: oid, Size: size}
 	}
@@ -825,7 +830,7 @@ func (w *logBuffer) String() string {
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID string, co checkout, sandbox *container, step runnerStep, lease time.Duration) (int, string, bool) {
+func (s *runnerSession) execStep(runID string, sandbox *container, step runnerStep, lease time.Duration) (int, string, bool) {
 	timeout := 10 * time.Minute
 	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
 		timeout = d
@@ -833,16 +838,21 @@ func (s *runnerSession) execStep(runID string, co checkout, sandbox *container, 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	var cmd *exec.Cmd
-	if sandbox != nil {
-		cmd = sandbox.execCommand(ctx, step)
-		cmd.Dir = co.Work
-	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", step.Run)
-		cmd.Dir = co.Work
-		cmd.Env = append(os.Environ(), "CI=true", "VOLE_CI=1")
+	cmd := sandbox.execCommand(ctx, step)
+	code, chunk, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.stop)
+	if ctx.Err() == context.DeadlineExceeded {
+		// The heartbeat will have extended the lease this far; report the timeout as
+		// a failure rather than leaving the job hanging.
+		return 1, chunk + fmt.Sprintf("\nstep timed out after %s\n", timeout), lost
 	}
-	// Own process group: a step that spawns children must not outlive its timeout.
+	return code, chunk, lost
+}
+
+// runCommand starts one host-side command and heartbeats while it runs. It is used
+// for docker exec and for building a custom image; onTimeout is what closes the
+// sandbox when the command runs out of time.
+func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func()) (int, string, bool) {
+	// Own process group: a command that spawns children must not outlive its timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	w := &logBuffer{}
 	cmd.Stdout, cmd.Stderr = w, w
@@ -864,11 +874,6 @@ func (s *runnerSession) execStep(runID string, co checkout, sandbox *container, 
 		select {
 		case err := <-done:
 			chunk := w.String()
-			if ctx.Err() == context.DeadlineExceeded {
-				// The heartbeat will have extended the lease this far; report the
-				// timeout as a failure rather than leaving the job hanging.
-				return 1, chunk + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
-			}
 			if err == nil {
 				return 0, chunk, false
 			}
@@ -878,18 +883,15 @@ func (s *runnerSession) execStep(runID string, co checkout, sandbox *container, 
 			}
 			return 1, chunk + fmt.Sprintf("\n%v\n", err), false
 		case <-ctx.Done():
-			// Killing the docker exec client is not enough: the process inside the
-			// container would keep running. Remove the whole container, which also
-			// makes the timeout the end of this job rather than one hung step.
-			if sandbox != nil {
-				sandbox.stop()
+			if onTimeout != nil {
+				onTimeout()
 			}
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
 			// Wait for the reader goroutine before returning the output.
 			<-done
-			return 1, w.String() + fmt.Sprintf("\nstep timed out after %s\n", timeout), false
+			return 1, w.String(), false
 		case <-tick.C:
 			// The lease is the only thing a heartbeat carries.
 			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})

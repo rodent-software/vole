@@ -403,6 +403,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
+    image: alpine:3.22
     steps:
       - name: say hello
         run: echo "held until allowed"

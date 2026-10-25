@@ -77,13 +77,14 @@ type Record struct {
 	// because a record is never rewritten.
 	OS   string
 	Arch string
-	// Image and Runtime name the environment the steps ran in when the runner
-	// executed them in a container. Both are empty for a job that ran directly on
-	// the runner host, which is also what older records say. The record names them
-	// so a reader can tell what the build actually ran in, even though the image is
-	// chosen by the runner and never appears in the workflow.
-	Image   string
-	Runtime string
+	// Image, ImageFile, and ImageSHA name the environment the steps ran in.
+	// Image is a registry reference or "file:<name>"; ImageFile and ImageSHA are
+	// set for a definition under .vole/images. They are empty on records written
+	// before jobs required an image. Runtime is the container runtime that ran it.
+	Image     string
+	ImageFile string
+	ImageSHA  string
+	Runtime   string
 	// Log is nil when the attempt produced no log — an empty log is not uploaded.
 	Log *lfs.Pointer
 	// Artifacts are the files the attempt published.
@@ -126,6 +127,12 @@ func (r Record) Files() (map[string][]byte, error) {
 	if r.Image != "" {
 		doc.Word("image", r.Image)
 	}
+	if r.ImageFile != "" {
+		doc.Word("image_file", r.ImageFile)
+	}
+	if r.ImageSHA != "" {
+		doc.Word("image_sha", r.ImageSHA)
+	}
 	if r.Runtime != "" {
 		doc.Word("runtime", r.Runtime)
 	}
@@ -165,6 +172,8 @@ func (r Record) Validate() error {
 		return fmt.Errorf("runs: a record must name the account that reported it")
 	case r.Finished.IsZero():
 		return fmt.Errorf("runs: a record must say when the attempt ended")
+	case r.ImageFile != "" && r.Image == "":
+		return fmt.Errorf("runs: a custom image must name its image")
 	}
 	if r.Log != nil && !lfs.ValidOID(r.Log.OID) {
 		return fmt.Errorf("runs: log %q is not a sha256 object id", r.Log.OID)
@@ -192,8 +201,8 @@ func (r Record) Same(o Record) bool {
 		r.SHA != o.SHA || r.Workflow != o.Workflow || r.WorkflowSHA != o.WorkflowSHA ||
 		r.Job != o.Job || r.StepsSHA != o.StepsSHA || r.Exit != o.Exit ||
 		r.Signer != o.Signer || r.OS != o.OS || r.Arch != o.Arch ||
-		r.Image != o.Image || r.Runtime != o.Runtime ||
-		!r.Finished.Equal(o.Finished) {
+		r.Image != o.Image || r.ImageFile != o.ImageFile || r.ImageSHA != o.ImageSHA ||
+		r.Runtime != o.Runtime || !r.Finished.Equal(o.Finished) {
 		return false
 	}
 	switch {
@@ -413,6 +422,8 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 		OS          string `yaml:"os"`
 		Arch        string `yaml:"arch"`
 		Image       string `yaml:"image"`
+		ImageFile   string `yaml:"image_file"`
+		ImageSHA    string `yaml:"image_sha"`
 		Runtime     string `yaml:"runtime"`
 	}
 	if err := metadata.Decode(head, &doc); err != nil {
@@ -430,7 +441,8 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 		Workflow: doc.Workflow, WorkflowSHA: doc.WorkflowSHA, Job: doc.Job,
 		StepsSHA: doc.StepsSHA, Exit: doc.Exit, Finished: finished,
 		Signer: doc.Signer, OS: doc.OS, Arch: doc.Arch,
-		Image: doc.Image, Runtime: doc.Runtime, Commit: found.commit,
+		Image: doc.Image, ImageFile: doc.ImageFile, ImageSHA: doc.ImageSHA,
+		Runtime: doc.Runtime, Commit: found.commit,
 	}
 	log, err := read(logFile)
 	if err != nil {

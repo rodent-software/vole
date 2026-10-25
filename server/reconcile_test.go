@@ -112,6 +112,7 @@ func (h *reconcileHarness) queued(t *testing.T) int {
 const testWorkflow = `version: 1
 jobs:
   build:
+    image: alpine:3.22
     steps:
       - name: test
         run: printf 'ok\n'

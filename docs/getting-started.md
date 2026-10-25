@@ -121,6 +121,7 @@ vole issue new --title "Docs are blank" -m "The index page renders nothing."
 
 - [Configuration](configuration.md) — change addresses, limits, and the public URL.
 - [Users and access](users-and-access.md) — invite teammates and set permissions.
-- [CI](ci.md) — add a workflow and run your first build.
+- [Workflows](workflows.md) — add a workflow and run your first build.
+- [Runners](runner.md) — start a machine that executes the work.
 - [Sites](sites.md) — publish a website from a repository.
 - [Operations](operations.md) — back up your instance.

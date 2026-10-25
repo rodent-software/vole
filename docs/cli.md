@@ -104,7 +104,8 @@ vole admin acl checks <repo> <on|off>
 vole admin acl runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]
 ```
 
-See [Users and access](users-and-access.md) and [CI](ci.md).
+See [Users and access](users-and-access.md) and
+[Runners](runner.md#who-can-run-jobs-and-report-results).
 
 ### Maintenance
 
@@ -175,16 +176,16 @@ See [Sites](sites.md).
 
 ```sh
 vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--label <name>]...
-            [--image <ref> [--container-runtime <name>] [--container-network none|bridge]
-             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
-             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]]
+            [--container-runtime <name>] [--container-network none|bridge]
+            [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
+            [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
 vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
 ```
 
 `workflow run` executes steps in the working tree, with no server or runner. See
-[CI](ci.md#run-a-workflow-locally).
+[Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
 
 ## Internal
 
