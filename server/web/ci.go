@@ -53,5 +53,5 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.ci.allow", pr.account.ID, m.Name+" "+ref+" "+tip)
-	http.Redirect(rw, r, "/r/"+m.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/r/"+m.Name+"/runs", http.StatusSeeOther)
 }

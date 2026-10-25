@@ -2,20 +2,25 @@
 {{template "header" .}}
 {{template "repohead" (nav .Name "overview")}}
 
-<div class="repo-sub">
-  <a class="button" href="/r/{{.Name}}/code">{{icon "code"}}Browse code</a>
-  <details class="clone">
-    <summary>{{icon "copy"}}Clone</summary>
-    <div class="clone-pop">
-      <p class="muted">Read only, no credentials:</p>
-      <code>{{.CloneURL}}</code>
-      <p class="muted">Write over SSH with a registered key:</p>
-      <code>git clone {{.SSHURL}}</code>
-      <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
-    </div>
-  </details>
-  {{if .Site}}<a class="item" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
-  <span class="item">default branch <code>{{.Ref}}</code></span>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Overview</h1>
+    <p class="page-sub">README, recent work, releases, and contributors · default branch <code>{{.Ref}}</code></p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button" href="/r/{{.Name}}/code">{{icon "code"}}Browse code</a>
+    <details class="clone">
+      <summary>{{icon "copy"}}Clone</summary>
+      <div class="clone-pop">
+        <p class="muted">Read only, no credentials:</p>
+        <code>{{.CloneURL}}</code>
+        <p class="muted">Write over SSH with a registered key:</p>
+        <code>git clone {{.SSHURL}}</code>
+        <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
+      </div>
+    </details>
+    {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
+  </div>
 </div>
 
 <div class="overview">

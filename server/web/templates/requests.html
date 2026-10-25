@@ -3,11 +3,11 @@
 {{template "repohead" (nav .Name "requests")}}
 
 <div class="page-head">
-  <div>
+  <div class="page-head-main">
     <h1>Changes</h1>
     <p class="page-sub">{{.Open}} open · {{.Closed}} closed · {{.Total}} total</p>
   </div>
-  {{if .CanOpen}}<a class="button" href="/r/{{.Name}}/requests/new">{{icon "plus"}}New change</a>{{end}}
+  {{if .CanOpen}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/requests/new">{{icon "plus"}}New change</a></div>{{end}}
 </div>
 
 {{template "change_list" .}}
@@ -190,7 +190,7 @@
 {{template "repohead" (nav .Name "requests")}}
 
 <div class="page-head">
-  <div>
+  <div class="page-head-main">
     <h1>{{.Request.Title}}</h1>
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>

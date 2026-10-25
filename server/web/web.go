@@ -73,7 +73,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		"bytes":       format.Bytes,
 		"credid":      identity.CredentialIDString,
 		"who":         w.who,
-		"nav":         repoNav,
+		"nav":         w.repoNav,
 		"inc":         func(i int) int { return i + 1 },
 		"initial":     initial,
 		"tone":        tone,
@@ -81,6 +81,10 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		"join":        strings.Join,
 		"tokenPicker": tokenPicker,
 		"icon":        icon,
+		"treeContext": treeContext,
+		"pathurl":     pathURL,
+		"pathjoin":    joinPath,
+		"parentpath":  parentPath,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -106,13 +110,27 @@ func (w *Web) who(idOrName string) string {
 	return a.Label()
 }
 
-// repoNav is the repository header's data: which repository, and which tab is
-// current. Templates call it as {{template "repohead" (nav .Name "issues")}}.
-func repoNav(name, tab string) repoNavData { return repoNavData{Name: name, Tab: tab} }
+// repoNav is the repository header's data: which repository, which tab is
+// current, and whether anonymous readers can see it. Visibility comes from the
+// same ACL rule the handlers use, so the lock/globe icon cannot disagree with
+// whether an anonymous clone works. Templates call it as
+// {{template "repohead" (nav .Name "issues")}}.
+func (w *Web) repoNav(name, tab string) repoNavData {
+	n := repoNavData{Name: name, Tab: tab, Private: true}
+	m, err := w.Repos.Open(name)
+	if err != nil {
+		return n
+	}
+	if acl, err := m.ACL(); err == nil {
+		n.Private = !acl.Can("", access.Read)
+	}
+	return n
+}
 
 type repoNavData struct {
-	Name string
-	Tab  string
+	Name    string
+	Tab     string
+	Private bool
 }
 
 // Page is embedded by every view. Exported so html/template can promote its
@@ -207,33 +225,68 @@ func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
 	return m, true
 }
 
-// Code is the file browser: the branch, its tree, and the README at the tip.
-// The repository overview (Overview) is the page that summarises the project.
+// Code is the file browser: a persistent tree beside the file it has open. The
+// repository overview (Overview) is the page that summarises the project.
 func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return
 	}
-	g := m.Git()
 	ref := r.URL.Query().Get("ref")
 	if ref == "" {
 		ref = m.DefaultBranch
 	}
+	g := m.Git()
 	commit, _ := g.RevParse(ref)
-	var entries []git.Entry
-	var latest []git.Commit
-	count := 0
+	var readme template.HTML
+	readmeName := ""
 	if commit != "" {
-		entries, _ = g.LsTree(commit)
-		latest, _ = g.Log(commit, 1)
-		count, _ = g.CountCommits(commit)
+		readme, readmeName = w.readmeAt(m, commit)
 	}
-	readme, readmeName := w.readmeAt(m, commit)
-	// A site is a branch, so the page can link to it whether or not the branch
-	// exists yet: pushing it makes the link true, and until then it 404s.
-	site := ""
+	// The README is what the main pane opens with, so it is also the tree row
+	// that should look current when no file has been selected yet.
+	full := !htmxRequest(r)
+	view := w.codeShell(r, m, ref, commit, readmeName, full)
+	view.Mode = "overview"
+	if commit != "" {
+		view.Entries, _ = g.LsTree(commit)
+		sortEntries(view.Entries)
+		view.Readme, view.ReadmeName = readme, readmeName
+		if readmeName != "" {
+			view.Path = readmeName
+			view.Crumbs = crumbs(readmeName)
+		}
+	}
+	if !full {
+		w.render(rw, "code_main", view, 0)
+		return
+	}
+	w.render(rw, "code", view, 0)
+}
+
+// codeShell gathers everything the full code page keeps outside the main pane:
+// the branch list, the file tree, the latest commit, and contributor-branch
+// state. HTMX fragment requests skip the work they will not render.
+func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active string, full bool) codeView {
+	g := m.Git()
+	v := codeView{
+		Page:     w.page(r, m.Name+" · code"),
+		Name:     m.Name,
+		Ref:      ref,
+		Commit:   commit,
+		CloneURL: cloneURL(r, m.Name),
+		SSHURL:   sshURL(w.Cfg.SSHAddr, m.Name),
+	}
 	if w.Cfg.PagesDomain != "" {
-		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
+		v.Site = "http://" + m.Name + "." + w.Cfg.PagesDomain
+	}
+	if !full {
+		return v
+	}
+	if commit != "" {
+		v.Latest, _ = g.Log(commit, 1)
+		v.Count, _ = g.CountCommits(commit)
+		v.Tree, v.TreeTruncated = buildFileTree(g, commit, active)
 	}
 	branches, _ := g.ListRefs("refs/heads/")
 	names := make([]string, 0, len(branches))
@@ -241,51 +294,29 @@ func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 		names = append(names, strings.TrimPrefix(k, "refs/heads/"))
 	}
 	sort.Strings(names)
-	var contributorBranches []string
-	for _, name := range names {
-		if _, ok := access.ContributorRefName("refs/heads/" + name); ok {
-			contributorBranches = append(contributorBranches, name)
+	v.Branches = names
+	return v
+}
+
+// contributorBranchState lists the branches whose CI is waiting for a maintainer
+// and reports whether this viewer may approve them. The Runs page owns the
+// control; the code browser is only for reading files.
+func (w *Web) contributorBranchState(r *http.Request, m *repo.Meta) ([]string, bool) {
+	refs, _ := m.Git().ListRefs("refs/heads/")
+	var names []string
+	for ref := range refs {
+		if _, ok := access.ContributorRefName(ref); ok {
+			names = append(names, strings.TrimPrefix(ref, "refs/heads/"))
 		}
 	}
-	canAllowCI := false
+	sort.Strings(names)
+	canAllow := false
 	if acl, err := m.ACL(); err == nil {
 		if id := w.accountID(r); id != "" && acl.CanApprove(id) {
-			canAllowCI = true
+			canAllow = true
 		}
 	}
-	w.render(rw, "code", struct {
-		Page
-		Name                string
-		Ref                 string
-		CloneURL            string
-		SSHURL              string
-		Entries             []git.Entry
-		Latest              []git.Commit
-		Commit              string
-		Count               int
-		Branches            []string
-		Site                string
-		Readme              template.HTML
-		ReadmeName          string
-		ContributorBranches []string
-		CanAllowCI          bool
-	}{
-		Page:                w.page(r, m.Name+" · code"),
-		Name:                m.Name,
-		Ref:                 ref,
-		CloneURL:            cloneURL(r, m.Name),
-		SSHURL:              sshURL(w.Cfg.SSHAddr, m.Name),
-		Entries:             entries,
-		Latest:              latest,
-		Commit:              commit,
-		Count:               count,
-		Branches:            names,
-		Site:                site,
-		Readme:              readme,
-		ReadmeName:          readmeName,
-		ContributorBranches: contributorBranches,
-		CanAllowCI:          canAllowCI,
-	}, 0)
+	return names, canAllow
 }
 
 func (w *Web) Tree(rw http.ResponseWriter, r *http.Request) {
@@ -313,14 +344,20 @@ func (w *Web) Tree(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "not a directory", http.StatusBadRequest)
 		return
 	}
-	w.render(rw, "tree", struct {
-		Page
-		Name    string
-		Ref     string
-		Path    string
-		Entries []git.Entry
-		Crumbs  []crumb
-	}{w.page(r, m.Name+" · "+ref), m.Name, ref, p, entries, crumbs(p)}, 0)
+	sortEntries(entries)
+	full := !htmxRequest(r)
+	view := w.codeShell(r, m, ref, commit, p, full)
+	view.Mode = "tree"
+	view.Path = p
+	view.Parent = parentPath(p)
+	view.Entries = entries
+	view.Crumbs = crumbs(p)
+	if !full {
+		w.render(rw, "code_main", view, 0)
+		return
+	}
+	view.Page = w.page(r, m.Name+" · "+ref)
+	w.render(rw, "code", view, 0)
 }
 
 func (w *Web) Blob(rw http.ResponseWriter, r *http.Request) { w.blob(rw, r, false) }
@@ -375,30 +412,39 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	// Highlight the same bytes the table would show. A language we cannot name
 	// stays plain, which is better than guessing wrong about its grammar.
 	var highlighted template.HTML
-	if !binary && !isMarkdown(p) {
+	if !binary {
 		highlighted = highlightCode(p, strings.Join(lines, "\n"))
 	}
-	// Markdown is the one thing a reader expects to see rendered; everything else
-	// is shown as bytes in a <pre>, which is what a source file is.
+	markdown := !binary && isMarkdown(p)
+	// A markdown file opens as source like any other file. Rendering it is an
+	// explicit choice, so the code browser never hides the bytes by default.
+	preview := markdown && !truncated && r.URL.Query().Get("preview") == "1"
 	var rendered template.HTML
-	if !binary && !truncated && isMarkdown(p) {
+	if preview {
 		rendered = w.renderMarkdown(m.Name, content)
 	}
-	w.render(rw, "blob", struct {
-		Page
-		Name      string
-		Ref       string
-		Path      string
-		Content   string
-		Markdown  template.HTML
-		Binary    bool
-		Truncated bool
-		LineCut   bool
-		Lines     []string
-		Highlight template.HTML
-		Size      int64
-		Crumbs    []crumb
-	}{w.page(r, m.Name+" · "+p), m.Name, ref, p, content, rendered, binary, truncated, lineCut, lines, highlighted, int64(len(data)), crumbs(p)}, 0)
+	full := !htmxRequest(r)
+	view := w.codeShell(r, m, ref, commit, p, full)
+	view.Mode = "blob"
+	view.Path = p
+	view.Parent = parentPath(p)
+	view.Crumbs = crumbs(p)
+	view.Content = content
+	view.Markdown = rendered
+	view.Binary = binary
+	view.Truncated = truncated
+	view.LineCut = lineCut
+	view.Lines = lines
+	view.Highlight = highlighted
+	view.Size = int64(len(data))
+	view.IsMarkdown = markdown
+	view.Preview = preview
+	if !full {
+		w.render(rw, "code_main", view, 0)
+		return
+	}
+	view.Page = w.page(r, m.Name+" · "+p)
+	w.render(rw, "code", view, 0)
 }
 
 func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {

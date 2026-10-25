@@ -2,8 +2,38 @@
 {{template "header" .}}
 {{template "repohead" (nav .Name "runs")}}
 
-<h1>Runs</h1>
-<p class="muted">{{.Total}} recent run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Runs</h1>
+    <p class="page-sub">{{.Total}} recent run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
+  </div>
+</div>
+
+{{if .ContributorBranches}}
+<h2>Awaiting CI approval</h2>
+<p class="muted">CI does not run for contributor branches until a maintainer allows the current commit.</p>
+<div class="panel">
+<table>
+  <thead><tr><th>Branch</th><th>CI</th></tr></thead>
+  <tbody>
+  {{range .ContributorBranches}}
+  <tr>
+    <td><code>{{.}}</code></td>
+    <td>
+      {{if $.CanAllowCI}}
+      <form method="post" action="/r/{{$.Name}}/ci/allow">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="ref" value="refs/heads/{{.}}">
+        <button type="submit">Allow CI for this tip</button>
+      </form>
+      {{else}}<span class="muted">waiting for a maintainer to allow it</span>{{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
 
 <div class="filters">
   <a class="chip{{if eq .State ""}} active{{end}}" href="/r/{{.Name}}/runs">All</a>

@@ -1,6 +1,14 @@
 {{define "releases"}}
 {{template "header" .}}
 {{template "repohead" (nav .Name "releases")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Releases</h1>
+    <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}</p>
+  </div>
+</div>
+
 {{if .Tags}}
 <table>
   <tr><th>Tag</th><th>Notes</th><th>Tagger</th><th>Age</th><th>Source</th></tr>
@@ -29,13 +37,17 @@ records a tagger and a message, which is what makes a tag a release.</p>
 {{define "release"}}
 {{template "header" .}}
 {{template "repohead" (nav .Name "releases")}}
-<h1>{{.Tag.Name}}</h1>
-<p class="muted">
-  {{if .Tag.Annotated}}annotated tag{{else}}lightweight tag{{end}}
-  {{if .Tag.Tagger}}by {{.Tag.Tagger}}{{end}}
-  · {{since .Tag.When}}
-  · commit <a class="sha" href="/r/{{.Name}}/commit/{{.Tag.Commit}}">{{short .Tag.Commit}}</a>
-</p>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{.Tag.Name}}</h1>
+    <p class="page-sub">
+      {{if .Tag.Annotated}}annotated tag{{else}}lightweight tag{{end}}
+      {{if .Tag.Tagger}}by {{.Tag.Tagger}}{{end}}
+      · {{since .Tag.When}}
+      · commit <a class="sha" href="/r/{{.Name}}/commit/{{.Tag.Commit}}">{{short .Tag.Commit}}</a>
+    </p>
+  </div>
+</div>
 
 {{if .Notes}}
 <div class="md">{{.Notes}}</div>

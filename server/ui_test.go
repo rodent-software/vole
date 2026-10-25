@@ -39,11 +39,34 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{">Overview<", ">Activity<", ">Code<", ">Issues<", ">Changes<", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues<", ">Changes<", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
 		}
+		if !strings.Contains(body, `class="page-head"`) {
+			t.Fatalf("%s is missing the shared page header:\n%s", path, body)
+		}
+	}
+}
+
+func TestRepoTabShowsNameAndVisibility(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	// A new repository is private until its ACL default is raised to read.
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `class="repotab active"`) ||
+		!strings.Contains(body, `title="Private repository"`) || !strings.Contains(body, ">demo</a>") {
+		t.Fatalf("private repo tab = %d:\n%s", resp.StatusCode, body)
+	}
+
+	f.publish(f.repo)
+	_, body = f.get("/r/" + f.repo + "/code")
+	if !strings.Contains(body, `title="Public repository"`) ||
+		!strings.Contains(body, `aria-label="demo (public repository)"`) {
+		t.Fatalf("public repo tab does not show the globe state:\n%s", body)
 	}
 }
 
@@ -111,6 +134,77 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	// Code browsing moved to its own tab, and that page still lists the tree.
 	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
 		t.Fatalf("code page = %d:\n%s", code, codePage)
+	}
+}
+
+func TestCodeBrowserTreeAndFragments(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		"README.md":       "# Code browser\n",
+		"main.go":         "package main\n",
+		"internal/run.go": "package internal\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/code")
+	if code != 200 {
+		t.Fatalf("code browser = %d", code)
+	}
+	for _, want := range []string{
+		`id="file-tree"`, `id="code-main"`, `data-path="internal/run.go"`,
+		`data-path="README.md"`, "tree-file active", "internal",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("code browser does not contain %q:\n%s", want, body)
+		}
+	}
+
+	// A file click is a fragment: the tree stays put and the main pane is replaced.
+	resp, fragment := f.htmxGet(t, "/r/"+f.repo+"/blob/main/internal/run.go", "")
+	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="code-main"`) ||
+		!strings.Contains(fragment, `data-mode="blob"`) ||
+		strings.Contains(fragment, "<!doctype html>") ||
+		strings.Contains(fragment, `id="file-tree"`) ||
+		!strings.Contains(fragment, `class="chroma"`) {
+		t.Fatalf("blob fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+
+	// A directory click replaces the main pane with a listing whose child links
+	// carry the directory path rather than only the leaf name.
+	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/tree/main/internal", "")
+	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="tree"`) ||
+		!strings.Contains(fragment, "/r/"+f.repo+"/blob/main/internal/run.go") {
+		t.Fatalf("tree fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+
+	// The branch crumb returns to the Code overview, not a second directory
+	// listing inside the main pane.
+	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/code?ref=main", "")
+	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="overview"`) ||
+		!strings.Contains(fragment, "<h1>Code browser</h1>") {
+		t.Fatalf("branch crumb fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+	if !strings.Contains(body, `href="/r/`+f.repo+`/code?ref=main"`) {
+		t.Fatalf("branch crumb does not target the code overview:\n%s", body)
+	}
+
+	// The branch root still has its own directory URL, used by the ".." row.
+	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/tree/main", "")
+	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="tree"`) ||
+		!strings.Contains(fragment, "main.go") {
+		t.Fatalf("root tree fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+
+	// A direct directory visit renders the same shell, with the folder open in
+	// the tree and a link back to its parent.
+	code, body = f.get("/r/" + f.repo + "/tree/main/internal")
+	if code != 200 || !strings.Contains(body, `id="file-tree"`) ||
+		!strings.Contains(body, "internal/run.go") || !strings.Contains(body, "..") {
+		t.Fatalf("directory page = %d:\n%s", code, body)
 	}
 }
 

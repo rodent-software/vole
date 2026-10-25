@@ -433,7 +433,7 @@ jobs:
 	}
 
 	contribSess, contribCookie := f.browserSession(t, contrib.ID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/code", contribCookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "waiting for a maintainer") {
 		t.Fatalf("contributor branch status: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -445,9 +445,13 @@ jobs:
 	}
 
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", ownerCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI for this tip") {
 		t.Fatalf("maintainer CI control missing: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, codePage := f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI for this tip") {
+		t.Fatalf("contributor CI control should not be in the code browser: status=%d body=%s", resp.StatusCode, codePage)
 	}
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/ci/allow", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "ref": {"refs/heads/" + ref},

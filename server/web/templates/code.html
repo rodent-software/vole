@@ -2,26 +2,31 @@
 {{template "header" .}}
 {{template "repohead" (nav .Name "code")}}
 
-<div class="repo-sub">
-  <form method="get" action="/r/{{.Name}}/code" class="inline">
-    <select name="ref" data-autosubmit aria-label="Branch">
-      {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
-    </select>
-    <noscript><button class="secondary" type="submit">Go</button></noscript>
-  </form>
-  <span class="item">{{.Count}} commit(s)</span>
-  <details class="clone">
-    <summary>{{icon "copy"}}Clone</summary>
-    <div class="clone-pop">
-      <p class="muted">Read only, no credentials:</p>
-      <code>{{.CloneURL}}</code>
-      <p class="muted">Write over SSH with a registered key:</p>
-      <code>git clone {{.SSHURL}}</code>
-      <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
-    </div>
-  </details>
-  <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
-  {{if .Site}}<a class="item" href="{{.Site}}">Site</a>{{end}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Code</h1>
+    <p class="page-sub">{{.Count}} commit(s) on <code>{{.Ref}}</code></p>
+  </div>
+  <div class="page-head-actions">
+    <form method="get" action="/r/{{.Name}}/code" class="inline">
+      <select name="ref" data-autosubmit aria-label="Branch">
+        {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      <noscript><button class="secondary" type="submit">Go</button></noscript>
+    </form>
+    <details class="clone">
+      <summary>{{icon "copy"}}Clone</summary>
+      <div class="clone-pop">
+        <p class="muted">Read only, no credentials:</p>
+        <code>{{.CloneURL}}</code>
+        <p class="muted">Write over SSH with a registered key:</p>
+        <code>git clone {{.SSHURL}}</code>
+        <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
+      </div>
+    </details>
+    <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
+    {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
+  </div>
 </div>
 
 {{range .Latest}}
@@ -32,83 +37,123 @@
 </div>
 {{end}}
 
-<h2>Files{{if .Ref}} <span class="muted">on {{.Ref}}</span>{{end}}</h2>
-{{if .Entries}}
-<div class="panel">
-<table>
-  <tbody>
-  {{range .Entries}}
-  <tr>
-    {{if eq .Type "tree"}}
-    <td><a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Name}}">{{.Name}}/</a></td>
-    {{else}}
-    <td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{.Name}}">{{.Name}}</a></td>
-    {{end}}
-  </tr>
-  {{end}}
-  </tbody>
-</table>
+<div class="code-browser">
+  {{template "code_tree" .}}
+  {{template "code_main" .}}
 </div>
-{{else}}
-<p class="muted">This repository is empty. Push a branch to fill it:</p>
-<pre>git push origin HEAD:refs/heads/{{.Ref}}</pre>
-{{end}}
-
-{{if .Readme}}
-<div class="filehead">
-  <span>{{.ReadmeName}}</span>
-  <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{.ReadmeName}}">view source</a>
-</div>
-<article class="md readme">{{.Readme}}</article>
-{{end}}
-
-{{if .ContributorBranches}}
-<h2>Contributor branches</h2>
-<p class="muted">CI does not run for these branches until a maintainer allows the current commit.</p>
-<div class="panel">
-<table>
-  <thead><tr><th>Branch</th><th>CI</th></tr></thead>
-  <tbody>
-  {{range .ContributorBranches}}
-  <tr>
-    <td><code>{{.}}</code></td>
-    <td>
-      {{if $.CanAllowCI}}
-      <form method="post" action="/r/{{$.Name}}/ci/allow">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="ref" value="refs/heads/{{.}}">
-        <button type="submit">Allow CI for this tip</button>
-      </form>
-      {{else}}<span class="muted">waiting for a maintainer to allow it</span>{{end}}
-    </td>
-  </tr>
-  {{end}}
-  </tbody>
-</table>
-</div>
-{{end}}
 
 {{template "footer" .}}
 {{end}}
 
-{{define "tree"}}
-{{template "header" .}}
-{{template "repohead" (nav .Name "code")}}
-<p class="crumbs">
-  <a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a>
-  {{range .Crumbs}} / <a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Path}}">{{.Name}}</a>{{end}}
-</p>
-{{if .Entries}}
-<div class="panel">
+{{define "code_tree"}}
+<aside class="file-tree" id="file-tree" aria-label="Files">
+  <div class="tree-head">
+    <span>{{icon "folder-open"}}Files</span>
+    <span class="muted">{{.Ref}}</span>
+  </div>
+  {{if .Tree}}
+  <div class="tree-scroll">
+    {{template "tree_nodes" (treeContext .Name .Ref .Tree)}}
+  </div>
+  {{if .TreeTruncated}}<p class="tree-note">Showing the first 4,000 files.</p>{{end}}
+  {{else}}
+  <p class="tree-empty muted">{{if .Commit}}No files on this branch.{{else}}Push a branch to browse it.{{end}}</p>
+  {{end}}
+</aside>
+{{end}}
+
+{{define "tree_nodes"}}
+<ul class="tree-list">
+  {{range .Nodes}}
+  <li>
+    {{if eq .Type "tree"}}
+    <details class="tree-dir{{if .Active}} active{{end}}" data-path="{{.Path}}"{{if .Open}} open{{end}}>
+      <summary class="tree-row">
+        <span class="tree-chevron">{{icon "chevron-right"}}</span>
+        <span class="tree-icon">{{icon "folder"}}</span>
+        <span class="tree-name" title="{{.Path}}">{{.Name}}</span>
+      </summary>
+      <div class="tree-children">{{template "tree_nodes" (treeContext $.Name $.Ref .Children)}}</div>
+    </details>
+    {{else}}
+    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
+      <span class="tree-icon">{{icon "file"}}</span>
+      <span class="tree-name">{{.Name}}</span>
+    </a>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "code_main"}}
+<section id="code-main" class="code-main" data-path="{{.Path}}" data-mode="{{.Mode}}" data-ref="{{.Ref}}">
+  {{if eq .Mode "blob"}}{{template "code_blob" .}}
+  {{else if eq .Mode "tree"}}{{template "code_dir" .}}
+  {{else}}{{template "code_overview" .}}{{end}}
+</section>
+{{end}}
+
+{{define "code_tabbar"}}
+<div class="code-tabbar">
+  <span class="code-tab-icon">{{if or (eq .Mode "tree") (and (eq .Mode "overview") (not .Readme))}}{{icon "folder"}}{{else if eq .Mode "blob"}}{{icon "file"}}{{else}}{{icon "book-open"}}{{end}}</span>
+  <nav class="code-crumbs" aria-label="Breadcrumb">
+    <a href="/r/{{.Name}}/code?ref={{esc .Ref}}" hx-get="/r/{{.Name}}/code?ref={{esc .Ref}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{.Ref}}</a>
+    {{range $i, $c := .Crumbs}}<span class="sep">/</span>{{if eq (inc $i) (len $.Crumbs)}}<span class="current" title="{{$c.Path}}">{{$c.Name}}</span>{{else}}<a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-get="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{$c.Name}}</a>{{end}}{{end}}
+    {{if not .Crumbs}}<span class="sep">/</span><span class="current">Files</span>{{end}}
+  </nav>
+  <span class="code-tab-actions">
+    {{if eq .Mode "blob"}}
+    {{if and .IsMarkdown (not .Truncated)}}
+    <a class="{{if not .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">source</a>
+    <a class="{{if .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">preview</a>
+    {{end}}
+    <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">raw</a>
+    <span class="muted">{{bytes .Size}}</span>
+    {{else if and (eq .Mode "overview") .Readme}}
+    <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .ReadmeName}}">source</a>
+    {{else if .Entries}}
+    <span class="muted">{{len .Entries}} item(s)</span>
+    {{end}}
+  </span>
+</div>
+{{end}}
+
+{{define "code_overview"}}
+{{if .Readme}}
+{{template "code_tabbar" .}}
+<article class="md readme">{{.Readme}}</article>
+{{else if not .Commit}}
+{{template "code_tabbar" .}}
+<div class="card empty-code">
+  <h2>Empty repository</h2>
+  <p class="muted">Nothing has been pushed yet. Add this repository and push a branch:</p>
+  <pre>git remote add origin {{.SSHURL}}
+git push -u origin {{.Ref}}</pre>
+</div>
+{{else}}
+{{template "code_dir" .}}
+{{end}}
+{{end}}
+
+{{define "code_dir"}}
+{{template "code_tabbar" .}}
+{{if or .Entries .Path}}
+<div class="panel dirlist">
 <table>
   <tbody>
+  {{if .Path}}
+  <tr><td><a class="dir parent" href="{{if .Parent}}/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/r/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-get="{{if .Parent}}/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/r/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">..</a></td></tr>
+  {{end}}
   {{range .Entries}}
   <tr>
-    {{if eq .Type "tree"}}
-    <td><a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{$.Path}}{{if $.Path}}/{{end}}{{.Name}}">{{.Name}}/</a></td>
-    {{else}}
-    <td><a href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{$.Path}}{{if $.Path}}/{{end}}{{.Name}}">{{.Name}}</a></td>
-    {{end}}
+    <td>
+      {{if eq .Type "tree"}}
+      <a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "folder"}}{{.Name}}/</a>
+      {{else}}
+      <a class="file" href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "file"}}{{.Name}}</a>
+      {{end}}
+    </td>
   </tr>
   {{end}}
   </tbody>
@@ -117,25 +162,14 @@
 {{else}}
 <p class="muted">This directory is empty.</p>
 {{end}}
-{{template "footer" .}}
 {{end}}
 
-{{define "blob"}}
-{{template "header" .}}
-{{template "repohead" (nav .Name "code")}}
-<h1 class="path-title">{{.Path}}</h1>
-<p class="crumbs">
-  <a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a>
-  {{range .Crumbs}} / <a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{.Path}}">{{.Name}}</a>{{end}}
-  <span class="crumb-actions">
-    <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{.Path}}">raw</a>
-    <span class="muted">{{bytes .Size}}</span>
-  </span>
-</p>
+{{define "code_blob"}}
+{{template "code_tabbar" .}}
 {{if .Binary}}
 <div class="card">
   <p class="muted">Binary file · {{bytes .Size}}. It is not shown inline.</p>
-  <p><a class="button secondary" href="/r/{{.Name}}/raw/{{esc .Ref}}/{{.Path}}">Download</a></p>
+  <p><a class="button secondary" href="/r/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">Download</a></p>
 </div>
 {{else}}
 {{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}
@@ -154,7 +188,6 @@
 </div>
 {{end}}
 {{end}}
-{{template "footer" .}}
 {{end}}
 
 {{define "commits"}}

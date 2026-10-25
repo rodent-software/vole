@@ -155,9 +155,15 @@ func TestReadmeIsTheProjectOverview(t *testing.T) {
 	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "Demo project") {
 		t.Fatalf("code page = %d", code)
 	}
-	// Markdown blobs render too, while source files stay source.
-	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 || !strings.Contains(body, "<h1>Demo project</h1>") {
-		t.Fatalf("markdown blob = %d:\n%s", code, body)
+	// Markdown opens as source like any other file; rendering is an explicit
+	// preview choice, not the default.
+	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 ||
+		!strings.Contains(body, `class="chroma"`) || strings.Contains(body, "<h1>Demo project</h1>") {
+		t.Fatalf("markdown source blob = %d:\n%s", code, body)
+	}
+	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md?preview=1"); code != 200 ||
+		!strings.Contains(body, "<h1>Demo project</h1>") {
+		t.Fatalf("markdown preview blob = %d:\n%s", code, body)
 	}
 	// Source is highlighted, so "package main" arrives as token spans rather than
 	// one contiguous string; what matters is that it is code, not rendered markdown.

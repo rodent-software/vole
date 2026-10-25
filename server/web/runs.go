@@ -248,19 +248,23 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 			shown = append(shown, run)
 		}
 	}
+	contributorBranches, canAllowCI := w.contributorBranchState(r, m)
 	w.render(rw, "runs", struct {
 		Page
-		Name    string
-		Runs    []*runs.Run
-		State   string
-		Success int
-		Failed  int
-		Running int
-		Queued  int
-		Total   int
+		Name                string
+		Runs                []*runs.Run
+		State               string
+		Success             int
+		Failed              int
+		Running             int
+		Queued              int
+		Total               int
+		ContributorBranches []string
+		CanAllowCI          bool
 	}{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
 		Success: counts.Success, Failed: counts.Failed, Running: counts.Running,
 		Queued: counts.Queued, Total: len(all),
+		ContributorBranches: contributorBranches, CanAllowCI: canAllowCI,
 	}, 0)
 }

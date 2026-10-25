@@ -26,20 +26,30 @@ deliberately rather than by drift.
 
 Global bar (slim): `Repositories` · `Runners` · account/login.
 
-Repository header: name, then horizontal tabs directly beneath it:
+Repository header: the repository name is the first tab, carrying a lock for a
+private repository or a globe for a public one. The rest of the row is:
 
-`Overview` · `Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
+`Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
 destinations; here the repository has seven, and they fit on one row at desktop
 widths. On narrow screens the row scrolls horizontally rather than collapsing
 into a menu.
 
-Overview is the project page: README in the main column; recent commits, recent
-runs, releases, contributors, languages, and size in the sidebar. Activity is the
+Every tab opens with the same page header: a title and one-line summary on the
+left, and that tab's actions (or branch picker) grouped on the right. Filters and
+list controls stay below the header; the header is the only place a tab's primary
+action lives.
+
+The repository tab opens Overview: README in the main column; recent commits,
+recent runs, releases, contributors, languages, and size in the sidebar. Activity is the
 chronological feed: commits, issues, changes, releases, and runs with type
-filters. Code is the file browser. Settings appears once the page exists and the
-viewer has an admin role.
+filters. Code is an editor-style browser: a persistent tree on the left and the
+open file in the large right-hand pane; file and folder links swap only that pane
+through HTMX. Markdown opens as source; a Source/Preview toggle renders it at full
+pane width. The branch crumb returns to the Code overview rather than opening a
+second directory listing. Settings appears once the page exists and the viewer
+has an admin role.
 
 ## Surfaces
 
@@ -59,7 +69,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 ### Repository
 
-- done — code tab, tree, blob with line numbers, raw
+- done — code browser: persistent file tree, HTMX file/folder swaps, blob with
+  line numbers, raw, markdown source with an explicit full-width preview
 - done — commit history, commit view, parent links, diff
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
 - done — changes list/detail, discussion composer, approvals, inline-comment markers, close/reopen
@@ -75,7 +86,6 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   danger zone
 - todo — compare view (`/r/{name}/compare/{base}...{head}`)
 - todo — file history and blame
-- todo — syntax highlighting in the blob view
 - todo — language-aware file icons
 - todo — code search within a repository
 - todo — release create/edit from the browser (today CLI/tag push)
@@ -85,6 +95,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 ### CI
 
 - done — runner list, queue, run detail/log/artifacts
+- done — contributor-branch CI approval on the Runs tab, not the code browser
 - todo — workflow/job list per repository
 - todo — rerun/cancel from the browser (only if the queue model supports it)
 
@@ -92,8 +103,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 1. ~~**Foundations**~~ — embedded template files, tokenised CSS, slim shell,
    repo tabs, styled not-found.
-2. **Code browsing** — overview/code split, stats, contributors, runs list,
-   tree, line-numbered blobs, commit/diff. Syntax highlighting remains.
+2. **Code browsing** — done: overview/code split, stats, contributors, runs
+   list, editor-style tree, HTMX navigation, line-numbered blobs, commit/diff,
+   syntax highlighting.
 3. **Issues and changes** — done: list/detail layout, composer, filters,
    close/reopen, discussion. Remaining: label/assignee triage, writing inline
    review comments.

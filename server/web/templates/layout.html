@@ -39,9 +39,8 @@
 
 {{define "repohead"}}
 <div class="repohead">
-  <a class="reponame" href="/r/{{.Name}}">{{.Name}}</a>
   <nav class="tabs" aria-label="Repository">
-    <a href="/r/{{.Name}}"{{if eq .Tab "overview"}} class="active" aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
+    <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/r/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}} title="{{if .Private}}Private repository{{else}}Public repository{{end}}" aria-label="{{.Name}} ({{if .Private}}private{{else}}public{{end}} repository)">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}{{.Name}}</a>
     <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
     <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues</a>

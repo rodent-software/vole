@@ -144,3 +144,35 @@
   // HTMX replaces a sidebar section with a fresh token input; wire it up again.
   document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
+
+// Code browser: keep the file tree's active row and expanded ancestors in sync
+// when HTMX replaces the main pane. The full-page render already resolves this
+// server-side; this only closes the gap for fragment navigation.
+(() => {
+  const sync = (main) => {
+    const tree = document.getElementById('file-tree');
+    if (!tree || !main) return;
+    const path = main.dataset.path || '';
+    tree.querySelectorAll('.active').forEach((el) => el.classList.remove('active'));
+    if (!path) return;
+    const node = Array.from(tree.querySelectorAll('[data-path]')).find((el) => el.dataset.path === path);
+    if (!node) return;
+    node.classList.add('active');
+    let details = node.matches('details') ? node : node.closest('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement.closest('details');
+    }
+    if (!node.matches('details')) node.scrollIntoView({ block: 'nearest' });
+  };
+  document.body.addEventListener('htmx:afterSwap', (event) => {
+    const main = event.target;
+    if (!main || main.id !== 'code-main') return;
+    sync(main);
+    // If the old file had scrolled the page down, the next file should start at
+    // its own top rather than midway through.
+    if (main.getBoundingClientRect().top < 60) {
+      main.scrollIntoView({ block: 'start' });
+    }
+  });
+})();
