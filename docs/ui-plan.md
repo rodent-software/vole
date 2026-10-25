@@ -91,7 +91,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   actor filter, and assignee filter
 - done — repository settings: description, default branch, visibility
 - done — danger zone: rename and delete with typed confirmation
-- todo — compare view (`/r/{name}/compare/{base}...{head}`)
+- done — compare view (`/r/{name}/compare/{base}...{head}`), with three-dot
+  merge-base or two-dot endpoint semantics, commit list, and diff
 - todo — file history and blame
 - todo — language-aware file icons
 - done — code search within a repository: file names and plain-text contents at

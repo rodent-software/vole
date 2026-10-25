@@ -29,6 +29,7 @@
         <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
       </div>
     </details>
+    <a class="button secondary" href="/r/{{.Name}}/compare">{{icon "git-branch"}}Compare</a>
     <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
     {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
   </div>

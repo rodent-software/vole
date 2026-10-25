@@ -1,0 +1,57 @@
+{{define "compare"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Compare</h1>
+    <p class="page-sub">What {{if .Head}}<code>{{.Head}}</code>{{else}}a branch{{end}} would add to {{if .Base}}<code>{{.Base}}</code>{{else}}another branch{{end}}. Three-dot ranges use the merge base; two-dot ranges diff the endpoints.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/r/{{.Name}}/code">{{icon "code"}}Browse</a>
+  </div>
+</div>
+
+<form class="filters" method="get" action="/r/{{.Name}}/compare">
+  <label class="filter-label" for="compare-base">Base</label>
+  <input id="compare-base" name="base" list="compare-refs" value="{{.Base}}" placeholder="main" autocomplete="off">
+  <span class="filter-label">…</span>
+  <label class="filter-label" for="compare-head">Head</label>
+  <input id="compare-head" name="head" list="compare-refs" value="{{.Head}}" placeholder="feature" autocomplete="off">
+  <datalist id="compare-refs">{{range .Refs}}<option value="{{.}}">{{.}}</option>{{end}}</datalist>
+  <button type="submit">{{icon "git-pull-request"}}Compare</button>
+</form>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+{{if .Compared}}{{if .Error}}{{else}}
+<p class="muted">
+  <span class="sha">{{short .BaseCommit}}</span> …
+  <span class="sha">{{short .HeadCommit}}</span>
+  · {{len .Commits}} commit(s)
+</p>
+
+{{if .Commits}}
+<h2>Commits</h2>
+<div class="panel">
+<table class="commits">
+  <tbody>
+  {{range .Commits}}
+  <tr>
+    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+    <td class="muted">{{.Author}}</td>
+    <td class="muted nowrap">{{since .When}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+<h2>Files</h2>
+{{template "diff" .}}
+{{if and (not .Files) (not .Truncated)}}<div class="empty-state"><p>No differences.</p></div>{{end}}
+{{end}}{{end}}
+{{template "footer" .}}
+{{end}}

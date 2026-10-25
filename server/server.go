@@ -182,6 +182,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
 	mux.HandleFunc("GET /r/{name}/code", w.Code)
 	mux.HandleFunc("GET /r/{name}/search", w.CodeSearch)
+	mux.HandleFunc("GET /r/{name}/compare", w.Compare)
+	mux.HandleFunc("GET /r/{name}/compare/{range...}", w.Compare)
 	mux.HandleFunc("GET /r/{name}/tree/{ref}", w.Tree)
 	mux.HandleFunc("GET /r/{name}/tree/{ref}/{path...}", w.Tree)
 	mux.HandleFunc("GET /r/{name}/blob/{ref}/{path...}", w.Blob)
