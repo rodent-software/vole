@@ -35,7 +35,7 @@ func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 	}
 	tags, err := m.Git().Tags()
 	if err != nil {
-		http.Error(rw, "vole: cannot list tags", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot list tags: "+err.Error())
 		return
 	}
 	light := 0
@@ -60,7 +60,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 	g := m.Git()
 	t, err := g.Tag(r.PathValue("tag"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	// The previous release is the nearest one behind this commit, not the next
@@ -139,13 +139,13 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 	g := m.Git()
 	t, err := g.Tag(r.PathValue("tag"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	name := r.PathValue("artifact")
 	artifacts, err := metadata.ListReleaseArtifacts(g, t.Name)
 	if err != nil {
-		http.Error(rw, "vole: cannot read that release", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read that release: "+err.Error())
 		return
 	}
 	var art *metadata.Artifact
@@ -156,7 +156,7 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if art == nil || w.LFS == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	f, size, err := w.LFS.Open(m.Name, art.OID)
@@ -164,7 +164,7 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 		// A pointer whose object is gone is a store that lost bytes, not a
 		// client mistake; it still cannot be served.
 		w.Logger("artifact %s/%s/%s: %v", m.Name, t.Name, name, err)
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	defer f.Close()
@@ -214,7 +214,7 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 	g := m.Git()
 	t, err := g.Tag(r.PathValue("tag"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 

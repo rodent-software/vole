@@ -61,7 +61,7 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 		rows, err := w.Runs.Sessions(now.Add(-presenceWindow))
 		if err != nil {
 			w.Logger("runners page: sessions: %v", err)
-			http.Error(rw, "vole: cannot read the queue", http.StatusInternalServerError)
+			w.serverError(rw, r, "cannot read the queue: "+err.Error())
 			return
 		}
 		for _, s := range rows {

@@ -243,7 +243,7 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 // refused for a different reason.
 func (w *Web) RegisterPage(rw http.ResponseWriter, r *http.Request) {
 	if !w.registrationEnabled() {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	w.render(rw, "register", struct {
@@ -369,7 +369,7 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	creds, err := w.Ident.Credentials(pr.account.ID)
 	if err != nil {
-		http.Error(rw, "cannot read passkeys", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
 		return
 	}
 	var sessions []session.Session
@@ -481,18 +481,18 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 // devAccount at all.
 func (w *Web) DevLogin(rw http.ResponseWriter, r *http.Request) {
 	if w.devAccount == nil || !isLoopbackRequest(r) {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	if w.Sessions == nil {
-		http.Error(rw, "sessions are unavailable", http.StatusInternalServerError)
+		w.serverError(rw, r, "sessions are unavailable")
 		return
 	}
 	// Visiting /dev/login is the explicit way back after a logout opted out.
 	w.clearCookieFor(rw, devOffCookieName, false)
 	sess := w.ensureDevSession()
 	if sess == nil {
-		http.Error(rw, "cannot create a development session", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot create a development session")
 		return
 	}
 	w.setDevSessionCookie(rw, sess)

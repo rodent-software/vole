@@ -46,7 +46,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.AllowCI == nil {
-		http.Error(rw, "CI is not wired into this server", http.StatusInternalServerError)
+		w.serverError(rw, r, "CI is not wired into this server")
 		return
 	}
 	if err := w.AllowCI(m.Name, ref, tip, pr.account.ID); err != nil {

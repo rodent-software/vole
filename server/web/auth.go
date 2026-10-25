@@ -95,6 +95,34 @@ func (w *Web) principal(r *http.Request) *principal {
 	return p
 }
 
+// statusWriter records whether the response has started. A recover can still
+// answer with the styled 500 page only while the header is unsent; once bytes
+// are on the wire the connection is the only thing left to close.
+type statusWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.wroteHeader = true
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Write(b []byte) (int, error) {
+	s.wroteHeader = true
+	return s.ResponseWriter.Write(b)
+}
+
+// Flush keeps streaming handlers (git's side-band progress) working through
+// the wrapper.
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // Middleware resolves the session cookie once per request and sets the browser
 // security headers every response carries. An invalid or expired cookie is
 // cleared rather than left to be retried on every page.
@@ -123,7 +151,23 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 				}
 			}
 		}
-		next.ServeHTTP(rw, r)
+		sw := &statusWriter{ResponseWriter: rw}
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if w.Logger != nil {
+				w.Logger("panic %s %s: %v", r.Method, r.URL.Path, v)
+			}
+			if sw.wroteHeader {
+				// The reply is already partial; let net/http close the connection
+				// rather than append a page to an archive or a git stream.
+				panic(v)
+			}
+			w.serverError(sw, r, "")
+		}()
+		next.ServeHTTP(sw, r)
 	})
 }
 

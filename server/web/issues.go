@@ -71,7 +71,7 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := w.Index.EnsureIssues(m); err != nil {
-		http.Error(rw, "issue index unavailable: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "issue index unavailable: "+err.Error())
 		return
 	}
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
@@ -91,7 +91,7 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	// badge that changes when you search would be a lie.
 	all, err := w.Index.Issues(m.ID, index.Filter{})
 	if err != nil {
-		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read issues: "+err.Error())
 		return
 	}
 	open := 0
@@ -102,7 +102,7 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := w.Index.Issues(m.ID, filter)
 	if err != nil {
-		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read issues: "+err.Error())
 		return
 	}
 	// Open first, then newest first within each state.
@@ -345,12 +345,12 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if !voleid.Valid(id) {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	comments := w.issueComments(m, iss)

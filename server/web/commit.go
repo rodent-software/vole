@@ -23,17 +23,17 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 	g := m.Git()
 	sha, err := g.RevParse(r.PathValue("sha"))
 	if err != nil || sha == "" {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	log, err := g.Log(sha, 1)
 	if err != nil || len(log) == 0 {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	patch, truncated, err := g.ShowPatch(sha, diffCap)
 	if err != nil {
-		http.Error(rw, "vole: cannot read that commit", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read that commit: "+err.Error())
 		return
 	}
 	body, _ := g.CommitBody(sha)

@@ -65,7 +65,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := metadata.CreateIssue(m.Git(), iss, pr.account.Name); err != nil {
-		http.Error(rw, "cannot create the issue: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot create the issue: "+err.Error())
 		return
 	}
 	w.audit("web.issue.create", pr.account.ID, m.Name+" "+iss.ID)
@@ -95,7 +95,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, err := m.ACL()
@@ -156,7 +156,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, err := m.ACL()
@@ -231,7 +231,7 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -330,12 +330,12 @@ func (w *Web) EditIssueComment(rw http.ResponseWriter, r *http.Request) {
 	id, commentID := r.PathValue("id"), r.PathValue("comment")
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	c := issueCommentByID(iss, commentID)
 	if c == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, _ := m.ACL()
@@ -401,12 +401,12 @@ func (w *Web) DeleteIssueComment(rw http.ResponseWriter, r *http.Request) {
 	id, commentID := r.PathValue("id"), r.PathValue("comment")
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	c := issueCommentByID(iss, commentID)
 	if c == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, _ := m.ACL()
@@ -464,7 +464,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	if !req.Open() {
@@ -578,7 +578,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := metadata.CreateRequest(m.Git(), req, pr.account.Name); err != nil {
-		http.Error(rw, "cannot open the change request: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot open the change request: "+err.Error())
 		return
 	}
 	w.audit("web.request.create", pr.account.ID, m.Name+" "+req.ID+" "+headCommit)
@@ -617,7 +617,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 	}
 	iss, err := index.LoadIssue(m, id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, err := m.ACL()
@@ -633,7 +633,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		return nil
 	}, pr.account.Name)
 	if err != nil && !errors.Is(err, metadata.ErrNoChange) {
-		http.Error(rw, "cannot change the issue: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot change the issue: "+err.Error())
 		return
 	}
 	w.audit("web.issue.state", pr.account.ID, m.Name+" "+id+" "+state)
@@ -668,7 +668,7 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -775,12 +775,12 @@ func (w *Web) EditRequestComment(rw http.ResponseWriter, r *http.Request) {
 	id, commentID := r.PathValue("id"), r.PathValue("comment")
 	req, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	c := requestCommentByID(req, commentID)
 	if c == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, _ := m.ACL()
@@ -846,12 +846,12 @@ func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
 	id, commentID := r.PathValue("id"), r.PathValue("comment")
 	req, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	c := requestCommentByID(req, commentID)
 	if c == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, _ := m.ACL()
@@ -907,7 +907,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	acl, err := m.ACL()
@@ -925,7 +925,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := metadata.SetRequestState(m.Git(), id, state, pr.account.Name); err != nil {
-		http.Error(rw, "cannot change the change request: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot change the change request: "+err.Error())
 		return
 	}
 	w.audit("web.request.state", pr.account.ID, m.Name+" "+id+" "+state)

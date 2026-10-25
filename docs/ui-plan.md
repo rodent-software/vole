@@ -61,7 +61,10 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — login, registration, enrollment link
 - done — account (display name, keys, passkeys, sessions)
 - done — runners and queue
-- todo — styled 404 / 500 pages everywhere
+- done — styled 404 page everywhere, including missing detail resources and
+  download paths
+- done — styled 500 page everywhere; a handler panic before the first byte is
+  recovered into it, and the detail is logged rather than rendered
 - todo — search across visible repositories
 - todo — instance-wide activity feed on the home page (after the repo feed)
 - todo — instance admin: users, invites, keys, repos, permissions
@@ -103,13 +106,13 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 ## Slice order
 
 1. ~~**Foundations**~~ — embedded template files, tokenised CSS, slim shell,
-   repo tabs, styled not-found.
+   repo tabs, styled 404 and 500.
 2. **Code browsing** — done: overview/code split, stats, contributors, runs
    list, editor-style tree, HTMX navigation, line-numbered blobs, commit/diff,
    syntax highlighting.
 3. **Issues and changes** — done: list/detail layout, composer, filters,
-   close/reopen, discussion. Remaining: label/assignee triage, writing inline
-   review comments.
+   close/reopen, discussion, label/assignee triage, writing inline review
+   comments.
 4. **Activity and settings** — repository activity feed, repository settings,
    ACL editor.
 5. **Instance admin** — users, invitations, keys, repositories, permissions.

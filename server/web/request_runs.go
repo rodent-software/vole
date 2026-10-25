@@ -27,7 +27,7 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 	}
 	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 

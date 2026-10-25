@@ -123,7 +123,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 	}
 	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	files, truncated, alreadyMerged := w.requestDiff(m, req)
@@ -142,7 +142,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if selected != "" && chosen == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 

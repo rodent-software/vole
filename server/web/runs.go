@@ -22,12 +22,12 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.Runs == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	run, err := w.Runs.Get(r.PathValue("id"))
 	if err != nil || run == nil || run.Repo != m.Name {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 
@@ -48,7 +48,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if oid == "" {
-			http.NotFound(rw, r)
+			w.notFound(rw, r)
 			return
 		}
 	}
@@ -58,14 +58,14 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		f, _, err := w.LFS.Open(m.Name, oid)
 		if err != nil {
 			w.Logger("run log %s: read object: %v", run.ID, err)
-			http.Error(rw, "vole: log object is missing from the store", http.StatusInternalServerError)
+			w.serverError(rw, r, "log object is missing from the store: "+err.Error())
 			return
 		}
 		defer f.Close()
 		b, err := io.ReadAll(io.LimitReader(f, 1<<20))
 		if err != nil {
 			w.Logger("run log %s: %v", run.ID, err)
-			http.Error(rw, "vole: cannot read the log", http.StatusInternalServerError)
+			w.serverError(rw, r, "cannot read the log: "+err.Error())
 			return
 		}
 		text = string(b)
@@ -85,12 +85,12 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.Runs == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	run, err := w.Runs.Get(r.PathValue("id"))
 	if err != nil || run == nil || run.Repo != m.Name {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	arts, err := w.Runs.Artifacts(run.ID)
@@ -171,17 +171,17 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.Runs == nil || w.LFS == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	run, err := w.Runs.Get(r.PathValue("id"))
 	if err != nil || run == nil || run.Repo != m.Name {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	arts, err := w.Runs.Artifacts(run.ID)
 	if err != nil {
-		http.Error(rw, "vole: cannot read this run", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read this run: "+err.Error())
 		return
 	}
 	name := r.PathValue("artifact")
@@ -193,13 +193,13 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if art == nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	f, _, err := w.LFS.Open(m.Name, art.OID)
 	if err != nil {
 		w.Logger("run artifact %s/%s: %v", run.ID, name, err)
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	defer f.Close()
@@ -227,7 +227,7 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 	all, err := w.Runs.Recent(m.Name, 100)
 	if err != nil {
 		w.Logger("runs page %s: %v", m.Name, err)
-		http.Error(rw, "vole: cannot read the queue", http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read the queue: "+err.Error())
 		return
 	}
 	state := r.URL.Query().Get("state")

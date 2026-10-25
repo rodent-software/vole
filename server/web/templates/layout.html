@@ -52,7 +52,7 @@
 </div>
 {{end}}
 
-{{define "notfound"}}
+{{define "errorpage"}}
 {{template "header" .}}
 <div class="empty-page">
   <p class="eyebrow">Error</p>
@@ -62,6 +62,10 @@
 </div>
 {{template "footer" .}}
 {{end}}
+
+{{define "notfound"}}{{template "errorpage" .}}{{end}}
+
+{{define "servererror"}}{{template "errorpage" .}}{{end}}
 
 {{define "token_input"}}
 <div class="label-input" data-label-input data-label-item="{{.Item}}">

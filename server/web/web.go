@@ -181,12 +181,24 @@ func (w *Web) notFound(rw http.ResponseWriter, r *http.Request) {
 // NotFoundPage is the catch-all route. It uses the same view as every other 404.
 func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) { w.notFound(rw, r) }
 
+// serverError is the styled 500. The detail goes to the log rather than the
+// page: a store path or a stack trace is not something a browser should learn.
+func (w *Web) serverError(rw http.ResponseWriter, r *http.Request, detail string) {
+	if detail != "" && w.Logger != nil {
+		w.Logger("server error %s %s: %s", r.Method, r.URL.Path, detail)
+	}
+	w.render(rw, "servererror", struct {
+		Page
+		Message string
+	}{w.page(r, "Server error"), "The server could not complete this request. The problem has been logged."}, http.StatusInternalServerError)
+}
+
 func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if status != 0 {
 		rw.WriteHeader(status)
 	}
-	if err := w.Tmpl.ExecuteTemplate(rw, name, data); err != nil {
+	if err := w.Tmpl.ExecuteTemplate(rw, name, data); err != nil && w.Logger != nil {
 		w.Logger("render %s: %v", name, err)
 	}
 }
@@ -196,7 +208,7 @@ func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) 
 func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	entries, err := w.Index.List()
 	if err != nil {
-		http.Error(rw, "index unavailable: "+err.Error(), 500)
+		w.serverError(rw, r, "index unavailable: "+err.Error())
 		return
 	}
 	var visible []index.Entry
@@ -312,7 +324,7 @@ func (w *Web) Tree(rw http.ResponseWriter, r *http.Request) {
 	g := m.Git()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	treeish := commit
@@ -359,12 +371,12 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	g := m.Git()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	data, err := g.BlobAt(commit, p)
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	if raw {
@@ -436,12 +448,12 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 	g := m.Git()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	commits, err := g.Log(commit, 100)
 	if err != nil {
-		http.Error(rw, err.Error(), 500)
+		w.serverError(rw, r, "cannot read commit history: "+err.Error())
 		return
 	}
 	w.render(rw, "commits", struct {

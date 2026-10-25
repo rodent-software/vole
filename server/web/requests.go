@@ -77,7 +77,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}
 	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
 	if err != nil {
-		http.Error(rw, "cannot read change requests: "+err.Error(), http.StatusInternalServerError)
+		w.serverError(rw, r, "cannot read change requests: "+err.Error())
 		return
 	}
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
@@ -627,7 +627,7 @@ func (w *Web) RequestCommentForm(rw http.ResponseWriter, r *http.Request) {
 	}
 	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 	target := commentTargetFromQuery(r)
@@ -685,7 +685,7 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	}
 	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
 	if err != nil {
-		http.NotFound(rw, r)
+		w.notFound(rw, r)
 		return
 	}
 
