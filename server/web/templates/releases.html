@@ -1,6 +1,6 @@
 {{define "releases"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "releases")}}
+{{template "repohead" (nav .Name "releases" .CanAdmin)}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -36,7 +36,7 @@ records a tagger and a message, which is what makes a tag a release.</p>
 
 {{define "release"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "releases")}}
+{{template "repohead" (nav .Name "releases" .CanAdmin)}}
 <div class="page-head">
   <div class="page-head-main">
     <h1>{{.Tag.Name}}</h1>

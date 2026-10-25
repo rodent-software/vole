@@ -48,8 +48,8 @@ filters. Code is an editor-style browser: a persistent tree on the left and the
 open file in the large right-hand pane; file and folder links swap only that pane
 through HTMX. Markdown opens as source; a Source/Preview toggle renders it at full
 pane width. The branch crumb returns to the Code overview rather than opening a
-second directory listing. Settings appears once the page exists and the viewer
-has an admin role.
+second directory listing. Settings appears for the viewer when the repository
+ACL gives them the admin role.
 
 ## Surfaces
 
@@ -85,8 +85,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   changes, releases, runs, type filters, and HTMX fragment updates
 - todo — activity events from metadata-log state changes (closed/reopened),
   actor filter, and assignee filter
-- todo — repository settings: description, default branch, ACL, visibility,
-  danger zone
+- done — repository settings: description, default branch, visibility
+- todo — danger zone (rename/delete); ACL editing stays instance admin
 - todo — compare view (`/r/{name}/compare/{base}...{head}`)
 - todo — file history and blame
 - todo — language-aware file icons
@@ -113,8 +113,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 3. **Issues and changes** — done: list/detail layout, composer, filters,
    close/reopen, discussion, label/assignee triage, writing inline review
    comments.
-4. **Activity and settings** — repository activity feed, repository settings,
-   ACL editor.
+4. **Activity and settings** — repository activity feed and repository settings
+   (description, default branch, visibility) are done. Remaining: ACL editor,
+   danger zone, and metadata-backed close/reopen events.
 5. **Instance admin** — users, invitations, keys, repositories, permissions.
 6. **CI** — workflow/job list, rerun/cancel.
 7. **Polish** — search, responsive pass, accessibility pass, light theme,

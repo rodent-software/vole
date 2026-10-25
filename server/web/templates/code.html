@@ -1,6 +1,6 @@
 {{define "code"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "code")}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -192,7 +192,7 @@ git push -u origin {{.Ref}}</pre>
 
 {{define "commits"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "code")}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
 <h1>History</h1>
 <p class="crumbs"><a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
 <div class="panel">
@@ -203,7 +203,7 @@ git push -u origin {{.Ref}}</pre>
 
 {{define "commit"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "code")}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
 <h1>{{.Commit.Subject}}</h1>
 <p class="muted">
   <span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}

@@ -334,6 +334,7 @@ a.label:hover { color: var(--accent); border-color: var(--accent); text-decorati
   font-size: 12.5px;
 }
 .flash.bad { border-color: color-mix(in srgb, var(--bad) 50%, var(--border)); background: var(--bad-soft); }
+.flash.good { border-color: color-mix(in srgb, var(--good) 50%, var(--border)); background: var(--good-soft); }
 
 .empty-page {
   max-width: 34rem;

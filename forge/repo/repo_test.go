@@ -5,6 +5,7 @@ package repo
 // mode is silent — a repository with no rules denies everybody, admins included.
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -131,5 +132,40 @@ func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
 	}
 	if got, err := acls.Get(m.ID); err != nil || got != nil {
 		t.Fatalf("rules outlived the repository: %+v, %v", got, err)
+	}
+}
+
+func TestDescriptionWritesAndClears(t *testing.T) {
+	t.Parallel()
+	st, _ := withACLs(t)
+	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetDescription("  second  "); err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "second" {
+		t.Fatalf("in-memory description = %q", m.Description)
+	}
+	reopened, err := st.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Description != "second" {
+		t.Fatalf("reopened description = %q", reopened.Description)
+	}
+	if err := m.SetDescription(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(m.Dir, descFile)); !os.IsNotExist(err) {
+		t.Fatalf("cleared description left a file: %v", err)
+	}
+	reopened, err = st.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Description != "" {
+		t.Fatalf("cleared description came back as %q", reopened.Description)
 	}
 }

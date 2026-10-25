@@ -1,6 +1,6 @@
 {{define "request_runs"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "requests")}}
+{{template "repohead" (nav .Name "requests" .CanAdmin)}}
 {{template "request_head" .}}
 {{template "request_tabs" .}}
 

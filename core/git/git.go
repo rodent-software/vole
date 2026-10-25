@@ -401,6 +401,27 @@ func (r *Repo) Symref() string {
 	return strings.TrimSpace(string(out))
 }
 
+// SetHEAD points HEAD at an existing branch. It does not create the branch; the
+// caller decides whether an unborn HEAD is acceptable.
+func (r *Repo) SetHEAD(branch string) error {
+	_, errs, err := r.run(nil, "symbolic-ref", "HEAD", "refs/heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("set HEAD to %s: %w: %s", branch, err, errs)
+	}
+	return nil
+}
+
+// ValidBranch reports whether name is a syntactically valid branch. It checks
+// the full ref rather than using --branch, which would expand @{-1} and similar
+// history syntax instead of validating the bytes the caller wrote.
+func (r *Repo) ValidBranch(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.Contains(name, "\x00") {
+		return false
+	}
+	_, _, err := r.run(nil, "check-ref-format", "refs/heads/"+name)
+	return err == nil
+}
+
 // commitFormat is one line per commit: sha, author, email, epoch, subject.
 // %x1f is a unit separator, which cannot appear in a subject the way a tab or a
 // newline can.

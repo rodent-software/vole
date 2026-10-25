@@ -1,6 +1,6 @@
 {{define "overview"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "overview")}}
+{{template "repohead" (nav .Name "overview" .CanAdmin)}}
 
 <div class="page-head">
   <div class="page-head-main">

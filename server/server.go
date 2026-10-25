@@ -199,6 +199,8 @@ func (s *Server) routes() *http.ServeMux {
 	// A tag may contain "/", so the detail route takes the rest of the path; the
 	// two archive routes are more specific and win for their suffixes.
 	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
+	mux.HandleFunc("GET /r/{name}/settings", w.SettingsPage)
+	mux.HandleFunc("POST /r/{name}/settings", w.SaveSettings)
 	mux.HandleFunc("GET /r/{name}/releases", w.Releases)
 	mux.HandleFunc("GET /r/{name}/releases/{tag...}", w.ReleaseView)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)

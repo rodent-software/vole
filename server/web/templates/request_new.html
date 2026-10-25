@@ -1,6 +1,6 @@
 {{define "request_new"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "requests")}}
+{{template "repohead" (nav .Name "requests" .CanAdmin)}}
 
 <div class="page-head">
   <div class="page-head-main">

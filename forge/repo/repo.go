@@ -148,6 +148,44 @@ func (s *Store) Open(name string) (*Meta, error) {
 	return m, nil
 }
 
+// SetDescription writes the repository's description beside the bare repo. An
+// empty description removes the file, so a later Open cannot resurrect a value
+// the operator cleared.
+func (m *Meta) SetDescription(description string) error {
+	description = strings.TrimSpace(description)
+	path := filepath.Join(m.Dir, descFile)
+	if description == "" {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else if err := os.WriteFile(path, []byte(description+"\n"), 0o644); err != nil {
+		return err
+	}
+	m.Description = description
+	return nil
+}
+
+// SetDefaultBranch points HEAD at a branch that already exists. It validates the
+// name and the ref before touching HEAD, so a rejected branch changes nothing.
+func (m *Meta) SetDefaultBranch(branch string) error {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		return fmt.Errorf("default branch is required")
+	}
+	g := m.Git()
+	if !g.ValidBranch(branch) {
+		return fmt.Errorf("%q is not a valid branch name", branch)
+	}
+	if sha, err := g.RevParse("refs/heads/" + branch); err != nil || sha == "" {
+		return fmt.Errorf("branch %q does not exist", branch)
+	}
+	if err := g.SetHEAD(branch); err != nil {
+		return err
+	}
+	m.DefaultBranch = branch
+	return nil
+}
+
 // List returns every repo in the store, sorted by name.
 func (s *Store) List() ([]*Meta, error) {
 	ents, err := os.ReadDir(s.Root)

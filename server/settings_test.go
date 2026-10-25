@@ -1,0 +1,158 @@
+package server_test
+
+import (
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/rodent-software/vole/forge/access"
+)
+
+func TestRepositorySettingsSavesFields(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	work := workRepo(t, map[string]string{"readme.md": "hello\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "branch", "develop"); err != nil {
+		t.Fatalf("branch develop: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "develop:refs/heads/develop"); err != nil {
+		t.Fatalf("push develop: %s", errs)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("settings page = %d: %s", resp.StatusCode, body)
+	}
+	for _, want := range []string{"Description", "Default branch", "Visibility", "develop"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("settings page does not show %q:\n%s", want, body)
+		}
+	}
+
+	form := url.Values{
+		"csrf":           {sess.CSRF},
+		"description":    {"A demo repository"},
+		"default_branch": {"develop"},
+		"visibility":     {"public"},
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/settings?saved=1" {
+		t.Fatalf("save = %d %q, want 303 to the saved page", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "A demo repository" {
+		t.Fatalf("description = %q", m.Description)
+	}
+	if m.DefaultBranch != "develop" || m.Git().Symref() != "develop" {
+		t.Fatalf("default branch = %q, HEAD = %q", m.DefaultBranch, m.Git().Symref())
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !acl.Can("", access.Read) {
+		t.Fatal("public visibility did not grant anonymous read")
+	}
+	entry, err := f.srv.Index.Get(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Description != "A demo repository" || entry.DefaultBranch != "develop" || entry.ACLDefault != "read" {
+		t.Fatalf("index entry = %+v", entry)
+	}
+	if code, _ := f.get("/r/" + f.repo); code != 200 {
+		t.Fatalf("public repository = %d, want 200", code)
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), "web.repo.settings") {
+		t.Fatalf("settings change was not audited:\n%s", audit)
+	}
+
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?saved=1", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Settings saved") || !strings.Contains(body, "A demo repository") {
+		t.Fatalf("saved page = %d:\n%s", resp.StatusCode, body)
+	}
+
+	form.Set("visibility", "private")
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form)
+	if resp.StatusCode != 303 {
+		t.Fatalf("private save = %d", resp.StatusCode)
+	}
+	if code, _ := f.get("/r/" + f.repo); code != 404 {
+		t.Fatalf("private repository = %d, want 404", code)
+	}
+}
+
+func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	work := workRepo(t, map[string]string{"readme.md": "hello\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	// A private repository is a 404 to anonymous viewers, settings included.
+	if code, _ := f.get("/r/" + f.repo + "/settings"); code != 404 {
+		t.Fatalf("anonymous private settings = %d, want 404", code)
+	}
+
+	f.addWriter(t)
+	writerSess, writerCookie := f.browserSession(t, f.writerID)
+	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie); resp.StatusCode != 404 {
+		t.Fatalf("maintainer settings = %d, want 404", resp.StatusCode)
+	}
+	resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"public"},
+	})
+	if resp.StatusCode != 404 {
+		t.Fatalf("maintainer save = %d, want 404", resp.StatusCode)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", cookie); resp.StatusCode != 200 {
+		t.Fatalf("admin settings = %d, want 200", resp.StatusCode)
+	}
+
+	bad := url.Values{
+		"csrf": {sess.CSRF}, "description": {"changed"}, "default_branch": {"nope"}, "visibility": {"public"},
+	}
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad)
+	if resp.StatusCode != 400 || !strings.Contains(body, "does not exist") {
+		t.Fatalf("unknown branch = %d:\n%s", resp.StatusCode, body)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "demo repo" || m.DefaultBranch != "main" {
+		t.Fatalf("rejected save changed the repository: description=%q branch=%q", m.Description, m.DefaultBranch)
+	}
+
+	bad.Set("default_branch", "contrib/keenan/topic")
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "contributor branch") {
+		t.Fatalf("contributor branch = %d:\n%s", resp.StatusCode, body)
+	}
+	bad.Set("default_branch", "main")
+	bad.Set("description", strings.Repeat("a", 501))
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "500 characters") {
+		t.Fatalf("long description = %d:\n%s", resp.StatusCode, body)
+	}
+	bad.Set("description", "ok")
+	bad.Del("csrf")
+	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 403 {
+		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
+	}
+}

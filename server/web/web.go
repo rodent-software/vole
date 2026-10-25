@@ -116,8 +116,8 @@ func (w *Web) who(idOrName string) string {
 // same ACL rule the handlers use, so the lock/globe icon cannot disagree with
 // whether an anonymous clone works. Templates call it as
 // {{template "repohead" (nav .Name "issues")}}.
-func (w *Web) repoNav(name, tab string) repoNavData {
-	n := repoNavData{Name: name, Tab: tab, Private: true}
+func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
+	n := repoNavData{Name: name, Tab: tab, Private: true, CanAdmin: canAdmin}
 	m, err := w.Repos.Open(name)
 	if err != nil {
 		return n
@@ -129,9 +129,10 @@ func (w *Web) repoNav(name, tab string) repoNavData {
 }
 
 type repoNavData struct {
-	Name    string
-	Tab     string
-	Private bool
+	Name     string
+	Tab      string
+	Private  bool
+	CanAdmin bool
 }
 
 // Page is embedded by every view. Exported so html/template can promote its
@@ -148,6 +149,9 @@ type Page struct {
 	// DevLogin names the account a loopback browser is signed in as. Empty on a
 	// normal instance; the header uses it to make the development state visible.
 	DevLogin string
+	// CanAdmin reports whether the viewer may administer the repository named in
+	// the request path. The repository header uses it to show Settings.
+	CanAdmin bool
 }
 
 // canRead reports whether the viewer may see the repository. An anonymous

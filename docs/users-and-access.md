@@ -153,6 +153,12 @@ To publish a repository, give the default role `read`:
 vole admin acl default demo read
 ```
 
+A repository admin can also change the description, default branch, and
+visibility from the repository's **Settings** tab in the browser. Visibility
+toggles the default role between `none` and `read`; explicit role entries are
+left alone. Access rules and review policy remain instance-admin operations
+(`vole admin acl`).
+
 ## Changing access
 
 ```sh
