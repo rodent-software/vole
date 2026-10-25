@@ -154,10 +154,12 @@ vole admin acl default demo read
 ```
 
 A repository admin can also change the description, default branch, and
-visibility from the repository's **Settings** tab in the browser. Visibility
+visibility, and rename or delete the repository, from its **Settings** tab in
+the browser. Visibility
 toggles the default role between `none` and `read`; explicit role entries are
-left alone. Access rules and review policy remain instance-admin operations
-(`vole admin acl`).
+left alone. Access rules and review policy remain instance-admin operations:
+instance admins can edit them in the browser under **Admin → Access**, or with
+`vole admin acl`.
 
 ## Changing access
 

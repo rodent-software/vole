@@ -324,6 +324,9 @@ func (w *Web) page(r *http.Request, title string) Page {
 	if w.devAccount != nil {
 		p.DevLogin = w.devAccount.Name
 	}
+	if p.LoggedIn && w.Ident != nil {
+		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountID)
+	}
 	if p.LoggedIn && w.Repos != nil {
 		if name := r.PathValue("name"); name != "" {
 			if m, err := w.Repos.Open(name); err == nil {

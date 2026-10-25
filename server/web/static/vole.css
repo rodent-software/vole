@@ -1428,6 +1428,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 /* Form cards: fields live on a card, actions sit below it and align right.
    Every primary action uses the same height and horizontal padding. */
 .form-block { margin: 12px 0; }
+.acl-check { display: flex; align-items: center; gap: 6px; }
+.acl-check input[type="checkbox"] { width: auto; margin: 0; }
+table.acl select { min-width: 9rem; }
 .form-card { margin: 0; }
 .form-actions {
   display: flex;
@@ -1626,3 +1629,5 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 @media (max-width: 720px) {
   .activity-title { white-space: normal; }
 }
+.danger-zone { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
+.danger-zone h3 { margin: 14px 0 4px; }

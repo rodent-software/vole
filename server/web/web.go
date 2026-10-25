@@ -44,6 +44,10 @@ type Web struct {
 	// AllowCI is the server's queue-side operation: record a maintainer's approval
 	// for one contributor tip and enqueue it. The web owns the form and ACL check.
 	AllowCI func(repo, ref, sha, approver string) error
+	// RenameRepo and DeleteRepo are the instance operations that also move the
+	// index, queue, LFS namespace, and locks. The web owns the form and ACL check.
+	RenameRepo func(oldName, newName string) error
+	DeleteRepo func(name string) error
 	Logger  func(format string, args ...any)
 
 	// sem bounds compressed archive streams; see releases.go.
@@ -152,6 +156,9 @@ type Page struct {
 	// CanAdmin reports whether the viewer may administer the repository named in
 	// the request path. The repository header uses it to show Settings.
 	CanAdmin bool
+	// InstanceAdmin reports whether the viewer may use the instance-wide admin
+	// surface. The global bar uses it to show Admin.
+	InstanceAdmin bool
 }
 
 // canRead reports whether the viewer may see the repository. An anonymous

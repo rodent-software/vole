@@ -20,7 +20,8 @@ deliberately rather than by drift.
 - **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
   type, radius, and spacing in tokens so a real identity is a token swap.
 - **Single tenant.** No organisation/workspace switcher. The global bar has
-  three destinations; the repository owns its own horizontal tabs.
+  three destinations, plus Admin for instance admins; the repository owns its
+  own horizontal tabs.
 
 ## Navigation model
 
@@ -67,7 +68,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   recovered into it, and the detail is logged rather than rendered
 - todo — search across visible repositories
 - todo — instance-wide activity feed on the home page (after the repo feed)
-- todo — instance admin: users, invites, keys, repos, permissions
+- wip — instance admin: repository ACL editor is done; users, invites, keys,
+  and repository create are still todo
 - todo — health/status page (currently JSON at `/healthz`)
 
 ### Repository
@@ -86,7 +88,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - todo — activity events from metadata-log state changes (closed/reopened),
   actor filter, and assignee filter
 - done — repository settings: description, default branch, visibility
-- todo — danger zone (rename/delete); ACL editing stays instance admin
+- done — danger zone: rename and delete with typed confirmation
 - todo — compare view (`/r/{name}/compare/{base}...{head}`)
 - todo — file history and blame
 - todo — language-aware file icons
@@ -113,10 +115,13 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 3. **Issues and changes** — done: list/detail layout, composer, filters,
    close/reopen, discussion, label/assignee triage, writing inline review
    comments.
-4. **Activity and settings** — repository activity feed and repository settings
-   (description, default branch, visibility) are done. Remaining: ACL editor,
-   danger zone, and metadata-backed close/reopen events.
-5. **Instance admin** — users, invitations, keys, repositories, permissions.
+4. **Activity and settings** — repository activity feed, repository settings
+   (description, default branch, visibility, danger zone), and the
+   instance-admin ACL editor are done. Remaining: metadata-backed close/reopen
+   events.
+5. **Instance admin** — access rules are done at
+   `/admin/repos/{name}/access`, and rename/delete live in repository settings.
+   Remaining: users, invitations, keys, and repository create.
 6. **CI** — workflow/job list, rerun/cancel.
 7. **Polish** — search, responsive pass, accessibility pass, light theme,
    empty states, pagination.
@@ -175,6 +180,10 @@ Repository admins still own repository settings (description, default branch,
 visibility, danger zone). Every admin write uses the existing stores, CSRF, and
 the audit log; the web is a second surface over the same operations, not a
 second implementation.
+
+The first instance-admin surface is the per-repository ACL editor at
+`/admin/repos/{name}/access`; the rest of the operations above are still CLI
+only.
 
 ## Icons
 

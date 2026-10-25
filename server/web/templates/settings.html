@@ -34,5 +34,31 @@
     <button type="submit">{{icon "check"}}Save settings</button>
   </div>
 </form>
+
+<h2>Danger zone</h2>
+<div class="card danger-zone">
+  <form method="post" action="/r/{{.Name}}/settings/rename" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h3>Rename repository</h3>
+    <p class="muted">The clone URL, repository links, queue history, LFS objects, and locks move with the new name. Existing links stop working.</p>
+    <label>New name
+      <input type="text" name="name" required maxlength="63" autocomplete="off" placeholder="new-name">
+    </label>
+    <label class="acl-check"><input type="checkbox" name="confirm" value="yes"> I understand existing links will stop working.</label>
+    <div class="form-actions"><button type="submit" class="danger">{{icon "sliders-horizontal"}}Rename</button></div>
+  </form>
+
+  <hr>
+
+  <form method="post" action="/r/{{.Name}}/settings/delete" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h3>Delete repository</h3>
+    <p class="muted">Removes the repository, its access rules, locks, and queue history. This cannot be undone.</p>
+    <label>Type <code>{{.Name}}</code> to confirm
+      <input type="text" name="confirm" required autocomplete="off">
+    </label>
+    <div class="form-actions"><button type="submit" class="danger">{{icon "circle-x"}}Delete repository</button></div>
+  </form>
+</div>
 {{template "footer" .}}
 {{end}}

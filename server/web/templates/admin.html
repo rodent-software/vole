@@ -1,0 +1,100 @@
+{{define "admin"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Admin</h1>
+    <p class="page-sub">Instance-wide administration. Repository admins manage their own description, default branch, and visibility.</p>
+  </div>
+</div>
+
+{{if .Repos}}
+<div class="panel">
+  <table>
+    <thead><tr><th>Repository</th><th>Visibility</th><th>Default role</th><th>Accounts</th><th>Runners</th><th></th></tr></thead>
+    <tbody>
+    {{range .Repos}}
+    <tr>
+      <td>
+        <a href="/r/{{.Name}}">{{.Name}}</a>
+        {{if .Description}}<div class="muted">{{.Description}}</div>{{end}}
+      </td>
+      <td>{{if .Public}}Public{{else}}Private{{end}}</td>
+      <td><code>{{.Default}}</code></td>
+      <td>{{.Principals}}</td>
+      <td>{{.Runners}}</td>
+      <td><a href="/admin/repos/{{.Name}}/access">Access</a></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="muted">No repositories.</p>
+{{end}}
+{{template "footer" .}}
+{{end}}
+
+{{define "admin_access"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{.Name}} access</h1>
+    <p class="page-sub">{{if .Description}}{{.Description}} · {{end}}{{if .Public}}public{{else}}private{{end}} · instance-admin rules</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/admin">{{icon "sliders-horizontal"}}All repositories</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Saved}}<div class="flash good">Access rules saved.</div>{{end}}
+
+<form method="post" action="/admin/repos/{{.Name}}/access" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Default role
+      <select name="default">
+        {{range .Roles}}<option value="{{.}}"{{if eq . $.Default}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+    <label>Approvals required
+      <input type="number" name="approvals" min="0" value="{{.Approvals}}">
+    </label>
+    <label class="acl-check"><input type="checkbox" name="checks"{{if .Checks}} checked{{end}}> Require CI checks before landing a protected branch</label>
+    <label>Protected branches
+      <textarea name="protected" placeholder="refs/heads/main&#10;refs/heads/release/*">{{.Protected}}</textarea>
+    </label>
+  </div>
+
+  <h2>Accounts</h2>
+  <p class="muted">Admins can report CI even when they are not listed. A runner's result counts as a check, and naming one also lets them lease jobs for this repository.</p>
+  <div class="panel">
+    <table class="acl">
+      <thead><tr><th>Account</th><th>Role</th><th>Runner</th></tr></thead>
+      <tbody>
+      {{range .Rows}}{{$row := .}}
+      <tr>
+        <td>
+          <span>{{.Label}}</span>
+          {{if and .Name (ne .Name .Label)}}<span class="muted">@{{.Name}}</span>{{end}}
+          {{if ne .Status "active"}}<span class="label">{{.Status}}</span>{{end}}
+        </td>
+        <td>
+          <select name="role:{{.ID}}" aria-label="Role for {{.Label}}">
+            {{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+        </td>
+        <td><input type="checkbox" name="runner:{{.ID}}" aria-label="Runner for {{.Label}}"{{if .Runner}} checked{{end}}></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="form-actions">
+    <a class="button secondary" href="/admin">Cancel</a>
+    <button type="submit">{{icon "check"}}Save access</button>
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}

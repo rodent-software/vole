@@ -112,6 +112,8 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		LFS: inst.LFS, Locks: inst.Locks, Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	wp.AllowCI = s.allowContributorCI
+	wp.RenameRepo = inst.RenameRepo
+	wp.DeleteRepo = inst.DeleteRepo
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
 	// and an instance that never wanted them pays no processes for the idea.
 	if cfg.PagesDomain != "" {
@@ -163,6 +165,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
 	mux.HandleFunc("GET /auth.js", w.AuthJS)
 	mux.HandleFunc("GET /runners", w.RunnersPage)
+	mux.HandleFunc("GET /admin", w.AdminPage)
+	mux.HandleFunc("GET /admin/repos/{name}/access", w.AdminAccessPage)
+	mux.HandleFunc("POST /admin/repos/{name}/access", w.SaveAdminAccess)
 	mux.HandleFunc("GET /r/{name}", w.Overview)
 	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
 	mux.HandleFunc("GET /r/{name}/code", w.Code)
@@ -201,6 +206,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
 	mux.HandleFunc("GET /r/{name}/settings", w.SettingsPage)
 	mux.HandleFunc("POST /r/{name}/settings", w.SaveSettings)
+	mux.HandleFunc("POST /r/{name}/settings/rename", w.RenameRepository)
+	mux.HandleFunc("POST /r/{name}/settings/delete", w.DeleteRepository)
 	mux.HandleFunc("GET /r/{name}/releases", w.Releases)
 	mux.HandleFunc("GET /r/{name}/releases/{tag...}", w.ReleaseView)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)

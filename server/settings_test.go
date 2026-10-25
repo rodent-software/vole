@@ -156,3 +156,70 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestRepositoryRenameAndDelete(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	form := url.Values{"csrf": {sess.CSRF}, "name": {"demo-renamed"}, "confirm": {"no"}}
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "Confirm") {
+		t.Fatalf("rename without confirmation = %d:\n%s", resp.StatusCode, body)
+	}
+	form.Set("confirm", "yes")
+	form.Set("name", "Bad Name")
+	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 {
+		t.Fatalf("invalid rename = %d, want 400", resp.StatusCode)
+	}
+	form.Set("name", "demo-renamed")
+	resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/demo-renamed/settings" {
+		t.Fatalf("rename = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, err := f.srv.Repos.Open(f.repo); err == nil {
+		t.Fatal("the old name still opens")
+	}
+	m, err := f.srv.Repos.Open("demo-renamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "demo-renamed" {
+		t.Fatalf("renamed repository = %q", m.Name)
+	}
+	if _, err := f.srv.Index.Get("demo-renamed"); err != nil {
+		t.Fatalf("renamed repository is missing from the index: %v", err)
+	}
+	if resp, _ := f.browserGet(t, "/r/demo-renamed", cookie); resp.StatusCode != 200 {
+		t.Fatalf("renamed page = %d, want 200", resp.StatusCode)
+	}
+
+	if resp, body := f.browserPost(t, "/r/demo-renamed/settings/delete", cookie, url.Values{
+		"csrf": {sess.CSRF}, "confirm": {"wrong"},
+	}); resp.StatusCode != 400 || !strings.Contains(body, "Type the repository name") {
+		t.Fatalf("delete without confirmation = %d:\n%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserPost(t, "/r/demo-renamed/settings/delete", cookie, url.Values{
+		"csrf": {sess.CSRF}, "confirm": {"demo-renamed"},
+	})
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/" {
+		t.Fatalf("delete = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, err := f.srv.Repos.Open("demo-renamed"); err == nil {
+		t.Fatal("deleted repository still opens")
+	}
+	if _, err := f.srv.Index.Get("demo-renamed"); err == nil {
+		t.Fatal("deleted repository still has an index row")
+	}
+	if resp, _ := f.browserGet(t, "/r/demo-renamed", cookie); resp.StatusCode != 404 {
+		t.Fatalf("deleted page = %d, want 404", resp.StatusCode)
+	}
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"web.repo.rename", "web.repo.delete"} {
+		if !strings.Contains(string(audit), want) {
+			t.Fatalf("audit is missing %s:\n%s", want, audit)
+		}
+	}
+}

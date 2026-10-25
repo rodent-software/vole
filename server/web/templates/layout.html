@@ -18,6 +18,7 @@
   <nav class="topnav" aria-label="Global">
     <a href="/">{{icon "book-open"}}Repositories</a>
     <a href="/runners">{{icon "server"}}Runners</a>
+    {{if .InstanceAdmin}}<a href="/admin">{{icon "sliders-horizontal"}}Admin</a>{{end}}
   </nav>
   <div class="topright">
     {{if .LoggedIn}}

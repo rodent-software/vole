@@ -6,6 +6,7 @@ package web
 // role between none and read and leaves every explicit entry alone.
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -182,4 +183,85 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		w.audit("web.repo.settings", pr.account.ID, detail)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
+}
+
+// settingsFailure re-renders the form with the page's current values and a
+// message, which is the right answer for a rejected confirmation or name.
+func (w *Web) settingsFailure(rw http.ResponseWriter, r *http.Request, m *repo.Meta, acl *access.ACL, msg string) {
+	v := w.settingsView(r, m, acl)
+	v.Error = msg
+	w.render(rw, "settings", v, http.StatusBadRequest)
+}
+
+func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
+	m, acl, pr, ok := w.settingsRepo(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	next := strings.TrimSpace(r.PostFormValue("name"))
+	if strings.TrimSpace(r.PostFormValue("confirm")) != "yes" {
+		w.settingsFailure(rw, r, m, acl, "Confirm that existing links will stop working.")
+		return
+	}
+	if err := repo.ValidateName(next); err != nil {
+		w.settingsFailure(rw, r, m, acl, err.Error())
+		return
+	}
+	if next == m.Name {
+		w.settingsFailure(rw, r, m, acl, "That is already the repository's name.")
+		return
+	}
+	if _, err := w.Repos.Open(next); err == nil {
+		w.settingsFailure(rw, r, m, acl, fmt.Sprintf("Repository %q already exists.", next))
+		return
+	}
+	if w.RenameRepo == nil {
+		w.serverError(rw, r, "repository rename is not wired into this server")
+		return
+	}
+	if err := w.RenameRepo(m.Name, next); err != nil {
+		w.serverError(rw, r, "cannot rename the repository: "+err.Error())
+		return
+	}
+	w.audit("web.repo.rename", pr.account.ID, m.Name+" -> "+next)
+	http.Redirect(rw, r, "/r/"+next+"/settings", http.StatusSeeOther)
+}
+
+func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
+	m, acl, pr, ok := w.settingsRepo(rw, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	if got := strings.TrimSpace(r.PostFormValue("confirm")); got != m.Name {
+		w.settingsFailure(rw, r, m, acl, "Type the repository name exactly to confirm deletion.")
+		return
+	}
+	if w.DeleteRepo == nil {
+		w.serverError(rw, r, "repository deletion is not wired into this server")
+		return
+	}
+	if err := w.DeleteRepo(m.Name); err != nil {
+		w.serverError(rw, r, "cannot delete the repository: "+err.Error())
+		return
+	}
+	w.audit("web.repo.delete", pr.account.ID, m.Name)
+	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }
