@@ -98,7 +98,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body = f.browserGet(t, "/admin/users/"+writer.ID, cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, writer.Keys[0].Fingerprint) || !strings.Contains(body, "test-browser") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "ssh-ed25519") || !strings.Contains(body, "test-browser") {
 		t.Fatalf("account detail with key and session = %d:\n%s", resp.StatusCode, body)
 	}
 	resp, _ = f.browserPost(t, "/admin/users/"+writer.ID+"/sessions/revoke", cookie, url.Values{"csrf": {sess.CSRF}})

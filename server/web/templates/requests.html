@@ -52,6 +52,13 @@
   </tbody>
 </table>
 </div>
+{{if gt .Pager.Pages 1}}
+<nav class="pager" aria-label="Change pages">
+  {{if .Pager.PrevURL}}<a class="button secondary" href="{{.Pager.PrevURL}}" hx-get="{{.Pager.PrevURL}}" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{else}}<span></span>{{end}}
+  <span class="muted">Showing {{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}} · page {{.Pager.Page}} of {{.Pager.Pages}}</span>
+  {{if .Pager.NextURL}}<a class="button secondary" href="{{.Pager.NextURL}}" hx-get="{{.Pager.NextURL}}" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Next</a>{{else}}<span></span>{{end}}
+</nav>
+{{end}}
 {{else if and (eq .State "open") .Closed}}
 <div class="empty-state">
   <p>No open changes. {{.Closed}} closed.</p>

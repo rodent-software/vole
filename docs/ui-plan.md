@@ -9,8 +9,9 @@ deliberately rather than by drift.
   Avoid GitHub's whitespace-heavy chrome; avoid Sourcehut's bareness. A row of
   data should be readable at a glance, and a page should fit on one screen when
   it can.
-- **Dark only for now.** Every colour comes from a custom property on `:root`.
-  A light theme is a second block of variables, not a rewrite.
+- **Dark by default.** Every colour comes from a custom property on `:root`.
+  A light theme is a second block of variables, not a rewrite; it currently
+  follows the operating system's `prefers-color-scheme`.
 - **Server rendered.** Go `html/template` produces the page. HTMX is the default
   dynamic layer, vendored into the binary; JavaScript remains for passkeys,
   clipboard copy, and rich widgets such as the label/assignee token input.
@@ -66,7 +67,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   download paths
 - done — styled 500 page everywhere; a handler panic before the first byte is
   recovered into it, and the detail is logged rather than rendered
-- todo — search across visible repositories
+- done — search across visible repositories, by name and description, in the
+  chrome and on the index page
 - todo — instance-wide activity feed on the home page (after the repo feed)
 - done — instance admin: repository creation and access rules, users,
   invitations, admin grants, keys, and sessions
@@ -125,8 +127,10 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
    `/admin/users` for invitations, admin grants, retirement, keys, and sessions.
 6. **CI** — done: workflow/job list, cancel a queued run, rerun a finished
    one as another attempt.
-7. **Polish** — search, responsive pass, accessibility pass, light theme,
-   empty states, pagination.
+7. **Polish** — done: repository search, issue/change pagination, empty states,
+   a light token block, skip link, and focus-visible outlines. Remaining: a
+   deliberate responsive and accessibility audit across 1440/1024/390 px, and
+   code search within a repository.
 
 ## Dynamic layer
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,6 +119,13 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].ID > rows[j].ID
 	})
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pg := newPager(len(rows), 25, page, func(n int) string {
+		return requestListURL(m.Name, state, query, n)
+	})
+	if pg.Total > 0 {
+		rows = rows[(pg.Page-1)*25 : pg.To]
+	}
 	form := w.requestForm(r, m)
 
 	acl, _ := m.ACL()
@@ -140,18 +148,34 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		Base         string
 		BaseBranches []string
 		HeadBranches []string
+		Pager        pager
 	}{
 		Page: w.page(r, m.Name+" · changes"), Name: m.Name, Rows: rows, State: state,
 		Query: query, Open: open, Total: len(list), Closed: len(list) - open,
 		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
 		CanOpen: form.CanOpen, Base: form.Base,
 		BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
+		Pager: pg,
 	}
 	if htmxRequest(r) {
 		w.render(rw, "change_list", view, 0)
 		return
 	}
 	w.render(rw, "requests", view, 0)
+}
+
+func requestListURL(name, state, query string, page int) string {
+	v := url.Values{}
+	if state != "" {
+		v.Set("state", state)
+	}
+	if query != "" {
+		v.Set("q", query)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	return "/r/" + name + "/requests?" + v.Encode()
 }
 
 // NewChangePage serves the dedicated new-change form. The list page only links

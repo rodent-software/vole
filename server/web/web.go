@@ -48,7 +48,7 @@ type Web struct {
 	// index, queue, LFS namespace, and locks. The web owns the form and ACL check.
 	RenameRepo func(oldName, newName string) error
 	DeleteRepo func(name string) error
-	Logger  func(format string, args ...any)
+	Logger     func(format string, args ...any)
 
 	// sem bounds compressed archive streams; see releases.go.
 	sem chan struct{}
@@ -159,6 +159,9 @@ type Page struct {
 	// InstanceAdmin reports whether the viewer may use the instance-wide admin
 	// surface. The global bar uses it to show Admin.
 	InstanceAdmin bool
+	// Query is the repository search on the index page. The global search box
+	// echoes it; other pages leave it empty.
+	Query string
 }
 
 // canRead reports whether the viewer may see the repository. An anonymous
@@ -222,20 +225,31 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "index unavailable: "+err.Error())
 		return
 	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	needle := strings.ToLower(query)
 	var visible []index.Entry
 	for _, e := range entries {
 		m, err := w.Repos.Open(e.Name)
 		if err != nil {
 			continue
 		}
-		if w.canRead(r, m) {
-			visible = append(visible, e)
+		if !w.canRead(r, m) {
+			continue
 		}
+		if needle != "" &&
+			!strings.Contains(strings.ToLower(e.Name), needle) &&
+			!strings.Contains(strings.ToLower(e.Description), needle) {
+			continue
+		}
+		visible = append(visible, e)
 	}
+	page := w.page(r, "Repositories")
+	page.Query = query
 	w.render(rw, "index", struct {
 		Page
 		Repos []index.Entry
-	}{w.page(r, "Repositories"), visible}, 0)
+		Query string
+	}{page, visible, query}, 0)
 }
 
 // open resolves a repository for the viewer, answering 404 when it is missing
@@ -561,4 +575,47 @@ func isMarkdown(path string) bool {
 		return true
 	}
 	return false
+}
+
+// pager is the shared shape for a list split into pages. urlFor builds the URL
+// for a page number so the handler keeps control of which filters survive.
+type pager struct {
+	Page    int
+	Pages   int
+	Total   int
+	From    int
+	To      int
+	PrevURL string
+	NextURL string
+}
+
+func newPager(total, per, page int, urlFor func(int) string) pager {
+	if per < 1 {
+		per = 1
+	}
+	pages := (total + per - 1) / per
+	if pages < 1 {
+		pages = 1
+	}
+	if page < 1 {
+		page = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	p := pager{Page: page, Pages: pages, Total: total}
+	if total > 0 {
+		p.From = (page-1)*per + 1
+		p.To = page * per
+		if p.To > total {
+			p.To = total
+		}
+	}
+	if page > 1 {
+		p.PrevURL = urlFor(page - 1)
+	}
+	if page < pages {
+		p.NextURL = urlFor(page + 1)
+	}
+	return p
 }

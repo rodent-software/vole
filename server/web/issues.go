@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -112,6 +114,13 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].ID > rows[j].ID
 	})
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pg := newPager(len(rows), 25, page, func(n int) string {
+		return issueListURL(m.Name, state, filter.Query, filter.Label, filter.Assignee, n)
+	})
+	if pg.Total > 0 {
+		rows = rows[(pg.Page-1)*25 : pg.To]
+	}
 	labels, err := w.Index.Labels(m.ID)
 	if err != nil {
 		labels = nil
@@ -134,6 +143,7 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		Closed     int
 		Filtered   bool
 		CanDiscuss bool
+		Pager      pager
 	}{
 		Page:       w.page(r, m.Name+" · issues"),
 		Name:       m.Name,
@@ -147,12 +157,33 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		Closed:     len(all) - open,
 		Filtered:   filter.Label != "" || filter.Assignee != "" || filter.Query != "" || (state != "open" && len(all) > 0),
 		CanDiscuss: acl != nil && w.canDiscuss(r, acl),
+		Pager:      pg,
 	}
 	if htmxRequest(r) {
 		w.render(rw, "issue_list", view, 0)
 		return
 	}
 	w.render(rw, "issues", view, 0)
+}
+
+func issueListURL(name, state, query, label, assignee string, page int) string {
+	v := url.Values{}
+	if state != "" {
+		v.Set("state", state)
+	}
+	if query != "" {
+		v.Set("q", query)
+	}
+	if label != "" {
+		v.Set("label", label)
+	}
+	if assignee != "" {
+		v.Set("assignee", assignee)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	return "/r/" + name + "/issues?" + v.Encode()
 }
 
 // issueCommentView is a comment with its body already rendered through the

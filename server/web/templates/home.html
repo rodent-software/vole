@@ -1,19 +1,44 @@
 {{define "index"}}
 {{template "header" .}}
-<h1>Repositories</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Repositories</h1>
+    <p class="page-sub">{{if .Query}}Matches for “{{.Query}}”{{else}}Every repository you can read{{end}}</p>
+  </div>
+</div>
+
+<form class="filters" method="get" action="/" role="search">
+  <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
+  <button type="submit">{{icon "search"}}Search</button>
+  {{if .Query}}<a href="/">clear</a>{{end}}
+</form>
+
 {{if .Repos}}
+<div class="panel">
 <table>
-  <tr><th>Name</th><th>Description</th><th>Created</th></tr>
+  <thead><tr><th>Name</th><th>Description</th><th>Created</th></tr></thead>
+  <tbody>
   {{range .Repos}}
   <tr>
     <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
     <td class="muted">{{.Description}}</td>
-    <td class="muted">{{since .Created.Unix}}</td>
+    <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>
   {{end}}
+  </tbody>
 </table>
+</div>
+{{else if .Query}}
+<div class="empty-state">
+  <p>No repositories match “{{.Query}}”.</p>
+  <p class="muted">Search looks at repository names and descriptions. Private repositories you cannot read are not included.</p>
+  <a href="/">Clear the search</a>
+</div>
 {{else}}
-<p class="muted">No public repositories.</p>
+<div class="empty-state">
+  <p>No repositories yet.</p>
+  <p class="muted">An instance admin can create one.{{if .InstanceAdmin}} <a href="/admin/repos/new">Create a repository</a>.{{end}}</p>
+</div>
 {{end}}
 {{template "footer" .}}
 {{end}}
