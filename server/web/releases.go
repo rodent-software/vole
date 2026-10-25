@@ -49,7 +49,8 @@ func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 		Name        string
 		Tags        []git.Tag
 		Lightweight int
-	}{w.page(r, m.Name+" · releases"), m.Name, tags, light}, 0)
+		CanManage   bool
+	}{w.page(r, m.Name+" · releases"), m.Name, tags, light, w.canManageReleases(r, m)}, 0)
 }
 
 func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
@@ -111,6 +112,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers   bool
 		Artifacts     []metadata.Artifact
 		ArtifactBytes int64
+		CanEdit       bool
 	}{
 		Page:          w.page(r, m.Name+" · "+t.Name),
 		Name:          m.Name,
@@ -124,6 +126,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers:   lfsPointers,
 		Artifacts:     artifacts,
 		ArtifactBytes: artifactBytes,
+		CanEdit:       w.canManageReleases(r, m) && t.Annotated && len(artifacts) == 0,
 	}, 0)
 }
 

@@ -1,0 +1,35 @@
+{{define "release_form"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "releases" .CanAdmin)}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{if .Editing}}Edit release {{.Tag}}{{else}}New release{{end}}</h1>
+    <p class="page-sub">{{if .Editing}}The tag name and commit are fixed. Notes become the annotated tag's message.{{else}}A release is an annotated tag: its notes are the tag message and its code is the tagged tree.{{end}}</p>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+<form method="post" action="{{if .Editing}}/r/{{.Name}}/releases/edit{{else}}/r/{{.Name}}/releases{{end}}" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    {{if .Editing}}<input type="hidden" name="tag" value="{{.Tag}}">{{end}}
+    <label>Tag
+      <input type="text" name="tag" value="{{.Tag}}" {{if .Editing}}readonly{{else}}required autocomplete="off" placeholder="v1.0.0"{{end}}>
+    </label>
+    <label>Target
+      <input type="text" name="target" value="{{.Target}}" {{if .Editing}}readonly{{else}}required list="release-refs" autocomplete="off"{{end}}>
+      {{if not .Editing}}<datalist id="release-refs">{{range .Refs}}<option value="{{.}}">{{.}}</option>{{end}}</datalist>{{end}}
+    </label>
+    <label>Release notes
+      <textarea name="notes" required rows="12" placeholder="What changed in this release?">{{.Notes}}</textarea>
+    </label>
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/releases">Cancel</a>
+    {{if not .Locked}}<button type="submit">{{icon "tag"}}{{if .Editing}}Save notes{{else}}Create release{{end}}</button>{{end}}
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}

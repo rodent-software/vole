@@ -24,6 +24,15 @@ tag appears in the release list for completeness, but it has no notes and cannot
 carry release files. `vole release create` refuses to overwrite an existing tag
 and tells you to choose a new name.
 
+## Create a release in the browser
+
+A repository maintainer can create the same annotated tag from **Releases → New
+release**: choose a tag name, a target branch or commit, and write the notes. The
+notes become the tag message and the tagger is the account that submitted the
+form. **Edit notes** changes the message of an annotated tag while the release has
+no files attached; once an artifact is published the release is immutable, and
+the web refuses the edit. Lightweight tags are never editable.
+
 ## Download source archives
 
 The `/r/<repo>/releases` page lists every tag. A release page shows the notes, the

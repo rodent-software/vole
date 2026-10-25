@@ -7,18 +7,20 @@
     <h1>Releases</h1>
     <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}</p>
   </div>
+  {{if .CanManage}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/releases/new">{{icon "plus"}}New release</a></div>{{end}}
 </div>
 
 {{if .Tags}}
 <table>
-  <tr><th>Tag</th><th>Notes</th><th>Tagger</th><th>Age</th><th>Source</th></tr>
+  <tr><th>Tag</th><th>Notes</th><th>Tagger</th><th>Age</th><th>Source</th>{{if .CanManage}}<th></th>{{end}}</tr>
   {{range .Tags}}
   <tr>
-    <td><a href="/r/{{$.Name}}/releases/{{.Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
+    <td><a href="/r/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
     <td class="muted">{{.Subject}}</td>
     <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
     <td class="muted">{{since .When}}</td>
-    <td><a href="/r/{{$.Name}}/releases/{{.Name}}/archive.tar">tar</a> · <a href="/r/{{$.Name}}/releases/{{.Name}}/archive.tar.gz">tar.gz</a></td>
+    <td><a href="/r/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/r/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
+    {{if $.CanManage}}<td>{{if .Annotated}}<a href="/r/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit notes</a>{{end}}</td>{{end}}
   </tr>
   {{end}}
 </table>
@@ -47,6 +49,7 @@ records a tagger and a message, which is what makes a tag a release.</p>
       · commit <a class="sha" href="/r/{{.Name}}/commit/{{.Tag.Commit}}">{{short .Tag.Commit}}</a>
     </p>
   </div>
+  {{if .CanEdit}}<div class="page-head-actions"><a class="button secondary" href="/r/{{.Name}}/releases/edit?tag={{urlquery .Tag.Name}}">{{icon "sliders-horizontal"}}Edit notes</a></div>{{end}}
 </div>
 
 {{if .Notes}}
@@ -63,10 +66,10 @@ release a description; the tarball below works either way.</p>
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
     {{range .Artifacts}}
     <tr>
-      <td><a href="/r/{{$.Name}}/releases/{{$.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+      <td><a href="/r/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
       <td class="muted">{{.Size}}</td>
       <td class="muted"><code>{{short .OID}}</code></td>
-      <td><a href="/r/{{$.Name}}/releases/{{$.Tag.Name}}/artifacts/{{.Name}}">download</a></td>
+      <td><a href="/r/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a></td>
     </tr>
     {{end}}
   </table>
@@ -80,8 +83,8 @@ release a description; the tarball below works either way.</p>
 
 <div class="card">
   <h2>Source</h2>
-  <p><a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar">Download .tar</a>
-     · <a href="/r/{{.Name}}/releases/{{.Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
+  <p><a href="/r/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar">Download .tar</a>
+     · <a href="/r/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
   <p class="muted">Generated from the tag when you ask for it, not stored — the same bytes on
   every request, so a cached copy cannot go stale.</p>
   {{if .LFSPointers}}<p class="muted">This repository tracks files with Git LFS: those files appear

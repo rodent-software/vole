@@ -99,7 +99,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   search results
 - done — code search within a repository: file names and plain-text contents at
   a chosen branch, with line anchors
-- todo — release create/edit from the browser (today CLI/tag push)
+- done — release create/edit from the browser: annotated tags with notes;
+  notes editable until files are attached
 - done — inline review comments render beneath the diff line; the composer opens
   in place and a posted comment returns to its line note. Conversation comments
   carry a collapsed excerpt from the blob they anchored to

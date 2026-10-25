@@ -411,6 +411,38 @@ func (r *Repo) SetHEAD(branch string) error {
 	return nil
 }
 
+// ValidTag reports whether name is a syntactically valid tag. The leading-dash
+// check keeps a name from being read as an option by git.
+func (r *Repo) ValidTag(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.Contains(name, "\x00") {
+		return false
+	}
+	_, _, err := r.run(nil, "check-ref-format", "refs/tags/"+name)
+	return err == nil
+}
+
+// WriteAnnotatedTag creates, or with force moves, an annotated tag. The tagger is
+// the account that asked for it, not the server process, so the tag explains who
+// made the release.
+func (r *Repo) WriteAnnotatedTag(name, target, message, tagger string, force bool) error {
+	if !r.ValidTag(name) {
+		return fmt.Errorf("%q is not a valid tag name", name)
+	}
+	args := []string{"tag", "-a"}
+	if force {
+		args = append(args, "-f")
+	}
+	args = append(args, name, "-m", message, target)
+	_, errs, err := r.runEnv([]string{
+		"GIT_COMMITTER_NAME=" + tagger,
+		"GIT_COMMITTER_EMAIL=" + tagger + "@vole.local",
+	}, nil, args...)
+	if err != nil {
+		return fmt.Errorf("tag %s: %w: %s", name, err, errs)
+	}
+	return nil
+}
+
 // ValidBranch reports whether name is a syntactically valid branch. It checks
 // the full ref rather than using --branch, which would expand @{-1} and similar
 // history syntax instead of validating the bytes the caller wrote.
