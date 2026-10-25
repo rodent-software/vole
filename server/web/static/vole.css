@@ -1631,3 +1631,5 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 }
 .danger-zone { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
 .danger-zone h3 { margin: 14px 0 4px; }
+.state.active { color: var(--good); }
+.state.retired { color: var(--fg-faint); }

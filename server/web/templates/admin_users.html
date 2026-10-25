@@ -1,0 +1,184 @@
+{{define "admin_users"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Users</h1>
+    <p class="page-sub">Accounts, enrollment links, keys, and sessions. New accounts start with an enrollment link, never a pasted SSH key.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/admin">{{icon "book-open"}}Repositories</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+<div class="card form-card">
+  <h2>Create an account</h2>
+  <form method="post" action="/admin/users" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Account name
+      <input type="text" name="name" required maxlength="63" autocomplete="off" placeholder="lowercase-name">
+    </label>
+    <label>Display name
+      <input type="text" name="display" maxlength="80" autocomplete="off" placeholder="Optional label">
+    </label>
+    <div class="form-actions"><button type="submit">{{icon "user"}}Create invite</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <table>
+    <thead><tr><th>Account</th><th>Status</th><th>Role</th><th>Keys</th><th>Sessions</th><th></th></tr></thead>
+    <tbody>
+    {{range .Users}}
+    <tr>
+      <td>
+        <a href="/admin/users/{{.Account.ID}}">{{.Account.Label}}</a>
+        {{if ne .Account.Name .Account.Label}}<span class="muted">@{{.Account.Name}}</span>{{end}}
+      </td>
+      <td><span class="state {{.Account.Status}}">{{.Account.Status}}</span></td>
+      <td>{{if .Account.Admin}}<span class="label">instance admin</span>{{else}}<span class="muted">account</span>{{end}}</td>
+      <td>{{len .Account.Keys}}</td>
+      <td>{{.Sessions}}</td>
+      <td><a href="/admin/users/{{.Account.ID}}">Manage</a></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "admin_user"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{.Account.Label}}</h1>
+    <p class="page-sub">
+      <code>@{{.Account.Name}}</code>
+      · <span class="state {{.Account.Status}}">{{.Account.Status}}</span>
+      {{if .Account.Admin}}· instance admin{{end}}
+      · created {{since .Account.Created.Unix}}
+    </p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/admin/users">{{icon "users"}}All users</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+<div class="card form-card">
+  <h2>Access and enrollment</h2>
+  <div class="form-actions">
+    <form class="inline" method="post" action="/admin/users/{{.Account.ID}}/admin">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .Account.Admin}}
+      <input type="hidden" name="admin" value="false">
+      <button type="submit" class="secondary">{{icon "user"}}Revoke instance admin</button>
+      {{else}}
+      <input type="hidden" name="admin" value="true">
+      <button type="submit" class="secondary">{{icon "user"}}Grant instance admin</button>
+      {{end}}
+    </form>
+    <form class="inline" method="post" action="/admin/users/{{.Account.ID}}/invite">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="secondary">{{icon "external-link"}}New enrollment link</button>
+    </form>
+    {{if .Sessions}}
+    <form class="inline" method="post" action="/admin/users/{{.Account.ID}}/sessions/revoke">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="warn">{{icon "log-out"}}Revoke all sessions</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+<h2>SSH keys</h2>
+{{if .Account.Keys}}
+<div class="panel">
+  <table>
+    <thead><tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr></thead>
+    <tbody>
+    {{range .Account.Keys}}
+    <tr>
+      <td><code>{{.Fingerprint}}</code></td>
+      <td>{{.Type}}</td>
+      <td class="muted">{{.Comment}}</td>
+      <td>
+        <form class="inline" method="post" action="/admin/users/{{$.Account.ID}}/keys/remove">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <button type="submit" class="danger">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="muted">No SSH keys. This account can sign in with a passkey only.</p>
+{{end}}
+
+<h2>Sessions</h2>
+{{if .Sessions}}
+<div class="panel">
+  <table>
+    <thead><tr><th>Created</th><th>Last seen</th><th>Expires</th><th>User agent</th></tr></thead>
+    <tbody>
+    {{range .Sessions}}
+    <tr>
+      <td class="nowrap">{{since .Created.Unix}}</td>
+      <td class="nowrap">{{since .LastSeen.Unix}}</td>
+      <td class="nowrap">{{.Expires.UTC.Format "2006-01-02 15:04"}}</td>
+      <td class="muted">{{.UserAgent}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="muted">No browser sessions.</p>
+{{end}}
+
+<h2>Danger zone</h2>
+<div class="card danger-zone">
+  <form method="post" action="/admin/users/{{.Account.ID}}/retire" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h3>Retire account</h3>
+    <p class="muted">Disables the account, ends its sessions, and closes any enrollment links. The name is never reissued.</p>
+    <label>Type <code>{{.Account.Name}}</code> to confirm
+      <input type="text" name="confirm" required autocomplete="off">
+    </label>
+    <div class="form-actions"><button type="submit" class="danger">{{icon "circle-x"}}Retire account</button></div>
+  </form>
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "admin_invite"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Enrollment link</h1>
+    <p class="page-sub">For <strong>{{.Account.Label}}</strong> <code>@{{.Account.Name}}</code> · expires {{.Expires.UTC.Format "2006-01-02 15:04 UTC"}}</p>
+  </div>
+</div>
+
+{{if not .BrowserLogin}}
+<div class="flash bad">Browser login is disabled on this instance, so this link cannot be used until public_url is set to an HTTPS URL.</div>
+{{end}}
+
+<div class="card">
+  <p>Send this link to the account holder. It is shown once, and any earlier unused link for this account has been superseded.</p>
+  <p><code>{{.Link}}</code></p>
+  <p><button type="button" class="secondary" data-copy="{{.Link}}">{{icon "copy"}}Copy link</button></p>
+</div>
+
+<div class="form-actions">
+  <a class="button secondary" href="/admin/users/{{.Account.ID}}">{{icon "user"}}Back to account</a>
+  <a class="button" href="/admin/users">{{icon "users"}}All users</a>
+</div>
+{{template "footer" .}}
+{{end}}

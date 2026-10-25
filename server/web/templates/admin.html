@@ -5,6 +5,9 @@
     <h1>Admin</h1>
     <p class="page-sub">Instance-wide administration. Repository admins manage their own description, default branch, and visibility.</p>
   </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/admin/users">{{icon "users"}}Users</a>
+  </div>
 </div>
 
 {{if .Repos}}
@@ -42,7 +45,8 @@
     <p class="page-sub">{{if .Description}}{{.Description}} · {{end}}{{if .Public}}public{{else}}private{{end}} · instance-admin rules</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/admin">{{icon "sliders-horizontal"}}All repositories</a>
+    <a class="button secondary" href="/admin">{{icon "book-open"}}All repositories</a>
+    <a class="button secondary" href="/admin/users">{{icon "users"}}Users</a>
   </div>
 </div>
 

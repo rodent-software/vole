@@ -68,8 +68,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   recovered into it, and the detail is logged rather than rendered
 - todo — search across visible repositories
 - todo — instance-wide activity feed on the home page (after the repo feed)
-- wip — instance admin: repository ACL editor is done; users, invites, keys,
-  and repository create are still todo
+- wip — instance admin: repository ACL editor and users (invite, admin,
+  retire, keys, sessions) are done; repository create is still todo
 - todo — health/status page (currently JSON at `/healthz`)
 
 ### Repository
@@ -119,8 +119,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
    changes and actor/assignee filters, repository settings (description, default
    branch, visibility, danger zone), and the instance-admin ACL editor.
 5. **Instance admin** — access rules are done at
-   `/admin/repos/{name}/access`, and rename/delete live in repository settings.
-   Remaining: users, invitations, keys, and repository create.
+   `/admin/repos/{name}/access`, rename/delete live in repository settings, and
+   `/admin/users` covers invitations, admin grants, retirement, keys, and
+   sessions. Remaining: repository create.
 6. **CI** — workflow/job list, rerun/cancel.
 7. **Polish** — search, responsive pass, accessibility pass, light theme,
    empty states, pagination.

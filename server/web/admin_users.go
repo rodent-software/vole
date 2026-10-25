@@ -1,0 +1,218 @@
+package web
+
+// Instance admin users: the operations that used to need `vole admin user`.
+// Account creation goes through CreateWithInvite, so the browser never asks an
+// operator to paste somebody else's SSH key; the one-time enrollment link is the
+// credential and is shown once.
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/session"
+)
+
+type adminUserRow struct {
+	Account  *identity.Account
+	Sessions int
+}
+
+type adminUsersView struct {
+	Page
+	Users []adminUserRow
+	Error string
+}
+
+type adminUserView struct {
+	Page
+	Account  *identity.Account
+	Sessions []session.Session
+	Error    string
+}
+
+type adminInviteView struct {
+	Page
+	Account      *identity.Account
+	Link         string
+	Expires      time.Time
+	BrowserLogin bool
+}
+
+func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
+	accounts := w.Ident.All()
+	rows := make([]adminUserRow, 0, len(accounts))
+	for _, acct := range accounts {
+		row := adminUserRow{Account: acct}
+		if w.Sessions != nil {
+			if list, err := w.Sessions.List(acct.ID); err == nil {
+				row.Sessions = len(list)
+			}
+		}
+		rows = append(rows, row)
+	}
+	return adminUsersView{Page: w.page(r, "Users"), Users: rows, Error: msg}
+}
+
+func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {
+	v := adminUserView{Page: w.page(r, acct.Label()), Account: acct, Error: msg}
+	if w.Sessions != nil {
+		v.Sessions, _ = w.Sessions.List(acct.ID)
+	}
+	return v
+}
+
+func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *identity.Invite) adminInviteView {
+	link := "/invite/" + inv.Token
+	if base := w.Cfg.BaseURL(); base != "" {
+		link = base + link
+	}
+	return adminInviteView{
+		Page: w.page(r, "Invite "+acct.Label()), Account: acct,
+		Link: link, Expires: inv.Expires, BrowserLogin: w.enabled(),
+	}
+}
+
+// adminUserPost is the shared gate for the action endpoints: instance admin,
+// existing account, CSRF, and a parsed form.
+func (w *Web) adminUserPost(rw http.ResponseWriter, r *http.Request) (*identity.Account, *principal, bool) {
+	pr, ok := w.requireInstanceAdmin(rw, r)
+	if !ok {
+		return nil, nil, false
+	}
+	acct, err := w.Ident.Find(r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return nil, nil, false
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return nil, nil, false
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return nil, nil, false
+	}
+	return acct, pr, true
+}
+
+func (w *Web) AdminUsersPage(rw http.ResponseWriter, r *http.Request) {
+	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
+		return
+	}
+	w.render(rw, "admin_users", w.adminUsersView(r, ""), 0)
+}
+
+func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
+	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	display := strings.TrimSpace(r.PostFormValue("display"))
+	acct, inv, err := w.Ident.CreateWithInvite(name, display, w.accountID(r), 0)
+	if err != nil {
+		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		return
+	}
+	rw.Header().Set("Cache-Control", "no-store")
+	w.render(rw, "admin_invite", w.adminInviteView(r, acct, inv), 0)
+}
+
+func (w *Web) AdminUserPage(rw http.ResponseWriter, r *http.Request) {
+	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
+		return
+	}
+	acct, err := w.Ident.Find(r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	w.render(rw, "admin_user", w.adminUserView(r, acct, ""), 0)
+}
+
+func (w *Web) SetAdminUser(rw http.ResponseWriter, r *http.Request) {
+	acct, pr, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	admin := r.PostFormValue("admin") == "true"
+	if _, err := w.Ident.SetAdmin(acct.ID, admin, pr.account.ID); err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+}
+
+func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
+	acct, pr, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	if got := strings.TrimSpace(r.PostFormValue("confirm")); got != acct.Name {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, "Type the account name exactly to confirm retirement."), http.StatusBadRequest)
+		return
+	}
+	if _, err := w.Ident.Retire(acct.ID, pr.account.ID); err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/admin/users", http.StatusSeeOther)
+}
+
+func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {
+	acct, pr, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	inv, err := w.Ident.Invite(acct.ID, pr.account.ID, 0)
+	if err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	rw.Header().Set("Cache-Control", "no-store")
+	w.render(rw, "admin_invite", w.adminInviteView(r, acct, inv), 0)
+}
+
+func (w *Web) RevokeAdminUserSessions(rw http.ResponseWriter, r *http.Request) {
+	acct, _, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	if w.Sessions == nil {
+		w.serverError(rw, r, "sessions are unavailable")
+		return
+	}
+	if _, err := w.Sessions.RevokeAccount(acct.ID); err != nil {
+		w.serverError(rw, r, "cannot revoke sessions: "+err.Error())
+		return
+	}
+	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+}
+
+func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
+	acct, pr, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	fingerprint := strings.TrimSpace(r.PostFormValue("fingerprint"))
+	if fingerprint == "" {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, "Choose a key to remove."), http.StatusBadRequest)
+		return
+	}
+	if err := w.Ident.RemoveKey(acct.ID, fingerprint, pr.account.ID); err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+}
