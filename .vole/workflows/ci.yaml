@@ -1,0 +1,52 @@
+# Everything that must pass before a push to a branch.
+#
+# This is the single entry point for CI and for people: `vole workflow run ci`
+# executes these same steps in your working tree.
+#
+# A job container has no network unless the runner was started with
+# `--container-network bridge`, and `go build` fetches modules, so the runner that
+# takes this job needs that flag.
+#
+# Every branch is in scope, including contributor branches, which only reach a
+# runner once a maintainer allows the exact tip. The metadata and pages branches
+# carry no .vole/workflows, so nothing is queued for the forge's own writes.
+version: 1
+on:
+  push:
+    branches: ["*"]
+jobs:
+  ci:
+    image-file: ci
+    steps:
+      - name: format
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "unformatted files:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - name: vet
+        run: go vet ./...
+      - name: build
+        run: go build ./...
+      # The release builds packages on a tag. Build one architecture here so a
+      # broken nfpm config, unit file, or install path fails on the push that
+      # broke it instead of on the tag that cannot be rebuilt.
+      - name: packages
+        run: |
+          set -eu
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -o dist/vole-linux-amd64 ./cmd/vole
+          for format in deb rpm; do
+            ARCH=amd64 VERSION=0.0.0 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
+          done
+          test -n "$(find dist -name '*.deb' -print -quit)"
+          test -n "$(find dist -name '*.rpm' -print -quit)"
+        timeout: 15m
+      - name: markdown links
+        run: python3 scripts/check-links.py
+      - name: test
+        run: go test -race -count=1 ./...
+        timeout: 30m

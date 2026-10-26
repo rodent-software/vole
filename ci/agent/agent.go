@@ -28,9 +28,12 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/ci"
+	jobcache "github.com/rodent-software/vole/ci/cache"
+	"github.com/rodent-software/vole/ci/container"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/client"
 	"github.com/rodent-software/vole/core/lfs"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -73,6 +76,8 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	// Env is the job's declared environment, pinned when the run was queued.
+	Env map[string]string `json:"env,omitempty"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
 	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
@@ -164,6 +169,13 @@ type Options struct {
 	ContainerMemory string
 	ContainerCPUs   string
 	ContainerPIDs   int
+
+	// NoCache turns off the per-repository cache that lets a job reuse downloads
+	// and compiled output between runs. A runner without one is slower and has
+	// nothing to poison, which is the trade.
+	NoCache bool
+	// CacheMaxBytes caps that cache. Zero means the default; see ci/cache.
+	CacheMaxBytes int64
 }
 
 // Run leases and executes CI jobs until the connection fails, the context ends,
@@ -194,6 +206,27 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	cleanupJobTrees(cache)
 	cleanupStaleContainers(box)
+
+	// The directory is mounted whether or not it is reused: an image that sets
+	// GOCACHE=/cache/go-build must work under --no-cache too, and a non-root job
+	// cannot create /cache in the image's own (root-owned) tree.
+	cacheRoot := filepath.Join(cache, "cache")
+	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
+		return fmt.Errorf("prepare the job cache: %w", err)
+	}
+	cacheMax := opts.CacheMaxBytes
+	if cacheMax <= 0 {
+		cacheMax = jobcache.DefaultBytes
+	}
+	if opts.NoCache {
+		// Nothing survives, so nothing needs bounding; empty what a killed runner
+		// left behind.
+		_ = jobcache.Clear(cacheRoot)
+	} else if removed, err := jobcache.Trim(cacheRoot, cacheMax); err == nil && removed > 0 {
+		// A killed runner leaves whatever the last job wrote; bound it before work
+		// starts rather than after the disk is full.
+		fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+	}
 
 	// A label has to be one the workflow validator would accept, or the machine would
 	// advertise something no job can ask for — a typo with no symptom at all.
@@ -227,8 +260,20 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	sess.account, sess.name = who.Account, who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
+	sess.cacheRoot, sess.cacheMax, sess.cacheReuse = cacheRoot, cacheMax, !opts.NoCache
+	if opts.NoCache {
+		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, emptied after every job\n", cacheRoot)
+	} else {
+		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, capped at %s\n",
+			cacheRoot, format.Bytes(cacheMax))
+	}
 	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name))
-	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.runtime)
+	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.Runtime)
+	if container.RunsAsRoot(box.Config) {
+		fmt.Fprintln(os.Stderr, "vole runner: warning: jobs run as root in their container, so a job can "+
+			"rewrite its own image; run the runner as an unprivileged user (or pass --container-user) "+
+			"to have the image's permissions keep it immutable")
+	}
 	for {
 		// A resident runner parks on the server's lease: the reply arrives when work is
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
@@ -288,6 +333,13 @@ type runnerSession struct {
 	// asked for, not the effective list: the server intersects it with the grant on
 	// each request, so an allowlist edit takes effect without a restart.
 	repos []string
+	// cacheRoot is where this runner keeps the caches it mounts into jobs. cacheMax
+	// is the cap, in bytes. cacheReuse says whether a job keeps what the last one
+	// wrote; with --no-cache the directory is still mounted and emptied instead, so
+	// an image that points at /cache works either way.
+	cacheRoot  string
+	cacheMax   int64
+	cacheReuse bool
 	// labels is what this machine is (--label). A job is only given to a runner that
 	// carries every label the job asked for, so an unlabelled runner only sees jobs
 	// that ask for nothing.
@@ -403,7 +455,7 @@ func (s *runnerSession) close() {
 
 // run executes a leased job and reports the outcome. A lost lease ends the job
 // without reporting a result: another runner owns it now.
-func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration, box containerConfig) {
+func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration, box runnerBox) {
 	log := &strings.Builder{}
 	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
@@ -428,7 +480,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		s.finish(remote, co, job, log, 1, nil, nil, box)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
-	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.runtime)
+	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.Runtime)
 
 	image, err := s.resolveImage(job, box, log, lease)
 	if err != nil {
@@ -439,14 +491,35 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	sandbox, err := startContainer(box, image, job, co.Work)
+	mounts := s.cacheFor(job)
+	if s.cacheRoot != "" {
+		defer func() {
+			if !s.cacheReuse {
+				for _, m := range mounts {
+					_ = os.RemoveAll(m.Host)
+				}
+				return
+			}
+			if removed, err := jobcache.Trim(s.cacheRoot, s.cacheMax); err == nil && removed > 0 {
+				fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+			}
+		}()
+	}
+	sandbox, err := container.Start(box.Config, container.Spec{
+		Image:  image,
+		Name:   containerName(box, job),
+		Work:   co.Work,
+		Labels: box.labels(job),
+		Mounts: mounts,
+		Env:    job.Env,
+	})
 	if err != nil {
 		fail("%s", err)
 		return
 	}
 	defer func() {
 		if sandbox != nil {
-			sandbox.stop()
+			sandbox.Stop()
 		}
 	}()
 
@@ -460,7 +533,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			sandbox.stop()
+			sandbox.Stop()
 			sandbox = nil
 			s.finish(remote, co, job, log, code, nil, nil, box)
 			return
@@ -469,7 +542,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	// The steps are done. Stop the container before reading artifacts or deploying a
 	// site, so a process the workflow left in the background cannot change the files
 	// while the runner is publishing them.
-	sandbox.stop()
+	sandbox.Stop()
 	sandbox = nil
 	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {
@@ -491,6 +564,28 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	s.finish(remote, co, job, log, 0, arts, releaseArts, box)
 }
 
+// cacheFor returns the mount for one job's cache, or nothing when the runner has
+// caching turned off. It sets no environment: a job opts in by pointing its own
+// variables at Mount. The namespace separates repositories from each other, and
+// contributor branches from everything else: a cache is shared mutable state, and a
+// branch nobody has vouched for must not be able to seed the one a protected branch
+// builds into.
+func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
+	if s.cacheRoot == "" {
+		return nil
+	}
+	trust := "direct"
+	if _, contributor := access.ContributorRefName(job.Ref); contributor {
+		trust = "contrib"
+	}
+	ns := jobcache.Namespace(s.cacheRoot, job.Repo, trust, jobcache.ImageKey(job.ImageSHA, job.Image))
+	if err := os.MkdirAll(ns, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
+		return nil
+	}
+	return []container.Mount{{Host: ns, Path: jobcache.Mount}}
+}
+
 // finish uploads this attempt's log, commits its record and pushes it, and only then
 // tells the server it is done.
 //
@@ -504,7 +599,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record that cannot be
 // pushed is not reported at all, because there is nothing for the server to read.
-func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact, box containerConfig) {
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact, box runnerBox) {
 	oid, size, err := uploadLog(remote, job.Repo, log.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
@@ -524,7 +619,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
-	rec.Runtime = box.runtime
+	rec.Runtime = box.Runtime
 	if oid != "" {
 		rec.Log = &lfs.Pointer{OID: oid, Size: size}
 	}
@@ -830,7 +925,7 @@ func (w *logBuffer) String() string {
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID string, sandbox *container, step runnerStep, lease time.Duration) (int, string, bool) {
+func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, lease time.Duration) (int, string, bool) {
 	timeout := 10 * time.Minute
 	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
 		timeout = d
@@ -838,8 +933,8 @@ func (s *runnerSession) execStep(runID string, sandbox *container, step runnerSt
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := sandbox.execCommand(ctx, step)
-	code, chunk, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.stop)
+	cmd := sandbox.Exec(ctx, step.Run)
+	code, chunk, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.Stop)
 	if ctx.Err() == context.DeadlineExceeded {
 		// The heartbeat will have extended the lease this far; report the timeout as
 		// a failure rather than leaving the job hanging.

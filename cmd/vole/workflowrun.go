@@ -8,8 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/ci"
+	jobcache "github.com/rodent-software/vole/ci/cache"
+	"github.com/rodent-software/vole/ci/container"
+	"github.com/rodent-software/vole/internal/format"
 )
 
 // workflowJob is one job selected for a local run.
@@ -28,9 +32,9 @@ type localExitError struct {
 func (e localExitError) Error() string { return e.msg }
 func (e localExitError) ExitCode() int { return e.code }
 
-// cmdWorkflowRun executes workflows from the working tree. It needs no server
-// and no runner: the point is to check the commands before a push, not to
-// simulate one.
+// cmdWorkflowRun executes workflows from the working tree. It needs no server and
+// no runner: the point is to check the steps before a push. They run in the image
+// the workflow names, so the answer here is the answer CI gives.
 func cmdWorkflowRun(dir string, f *flags) error {
 	root, err := filepath.Abs(dir)
 	if err != nil {
@@ -56,7 +60,71 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	return runWorkflowJobs(root, targets)
+	cfg, err := localContainerConfig(f)
+	if err != nil {
+		return err
+	}
+	if container.RunsAsRoot(cfg) {
+		fmt.Fprintln(os.Stderr, "note: running as root, so a step can rewrite its own container; "+
+			"run vole as an unprivileged user to have the image's permissions keep it immutable")
+	}
+	cacheRoot, reuse, err := localCacheRoot(f)
+	if err != nil {
+		return err
+	}
+	return runWorkflowJobs(root, targets, cfg, cacheRoot, reuse)
+}
+
+// localContainerConfig reads the container flags. The default network is bridge
+// here, not none: CI's own runner needs the network to fetch modules, and a local
+// run that cannot build is not the run CI performs. The isolation a pushed job
+// needs is still the same container, so nothing about how a step executes differs.
+func localContainerConfig(f *flags) (container.Config, error) {
+	network := f.one("container-network")
+	if network == "" {
+		network = "bridge"
+	}
+	return container.Validate(container.Config{
+		Runtime: f.one("container-runtime"),
+		Network: network,
+		Pull:    f.one("container-pull"),
+		User:    f.one("container-user"),
+		Userns:  f.one("container-userns"),
+	})
+}
+
+// localCacheRoot is where a local run keeps the caches it shares between runs. It
+// is the same layout the runner uses, under the user cache directory, so the second
+// run of a job is as fast here as it is on a runner. The directory is mounted even
+// with --no-cache, because an image that points at /cache must work either way;
+// reuse says whether anything survives the job.
+func localCacheRoot(f *flags) (root string, reuse bool, err error) {
+	max := jobcache.DefaultBytes
+	if raw := f.one("cache-size"); raw != "" {
+		parsed, err := jobcache.ParseSize(raw)
+		if err != nil {
+			return "", false, usagef("--cache-size %v", err)
+		}
+		max = parsed
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	root = filepath.Join(base, "vole", "workflows")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", false, fmt.Errorf("prepare the job cache: %w", err)
+	}
+	if f.has("no-cache") {
+		if err := jobcache.Clear(root); err != nil {
+			return "", false, fmt.Errorf("empty the job cache: %w", err)
+		}
+		return root, false, nil
+	}
+	if removed, err := jobcache.Trim(root, max); err == nil && removed > 0 {
+		fmt.Fprintf(os.Stderr, "note: trimmed %s from the job cache\n", format.Bytes(removed))
+	}
+	return root, true, nil
 }
 
 // selectWorkflowJobs applies the positional workflow names and the --job
@@ -144,15 +212,12 @@ func jobMatches(job ci.Job, filters []string) bool {
 
 // runWorkflowJobs runs the selected jobs in declaration order. It stops at the
 // first failing step: a local run is for finding the problem, not for collecting
-// every failure in a shared working tree.
-func runWorkflowJobs(root string, targets []workflowJob) error {
+// every failure.
+func runWorkflowJobs(root string, targets []workflowJob, cfg container.Config, cacheRoot string, cacheReuse bool) error {
 	for _, target := range targets {
 		fmt.Fprintf(os.Stderr, "=== %s · %s\n", target.workflow.Path, target.job.ID)
-		for _, step := range target.job.Steps {
-			fmt.Fprintf(os.Stderr, "--- %s\n", step.Name)
-			if err := runLocalStep(root, target.job.ID, step); err != nil {
-				return err
-			}
+		if err := runJobInContainer(root, target, cfg, cacheRoot, cacheReuse); err != nil {
+			return err
 		}
 		if len(target.job.Artifacts) > 0 {
 			fmt.Fprintln(os.Stderr, "note: a local run does not publish artifacts")
@@ -165,18 +230,99 @@ func runWorkflowJobs(root string, targets []workflowJob) error {
 	return nil
 }
 
-// runLocalStep runs one step in the working tree. Stdin is left unattached so a
-// command that asks a question fails instead of parking a build on a prompt.
-func runLocalStep(root, jobID string, step ci.Step) error {
+// runJobInContainer runs the job's steps in the image the workflow names. The
+// working tree is bound into the container, so the run sees uncommitted edits and
+// leaves its outputs where the steps would have put them.
+func runJobInContainer(root string, target workflowJob, cfg container.Config, cacheRoot string, cacheReuse bool) error {
+	image, err := resolveLocalImage(target.job, cfg)
+	if err != nil {
+		return err
+	}
+	name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), strings.ToLower(target.job.ID))
+	mounts := localCache(cacheRoot, root, target.job)
+	if !cacheReuse {
+		defer func() {
+			for _, m := range mounts {
+				_ = os.RemoveAll(m.Host)
+			}
+		}()
+	}
+	sandbox, err := container.Start(cfg, container.Spec{
+		Image:  image,
+		Name:   name,
+		Work:   root,
+		Labels: map[string]string{"vole.workflowrun": "1"},
+		Mounts: mounts,
+		Env:    target.job.Env,
+	})
+	if err != nil {
+		return err
+	}
+	defer sandbox.Stop()
+
+	for _, step := range target.job.Steps {
+		fmt.Fprintf(os.Stderr, "--- %s\n", step.Name)
+		if err := runStep(target.job.ID, step, sandbox); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// localCache is the mount one local job gets, mirroring what a runner does: one
+// directory per repository and image, so two checkouts do not share a namespace by
+// accident. As on a runner, the job decides whether to use it.
+func localCache(cacheRoot, root string, job ci.Job) []container.Mount {
+	if cacheRoot == "" {
+		return nil
+	}
+	ns := jobcache.Namespace(cacheRoot, filepath.Base(root), "local",
+		jobcache.ImageKey(job.ImageSHA, job.Image))
+	if err := os.MkdirAll(ns, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "note: cannot prepare a job cache: %v\n", err)
+		return nil
+	}
+	return []container.Mount{{Host: ns, Path: jobcache.Mount}}
+}
+
+// resolveLocalImage returns the reference to run, building an image-file
+// definition when the local cache does not already hold it.
+func resolveLocalImage(job ci.Job, cfg container.Config) (string, error) {
+	if job.ImageFile == "" {
+		if err := ci.ValidImageRef(job.Image); err != nil {
+			return "", fmt.Errorf("the job image: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "--- image %s\n", job.Image)
+		return job.Image, nil
+	}
+	if job.ImageDefinition == "" || job.ImageSHA == "" {
+		return "", fmt.Errorf("image-file %q has no definition in %s", job.ImageFile, ci.ImageDir)
+	}
+	tag := container.ImageTag(job.ImageFile, job.ImageSHA)
+	if cfg.Pull != "always" && container.Exists(cfg.Runtime, tag) {
+		fmt.Fprintf(os.Stderr, "--- image %s (cached)\n", tag)
+		return tag, nil
+	}
+	fmt.Fprintf(os.Stderr, "--- image %s (building)\n", tag)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	if err := container.Build(ctx, cfg, job.ImageDefinition, tag, os.Stderr); err != nil {
+		return "", err
+	}
+	return tag, nil
+}
+
+// runStep applies the step's timeout and turns its exit status into the error the
+// command reports. Stdin is left unattached so a command that asks a question fails
+// instead of parking a build on a prompt.
+func runStep(jobID string, step ci.Step, sandbox *container.Container) error {
 	ctx, cancel := context.WithTimeout(context.Background(), step.Timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", step.Run)
-	cmd.Dir = root
-	cmd.Env = localStepEnv()
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	err := cmd.Run()
+	c := sandbox.Exec(ctx, step.Run)
+	c.Stdout = os.Stdout
+	c.Stderr = os.Stderr
+	err := c.Run()
 
 	if err == nil {
 		return nil
@@ -201,20 +347,4 @@ func runLocalStep(root, jobID string, step ci.Step) error {
 		}
 	}
 	return fmt.Errorf("run step %q: %w", step.Name, err)
-}
-
-// localStepEnv is the environment a pushed run provides. Existing values are
-// replaced rather than appended, and PWD is dropped so the shell derives it from
-// the working tree instead of wherever vole happened to be run.
-func localStepEnv() []string {
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		key, _, ok := strings.Cut(kv, "=")
-		if ok && (key == "PWD" || key == "OLDPWD" ||
-			key == "CI" || key == "VOLE_CI" || key == "VOLE_CI_LOCAL") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env, "CI=true", "VOLE_CI=1", "VOLE_CI_LOCAL=1")
 }

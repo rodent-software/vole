@@ -1,0 +1,23 @@
+# Configuration for a packaged instance. The package installs this at
+# /etc/vole/vole.toml, and `vole admin init --config /etc/vole/vole.toml` uses it
+# to create the repository tree and user database it names.
+data_dir = "/var/lib/vole/data"
+
+# Read-only: the web UI and anonymous git clone.
+# TLS is not Vole's job: terminate it in a proxy in front of this address and keep
+# the Host header intact, because site requests are routed by hostname.
+http_addr = "127.0.0.1:8080"
+
+# The only write transport. Identity is the SSH key presented at handshake.
+# 2222 keeps this listener off sshd's port; open it in the firewall.
+ssh_addr = "0.0.0.0:2222"
+
+# Where a browser reads this instance. Set it to the canonical https URL to
+# enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to
+# print the page for something it just created. Trailing slash is ignored.
+# public_url = "https://forge.example.com"
+
+# Let anyone create an account by registering a passkey. New accounts have no
+# repository-specific access; each repository's default role still applies.
+# Off unless you are running an instance that wants public contributions.
+# open_registration = true

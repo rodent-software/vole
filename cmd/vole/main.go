@@ -11,7 +11,9 @@ import (
 	"os"
 )
 
-const version = "0.2.0"
+// version is overridden at build time with -ldflags "-X main.version=..." so a
+// package or release tag, not the source tree, decides what `vole version` says.
+var version = "0.2.0"
 
 func main() {
 	err := run(os.Args[1:])

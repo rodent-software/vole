@@ -105,6 +105,26 @@ packages the builds need, plus `/bin/sh` and a POSIX `sleep` (Vole runs shell st
 and keeps the container alive between them). Pin the base image by digest; a
 mutable tag changes what a build means.
 
+## Environment
+
+`env` on a job applies to every step, after the image's own, so the job wins:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    env:
+      GOCACHE: /cache/go-build
+    steps:
+      - run: go test ./...
+```
+
+The runner sets `CI=true`, `VOLE_CI=1`, `HOME=/tmp`, `TMPDIR=/tmp`, and
+`GIT_TERMINAL_PROMPT=0`; a workflow that tries to replace one of those is refused at
+push time. Everything else is the workflow's. This is how a job opts in to the
+cache the runner mounts at `/cache`, and how a job using a registry image gets it
+without an image definition.
+
 ## Contributor branches
 
 A push to `refs/heads/contrib/<name>/...` queues no work by itself. Those
@@ -140,17 +160,38 @@ vole workflow run ci -j test      # one job in one workflow
 vole workflow run -j test         # the job named test in every workflow
 ```
 
-A workflow can be named with or without its extension (`ci` or `ci.yaml`). Steps
-run in the working tree, in the order the workflow declares them. The command
+A workflow can be named with or without its extension (`ci` or `ci.yaml`). The
+command validates the workflow first, with the same checker a push uses, then
 stops at the first failure and exits with that step's status, so it can wrap a
-script. It validates the workflow first, with the same checker a push uses.
+script.
 
-A local run is a check of the commands, not a rehearsal of the push. It ignores
-`on.push` filters, `runs-on`, and the job image, and it does not publish artifacts
-or deploy a site. It sets `CI=true`, `VOLE_CI=1`, and `VOLE_CI_LOCAL=1`, gives
-each step its declared timeout, and reads no standard input. Jobs share your
-working tree, so a later job sees files an earlier one wrote; a pushed run starts
-each job from a clean checkout in its image.
+The steps run in the image the job names, not on your machine. That is the point:
+the answer here is the answer CI gives, so a toolchain difference between "works
+for me" and a red run does not exist. An `image-file:` definition is built and
+cached by digest exactly as a runner would build it, and the working tree is bound
+into the container, so the steps see your uncommitted edits and leave their output
+where you would expect.
+
+The run needs a container runtime — Docker, rootless Podman, or nerdctl — and
+`--container-runtime` selects one (Docker by default). There is no mode that skips
+the container: a step that runs in a different environment proves nothing about
+CI. The default network is `bridge`, because a job that cannot fetch a dependency
+cannot run here either; `--container-network none` matches what a runner does by
+default. The container runs as your uid and gid; its filesystem is writable but
+thrown away when the run ends, and `/tmp` is a tmpfs.
+
+A local run mounts the same job cache as a runner, under the user cache directory
+(`$XDG_CACHE_HOME/vole/workflows`, usually `~/.cache/vole/workflows`), so a
+repeated run is as fast here as it is on a runner. As on a runner, the run sets no
+variables: the image's `env:` (or the step) decides whether `/cache` is used. See
+[Runners § Caching](runner.md#caching). `--cache-size` caps it (5G by default) and
+`--no-cache` empties it after every job.
+
+A local run still ignores `on.push` filters and `runs-on`, publishes no artifacts,
+and deploys no site. It sets `CI=true` and `VOLE_CI=1`, gives each step its
+declared timeout, and reads no standard input. Jobs run in declaration order and
+share the working tree, so a later job sees files an earlier one wrote; a pushed
+run starts each job from a clean checkout.
 
 ## Artifacts
 

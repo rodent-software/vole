@@ -97,7 +97,7 @@ func (b *Branch) CommitAndPush(noPush bool, reapply func() error) error {
 		return nil
 	}
 
-	const attempts = 8
+	const attempts = 12
 	announced := false
 	for attempt := 1; ; attempt++ {
 		err := b.pushOnce()
@@ -114,9 +114,15 @@ func (b *Branch) CommitAndPush(noPush bool, reapply func() error) error {
 			fmt.Fprintln(os.Stderr, "metadata moved underneath us; re-applying on the new tip")
 			announced = true
 		}
-		// Jitter matters: without it, concurrent writers back off in lockstep and
-		// collide again on every round.
-		time.Sleep(time.Duration(attempt*10+rand.IntN(30)) * time.Millisecond)
+		// Back off exponentially and spread the jitter across the whole interval.
+		// Concurrent writers that sleep the same amount collide again on the next
+		// round, and a linear delay gives the last of a crowd too little room to win
+		// before the budget runs out.
+		wait := 25 * time.Millisecond << min(attempt-1, 4)
+		if wait > 400*time.Millisecond {
+			wait = 400 * time.Millisecond
+		}
+		time.Sleep(wait/2 + time.Duration(rand.IntN(int(wait/2)+1)))
 		if ferr := b.Fetch(); ferr != nil {
 			return ferr
 		}
@@ -139,10 +145,13 @@ func (b *Branch) pushOnce() error {
 }
 
 // isLostRace distinguishes a lost race, which is retryable, from a policy
-// rejection, which is not. A lost race has two shapes: our commit is no longer a
-// fast-forward, or our push command arrives after someone else moved the ref and
-// carries a stale old-oid ("incorrect old value provided"), or the branch is
-// created by two writers at once ("reference already exists").
+// rejection, which is not. A lost race has several shapes: our commit is no
+// longer a fast-forward, our push arrives after someone else moved the ref and
+// carries a stale old-oid ("incorrect old value provided"), the branch is created
+// by two writers at once ("reference already exists"), or the server is holding
+// the ref lock for another push while its value changes ("cannot lock ref"). The
+// last one is why this has to look at more than the obvious rejections: it is a
+// lock, not a policy, and it clears on its own.
 func isLostRace(err error) bool {
 	msg := err.Error()
 	for _, marker := range []string{
@@ -150,6 +159,7 @@ func isLostRace(err error) bool {
 		"fetch first",
 		"incorrect old value provided",
 		"reference already exists",
+		"cannot lock ref",
 		"stale info",
 		"Updates were rejected",
 	} {

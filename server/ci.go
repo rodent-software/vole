@@ -147,6 +147,7 @@ func (s *Server) enqueue(ev runs.Event) {
 				ImageDefinition:  job.ImageDefinition,
 				ImageSHA:         job.ImageSHA,
 				Artifacts:        artifactPaths(job),
+				Env:              job.Env,
 				ReleaseArtifacts: releasePaths(job),
 				PagesPath:        pagesPath(job),
 				Created:          time.Now().UTC(),

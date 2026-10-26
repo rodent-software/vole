@@ -1,0 +1,61 @@
+# Builds the release binaries and packages them as .deb and .rpm, then attaches
+# everything to the tag's release.
+#
+# A tag push is the trigger, so the release must be an annotated tag with notes
+# (git tag -a v0.2.0 -F notes.md). Every file below lands on that release page
+# through `release: true`; nothing is uploaded anywhere else.
+#
+# The runner must be able to reach the network: `go build` fetches modules, and a
+# job container has no network unless the runner was started with
+# `--container-network bridge`. The image build itself already needs the network;
+# it carries the packaging tools (see .vole/images/release.yaml).
+#
+# No runs-on: the binaries are cross-compiled, so any runner that can start a
+# Linux container produces the same four packages.
+version: 1
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  release:
+    image-file: release
+    steps:
+      # A tag can point at a commit that never passed branch CI. Fail before
+      # anything is built, because release files cannot be removed afterwards.
+      - name: test
+        run: go vet ./... && go test ./...
+        timeout: 30m
+      - name: build .deb and .rpm
+        run: |
+          set -eu
+          VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "HEAD is not a tag; a release workflow runs on a tag" >&2
+            exit 1
+          fi
+          echo "building vole $VERSION"
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/vole-linux-$arch" ./cmd/vole
+            # --packager takes one value, so it is asked once per format.
+            for format in deb rpm; do
+              ARCH="$arch" VERSION="$VERSION" \
+                go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
+            done
+          done
+          # Checksums last, so they cover every file attached beside them.
+          ( cd dist && sha256sum vole-linux-* *.deb *.rpm > SHA256SUMS )
+          ls -l dist
+        timeout: 30m
+    artifacts:
+      - path: dist/vole-linux-*
+        release: true
+      - path: dist/*.deb
+        release: true
+      - path: dist/*.rpm
+        release: true
+      - path: dist/SHA256SUMS
+        release: true

@@ -22,6 +22,8 @@ on:
 jobs:
   release:
     image: alpine:3.22
+    env:
+      RELEASE_KIND: tool
     steps:
       - name: build
         run: mkdir -p dist && printf 'release binary\n' > dist/tool-linux
@@ -63,6 +65,10 @@ func TestTagPushBuildsARelease(t *testing.T) {
 	}
 	if len(queued.ReleaseArtifacts) != 1 || queued.ReleaseArtifacts[0] != "dist/*" {
 		t.Fatalf("release artifacts = %v", queued.ReleaseArtifacts)
+	}
+	// The job's environment is pinned with everything else and travels with the lease.
+	if queued.Env["RELEASE_KIND"] != "tool" {
+		t.Fatalf("queued env = %v", queued.Env)
 	}
 
 	f.runOnce(t)

@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +14,114 @@ import (
 func writeWorkflowFile(t *testing.T, root, name, body string) {
 	t.Helper()
 	path := filepath.Join(root, ".vole", "workflows", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeRuntime puts a `docker` on PATH that behaves like a runtime for a local run:
+// it remembers the container it was asked to start, applies the environment the run
+// declared, and executes each `exec` step in this machine's bind-mounted work
+// directory. That keeps the tests independent of a daemon and of an image pull while
+// still exercising the code path a real runtime takes.
+func fakeRuntime(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+set -eu
+state="${FAKE_RUNTIME_STATE:?}"
+cmd="$1"; shift
+case "$cmd" in
+run)
+	name=; work=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--name) name="$2"; shift 2 ;;
+		--volume)
+			case "$2" in
+			*:/workspace:rw) work="${2%%:*}" ;;
+			*) printf 'volume %s\n' "$2" >> "$state/calls" ;;
+			esac
+			shift 2
+			;;
+		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
+		--label|--workdir|--user|--userns|--tmpfs|--network|--pull|--stop-timeout|--pids-limit|--memory|--cpus|--entrypoint|--security-opt|--cap-drop) shift 2 ;;
+		*) shift ;;
+		esac
+	done
+	test -n "$name"
+	printf '%s\n' "$work" > "$state/work.$name"
+	printf 'run %s\n' "$name" >> "$state/calls"
+	;;
+exec)
+	test "$1" = "-w" && shift 2
+	name="$1"; shift
+	test "$1" = "/bin/sh" && shift
+	test "$1" = "-c" && shift
+	printf 'exec %s\n' "$name" >> "$state/calls"
+	set -a
+	test -f "$state/env.$name" && . "$state/env.$name"
+	set +a
+	cd "$(cat "$state/work.$name")"
+	# Output goes to a file so a step the test kills cannot keep the test's own
+	# stderr pipe open; a real runtime has no such problem.
+	out="$state/out.$name"
+	if sh -c "$1" >"$out" 2>&1; then :; else
+		code=$?
+		cat "$out" >&2 || true
+		exit $code
+	fi
+	;;
+image)
+	tag="${2:-}"
+	m=$(printf '%s' "$tag" | tr '/:' '__')
+	test -f "$state/image.$m"
+	;;
+build)
+	tag=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-t) tag="$2"; shift 2 ;;
+		*) shift ;;
+		esac
+	done
+	printf 'build %s\n' "$tag" >> "$state/calls"
+	m=$(printf '%s' "$tag" | tr '/:' '__')
+	: > "$state/image.$m"
+	;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_RUNTIME_STATE", state)
+	return state
+}
+
+// runtimeCalls returns what the fake runtime was asked to do, in order.
+func runtimeCalls(t *testing.T, state string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(state, "calls"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ""
+		}
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func writeImageFile(t *testing.T, root, name, body string) {
+	t.Helper()
+	path := filepath.Join(root, ".vole", "images", name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +192,9 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// TestWorkflowRunExecutesInWorkingTree is the contract: a local run uses the
-// checkout, ignores what a push would use to decide where and whether to run,
-// and says plainly what it did not publish.
+// TestWorkflowRunExecutesInWorkingTree is the contract: a local run executes in the
+// job's container against this checkout, ignores what a push would use to decide
+// where and whether to run, and says plainly what it did not publish.
 func TestWorkflowHelp(t *testing.T) {
 	stdout := captureStdout(t, func() error {
 		return cmdWorkflow([]string{"--help"})
@@ -95,9 +205,9 @@ func TestWorkflowHelp(t *testing.T) {
 }
 
 func TestWorkflowRunExecutesInWorkingTree(t *testing.T) {
+	fakeRuntime(t)
 	t.Setenv("CI", "false")
 	t.Setenv("VOLE_CI", "false")
-	t.Setenv("VOLE_CI_LOCAL", "false")
 
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
@@ -115,7 +225,7 @@ jobs:
     steps:
       - name: first
         run: |
-          printf '%s|%s|%s' "$CI" "$VOLE_CI" "$VOLE_CI_LOCAL" > env.txt
+          printf '%s|%s' "$CI" "$VOLE_CI" > env.txt
           printf 'built\n' > built.txt
       - name: second
         run: printf 'second\n' > second.txt
@@ -128,8 +238,8 @@ jobs:
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
 
-	if got := readTestFile(t, filepath.Join(root, "env.txt")); got != "true|1|1" {
-		t.Fatalf("step environment = %q, want true|1|1", got)
+	if got := readTestFile(t, filepath.Join(root, "env.txt")); got != "true|1" {
+		t.Fatalf("step environment = %q, want true|1", got)
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
 		t.Fatalf("built.txt = %q", got)
@@ -185,6 +295,7 @@ func TestWorkflowRunSelectsJobsAndWorkflows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			fakeRuntime(t)
 			root := selectionFixture(t)
 			args := append(append([]string{}, tc.args...), "--dir", root)
 			stderr, err := captureStderrErr(t, func() error {
@@ -205,6 +316,7 @@ func TestWorkflowRunSelectsJobsAndWorkflows(t *testing.T) {
 // TestWorkflowRunDoesNotRunAWorkflowTwice: naming a workflow twice is still one
 // selection, not two runs of the same jobs.
 func TestWorkflowRunDoesNotRunAWorkflowTwice(t *testing.T) {
+	fakeRuntime(t)
 	root := selectionFixture(t)
 	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root, "ci", "ci"})
@@ -218,6 +330,7 @@ func TestWorkflowRunDoesNotRunAWorkflowTwice(t *testing.T) {
 }
 
 func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
+	fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
@@ -250,6 +363,7 @@ jobs:
 }
 
 func TestWorkflowRunTimesOutAStep(t *testing.T) {
+	fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
@@ -334,5 +448,214 @@ func TestWorkflowRunRejectsAnInvalidWorkflow(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "at least one job") {
 		t.Fatalf("the validator's message was not shown:\n%s", stderr)
+	}
+}
+
+// containerRuntime returns a usable runtime, or skips. A container test needs a
+// daemon and an image pull, so it is opt-in: `go test ./...` stays hermetic, and
+// VOLE_TEST_CONTAINER=1 exercises the path a user's machine takes.
+func containerRuntime(t *testing.T) string {
+	t.Helper()
+	if os.Getenv("VOLE_TEST_CONTAINER") == "" {
+		t.Skip("set VOLE_TEST_CONTAINER=1 to run the container path")
+	}
+	for _, name := range []string{"docker", "podman", "nerdctl"} {
+		if _, err := exec.LookPath(name); err != nil {
+			continue
+		}
+		if exec.Command(name, "info").Run() == nil {
+			return name
+		}
+	}
+	t.Skip("no usable container runtime")
+	return ""
+}
+
+// TestWorkflowRunUsesTheJobImage: the steps run in the image the workflow names,
+// and the working tree is what they write to. This is the difference the command
+// exists to remove: the same run here and in CI.
+func TestWorkflowRunUsesTheJobImage(t *testing.T) {
+	runtime := containerRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  image:
+    image: alpine:3.22
+    steps:
+      - name: prove the image
+        run: test -f /etc/alpine-release && printf 'from-image\n' > inside.txt
+`)
+
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root, "--container-runtime", runtime})
+	})
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	if got := readTestFile(t, filepath.Join(root, "inside.txt")); got != "from-image\n" {
+		t.Fatalf("inside.txt = %q; the step did not write through the working tree", got)
+	}
+	if !strings.Contains(stderr, "--- image alpine:3.22") {
+		t.Fatalf("output does not name the image:\n%s", stderr)
+	}
+}
+
+// TestWorkflowRunNeedsAContainerRuntime: there is no host mode, so a machine with
+// no runtime is told what to install instead of having a step fail for an unrelated
+// reason.
+func TestWorkflowRunNeedsAContainerRuntime(t *testing.T) {
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  image:
+    image: alpine:3.22
+    steps:
+      - run: printf 'never\n' > never.txt
+`)
+
+	// An empty PATH has no docker, podman, or nerdctl to find.
+	t.Setenv("PATH", t.TempDir())
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatalf("a missing runtime did not fail the run:\n%s", stderr)
+	}
+	if !strings.Contains(err.Error(), "--container-runtime") {
+		t.Fatalf("error does not name the runtime flag: %v", err)
+	}
+	if fileExists(filepath.Join(root, "never.txt")) {
+		t.Fatal("a step ran without a runtime")
+	}
+}
+
+// TestWorkflowRunUsesAJobCache: a local run reuses the same cache layout as a
+// runner, so the second run of a job is as fast here as it is there.
+func TestWorkflowRunUsesAJobCache(t *testing.T) {
+	state := fakeRuntime(t)
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  cached:
+    image: alpine:3.22
+    steps:
+      - run: printf 'ok\n' > out.txt
+`)
+	if _, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	name := fmt.Sprintf("vole-workflow-run-%d-cached", os.Getpid())
+	// The runner mounts the directory and sets nothing: whether a cache is used is
+	// the job's decision, made by pointing its own variables at /cache.
+	env := readTestFile(t, filepath.Join(state, "env."+name))
+	if strings.Contains(env, "GOCACHE=") || strings.Contains(env, "GOMODCACHE=") {
+		t.Fatalf("the runner chose a cache variable for the job:\n%s", env)
+	}
+	volumes := runtimeCalls(t, state)
+	if !strings.Contains(volumes, ":/cache:rw") {
+		t.Fatalf("the cache was not mounted:\n%s", volumes)
+	}
+
+	// The namespace lives under the user cache directory, not beside the checkout.
+	matches, err := filepath.Glob(filepath.Join(cacheHome, "vole", "workflows", "*", "local", "*"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("cache namespaces = %v, %v; want one under the user cache directory", matches, err)
+	}
+}
+
+// TestWorkflowRunCanDisableTheCache: --no-cache still mounts the directory, because
+// an image that points at /cache must work, but nothing survives the job.
+func TestWorkflowRunCanDisableTheCache(t *testing.T) {
+	state := fakeRuntime(t)
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  cold:
+    image: alpine:3.22
+    steps:
+      - run: printf 'ok\n' > out.txt
+`)
+	if _, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--no-cache", "--dir", root})
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if calls := runtimeCalls(t, state); !strings.Contains(calls, ":/cache:rw") {
+		t.Fatalf("the cache directory was not mounted, so an image pointing at /cache would fail:\n%s", calls)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(cacheHome, "vole", "workflows", "*", "local", "*")); len(matches) != 0 {
+		t.Fatalf("a --no-cache run left state behind: %v", matches)
+	}
+}
+
+// TestWorkflowRunPassesTheJobEnvironment: the job's env reaches the container, which
+// is how a local run opts in to the same /cache a runner mounts.
+func TestWorkflowRunPassesTheJobEnvironment(t *testing.T) {
+	state := fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  env:
+    image: alpine:3.22
+    env:
+      GOCACHE: /cache/go-build
+      PROBE: hello
+    steps:
+      - run: printf 'ok\n' > out.txt
+`)
+	if _, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	name := fmt.Sprintf("vole-workflow-run-%d-env", os.Getpid())
+	env := readTestFile(t, filepath.Join(state, "env."+name))
+	for _, want := range []string{"GOCACHE=/cache/go-build", "PROBE=hello"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("step environment does not contain %q:\n%s", want, env)
+		}
+	}
+}
+
+// TestWorkflowRunBuildsAnImageFile: an image-file job is built and cached by digest
+// the way a runner builds it, not read from this machine.
+func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
+	state := fakeRuntime(t)
+	root := t.TempDir()
+	writeImageFile(t, root, "go.yaml", `version: 1
+from: golang:1.27-bookworm
+env:
+  CGO_ENABLED: "0"
+run:
+  - echo hello
+`)
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  build:
+    image-file: go
+    steps:
+      - run: printf 'built\n' > built.txt
+`)
+
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	calls := runtimeCalls(t, state)
+	if !strings.Contains(calls, "build vole/image-file:go-") {
+		t.Fatalf("the definition was not built:\n%s", calls)
+	}
+	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
+		t.Fatalf("built.txt = %q", got)
 	}
 }

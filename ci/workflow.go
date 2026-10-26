@@ -35,6 +35,10 @@ const (
 	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
 	// describing a specific machine, which is what --repos and the allowlist are for.
 	MaxLabels = 8
+	// MaxEnv and MaxEnvValue bound a job's environment, matching what an image
+	// definition may set. An environment is configuration, not a payload.
+	MaxEnv      = 64
+	MaxEnvValue = 8 << 10
 	// MaxArtifactPathBytes bounds one pattern. A declaration is a path, not a
 	// manifest: the files it matches are discovered when the job runs.
 	MaxArtifactPathBytes = 256
@@ -53,6 +57,16 @@ var (
 	// runner says it is with --label. Lowercase because a label is an identity, and
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	// reservedEnv is what the sandbox itself sets. A job that could replace these
+	// could make the container lie about being in CI or move HOME out of the writable
+	// path, so they are refused rather than overridden.
+	reservedEnv = map[string]bool{
+		"CI":                  true,
+		"VOLE_CI":             true,
+		"GIT_TERMINAL_PROMPT": true,
+		"HOME":                true,
+		"TMPDIR":              true,
+	}
 )
 
 // ValidLabel reports whether s can be a runner label. It is exported so the runner
@@ -104,6 +118,10 @@ type Job struct {
 	ImageDefinition string
 	// ImageSHA is the digest of ImageDefinition.
 	ImageSHA string
+	// Env is the environment every step of this job runs with, on top of the
+	// image's own. It is where a job opts in to things the runner provides but does
+	// not decide for it, such as the cache mounted at /cache.
+	Env map[string]string
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
 	// Pages, when set, publishes a directory as the repository's site. It is on the
@@ -175,12 +193,13 @@ type rawPages struct {
 }
 
 type rawJob struct {
-	Steps     []rawStep     `yaml:"steps"`
-	RunsOn    rawLabels     `yaml:"runs-on"`
-	Image     string        `yaml:"image"`
-	ImageFile string        `yaml:"image-file"`
-	Artifacts []rawArtifact `yaml:"artifacts"`
-	Pages     *rawPages     `yaml:"pages"`
+	Steps     []rawStep         `yaml:"steps"`
+	RunsOn    rawLabels         `yaml:"runs-on"`
+	Image     string            `yaml:"image"`
+	ImageFile string            `yaml:"image-file"`
+	Artifacts []rawArtifact     `yaml:"artifacts"`
+	Pages     *rawPages         `yaml:"pages"`
+	Env       map[string]string `yaml:"env"`
 }
 
 // rawLabels accepts both spellings of runs-on, because both are the obvious way to
@@ -422,6 +441,39 @@ func Parse(file string, content string) (*Workflow, []string) {
 				continue
 			}
 			job.Artifacts = append(job.Artifacts, Artifact{Path: p, Release: ar.Release})
+		}
+		// The job's own environment. The runner sets a small fixed set (CI,
+		// VOLE_CI, HOME, TMPDIR, GIT_TERMINAL_PROMPT) that the sandbox depends on,
+		// so a workflow cannot replace those: the refusal names the variable rather
+		// than letting docker's last-wins rule silently disagree with the sandbox.
+		if len(jr.Env) > MaxEnv {
+			bad("jobs.%s: %d environment variables, limit %d", id, len(jr.Env), MaxEnv)
+		}
+		names := make([]string, 0, len(jr.Env))
+		for name := range jr.Env {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			value := jr.Env[name]
+			switch {
+			case !envNameRE.MatchString(name):
+				bad("jobs.%s.env: %q is not a variable name (letters, digits and _, not starting with a digit)", id, name)
+				continue
+			case reservedEnv[name]:
+				bad("jobs.%s.env: %s is set by the runner and cannot be replaced", id, name)
+				continue
+			case strings.ContainsAny(value, "\r\n"):
+				bad("jobs.%s.env.%s: the value must be one line", id, name)
+				continue
+			case len(value) > MaxEnvValue:
+				bad("jobs.%s.env.%s: the value is %d bytes, limit %d", id, name, len(value), MaxEnvValue)
+				continue
+			}
+			if job.Env == nil {
+				job.Env = map[string]string{}
+			}
+			job.Env[name] = value
 		}
 		if jr.Pages != nil {
 			where := fmt.Sprintf("jobs.%s.pages.path", id)

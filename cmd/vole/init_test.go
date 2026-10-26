@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -137,6 +138,57 @@ func TestUsageMistakesAreUsageErrors(t *testing.T) {
 	}
 	if err := cmdInit([]string{"surprise"}); err == nil || !isUsageErr(err) {
 		t.Fatalf("init with an argument = %v, want a usage error", err)
+	}
+}
+
+// TestInitWithConfigIsThePackagedFlow: a package ships /etc/vole/vole.toml and
+// lets init create the repository tree and database that file names, rather than
+// inventing a second config beside the data.
+func TestInitWithConfigIsThePackagedFlow(t *testing.T) {
+	root := t.TempDir()
+	cfgPath := filepath.Join(root, "etc", "vole.toml")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "var", "data")
+	shipped := "data_dir = " + strconv.Quote(data) + "\n" +
+		`http_addr = "127.0.0.1:8080"` + "\n" +
+		`ssh_addr = "0.0.0.0:2222"` + "\n"
+	if err := os.WriteFile(cfgPath, []byte(shipped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmdInit([]string{"--config", cfgPath}); err != nil {
+		t.Fatalf("init --config: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "users.db")); err != nil {
+		t.Fatalf("users.db was not created where the config points: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "repos")); err != nil {
+		t.Fatalf("repos directory was not created where the config points: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "etc", "data")); err == nil {
+		t.Fatal("init created data beside the config instead of using data_dir")
+	}
+	got, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != shipped {
+		t.Fatalf("init rewrote the shipped config:\n%s", got)
+	}
+}
+
+// TestInitRefusesTwoInstancePaths: --dir and --config name the same thing, so
+// accepting both would leave the caller guessing which one won.
+func TestInitRefusesTwoInstancePaths(t *testing.T) {
+	dir := t.TempDir()
+	err := cmdInit([]string{"--dir", dir, "--config", filepath.Join(dir, "vole.toml")})
+	if err == nil || !isUsageErr(err) {
+		t.Fatalf("init with --dir and --config = %v, want a usage error", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "vole.toml")); !os.IsNotExist(statErr) {
+		t.Fatalf("a usage mistake created an instance: %v", statErr)
 	}
 }
 

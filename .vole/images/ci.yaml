@@ -1,0 +1,24 @@
+# The image CI runs in. It carries everything the steps call: the Go toolchain
+# (with gcc, so -race works), git and the ssh client and keygen the server tests
+# spawn, and python3 for the link check.
+#
+# The ci user exists for OpenSSH: ssh and ssh-keygen call getpwuid() and exit 255
+# with "No user exists for uid N" when the running uid has no passwd entry, which
+# the server tests hit. The container runs as the host's uid (so the bind-mounted
+# working tree stays writable), so this needs to be that uid: 1000 is what a normal
+# user has on Debian and Ubuntu. A runner whose user has another uid should pass
+# --container-user.
+
+# nfpm is not installed here: the packaging step fetches it at a pinned version, so
+# that a local run and a pushed run execute the same command.
+version: 1
+from: golang:1.27-bookworm
+env:
+  CGO_ENABLED: "1"
+  # Opt in to the cache the runner mounts at /cache. Nothing is cached unless the
+  # job points at it; see docs/runner.md.
+  GOMODCACHE: "/cache/go-mod"
+  GOCACHE: "/cache/go-build"
+run:
+  - apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+  - useradd --uid 1000 --create-home --shell /bin/sh ci

@@ -393,3 +393,61 @@ jobs:
 		t.Fatal("a job with too many labels was accepted")
 	}
 }
+
+// TestJobEnvironment: a job's env is how it opts in to things the runner provides
+// but does not decide, such as the cache at /cache. It is validated like the image
+// definition's env, and it may not replace what the sandbox itself sets.
+func TestJobEnvironment(t *testing.T) {
+	t.Parallel()
+	body := `version: 1
+jobs:
+  test:
+    image: alpine:3.22
+    env:
+      GOCACHE: /cache/go-build
+      GOFLAGS: "-mod=readonly"
+    steps:
+      - run: go test ./...
+`
+	wf, problems := Parse("w.yaml", body)
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	env := wf.Jobs[0].Env
+	if env["GOCACHE"] != "/cache/go-build" || env["GOFLAGS"] != "-mod=readonly" {
+		t.Fatalf("env = %v", env)
+	}
+}
+
+func TestJobEnvironmentIsValidated(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ env, want string }{
+		"bad name":      {"bad-name: x", "is not a variable name"},
+		"leading digit": {"1X: x", "is not a variable name"},
+		"newline":       {"X: \"one\\ntwo\"", "must be one line"},
+		"reserved CI":   {"CI: \"false\"", "set by the runner"},
+		"reserved home": {"HOME: \"/home/ci\"", "set by the runner"},
+		"reserved tmp":  {"TMPDIR: \"/var/tmp\"", "set by the runner"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    env:\n      " + tc.env +
+				"\n    steps:\n      - run: echo hi\n"
+			_, problems := Parse("w.yaml", body)
+			if len(problems) == 0 {
+				t.Fatalf("%s was accepted", tc.env)
+			}
+			if !strings.Contains(strings.Join(problems, "\n"), tc.want) {
+				t.Fatalf("problems = %v; want one mentioning %q", problems, tc.want)
+			}
+		})
+	}
+
+	// A value that is one byte over the limit is refused, not truncated.
+	big := strings.Repeat("x", MaxEnvValue+1)
+	body := "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    env:\n      BIG: " + big +
+		"\n    steps:\n      - run: echo hi\n"
+	if _, problems := Parse("w.yaml", body); len(problems) == 0 {
+		t.Fatal("an oversized value was accepted")
+	}
+}

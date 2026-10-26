@@ -36,6 +36,7 @@ After that, pick the page that matches what you want to do.
 | [Configuration](configuration.md) | Change addresses, limits, and site settings |
 | [Users and access](users-and-access.md) | Add people, manage SSH keys, and set permissions |
 | [Operations](operations.md) | Back up, recover, and clean up an instance |
+| [Packages](packaging.md) | Build, install, and upgrade a `.deb` or `.rpm` |
 | [CLI reference](cli.md) | Look up a command or option |
 
 ## Design

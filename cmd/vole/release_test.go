@@ -15,6 +15,15 @@ import (
 
 func gitRepoWithCommit(t *testing.T) string {
 	t.Helper()
+	// cmdReleaseCreate shells out to `git tag -a`, which needs a committer identity
+	// from config or the environment. Setting it here keeps the test independent of
+	// whether the machine running it has a ~/.gitconfig.
+	for k, v := range map[string]string{
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+	} {
+		t.Setenv(k, v)
+	}
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()

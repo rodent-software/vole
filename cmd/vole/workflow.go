@@ -15,11 +15,27 @@ func workflowUsage() string {
   list    [--dir <path>]                show what each workflow runs on
   run     [--dir <path>] [<workflow>...]  run workflows locally, without a server
           [--job <id>]...                 only jobs with this id
+          [--container-runtime <name>]    docker (default), podman, or nerdctl
+          [--container-network <mode>]    bridge (default here), or none as a runner uses
+          [--container-pull <mode>]       missing (default), always, or never
+          [--container-user <uid:gid>]    user to run as
+          [--container-userns <mode>]     user namespace mode, e.g. keep-id
+          [--cache-size <size>]           cap for the reused job cache (default 5G)
+          [--no-cache]                    run with an empty cache
 
-A local run executes steps in the working tree and stops at the first failure.
-It ignores trigger filters, runs-on, and the job image, publishes no artifacts,
-and deploys no site. The same validator runs in pre-receive, so a file that passes check will
-not be rejected at push time for its contents.`
+A local run executes the steps in the image the workflow names, bound to this
+working tree, and stops at the first failure. That makes it the run CI performs,
+not a rehearsal on whatever this machine has installed, so it needs a container
+runtime. It still ignores trigger filters and runs-on, publishes no artifacts, and
+deploys no site.
+
+Each job gets a cache at /cache, kept under the user cache directory and reused by
+later runs of the same repository and image. As on a runner, nothing is cached
+until the image's env: (or the step) points a tool at /cache; --no-cache mounts it
+and empties it after every job.
+
+The same validator runs in pre-receive, so a file that passes check will not be
+rejected at push time for its contents.`
 }
 
 // cmdWorkflow validates and runs workflow files locally. Validation is the same
@@ -44,7 +60,16 @@ func cmdWorkflow(args []string) error {
 	}
 	specs := []flagSpec{configFlag(), {long: "dir", short: "C"}}
 	if sub == "run" {
-		specs = append(specs, flagSpec{long: "job", short: "j"})
+		specs = append(specs,
+			flagSpec{long: "job", short: "j"},
+			flagSpec{long: "container-runtime"},
+			flagSpec{long: "container-network"},
+			flagSpec{long: "container-pull"},
+			flagSpec{long: "container-user"},
+			flagSpec{long: "container-userns"},
+			flagSpec{long: "cache-size"},
+			flagSpec{long: "no-cache", boolean: true},
+		)
 	}
 	f, err := parseFlags(args, specs...)
 	if err != nil {

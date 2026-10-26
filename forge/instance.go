@@ -172,16 +172,35 @@ func Init(dir string) (string, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(abs, "vole.toml")
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		// Write an absolute data_dir so `serve` works from any working directory.
+	path, err := InitAt(filepath.Join(abs, "vole.toml"))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(path), nil
+}
+
+// InitAt prepares the instance a config file describes and returns that file's
+// absolute path. A missing config is created beside its own data directory, so
+// `init --dir` keeps its one-directory shape. An existing config is used as
+// written, which is how a package ships /etc/vole/vole.toml and still has init
+// create the repositories and roster database it names.
+func InitAt(cfgPath string) (string, error) {
+	abs, err := filepath.Abs(cfgPath)
+	if err != nil {
+		return "", err
+	}
+	// An absolute data_dir lets `serve` run from any working directory.
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(abs); errors.Is(err, os.ErrNotExist) {
 		body := strings.Replace(config.Sample(),
-			`data_dir = "./data"`, fmt.Sprintf("data_dir = %q", filepath.Join(abs, "data")), 1)
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			`data_dir = "./data"`, fmt.Sprintf("data_dir = %q", filepath.Join(filepath.Dir(abs), "data")), 1)
+		if err := os.WriteFile(abs, []byte(body), 0o644); err != nil {
 			return "", err
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.Load(abs)
 	if err != nil {
 		return "", err
 	}

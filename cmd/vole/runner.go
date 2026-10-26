@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/rodent-software/vole/ci/agent"
+	jobcache "github.com/rodent-software/vole/ci/cache"
 )
 
 func runnerUsage() string {
@@ -15,7 +16,8 @@ func runnerUsage() string {
                      [--container-runtime docker|podman|nerdctl]
                      [--container-network none|bridge] [--container-pull missing|always|never]
                      [--container-user uid:gid] [--container-userns mode]
-                     [--container-memory size] [--container-cpus n] [--container-pids n]]
+                     [--container-memory size] [--container-cpus n] [--container-pids n]
+                     [--cache-size size] [--no-cache]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
@@ -55,7 +57,19 @@ Container execution:
   --container-userns   user namespace mode passed to the runtime. Defaults to
            keep-id for rootless Podman so the job tree is writable by this user.
   --container-memory, --container-cpus, --container-pids
-           optional resource limits passed to the runtime.`
+           optional resource limits passed to the runtime.
+
+Job cache:
+  Each job gets a writable directory at /cache, kept under --dir/cache and reused
+  by later jobs of the same repository and image. The runner mounts it and sets no
+  variables: a job opts in by pointing its own at /cache, in the image's env: (for
+  example GOCACHE=/cache/go-build) or in the step. Namespaces are per repository,
+  and contributor branches get their own, so one branch cannot seed another's
+  cache.
+
+  --cache-size  cap for the cache (default 5G). Whole namespaces are evicted,
+           least recently written first, so a cache is never left half-deleted.
+  --no-cache    mount the same directory but empty it after every job.`
 }
 
 func cmdRunner(args []string) error {
@@ -66,6 +80,7 @@ func cmdRunner(args []string) error {
 		flagSpec{long: "container-user"}, flagSpec{long: "container-userns"},
 		flagSpec{long: "container-memory"},
 		flagSpec{long: "container-cpus"}, flagSpec{long: "container-pids"},
+		flagSpec{long: "cache-size"}, flagSpec{long: "no-cache", boolean: true},
 		flagSpec{long: "once", boolean: true})
 	if err != nil {
 		return err
@@ -84,6 +99,13 @@ func cmdRunner(args []string) error {
 			return usagef("--container-pids %q is not a non-negative number", raw)
 		}
 	}
+	cacheMax := int64(0)
+	if raw := f.one("cache-size"); raw != "" {
+		cacheMax, err = jobcache.ParseSize(raw)
+		if err != nil {
+			return usagef("--cache-size %v", err)
+		}
+	}
 	return agent.Run(context.Background(), agent.Options{
 		Remote:           f.one("remote"),
 		Dir:              f.one("dir"),
@@ -98,5 +120,7 @@ func cmdRunner(args []string) error {
 		ContainerMemory:  f.one("container-memory"),
 		ContainerCPUs:    f.one("container-cpus"),
 		ContainerPIDs:    pids,
+		NoCache:          f.has("no-cache"),
+		CacheMaxBytes:    cacheMax,
 	})
 }

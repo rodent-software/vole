@@ -1,0 +1,52 @@
+# nfpm builds both the .deb and the .rpm from this file. The release workflow
+# renders it once per architecture, with VERSION and ARCH supplied:
+#
+#   ARCH=amd64 VERSION=0.2.0 nfpm package -f packaging/nfpm.yaml -p deb -p rpm -t dist
+#
+# See docs/packaging.md.
+name: vole
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: devel
+priority: optional
+maintainer: Keenan Nemetz <keenan.nemetz@gmail.com>
+vendor: Rodent Software
+homepage: https://github.com/rodent-software/vole
+license: Apache-2.0
+description: |
+  A small software forge that lives in your Git repository.
+
+  Code, issues, change requests, approvals, releases, and CI records live in Git.
+  One binary, one config file, no extra services to operate.
+depends:
+  # The server shells out to git for every push, clone, and metadata write.
+  - git
+contents:
+  - src: dist/vole-linux-${ARCH}
+    dst: /usr/bin/vole
+    # nfpm only expands ${...} in a source path when asked to.
+    expand: true
+    file_info:
+      mode: 0755
+  - src: packaging/systemd/vole.service
+    dst: /usr/lib/systemd/system/vole.service
+    file_info:
+      mode: 0644
+  # An operator's edits survive upgrades: rpm gets %config(noreplace), deb gets a
+  # conffile. Changing this file is how you set public_url, pages_domain, or a
+  # different listen address.
+  - src: packaging/vole.toml
+    dst: /etc/vole/vole.toml
+    type: config|noreplace
+  - src: LICENSE
+    dst: /usr/share/doc/vole/LICENSE
+    file_info:
+      mode: 0644
+  - src: NOTICE
+    dst: /usr/share/doc/vole/NOTICE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/scripts/postinstall.sh

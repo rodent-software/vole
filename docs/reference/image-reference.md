@@ -174,6 +174,25 @@ runs each step with `/bin/sh -c` and keeps the container alive between steps. If
 `run` is non-empty, the base image used for `from` must also provide `/bin/sh`,
 because build commands are rendered that way.
 
+Nothing a job writes inside the container survives the run, except what it puts in
+the cache: the runner mounts a directory at `/cache` and sets no variables for it,
+so `env` is where a definition opts in. Point the toolchain's own variables at it
+and its downloads are reused between jobs:
+
+```yaml
+env:
+  GOMODCACHE: "/cache/go-mod"
+  GOCACHE: "/cache/go-build"
+```
+
+A job may also set its own `env`, which is applied after the image's and wins; it
+is the way to point at `/cache` when the image is a registry reference rather than a
+definition. `/tmp` is a memory-backed tmpfs and `HOME` points there for everything
+else; the XDG convention (`XDG_CACHE_HOME: /cache/xdg`) covers tools that follow it.
+See [Runners § Caching](../runner.md#caching).
+Check that anything calling `getpwuid` has a passwd entry for the uid the job runs
+as — see [Runners § How a job runs](../runner.md#how-a-job-runs).
+
 ## Validation and pinning
 
 - `version` must be `1`.

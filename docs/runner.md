@@ -60,10 +60,29 @@ one.
 Container defaults are intentionally closed:
 
 - no network (`--container-network none`); add `bridge` only when a job needs it;
-- read-only root filesystem, with `/tmp` as a writable tmpfs;
 - no capabilities, `no-new-privileges`, and no host mounts except the job tree;
 - no Docker socket, SSH agent, or host environment;
+- `/tmp` is a writable, executable tmpfs (compilers write their output there and
+  run it);
 - the steps run as the runner user's `uid:gid` by default.
+
+The container's own filesystem is writable, and thrown away with the container:
+nothing a job writes there survives the run, and an unprivileged uid cannot write
+the image's root-owned paths anyway. What protects the machine is the mount set —
+the job tree is the only host path a job can see — not the writability of the
+container's own layer.
+
+Because the uid is the runner's own, an image whose tools call `getpwuid` — OpenSSH
+is the common case — needs a passwd entry for that uid, or `ssh` and `ssh-keygen`
+exit with `No user exists for uid N`. Define one in the image definition, or pass
+`--container-user` naming a user the image already has. This is the same container
+`vole workflow run` starts, so an image that fails here fails there too.
+
+The uid decides how immutable the image is. An ordinary user cannot write the
+image's root-owned files, so a job's view of its own toolchain is the one that was
+built. If the runner runs as root (or `--container-user` says so), the job can
+rewrite its own image, and the runner prints a warning at startup: run the runner
+as an unprivileged user.
 
 Use `--container-runtime` to choose `docker`, `podman`, or `nerdctl`. The runner
 user must be able to talk to that runtime; rootless Podman is preferred. Do not
@@ -79,6 +98,64 @@ the runtime's mapping (container root is the runner user) or use a runtime with
 
 The run record names the image, the definition digest when there is one, and the
 runtime, so the run page says what actually executed.
+
+## Caching
+
+A job starts with an empty container, so without help every run downloads its
+dependencies and compiles them again: on this project that is about 23 seconds of
+`go build`/`go vet` that a warm cache turns into one. The runner keeps a directory
+per job and mounts it at `/cache`.
+
+It mounts the directory and sets **no** variable that points at it. Which tool uses
+`/cache`, and therefore whether a job shares state with the job before it, is the
+repository's decision. A runner that guessed would be making a claim about a
+toolchain it does not test, and a job that wants no shared state would have to
+defend against a default it never asked for.
+
+Opt in where the environment already lives — the image definition:
+
+```yaml
+# .vole/images/ci.yaml
+version: 1
+from: golang:1.27-bookworm
+env:
+  GOMODCACHE: "/cache/go-mod"
+  GOCACHE: "/cache/go-build"
+```
+
+or per job, which works for a registry image too:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    env:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+    steps:
+      - run: go test ./...
+```
+
+The variables for the common toolchains are the tools' own; there is nothing
+Vole-specific to learn. `GOMODCACHE`/`GOCACHE` for Go, `CARGO_HOME`,
+`npm_config_cache`, `PIP_CACHE_DIR`, `MAVEN_ARGS`/`-Dmaven.repo.local`,
+`GRADLE_USER_HOME`, `NUGET_PACKAGES`, `PUB_CACHE`, `COMPOSER_CACHE_DIR`,
+`CCACHE_DIR`, and `XDG_CACHE_HOME` for anything that follows the XDG convention.
+An image that sets none of them gets an empty directory and no behaviour change.
+
+The cache lives under `--dir/cache`, keyed by repository, trust, and image:
+`<dir>/cache/<repo>/<direct|contrib>/<image>`. The parts matter. A cache is shared
+mutable state: a repository never sees another's, and a contributor branch gets its
+own namespace, so a branch nobody has vouched for cannot seed the cache a protected
+branch builds into. The image is part of the key so a cache built with one
+toolchain is not consumed by another.
+
+Namespaces are evicted whole and least-recently-written first, so a cache is never
+left half-deleted — a Go module cache missing one file is a checksum error deep in
+a build rather than a download. `--cache-size` caps the total (5G by default) and
+the runner trims at startup and after each job. `--no-cache` keeps nothing
+between jobs: the directory is still mounted — an image that points at `/cache`
+has to work either way — but it is emptied after every job.
 
 ## Who can run jobs and report results
 

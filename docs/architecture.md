@@ -108,7 +108,10 @@ parts of Vole without running the `vole` command.
 | `forge` | Instance setup and administration |
 | `forge/config`, `forge/identity`, `forge/access`, `forge/repo`, `forge/index`, `forge/session` | Settings, accounts, permissions, repositories, search, and browser sessions |
 | `metadata` | Issues, requests, releases, comments, approvals, and validation |
-| `ci` | Workflow validation and the job queue; `ci/agent` is the embeddable runner |
+| `ci` | Workflow validation and the job queue |
+| `ci/agent` | The embeddable runner: leasing, execution, and reporting |
+| `ci/container` | The container a job runs in, shared by the runner and `vole workflow run` |
+| `ci/cache` | The per-repository job cache: namespaces, environment, and eviction |
 | `server` | Network listeners and web pages, with adapters for SSH, Git HTTP, sites, and hooks |
 
 `cmd/vole` is only the command-line front end. Logic shared by more than one

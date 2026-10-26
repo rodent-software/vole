@@ -94,6 +94,8 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	// Env is the job's declared environment, pinned when the run was queued.
+	Env map[string]string `json:"env,omitempty"`
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
@@ -231,6 +233,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA,
+				Env:      run.Env,
 				Tag:      run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {

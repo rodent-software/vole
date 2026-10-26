@@ -1,0 +1,102 @@
+# Packages
+
+A release can be installed with the system package manager instead of unpacking a
+tarball. Pushing an annotated tag builds the `.deb` and the `.rpm` for `amd64` and
+`arm64` and attaches them to the release page; nothing is published anywhere else.
+
+```sh
+dpkg -i vole_0.2.0-1_amd64.deb       # Debian, Ubuntu
+dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, Rocky
+```
+
+There is no apt or dnf repository and no signature on these files yet. Each release
+page also carries `SHA256SUMS`; compare it before installing.
+
+## What the package installs
+
+| Path | What it is |
+|---|---|
+| `/usr/bin/vole` | The binary, built from the tag with `vole version` set to it |
+| `/usr/lib/systemd/system/vole.service` | The unit, with hardening and a `/var/lib/vole` state directory |
+| `/etc/vole/vole.toml` | Configuration, marked as a conffile so your edits survive upgrades |
+| `/usr/share/doc/vole/` | `LICENSE` and `NOTICE` |
+| `/var/lib/vole/data` | The instance: repositories, databases, stores, host key, audit log |
+
+The package creates the `vole` service account and runs `vole admin init` against
+the shipped config. It does not create an administrator and does not enable the
+service: who may administer the instance is the operator's decision, not the
+package's.
+
+The shipped config listens on `0.0.0.0:2222` for SSH and `127.0.0.1:8080` for the
+web. Open 2222 in the firewall, terminate TLS in a proxy in front of 8080, and set
+`public_url` before anyone signs in with a passkey. See
+[Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
+
+## First steps after install
+
+```sh
+vole admin --config /etc/vole/vole.toml user create you --key ~/.ssh/id_ed25519.pub
+vole admin --config /etc/vole/vole.toml repo create demo --owner you
+vole admin --config /etc/vole/vole.toml acl default demo read
+systemctl enable --now vole
+```
+
+Run admin commands as the `vole` user or with `--config /etc/vole/vole.toml`; the
+service account owns the files they write. A command that writes as the wrong user
+leaves state the service cannot open, so prefer:
+
+```sh
+sudo -u vole vole admin --config /etc/vole/vole.toml user list
+```
+
+## Upgrading
+
+`users.db` is migrated in place the first time a newer binary opens it, and the
+migration cannot be rolled back. Back up before upgrading:
+
+```sh
+sudo -u vole vole admin --config /etc/vole/vole.toml user backup /var/lib/vole/users.db.bak
+sudo cp /var/lib/vole/data/ssh_host_ed25519_key /var/lib/vole/ssh_host_ed25519_key.bak
+```
+
+Then install the new package. See [Operations](operations.md) for what else is
+worth copying.
+
+## How the release is built
+
+`.vole/workflows/release.yaml` runs on a `v*` tag and does three things: it runs
+the tests, it cross-compiles the binary for both architectures, and it packages
+each one with [nfpm](https://nfpm.goreleaser.com) from `packaging/nfpm.yaml`. The
+`.deb`, the `.rpm`, the plain binaries, and `SHA256SUMS` are attached to the tag's
+release with `release: true`, so they appear on the release page like any other
+attached file.
+
+Two requirements on the runner:
+
+- **Network.** `go build` fetches modules, and the packaging step fetches a pinned
+  `nfpm`, and a job container has none unless the runner was started with
+  `--container-network bridge`. The image build already needs the network; it
+  installs `git` (see `.vole/images/release.yaml`).
+- **Nothing else.** The binaries are cross-compiled, so any runner that can start a
+  Linux container produces the same four packages.
+
+Reproduce a release locally without a runner, from the tag:
+
+```sh
+git switch --detach v0.2.0
+go run ./cmd/vole workflow run release
+```
+
+That runs the steps in your working tree as a check of the commands. It does not
+publish the artifacts. The packaging step fetches nfpm itself with a pinned
+`go run`, so there is no tool to install first — only Go and the network.
+
+The version comes from `git describe --tags --exact-match`, so a checkout with no
+tag stops before building anything.
+
+## The package definition is checked on every push
+
+The CI workflow (`.vole/workflows/ci.yaml`) builds one architecture and packages
+it with the same `packaging/nfpm.yaml` on every branch push. A broken definition,
+install path, or unit file therefore fails the push that broke it, instead of the
+tag that cannot be rebuilt.

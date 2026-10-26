@@ -82,6 +82,7 @@ never confirms that it is there.
 | Publish a release | [Releases](docs/releases.md) |
 | Host a website from a repository | [Sites](docs/sites.md) |
 | Back up or recover an instance | [Operations](docs/operations.md) |
+| Install a `.deb` or `.rpm` | [Packages](docs/packaging.md) |
 
 Reference: [CLI commands](docs/cli.md) · [Architecture](docs/architecture.md)
 
@@ -91,8 +92,15 @@ Full index: [docs/README.md](docs/README.md).
 
 ```sh
 go test ./...
-./scripts/ci.sh          # everything CI runs, before you push
+vole workflow run ci     # everything CI runs, before you push
 ```
+
+The checks live in [`.vole/workflows/ci.yaml`](.vole/workflows/ci.yaml), so the
+workflow and `vole workflow run ci` cannot drift apart: a local run executes the
+steps in the same image, so it needs a container runtime (Docker, Podman, or
+nerdctl) rather than the tools installed on your `PATH`. The workflow needs network
+for module downloads, which is why the runner that takes it is started with
+`--container-network bridge`; the local run defaults to the same network.
 
 Vole is also usable as a Go library. See
 [Architecture § Using Vole as a library](docs/architecture.md#using-vole-as-a-library).

@@ -28,7 +28,7 @@ end option parsing. Options may appear before or after arguments. `vole help
 ## Instance
 
 ```sh
-vole admin init [--dir <path>]
+vole admin init [--dir <path> | --config <path>]
 vole serve [--config <path>] [--log debug]
 vole version
 ```
@@ -179,12 +179,19 @@ vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--la
             [--container-runtime <name>] [--container-network none|bridge]
             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
+            [--cache-size <size>] [--no-cache]
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
 vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
+            [--container-runtime <name>]
+            [--container-network none|bridge] [--container-pull missing|always|never]
+            [--container-user <uid:gid>] [--container-userns <mode>]
+            [--cache-size <size>] [--no-cache]
 ```
 
-`workflow run` executes steps in the working tree, with no server or runner. See
+`workflow run` executes steps in the working tree, in the job's image, with no
+server or runner. It needs a container runtime; there is no host mode. Both it and
+`vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). See
 [Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
 
 ## Internal

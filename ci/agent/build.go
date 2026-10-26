@@ -17,13 +17,14 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/ci"
+	"github.com/rodent-software/vole/ci/container"
 )
 
 const imageBuildTimeout = 30 * time.Minute
 
 // resolveImage returns the reference to run. A registry image is used as written;
 // an image-file definition is built locally and cached under a digest tag.
-func (s *runnerSession) resolveImage(job *runnerJob, cfg containerConfig, log *strings.Builder, lease time.Duration) (string, error) {
+func (s *runnerSession) resolveImage(job *runnerJob, box runnerBox, log *strings.Builder, lease time.Duration) (string, error) {
 	if job.ImageFile == "" {
 		if err := ci.ValidImageRef(job.Image); err != nil {
 			return "", fmt.Errorf("the job image: %w", err)
@@ -36,8 +37,8 @@ func (s *runnerSession) resolveImage(job *runnerJob, cfg containerConfig, log *s
 	if job.ImageSHA == "" {
 		return "", fmt.Errorf("image-file %q has no definition digest", job.ImageFile)
 	}
-	tag := imageTag(job)
-	if cfg.pull != "always" && imageExists(cfg.runtime, tag) {
+	tag := container.ImageTag(job.ImageFile, job.ImageSHA)
+	if box.Pull != "always" && container.Exists(box.Runtime, tag) {
 		fmt.Fprintf(log, "image-file %s: using cached %s\n", job.ImageFile, tag)
 		return tag, nil
 	}
@@ -57,14 +58,14 @@ func (s *runnerSession) resolveImage(job *runnerJob, cfg containerConfig, log *s
 
 	args := []string{"build", "-t", tag, "-f", filepath.Join(dir, "Dockerfile"), dir}
 	switch {
-	case cfg.pull == "always" && cfg.runtime == "podman":
+	case box.Pull == "always" && box.Runtime == "podman":
 		args = append(args, "--pull=always")
-	case cfg.pull == "always":
+	case box.Pull == "always":
 		args = append(args, "--pull")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), imageBuildTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, cfg.runtime, args...)
+	cmd := exec.CommandContext(ctx, box.Runtime, args...)
 	code, out, lost := s.runCommand(ctx, cmd, job.ID, lease, nil)
 	log.WriteString(out)
 	if lost {
@@ -76,21 +77,9 @@ func (s *runnerSession) resolveImage(job *runnerJob, cfg containerConfig, log *s
 	if code != 0 {
 		return "", fmt.Errorf("building image-file %q exited %d", job.ImageFile, code)
 	}
-	if !imageExists(cfg.runtime, tag) {
+	if !container.Exists(box.Runtime, tag) {
 		return "", fmt.Errorf("building image-file %q produced no image tagged %s", job.ImageFile, tag)
 	}
 	fmt.Fprintf(log, "\nimage-file %s: built %s\n", job.ImageFile, tag)
 	return tag, nil
-}
-
-func imageTag(job *runnerJob) string {
-	sha := job.ImageSHA
-	if len(sha) > 16 {
-		sha = sha[:16]
-	}
-	return "vole/image-file:" + job.ImageFile + "-" + sha
-}
-
-func imageExists(runtime, ref string) bool {
-	return exec.Command(runtime, "image", "inspect", ref).Run() == nil
 }

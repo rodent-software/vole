@@ -84,14 +84,19 @@ type Run struct {
 	// ReleaseArtifacts are the subset of the patterns that publish to the tag's
 	// release as well as being this run's outputs.
 	ReleaseArtifacts []string
-	Status           string
-	Attempts         int
-	LeaseOwner       string
-	LeaseUntil       time.Time
-	Created          time.Time
-	Started          time.Time
-	Finished         time.Time
-	ExitCode         int
+	// Env is the environment the job declared, pinned when the run was queued. It is
+	// delivered to the runner with the lease so a step sees exactly what the pushed
+	// workflow asked for, including a cache path the runner mounted but did not pick
+	// for it.
+	Env        map[string]string
+	Status     string
+	Attempts   int
+	LeaseOwner string
+	LeaseUntil time.Time
+	Created    time.Time
+	Started    time.Time
+	Finished   time.Time
+	ExitCode   int
 	// Log is a log held as text in the queue row. Nothing writes it any more: a
 	// log is uploaded to the object store by the runner that wrote it, because the
 	// account that produced the bytes is the one that can attest to them. The
@@ -163,7 +168,8 @@ CREATE TABLE IF NOT EXISTS runs (
   image_file       TEXT NOT NULL DEFAULT '',
   image_definition TEXT NOT NULL DEFAULT '',
   image_sha        TEXT NOT NULL DEFAULT '',
-  runtime          TEXT NOT NULL DEFAULT ''
+  runtime          TEXT NOT NULL DEFAULT '',
+  env              TEXT NOT NULL DEFAULT '{}'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
 -- run_labels is the machine a queued job asks for, pinned at enqueue like the steps and
@@ -261,6 +267,7 @@ CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);`)
 		`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 	} {
@@ -323,6 +330,10 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	env, err := json.Marshal(r.Env)
+	if err != nil {
+		return false, err
+	}
 	// The row and its labels are one fact: a run that exists with no labels would be
 	// leasable by a machine the job never asked for. Hence the transaction.
 	tx, err := s.db.Begin()
@@ -333,12 +344,12 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 artifacts, release_artifacts, pages_path, env, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.Job, string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, r.Status, r.Created.Unix())
+		string(arts), string(rel), r.PagesPath, string(env), r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -1064,7 +1075,7 @@ const logOIDExpr = `COALESCE((SELECT oid FROM run_logs WHERE run_id = runs.id OR
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -1073,7 +1084,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -1097,7 +1108,7 @@ func Key(workflow, job string) string { return workflow + "\x00" + job }
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -1266,8 +1277,8 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 			 artifacts, release_artifacts, pages_path, status, attempts, lease_owner, lease_until,
 			 created, started, finished, exit_code, log, log_oid, os, arch,
-			 image, image_file, image_definition, image_sha, runtime)
-			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?)`,
+			 image, image_file, image_definition, image_sha, runtime, env)
+			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?,'{}')`,
 			runID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
 			rec.WorkflowSHA, rec.Job, rec.StepsSHA, StatusOf(rec.Exit), rec.Attempt,
 			finished, finished, rec.Exit, logOID, rec.OS, rec.Arch,
@@ -1290,12 +1301,18 @@ func scanRun(row scannable) (*Run, error) {
 	var steps, artifacts, releaseArtifacts string
 	var tagAnnotated int
 	var leaseUntil, created, started, finished int64
+	var env string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env); err != nil {
 		return nil, err
+	}
+	if env != "" {
+		if err := json.Unmarshal([]byte(env), &r.Env); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad environment: %w", r.ID, err)
+		}
 	}
 	r.TagAnnotated = tagAnnotated != 0
 	if releaseArtifacts != "" {

@@ -97,6 +97,7 @@ letter. At least one job is required.
 | `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
+| `env` | mapping | no | none | Environment every step of the job runs with. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
@@ -165,6 +166,39 @@ with a letter or digit.
 
 See [Runners § Start a runner](../runner.md#start-a-runner) for how a machine
 advertises labels.
+
+### `env`
+
+Environment variables for every step of the job, on top of the image's own. Later
+values win, so a job can change something its image set:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    env:
+      GOCACHE: /cache/go-build
+      GOFLAGS: "-mod=readonly"
+    steps:
+      - run: go test ./...
+```
+
+| Constraint | Value |
+|---|---|
+| Maximum entries | 64 |
+| Key syntax | `^[A-Za-z_][A-Za-z0-9_]*$` |
+| Maximum value size | 8 KiB |
+| Line endings | Values must be one line; `CR`/`LF` are rejected |
+
+`CI`, `VOLE_CI`, `GIT_TERMINAL_PROMPT`, `HOME` and `TMPDIR` are set by the runner and
+cannot be replaced: the sandbox depends on them, so the push that tries is refused
+rather than silently disagreeing with it.
+
+This is how a job opts in to something the runner provides but does not decide for
+it. The job cache is the one that matters today: the runner mounts a directory at
+`/cache` and sets no variable for it, so pointing `GOCACHE` (or `CARGO_HOME`, or
+`npm_config_cache`) there is what makes the cache shared. See
+[Runners § Caching](../runner.md#caching).
 
 ### `steps`
 
@@ -261,7 +295,7 @@ longer the newest commit on its branch. See [Workflows § Publish a website](../
 - The commit, workflow blob, and image definition are pinned when a run is queued.
   Later edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
-  A local run ignores `on.push`, `runs-on`, and the image.
+  A local run executes in the job's image and ignores `on.push` and `runs-on`.
 
 ## Complete example
 
@@ -275,6 +309,9 @@ jobs:
   test:
     runs-on: [linux, arm64]
     image: golang:1.27-bookworm@sha256:...
+    env:
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
     steps:
       - name: unit tests
         run: go test ./...

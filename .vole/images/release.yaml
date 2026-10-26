@@ -1,0 +1,13 @@
+# The image a release build runs in. Pinned so a tag built twice builds the same
+# way. It needs no packaging tools of its own: the steps fetch a pinned nfpm, which
+# is also what makes `vole workflow run release` work locally.
+version: 1
+from: golang:1.27-bookworm
+env:
+  CGO_ENABLED: "0"
+  # Opt in to the runner's cache mount, so a tag build reuses what CI already
+  # downloaded and compiled.
+  GOMODCACHE: "/cache/go-mod"
+  GOCACHE: "/cache/go-build"
+run:
+  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
