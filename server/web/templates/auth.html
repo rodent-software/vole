@@ -3,14 +3,14 @@
 {{if not .Enabled}}
 <div class="auth">
   <div class="card">
-    <h1>Log in</h1>
+    <h1>Sign in</h1>
     <p class="muted">{{.Reason}}</p>
   </div>
 </div>
 {{else}}
 <form class="auth" data-auth="login" data-next="{{.Next}}">
   <div class="card form-card">
-    <h1>Log in</h1>
+    <h1>Sign in</h1>
     <label>Account name
       <input type="text" name="username" autocomplete="username webauthn" required autofocus>
     </label>
@@ -18,7 +18,7 @@
     {{if .Registration}}
     <p class="muted">No account yet? <a href="/register">Create one</a>.</p>
     {{else}}
-    <p class="muted">No account yet? Ask an administrator for a one-time enrollment link.</p>
+    <p class="muted">No account yet? Ask an instance admin for a one-time enrollment link.</p>
     {{end}}
   </div>
   <div class="form-actions"><button type="submit">Use a passkey</button></div>
@@ -69,7 +69,7 @@
     {{end}}
     {{else}}
     <h1>Enrollment link</h1>
-    <p class="error">This enrollment link is invalid or has expired. Ask an administrator for a new one.</p>
+    <p class="error">This enrollment link is invalid or has expired. Ask an instance admin for a new one.</p>
     {{end}}
   </div>
 </div>

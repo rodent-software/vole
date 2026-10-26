@@ -63,7 +63,7 @@ your change on top of theirs and tries again.
 
 ## From the browser
 
-When browser login is enabled (see [Users and access](users-and-access.md#browser-sign-in)),
+When browser sign-in is enabled (see [Accounts and access](accounts-and-access.md#browser-sign-in)),
 a signed-in contributor or maintainer can open an issue or comment from the
 repository's issue page. The author is the account whose passkey opened the
 session; the form cannot choose a different name. The change is written with the

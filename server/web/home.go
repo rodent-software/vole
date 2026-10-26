@@ -5,7 +5,7 @@ package web
 // The landing page answers three questions in one screen: what this forge is,
 // what is in it, and what happened lately. Repositories are the main column; the
 // merged feed is a rail beside them. Both come from one read per repository, so
-// listing a project does not cost a second walk over its history.
+// listing a repository does not cost a second walk over its history.
 
 import (
 	"net/http"
@@ -46,7 +46,7 @@ type homeVitals struct {
 	LastActivity time.Time
 }
 
-// repoCard is one repository in the project grid. It is a summary of the same
+// repoCard is one repository in the repository grid. It is a summary of the same
 // activity feed the rail uses, not a second source of truth.
 type repoCard struct {
 	Name        string
@@ -88,8 +88,8 @@ type instanceActivityData struct {
 }
 
 // IndexPage serves GET /{$}: the landing page, or repository search results when
-// q is set. Search results reuse the project cards so a match looks like a
-// project rather than a table row.
+// q is set. Search results reuse the repository cards so a match looks like a
+// repository rather than a table row.
 func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	entries, err := w.visibleRepos(r, query)
@@ -334,7 +334,7 @@ func (w *Web) homeVitals(r *http.Request, entries []index.Entry, events []activi
 func (w *Web) instanceInfo(_ *http.Request) instanceInfo {
 	info := instanceInfo{
 		Name:    "Vole",
-		Tagline: "Code, issues, changes, and CI, hosted here.",
+		Tagline: "Code, issues, change requests, and CI, hosted here.",
 	}
 	if w.Cfg != nil {
 		if v := strings.TrimSpace(w.Cfg.InstanceName); v != "" {

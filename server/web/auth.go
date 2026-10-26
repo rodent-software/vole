@@ -56,11 +56,11 @@ func (a *Auth) Enabled() bool { return a != nil && a.WA != nil }
 // make a misconfigured proxy an authentication bypass.
 func newAuth(cfg *config.Config) (*Auth, error) {
 	if strings.TrimSpace(cfg.PublicURL) == "" {
-		return &Auth{Disabled: "set public_url to an https URL to enable browser login"}, nil
+		return &Auth{Disabled: "set public_url to an https URL to enable browser sign-in"}, nil
 	}
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return &Auth{Disabled: "browser login needs public_url to be an https URL"}, nil
+		return &Auth{Disabled: "browser sign-in needs public_url to be an https URL"}, nil
 	}
 	rpID := strings.ToLower(u.Hostname())
 	if rpID == "" {
@@ -291,7 +291,7 @@ func (w *Web) securityHeaders(rw http.ResponseWriter) {
 func (w *Web) enabled() bool { return w.Auth != nil && w.Auth.Enabled() }
 
 // registrationEnabled is a policy switch on top of passkey availability: an
-// instance can have browser login without accepting new accounts.
+// instance can have browser sign-in without accepting new accounts.
 func (w *Web) registrationEnabled() bool {
 	return w.enabled() && w.Cfg != nil && w.Cfg.OpenRegistration
 }
@@ -410,7 +410,7 @@ func (w *Web) requireHTMLUser(rw http.ResponseWriter, r *http.Request) (*princip
 func (w *Web) requireAPIUser(rw http.ResponseWriter, r *http.Request) (*principal, bool) {
 	pr := w.principal(r)
 	if pr == nil {
-		writeJSONError(rw, http.StatusUnauthorized, "log in first")
+		writeJSONError(rw, http.StatusUnauthorized, "sign in first")
 		return nil, false
 	}
 	return pr, true

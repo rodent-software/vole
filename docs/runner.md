@@ -102,8 +102,8 @@ runtime, so the run page says what actually executed.
 ## Caching
 
 A job starts with an empty container, so without help every run downloads its
-dependencies and compiles them again: on this project that is about 23 seconds of
-`go build`/`go vet` that a warm cache turns into one. The runner keeps a directory
+dependencies and compiles them again: in this repository that is about 23 seconds
+of `go build`/`go vet` that a warm cache turns into one. The runner keeps a directory
 per job and mounts it at `/cache`.
 
 It mounts the directory and sets **no** variable that points at it. Which tool uses

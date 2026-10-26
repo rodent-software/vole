@@ -1,7 +1,7 @@
 package web
 
 // Instance administration is split across the surfaces it belongs to: accounts
-// live on their own Users page in the top navigation, and a repository's access
+// live on their own Accounts page in the top navigation, and a repository's access
 // rules are part of that repository's Settings page. An instance admin has the
 // Admin role on every repository, so they can administer Settings there too.
 

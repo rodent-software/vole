@@ -2,7 +2,7 @@
 
 A workflow describes what CI runs: which branches and tags trigger it, which
 steps each job executes, and what it publishes. Machines and execution belong to
-[runners](runner.md); this page is about the project side.
+[runners](runner.md); this page is about the repository side.
 
 For every field, limit, and default, see the [Workflow reference](reference/workflow-reference.md).
 
@@ -128,8 +128,8 @@ without an image definition.
 ## Contributor branches
 
 A push to `refs/heads/contrib/<name>/...` queues no work by itself. Those
-branches contain code from outside the project's maintainer group, and running a
-workflow executes it on a runner. CI is held until a maintainer or admin opens the
+branches contain code from outside the repository's maintainer group, and running
+a workflow executes it on a runner. CI is held until a maintainer or admin opens the
 change request for the branch and chooses **Allow CI** there.
 
 The approval is keyed by the exact commit, not by the branch. A new commit or a

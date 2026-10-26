@@ -73,7 +73,7 @@ vole admin acl default demo read
 ```
 
 Once you have an instance admin, the same commands work from another machine
-with `--remote`. See [Users and access](users-and-access.md#remote-administration).
+with `--remote`. See [Accounts and access](accounts-and-access.md#remote-administration).
 
 ## Start Vole
 
@@ -119,7 +119,7 @@ vole issue new --title "Docs are blank" -m "The index page renders nothing."
 ## Where to go next
 
 - [Configuration](configuration.md) — change addresses, limits, and the public URL.
-- [Users and access](users-and-access.md) — invite teammates and set permissions.
+- [Accounts and access](accounts-and-access.md) — create accounts and set permissions.
 - [Workflows](workflows.md) — add a workflow and run your first build.
 - [Runners](runner.md) — start a machine that executes the work.
 - [Sites](sites.md) — publish a website from a repository.

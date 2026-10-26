@@ -243,7 +243,7 @@ ssh_addr = "127.0.0.1:2222"
 
 # What the landing page calls this forge. Empty uses "Vole" and a neutral line.
 # instance_name = "Acme Forge"
-# instance_tagline = "Code, issues, changes, and CI for the Acme team."
+# instance_tagline = "Code, issues, change requests, and CI for the Acme team."
 
 # Development only: sign loopback browser requests in as this account. Refused
 # unless http_addr is a loopback address. Never enable this on a shared instance.

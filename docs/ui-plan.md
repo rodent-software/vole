@@ -28,7 +28,7 @@ deliberately rather than by drift.
 
 Global bar (slim): `vole` · `Runners` · `Activity` · search · account menu. The
 wordmark is home, so there is no separate Repositories link. The account menu
-carries Account, Admin for instance admins, Status, and Log out; the current
+carries Account, Admin for instance admins, Status, and Sign out; the current
 destination is marked. Search is a field on wide screens and takes its own row
 on narrow ones.
 
@@ -37,7 +37,7 @@ tabs at the home-page header scale, with a lock for a private repository or a
 globe for a public one. The tab's own header is a smaller section title because
 the tabs, not the page, are the navigation. The tabs are:
 
-`Overview` · `Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
+`Overview` · `Activity` · `Code` · `Issues` · `Change requests` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
 destinations; here the repository has seven and the global bar has two, and they
@@ -51,7 +51,7 @@ action lives.
 
 The repository tab opens Overview: README in the main column; recent commits,
 recent runs, releases, contributors, languages, and size in the sidebar. Activity is the
-chronological feed: issues, changes, comments, and releases with type filters. Code is an editor-style browser: a persistent tree on the left and the
+chronological feed: issues, change requests, comments, and releases with type filters. Code is an editor-style browser: a persistent tree on the left and the
 open file in the large right-hand pane; file and folder links swap only that pane
 through HTMX. Markdown opens as source; a Source/Preview toggle renders it at full
 pane width. The branch crumb returns to the Code overview rather than opening a
@@ -65,7 +65,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 ### Global
 
 - done — repository list (`/`)
-- done — login, registration, enrollment link
+- done — sign-in, registration, enrollment link
 - done — account (name, keys, passkeys, sessions)
 - done — runners and queue
 - done — styled 404 page everywhere, including missing detail resources and
@@ -74,14 +74,14 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   recovered into it, and the detail is logged rather than rendered
 - done — search across visible repositories, by name and description, from the
   chrome on every page
-- done — landing page at `/`: instance identity, project cards with top
-  language, last commit, issue/change counts, and latest release, with a short
+- done — landing page at `/`: instance identity, repository cards with top
+  language, last commit, issue/change-request counts, and latest release, with a short
   activity rail beside them
 - done — instance-wide activity feed at `/activity`, merged from every
   repository the viewer can read, with the repository named on each event, a
   type filter, and 50-event pages
-- done — instance admin: repository creation and access rules, users,
-  invitations, admin grants, keys, and sessions
+- done — instance admin: repository creation and access rules, accounts,
+  enrollment links, admin grants, keys, and sessions
 - done — health/status page at `/status`; `/healthz` stays the plain-text probe
 
 ### Repository
@@ -90,12 +90,12 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   line numbers, raw, markdown source with an explicit full-width preview
 - done — commit history, commit view, parent links, diff
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
-- done — changes list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen
+- done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen
 - done — releases list/detail, artifacts, archives
 - done — locks
 - done — run detail, log, artifacts
 - done — runs list per repository (`/r/{name}/runs`) with status filters
-- done — repository activity feed on `/r/{name}/activity`: issues, changes,
+- done — repository activity feed on `/r/{name}/activity`: issues, change requests,
   comments, releases, type filters, and HTMX fragment updates
 - done — activity events from metadata-log state changes (closed/reopened),
   actor filter, and assignee filter
@@ -126,23 +126,24 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 ## Slice order
 
 1. ~~**Foundations**~~ — embedded template files, tokenised CSS, slim shell,
-   repo tabs, styled 404 and 500.
+   repository tabs, styled 404 and 500.
 2. **Code browsing** — done: overview/code split, stats, contributors, runs
    list, editor-style tree, HTMX navigation, line-numbered blobs, commit/diff,
    syntax highlighting.
-3. **Issues and changes** — done: list/detail layout, composer, filters,
+3. **Issues and change requests** — done: list/detail layout, composer, filters,
    close/reopen, discussion, label/assignee triage, writing inline review
    comments.
 4. **Activity and settings** — done: repository activity feed with state
-   changes and actor/assignee filters, repository settings (description, default
+   change requests and actor/assignee filters, repository settings (description, default
    branch, visibility, danger zone), and the instance-admin access section on the
    same Settings page.
 5. **Instance admin** — done: repository create at `/repos/new`, access rules on
    each repository's Settings tab, rename/delete for repository admins, and
-   `/users` for invitations, admin grants, retirement, keys, and sessions.
+   `/users` for accounts, enrollment links, admin grants, retirement, keys, and
+   sessions.
 6. **CI** — done: workflow/job list, cancel a queued run, rerun a finished
    one as another attempt.
-7. **Polish** — done: repository search, code search, issue/change pagination,
+7. **Polish** — done: repository search, code search, issue/change-request pagination,
    empty states, a light token block, skip link, focus-visible outlines, and
    narrow-screen table handling. Remaining: a deliberate responsive and
    accessibility audit at 1440/1024/390 px with a real browser.
@@ -158,7 +159,7 @@ every page. Interactions are converted one flow at a time:
   visible save button.
 - done — change approval updates the sidebar, comments update the discussion
   fragment, and close/reopen are page actions.
-- done — Issues and Changes filters swap their list fragment and push the URL.
+- done — Issues and Change requests filters swap their list fragment and push the URL.
 - done — repository activity feed swaps its event fragment for type filters and
   pushes the URL.
 - done — diff lines open an anchored composer in place; posted anchors are
@@ -173,33 +174,33 @@ from the server, it does not manage client-side chip state or credential APIs.
 
 ## Activity feed
 
-No notification table and no per-user inbox. The feed is derived from Git, the
+No notification table and no per-account inbox. The feed is derived from Git, the
 metadata branch, tags, and the run queue. Events carry a type, time, actor,
-title, link, and (for issue/change events) assignees, so the same feed can be
+title, link, and (for issue/change-request events) assignees, so the same feed can be
 filtered by actor and assignee.
 
-Repository feed is done on `/r/{name}/activity`; Overview stays the project
+Repository feed is done on `/r/{name}/activity`; Overview stays the repository
 summary. The instance feed is `/activity`, over visible repositories, with the
 repository named on each event, a type filter, and 50-event pages. The landing
-page shows the ten most recent events as a rail beside the project grid, because
-a forge's front door should show its projects first. State changes such as closed and reopened
+page shows the ten most recent events as a rail beside the repository grid,
+because a forge's front door should show its repositories first. State changes such as closed and reopened
 come from the metadata branch log, which carries a canonical
 `issue: <id> <state>` and `request: <id> <state>` subject. The feed covers
-issues, changes, comments, approvals, state changes, and releases. Commits and
+issues, change requests, comments, approvals, state changes, and releases. Commits and
 CI runs are not events: the overview and the runs tab already show them.
 
 ## Admin scope
 
 Instance admin covers the operations that used to be CLI-only:
 
-- users: create by invitation, retire, grant/revoke admin; inspect/revoke keys
-  and sessions
+- accounts: create with an enrollment link, retire, grant/revoke admin;
+  inspect/revoke keys and sessions
 - repositories: create, rename, delete
 - per-repository ACL: set roles, default role, approvals, checks, runners
 
-The Users page will not ask an admin to paste a user's SSH key. Account creation
-uses the existing `identity.CreateWithInvite` path and returns a one-time
-enrollment link; browser auth must be enabled for that link to work.
+The Accounts page will not ask an admin to paste an account's SSH key. Account
+creation uses the existing `identity.CreateWithInvite` path and returns a
+one-time enrollment link; browser sign-in must be enabled for that link to work.
 
 Repository admins still own repository settings (description, default branch,
 visibility, danger zone). Instance admins see an additional access section on the
@@ -207,8 +208,8 @@ same Settings page: roles, the default role, approvals, checks, and runners.
 Repository creation stays an instance-admin operation, but it is a standalone
 page reached from the home page rather than a repository-list admin screen.
 
-Accounts live at `/users`, reached from a Users item in the top navigation that
-is shown only to instance admins. Every admin write uses the existing stores,
+Accounts live at `/users`, reached from an Accounts item in the top navigation
+that is shown only to instance admins. Every admin write uses the existing stores,
 CSRF, and the audit log; the web is a second surface over the same operations,
 not a second implementation.
 

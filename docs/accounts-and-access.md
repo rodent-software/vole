@@ -1,4 +1,4 @@
-# Users and access
+# Accounts and access
 
 Vole has no password database. An account has two kinds of credential:
 
@@ -23,8 +23,8 @@ point at a different person.
 
 Account data lives in `data/users.db`. It also holds passkeys, one-time
 enrollment links, browser sessions, repository access rules, and file locks.
-Credentials are public keys and session or invite tokens are stored only as
-hashes. Vole reloads the roster every few seconds, so key changes and retirements
+Credentials are public keys, and session or enrollment-link tokens are stored
+only as hashes. Vole reloads the roster every few seconds, so key changes and retirements
 take effect without restarting the server.
 
 ```sh
@@ -46,11 +46,11 @@ command to change the account name.
 
 ## Browser sign-in
 
-Browser login uses a passkey (Touch ID, Windows Hello, a phone, or a security
+Browser sign-in uses a passkey (Touch ID, Windows Hello, a phone, or a security
 key). It requires `public_url` to be an `https://` URL; Vole refuses to start a
 WebAuthn ceremony without a canonical secure origin.
 
-1. An administrator creates the account and gives the person its one-time
+1. An instance admin creates the account and gives the person its one-time
    enrollment link, or the server has `open_registration = true` and the person
    creates the account at `/register`.
 2. The person registers a passkey.
@@ -60,12 +60,12 @@ WebAuthn ceremony without a canonical secure origin.
    keys, or review their sessions.
 
 A link is single-use and expires. Issuing a new link invalidates the previous
-one. If the person loses every passkey, an administrator issues a new link; there
+one. If the person loses every passkey, an instance admin issues a new link; there
 is no password reset to phish. Retiring an account deletes its sessions
 immediately, and removing a passkey deletes the sessions that passkey created.
 
 With `open_registration = true`, `/register` creates a new account and its first
-passkey without an administrator. Set `open_registration_role` to the
+passkey without an instance admin. Set `open_registration_role` to the
 instance-wide role those accounts should have; `contribute` is the usual choice
 for an open-source instance:
 
@@ -111,14 +111,14 @@ vole admin --remote origin repo create demo --owner bob
 vole admin --remote origin acl default demo read
 ```
 
-An instance admin is the instance-wide `admin` role. They can create users and
+An instance admin is the instance-wide `admin` role. They can create accounts and
 repositories, change access rules anywhere, and use `--remote`. They are also a
 repository admin on every repository, private ones included: they can push,
 change settings, and manage access without a repository-specific entry. SSH Git
 and SSH LFS use the key's account for this check; anonymous HTTP clone has no
 identity, so a private repository still answers `404` there.
 
-Instance admins also get a **Users** page in the top navigation. It covers
+Instance admins also get an **Accounts** page in the top navigation. It covers
 accounts: create an account from an enrollment link, set its instance-wide role
 (including `admin`), retire an account, start a fresh enrollment link, and
 inspect or revoke SSH keys and browser sessions. Repository creation is a **New repository** action
@@ -221,7 +221,7 @@ vole admin acl runners demo ci-runner-1
 
 ## Contributors and their branches
 
-The `contribute` role is for open-source projects that accept outside patches.
+The `contribute` role is for open-source repositories that accept outside patches.
 A contributor can read, file issues and comments, and open a change request from
 the browser. Their Git writes are confined to a branch folder named after their
 account name:
@@ -253,7 +253,7 @@ Contributor branches are ordinary branches except for one rule: CI does not run
 for them automatically. A maintainer or admin opens the change request for the
 branch and chooses **Allow CI** there. The approval names the exact
 commit, so every new push waits again. Treat runner isolation as part of the trust decision before granting
-`contribute` on a public project.
+`contribute` on a public repository.
 
 ## When rules are checked
 
@@ -263,7 +263,7 @@ capability and use the same metadata writers and validation as the CLI.
 
 That includes protected branches, approvals, required checks, file size limits,
 locks, issue formatting, and the CI runner allowlist. Privileged actions — such as
-an admin force-push, a lock override, a user change, or a merge through review —
+an admin force-push, a lock override, an account change, or a merge through review —
 are written to `data/audit.log`.
 
 For the reasoning behind this design, see

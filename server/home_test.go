@@ -1,6 +1,6 @@
 package server_test
 
-// The landing page is the instance's front door: identity, projects, and a short
+// The landing page is the instance's front door: identity, repositories, and a short
 // activity rail. The full feed has its own page so the landing page can stay
 // about the work rather than the log.
 
@@ -26,7 +26,7 @@ func TestHomeIsALandingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`class="hero"`, "Acme Forge", "Code for the Acme team.",
-		"Projects", `class="repo-card"`, `href="/r/demo"`,
+		"Repositories", `class="repo-card"`, `href="/r/demo"`,
 		"Latest", `href="/activity"`,
 	} {
 		if !strings.Contains(body, want) {

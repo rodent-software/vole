@@ -6,7 +6,7 @@ import (
 )
 
 // AddAccountKey lets a signed-in person attach an SSH public key without an
-// administrator. Open registration is only useful for Git contributions if the
+// instance admin. Open registration is only useful for Git contributions if the
 // account can turn its browser session into a key that pushes.
 func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 	pr, ok := w.requireHTMLUser(rw, r)
@@ -42,7 +42,7 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 }
 
 // RemoveAccountKey detaches one of the signed-in account's own keys. It is the
-// same operation an administrator can perform, scoped by the session account.
+// same operation an instance admin can perform, scoped by the session account.
 func (w *Web) RemoveAccountKey(rw http.ResponseWriter, r *http.Request) {
 	pr, ok := w.requireHTMLUser(rw, r)
 	if !ok {

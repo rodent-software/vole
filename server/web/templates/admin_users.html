@@ -2,8 +2,8 @@
 {{template "header" .}}
 <div class="page-head">
   <div class="page-head-main">
-    <h1>Users</h1>
-    <p class="page-sub">Accounts, enrollment links, keys, and sessions. New accounts start with an enrollment link, never a pasted SSH key.</p>
+    <h1>Accounts</h1>
+    <p class="page-sub">Enrollment links, keys, sessions, and instance roles. New accounts start with an enrollment link, never a pasted SSH key.</p>
   </div>
 </div>
 
@@ -38,7 +38,7 @@
     </label>
     {{template "role-picker" (rolePicker "role" "none" "Instance role" "Instance roles apply to public repositories; admin applies everywhere." "instance" false)}}
   </div>
-  <div class="form-actions"><button type="submit">{{icon "user"}}Create invite</button></div>
+  <div class="form-actions"><button type="submit">{{icon "user"}}Create account</button></div>
 </form>
 {{template "footer" .}}
 {{end}}
@@ -157,7 +157,7 @@
 </div>
 
 {{if not .BrowserLogin}}
-<div class="flash bad">Browser login is disabled on this instance, so this link cannot be used until public_url is set to an HTTPS URL.</div>
+<div class="flash bad">Browser sign-in is disabled on this instance, so this link cannot be used until public_url is set to an HTTPS URL.</div>
 {{end}}
 
 <div class="card">

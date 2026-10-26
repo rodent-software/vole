@@ -53,7 +53,7 @@ func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
 		}
 		rows = append(rows, row)
 	}
-	return adminUsersView{Page: w.page(r, "Users"), Users: rows, Error: msg}
+	return adminUsersView{Page: w.page(r, "Accounts"), Users: rows, Error: msg}
 }
 
 func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {
@@ -70,7 +70,7 @@ func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *iden
 		link = base + link
 	}
 	return adminInviteView{
-		Page: w.page(r, "Invite "+acct.Name), Account: acct,
+		Page: w.page(r, "Enrollment link for "+acct.Name), Account: acct,
 		Link: link, Expires: inv.Expires, BrowserLogin: w.enabled(),
 	}
 }

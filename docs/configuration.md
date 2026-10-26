@@ -44,9 +44,9 @@ vole admin user list
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone; with `https_addr`, the ACME challenge and redirect address |
 | `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
-| `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
+| `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey sign-in |
 | `instance_name` | `"Vole"` | Name the landing page shows for this forge |
-| `instance_tagline` | `"Code, issues, changes, and CI, hosted here."` | One line under the name on the landing page |
+| `instance_tagline` | `"Code, issues, change requests, and CI, hosted here."` | One line under the name on the landing page |
 | `acme_email` | empty | Contact address given to the certificate authority |
 | `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
 | `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
@@ -71,13 +71,13 @@ while it receives the data, before any branch is updated.
 
 ## Instance name and tagline
 
-The landing page names the forge above its project list. Set these when the
-instance belongs to a project or team, so a visitor knows where they are without
-reading the URL:
+The landing page names the forge above its repository list. Set these when the
+instance belongs to a team, so a visitor knows where they are without reading
+the URL:
 
 ```toml
 instance_name = "Acme Forge"
-instance_tagline = "Code, issues, changes, and CI for the Acme team."
+instance_tagline = "Code, issues, change requests, and CI for the Acme team."
 ```
 
 Neither setting changes the `vole` wordmark in the top bar.
@@ -92,7 +92,7 @@ public_url = "https://forge.example.com"
 ```
 
 The CLI uses this to print a link to an issue, comment, or release it just
-created. It is also the WebAuthn relying-party origin: browser login is enabled
+created. It is also the WebAuthn relying-party origin: browser sign-in is enabled
 only when `public_url` is an `https://` URL. Vole does not change how it routes
 requests based on this setting.
 
@@ -148,7 +148,7 @@ per-domain rate limit.
 
 ## Open registration
 
-By default only an administrator can create an account. Set
+By default only an instance admin can create an account. Set
 `open_registration = true` to let anyone create one by registering a passkey:
 
 ```toml
@@ -172,7 +172,7 @@ A repository can still be published for anonymous readers with:
 vole admin acl default demo read
 ```
 
-## Development login
+## Development sign-in
 
 Browsers require HTTPS for passkeys, which makes a local `http://127.0.0.1:8080`
 preview awkward to use for write testing. `dev_login` is an explicit escape hatch:
@@ -188,7 +188,7 @@ address, and logs a warning when the setting is active. The session cookie is
 deliberately not named `__Host-` so a browser will store it over plain HTTP.
 Never enable this on an instance other people can reach.
 
-Logging out opts the browser out of automatic dev login; visit `/dev/login` to
+Signing out opts the browser out of automatic dev sign-in; visit `/dev/login` to
 sign back in. Remove `dev_login` and restart to turn it off entirely.
 
 ## Running behind a proxy
@@ -216,7 +216,7 @@ connection intact.
 
 | Path | What it is |
 |---|---|
-| `data/users.db` | Accounts, names, instance roles, SSH keys, passkeys, enrollment invites, browser sessions, access rules, and locks. This is the main user database. Session and invite tokens are stored only as hashes. |
+| `data/users.db` | Accounts, names, instance roles, SSH keys, passkeys, enrollment links, browser sessions, access rules, and locks. This is the main account database. Session and enrollment-link tokens are stored only as hashes. |
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |

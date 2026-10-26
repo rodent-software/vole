@@ -23,7 +23,7 @@ func TestDevLoginSignsInALoopbackBrowser(t *testing.T) {
 	if !strings.Contains(body, "New issue") {
 		t.Fatalf("dev login did not grant the owner's write controls:\n%s", body)
 	}
-	if !strings.Contains(body, `title="Development login"`) {
+	if !strings.Contains(body, `title="Development sign-in"`) {
 		t.Fatalf("the page does not mark the development session:\n%s", body)
 	}
 	var dev *http.Cookie

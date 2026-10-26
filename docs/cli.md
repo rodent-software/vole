@@ -35,7 +35,8 @@ vole version
 
 ## Server management
 
-`vole admin` is the single namespace for user, repository, and access management.
+`vole admin` is the single namespace for account (`user`), repository (`repo`), and
+access (`acl`) management.
 Without `--remote`, it changes the instance named by the local `vole.toml`. With
 `--remote`, it sends the same command over SSH and must be run by an instance
 admin.
@@ -46,12 +47,14 @@ vole admin --remote origin user create bob --key bob.pub
 vole admin --remote ssh://git@forge.example.com:2222 user list
 ```
 
-See [Users and access](users-and-access.md#remote-administration).
+See [Accounts and access](accounts-and-access.md#remote-administration).
 
 The pre-admin spellings `vole user`, `vole repo`, `vole acl`, `vole index` and
 `vole gc` remain as compatibility aliases; documentation and help use `vole admin`.
 
-### Users
+### Accounts
+
+The `user` commands manage accounts.
 
 ```sh
 vole admin user create [--key <file|->] [--role <role>] <name>
@@ -85,7 +88,7 @@ never reissued.
 ### Repositories
 
 ```sh
-vole admin repo create --owner <user> <name> [--description <text>]
+vole admin repo create --owner <account> <name> [--description <text>]
 vole admin repo list
 vole admin repo show <name>
 vole admin repo rename <old> <new>
@@ -101,15 +104,15 @@ Instance-wide roles are account standing; repository rules are set with `acl`:
 ```sh
 vole admin user role <name> <none|read|contribute|maintain|admin>
 vole admin acl show <repo>
-vole admin acl set <repo> <user> <none|read|contribute|maintain|admin>
+vole admin acl set <repo> <account> <none|read|contribute|maintain|admin>
 vole admin acl default <repo> <none|read|contribute|maintain|admin>
 vole admin acl protect <repo> <ref-pattern>...
 vole admin acl approvals <repo> <n>
 vole admin acl checks <repo> <on|off>
-vole admin acl runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]
+vole admin acl runners <repo> [<account>...] [--add <account> | --remove <account> | --clear]
 ```
 
-See [Users and access](users-and-access.md) and
+See [Accounts and access](accounts-and-access.md) and
 [Runners](runner.md#who-can-run-jobs-and-report-results).
 
 ### Maintenance
@@ -124,16 +127,16 @@ These are local-only. See [Operations](operations.md).
 ## Issues
 
 ```sh
-vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
+vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...
 vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
 vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole issue rm-comment <id> <comment-id>
-vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <user>]... [--unassign <user>]...
-vole issue assign <id> <user>...
-vole issue unassign <id> <user>...
+vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]...
+vole issue assign <id> <account>...
+vole issue unassign <id> <account>...
 vole issue close <id>
 vole issue reopen <id>
-vole issue list [--state open|closed|all] [-l <label>]... [--assignee <user>]... [--format <fmt>]
+vole issue list [--state open|closed|all] [-l <label>]... [--assignee <account>]... [--format <fmt>]
 vole issue show <id>
 ```
 
@@ -149,7 +152,7 @@ vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--si
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
 vole change update <id> --head <rev>
-vole change approve <id> [--as <user>]
+vole change approve <id> [--as <account>]
 vole change close <id>
 vole change reopen <id>
 ```

@@ -23,7 +23,7 @@ page also carries `SHA256SUMS`; compare it before installing.
 | `/var/lib/vole/data` | The instance: repositories, databases, stores, host key, audit log |
 
 The package creates the `vole` service account and runs `vole admin init` against
-the shipped config. It does not create an administrator and does not enable the
+the shipped config. It does not create an instance admin and does not enable the
 service: who may administer the instance is the operator's decision, not the
 package's.
 

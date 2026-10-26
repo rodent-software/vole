@@ -196,7 +196,7 @@ func pageSection(path string) string {
 
 // canRead reports whether the viewer may see the repository. An anonymous
 // viewer is the empty principal, which is the same rule the git HTTP transport
-// uses; a logged-in account gets its ACL role, and an instance administrator may
+// uses; a logged-in account gets its ACL role, and an instance admin may
 // read anything they can already change the rules for.
 func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	a, err := m.ACL()
@@ -263,7 +263,7 @@ func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
 }
 
 // Code is the file browser: a persistent tree beside the file it has open. The
-// repository overview (Overview) is the page that summarises the project.
+// repository overview (Overview) is the page that summarises the repository.
 func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {

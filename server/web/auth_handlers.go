@@ -26,7 +26,7 @@ func (w *Web) LoginPage(rw http.ResponseWriter, r *http.Request) {
 		Registration bool
 		Reason       string
 	}{
-		Page:         w.page(r, "Log in"),
+		Page:         w.page(r, "Sign in"),
 		Next:         next,
 		Enabled:      w.enabled(),
 		Registration: w.registrationEnabled(),
@@ -71,7 +71,7 @@ func (w *Web) InvitePage(rw http.ResponseWriter, r *http.Request) {
 
 func authReason(a *Auth) string {
 	if a == nil {
-		return "browser login is not configured"
+		return "browser sign-in is not configured"
 	}
 	return a.Disabled
 }
@@ -134,17 +134,17 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 	}
 	acct, err := w.Ident.Find(c.Name)
 	if err != nil || !acct.Active() {
-		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
 		return
 	}
 	user, err := w.waUser(acct)
 	if err != nil {
-		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
 		return
 	}
 	cred, err := w.Auth.WA.FinishLogin(user, c.Data, r)
 	if err != nil {
-		writeJSONError(rw, http.StatusUnauthorized, "login failed")
+		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
 		return
 	}
 	if err := w.Ident.UpdateCredential(cred.ID, cred.Authenticator.SignCount, time.Now().UTC()); err != nil {
@@ -360,7 +360,7 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.clearCookie(rw, sessionCookieName)
 	if w.devAccount != nil {
-		// Log out must stick even though loopback would otherwise sign us back
+		// Signing out must stick even though loopback would otherwise sign us back
 		// in. /dev/login clears this opt-out.
 		w.clearCookieFor(rw, devSessionCookieName, false)
 		http.SetCookie(rw, &http.Cookie{

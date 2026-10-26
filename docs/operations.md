@@ -1,7 +1,7 @@
 # Operations
 
 A forge you own should be easy to back up and recover. Vole keeps the important
-state small: a user database, a handful of files, and ordinary Git repositories.
+state small: an account database, a handful of files, and ordinary Git repositories.
 These are the tasks that keep an instance healthy.
 
 ## Back up an instance
@@ -19,8 +19,8 @@ cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 `users.db` by hand can miss recent changes that have not been written to the main
 database file yet.
 
-If you lose the user database, you need to recreate accounts and re-enroll their
-passkeys. You do not lose repositories. The backup contains account metadata,
+If you lose the account database, you need to recreate accounts and re-enroll
+their passkeys. You do not lose repositories. The backup contains account metadata,
 public keys, and hashes of session and enrollment tokens; it does not contain a
 usable password or a plaintext session token. Treat it as private anyway.
 
@@ -40,7 +40,7 @@ with them because they are stored in Git.
 
 Release notes for an upgrade: an older `users.db` is upgraded in place when it is
 opened. Accounts used to have an internal id and an optional display label; both
-are gone, and every key, passkey, invite, session and admin grant is rebuilt
+are gone, and every key, passkey, enrollment link, session and admin grant is rebuilt
 around the registered name. Access-rule entries and file locks in that database
 are rewritten through the same mapping, and the retired `user_names` alias table
 is dropped. Take a backup first if you might roll the binary back. Approval files
@@ -96,7 +96,7 @@ repository's `vole` branch.
 - Nothing Vole writes is signed: not pushes, not approvals, not CI results. Vole
   relies on the SSH key at the connection, the checks before a push is accepted,
   and the audit log.
-- The web interface is read-only for anonymous visitors. Passkey login enables
+- The web interface is read-only for anonymous visitors. Passkey sign-in enables
   issue, comment, and approval writes; HTTP Git clone remains read-only. There is
   no password store. Restoring an old `users.db` should be followed by
   `vole admin user revoke-sessions --all`.

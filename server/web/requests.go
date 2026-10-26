@@ -147,7 +147,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		HeadBranches []string
 		Pager        pager
 	}{
-		Page: w.page(r, m.Name+" · changes"), Name: m.Name, Rows: rows, State: state,
+		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: state,
 		Query: query, Open: open, Total: len(list), Closed: len(list) - open,
 		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
 		CanOpen: form.CanOpen, Base: form.Base,
@@ -200,7 +200,7 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 		BaseBranches []string
 		HeadBranches []string
 	}{
-		Page: w.page(r, m.Name+" · new change"), Name: m.Name,
+		Page: w.page(r, m.Name+" · new change request"), Name: m.Name,
 		Base: form.Base, BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
 	}, 0)
 }

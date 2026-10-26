@@ -241,7 +241,7 @@ img { max-width: 100%; }
 }
 
 /* The tab pages are a level below the repository identity: their own headers
-   stay small. Top-level pages (Runners, Activity, Users, Account, Status) keep
+   stay small. Top-level pages (Runners, Activity, Accounts, Account, Status) keep
    the home-page header scale. */
 .repohead + .page-head {
   align-items: flex-start;
@@ -1901,7 +1901,7 @@ textarea:focus-visible {
 .blame td.ln { width: 6ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: 11px; }
 .blame td.code { font-family: var(--mono); font-size: 12px; white-space: pre; }
 
-/* Landing page: identity, a project grid, and the merged feed as a rail. The
+/* Landing page: identity, a repository grid, and the merged feed as a rail. The
    feed has a full page at /activity; here it is a sign the forge is alive, not
    the subject of the page. */
 .hero {

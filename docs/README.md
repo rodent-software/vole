@@ -1,7 +1,7 @@
 # Vole documentation
 
-Vole is a small but mighty software forge that lives in your Git repo. It is for
-developers and small teams who want their project to keep working even when
+Vole is a small but mighty software forge that lives in your Git repository. It is for
+developers and small teams who want their repository to keep working even when
 someone else's cloud does not.
 
 New to Vole? Start with [Getting started](getting-started.md). It takes you from a
@@ -15,7 +15,7 @@ After that, pick the page that matches what you want to do.
 |---|---|
 | [Getting started](getting-started.md) | Build Vole, create an account, and make your first repository |
 | [Issues](issues.md) | Track bugs and tasks, comment on them, and edit them |
-| [Change requests](change-requests.md) | Ask for a change to be reviewed, approved, and merged |
+| [Change requests](change-requests.md) | Ask for a change request to be reviewed, approved, and merged |
 | [Workflows](workflows.md) | Add workflows, define jobs, and publish artifacts |
 | [Runners](runner.md) | Start a machine, execute jobs, and report results |
 | [LFS](lfs.md) | Store large files and lock files that Git cannot merge |
@@ -34,7 +34,7 @@ After that, pick the page that matches what you want to do.
 | Page | What it helps you do |
 |---|---|
 | [Configuration](configuration.md) | Change addresses, limits, and site settings |
-| [Users and access](users-and-access.md) | Add people, manage SSH keys, and set permissions |
+| [Accounts and access](accounts-and-access.md) | Add accounts, manage SSH keys, and set permissions |
 | [Operations](operations.md) | Back up, recover, and clean up an instance |
 | [Packages](packaging.md) | Build, install, and upgrade a `.deb` or `.rpm` |
 | [CLI reference](cli.md) | Look up a command or option |
@@ -43,6 +43,27 @@ After that, pick the page that matches what you want to do.
 
 [Architecture](architecture.md) explains how trust, storage, and the code are
 organized.
+
+## Terminology
+
+Use one word for each concept, in the interface and the guides:
+
+- **account**: the identity that owns keys, passkeys, sessions, and roles. The CLI
+  spells its commands `vole admin user ...` and the database file is
+  `data/users.db`; in prose it is still an account.
+- **repository**: the Git repository and what belongs to it. The CLI uses `repo`
+  and URLs use `/r/<name>`; do not call it a project.
+- **change request**: a proposed branch reviewed before landing. The CLI uses
+  `change` and the route is `/requests`.
+- **enrollment link**: the one-time link that lets someone register a passkey and
+  sign in. The CLI command is `user invite`, and some code calls it an invite.
+- **instance admin**: the instance-wide `admin` role. Say "instance admin", not
+  "administrator", when that is what you mean.
+- **sign in** / **sign out**: the browser action. `login` and `logout` remain in
+  routes, setting names, and code.
+
+File names, command names, and URL paths keep their historical spellings; the
+words above are what the interface and documentation should say.
 
 ## A few conventions
 

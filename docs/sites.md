@@ -1,7 +1,7 @@
 # Sites
 
 A website can be a branch. That keeps publishing simple and keeps the files with
-the project. Vole serves a repository's `pages` branch at `<repo>.<pages_domain>`.
+the repository. Vole serves a repository's `pages` branch at `<repo>.<pages_domain>`.
 There is no build step on the server: change the branch and the next request sees
 the new files.
 

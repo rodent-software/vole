@@ -1,6 +1,6 @@
 # Vole
 
-**A small but mighty software forge that lives in your Git repo.**
+**A small but mighty software forge that lives in your Git repository.**
 
 Vole is for developers who value ownership, simplicity, and resilience over feature
 count. Code, issues, change requests, approvals, releases, and CI records live in
@@ -9,9 +9,9 @@ you do not own.
 
 ## Why Vole
 
-- **Your project survives outages.** Issues, reviews, approvals, releases, and
-  build records clone with the code, so they are not trapped in a vendor's
-  database. When a hosting service goes down, your project does not.
+- **Your repository survives outages.** Issues, reviews, approvals, releases,
+  and build records clone with the code, so they are not trapped in a vendor's
+  database. When a hosting service goes down, your repository does not.
 - **CI is not tied to a vendor.** Add a workflow, start a runner anywhere it can run
   an OCI runtime (Docker, rootless Podman, or nerdctl), and Vole sends it work over
   SSH. Your build machines can be a server, a spare desktop, or a box in the closet.
@@ -20,7 +20,7 @@ you do not own.
   not need a proxy in front of it. You do not need a cloud account to get started.
 - **Browser sign-in without passwords.** People who file issues can enroll a
   passkey from a one-time link; there is no password database to protect.
-- **Admins can work from anywhere.** Instance admins can create users,
+- **Admins can work from anywhere.** Instance admins can create accounts,
   repositories, and access rules over the same SSH connection, from any machine.
 - **It is small on purpose.** Fewer moving parts, fewer things to break, and a
   codebase you can read. Vole focuses on the work most teams actually do.
@@ -41,7 +41,7 @@ go build -o vole ./cmd/vole
 ./vole admin init --dir .                       # create config and data/users.db
 ./vole admin user create you --key ~/.ssh/id_ed25519.pub
 ./vole admin repo create demo --owner you
-./vole admin acl default demo read              # publish: the repo is private until you do this
+./vole admin acl default demo read              # publish: the repository is private until you do this
 ./vole serve                              # SSH :2222, web :8080
 ```
 
@@ -52,7 +52,7 @@ git clone ssh://git@127.0.0.1:2222/demo.git     # read/write, key required
 git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 ```
 
-To let people file issues and approve changes in a browser, set `public_url` to
+To let people file issues and approve change requests in a browser, set `public_url` to
 the instance's `https://` address. Add `https_addr` if you want Vole to obtain the
 certificate itself instead of running a proxy, then create an account and its
 enrollment link:
@@ -76,9 +76,9 @@ never confirms that it is there.
 |---|---|
 | Set up your first repository | [Getting started](docs/getting-started.md) |
 | Change bind addresses, limits, or proxy settings | [Configuration](docs/configuration.md) |
-| Add people and choose who can do what | [Users and access](docs/users-and-access.md) |
+| Add accounts and choose what they can do | [Accounts and access](docs/accounts-and-access.md) |
 | Keep issues with the code | [Issues](docs/issues.md) |
-| Review and merge changes | [Change requests](docs/change-requests.md) |
+| Review and merge change requests | [Change requests](docs/change-requests.md) |
 | Write CI workflows | [Workflows](docs/workflows.md) |
 | Look up workflow and image fields | [Workflow reference](docs/reference/workflow-reference.md) · [Image reference](docs/reference/image-reference.md) |
 | Run builds on your own machines | [Runners](docs/runner.md) |

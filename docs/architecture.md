@@ -57,15 +57,15 @@ auditable.
 |---|---|---|
 | Repositories | `data/repos/<name>.git` | It is the source |
 | Issues, requests, approvals, release pointers, CI records | The `vole` branch in each repository | It is the source |
-| Accounts, instance roles, SSH keys, passkeys, invites, sessions, access rules, locks | `data/users.db` | No; back it up |
+| Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks | `data/users.db` | No; back it up |
 | Web/search index | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue, run index, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
 
-Git holds the project history. SQLite holds the user database, the CI queue, and
-generated indexes. Anything that can be rebuilt comes from Git or stored files.
+Git holds the repository history. SQLite holds the account database, the CI queue,
+and generated indexes. Anything that can be rebuilt comes from Git or stored files.
 Anything that cannot be rebuilt is small and easy to back up.
 
 The `vole` branch contains:
@@ -90,8 +90,8 @@ is checked when it is pushed.
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
 | SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account |
 | Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
-| Store metadata in Git, rules in SQLite | Project content travels with clones; local settings stay local |
-| Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an administrator-issued enrollment link |
+| Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local |
+| Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an instance-admin-issued enrollment link |
 | One program with separate serve and runner modes | Easy to deploy anywhere |
 | Keep the host key as the only secret | No signing key to manage or leak |
 

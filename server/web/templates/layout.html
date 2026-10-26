@@ -18,7 +18,7 @@
   <nav class="topnav" aria-label="Global">
     <a class="{{if eq .Section "runners"}}active{{end}}" href="/runners"{{if eq .Section "runners"}} aria-current="page"{{end}}>{{icon "server"}}Runners</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>{{end}}
+    {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Accounts</a>{{end}}
   </nav>
   <form class="topsearch" method="get" action="/" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
@@ -28,19 +28,19 @@
     <details class="account-menu">
       <summary>
         {{icon "user"}}<span class="account-name">{{.User}}</span>
-        {{if .DevLogin}}<span class="label" title="Development login">dev</span>{{end}}
+        {{if .DevLogin}}<span class="label" title="Development sign-in">dev</span>{{end}}
         <span class="account-caret">{{icon "chevron-right"}}</span>
       </summary>
       <div class="account-pop">
         <a href="/account">{{icon "user"}}Account</a>
         <a href="/status">{{icon "info"}}Status</a>
         <div class="account-sep"></div>
-        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Log out</button></form>
+        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Sign out</button></form>
       </div>
     </details>
     {{else}}
-    {{if .DevLogin}}<a href="/dev/login">{{icon "user"}}Dev login</a>{{end}}
-    <a href="/login">{{icon "user"}}Log in</a>
+    {{if .DevLogin}}<a href="/dev/login">{{icon "user"}}Dev sign-in</a>{{end}}
+    <a href="/login">{{icon "user"}}Sign in</a>
     {{end}}
   </div>
 </header>
@@ -66,7 +66,7 @@
     <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
     <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues</a>
-    <a href="/r/{{.Name}}/requests"{{if eq .Tab "requests"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes</a>
+    <a href="/r/{{.Name}}/requests"{{if eq .Tab "requests"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Change requests</a>
     <a href="/r/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
     <a href="/r/{{.Name}}/runs"{{if eq .Tab "runs"}} class="active" aria-current="page"{{end}}>{{icon "play"}}Runs</a>
     <a href="/r/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
