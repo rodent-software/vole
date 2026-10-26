@@ -23,7 +23,8 @@ you do not own.
   repositories, and access rules over the same SSH connection, from any machine.
 - **It is small on purpose.** Fewer moving parts, fewer things to break, and a
   codebase you can read. Vole focuses on the work most teams actually do.
-- **It is open source.** The whole thing is yours to read, run, and change.
+- **It is open source.** The whole thing is yours to read, run, and change, under
+  the [Apache License 2.0](LICENSE).
 
 ## What Vole is not
 
@@ -95,3 +96,9 @@ go test ./...
 
 Vole is also usable as a Go library. See
 [Architecture § Using Vole as a library](docs/architecture.md#using-vole-as-a-library).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) for the terms and [NOTICE](NOTICE) for
+bundled third-party components. Contributions are accepted under the same terms;
+there is no contributor license agreement.
