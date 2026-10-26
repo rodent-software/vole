@@ -22,7 +22,7 @@ func changeUsage() string {
   edit-comment <id> <comment-id> [-m <text> | -F <file>]
   rm-comment   <id> <comment-id>
   update       <id> [--head <rev>]
-  approve      <id> [--as <user>]
+  approve      <id> [--as <account>]
   close|reopen <id>
 
 --no-push commits locally without pushing; -- ends option parsing. A comment is
@@ -356,7 +356,7 @@ func cmdChange(args []string) error {
 
 	case "approve":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole change approve <id> [--as <user>]")
+			return usagef("usage: vole change approve <id> [--as <account>]")
 		}
 		principal := client.SanitizeAuthor(f.one("as"))
 		if principal == "" {
@@ -366,7 +366,7 @@ func cmdChange(args []string) error {
 			return rosterErr
 		}
 		if !ros.Has(principal) {
-			return fmt.Errorf("no active account %q in the instance roster (see `vole admin user list` on the server)", principal)
+			return fmt.Errorf("no active account %q in the instance roster (see `vole admin account list` on the server)", principal)
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {

@@ -252,27 +252,27 @@ func TestFlagsBelongToTheSubcommand(t *testing.T) {
 // must not become the resource name.
 func TestAdminGlobalsFollowGitOptionForms(t *testing.T) {
 	for _, args := range [][]string{
-		{"--remote", "origin", "user", "list"},
-		{"--remote=origin", "user", "list"},
-		{"-r", "origin", "user", "list"},
-		{"-rorigin", "user", "list"},
-		{"--", "user", "list"},
+		{"--remote", "origin", "account", "list"},
+		{"--remote=origin", "account", "list"},
+		{"-r", "origin", "account", "list"},
+		{"-rorigin", "account", "list"},
+		{"--", "account", "list"},
 	} {
 		remote, _, _, rest, err := splitAdminGlobals(args)
 		if err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
 		if args[0] == "--" {
-			if remote != "" || len(rest) != 2 || rest[0] != "user" {
+			if remote != "" || len(rest) != 2 || rest[0] != "account" {
 				t.Fatalf("%v: remote = %q, rest = %v", args, remote, rest)
 			}
 			continue
 		}
-		if remote != "origin" || len(rest) != 2 || rest[0] != "user" {
+		if remote != "origin" || len(rest) != 2 || rest[0] != "account" {
 			t.Fatalf("%v: remote = %q, rest = %v", args, remote, rest)
 		}
 	}
-	if _, _, _, _, err := splitAdminGlobals([]string{"-r=origin", "user", "list"}); err == nil || !isUsageErr(err) {
+	if _, _, _, _, err := splitAdminGlobals([]string{"-r=origin", "account", "list"}); err == nil || !isUsageErr(err) {
 		t.Fatalf("-r=origin = %v, want a usage error", err)
 	}
 }

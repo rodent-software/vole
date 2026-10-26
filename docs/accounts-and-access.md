@@ -28,19 +28,19 @@ only as hashes. Vole reloads the roster every few seconds, so key changes and re
 take effect without restarting the server.
 
 ```sh
-vole admin user create alice --key ~/.ssh/id_ed25519.pub
-vole admin user create bob --key bob.pub
-vole admin user add-key alice --key ~/.ssh/id_ed25519_work.pub
-vole admin user list
-vole admin user rm-key alice SHA256:...
-vole admin user retire alice
-vole admin user backup backup/users.db
+vole admin account create alice --key ~/.ssh/id_ed25519.pub
+vole admin account create bob --key bob.pub
+vole admin account add-key alice --key ~/.ssh/id_ed25519_work.pub
+vole admin account list
+vole admin account rm-key alice SHA256:...
+vole admin account retire alice
+vole admin account backup backup/users.db
 ```
 
-`user create --key` writes the account and its first SSH key together. Without
+`account create --key` writes the account and its first SSH key together. Without
 `--key` (and with no key on stdin), it creates a browser-only account and prints a
-one-time enrollment link. `user invite` issues a fresh link for an existing
-account. `user add-key` adds another SSH key; use it to rotate credentials
+one-time enrollment link. `account invite` issues a fresh link for an existing
+account. `account add-key` adds another SSH key; use it to rotate credentials
 without changing the account that access rules and approvals refer to. There is no
 command to change the account name.
 
@@ -84,11 +84,11 @@ verification, so leave it off on a private instance unless you want that policy.
 Admins can inspect and revoke sessions:
 
 ```sh
-vole admin user credentials alice
-vole admin user rm-credential alice <credential-id>
-vole admin user sessions alice
-vole admin user revoke-sessions alice
-vole admin user revoke-sessions --all
+vole admin account credentials alice
+vole admin account rm-credential alice <credential-id>
+vole admin account sessions alice
+vole admin account revoke-sessions alice
+vole admin account revoke-sessions --all
 ```
 
 `revoke-sessions --all` is the recovery step after restoring an old `users.db`.
@@ -105,10 +105,10 @@ By default, server management commands run on the host. To use them from another
 machine, mark an account as an **instance admin** and pass `--remote`:
 
 ```sh
-vole admin user grant-admin alice
-vole admin --remote ssh://git@forge.example.com:2222 user create bob --key bob.pub
+vole admin account grant-admin alice
+vole admin --remote ssh://git@forge.example.com:2222 account create bob --key bob.pub
 vole admin --remote origin repo create demo --owner bob
-vole admin --remote origin acl default demo read
+vole admin --remote origin acl set-default-role demo read
 ```
 
 An instance admin is the instance-wide `admin` role. They can create accounts and
@@ -126,13 +126,13 @@ on the home page, and per-repository access rules live on that repository's
 **Settings** tab, visible there to instance admins.
 
 The first instance admin must be granted on the host. Instance admin is the
-instance-wide `admin` role, so `vole admin user role alice admin` and
-`vole admin user grant-admin alice` mean the same thing. Vole refuses to remove or
+instance-wide `admin` role, so `vole admin account role alice admin` and
+`vole admin account grant-admin alice` mean the same thing. Vole refuses to remove or
 retire the last active instance admin, so a remote mistake cannot lock everyone
 out. Add `--json` to any remote command for a machine-readable response:
 
 ```sh
-vole admin --remote origin --json user list
+vole admin --remote origin --json account list
 ```
 
 Backups, garbage collection, and index rebuilds stay on the host; they are
@@ -169,7 +169,7 @@ grant does not open a private repository; an instance admin does.
 To publish a repository, give the default role `read`:
 
 ```sh
-vole admin acl default demo read
+vole admin acl set-default-role demo read
 ```
 
 A repository admin can also change the description, default branch, and
@@ -186,38 +186,42 @@ or with `vole admin acl`.
 ## Changing access
 
 ```sh
-vole admin user create carol --role contribute --key carol.pub
-vole admin user role alice maintain
-vole admin user role bob none
+vole admin account create carol --role contribute --key carol.pub
+vole admin account role alice maintain
+vole admin account role bob none
 
 vole admin acl show demo
-vole admin acl set demo alice maintain
-vole admin acl set demo bob contribute
-vole admin acl set demo carol read
-vole admin acl default demo read
-vole admin acl protect demo refs/heads/main
-vole admin acl approvals demo 2
-vole admin acl checks demo on
-vole admin acl runners demo ci-runner-1
+vole admin acl set-role demo alice maintain
+vole admin acl set-role demo bob contribute
+vole admin acl set-role demo carol read
+vole admin acl set-default-role demo read
+vole admin acl protect add demo refs/heads/main
+vole admin acl set-approvals demo 2
+vole admin acl checks enable demo
+vole admin acl runners add demo ci-runner-1
 ```
 
-- `user create --role` and `user role` set the account's instance-wide role.
+- `account create --role` and `account role` set the account's instance-wide role.
   On a public repository that role applies without a per-repository entry; on a
   private repository it does not, unless the role is `admin`.
-- `set` gives one account a role in one repository. The roles are `none`,
+- `set-role` gives one account a role in one repository. The roles are `none`,
   `read`, `contribute`, `maintain` and `admin`. `contributor` and `contrib` are
   accepted as aliases for `contribute`; `write` is accepted as the historical
   spelling of `maintain`. A repository entry can raise the instance-wide role but
-  cannot lower it.
-- `default` changes the role for everyone else. `read` or higher makes the
-  repository public.
-- `protect` replaces the list of protected branch patterns. Admins can still push
-  to them directly.
-- `approvals` sets how many approvals a protected branch needs. `0` means
+  cannot lower it. Use `none` to remove the entry.
+- `set-default-role` changes the role for everyone else. `read` or higher makes
+  the repository public.
+- `protect` manages the protected branch patterns. `set` replaces the list,
+  `add` and `remove` change it one entry at a time, `clear` empties it, and
+  `list` shows it. Admins can still push to protected branches directly.
+- `set-approvals` sets how many approvals a protected branch needs. `0` means
   admin-only.
-- `checks` requires CI checks to pass before a protected branch can be updated.
-- `runners` names the accounts whose CI results this repository trusts. Admins
-  always count. See [Runners](runner.md#who-can-run-jobs-and-report-results).
+- `checks enable` requires CI checks to pass before a protected branch can be
+  updated; `checks disable` allows approvals alone to land it.
+- `runners` manages the accounts whose CI results this repository trusts. It uses
+  the same `list`, `add`, `remove`, `set`, and `clear` verbs as `protect`.
+  Admins always count. See
+  [Runners](runner.md#who-can-run-jobs-and-report-results).
 
 ## Contributors and their branches
 

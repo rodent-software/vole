@@ -38,9 +38,9 @@ and [Configuration § Running behind a proxy](configuration.md#running-behind-a-
 ## First steps after install
 
 ```sh
-vole admin --config /etc/vole/vole.toml user create you --key ~/.ssh/id_ed25519.pub
+vole admin --config /etc/vole/vole.toml account create you --key ~/.ssh/id_ed25519.pub
 vole admin --config /etc/vole/vole.toml repo create demo --owner you
-vole admin --config /etc/vole/vole.toml acl default demo read
+vole admin --config /etc/vole/vole.toml acl set-default-role demo read
 systemctl enable --now vole
 ```
 
@@ -49,7 +49,7 @@ service account owns the files they write. A command that writes as the wrong us
 leaves state the service cannot open, so prefer:
 
 ```sh
-sudo -u vole vole admin --config /etc/vole/vole.toml user list
+sudo -u vole vole admin --config /etc/vole/vole.toml account list
 ```
 
 ## Upgrading
@@ -58,7 +58,7 @@ sudo -u vole vole admin --config /etc/vole/vole.toml user list
 migration cannot be rolled back. Back up before upgrading:
 
 ```sh
-sudo -u vole vole admin --config /etc/vole/vole.toml user backup /var/lib/vole/users.db.bak
+sudo -u vole vole admin --config /etc/vole/vole.toml account backup /var/lib/vole/users.db.bak
 sudo cp /var/lib/vole/data/ssh_host_ed25519_key /var/lib/vole/ssh_host_ed25519_key.bak
 ```
 

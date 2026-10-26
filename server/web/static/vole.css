@@ -256,6 +256,7 @@ img { max-width: 100%; }
   letter-spacing: -0.005em;
   margin: 0 0 3px;
 }
+.repohead + .page-head h1:last-child { margin-bottom: 0; }
 .repohead + .page-head .page-sub { font-size: 12.5px; }
 
 @media (max-width: 720px) {
@@ -393,6 +394,7 @@ select, input[type="text"], input[type="password"], input[type="search"], textar
   padding: 5px 8px;
   font: inherit;
   font-size: 12.5px;
+  min-height: 30px;
 }
 select:focus, input:focus, textarea:focus {
   outline: 2px solid var(--accent-soft);
@@ -419,9 +421,24 @@ label > select { width: 100%; max-width: 34rem; }
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 12px 0;
+  margin: 10px 0 12px;
 }
-.filters input[type="text"] { max-width: 18rem; }
+.filters input[type="text"],
+.filters input[type="search"] { max-width: 18rem; }
+/* A label and its control stay on one line when the filter row wraps. */
+.filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.filter-field > input,
+.filter-field > select {
+  width: auto;
+  max-width: none;
+  margin-top: 0;
+}
+.chips + .filters { margin-top: 0; }
 
 /* ---------- labels, flashes, empty pages ---------- */
 
@@ -1184,6 +1201,13 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   margin-left: auto;
 }
 .page-head-actions .clone-pop { left: auto; right: 0; }
+/* Search and branch pickers are filters, not inline prose: a row layout keeps the
+   input, its icon button, and the select on the same baseline. */
+.page-head-actions form.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .page-sub { color: var(--fg-muted); font-size: 13px; margin: 0; max-width: 80ch; }
 
 @media (max-width: 720px) {

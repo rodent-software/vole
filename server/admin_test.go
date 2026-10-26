@@ -45,7 +45,7 @@ func (f *fixture) adminSSH(key string, stdin []byte, args ...string) (string, st
 func TestRemoteAdminRequiresInstanceAdmin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	out, errOut, err := f.adminSSH(f.keyPath, nil, "user", "list")
+	out, errOut, err := f.adminSSH(f.keyPath, nil, "account", "list")
 	if err == nil {
 		t.Fatalf("non-admin used the admin API: %s%s", out, errOut)
 	}
@@ -54,61 +54,61 @@ func TestRemoteAdminRequiresInstanceAdmin(t *testing.T) {
 	}
 }
 
-func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
+func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
 		t.Fatal(err)
 	}
 
-	out, errOut, err := f.adminSSH(f.keyPath, nil, "user", "create", "alice")
+	out, errOut, err := f.adminSSH(f.keyPath, nil, "account", "create", "alice")
 	if err == nil {
-		t.Fatalf("user create without a key or --no-key succeeded: %s%s", out, errOut)
+		t.Fatalf("account create without a key or --no-key succeeded: %s%s", out, errOut)
 	}
 
 	// --no-key is the explicit passkey-only path; it must not wait for stdin.
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "create", "bob", "--no-key")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "create", "bob", "--no-key")
 	if err != nil {
-		t.Fatalf("user create --no-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account create --no-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if a, err := f.srv.Identity.Find("bob"); err != nil || len(a.Keys) != 0 {
 		t.Fatalf("passkey-only account has keys: %+v, %v", a, err)
 	}
 	if !strings.Contains(out, "enrollment") {
-		t.Fatalf("user create --no-key did not print an enrollment link: %s", out)
+		t.Fatalf("account create --no-key did not print an enrollment link: %s", out)
 	}
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "role", "bob", "contribute")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "role", "bob", "contribute")
 	if err != nil {
-		t.Fatalf("user role: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account role: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if a, err := f.srv.Identity.Find("bob"); err != nil || a.Role != access.Contribute {
 		t.Fatalf("remote role did not land: %+v, %v", a, err)
 	}
 
 	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice"))
-	out, errOut, err = f.adminSSH(f.keyPath, []byte(pub), "user", "create", "alice")
+	out, errOut, err = f.adminSSH(f.keyPath, []byte(pub), "account", "create", "alice")
 	if err != nil {
-		t.Fatalf("user create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if !strings.Contains(out, "alice") {
-		t.Fatalf("user create did not name alice: %s", out)
+		t.Fatalf("account create did not name alice: %s", out)
 	}
 	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 1 {
-		t.Fatalf("user create did not attach the key: %+v, %v", a, err)
+		t.Fatalf("account create did not attach the key: %+v, %v", a, err)
 	}
 
 	second, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice_second"))
-	out, errOut, err = f.adminSSH(f.keyPath, []byte(second), "user", "add-key", "alice")
+	out, errOut, err = f.adminSSH(f.keyPath, []byte(second), "account", "add-key", "alice")
 	if err != nil {
-		t.Fatalf("user add-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account add-key: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if !strings.Contains(out, "added key") {
 		t.Fatalf("add-key output = %q", out)
 	}
 
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "--json", "user", "list")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "--json", "account", "list")
 	if err != nil {
-		t.Fatalf("user list --json: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account list --json: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	var listed struct {
 		OK   bool `json:"ok"`
@@ -117,7 +117,7 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(out), &listed); err != nil {
-		t.Fatalf("user list --json is not JSON: %v\n%s", err, out)
+		t.Fatalf("account list --json is not JSON: %v\n%s", err, out)
 	}
 	found := false
 	for _, u := range listed.Data {
@@ -126,7 +126,13 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 		}
 	}
 	if !listed.OK || !found {
-		t.Fatalf("user list did not include alice: %s", out)
+		t.Fatalf("account list did not include alice: %s", out)
+	}
+
+	// Older clients still send the historical resource spelling.
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "list")
+	if err != nil || !strings.Contains(out, "alice") {
+		t.Fatalf("legacy user list: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 
 	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "create", "remote-demo", "--owner", "alice")
@@ -137,9 +143,20 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 		t.Fatalf("repository was not created: %v", err)
 	}
 
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "default", "remote-demo", "read")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "set-default-role", "remote-demo", "read")
 	if err != nil {
-		t.Fatalf("acl default: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("acl set-default-role: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	for _, args := range [][]string{
+		{"acl", "set-role", "remote-demo", "bob", "contribute"},
+		{"acl", "set-approvals", "remote-demo", "2"},
+		{"acl", "checks", "disable", "remote-demo"},
+		{"acl", "protect", "add", "remote-demo", "refs/heads/main"},
+		{"acl", "runners", "add", "remote-demo", "bob"},
+	} {
+		if out, errOut, err = f.adminSSH(f.keyPath, nil, args...); err != nil {
+			t.Fatalf("%v: %v\nstdout: %s\nstderr: %s", args, err, out, errOut)
+		}
 	}
 	m, err := f.srv.Repos.Open("remote-demo")
 	if err != nil {
@@ -151,6 +168,21 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 	}
 	if a.Default != "read" {
 		t.Fatalf("default role = %q, want read", a.Default)
+	}
+	if a.Entries["bob"] != "contribute" {
+		t.Fatalf("bob role = %q, want contribute", a.Entries["bob"])
+	}
+	if got := a.RequiredApprovals(); got != 2 {
+		t.Fatalf("approvals required = %d, want 2", got)
+	}
+	if a.RequiresChecks() {
+		t.Fatal("checks disable left checks required")
+	}
+	if got := strings.Join(a.Protected, ","); got != "refs/heads/main" {
+		t.Fatalf("protected = %q", got)
+	}
+	if got := strings.Join(a.Runners, ","); got != "bob" {
+		t.Fatalf("runners = %q", got)
 	}
 
 	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "rename", "remote-demo", "renamed-demo")
@@ -169,9 +201,9 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 		t.Fatal("deleted repository still exists")
 	}
 
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "retire", "alice")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "retire", "alice")
 	if err != nil {
-		t.Fatalf("user retire: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+		t.Fatalf("account retire: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	if a, err := f.srv.Identity.Find("alice"); err == nil && a.Active() {
 		t.Fatal("retired account is still active")
@@ -184,7 +216,7 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "list")
+	cmd := exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "account", "list")
 	cmd.Env = append(cmd.Environ(),
 		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
@@ -205,23 +237,23 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	if err := os.WriteFile(pubPath, []byte(pub), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "create", "alice", "--key", pubPath)
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "account", "create", "alice", "--key", pubPath)
 	cmd.Env = append(cmd.Environ(),
 		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 	)
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("remote user create: %v", err)
+		t.Fatalf("remote account create: %v", err)
 	}
 	second, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_cli_alice_second"))
-	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "user", "add-key", "alice")
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "account", "add-key", "alice")
 	cmd.Env = append(cmd.Environ(),
 		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 	)
 	cmd.Stdin = strings.NewReader(second)
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("remote user add-key: %v", err)
+		t.Fatalf("remote account add-key: %v", err)
 	}
 	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 2 {
 		t.Fatalf("alice's keys did not land: %+v, %v", a, err)

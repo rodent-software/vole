@@ -31,9 +31,9 @@ somewhere else, run commands from that directory, pass `--config`, or set
 `VOLE_CONFIG`:
 
 ```sh
-vole admin --config /srv/vole/vole.toml user list
+vole admin --config /srv/vole/vole.toml account list
 export VOLE_CONFIG=/srv/vole/vole.toml
-vole admin user list
+vole admin account list
 ```
 
 ## Settings
@@ -169,7 +169,7 @@ registration is a deliberate policy choice, not a safe default.
 A repository can still be published for anonymous readers with:
 
 ```sh
-vole admin acl default demo read
+vole admin acl set-default-role demo read
 ```
 
 ## Development sign-in

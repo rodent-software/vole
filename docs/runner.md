@@ -163,10 +163,11 @@ A job runs repository code, so Vole uses a runner allowlist for both taking a jo
 and reporting its result:
 
 ```sh
-vole admin acl runners demo ci-runner-1                    # replace the list
-vole admin acl runners demo --add ci-runner-2              # add one account
-vole admin acl runners demo --remove ci-runner-1           # remove one account
-vole admin acl runners demo --clear                        # back to admins only
+vole admin acl runners list demo                           # show the list
+vole admin acl runners set demo ci-runner-1                # replace the list
+vole admin acl runners add demo ci-runner-2                # add one account
+vole admin acl runners remove demo ci-runner-1             # remove one account
+vole admin acl runners clear demo                          # back to admins only
 ```
 
 Admins always count. For everyone else, a maintainer running CI on their laptop does

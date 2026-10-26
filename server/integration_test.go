@@ -29,6 +29,7 @@ import (
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
@@ -1607,7 +1608,7 @@ func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
 		t.Fatalf("assignee is not rendered as a filter link:\n%s", body)
 	}
 	// The list page offers the assignee as a filter and shows it on the row.
-	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignees:") {
+	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignees") {
 		t.Fatalf("list has no assignee filters:\n%s", body)
 	}
 	// And the filter excludes issues with a different assignee.
@@ -3313,7 +3314,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	}
 
 	// Allow the account, through the command a host admin would use.
-	out, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", f.cfgFile(t))
+	out, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", f.cfgFile(t))
 	if err != nil {
 		t.Fatalf("acl runners: %v\n%s", err, errs)
 	}
@@ -3350,7 +3351,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	}
 
 	// Allowing it again is enough: nothing else changed, and nothing was lost.
-	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", f.cfgFile(t)); err != nil {
+	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", f.cfgFile(t)); err != nil {
 		t.Fatalf("acl runners: %v\n%s", err, errs)
 	}
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
@@ -3358,8 +3359,8 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	}
 }
 
-// TestACLRunnersEditsTheList: three shapes, because replacing a list to add a sixth
-// name is how a list gets shortened by mistake.
+// TestACLRunnersEditsTheList: add, set, remove and clear are separate verbs,
+// because replacing a list to add a sixth name is how a list gets shortened by mistake.
 func TestACLRunnersEditsTheList(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -3375,33 +3376,33 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 		return a.Runners
 	}
 
-	if out, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
+	if out, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
 		t.Fatalf("add: %v\n%s", err, errs)
 	} else if !strings.Contains(out, "wilbur") {
 		t.Fatalf("add did not report the account:\n%s", out)
 	}
 	if got := runners(); len(got) != 1 || got[0] != f.accountName("wilbur") {
-		t.Fatalf("runners after --add wilbur = %#v", got)
+		t.Fatalf("runners after add wilbur = %#v", got)
 	}
 
 	// Adding again is a no-op rather than a duplicate in the file.
-	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
+	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
 		t.Fatalf("second add: %v\n%s", err, errs)
 	}
 	if got := runners(); len(got) != 1 {
-		t.Fatalf("a repeated --add duplicated the account: %#v", got)
+		t.Fatalf("a repeated add duplicated the account: %#v", got)
 	}
 
 	// The owner is an admin, so they already count; naming them is legal but adds
 	// nothing, and an empty list is rendered as what it means rather than as "none".
-	if out, _, err := f.cli("", "acl", "runners", f.repo, "--config", cfg); err != nil {
+	if out, _, err := f.cli("", "acl", "runners", "list", f.repo, "--config", cfg); err != nil {
 		t.Fatalf("show: %v", err)
 	} else if !strings.Contains(out, "wilbur") {
 		t.Fatalf("show did not list the runner:\n%s", out)
 	}
 
-	// Bare names replace the list: a repo with one runner stays a repo with one.
-	if _, errs, err := f.cli("", "acl", "runners", f.repo, "keenan", "--config", cfg); err != nil {
+	// set replaces the list: a repo with one runner stays a repo with one.
+	if _, errs, err := f.cli("", "acl", "runners", "set", f.repo, "keenan", "--config", cfg); err != nil {
 		t.Fatalf("replace: %v\n%s", err, errs)
 	}
 	if got := runners(); len(got) != 1 || got[0] != f.ownerID {
@@ -3411,7 +3412,7 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 	// Removing somebody who is not on the list is an error, the way `git config
 	// --unset` refuses a key that is not set: a revocation that never happened
 	// should not look like one that did.
-	if _, errs, err := f.cli("", "acl", "runners", "--remove", f.repo, "wilbur", "--config", cfg); err == nil {
+	if _, errs, err := f.cli("", "acl", "runners", "remove", f.repo, "wilbur", "--config", cfg); err == nil {
 		t.Fatalf("removing a non-runner was accepted:\n%s", errs)
 	} else if !strings.Contains(errs, "is not a runner for") {
 		t.Fatalf("the refusal does not say what happened:\n%s", errs)
@@ -3420,34 +3421,111 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 		t.Fatalf("a refused removal changed the list: %#v", got)
 	}
 
-	// Removal is a flag, like `git config --unset`.
-	if _, errs, err := f.cli("", "acl", "runners", "--remove", f.repo, "keenan", "--config", cfg); err != nil {
+	// Removal is a subcommand, not a whole-list replacement.
+	if _, errs, err := f.cli("", "acl", "runners", "remove", f.repo, "keenan", "--config", cfg); err != nil {
 		t.Fatalf("remove: %v\n%s", err, errs)
 	}
 	if got := runners(); len(got) != 0 {
-		t.Fatalf("runners after --remove = %#v", got)
+		t.Fatalf("runners after remove = %#v", got)
 	}
 
-	// And --clear returns to admins-only, which is where a new repository starts.
-	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err != nil {
+	// And clear returns to admins-only, which is where a new repository starts.
+	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
 		t.Fatalf("re-add: %v\n%s", err, errs)
 	}
-	if _, errs, err := f.cli("", "acl", "runners", "--clear", f.repo, "--config", cfg); err != nil {
+	if _, errs, err := f.cli("", "acl", "runners", "clear", f.repo, "--config", cfg); err != nil {
 		t.Fatalf("clear: %v\n%s", err, errs)
 	}
 	if got := runners(); len(got) != 0 {
-		t.Fatalf("runners after --clear = %#v", got)
+		t.Fatalf("runners after clear = %#v", got)
 	}
-	// Two edits at once is a mistake, not a sequence.
-	if _, errs, err := f.cli("", "acl", "runners", "--add", "--clear", f.repo, "wilbur", "--config", cfg); err == nil {
-		t.Fatalf("--add --clear was accepted:\n%s", errs)
+	// Modes are subcommands now; the old flag form is gone rather than accepted
+	// silently with different semantics.
+	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err == nil {
+		t.Fatalf("the old --add form was accepted:\n%s", errs)
 	}
 
 	// An unknown account is refused rather than written as a typo that silently
 	// permits nobody.
-	_, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "nobody", "--config", cfg)
+	_, errs, err := f.cli("", "acl", "runners", "add", f.repo, "nobody", "--config", cfg)
 	if err == nil {
 		t.Fatalf("an unknown account was accepted:\n%s", errs)
+	}
+}
+
+// TestACLCommandsNameTheFieldTheyChange: each mutation says what it changes,
+// and list edits have explicit verbs instead of a mode flag or bare names.
+func TestACLCommandsNameTheFieldTheyChange(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addWriter(t)
+	f.publish(f.repo)
+	cfg := f.cfgFile(t)
+	cli := func(args ...string) (string, string) {
+		t.Helper()
+		args = append(args, "--config", cfg)
+		out, errs, err := f.cli("", args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, errs)
+		}
+		return out, errs
+	}
+	acl := func() *access.ACL {
+		t.Helper()
+		a, err := mustRepo(t, f).ACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	cli("acl", "set-role", f.repo, "wilbur", "read")
+	if got := acl().Entries[f.accountName("wilbur")]; got != "read" {
+		t.Fatalf("role after set-role = %q", got)
+	}
+
+	cli("acl", "set-default-role", f.repo, "contribute")
+	if got := acl().Default; got != "contribute" {
+		t.Fatalf("default after set-default-role = %q", got)
+	}
+
+	cli("acl", "set-approvals", f.repo, "2")
+	if got := acl().RequiredApprovals(); got != 2 {
+		t.Fatalf("approvals after set-approvals = %d", got)
+	}
+
+	cli("acl", "checks", "disable", f.repo)
+	if acl().RequiresChecks() {
+		t.Fatal("checks disable left checks required")
+	}
+	cli("acl", "checks", "enable", f.repo)
+	if !acl().RequiresChecks() {
+		t.Fatal("checks enable left checks optional")
+	}
+
+	cli("acl", "protect", "add", f.repo, "refs/heads/main", "refs/heads/release")
+	if got := strings.Join(acl().Protected, ","); got != "refs/heads/main,refs/heads/release" {
+		t.Fatalf("protected after add = %q", got)
+	}
+	cli("acl", "protect", "remove", f.repo, "refs/heads/main")
+	if got := strings.Join(acl().Protected, ","); got != "refs/heads/release" {
+		t.Fatalf("protected after remove = %q", got)
+	}
+	cli("acl", "protect", "set", f.repo, "refs/heads/only")
+	if got := strings.Join(acl().Protected, ","); got != "refs/heads/only" {
+		t.Fatalf("protected after set = %q", got)
+	}
+	if out, _ := cli("acl", "protect", "list", f.repo); !strings.Contains(out, "refs/heads/only") {
+		t.Fatalf("protect list did not show the list:\n%s", out)
+	}
+	cli("acl", "protect", "clear", f.repo)
+	if got := acl().Protected; len(got) != 0 {
+		t.Fatalf("protected after clear = %#v", got)
+	}
+
+	// The old positional command is gone rather than silently mapped.
+	if _, errs, err := f.cli("", "acl", "set", f.repo, "wilbur", "read", "--config", cfg); err == nil {
+		t.Fatalf("old acl set form was accepted:\n%s", errs)
 	}
 }
 

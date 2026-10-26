@@ -43,28 +43,28 @@ Usage:
   vole serve [--config path]
   vole admin [--remote <name|url>] [--json] <command>...
       init [--dir <path>]
-      user create [--key <file|->] [--role <role>] <name>
-      user invite|credentials|rm-credential|sessions
-      user revoke-sessions [--all | <name>]
-      user add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup
+      account create [--key <file|->] [--role <role>] <name>
+      account invite|credentials|rm-credential|sessions
+      account revoke-sessions [--all | <name>]
+      account add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
-      acl show|set|default|protect|approvals|checks|runners
+      acl show|set-role|set-default-role|set-approvals|checks|protect|runners
       gc [--dry-run] [--grace duration]
       index rebuild
-  vole issue new --title "..." [-m text | -F file] [-l label]... [-a user]...
+  vole issue new --title "..." [-m text | -F file] [-l label]... [-a account]...
   vole issue comment <id> [-m text | -F file]
   vole issue edit-comment <id> <comment-id> [-m text | -F file]
   vole issue rm-comment <id> <comment-id>
-  vole issue edit <id> [--title t] [-m text | -F file] [-l label]... [-a user]... [--unassign user]...
-  vole issue assign|unassign <id> <user>...
+  vole issue edit <id> [--title t] [-m text | -F file] [-l label]... [-a account]... [--unassign account]...
+  vole issue assign|unassign <id> <account>...
   vole issue close|reopen <id>
-  vole issue list [--state open|closed|all] [-l label]... [--assignee user]... [--format fmt]
+  vole issue list [--state open|closed|all] [-l label]... [--assignee account]... [--format fmt]
   vole issue show <id>
   vole change new --title "..." --base <branch> [--head rev] [-m text | -F file]
   vole change list [--state open|closed|all] [--format fmt]
   vole change show <id>
   vole change update <id> --head <rev>
-  vole change approve <id> [--as <user>]
+  vole change approve <id> [--as <account>]
   vole change close|reopen <id>
   vole release create <tag> (-m <text> | -F <file|->)
   vole release attach <tag> <file>...
@@ -97,9 +97,10 @@ func run(args []string) error {
 	case "admin":
 		return cmdAdmin(args[1:])
 	// Compatibility aliases for the pre-admin spellings. The documented
-	// namespace is `vole admin`; these keep old scripts working.
-	case "user":
-		return cmdUser(args[1:])
+	// namespace is `vole admin`; these keep old scripts working. `account` is
+	// the canonical resource spelling and `user` remains its legacy alias.
+	case "account", "user":
+		return cmdAccount(args[1:])
 	case "repo":
 		return cmdRepo(args[1:])
 	case "acl":
@@ -143,7 +144,7 @@ func run(args []string) error {
 // else runs.
 func helpTopic(name string) error {
 	switch name {
-	case "serve", "admin", "user", "repo", "acl", "index", "issue",
+	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "runner",
 		"release", "pages", "gc", "whoami":
 		return run([]string{name, "-h"})

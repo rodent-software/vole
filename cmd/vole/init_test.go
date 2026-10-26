@@ -40,8 +40,8 @@ func TestInitInHomeIsFoundWithoutConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cmdUser([]string{"create", "alice", "--key", keyPath}); err != nil {
-		t.Fatalf("user create from outside the instance: %v", err)
+	if err := cmdAccount([]string{"create", "alice", "--key", keyPath}); err != nil {
+		t.Fatalf("account create from outside the instance: %v", err)
 	}
 
 	inst, err := forge.OpenPath("")
@@ -54,10 +54,10 @@ func TestInitInHomeIsFoundWithoutConfig(t *testing.T) {
 	}
 }
 
-// TestUserCreateWithoutKeyUsesAnInvite: an account with no SSH key is still a
+// TestAccountCreateWithoutKeyUsesAnInvite: an account with no SSH key is still a
 // complete account, because the creation transaction also writes the one-time
 // enrollment link that will register its first passkey.
-func TestUserCreateWithoutKeyUsesAnInvite(t *testing.T) {
+func TestAccountCreateWithoutKeyUsesAnInvite(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -68,8 +68,8 @@ func TestUserCreateWithoutKeyUsesAnInvite(t *testing.T) {
 	if err := cmdInit([]string{"--dir", root}); err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	if err := cmdUser([]string{"create", "alice"}); err != nil {
-		t.Fatalf("user create without a key: %v", err)
+	if err := cmdAccount([]string{"create", "alice"}); err != nil {
+		t.Fatalf("account create without a key: %v", err)
 	}
 	inst, err := forge.OpenPath("")
 	if err != nil {
@@ -92,8 +92,8 @@ func TestUserCreateWithoutKeyUsesAnInvite(t *testing.T) {
 		{"sessions", "alice"},
 		{"revoke-sessions", "alice"},
 	} {
-		if err := cmdUser(args); err != nil {
-			t.Fatalf("user %v: %v", args, err)
+		if err := cmdAccount(args); err != nil {
+			t.Fatalf("account %v: %v", args, err)
 		}
 	}
 }
@@ -115,11 +115,27 @@ func TestHelpDoesNotTouchTheInstance(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(work, "vole.toml")); !os.IsNotExist(err) {
 		t.Fatalf("init --help touched the working directory: %v", err)
 	}
-	if out := captureStdout(t, func() error { return cmdUser([]string{"--help"}) }); !strings.Contains(out, "usage: vole admin user") {
-		t.Fatalf("user help = %q", out)
+	if out := captureStdout(t, func() error { return cmdAccount([]string{"--help"}) }); !strings.Contains(out, "usage: vole admin account") {
+		t.Fatalf("account help = %q", out)
 	}
 	if out := captureStdout(t, func() error { return cmdServe([]string{"--help"}) }); !strings.Contains(out, "usage: vole serve") {
 		t.Fatalf("serve help = %q", out)
+	}
+}
+
+// TestAccountCommandKeepsTheUserAlias: account is the canonical CLI spelling,
+// but old scripts and muscle memory still reach the command as user.
+func TestAccountCommandKeepsTheUserAlias(t *testing.T) {
+	for _, args := range [][]string{
+		{"account", "--help"},
+		{"user", "--help"},
+		{"admin", "account", "--help"},
+		{"admin", "user", "--help"},
+	} {
+		out := captureStdout(t, func() error { return run(args) })
+		if !strings.Contains(out, "usage: vole admin account") {
+			t.Fatalf("%v help = %q", args, out)
+		}
 	}
 }
 
@@ -127,10 +143,10 @@ func TestHelpDoesNotTouchTheInstance(t *testing.T) {
 // command-line mistake, and plain errors would make these exit 1 instead.
 func TestUsageMistakesAreUsageErrors(t *testing.T) {
 	for name, err := range map[string]error{
-		"user":  cmdUser(nil),
-		"repo":  cmdRepo(nil),
-		"acl":   cmdACL(nil),
-		"index": cmdIndex(nil),
+		"account": cmdAccount(nil),
+		"repo":    cmdRepo(nil),
+		"acl":     cmdACL(nil),
+		"index":   cmdIndex(nil),
 	} {
 		if err == nil || !isUsageErr(err) {
 			t.Fatalf("%s with no subcommand = %v, want a usage error", name, err)
@@ -192,9 +208,9 @@ func TestInitRefusesTwoInstancePaths(t *testing.T) {
 	}
 }
 
-// TestUserNameIsPermanent: the name is the only identifier an account has, and
+// TestAccountNameIsPermanent: the name is the only identifier an account has, and
 // it names contributor branches, so no command may change it.
-func TestUserNameIsPermanent(t *testing.T) {
+func TestAccountNameIsPermanent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -204,8 +220,8 @@ func TestUserNameIsPermanent(t *testing.T) {
 	if err := cmdInit([]string{"--dir", filepath.Join(home, ".vole")}); err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	if err := cmdUser([]string{"create", "alice"}); err != nil {
-		t.Fatalf("user create: %v", err)
+	if err := cmdAccount([]string{"create", "alice"}); err != nil {
+		t.Fatalf("account create: %v", err)
 	}
 	inst, err := forge.OpenPath("")
 	if err != nil {
@@ -221,7 +237,7 @@ func TestUserNameIsPermanent(t *testing.T) {
 	}
 
 	for _, args := range [][]string{{"display", "alice", "Alice"}, {"rename", "alice", "bob"}} {
-		err := cmdUser(args)
+		err := cmdAccount(args)
 		if err == nil || !strings.Contains(err.Error(), "permanent") {
 			t.Fatalf("%v error = %v", args, err)
 		}

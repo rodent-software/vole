@@ -9,13 +9,13 @@ These are the tasks that keep an instance healthy.
 Back up the instance state:
 
 ```sh
-vole admin user backup backup/users.db       # accounts, keys, passkeys, sessions, rules, locks
+vole admin account backup backup/users.db       # accounts, keys, passkeys, sessions, rules, locks
 cp data/ssh_host_ed25519_key backup/           # the SSH host key
 cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 ```
 
-`vole admin user backup` takes a consistent copy, even while Vole is running. Copying
+`vole admin account backup` takes a consistent copy, even while Vole is running. Copying
 `users.db` by hand can miss recent changes that have not been written to the main
 database file yet.
 
@@ -34,7 +34,7 @@ with them because they are stored in Git.
    `data/acme/` if the instance obtains its own TLS certificates.
 2. Restore the repositories under `data/repos/`.
 3. Run `vole admin index rebuild`.
-4. Run `vole admin user revoke-sessions --all` so sessions from the restored copy
+4. Run `vole admin account revoke-sessions --all` so sessions from the restored copy
    cannot outlive their cookies.
 5. Start `vole serve`.
 
@@ -99,7 +99,7 @@ repository's `vole` branch.
 - The web interface is read-only for anonymous visitors. Passkey sign-in enables
   issue, comment, and approval writes; HTTP Git clone remains read-only. There is
   no password store. Restoring an old `users.db` should be followed by
-  `vole admin user revoke-sessions --all`.
+  `vole admin account revoke-sessions --all`.
 - Account names are permanent. They name contributor branches, so an upgrade from
   a build where names could change keeps each account's current name and forgets
   the former ones.

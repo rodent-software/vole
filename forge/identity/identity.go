@@ -26,7 +26,7 @@
 // Nothing stored here is a usable secret: public keys and public credential
 // halves, plus hashes of session and invite tokens. The database file can still
 // be copied as a backup, but it carries authentication state, so restoring an
-// old copy should be followed by `vole admin user revoke-sessions`. Copy it with
+// old copy should be followed by `vole admin account revoke-sessions`. Copy it with
 // Backup rather than cp: the database runs in WAL mode, so the newest committed
 // rows may still be in the -wal file.
 package identity
@@ -168,7 +168,7 @@ CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
 
 func openDB(path string) (*sql.DB, error) {
 	// _txlock=immediate makes every write transaction take the write lock up
-	// front, so a second `vole admin user` process waits on busy_timeout instead of
+	// front, so a second `vole admin account` process waits on busy_timeout instead of
 	// failing when it tries to upgrade a read lock mid-transaction.
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {

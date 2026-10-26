@@ -35,50 +35,52 @@ vole version
 
 ## Server management
 
-`vole admin` is the single namespace for account (`user`), repository (`repo`), and
-access (`acl`) management.
+`vole admin` is the single namespace for account, repository (`repo`), and access
+(`acl`) management.
 Without `--remote`, it changes the instance named by the local `vole.toml`. With
 `--remote`, it sends the same command over SSH and must be run by an instance
 admin.
 
 ```sh
-vole admin user create alice --key ~/.ssh/id_ed25519.pub
-vole admin --remote origin user create bob --key bob.pub
-vole admin --remote ssh://git@forge.example.com:2222 user list
+vole admin account create alice --key ~/.ssh/id_ed25519.pub
+vole admin --remote origin account create bob --key bob.pub
+vole admin --remote ssh://git@forge.example.com:2222 account list
 ```
 
 See [Accounts and access](accounts-and-access.md#remote-administration).
 
-The pre-admin spellings `vole user`, `vole repo`, `vole acl`, `vole index` and
-`vole gc` remain as compatibility aliases; documentation and help use `vole admin`.
+`vole admin account` is the documented spelling. The old `vole admin user` form
+and the pre-admin aliases (`vole account`, `vole user`, `vole repo`, `vole acl`,
+`vole index`, and `vole gc`) remain for compatibility; documentation and help use
+`vole admin account`.
 
 ### Accounts
 
-The `user` commands manage accounts.
+The `account` commands manage accounts.
 
 ```sh
-vole admin user create [--key <file|->] [--role <role>] <name>
-vole admin user invite <name>
-vole admin user credentials <name>
-vole admin user rm-credential <name> <credential-id>
-vole admin user sessions <name>
-vole admin user revoke-sessions [--all | <name>]
-vole admin user add-key --key <file|-> <name>
-vole admin user rm-key <name> <fingerprint>
-vole admin user retire <name>
-vole admin user role <name> <none|read|contribute|maintain|admin>
-vole admin user grant-admin <name>
-vole admin user revoke-admin <name>
-vole admin user show <name>
-vole admin user list
-vole admin user backup <path>
+vole admin account create [--key <file|->] [--role <role>] <name>
+vole admin account invite <name>
+vole admin account credentials <name>
+vole admin account rm-credential <name> <credential-id>
+vole admin account sessions <name>
+vole admin account revoke-sessions [--all | <name>]
+vole admin account add-key --key <file|-> <name>
+vole admin account rm-key <name> <fingerprint>
+vole admin account retire <name>
+vole admin account role <name> <none|read|contribute|maintain|admin>
+vole admin account grant-admin <name>
+vole admin account revoke-admin <name>
+vole admin account show <name>
+vole admin account list
+vole admin account backup <path>
 vole whoami [--remote <name>]
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
 link. `--role` sets the account's instance-wide role; it applies to public
-repositories, while `admin` applies to every repository. `user role` changes it
-later. `user invite` issues a fresh link for an existing account. `user backup`
+repositories, while `admin` applies to every repository. `account role` changes it
+later. `account invite` issues a fresh link for an existing account. `account backup`
 writes a file on the host, so it is local-only.
 
 The account name is the only identifier an account has. It cannot be changed: it
@@ -102,15 +104,32 @@ New repositories are private. The owner becomes the first admin.
 Instance-wide roles are account standing; repository rules are set with `acl`:
 
 ```sh
-vole admin user role <name> <none|read|contribute|maintain|admin>
+vole admin account role <name> <none|read|contribute|maintain|admin>
+
 vole admin acl show <repo>
-vole admin acl set <repo> <account> <none|read|contribute|maintain|admin>
-vole admin acl default <repo> <none|read|contribute|maintain|admin>
-vole admin acl protect <repo> <ref-pattern>...
-vole admin acl approvals <repo> <n>
-vole admin acl checks <repo> <on|off>
-vole admin acl runners <repo> [<account>...] [--add <account> | --remove <account> | --clear]
+vole admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>
+vole admin acl set-default-role <repo> <none|read|contribute|maintain|admin>
+vole admin acl set-approvals <repo> <n>
+
+vole admin acl checks enable <repo>
+vole admin acl checks disable <repo>
+
+vole admin acl protect list <repo>
+vole admin acl protect add <repo> <ref-pattern>...
+vole admin acl protect remove <repo> <ref-pattern>...
+vole admin acl protect set <repo> <ref-pattern>...
+vole admin acl protect clear <repo>
+
+vole admin acl runners list <repo>
+vole admin acl runners add <repo> <account>...
+vole admin acl runners remove <repo> <account>...
+vole admin acl runners set <repo> <account>...
+vole admin acl runners clear <repo>
 ```
+
+`set-role` and `set-default-role` accept `none` to remove access. `protect set`
+and `runners set` replace the whole list; the `add` and `remove` forms change one
+entry at a time.
 
 See [Accounts and access](accounts-and-access.md) and
 [Runners](runner.md#who-can-run-jobs-and-report-results).

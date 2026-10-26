@@ -14,15 +14,15 @@ const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>
 
 Server management:
   init [--dir <path>]
-  user create [--key <file|->] [--role <role>] <name>
+  account create [--key <file|->] [--role <role>] <name>
                                        create an account, with a key or a passkey invite
-  user invite <name>                print a fresh one-time enrollment link
-  user credentials|rm-credential <name> [credential-id]
-  user sessions <name>
-  user revoke-sessions [--all | <name>]
-  user add-key|rm-key|retire|role|grant-admin|revoke-admin|show|list|backup
+  account invite <name>             print a fresh one-time enrollment link
+  account credentials|rm-credential <name> [credential-id]
+  account sessions <name>
+  account revoke-sessions [--all | <name>]
+  account add-key|rm-key|retire|role|grant-admin|revoke-admin|show|list|backup
   repo create|rename|delete|list
-  acl show|set|default|protect|approvals|checks|runners
+  acl show|set-role|set-default-role|set-approvals|checks|protect|runners
   gc [--dry-run] [--grace <duration>]
   index rebuild
 
@@ -50,7 +50,7 @@ func cmdAdmin(args []string) error {
 
 	resource, subargs := rest[0], rest[1:]
 	switch resource {
-	case "user", "repo", "acl":
+	case "account", "user", "repo", "acl":
 	case "init", "gc", "index":
 		if remote != "" {
 			return usagef("%s is not available over --remote", resource)
@@ -72,8 +72,8 @@ func cmdAdmin(args []string) error {
 		switch resource {
 		case "init":
 			return cmdInit(local)
-		case "user":
-			return cmdUser(local)
+		case "account", "user":
+			return cmdAccount(local)
 		case "repo":
 			return cmdRepo(local)
 		case "acl":
@@ -88,11 +88,18 @@ func cmdAdmin(args []string) error {
 	if cfgPath != "" {
 		return usagef("--config and --remote cannot be used together")
 	}
-	remoteArgs, stdin, err := prepareRemoteAdmin(resource, subargs)
+	// The SSH admin protocol historically spells this resource "user". Keep
+	// sending that name from the account command so a newer client can still
+	// administer an older server; the server accepts both spellings.
+	wireResource := resource
+	if wireResource == "account" {
+		wireResource = "user"
+	}
+	remoteArgs, stdin, err := prepareRemoteAdmin(wireResource, subargs)
 	if err != nil {
 		return err
 	}
-	remoteArgs = append([]string{resource}, remoteArgs...)
+	remoteArgs = append([]string{wireResource}, remoteArgs...)
 	gitDir, _ := client.CurrentGitDir()
 	host, port, err := client.AdminTarget(gitDir, remote)
 	if err != nil {
@@ -153,10 +160,10 @@ func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest
 }
 
 // prepareRemoteAdmin handles the commands whose input is a file on the client:
-// user create and user add-key read a public key here and send it on stdin,
-// because the server has no access to the caller's filesystem.
+// account create and account add-key read a public key here and send it on
+// stdin, because the server has no access to the caller's filesystem.
 func prepareRemoteAdmin(resource string, args []string) ([]string, io.Reader, error) {
-	if resource != "user" || len(args) == 0 || (args[0] != "add-key" && args[0] != "create") {
+	if (resource != "user" && resource != "account") || len(args) == 0 || (args[0] != "add-key" && args[0] != "create") {
 		return args, nil, nil
 	}
 	out := []string{args[0]}
@@ -179,7 +186,7 @@ func prepareRemoteAdmin(resource string, args []string) ([]string, io.Reader, er
 		}
 	}
 	if keyPath == "" && args[0] == "create" {
-		// Keep `... user create alice < alice.pub` working, but do not hand an
+		// Keep `... account create alice < alice.pub` working, but do not hand an
 		// interactive terminal to the server: it would wait for a key that is
 		// never coming. An empty pipe means the passkey-only path.
 		if !stdinIsTerminal() {

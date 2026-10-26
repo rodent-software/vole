@@ -39,10 +39,10 @@ forge is probably a better fit.
 go build -o vole ./cmd/vole
 
 ./vole admin init --dir .                       # create config and data/users.db
-./vole admin user create you --key ~/.ssh/id_ed25519.pub
+./vole admin account create you --key ~/.ssh/id_ed25519.pub
 ./vole admin repo create demo --owner you
-./vole admin acl default demo read              # publish: the repository is private until you do this
-./vole serve                              # SSH :2222, web :8080
+./vole admin acl set-default-role demo read     # publish: the repository is private until you do this
+./vole serve                                   # SSH :2222, web :8080
 ```
 
 Write with your key. Read without one:
@@ -58,7 +58,7 @@ certificate itself instead of running a proxy, then create an account and its
 enrollment link:
 
 ```sh
-vole admin user create reporter
+vole admin account create reporter
 ```
 
 To let people create their own accounts, set `open_registration = true` alongside

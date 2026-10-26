@@ -1,6 +1,6 @@
 package web
 
-// Instance admin users: the operations that used to need `vole admin user`.
+// Instance admin accounts: the operations that used to need `vole admin account`.
 // Account creation goes through CreateWithInvite, so the browser never asks an
 // operator to paste somebody else's SSH key; the one-time enrollment link is the
 // credential and is shown once.

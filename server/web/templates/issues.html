@@ -5,7 +5,6 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Issues</h1>
-    <p class="page-sub">{{.Open}} open · {{.Closed}} closed · {{.Total}} total</p>
   </div>
   {{if .CanDiscuss}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/issues/new">{{icon "plus"}}New issue</a></div>{{end}}
 </div>
@@ -24,23 +23,27 @@
 
 <form method="get" action="/r/{{.Name}}/issues" class="filters" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">
   <input type="hidden" name="state" value="{{.State}}">
-  <input name="q" type="text" placeholder="Search title and body" value="{{.Filter.Query}}">
+  <input name="q" type="search" placeholder="Search title and body" value="{{.Filter.Query}}">
   {{if .Labels}}
-  <span class="filter-label">Labels:</span>
-  <select name="label" aria-label="Label">
-    <option value="">all labels</option>
-    {{range .Labels}}<option value="{{.}}"{{if eq . $.Filter.Label}} selected{{end}}>{{.}}</option>{{end}}
-  </select>
+  <label class="filter-field">
+    <span class="filter-label">Labels</span>
+    <select name="label">
+      <option value="">all labels</option>
+      {{range .Labels}}<option value="{{.}}"{{if eq . $.Filter.Label}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+  </label>
   {{end}}
   {{if .Assignees}}
-  <span class="filter-label">Assignees:</span>
-  <select name="assignee" aria-label="Assignee">
-    <option value="">all assignees</option>
-    {{range .Assignees}}<option value="{{.}}"{{if eq . $.Filter.Assignee}} selected{{end}}>@{{.}}</option>{{end}}
-  </select>
+  <label class="filter-field">
+    <span class="filter-label">Assignees</span>
+    <select name="assignee">
+      <option value="">all assignees</option>
+      {{range .Assignees}}<option value="{{.}}"{{if eq . $.Filter.Assignee}} selected{{end}}>@{{.}}</option>{{end}}
+    </select>
+  </label>
   {{end}}
   <button type="submit">{{icon "sliders-horizontal"}}Filter</button>
-  {{if .Filtered}}<a href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">clear</a>{{end}}
+  {{if .Filtered}}<a class="button secondary" href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">{{icon "x"}}Clear</a>{{end}}
 </form>
 
 {{if .Issues}}

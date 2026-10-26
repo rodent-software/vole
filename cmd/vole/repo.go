@@ -13,7 +13,7 @@ import (
 // repoUsage is the help for the repository command group.
 const repoUsage = `usage: vole admin repo <command> [options] [args]
 
-  create --owner <user> <name> [--description <text>]
+  create --owner <account> <name> [--description <text>]
   list
   show <name>
   rename <old> <new>
@@ -63,7 +63,7 @@ func cmdRepo(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin repo create --owner <user> <name>"}
+			return usageErr{msg: "usage: vole admin repo create --owner <account> <name>"}
 		}
 		owner := f.one("owner")
 		if owner == "" {
@@ -86,7 +86,7 @@ func cmdRepo(args []string) error {
 			return err
 		}
 		fmt.Printf("created %s (id %s)\n", m.Name, m.ID)
-		fmt.Printf("  new repos are private; publish with: vole admin acl default %s read\n", m.Name)
+		fmt.Printf("  new repos are private; publish with: vole admin acl set-default-role %s read\n", m.Name)
 		return nil
 
 	case "list":

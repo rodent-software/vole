@@ -16,12 +16,27 @@ import (
 const aclUsage = `usage: vole admin acl <command> [options] [args]
 
   show <repo>
-  set <repo> <user> <none|read|contribute|maintain|admin>
-  default <repo> <none|read|contribute|maintain|admin>
-  protect <repo> <ref-pattern>...
-  approvals <repo> <n>
-  checks <repo> <on|off>
-  runners <repo> [<user>...] [--add <user> | --remove <user> | --clear]`
+
+  set-role <repo> <account> <none|read|contribute|maintain|admin>
+  set-default-role <repo> <none|read|contribute|maintain|admin>
+  set-approvals <repo> <n>
+
+  checks enable <repo>
+  checks disable <repo>
+
+  protect list <repo>
+  protect add <repo> <ref-pattern>...
+  protect remove <repo> <ref-pattern>...
+  protect set <repo> <ref-pattern>...
+  protect clear <repo>
+
+  runners list <repo>
+  runners add <repo> <account>...
+  runners remove <repo> <account>...
+  runners set <repo> <account>...
+  runners clear <repo>
+
+Roles: none, read, contribute, maintain, admin.`
 
 func cmdACL(args []string) error {
 	if len(args) == 0 {
@@ -33,9 +48,7 @@ func cmdACL(args []string) error {
 		return nil
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(),
-		flagSpec{long: "add", boolean: true}, flagSpec{long: "remove", boolean: true},
-		flagSpec{long: "clear", boolean: true})
+	f, err := parseFlags(args[1:], configFlag())
 	if err != nil {
 		return err
 	}
@@ -43,36 +56,100 @@ func cmdACL(args []string) error {
 		fmt.Fprintln(os.Stdout, aclUsage)
 		return nil
 	}
-	aclFlags := map[string][]string{
-		"show":      {"config"},
-		"set":       {"config"},
-		"default":   {"config"},
-		"protect":   {"config"},
-		"checks":    {"config"},
-		"approvals": {"config"},
-		"runners":   {"config", "add", "remove", "clear"},
-	}
-	names, ok := aclFlags[sub]
-	if !ok {
+	switch sub {
+	case "show", "set-role", "set-default-role", "set-approvals",
+		"checks", "protect", "runners":
+	default:
 		fmt.Fprintln(os.Stderr, aclUsage)
 		return usagef("unknown acl subcommand %q", sub)
 	}
-	if err := f.checkAllowed("vole admin acl "+sub, names...); err != nil {
+	if err := f.checkAllowed("vole admin acl "+sub, "config"); err != nil {
 		return err
 	}
+
+	var (
+		repo      string
+		action    string
+		account   string
+		role      access.Role
+		approvals int
+		values    []string
+	)
+	switch sub {
+	case "show":
+		if len(f.rest) != 1 {
+			return usageErr{msg: "usage: vole admin acl show <repo>"}
+		}
+		repo = f.rest[0]
+
+	case "set-role":
+		if len(f.rest) != 3 {
+			return usageErr{msg: "usage: vole admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>"}
+		}
+		repo, account = f.rest[0], f.rest[1]
+		role, err = access.ParseRole(f.rest[2])
+		if err != nil {
+			return err
+		}
+
+	case "set-default-role":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin acl set-default-role <repo> <none|read|contribute|maintain|admin>"}
+		}
+		repo = f.rest[0]
+		role, err = access.ParseRole(f.rest[1])
+		if err != nil {
+			return err
+		}
+
+	case "set-approvals":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin acl set-approvals <repo> <n>"}
+		}
+		repo = f.rest[0]
+		approvals, err = strconv.Atoi(f.rest[1])
+		if err != nil || approvals < 0 {
+			return fmt.Errorf("%q is not a number of approvals", f.rest[1])
+		}
+
+	case "checks":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin acl checks enable|disable <repo>"}
+		}
+		action, repo = f.rest[0], f.rest[1]
+		if action != "enable" && action != "disable" {
+			return usagef("checks takes enable or disable, not %q", action)
+		}
+
+	case "protect", "runners":
+		if len(f.rest) < 2 {
+			return usageErr{msg: fmt.Sprintf("usage: vole admin acl %s list|add|remove|set|clear <repo> ...", sub)}
+		}
+		action, repo, values = f.rest[0], f.rest[1], f.rest[2:]
+		switch action {
+		case "list", "clear":
+			if len(values) > 0 {
+				return usagef("acl %s %s takes only a repository", sub, action)
+			}
+		case "add", "remove", "set":
+			if len(values) == 0 {
+				if sub == "protect" {
+					return usagef("acl protect %s needs at least one ref pattern", action)
+				}
+				return usagef("acl runners %s needs at least one account", action)
+			}
+		default:
+			return usagef("unknown acl %s command %q", sub, action)
+		}
+	}
+
 	st, err := forge.OpenPath(f.cfgPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 
-	if sub != "runners" && (f.has("add") || f.has("remove") || f.has("clear")) {
-		return usagef("--add, --remove and --clear are for `acl runners`")
-	}
-	if len(f.rest) == 0 {
-		return usagef("repository name required")
-	}
-	m, err := st.Repos.Open(f.rest[0])
+	m, err := st.Repos.Open(repo)
 	if err != nil {
 		return err
 	}
@@ -80,12 +157,16 @@ func cmdACL(args []string) error {
 	if err != nil {
 		return err
 	}
+	save := func() error {
+		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+			return err
+		}
+		_ = st.Index.Upsert(m)
+		return nil
+	}
 
 	switch sub {
 	case "show":
-		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin acl show <repo>"}
-		}
 		vis := "private"
 		if a.Can("", access.Read) {
 			vis = "public"
@@ -107,41 +188,25 @@ func cmdACL(args []string) error {
 		}
 		return nil
 
-	case "set":
-		if len(f.rest) != 3 {
-			return usageErr{msg: "usage: vole admin acl set <repo> <user> <none|read|contribute|maintain|admin>"}
-		}
-		role, err := access.ParseRole(f.rest[2])
+	case "set-role":
+		accountRec, err := st.Identity.Find(account)
 		if err != nil {
 			return err
 		}
-		account, err := st.Identity.Find(f.rest[1])
-		if err != nil {
+		if err := a.SetEntry(accountRec.Name, role.String()); err != nil {
 			return err
 		}
-		if err := a.SetEntry(account.Name, role.String()); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
-			return err
-		}
-		_ = st.Index.Upsert(m)
-		fmt.Printf("%s: %s\n", account.Name, role.String())
+		fmt.Printf("%s: %s\n", accountRec.Name, role.String())
 		return nil
 
-	case "default":
-		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl default <repo> <none|read|contribute|maintain|admin>"}
-		}
-		role, err := access.ParseRole(f.rest[1])
-		if err != nil {
-			return err
-		}
+	case "set-default-role":
 		a.Default = role.String()
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
-		_ = st.Index.Upsert(m)
 		if a.Can("", access.Read) {
 			fmt.Printf("default: %s (repo is now public: web + anonymous HTTP clone)\n", a.Default)
 		} else {
@@ -149,36 +214,24 @@ func cmdACL(args []string) error {
 		}
 		return nil
 
-	case "protect":
-		if len(f.rest) < 2 {
-			return usageErr{msg: "usage: vole admin acl protect <repo> <ref-pattern>..."}
-		}
-		a.Protected = f.rest[1:]
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+	case "set-approvals":
+		a.ApprovalsRequired = &approvals
+		if err := save(); err != nil {
 			return err
 		}
-		_ = st.Index.Upsert(m)
-		fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
+		if approvals == 0 {
+			fmt.Println("approvals: 0 (protected branches are admin-only)")
+		} else {
+			fmt.Printf("approvals: %d required on protected branches\n", approvals)
+		}
 		return nil
 
 	case "checks":
-		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl checks <repo> <on|off>"}
-		}
-		switch strings.ToLower(f.rest[1]) {
-		case "on", "true", "yes", "1":
-			v := true
-			a.ChecksRequired = &v
-		case "off", "false", "no", "0":
-			v := false
-			a.ChecksRequired = &v
-		default:
-			return fmt.Errorf("%q is not on or off", f.rest[1])
-		}
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+		v := action == "enable"
+		a.ChecksRequired = &v
+		if err := save(); err != nil {
 			return err
 		}
-		_ = st.Index.Upsert(m)
 		if a.RequiresChecks() {
 			fmt.Println("checks: required on protected branches (a commit lands only after its CI jobs pass)")
 		} else {
@@ -186,49 +239,90 @@ func cmdACL(args []string) error {
 		}
 		return nil
 
-	case "runners":
-		// `runners <repo>` lists the allowlist and `<name>...` replaces it, the same
-		// shape as `acl protect`. `--add` and `--remove` change it one name at a time
-		// and `--clear` empties it, which is how git edits a list (`config --add`,
-		// `config --unset-all`, `remote set-url --add`) rather than with signs.
-		edits := 0
-		for _, b := range []string{"add", "remove", "clear"} {
-			if f.has(b) {
-				edits++
+	case "protect":
+		if action == "list" {
+			printProtected(a, m.Name)
+			return nil
+		}
+		switch action {
+		case "clear":
+			a.Protected = nil
+		case "set":
+			a.Protected = append([]string(nil), values...)
+		case "add":
+			for _, pattern := range values {
+				found := false
+				for _, existing := range a.Protected {
+					if existing == pattern {
+						found = true
+						break
+					}
+				}
+				if !found {
+					a.Protected = append(a.Protected, pattern)
+				}
 			}
+		case "remove":
+			next := append([]string(nil), a.Protected...)
+			for _, pattern := range values {
+				kept := make([]string, 0, len(next))
+				found := false
+				for _, existing := range next {
+					if existing == pattern {
+						found = true
+						continue
+					}
+					kept = append(kept, existing)
+				}
+				if !found {
+					return fmt.Errorf("%q is not protected for %s", pattern, m.Name)
+				}
+				next = kept
+			}
+			a.Protected = next
 		}
-		if edits > 1 {
-			return usagef("use one of --add, --remove or --clear")
+		if err := save(); err != nil {
+			return err
 		}
-		names := f.rest[1:]
-		if len(names) == 0 && !f.has("clear") {
+		printProtected(a, m.Name)
+		return nil
+
+	case "runners":
+		if action == "list" {
 			printRunners(st, a, m.Name)
 			return nil
 		}
 		var next []string
-		switch {
-		case f.has("clear"):
-			if len(names) > 0 {
-				return usagef("--clear takes no names: it empties the list")
-			}
+		switch action {
+		case "clear":
 			// next stays empty
-		case f.has("add"), f.has("remove"):
-			if len(names) == 0 {
-				return usagef("--add and --remove need at least one account")
-			}
-			next = append(next, a.Runners...)
-			for _, name := range names {
+		case "set":
+			next = make([]string, 0, len(values))
+			for _, name := range values {
 				id, err := runnerAccount(st, name)
 				if err != nil {
 					return err
 				}
-				if !f.has("remove") {
-					next = append(next, id)
-					continue
+				next = append(next, id)
+			}
+		case "add":
+			next = append(next, a.Runners...)
+			for _, name := range values {
+				id, err := runnerAccount(st, name)
+				if err != nil {
+					return err
 				}
-				// `git config --unset` fails when there is nothing to unset, and so
-				// does this: a revoked trust that was never granted is a mistake
-				// worth hearing about.
+				next = append(next, id)
+			}
+		case "remove":
+			next = append(next, a.Runners...)
+			for _, name := range values {
+				id, err := runnerAccount(st, name)
+				if err != nil {
+					return err
+				}
+				// Removing trust that was never granted is a mistake worth hearing
+				// about, the way `git config --unset` refuses a key that is not set.
 				kept, found := next[:0], false
 				for _, r := range next {
 					if r == id {
@@ -242,43 +336,15 @@ func cmdACL(args []string) error {
 				}
 				next = kept
 			}
-		default:
-			for _, name := range names {
-				id, err := runnerAccount(st, name)
-				if err != nil {
-					return err
-				}
-				next = append(next, id)
-			}
 		}
 		a.SetRunners(next)
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
-		_ = st.Index.Upsert(m)
 		printRunners(st, a, m.Name)
 		return nil
-
-	case "approvals":
-		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl approvals <repo> <n>"}
-		}
-		n, err := strconv.Atoi(f.rest[1])
-		if err != nil || n < 0 {
-			return fmt.Errorf("%q is not a number of approvals", f.rest[1])
-		}
-		a.ApprovalsRequired = &n
-		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
-			return err
-		}
-		_ = st.Index.Upsert(m)
-		if n == 0 {
-			fmt.Println("approvals: 0 (protected branches are admin-only)")
-		} else {
-			fmt.Printf("approvals: %d required on protected branches\n", n)
-		}
-		return nil
 	}
+
 	fmt.Fprintln(os.Stderr, aclUsage)
 	return usagef("unknown acl subcommand %q", sub)
 }
@@ -294,6 +360,16 @@ func runnerAccount(st *forge.Instance, name string) (string, error) {
 		return "", err
 	}
 	return account.Name, nil
+}
+
+// printProtected renders the protected-ref list and makes an empty list explicit:
+// an empty list is a policy, not missing output.
+func printProtected(a *access.ACL, repo string) {
+	if len(a.Protected) == 0 {
+		fmt.Printf("protected: none for %s\n", repo)
+		return
+	}
+	fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
 }
 
 // printRunners renders the allowlist as names with ids, and says what an empty list

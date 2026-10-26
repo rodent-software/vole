@@ -49,21 +49,23 @@ organized.
 Use one word for each concept, in the interface and the guides:
 
 - **account**: the identity that owns keys, passkeys, sessions, and roles. The CLI
-  spells its commands `vole admin user ...` and the database file is
-  `data/users.db`; in prose it is still an account.
+  spells its commands `vole admin account ...`; `vole admin user ...` remains as
+  an alias. The database file is `data/users.db`; in prose it is still an account.
 - **repository**: the Git repository and what belongs to it. The CLI uses `repo`
   and URLs use `/r/<name>`; do not call it a project.
 - **change request**: a proposed branch reviewed before landing. The CLI uses
   `change` and the route is `/requests`.
 - **enrollment link**: the one-time link that lets someone register a passkey and
-  sign in. The CLI command is `user invite`, and some code calls it an invite.
+  sign in. The CLI command is `vole admin account invite`, and some code calls it
+  an invite.
 - **instance admin**: the instance-wide `admin` role. Say "instance admin", not
   "administrator", when that is what you mean.
 - **sign in** / **sign out**: the browser action. `login` and `logout` remain in
   routes, setting names, and code.
 
-File names, command names, and URL paths keep their historical spellings; the
-words above are what the interface and documentation should say.
+The `data/users.db` filename, the `/requests` URL, and the `user` command aliases
+keep their historical spellings; the words above are what the interface and
+documentation should say.
 
 ## A few conventions
 

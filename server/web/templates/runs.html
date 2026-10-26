@@ -12,7 +12,7 @@
   </div>
 </div>
 
-<div class="filters">
+<div class="chips">
   <a class="chip{{if eq .State ""}} active{{end}}" href="/r/{{.Name}}/runs">All</a>
   <a class="chip{{if eq .State "queued"}} active{{end}}" href="/r/{{.Name}}/runs?state=queued">Queued</a>
   <a class="chip{{if eq .State "running"}} active{{end}}" href="/r/{{.Name}}/runs?state=running">Running</a>

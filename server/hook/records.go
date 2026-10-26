@@ -41,7 +41,7 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, repoName, users
 		}
 		return append(problems, fmt.Sprintf(
 			"%s: %s reported a run result but is not a runner for %s (runners: %s). "+
-				"An admin can allow that account with `vole admin acl runners %s --add %s`",
+				"An admin can allow that account with `vole admin acl runners add %s %s`",
 			c.ref, actor, repoName, people, repoName, actor))
 	}
 	if runsDB == "" {

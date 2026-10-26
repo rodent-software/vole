@@ -57,7 +57,7 @@ func cmdServe(args []string) error {
 	defer srv.Close()
 
 	if n := srv.Identity.Snapshot().Count; n == 0 {
-		log.Warn("no users yet; add one with: vole admin user create <name> --key ~/.ssh/id_ed25519.pub")
+		log.Warn("no accounts yet; add one with: vole admin account create <name> --key ~/.ssh/id_ed25519.pub")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

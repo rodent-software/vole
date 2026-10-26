@@ -12,17 +12,17 @@ import (
 )
 
 func issueUsage() string {
-	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <user>]...
+	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...
    or: vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
    or: vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
    or: vole issue rm-comment <id> <comment-id>
    or: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]...
-                         [-a <user>]... [--unassign <user>]...
-   or: vole issue assign <id> <user>...
-   or: vole issue unassign <id> <user>...
+                         [-a <account>]... [--unassign <account>]...
+   or: vole issue assign <id> <account>...
+   or: vole issue unassign <id> <account>...
    or: vole issue close <id>
    or: vole issue reopen <id>
-   or: vole issue list [--state <state>] [-l <label>]... [--assignee <user>]... [--format <fmt>]
+   or: vole issue list [--state <state>] [-l <label>]... [--assignee <account>]... [--format <fmt>]
    or: vole issue show <id>
 
 Multiple -l, -a and --assignee options are allowed. --format understands
@@ -184,7 +184,7 @@ func cmdIssue(args []string) error {
 
 	case "assign", "unassign":
 		if len(f.rest) < 2 {
-			return usagef("usage: vole issue %s <id> <user>...", sub)
+			return usagef("usage: vole issue %s <id> <account>...", sub)
 		}
 		id, err := c.ResolveIssueID(f.rest[0])
 		if err != nil {
@@ -192,7 +192,7 @@ func cmdIssue(args []string) error {
 		}
 		names := metadata.NormalizeAssignees(f.rest[1:])
 		if len(names) == 0 {
-			return usagef("usage: vole issue %s <id> <user>...", sub)
+			return usagef("usage: vole issue %s <id> <account>...", sub)
 		}
 		add := sub == "assign"
 		updated, err := c.ApplyIssue(id, func(i *metadata.Issue) error {
@@ -226,7 +226,7 @@ func cmdIssue(args []string) error {
 	case "edit":
 		if len(f.rest) != 1 {
 			return usagef("usage: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] " +
-				"[-l <label>]... [-a <user>]... [--unassign <user>]...")
+				"[-l <label>]... [-a <account>]... [--unassign <account>]...")
 		}
 		id, err := c.ResolveIssueID(f.rest[0])
 		if err != nil {

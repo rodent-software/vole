@@ -126,10 +126,10 @@ The CLI needs the commits in your clone; if they are missing, it tells you to ru
 ## Branch rules
 
 ```sh
-vole admin acl protect demo refs/heads/main   # protect a branch
-vole admin acl approvals demo 2               # require two approvals
-vole admin acl approvals demo 0               # back to admin-only
-vole admin acl checks demo on                 # also require passing CI checks
+vole admin acl protect add demo refs/heads/main   # protect a branch
+vole admin acl set-approvals demo 2               # require two approvals
+vole admin acl set-approvals demo 0               # back to admin-only
+vole admin acl checks enable demo                 # also require passing CI checks
 ```
 
 Admins can push a protected branch directly. Every merge through review is
