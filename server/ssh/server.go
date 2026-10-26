@@ -29,6 +29,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
 )
@@ -278,6 +279,25 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	if err != nil {
 		refuse("repository %q not found", name)
 		return
+	}
+	// Fetching runs the same read rule as the web and HTTP transports. Without
+	// this check any authenticated key could clone a private repository just by
+	// naming it; with it, an instance administrator still may, because they can
+	// already rewrite its rules.
+	if verb == "git-upload-pack" {
+		a, err := m.ACL()
+		if err != nil {
+			refuse("cannot read access rules for %s", name)
+			return
+		}
+		role := a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user))
+		if !role.AtLeast(access.Read) {
+			s.cfg.Log.Warn("ssh: refused read", "user", user, "repo", name, "role", role)
+			// The same shape as a missing repository: do not confirm that a
+			// private repository exists.
+			refuse("repository %q not found", name)
+			return
+		}
 	}
 	if err := req.Reply(true, nil); err != nil {
 		return

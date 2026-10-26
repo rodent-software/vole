@@ -1,0 +1,14 @@
+{{define "adminhead"}}
+<div class="page-head admin-head">
+  <div class="page-head-main">
+    <h1>Admin</h1>
+    <p class="page-sub">Instance-wide administration. Repository admins manage their own description, default branch, and visibility.</p>
+  </div>
+</div>
+<div class="admin-tabs">
+  <nav class="tabs" aria-label="Administration">
+    <a class="{{if eq .Section "admin-repos"}}active{{end}}" href="/admin"{{if eq .Section "admin-repos"}} aria-current="page"{{end}}>{{icon "book-open"}}Repositories</a>
+    <a class="{{if eq .Section "admin-users"}}active{{end}}" href="/admin/users"{{if eq .Section "admin-users"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>
+  </nav>
+</div>
+{{end}}

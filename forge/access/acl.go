@@ -197,6 +197,18 @@ func (a *ACL) RoleFor(user string) Role {
 }
 func (a *ACL) Can(user string, need Role) bool { return a.RoleFor(user).AtLeast(need) }
 
+// EffectiveRole is RoleFor with one policy overlay: an instance administrator may
+// read every repository. They can already rewrite any repository's rules, so
+// hiding the content would hide the thing they govern without protecting it. An
+// explicit role above read is kept; this only raises none and read to read.
+func (a *ACL) EffectiveRole(user string, instanceAdmin bool) Role {
+	role := a.RoleFor(user)
+	if user != "" && instanceAdmin && role < Read {
+		return Read
+	}
+	return role
+}
+
 // ContributorBranchPrefix is the only branch namespace a contributor may push.
 // The account name is in the path: it is chosen by the person, fixed at creation
 // and never reissued, so one contributor cannot move another's branch and a

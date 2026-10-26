@@ -112,6 +112,12 @@ manage that repository's branches and reviews; an instance admin can create user
 and repositories and change access rules anywhere. Only instance admins may use
 `--remote`.
 
+Instance admins may also browse and clone any repository, private ones included,
+without an ACL entry of their own. That overlay is read-only: it does not grant
+push, comment, or repository-settings rights, which still need the matching ACL
+role. SSH Git and SSH LFS use the key's account for this check; anonymous HTTP
+clone has no identity, so a private repository still answers `404` there.
+
 Instance admins also get an **Admin** section in the browser. It covers
 repository creation and per-repository access rules, plus accounts: create an
 account from an enrollment link, grant or revoke instance admin, retire an

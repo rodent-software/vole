@@ -68,6 +68,29 @@ func TestRoleFor(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectiveRoleRaisesInstanceAdminsToRead(t *testing.T) {
+	t.Parallel()
+	a := &ACL{Default: "none", Entries: map[string]string{
+		"owner": "admin", "dev": "write", "guest": "read",
+	}}
+	for _, c := range []struct {
+		user          string
+		instanceAdmin bool
+		want          Role
+	}{
+		{"stranger", true, Read},
+		{"guest", true, Read},
+		{"dev", true, Maintain},
+		{"owner", true, Admin},
+		{"stranger", false, None},
+		{"", true, None},
+	} {
+		if got := a.EffectiveRole(c.user, c.instanceAdmin); got != c.want {
+			t.Errorf("EffectiveRole(%q, %t)=%v want %v", c.user, c.instanceAdmin, got, c.want)
+		}
+	}
+}
 func TestCapabilitiesFollowTheRole(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "read", Entries: map[string]string{

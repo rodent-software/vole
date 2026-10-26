@@ -3,6 +3,7 @@ package server_test
 import (
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,9 @@ func TestAdminAccessEditor(t *testing.T) {
 	resp, body = f.browserGet(t, "/admin/repos/"+f.repo+"/access", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("access page = %d:\n%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, `class="admin-tabs"`) || !strings.Contains(body, `href="/admin" aria-current="page"`) {
+		t.Fatalf("access page is missing the active admin tab:\n%s", body)
 	}
 	for _, want := range []string{"Default role", "Approvals required", "wilbur", "Runner"} {
 		if !strings.Contains(body, want) {
@@ -113,6 +117,39 @@ func TestAdminAccessEditor(t *testing.T) {
 	}
 	if _, ok := acl.Entries[f.writerID]; ok {
 		t.Fatalf("role none did not remove the entry: %v", acl.Entries)
+	}
+}
+
+func TestInstanceAdminCanBrowsePrivateRepoWithoutACLEntry(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_operator"))
+	op, err := f.srv.Identity.Create("operator", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The operator is not in the repository ACL, so before the instance-admin
+	// grant the repository is absent, exactly as it is for any other stranger.
+	_, cookie := f.browserSession(t, op.Name)
+	if resp, _ := f.browserGet(t, "/r/"+f.repo, cookie); resp.StatusCode != 404 {
+		t.Fatalf("non-admin without a role = %d, want 404", resp.StatusCode)
+	}
+
+	if _, err := f.srv.Identity.SetAdmin(op.Name, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, op.Name)
+	if sess == nil {
+		t.Fatal("no session")
+	}
+	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("instance admin without a role = %d, want 200:\n%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, f.repo) {
+		t.Fatalf("repository page does not name %q:\n%s", f.repo, body)
 	}
 }
 

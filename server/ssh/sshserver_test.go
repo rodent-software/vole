@@ -257,6 +257,42 @@ func TestPushAndCloneOverSSH(t *testing.T) {
 	}
 }
 
+// TestInstanceAdminCanCloneWithoutACLEntry proves the read gate still applies to
+// ordinary accounts, and that instance administration is the one overlay: they
+// can clone a repository whose rules they can already rewrite.
+func TestInstanceAdminCanCloneWithoutACLEntry(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	work := workRepo(t)
+	if _, errs, err := h.git(work, h.keyPath, "push", h.url(), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %v\n%s", err, errs)
+	}
+
+	opKey, opPub := keypair(t, filepath.Join(h.dir, "operator"))
+	if _, err := h.ident.Create("operator", opPub, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := h.git("", opKey, "clone", "-q", h.url(), filepath.Join(t.TempDir(), "denied")); err == nil {
+		t.Fatal("an account with no role cloned a private repository")
+	}
+
+	if _, err := h.ident.SetAdmin("operator", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "allowed")
+	if _, errs, err := h.git("", opKey, "clone", "-q", h.url(), dst); err != nil {
+		t.Fatalf("instance admin clone: %v\n%s", err, errs)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "readme.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "# hi\n" {
+		t.Fatalf("cloned content = %q", got)
+	}
+}
+
 // TestReadOnlyUserCannotPush proves the hook sees the SSH identity: the
 // rejection has to name the user, not just fail.
 func TestReadOnlyUserCannotPush(t *testing.T) {

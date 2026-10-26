@@ -1,14 +1,9 @@
 {{define "admin"}}
 {{template "header" .}}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>Admin</h1>
-    <p class="page-sub">Instance-wide administration. Repository admins manage their own description, default branch, and visibility.</p>
-  </div>
-  <div class="page-head-actions">
-    <a class="button secondary" href="/admin/repos/new">{{icon "plus"}}New repository</a>
-    <a class="button secondary" href="/admin/users">{{icon "users"}}Users</a>
-  </div>
+{{template "adminhead" .}}
+<div class="toolbar">
+  <span class="muted">{{len .Repos}} repositories</span>
+  <a class="button secondary" href="/admin/repos/new">{{icon "plus"}}New repository</a>
 </div>
 
 {{if .Repos}}
@@ -40,14 +35,11 @@
 
 {{define "admin_access"}}
 {{template "header" .}}
-<div class="page-head">
+{{template "adminhead" .}}
+<div class="page-head subhead">
   <div class="page-head-main">
     <h1>{{.Name}} access</h1>
     <p class="page-sub">{{if .Description}}{{.Description}} · {{end}}{{if .Public}}public{{else}}private{{end}} · instance-admin rules</p>
-  </div>
-  <div class="page-head-actions">
-    <a class="button secondary" href="/admin">{{icon "book-open"}}All repositories</a>
-    <a class="button secondary" href="/admin/users">{{icon "users"}}Users</a>
   </div>
 </div>
 

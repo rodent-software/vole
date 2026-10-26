@@ -47,8 +47,8 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user 
 		refuse("cannot read access rules for %s", name)
 		return
 	}
-	role := a.RoleFor(user)
-	canRead := a.Can(user, access.Read)
+	role := a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user))
+	canRead := role.AtLeast(access.Read)
 	canMaintain := role.AtLeast(access.Maintain)
 	if op == "upload" && !canMaintain {
 		s.cfg.Log.Warn("ssh: refused lfs upload", "user", user, "repo", name, "role", role)

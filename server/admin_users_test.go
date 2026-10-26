@@ -18,6 +18,9 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(body, "Create an account") || !strings.Contains(body, "keenan") {
 		t.Fatalf("users page = %d:\n%s", resp.StatusCode, body)
 	}
+	if !strings.Contains(body, `class="admin-tabs"`) || !strings.Contains(body, `href="/admin/users" aria-current="page"`) {
+		t.Fatalf("users page is missing the active admin tab:\n%s", body)
+	}
 	resp, _ = f.browserGet(t, "/admin", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("admin page = %d", resp.StatusCode)

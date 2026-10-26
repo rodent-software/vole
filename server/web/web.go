@@ -185,8 +185,10 @@ func pageSection(path string) string {
 		return "runners"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"
-	case strings.HasPrefix(path, "/admin"):
-		return "admin"
+	case path == "/admin" || strings.HasPrefix(path, "/admin/repos"):
+		return "admin-repos"
+	case strings.HasPrefix(path, "/admin/users"):
+		return "admin-users"
 	case strings.HasPrefix(path, "/account"):
 		return "account"
 	}
@@ -195,7 +197,8 @@ func pageSection(path string) string {
 
 // canRead reports whether the viewer may see the repository. An anonymous
 // viewer is the empty principal, which is the same rule the git HTTP transport
-// uses; a logged-in account gets its ACL role.
+// uses; a logged-in account gets its ACL role, and an instance administrator may
+// read anything they can already change the rules for.
 func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	a, err := m.ACL()
 	if err != nil {
@@ -205,7 +208,8 @@ func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	if p := w.principal(r); p != nil {
 		name = p.account.Name
 	}
-	return a.Can(name, access.Read)
+	instanceAdmin := name != "" && w.Ident != nil && w.Ident.IsAdmin(name)
+	return a.EffectiveRole(name, instanceAdmin).AtLeast(access.Read)
 }
 
 // htmxRequest reports whether a request came from HTMX. The same handler still

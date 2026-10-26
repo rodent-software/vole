@@ -243,20 +243,23 @@ img { max-width: 100%; }
 /* The tab pages are a level below the repository identity: their own headers
    stay small. Top-level pages (Runners, Account, Status, Admin) keep the
    home-page header scale. */
-.repohead + .page-head {
+.repohead + .page-head,
+.page-head.subhead {
   align-items: flex-start;
   gap: 16px;
   padding: 0;
   margin-bottom: 12px;
   border-bottom: 0;
 }
-.repohead + .page-head h1 {
+.repohead + .page-head h1,
+.page-head.subhead h1 {
   font-size: 18px;
   line-height: 1.35;
   letter-spacing: -0.005em;
   margin: 0 0 3px;
 }
-.repohead + .page-head .page-sub { font-size: 12.5px; }
+.repohead + .page-head .page-sub,
+.page-head.subhead .page-sub { font-size: 12.5px; }
 
 @media (max-width: 720px) {
   .repo-title { padding: 18px 0 10px; }
@@ -1185,6 +1188,19 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .page-head-actions .clone-pop { left: auto; right: 0; }
 .page-sub { color: var(--fg-muted); font-size: 13px; margin: 0; max-width: 80ch; }
+
+/* Admin is a top-level page with its own tabs, so its title does not need the
+   usual rule; the tab bar is the divider. Detail pages under it use .subhead. */
+.page-head.admin-head { padding-bottom: 8px; margin-bottom: 0; border-bottom: 0; }
+.admin-tabs { border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.toolbar .muted { font-size: 12px; }
 
 @media (max-width: 720px) {
   .page-head { padding: 18px 0 16px; }

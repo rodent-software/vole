@@ -205,9 +205,10 @@ visibility, danger zone). Every admin write uses the existing stores, CSRF, and
 the audit log; the web is a second surface over the same operations, not a
 second implementation.
 
-The web admin covers all of the operations above: repository create, the
-per-repository ACL editor, rename/delete, and users with their keys, sessions,
-and enrollment links.
+The web admin is one surface at `/admin`, with `Repositories` and `Users` tabs.
+Repository creation and the per-repository ACL editor live under Repositories;
+account detail and enrollment links live under Users. Repository settings that
+belong to a repository's own admins stay on that repository's Settings tab.
 
 ## Icons
 
