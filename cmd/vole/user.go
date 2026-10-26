@@ -15,24 +15,21 @@ import (
 // the shortest useful summary in adminUsage; this is what `-h` expands.
 const userUsage = `usage: vole admin user <command> [options] [args]
 
-  create [--key <file|->] [--display <label>] <name>
-  invite <name|id>
-  credentials <name|id>
-  rm-credential <name|id> <credential-id>
-  sessions <name|id>
-  revoke-sessions [--all | <name|id>]
-  add-key --key <file|-> <name|id>
-  rm-key <name|id> <fingerprint>
-  display <name|id> <display-name>
-  retire <name|id>
-  grant-admin|revoke-admin <name|id>
-  show <name|id>
+  create [--key <file|->] <name>
+  invite <name>
+  credentials <name>
+  rm-credential <name> <credential-id>
+  sessions <name>
+  revoke-sessions [--all | <name>]
+  add-key --key <file|-> <name>
+  rm-key <name> <fingerprint>
+  retire <name>
+  grant-admin|revoke-admin <name>
+  show <name>
   list
   backup <path>`
 
-// usageCreate is shared by the paths that create an account so the display flag
-// has one spelling.
-const usageCreate = "usage: vole admin user create [--key <file|->] [--display <label>] <name>"
+const usageCreate = "usage: vole admin user create [--key <file|->] <name>"
 
 // readKeyInput reads one authorized_keys line from a file, or from stdin when
 // src is empty or "-".
@@ -72,7 +69,7 @@ func cmdUser(args []string) error {
 		return nil
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"}, flagSpec{long: "display"}, flagSpec{long: "all", boolean: true})
+	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -81,7 +78,7 @@ func cmdUser(args []string) error {
 		return nil
 	}
 	userFlags := map[string][]string{
-		"create":          {"config", "key", "display"},
+		"create":          {"config", "key"},
 		"invite":          {"config"},
 		"credentials":     {"config"},
 		"rm-credential":   {"config"},
@@ -89,11 +86,11 @@ func cmdUser(args []string) error {
 		"revoke-sessions": {"config", "all"},
 		"add-key":         {"config", "key"},
 		"rm-key":          {"config"},
-		"display":         {"config"},
 		// Accepted only to explain the change: names used to be renameable and
 		// now they are not, so an old script gets an answer rather than a parse
 		// error.
 		"rename":       {"config"},
+		"display":      {"config"},
 		"retire":       {"config"},
 		"rm":           {"config"},
 		"delete":       {"config"},
@@ -123,18 +120,17 @@ func cmdUser(args []string) error {
 		if len(f.rest) != 1 {
 			return usageErr{msg: usageCreate}
 		}
-		display := f.one("display")
 		if !f.given("key") && !stdinIsTerminal() {
 			key, err := readKeyInput("")
 			if err != nil {
 				return err
 			}
 			if strings.TrimSpace(key) != "" {
-				a, err := st.Identity.Create(f.rest[0], display, key, actor)
+				a, err := st.Identity.Create(f.rest[0], key, actor)
 				if err != nil {
 					return err
 				}
-				fmt.Printf("%s\t%s\n", a.Name, a.ID)
+				fmt.Println(a.Name)
 				if len(a.Keys) > 0 {
 					fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
 				}
@@ -145,11 +141,11 @@ func cmdUser(args []string) error {
 			// No key means a browser-only account: create it with a one-time
 			// enrollment link so the name is never claimed by an account that has
 			// no way in.
-			a, inv, err := st.Identity.CreateWithInvite(f.rest[0], display, actor, 0)
+			a, inv, err := st.Identity.CreateWithInvite(f.rest[0], actor, 0)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s\t%s\n", a.Name, a.ID)
+			fmt.Println(a.Name)
 			printInvite(st.Cfg.BaseURL(), inv)
 			return nil
 		}
@@ -157,11 +153,11 @@ func cmdUser(args []string) error {
 		if err != nil {
 			return err
 		}
-		a, err := st.Identity.Create(f.rest[0], display, key, actor)
+		a, err := st.Identity.Create(f.rest[0], key, actor)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s\t%s\n", a.Name, a.ID)
+		fmt.Println(a.Name)
 		if len(a.Keys) > 0 {
 			fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
 		}
@@ -169,7 +165,7 @@ func cmdUser(args []string) error {
 
 	case "invite":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user invite <name|id>"}
+			return usageErr{msg: "usage: vole admin user invite <name>"}
 		}
 		inv, err := st.Identity.Invite(f.rest[0], actor, 0)
 		if err != nil {
@@ -180,7 +176,7 @@ func cmdUser(args []string) error {
 
 	case "credentials":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user credentials <name|id>"}
+			return usageErr{msg: "usage: vole admin user credentials <name>"}
 		}
 		creds, err := st.Identity.Credentials(f.rest[0])
 		if err != nil {
@@ -206,7 +202,7 @@ func cmdUser(args []string) error {
 
 	case "rm-credential":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin user rm-credential <name|id> <credential-id>"}
+			return usageErr{msg: "usage: vole admin user rm-credential <name> <credential-id>"}
 		}
 		id, err := identity.ParseCredentialID(f.rest[1])
 		if err != nil {
@@ -220,13 +216,13 @@ func cmdUser(args []string) error {
 
 	case "sessions":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user sessions <name|id>"}
+			return usageErr{msg: "usage: vole admin user sessions <name>"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
 			return err
 		}
-		list, err := st.Sessions.List(a.ID)
+		list, err := st.Sessions.List(a.Name)
 		if err != nil {
 			return err
 		}
@@ -244,7 +240,7 @@ func cmdUser(args []string) error {
 	case "revoke-sessions":
 		if f.has("all") {
 			if len(f.rest) != 0 {
-				return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name|id>]"}
+				return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name>]"}
 			}
 			n, err := st.Sessions.RevokeAll()
 			if err != nil {
@@ -254,13 +250,13 @@ func cmdUser(args []string) error {
 			return nil
 		}
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name|id>]"}
+			return usageErr{msg: "usage: vole admin user revoke-sessions [--all | <name>]"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
 			return err
 		}
-		n, err := st.Sessions.RevokeAccount(a.ID)
+		n, err := st.Sessions.RevokeAccount(a.Name)
 		if err != nil {
 			return err
 		}
@@ -269,7 +265,7 @@ func cmdUser(args []string) error {
 
 	case "add-key":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user add-key --key <file|-> <name|id>"}
+			return usageErr{msg: "usage: vole admin user add-key --key <file|-> <name>"}
 		}
 		key, err := readKeyInput(f.one("key"))
 		if err != nil {
@@ -285,7 +281,7 @@ func cmdUser(args []string) error {
 
 	case "rm-key":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin user rm-key <name|id> <fingerprint>"}
+			return usageErr{msg: "usage: vole admin user rm-key <name> <fingerprint>"}
 		}
 		if err := st.Identity.RemoveKey(f.rest[0], f.rest[1], actor); err != nil {
 			return err
@@ -293,49 +289,32 @@ func cmdUser(args []string) error {
 		fmt.Printf("revoked %s\n", f.rest[1])
 		return nil
 
-	case "rename":
-		return usageErr{msg: "account names are permanent (branches live under refs/heads/contrib/<name>/); use `vole admin user display <name|id> <display-name>` to change the human-friendly label"}
-
-	case "display":
-		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin user display <name|id> <display-name>"}
-		}
-		a, err := st.Identity.SetDisplay(f.rest[0], f.rest[1], actor)
-		if err != nil {
-			return err
-		}
-		// Refs, ACL entries and approvals refer to the fixed name and the id, so
-		// nothing else needs rewriting.
-		if a.Display == "" {
-			fmt.Printf("cleared the display name for %s; showing %s\n", a.Name, a.Name)
-		} else {
-			fmt.Printf("%s now shows as %s\n", a.Name, a.Display)
-		}
-		return nil
+	case "rename", "display":
+		return usageErr{msg: "account names are permanent and are the only identifier an account has"}
 
 	case "retire", "rm", "delete":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user retire <name|id>"}
+			return usageErr{msg: "usage: vole admin user retire <name>"}
 		}
 		a, err := st.Identity.Retire(f.rest[0], actor)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("retired %s\t%s\n", a.Name, a.ID)
+		fmt.Println("retired " + a.Name)
 		fmt.Fprintln(os.Stderr, "keys stop working within 5s; the name is never reissued")
 		return nil
 	case "grant-admin", "revoke-admin":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole admin user %s <name|id>", sub)
+			return usagef("usage: vole admin user %s <name>", sub)
 		}
 		a, err := st.Identity.SetAdmin(f.rest[0], sub == "grant-admin", actor)
 		if err != nil {
 			return err
 		}
 		if sub == "grant-admin" {
-			fmt.Printf("granted instance admin to %s\t%s\n", a.Name, a.ID)
+			fmt.Println("granted instance admin to " + a.Name)
 		} else {
-			fmt.Printf("revoked instance admin from %s\t%s\n", a.Name, a.ID)
+			fmt.Println("revoked instance admin from " + a.Name)
 		}
 		return nil
 
@@ -353,22 +332,18 @@ func cmdUser(args []string) error {
 
 	case "show":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin user show <name|id>"}
+			return usageErr{msg: "usage: vole admin user show <name>"}
 		}
 		a, err := st.Identity.Find(f.rest[0])
 		if err != nil {
 			return err
 		}
-		display := a.Display
-		if display == "" {
-			display = "-"
-		}
-		fmt.Printf("name:    %s\ndisplay: %s\nid:      %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
-			a.Name, display, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+		fmt.Printf("name:    %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
+			a.Name, a.Status, a.Admin, a.Created.Format(time.RFC3339))
 		for _, k := range a.Keys {
 			fmt.Printf("key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
 		}
-		if creds, err := st.Identity.Credentials(a.ID); err == nil {
+		if creds, err := st.Identity.Credentials(a.Name); err == nil {
 			for _, c := range creds {
 				fmt.Printf("passkey: %s %s\n", identity.CredentialIDString(c.ID), c.Label)
 			}
@@ -391,14 +366,10 @@ func cmdUser(args []string) error {
 				role = " admin"
 			}
 			passkeys := 0
-			if creds, err := st.Identity.Credentials(a.ID); err == nil {
+			if creds, err := st.Identity.Credentials(a.Name); err == nil {
 				passkeys = len(creds)
 			}
-			display := a.Display
-			if display == "" {
-				display = "-"
-			}
-			fmt.Printf("%-16s %s  %-24s %-8s%s keys=%d passkeys=%d\n", a.Name, a.ID, display, status, role, len(a.Keys), passkeys)
+			fmt.Printf("%-32s %-8s%s keys=%d passkeys=%d\n", a.Name, status, role, len(a.Keys), passkeys)
 			for _, k := range a.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}

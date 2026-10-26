@@ -233,7 +233,7 @@ type issuePageView struct {
 func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, title, errMsg string) issueSidebarView {
 	acl, _ := m.ACL()
 	pr := w.principal(r)
-	canManage := pr != nil && acl != nil && (acl.CanTriage(pr.account.ID) || iss.Author == pr.account.Name)
+	canManage := pr != nil && acl != nil && (acl.CanTriage(pr.account.Name) || iss.Author == pr.account.Name)
 	_ = w.Index.EnsureIssues(m)
 	labels, _ := w.Index.Labels(m.ID)
 	assignable := mergeNames(w.assignableAccounts(m), iss.Assignees)
@@ -347,7 +347,7 @@ func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, er
 func (w *Web) markIssueCommentActions(r *http.Request, m *repo.Meta, issueID string, comments []issueCommentView, canDiscuss bool) {
 	pr := w.principal(r)
 	acl, _ := m.ACL()
-	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.Name).AtLeast(access.Admin)
 	csrf := ""
 	if pr != nil {
 		csrf = pr.session.CSRF
@@ -420,7 +420,7 @@ func (w *Web) NewIssuePage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+	if err != nil || !acl.CanDiscuss(pr.account.Name) {
 		http.Error(rw, "you do not have permission to file issues here", http.StatusForbidden)
 		return
 	}
@@ -465,8 +465,8 @@ func (w *Web) assignableAccounts(m *repo.Meta) []string {
 		return nil
 	}
 	var names []string
-	for _, acct := range snap.ByID {
-		if acct.Active() && acl.Can(acct.ID, access.Read) {
+	for _, acct := range snap.ByName {
+		if acct.Active() && acl.Can(acct.Name, access.Read) {
 			names = append(names, acct.Name)
 		}
 	}

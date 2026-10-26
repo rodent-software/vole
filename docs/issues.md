@@ -113,7 +113,7 @@ vole issue new --title "the docs page is blank" \
   shown as backlinks on the issue page.
 - An assignee must be a valid account name: lowercase letters, digits, `-`, and
   `_`. The name is stored as written because account names are never reused. A
-  display name is a label and cannot be an assignee.
+  value that is not an account name cannot be an assignee.
 - The web page can filter by state, label, and assignee, and search titles and
   bodies.
 

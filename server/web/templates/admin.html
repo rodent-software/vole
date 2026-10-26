@@ -80,16 +80,15 @@
       {{range .Rows}}{{$row := .}}
       <tr>
         <td>
-          <span>{{.Label}}</span>
-          {{if and .Name (ne .Name .Label)}}<span class="muted">@{{.Name}}</span>{{end}}
+          <span>{{.Name}}</span>
           {{if ne .Status "active"}}<span class="label">{{.Status}}</span>{{end}}
         </td>
         <td>
-          <select name="role:{{.ID}}" aria-label="Role for {{.Label}}">
+          <select name="role:{{.Name}}" aria-label="Role for {{.Name}}">
             {{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}
           </select>
         </td>
-        <td><input type="checkbox" name="runner:{{.ID}}" aria-label="Runner for {{.Label}}"{{if .Runner}} checked{{end}}></td>
+        <td><input type="checkbox" name="runner:{{.Name}}" aria-label="Runner for {{.Name}}"{{if .Runner}} checked{{end}}></td>
       </tr>
       {{end}}
       </tbody>

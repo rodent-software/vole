@@ -61,7 +61,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 - done — repository list (`/`)
 - done — login, registration, enrollment link
-- done — account (display name, keys, passkeys, sessions)
+- done — account (name, keys, passkeys, sessions)
 - done — runners and queue
 - done — styled 404 page everywhere, including missing detail resources and
   download paths

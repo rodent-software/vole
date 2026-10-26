@@ -94,18 +94,15 @@ func RunSSH(host, port, verb string) (string, error) {
 	return out.String(), nil
 }
 
-// Roster is the client's read of the instance's user roster.
-//
-// The roster is a server-side SQLite database, so the client asks the instance
-// for the one view it needs — active account id and name — over the same
-// key-authenticated SSH channel it already pushes with (`ssh host vole-roster`).
-// No new endpoint, no second credential, and nothing the client can write.
+// Roster is the client's read of the instance's user roster: the active account
+// names. The roster is a server-side SQLite database, so the client asks the
+// instance for the one view it needs over the same key-authenticated SSH channel
+// it already pushes with (`ssh host vole-roster`).
 type Roster struct {
-	byName map[string]string // active name -> id
-	byID   map[string]string // id -> current name
+	names map[string]bool
 }
 
-// LoadRoster asks the instance for its roster and indexes it both ways.
+// LoadRoster asks the instance for its roster and indexes the names.
 func LoadRoster(gitDir, remote string) (*Roster, error) {
 	host, port, _, err := SSHTarget(gitDir, remote)
 	if err != nil {
@@ -115,47 +112,35 @@ func LoadRoster(gitDir, remote string) (*Roster, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the instance roster from %s: %w", host, err)
 	}
-	r := &Roster{byName: map[string]string{}, byID: map[string]string{}}
+	r := &Roster{names: map[string]bool{}}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		f := strings.SplitN(line, "\t", 2)
-		if len(f) != 2 || f[0] == "" || f[1] == "" {
-			return nil, fmt.Errorf("roster: cannot parse %q", line)
+		// A roster row is one name. Taking the last field also accepts a line
+		// from an instance that still prints two columns.
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
 		}
-		r.byName[f[1]] = f[0]
-		r.byID[f[0]] = f[1]
+		r.names[f[len(f)-1]] = true
 	}
 	return r, nil
 }
 
-// IDFor resolves a name or a full id to an account id.
-func (r *Roster) IDFor(nameOrID string) (string, error) {
-	if id, ok := r.byName[nameOrID]; ok {
-		return id, nil
-	}
-	if _, ok := r.byID[nameOrID]; ok {
-		return nameOrID, nil
-	}
-	return "", fmt.Errorf("no active account %q in the instance roster (see `vole admin user list` on the server)", nameOrID)
+// Has reports whether name is an active account.
+func (r *Roster) Has(name string) bool {
+	return r != nil && r.names[name]
 }
 
-// NameFor renders an account id as a name when the roster knows it.
-func (r *Roster) NameFor(accountID string) string {
-	if n, ok := r.byID[accountID]; ok {
-		return n
-	}
-	return accountID
-}
-
-// Actor is who a write will be attributed to. The id and URL come from the
+// Actor is who a write will be attributed to. The name and URL come from the
 // instance; Repo comes from the remote the command was given.
 type Actor struct {
-	ID, Name, URL, Repo string
+	Name, URL, Repo string
 	// Guessed means the instance could not be asked and the name came from git
 	// config. It is never silent: the caller warns, and commands that need an
-	// account id (`vole change new`) refuse instead of writing a random name.
+	// active account (`vole change new`) refuse instead of writing a random name.
 	Guessed bool
 }
 
@@ -172,13 +157,13 @@ func AskIdentity(gitDir, remote string) (*Actor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot ask %s who you are: %w", host, err)
 	}
-	f := strings.SplitN(strings.TrimSpace(out), "\t", 3)
-	if len(f) < 2 || f[0] == "" || f[1] == "" {
+	f := strings.SplitN(strings.TrimSpace(out), "\t", 2)
+	if len(f) < 1 || f[0] == "" {
 		return nil, fmt.Errorf("whoami: cannot parse %q", strings.TrimSpace(out))
 	}
-	a := &Actor{ID: f[0], Name: f[1], Repo: RepoNameFromPath(path)}
-	if len(f) == 3 {
-		a.URL = strings.TrimRight(f[2], "/")
+	a := &Actor{Name: f[0], Repo: RepoNameFromPath(path)}
+	if len(f) == 2 {
+		a.URL = strings.TrimRight(f[1], "/")
 	}
 	return a, nil
 }

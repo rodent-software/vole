@@ -27,7 +27,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanApprove(pr.account.ID) {
+	if err != nil || !acl.CanApprove(pr.account.Name) {
 		http.Error(rw, "only a maintainer or admin may allow CI", http.StatusForbidden)
 		return
 	}
@@ -49,11 +49,11 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "CI is not wired into this server")
 		return
 	}
-	if err := w.AllowCI(m.Name, ref, tip, pr.account.ID); err != nil {
+	if err := w.AllowCI(m.Name, ref, tip, pr.account.Name); err != nil {
 		http.Error(rw, err.Error(), http.StatusConflict)
 		return
 	}
-	w.audit("web.ci.allow", pr.account.ID, m.Name+" "+ref+" "+tip)
+	w.audit("web.ci.allow", pr.account.Name, m.Name+" "+ref+" "+tip)
 	// The control lives on the change request now, so return there when the form
 	// named one. A direct CLI or old-form post still lands on the run history.
 	next := "/r/" + m.Name + "/runs"

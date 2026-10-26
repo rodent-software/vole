@@ -163,7 +163,7 @@ func (w *Workflow) AppliesToTag(tag string) bool {
 //
 // "*" means every branch, including names with slashes. path.Match would treat it
 // as one path segment, which silently excluded contributor branches such as
-// contrib/<account-id>/fix. Other patterns keep path.Match's one-segment rule, so
+// contrib/<account-name>/fix. Other patterns keep path.Match's one-segment rule, so
 // "release/*" does not accidentally become "release/anything/at/all".
 func (w *Workflow) Applies(branch string) bool {
 	for _, pattern := range w.Branches {

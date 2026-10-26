@@ -58,7 +58,7 @@ const Write = Maintain
 
 // ACL is one repository's rules. They live in the instance database beside the roster
 // (see the access package), not inside the repository: they are configuration the
-// instance owns, and they are keyed by account id, so a copy in a clone would mean
+// instance owns, and they are keyed by account name, so a copy in a clone would mean
 // nothing without the roster that gives those ids names.
 type ACL struct {
 	Version   int               `json:"version"`
@@ -207,7 +207,7 @@ func ContributorBranchPrefix(name string) string {
 }
 
 // IsContributorRef reports whether ref is a non-empty branch inside name's
-// namespace. name is the account name, never a display name.
+// namespace. name is the account name.
 func IsContributorRef(name, ref string) bool {
 	if name == "" {
 		return false

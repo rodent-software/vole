@@ -143,14 +143,9 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 					})
 				}
 				for _, a := range req.Approvals {
-					name, account := "", ""
-					if w.Ident != nil {
-						name = w.Ident.Label(a.Principal)
-						account = w.Ident.Name(a.Principal)
-					}
 					events = append(events, activityEvent{
 						Kind: "change", Icon: "check", Time: a.Created,
-						Actor: name, ActorName: account, Title: req.Title,
+						Actor: w.who(a.Principal), ActorName: a.Principal, Title: req.Title,
 						Detail: "approved",
 						URL:    "/r/" + m.Name + "/requests/" + req.ID,
 					})
@@ -290,7 +285,7 @@ func (w *Web) activityActors() []activityActor {
 		if !acct.Active() {
 			continue
 		}
-		out = append(out, activityActor{Name: acct.Name, Label: acct.Label()})
+		out = append(out, activityActor{Name: acct.Name, Label: acct.Name})
 	}
 	return out
 }

@@ -73,7 +73,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		sem: make(chan struct{}, archiveConc)}
 	// The templates are parsed after the Web exists so the roster-backed helper
 	// below can be a method: metadata files carry account names and approvals are
-	// keyed by ids, and a page should show the display label for either.
+	// keyed by names, and a page should show the account name for either.
 	w.Tmpl, err = template.New("vole").Funcs(template.FuncMap{
 		"since":             humanSince,
 		"short":             format.SHA,
@@ -107,18 +107,17 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	return w, nil
 }
 
-// who renders the account an id or name refers to as its display label. It is a
-// presentation helper only: authors on disk stay account names and approvals
-// stay ids, and nothing is authorized by what this returns.
-func (w *Web) who(idOrName string) string {
-	if w.Ident == nil || idOrName == "" {
-		return idOrName
+// who renders an account name for a page. It is a presentation helper only:
+// nothing is authorized by what this returns.
+func (w *Web) who(name string) string {
+	if w.Ident == nil || name == "" {
+		return name
 	}
-	a, err := w.Ident.Find(idOrName)
+	a, err := w.Ident.Find(name)
 	if err != nil {
-		return idOrName
+		return name
 	}
-	return a.Label()
+	return a.Name
 }
 
 // repoNav is the repository header's data: which repository, which tab is
@@ -148,11 +147,11 @@ type repoNavData struct {
 // Page is embedded by every view. Exported so html/template can promote its
 // fields; an unexported embedded type is not reachable from a template.
 type Page struct {
-	Title     string
-	Error     string
-	LoggedIn  bool
-	User      string
-	AccountID string
+	Title       string
+	Error       string
+	LoggedIn    bool
+	User        string
+	AccountName string
 	// CSRF is derived from the session token and must be on every state-changing
 	// form or fetch.
 	CSRF string
@@ -178,11 +177,11 @@ func (w *Web) canRead(r *http.Request, m *repo.Meta) bool {
 	if err != nil {
 		return false
 	}
-	accountID := ""
+	name := ""
 	if p := w.principal(r); p != nil {
-		accountID = p.account.ID
+		name = p.account.Name
 	}
-	return a.Can(accountID, access.Read)
+	return a.Can(name, access.Read)
 }
 
 // htmxRequest reports whether a request came from HTMX. The same handler still

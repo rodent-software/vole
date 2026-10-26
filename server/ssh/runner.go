@@ -122,11 +122,10 @@ type runnerReply struct {
 	Run   *runnerJob `json:"run,omitempty"`
 	OK    bool       `json:"ok"`
 	Lease int        `json:"lease,omitempty"`
-	// Who am I: the account this channel authenticated as. A runner answers "ping" with
-	// this so it can say whose results it will be reporting, and so a --repos filter can
-	// be checked against what the account may run.
-	Account string `json:"account,omitempty"`
-	Name    string `json:"name,omitempty"`
+	// Who am I: the account name this channel authenticated as. A runner answers
+	// "ping" with this so it can say whose results it will be reporting, and so a
+	// --repos filter can be checked against what the account may run.
+	Name string `json:"name,omitempty"`
 	// Repos are the repositories this account may run jobs for, sent with "ping" so
 	// a runner started with --repos can find out at startup that its filter matches
 	// nothing — a typo it would otherwise discover as a permanently idle runner —
@@ -135,7 +134,7 @@ type runnerReply struct {
 }
 
 // serveRunner answers one runner session until it disconnects.
-func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
+func (s *Server) serveRunner(ch xssh.Channel, user string) {
 	defer ch.Close()
 	cfg := s.cfg
 	if cfg.Runs == nil {
@@ -144,7 +143,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 	}
 	dec := json.NewDecoder(ch)
 	enc := json.NewEncoder(ch)
-	owner := accountID
+	owner := user
 	// Presence is one row per channel: a pool of three runners on one account is
 	// three rows, and the row goes away when the channel does. Nothing else records
 	// that a runner exists, so this is what the runners page shows.
@@ -153,7 +152,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
 		return
 	}
-	if err := cfg.Runs.TouchSession(sessionID, accountID, nil, time.Now().UTC()); err != nil {
+	if err := cfg.Runs.TouchSession(sessionID, user, nil, time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
 	defer cfg.Runs.DropSession(sessionID)
@@ -177,7 +176,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 			// on: running a job executes that repository's code, which is a bigger
 			// power than writing to it.
 			if reposAt.IsZero() || now.Sub(reposAt) > eligibleFor {
-				list, err := s.runnableRepos(accountID)
+				list, err := s.runnableRepos(user)
 				if err != nil {
 					_ = enc.Encode(runnerReply{Op: "lease", Error: err.Error()})
 					continue
@@ -223,7 +222,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 				// say "waiting for work" instead of showing a runner that vanished. The
 				// labels ride along, because a runner waiting for the wrong kind of work
 				// is exactly what this row is for.
-				_ = cfg.Runs.TouchSession(sessionID, accountID, req.Labels, time.Now().UTC())
+				_ = cfg.Runs.TouchSession(sessionID, user, req.Labels, time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -254,7 +253,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 		case "heartbeat":
 			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
 			// here too, so a long build does not make its runner look gone.
-			_ = cfg.Runs.TouchSession(sessionID, accountID, nil, time.Now().UTC())
+			_ = cfg.Runs.TouchSession(sessionID, user, nil, time.Now().UTC())
 			ok, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
@@ -312,7 +311,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 					"the record for %s is attempt %d but this runner holds attempt %d",
 					run.ID, rec.Attempt, run.Attempts)})
 				continue
-			case rec.Signer != accountID:
+			case rec.Signer != user:
 				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf(
 					"the record for %s was reported by another account; %s cannot finish it",
 					run.ID, user)})
@@ -374,13 +373,10 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":
-			reply := runnerReply{Op: "ping", OK: true, Account: accountID}
-			if acct, aerr := cfg.Identity.Find(accountID); aerr == nil && acct != nil {
-				reply.Name = acct.Name
-			}
+			reply := runnerReply{Op: "ping", OK: true, Name: user}
 			// What this account may run, so a runner started with --repos can say at
 			// startup that its filter matches nothing rather than idling in silence.
-			if granted, gerr := s.runnableRepos(accountID); gerr == nil {
+			if granted, gerr := s.runnableRepos(user); gerr == nil {
 				reply.Repos = granted
 			} else {
 				cfg.Log.Warn("runner: cannot list runnable repositories", "user", user, "err", gerr)
@@ -394,7 +390,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user, accountID string) {
 }
 
 // runnableRepos lists the repositories this account may execute jobs for.
-func (s *Server) runnableRepos(accountID string) ([]string, error) {
+func (s *Server) runnableRepos(name string) ([]string, error) {
 	repos, err := s.cfg.Repos.List()
 	if err != nil {
 		return nil, err
@@ -409,7 +405,7 @@ func (s *Server) runnableRepos(accountID string) ([]string, error) {
 		// job executes that repository's code, and a result from an account the
 		// repository will not count is only worth refusing here rather than after
 		// the build.
-		if a.CanReport(accountID) {
+		if a.CanReport(name) {
 			out = append(out, m.Name)
 		}
 	}

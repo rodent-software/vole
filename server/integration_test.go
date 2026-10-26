@@ -169,7 +169,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := ident.Create("keenan", "", pub, "test")
+	owner, err := ident.Create("keenan", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 
 	f := &fixture{
 		t: t, cfg: cfg, srv: srv, http: ts, sshAddr: ln.Addr().String(),
-		keyPath: priv, keyPub: pub, repo: "demo", ownerID: owner.ID,
+		keyPath: priv, keyPub: pub, repo: "demo", ownerID: owner.Name,
 	}
 	t.Cleanup(func() {
 		ts.Close()
@@ -196,7 +196,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 		srv.Close()
 	})
 
-	m, err := srv.Repos.Create(f.repo, owner.ID, "demo repo")
+	m, err := srv.Repos.Create(f.repo, owner.Name, "demo repo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 func (f *fixture) addWriter(t *testing.T) string {
 	t.Helper()
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_writer"))
-	writer, err := f.srv.Identity.Create("wilbur", "", pub, "test")
+	writer, err := f.srv.Identity.Create("wilbur", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,24 +240,25 @@ func (f *fixture) addWriter(t *testing.T) string {
 		t.Fatal(err)
 	}
 	// ACL entries are keyed by account id, not by name.
-	if err := a.SetEntry(writer.ID, "maintain"); err != nil {
+	if err := a.SetEntry(writer.Name, "maintain"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
 		t.Fatal(err)
 	}
-	f.writerID = writer.ID
+	f.writerID = writer.Name
 	return priv
 }
 
-// accountID resolves a name to the account id that approvals and ACLs store.
-func (f *fixture) accountID(name string) string {
+// accountName checks that a fixture account is active and returns its name, the
+// identifier ACLs and approvals store.
+func (f *fixture) accountName(name string) string {
 	f.t.Helper()
-	accountID, ok := f.srv.Identity.ResolveID(name)
-	if !ok {
-		f.t.Fatalf("no account %q", name)
+	a, err := f.srv.Identity.Find(name)
+	if err != nil || !a.Active() {
+		f.t.Fatalf("no active account %q", name)
 	}
-	return accountID
+	return a.Name
 }
 
 // gitWithKey is f.git with a specific identity.
@@ -999,14 +1000,6 @@ func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
 	if got := strings.TrimSpace(out); got != "keenan" {
 		t.Fatalf("whoami = %q, want the account name keenan", got)
 	}
-	out, _, err = f.cli(clone, "whoami", "--id")
-	if err != nil {
-		t.Fatalf("whoami --id: %v", err)
-	}
-	if got := strings.TrimSpace(out); got != f.ownerID {
-		t.Fatalf("whoami --id = %q, want %q", got, f.ownerID)
-	}
-
 	// A filed issue is authored by the account, not by the guess, and the command
 	// says where to read it.
 	out, errs, err = f.cli(clone, "issue", "new", "--title", "who am I")
@@ -1114,8 +1107,8 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 	if !strings.Contains(raw, "author: keenan\n") {
 		t.Fatalf("request author is not the account:\n%s", raw)
 	}
-	if !strings.Contains(raw, "author_id: "+f.ownerID) {
-		t.Fatalf("request author_id is not the account id %s:\n%s", f.ownerID, raw)
+	if strings.Contains(raw, "author_id:") {
+		t.Fatalf("request still carries a second identifier:\n%s", raw)
 	}
 	if strings.Contains(raw, "keenan-nemetz") {
 		t.Fatalf("the git-config guess reached the request:\n%s", raw)
@@ -1212,7 +1205,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "why this change\n"),
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "why this change\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -1236,7 +1229,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}
 	const cleanID = "01M5JR2JK29KKMAA1T9MDNTR02"
 	if err := meta.apply(map[string]string{
-		"requests/" + cleanID + "/request.md": requestFile("main", cleanHead, "keenan", f.ownerID, "clean change\n"),
+		"requests/" + cleanID + "/request.md": requestFile("main", cleanHead, "keenan", "clean change\n"),
 	}, "clean request"); err != nil {
 		t.Fatalf("clean request push: %v", err)
 	}
@@ -1280,7 +1273,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	const ghostID = "01M5JR2JK29KKMAA1T9MDNTR03"
 	if err := meta.apply(map[string]string{
 		"requests/" + ghostID + "/request.md": requestFile("main",
-			"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "keenan", f.ownerID, "ghost head\n"),
+			"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", "keenan", "ghost head\n"),
 	}, "ghost request"); err != nil {
 		t.Fatalf("ghost request push: %v", err)
 	}
@@ -1310,7 +1303,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	}
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "rationale\n"),
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "rationale\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -1431,7 +1424,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", f.ownerID, "rationale\n"),
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "rationale\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -2132,12 +2125,11 @@ const reqID = "01M5JR2JK29KKMAA1T9MDNTR01"
 
 // requestFile renders requests/<id>/request.md. The body is the request's
 // description, so a fixture cannot drift from the format the reader expects.
-func requestFile(base, head, author, authorID, body string) string {
+func requestFile(base, head, author, body string) string {
 	d := metadata.NewDoc()
 	d.Text("title", "Land the feature")
 	d.Word("state", "open")
 	d.Word("author", author)
-	d.Word("author_id", authorID)
 	d.Word("base", base)
 	d.Word("head", head)
 	d.Word("created", "2026-10-22T22:00:00Z")
@@ -2149,8 +2141,8 @@ func requestFile(base, head, author, authorID, body string) string {
 }
 
 // requestMeta is requestFile with no description: the common fixture shape.
-func requestMeta(base, head, author, authorID string) string {
-	return requestFile(base, head, author, authorID, "")
+func requestMeta(base, head, author string) string {
+	return requestFile(base, head, author, "")
 }
 
 func approvalFile(base, head string) string {
@@ -2222,7 +2214,7 @@ func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
 	// 2. Request open, no approvals: still refused.
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -2235,7 +2227,7 @@ func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
 	// 3. Approval by another principal: allowed.
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "approve"); err != nil {
 		t.Fatalf("approval push: %v", err)
 	}
@@ -2274,13 +2266,13 @@ func TestApprovalIsBoundToTheCommit(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", approved, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", approved, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", approved),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", approved),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -2309,8 +2301,8 @@ func TestSelfApprovalRejected(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md":                                 requestMeta("main", head, "wilbur", f.accountID("wilbur")),
-		"requests/" + reqID + "/approvals/" + f.accountID("wilbur") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/request.md":                                   requestMeta("main", head, "wilbur"),
+		"requests/" + reqID + "/approvals/" + f.accountName("wilbur") + ".md": approvalFile("main", head),
 	}, "self approve")
 	if err == nil {
 		t.Fatal("a self-approval was accepted")
@@ -2346,13 +2338,13 @@ func TestMergeCommitShapeAllowed(t *testing.T) {
 	}
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -2391,7 +2383,7 @@ func TestImpersonatedApprovalRejected(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -2399,7 +2391,7 @@ func TestImpersonatedApprovalRejected(t *testing.T) {
 	impostor := f.newMetaRepo(t)
 	impostor.key = writerKey
 	err := impostor.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "approve as someone else")
 	if err == nil {
 		t.Fatal("a writer approved in another principal's name")
@@ -2434,13 +2426,13 @@ func TestApprovalIsBoundToTheBase(t *testing.T) {
 	feature, head := f.cloneWithChange(t, map[string]string{"a.md": "v2\n"}, "feature")
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -2448,7 +2440,7 @@ func TestApprovalIsBoundToTheBase(t *testing.T) {
 	// Repoint the request at release. The approval named main.
 	repoint := f.newMetaRepo(t)
 	if err := repoint.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("release", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("release", head, "wilbur"),
 	}, "repoint"); err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
@@ -2475,8 +2467,8 @@ func TestFirstPushCannotSeedForeignApprovals(t *testing.T) {
 	meta := f.newMetaRepo(t)
 	meta.key = writerKey
 	err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md":                                 requestMeta("main", head, "wilbur", f.accountID("wilbur")),
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/request.md":                                   requestMeta("main", head, "wilbur"),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "seed")
 	if err == nil {
 		t.Fatal("the first push seeded an approval in another principal's name")
@@ -2511,13 +2503,13 @@ func TestModifiedApprovalCannotBeForged(t *testing.T) {
 	}
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", approvedHead, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", approvedHead, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", approvedHead),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", approvedHead),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -2533,8 +2525,8 @@ func TestModifiedApprovalCannotBeForged(t *testing.T) {
 	forger := f.newMetaRepo(t)
 	forger.key = writerKey
 	err := forger.apply(map[string]string{
-		"requests/" + reqID + "/request.md":                                 requestMeta("main", sneaky, "wilbur", f.accountID("wilbur")),
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", sneaky),
+		"requests/" + reqID + "/request.md":                                   requestMeta("main", sneaky, "wilbur"),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", sneaky),
 	}, "repoint approval")
 	if err == nil {
 		t.Fatal("a writer rewrote another principal's approval and the push was accepted")
@@ -2561,13 +2553,13 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 	meta := f.newMetaRepo(t)
 	meta.key = writerKey
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur", f.accountID("wilbur")),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.accountID("keenan") + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", head),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -2576,7 +2568,7 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 	deleter := f.newMetaRepo(t)
 	deleter.key = writerKey
 	deleter.sync()
-	if err := os.Remove(filepath.Join(deleter.dir, "requests", reqID, "approvals", f.accountID("keenan")+".md")); err != nil {
+	if err := os.Remove(filepath.Join(deleter.dir, "requests", reqID, "approvals", f.accountName("keenan")+".md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, err := runGit(t, deleter.dir, "add", "-A"); err != nil {
@@ -2596,7 +2588,7 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 	// keenan withdraws his own.
 	own := f.newMetaRepo(t)
 	own.sync()
-	if err := os.Remove(filepath.Join(own.dir, "requests", reqID, "approvals", f.accountID("keenan")+".md")); err != nil {
+	if err := os.Remove(filepath.Join(own.dir, "requests", reqID, "approvals", f.accountName("keenan")+".md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, cerr := runGit(t, own.dir, "add", "-A"); cerr != nil {
@@ -2610,11 +2602,9 @@ func TestApprovalDeletionIsOwnerOrAdmin(t *testing.T) {
 	}
 }
 
-// TestDisplayNameChangeKeepsAccessAndApprovalOwnership: ACL entries and approval
-// files hold the account id, metadata authors hold the fixed account name, and a
-// display name is only a label — so relabelling a person must not change what
-// they may do, who owns their past approvals, or whose name their comments carry.
-func TestDisplayNameChangeKeepsAccessAndApprovalOwnership(t *testing.T) {
+// TestAccessAndApprovalOwnershipFollowTheName: ACL entries and approval files
+// are keyed by the same registered name metadata authors carry.
+func TestAccessAndApprovalOwnershipFollowTheName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
@@ -2628,49 +2618,38 @@ func TestDisplayNameChangeKeepsAccessAndApprovalOwnership(t *testing.T) {
 	// keenan authors a request; wilbur (the writer) approves it.
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "keenan", f.ownerID),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "keenan"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	approver := f.newMetaRepo(t)
 	approver.key = writerKey
 	if err := approver.apply(map[string]string{
-		"requests/" + reqID + "/approvals/" + f.writerID + ".md": approvalFile("main", head),
+		"requests/" + reqID + "/approvals/wilbur.md": approvalFile("main", head),
 	}, "approve"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 
-	if _, err := f.srv.Identity.SetDisplay("wilbur", "Wilbur Wright", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.srv.Identity.Label(f.writerID); got != "Wilbur Wright" {
-		t.Fatalf("label = %q, want the display name", got)
-	}
-	if got := f.srv.Identity.Name(f.writerID); got != "wilbur" {
-		t.Fatalf("name changed to %q; the name is not a display label", got)
-	}
-
-	// Access follows the id: the same key still has write, under the same name.
+	// The same key still has write, under the same name.
 	issue := f.newMetaRepo(t)
 	issue.key = writerKey
 	if err := issue.apply(map[string]string{
-		"issues/01M5JR2JK29KKMAA1T9MDNTZ01/issue.md": issueFile("after display change", "wilbur", "open", "2026-10-22T22:00:00Z", nil, ""),
-	}, "issue after display change"); err != nil {
+		"issues/01M5JR2JK29KKMAA1T9MDNTZ01/issue.md": issueFile("after approval", "wilbur", "open", "2026-10-22T22:00:00Z", nil, ""),
+	}, "issue after approval"); err != nil {
 		t.Fatalf("the account lost its access: %v", err)
 	}
 
-	// Ownership follows the id too: wilbur may withdraw the approval they wrote,
-	// because the file is named after the account, not the display name.
+	// wilbur may withdraw the approval they wrote.
 	withdraw := f.newMetaRepo(t)
 	withdraw.key = writerKey
 	withdraw.sync()
-	if err := os.Remove(filepath.Join(withdraw.dir, "requests", reqID, "approvals", f.writerID+".md")); err != nil {
+	if err := os.Remove(filepath.Join(withdraw.dir, "requests", reqID, "approvals", "wilbur.md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, err := runGit(t, withdraw.dir, "add", "-A"); err != nil {
 		t.Fatalf("add: %v: %s", err, errs)
 	}
-	if _, errs, err := runGit(t, withdraw.dir, "commit", "-qm", "withdraw after display change"); err != nil {
+	if _, errs, err := runGit(t, withdraw.dir, "commit", "-qm", "withdraw approval"); err != nil {
 		t.Fatalf("commit: %v: %s", err, errs)
 	}
 	if _, errs, err := fgit(t, writerKey, withdraw.dir, "push", "origin", "HEAD:refs/heads/vole"); err != nil {
@@ -2694,7 +2673,7 @@ func TestRetiredNameCannotBeReissued(t *testing.T) {
 		t.Fatal(err)
 	}
 	reissue, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_reissued"))
-	if _, err := f.srv.Identity.Create("wilbur", "", reissue, "test"); err == nil {
+	if _, err := f.srv.Identity.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatal("the retired name was reissued")
 	}
 	// And the retired key no longer authenticates.
@@ -3254,7 +3233,7 @@ func (f *fixture) openAndApprove(t *testing.T, head, author string) {
 	t.Helper()
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, author, f.accountID(author)),
+		"requests/" + reqID + "/request.md": requestMeta("main", head, author),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -3307,7 +3286,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
-	wilbur := f.accountID("wilbur")
+	wilbur := f.accountName("wilbur")
 	f.publish(f.repo)
 	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
 		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -3401,7 +3380,7 @@ func TestACLRunnersEditsTheList(t *testing.T) {
 	} else if !strings.Contains(out, "wilbur") {
 		t.Fatalf("add did not report the account:\n%s", out)
 	}
-	if got := runners(); len(got) != 1 || got[0] != f.accountID("wilbur") {
+	if got := runners(); len(got) != 1 || got[0] != f.accountName("wilbur") {
 		t.Fatalf("runners after --add wilbur = %#v", got)
 	}
 

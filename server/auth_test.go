@@ -116,7 +116,7 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 		t.Fatalf("login page lost the next path: %s", body)
 	}
 
-	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "", "test", time.Hour)
+	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	f.addWriter(t)
 	m := mustRepo(t, f)
 	head := strings.Repeat("a", 40)
-	req, err := metadata.NewRequest("A change", "please review", "wilbur", f.writerID, "main", head, time.Now().UTC())
+	req, err := metadata.NewRequest("A change", "please review", "wilbur", "main", head, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 		t.Fatalf("login begin: status=%d body=%v", resp.StatusCode, out)
 	}
 
-	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "", "test", time.Hour)
+	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	f := browserFixture(t)
 
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
-	contrib, err := f.srv.Identity.Create("contrib", "", pub, "test")
+	contrib, err := f.srv.Identity.Create("contrib", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(contrib.ID, "contributor"); err != nil {
+	if err := a.SetEntry(contrib.Name, "contributor"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -330,13 +330,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 		t.Fatal("contributor pushed another account's namespace")
 	}
 
-	sess, cookie := f.browserSession(t, contrib.ID)
-	// The display name is a label: it may change, and neither the branch
-	// namespace, the session, nor an existing request depends on it.
-	if _, err := f.srv.Identity.SetDisplay(contrib.ID, "Contributor Pat", "test"); err != nil {
-		t.Fatal(err)
-	}
-
+	sess, cookie := f.browserSession(t, contrib.Name)
 	// Contributors can discuss without access to shared branches.
 	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor issue"}, "body": {"from outside"},
@@ -361,7 +355,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].AuthorID != contrib.ID || list[0].Author != "contrib" || list[0].Base != "main" {
+	if len(list) != 1 || list[0].Author != "contrib" || list[0].Base != "main" {
 		t.Fatalf("request = %+v", list)
 	}
 	want, _ := m.Git().RevParse("refs/heads/" + headRef)
@@ -384,7 +378,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_ci_contrib"))
-	contrib, err := f.srv.Identity.Create("ci-contrib", "", pub, "test")
+	contrib, err := f.srv.Identity.Create("ci-contrib", pub, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +387,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(contrib.ID, "contributor"); err != nil {
+	if err := a.SetEntry(contrib.Name, "contributor"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -436,7 +430,7 @@ jobs:
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	contribSess, contribCookie := f.browserSession(t, contrib.ID)
+	contribSess, contribCookie := f.browserSession(t, contrib.Name)
 	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", contribCookie, url.Values{
 		"csrf": {contribSess.CSRF}, "title": {"CI gate"}, "body": {"please review"},
 		"base": {"main"}, "head": {ref},
@@ -534,16 +528,6 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid name status = %d, want 400", resp.StatusCode)
 	}
-	// The display name is optional and validated with the same rules the roster
-	// applies, so a form cannot hand the store something it would reject.
-	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie", "display": strings.Repeat("x", 100)})
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("overlong display status = %d, want 400", resp.StatusCode)
-	}
-	resp, out = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie", "display": "New Bie"})
-	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
-		t.Fatalf("register begin with a display name: status=%d body=%v", resp.StatusCode, out)
-	}
 
 	// An account is not created until the authenticator completes the ceremony.
 	if _, err := f.srv.Identity.Find("newbie"); err == nil {
@@ -613,82 +597,14 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	}
 }
 
-// TestAccountDisplayNameIsALabelNotAnIdentity: the display name is what pages
-// show, and it may change; the account name is what refs and metadata files were
-// written with, and it may not.
-func TestAccountDisplayNameIsALabelNotAnIdentity(t *testing.T) {
+// TestDisplayNameRouteIsGone: an account is only its registered name, so there
+// is no second label to change.
+func TestDisplayNameRouteIsGone(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
-	sess, cookie := f.browserSession(t, f.ownerID)
-
-	// The signed-in person sets their own label; no administrator involved.
-	resp, body := f.browserPost(t, "/account/display", cookie, url.Values{
-		"csrf": {sess.CSRF}, "display": {"Keenan O'Brien"},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("set display: status=%d body=%s", resp.StatusCode, body)
-	}
-	a, err := f.srv.Identity.Find(f.ownerID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.Name != "keenan" || a.Display != "Keenan O'Brien" {
-		t.Fatalf("account = %+v, want name keenan and the display label", a)
-	}
-
-	// Pages show the label; metadata still records the name.
-	if _, body := f.browserGet(t, "/account", cookie); !strings.Contains(body, "Keenan O&#39;Brien") {
-		t.Fatalf("account page does not show the display name: %s", body)
-	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
-		"csrf": {sess.CSRF}, "title": {"Label check"}, "body": {"who wrote this?"},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("create issue: status=%d body=%s", resp.StatusCode, body)
-	}
-	loc := resp.Header.Get("Location")
-	if _, body := f.browserGet(t, loc, cookie); !strings.Contains(body, "Keenan O&#39;Brien") {
-		t.Fatalf("issue page does not show the display name: %s", body)
-	}
-	iss, err := index.LoadIssue(mustRepo(t, f), strings.TrimPrefix(loc, "/r/"+f.repo+"/issues/"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if iss.Author != "keenan" {
-		t.Fatalf("issue author = %q; metadata must keep the account name", iss.Author)
-	}
-
-	// A display name is not an identity: it cannot be used to resolve an account.
-	if _, err := f.srv.Identity.Find("Keenan O'Brien"); err == nil {
-		t.Fatal("a display name resolved as an account")
-	}
-	if _, ok := f.srv.Identity.ResolveID("Keenan O'Brien"); ok {
-		t.Fatal("a display name resolved to an account id")
-	}
-
-	// Invalid labels are refused before anything is written, and a write without
-	// the token never reaches the roster.
-	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
-		"csrf": {sess.CSRF}, "display": {strings.Repeat("x", 100)},
-	})
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("overlong display status = %d, want 400", resp.StatusCode)
-	}
-	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
-		"display": {"forged"},
-	})
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("display without CSRF status = %d, want 403", resp.StatusCode)
-	}
-
-	// Clearing the label falls back to the name.
-	resp, _ = f.browserPost(t, "/account/display", cookie, url.Values{
-		"csrf": {sess.CSRF}, "display": {""},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("clear display: status=%d", resp.StatusCode)
-	}
-	if a, err := f.srv.Identity.Find(f.ownerID); err != nil || a.Display != "" || a.Label() != "keenan" {
-		t.Fatalf("cleared display = %+v, %v", a, err)
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, _ := f.browserPost(t, "/account/display", cookie, url.Values{"display": {"Keenan O'Brien"}})
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("display route status = %d, want 404", resp.StatusCode)
 	}
 }

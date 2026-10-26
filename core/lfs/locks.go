@@ -51,17 +51,8 @@ func (t *Transfer) lockArgs(l Lock) []string {
 		"id=" + l.ID,
 		"path=" + l.Path,
 		"locked-at=" + lockedAt(l.LockedAt),
-		"ownername=" + t.ownerName(l.Owner),
+		"ownername=" + l.Owner,
 	}
-}
-
-func (t *Transfer) ownerName(accountID string) string {
-	if t.Names != nil {
-		if n := t.Names(accountID); n != "" {
-			return n
-		}
-	}
-	return accountID
 }
 
 // lock takes a lock on one path.
@@ -77,7 +68,7 @@ func (t *Transfer) lock(pr *pktReader, pw *pktWriter) error {
 		return pw.statusLines(403, []string{t.denied()}, []string{t.denied()})
 	}
 	held, err := t.Locks.Create(t.RepoID, argValue(args, "path"), argValue(args, "refname"),
-		t.AccountID, time.Now().UTC())
+		t.User, time.Now().UTC())
 	switch {
 	case errors.Is(err, ErrLockConflict):
 		// 409 is not a failure to the client: it is how the person learns who holds the
@@ -90,7 +81,7 @@ func (t *Transfer) lock(pr *pktReader, pw *pktWriter) error {
 		return pw.statusLines(422, nil, []string{err.Error()})
 	}
 	if t.Log != nil {
-		t.Log.Info("lfs lock", "repo", t.Repo, "path", held.Path, "user", t.AccountID)
+		t.Log.Info("lfs lock", "repo", t.Repo, "path", held.Path, "user", t.User)
 	}
 	return pw.statusLines(201, t.lockArgs(held), nil)
 }
@@ -98,10 +89,10 @@ func (t *Transfer) lock(pr *pktReader, pw *pktWriter) error {
 // heldBy is the sentence a person sees when somebody else holds the path. It names the
 // holder, because "already locked" without a name is a dead end.
 func (t *Transfer) heldBy(l Lock) string {
-	if l.Owner == t.AccountID {
+	if l.Owner == t.User {
 		return fmt.Sprintf("%s is already locked by you", l.Path)
 	}
-	return fmt.Sprintf("%s is locked by %s", l.Path, t.ownerName(l.Owner))
+	return fmt.Sprintf("%s is locked by %s", l.Path, l.Owner)
 }
 
 // listLock answers both the list and the verify endpoints: a client asking in an upload
@@ -144,14 +135,14 @@ func (t *Transfer) listLock(op string, pr *pktReader, pw *pktWriter) error {
 	lines := make([]string, 0, len(found)*5)
 	for _, l := range found {
 		owner := "theirs"
-		if l.Owner == t.AccountID {
+		if l.Owner == t.User {
 			owner = "ours"
 		}
 		lines = append(lines,
 			"lock "+l.ID,
 			"path "+l.ID+" "+l.Path,
 			"locked-at "+l.ID+" "+lockedAt(l.LockedAt),
-			"ownername "+l.ID+" "+t.ownerName(l.Owner),
+			"ownername "+l.ID+" "+l.Owner,
 			"owner "+l.ID+" "+owner,
 		)
 	}
@@ -180,19 +171,19 @@ func (t *Transfer) unlock(lockID string, pr *pktReader, pw *pktWriter) error {
 	// only accounts that may release another person's lock, which is the same shape as
 	// the force-push rule.
 	force = force && t.IsAdmin
-	released, err := t.Locks.Unlock(t.RepoID, lockID, t.AccountID, force, time.Now().UTC())
+	released, err := t.Locks.Unlock(t.RepoID, lockID, t.User, force, time.Now().UTC())
 	switch {
 	case errors.Is(err, ErrLockNotFound):
 		return pw.statusLines(404, nil, []string{"no such lock: " + lockID})
 	case errors.Is(err, ErrLockNotOwner):
 		return pw.statusLines(403, nil, []string{fmt.Sprintf(
-			"%s is held by %s; only its holder or an admin can release it",
-			lockID, t.ownerName(""))})
+			"%s is held by another account; only its holder or an admin can release it",
+			lockID)})
 	case err != nil:
 		return pw.statusLines(422, nil, []string{err.Error()})
 	}
 	if t.Log != nil {
-		t.Log.Info("lfs unlock", "repo", t.Repo, "path", released.Path, "user", t.AccountID)
+		t.Log.Info("lfs unlock", "repo", t.Repo, "path", released.Path, "user", t.User)
 	}
 	return pw.statusLines(200, t.lockArgs(released), nil)
 }

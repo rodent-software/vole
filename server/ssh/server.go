@@ -54,7 +54,7 @@ type Config struct {
 	LFS *lfs.Store
 	// LFSWarnBytes is handed to pre-receive as the threshold for suggesting LFS.
 	LFSWarnBytes int64
-	// Locks is the Git LFS lock table, keyed by account id. Nil means this server
+	// Locks is the Git LFS lock table, keyed by account name. Nil means this server
 	// offers no locking, and `git-lfs-transfer` does not advertise the capability.
 	Locks *lfs.LockStore
 	// Lease is how long a runner may hold a job without a heartbeat.
@@ -92,14 +92,13 @@ func New(cfg Config) (*Server, error) {
 		MaxAuthTries:  6,
 		PublicKeyCallback: func(c xssh.ConnMetadata, key xssh.PublicKey) (*xssh.Permissions, error) {
 			fp := xssh.FingerprintSHA256(key)
-			accountID, name, ok := cfg.Identity.Lookup(fp)
+			name, ok := cfg.Identity.Lookup(fp)
 			if !ok {
 				cfg.Log.Warn("ssh: unknown key", "fingerprint", fp, "remote", c.RemoteAddr().String())
 				return nil, fmt.Errorf("key not registered")
 			}
 			return &xssh.Permissions{Extensions: map[string]string{
 				"user":        name,
-				"account":     accountID,
 				"fingerprint": fp,
 			}}, nil
 		},
@@ -151,10 +150,9 @@ func (s *Server) handleConn(c net.Conn) {
 	defer sconn.Close()
 	go xssh.DiscardRequests(reqs)
 
+	// The account name is the authorization identity, resolved from the key at
+	// the handshake and used unchanged everywhere downstream.
 	user := sconn.Permissions.Extensions["user"]
-	// The account id is the authorization identity. The name is only ever used
-	// for messages, so renaming somebody cannot change what they may do.
-	accountID := sconn.Permissions.Extensions["account"]
 	fp := sconn.Permissions.Extensions["fingerprint"]
 	s.cfg.Log.Info("ssh connect", "user", user, "remote", sconn.RemoteAddr().String())
 
@@ -167,18 +165,18 @@ func (s *Server) handleConn(c net.Conn) {
 		if err != nil {
 			continue
 		}
-		go s.handleSession(ch, chReqs, user, accountID, fp, sconn.RemoteAddr().String())
+		go s.handleSession(ch, chReqs, user, fp, sconn.RemoteAddr().String())
 	}
 }
 
-func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user, accountID, fp, remote string) {
+func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user, fp, remote string) {
 	defer ch.Close()
 	for req := range reqs {
 		switch req.Type {
 		case "exec":
 			var payload struct{ Command string }
 			xssh.Unmarshal(req.Payload, &payload)
-			s.exec(ch, req, payload.Command, user, accountID, fp, remote)
+			s.exec(ch, req, payload.Command, user, fp, remote)
 			return
 		case "shell", "pty-req", "subsystem":
 			req.Reply(false, nil)
@@ -194,7 +192,7 @@ func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user,
 	}
 }
 
-func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, accountID, fp, remote string) {
+func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, remote string) {
 	// A refusal is still answered on the channel rather than at the request
 	// layer: replying false makes the client print "exec request failed on
 	// channel 0" and the reason is lost. Nothing is ever executed on these
@@ -215,7 +213,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 	// reports results over this channel.
 	if len(argv) == 1 && argv[0] == "vole-runner" {
 		req.Reply(true, nil)
-		s.serveRunner(ch, user, accountID)
+		s.serveRunner(ch, user)
 		exit(ch, 0)
 		return
 	}
@@ -223,25 +221,25 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
 		req.Reply(true, nil)
-		exit(ch, s.serveAdmin(ch, argv[1:], user, accountID, remote))
+		exit(ch, s.serveAdmin(ch, argv[1:], user, remote))
 		return
 	}
 	// git-lfs speaks its own protocol over an SSH remote: the client runs
 	// `git-lfs-transfer <repo> upload|download` on the same connection family as
 	// the push. No token changes hands; the key is the identity.
 	if len(argv) == 3 && argv[0] == "git-lfs-transfer" {
-		s.serveLFS(ch, req, argv[1], argv[2], user, accountID)
+		s.serveLFS(ch, req, argv[1], argv[2], user)
 		return
 	}
 	// The client cannot see the server's database, so the roster is served
 	// read-only over the same key-authenticated channel it already uses for git:
-	// one tab-separated id/name line per active account. `vole change` uses it to
-	// turn a typed name into the account id that ACLs and approvals store, and it
-	// is the whole surface — nothing here is writable.
+	// one account name per line. `vole change` uses it to check a typed name
+	// against the active roster, and it is the whole surface — nothing here is
+	// writable.
 	if len(argv) == 1 && argv[0] == "vole-roster" {
 		req.Reply(true, nil)
-		for _, a := range s.cfg.Identity.Roster() {
-			fmt.Fprintf(ch, "%s	%s\n", a.ID, a.Name)
+		for _, name := range s.cfg.Identity.Roster() {
+			fmt.Fprintln(ch, name)
 		}
 		s.cfg.Log.Info("ssh roster", "user", user, "accounts", s.cfg.Identity.Snapshot().Count)
 		exit(ch, 0)
@@ -250,12 +248,12 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 	// `vole whoami` asks the instance which account the presented key is. That
 	// mapping exists only here: a client's git config holds a name somebody typed,
 	// and guessing from it is how an issue ends up filed by an account that does
-	// not exist. The third field is where a browser reads this instance, empty
+	// not exist. The second field is where a browser reads this instance, empty
 	// when the operator has not set public_url — the caller that asks "who am I"
 	// is usually the same one that wants to print a link to what it just wrote.
 	if len(argv) == 1 && argv[0] == "vole-whoami" {
 		req.Reply(true, nil)
-		fmt.Fprintf(ch, "%s	%s	%s\n", accountID, s.cfg.Identity.Name(accountID), s.cfg.PublicURL)
+		fmt.Fprintf(ch, "%s\t%s\n", user, s.cfg.PublicURL)
 		exit(ch, 0)
 		return
 	}
@@ -289,7 +287,6 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, account
 	cmd.Env = append(os.Environ(),
 		"GIT_DIR="+m.Dir,
 		"VOLE_ACTOR="+user,
-		"VOLE_ACTOR_ID="+accountID,
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),

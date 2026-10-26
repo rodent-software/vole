@@ -1,21 +1,7 @@
 {{define "account"}}
 {{template "header" .}}
 <h1>Account</h1>
-<p><strong>{{.Account.Label}}</strong> <span class="muted">{{.Account.Name}} · {{.Account.ID}}</span></p>
-
-<h2>Display name</h2>
-<p class="muted">Shown next to your account on requests, issues and approvals. Your account
-name <strong>{{.Account.Name}}</strong> is permanent: your branches live under
-<code>refs/heads/contrib/{{.Account.Name}}/</code>.</p>
-<form method="post" action="/account/display" class="form-block">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="card form-card">
-    <label>Display name
-      <input type="text" name="display" maxlength="64" value="{{.Account.Display}}" placeholder="{{.Account.Name}}">
-    </label>
-  </div>
-  <div class="form-actions"><button type="submit">{{icon "check"}}Save display name</button></div>
-</form>
+<p><strong>{{.Account.Name}}</strong> <span class="muted">your account name is permanent</span></p>
 
 <h2>SSH keys</h2>
 {{if .Account.Keys}}

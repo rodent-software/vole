@@ -14,7 +14,7 @@
 //     data/users.db: the file that holds what git cannot rebuild. A lock resurrected
 //     from history would be wrong — the whole point is that it is released.
 //   - A lock names an account, never a name. The lock survives a rename, and the
-//     account id is what a push is checked against, the same as an ACL entry.
+//     account name is what a push is checked against, the same as an ACL entry.
 //   - Locks are advisory. They do not stop anybody editing; they stop a *push*. An
 //     admin may override one, and that override is audited, for the same reason a
 //     force-push is: the alternative to an audited override is an unrepairable
@@ -65,7 +65,7 @@ type Lock struct {
 	// locking is the only model the API version here defines, so it does not partition
 	// the lock: one path is held by one account at a time.
 	Ref string
-	// Owner is an account id, never a name.
+	// Owner is an account name.
 	Owner    string
 	LockedAt time.Time
 }
@@ -79,7 +79,7 @@ type LockStore struct {
 }
 
 // Open opens (and creates) the lock table in the instance database. It is the same
-// file as the roster and the access rules: all three are keyed by account id, so they
+// file as the roster and the access rules: all three are keyed by account name, so they
 // have to be backed up and restored together or the ids stop resolving.
 func OpenLocks(dbPath string) (*LockStore, error) {
 	dsn := dbPath + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"

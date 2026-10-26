@@ -67,7 +67,7 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 		fail("Choose an active account as the owner.")
 		return
 	}
-	m, err := w.Repos.Create(name, owner.ID, description)
+	m, err := w.Repos.Create(name, owner.Name, description)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -78,6 +78,6 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.repo.create", pr.account.ID, m.Name+" owner="+owner.Name)
+	w.audit("web.admin.repo.create", pr.account.Name, m.Name+" owner="+owner.Name)
 	http.Redirect(rw, r, "/admin/repos/"+m.Name+"/access", http.StatusSeeOther)
 }

@@ -3,8 +3,8 @@ package web
 // Browser authentication: passkey ceremonies, sessions and CSRF.
 //
 // The browser is a second credential for an account that already exists; it is
-// not a second account. A passkey assertion resolves to the same account id an
-// SSH key does, and every write still goes through that id.
+// not a second account. A passkey assertion resolves to the same account name an
+// SSH key does, and every write still goes through that name.
 
 import (
 	"context"
@@ -132,7 +132,7 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 		if w.Sessions != nil {
 			sess, cookieName := w.sessionFromCookie(r)
 			if sess != nil {
-				if acct, err := w.Ident.Find(sess.AccountID); err == nil && acct.Active() {
+				if acct, err := w.Ident.Find(sess.Name); err == nil && acct.Active() {
 					r = w.withPrincipal(r, acct, sess)
 				} else {
 					w.clearCookieFor(rw, cookieName, cookieName != devSessionCookieName)
@@ -144,7 +144,7 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			// only after an explicit logout has not opted out for this browser.
 			if w.principal(r) == nil && w.devLoginRequest(r) {
 				if sess := w.ensureDevSession(); sess != nil {
-					if acct, err := w.Ident.Find(sess.AccountID); err == nil && acct.Active() {
+					if acct, err := w.Ident.Find(sess.Name); err == nil && acct.Active() {
 						w.setDevSessionCookie(rw, sess)
 						r = w.withPrincipal(r, acct, sess)
 					}
@@ -237,7 +237,7 @@ func (w *Web) ensureDevSession() *session.Session {
 			return sess
 		}
 	}
-	sess, err := w.Sessions.Create(w.devAccount.ID, nil, "dev-login")
+	sess, err := w.Sessions.Create(w.devAccount.Name, nil, "dev-login")
 	if err != nil {
 		w.Logger("dev login: create session: %v", err)
 		return nil
@@ -296,41 +296,41 @@ func (w *Web) registrationEnabled() bool {
 	return w.enabled() && w.Cfg != nil && w.Cfg.OpenRegistration
 }
 
-func (w *Web) accountID(r *http.Request) string {
+func (w *Web) accountName(r *http.Request) string {
 	if p := w.principal(r); p != nil {
-		return p.account.ID
+		return p.account.Name
 	}
 	return ""
 }
 
 func (w *Web) canDiscuss(r *http.Request, acl *access.ACL) bool {
-	id := w.accountID(r)
-	return id != "" && acl.CanDiscuss(id)
+	name := w.accountName(r)
+	return name != "" && acl.CanDiscuss(name)
 }
 
-func (w *Web) canApprove(r *http.Request, acl *access.ACL, authorID string) bool {
-	id := w.accountID(r)
-	return id != "" && id != authorID && acl.CanApprove(id)
+func (w *Web) canApprove(r *http.Request, acl *access.ACL, author string) bool {
+	name := w.accountName(r)
+	return name != "" && name != author && acl.CanApprove(name)
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
 	p := Page{Title: title}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
-		p.User = pr.account.Label()
-		p.AccountID = pr.account.ID
+		p.User = pr.account.Name
+		p.AccountName = pr.account.Name
 		p.CSRF = pr.session.CSRF
 	}
 	if w.devAccount != nil {
 		p.DevLogin = w.devAccount.Name
 	}
 	if p.LoggedIn && w.Ident != nil {
-		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountID)
+		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountName)
 	}
 	if p.LoggedIn && w.Repos != nil {
 		if name := r.PathValue("name"); name != "" {
 			if m, err := w.Repos.Open(name); err == nil {
-				if acl, err := m.ACL(); err == nil && acl.Can(p.AccountID, access.Admin) {
+				if acl, err := m.ACL(); err == nil && acl.Can(p.AccountName, access.Admin) {
 					p.CanAdmin = true
 				}
 			}
@@ -429,10 +429,8 @@ func writeJSONError(rw http.ResponseWriter, status int, msg string) {
 type ceremony struct {
 	Kind        string // login | invite | passkey | register
 	Data        webauthn.SessionData
-	AccountID   string
-	InviteToken string
 	Name        string
-	Display     string
+	InviteToken string
 	Label       string
 	Expires     time.Time
 }
@@ -519,13 +517,13 @@ type waUser struct {
 	creds   []webauthn.Credential
 }
 
-func (u *waUser) WebAuthnID() []byte                         { return []byte(u.account.ID) }
+func (u *waUser) WebAuthnID() []byte                         { return []byte(u.account.Name) }
 func (u *waUser) WebAuthnName() string                       { return u.account.Name }
 func (u *waUser) WebAuthnDisplayName() string                { return u.account.Name }
 func (u *waUser) WebAuthnCredentials() []webauthn.Credential { return u.creds }
 
 func (w *Web) waUser(a *identity.Account) (*waUser, error) {
-	creds, err := w.Ident.Credentials(a.ID)
+	creds, err := w.Ident.Credentials(a.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -621,7 +619,7 @@ const authJS = `(function(){
           await post('/auth/invite/finish',resp(c));
           location.href='/';
         }else if(form.dataset.auth==='register'){
-          const b=await post('/auth/register/begin',{username:form.username.value.trim(),display:form.display?form.display.value.trim():''});
+          const b=await post('/auth/register/begin',{username:form.username.value.trim()});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/auth/register/finish',resp(c));
           location.href='/';

@@ -111,12 +111,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	signer := ""
 	if att != nil {
-		signer = att.Signer
-		if w.Ident != nil {
-			if name := w.Ident.Label(att.Signer); name != "" {
-				signer = name
-			}
-		}
+		signer = w.who(att.Signer)
 	}
 	// Whether this result counts as a check, by the same rule the gate applies. The
 	// page is where somebody asks why a green run is not gating a branch, so the
@@ -139,7 +134,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	canManage := false
 	if pr := w.principal(r); pr != nil && ac != nil {
-		canManage = ac.CanTriage(pr.account.ID)
+		canManage = ac.CanTriage(pr.account.Name)
 	}
 	w.render(rw, "run", struct {
 		Page

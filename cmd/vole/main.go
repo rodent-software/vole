@@ -45,7 +45,7 @@ Usage:
       init [--dir <path>]
       user create [--key <file|->] <name>
       user invite|credentials|rm-credential|sessions
-      user revoke-sessions [--all | <name|id>]
+      user revoke-sessions [--all | <name>]
       user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
       acl show|set|default|protect|approvals|checks|runners
@@ -69,7 +69,7 @@ Usage:
   vole release create <tag> (-m <text> | -F <file|->)
   vole release attach <tag> <file>...
   vole pages deploy|status|unpublish [--branch <name>]
-  vole whoami [--id] [--remote <name>]
+  vole whoami [--remote <name>]
   vole runner --remote ssh://git@host:port
   vole workflow check [--dir path]
   vole workflow list [--dir path]

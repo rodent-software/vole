@@ -35,7 +35,7 @@ func (w *Web) canManageReleases(r *http.Request, m *repo.Meta) bool {
 		return false
 	}
 	acl, err := m.ACL()
-	return err == nil && acl.RoleFor(pr.account.ID).AtLeast(access.Maintain)
+	return err == nil && acl.RoleFor(pr.account.Name).AtLeast(access.Maintain)
 }
 
 func (w *Web) releaseFormView(r *http.Request, m *repo.Meta, editing bool, tag, target, notes, msg string) releaseFormView {
@@ -124,7 +124,7 @@ func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.create", pr.account.ID, m.Name+" "+tag)
+	w.audit("web.release.create", pr.account.Name, m.Name+" "+tag)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(tag), http.StatusSeeOther)
 }
 
@@ -211,6 +211,6 @@ func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.edit", pr.account.ID, m.Name+" "+t.Name)
+	w.audit("web.release.edit", pr.account.Name, m.Name+" "+t.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(t.Name), http.StatusSeeOther)
 }

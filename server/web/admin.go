@@ -27,8 +27,6 @@ type adminRepoView struct {
 }
 
 type aclRow struct {
-	ID     string
-	Label  string
 	Name   string
 	Status string
 	Role   string
@@ -57,7 +55,7 @@ func (w *Web) requireInstanceAdmin(rw http.ResponseWriter, r *http.Request) (*pr
 	if !ok {
 		return nil, false
 	}
-	if w.Ident == nil || !w.Ident.IsAdmin(pr.account.ID) {
+	if w.Ident == nil || !w.Ident.IsAdmin(pr.account.Name) {
 		w.notFound(rw, r)
 		return nil, false
 	}
@@ -130,16 +128,16 @@ func (w *Web) aclRows(a *access.ACL) []aclRow {
 
 	seen := map[string]bool{}
 	var rows []aclRow
-	add := func(id, label, name, status string) {
-		seen[id] = true
+	add := func(name, status string) {
+		seen[name] = true
 		rows = append(rows, aclRow{
-			ID: id, Label: label, Name: name, Status: status,
-			Role: role(id), Runner: isRunner(id),
+			Name: name, Status: status,
+			Role: role(name), Runner: isRunner(name),
 		})
 	}
 	if w.Ident != nil {
 		for _, acct := range w.Ident.All() {
-			add(acct.ID, acct.Label(), acct.Name, acct.Status)
+			add(acct.Name, acct.Status)
 		}
 	}
 	var extra []string
@@ -154,8 +152,8 @@ func (w *Web) aclRows(a *access.ACL) []aclRow {
 		}
 	}
 	sort.Strings(extra)
-	for _, id := range extra {
-		add(id, id, "", "missing")
+	for _, name := range extra {
+		add(name, "missing")
 	}
 	return rows
 }
@@ -224,25 +222,25 @@ func (w *Web) SaveAdminAccess(rw http.ResponseWriter, r *http.Request) {
 	for _, row := range w.aclRows(acl) {
 		// A field the form did not submit keeps whatever the ACL already had,
 		// so a race with a newly added entry cannot silently delete it.
-		if raw, present := r.PostForm["role:"+row.ID]; present {
+		if raw, present := r.PostForm["role:"+row.Name]; present {
 			role, err := access.ParseRole(raw[0])
 			if err != nil {
-				http.Error(rw, "account "+row.Label+": "+err.Error(), http.StatusBadRequest)
+				http.Error(rw, "account "+row.Name+": "+err.Error(), http.StatusBadRequest)
 				return
 			}
 			if role != access.None {
-				updated.Entries[row.ID] = role.String()
+				updated.Entries[row.Name] = role.String()
 			}
-		} else if existing, ok := acl.Entries[row.ID]; ok {
-			updated.Entries[row.ID] = existing
+		} else if existing, ok := acl.Entries[row.Name]; ok {
+			updated.Entries[row.Name] = existing
 		}
-		if r.PostFormValue("runner:"+row.ID) != "" {
-			runners = append(runners, row.ID)
+		if r.PostFormValue("runner:"+row.Name) != "" {
+			runners = append(runners, row.Name)
 		}
 	}
 	updated.Runners = nil
 	updated.SetRunners(runners)
-	if err := m.SetACL(&updated, pr.account.ID); err != nil {
+	if err := m.SetACL(&updated, pr.account.Name); err != nil {
 		w.serverError(rw, r, "cannot save access rules: "+err.Error())
 		return
 	}
@@ -252,7 +250,7 @@ func (w *Web) SaveAdminAccess(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.acl", pr.account.ID, m.Name)
+	w.audit("web.admin.acl", pr.account.Name, m.Name)
 	http.Redirect(rw, r, "/admin/repos/"+m.Name+"/access?saved=1", http.StatusSeeOther)
 }
 

@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/id"
 )
 
 const (
@@ -39,15 +38,14 @@ const (
 
 var (
 	shaRE         = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	requestPathRE = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([0-9A-HJKMNP-TV-Z]{26})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	requestPathRE = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 	branchNameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
 type Request struct {
 	ID          string
 	Title       string
-	Author      string // account name at the time of writing; labels are resolved for display
-	AuthorID    string // account id: what the approval gate compares against
+	Author      string // account name: what the approval gate compares against
 	Base        string // branch name, e.g. "main"
 	Head        string // commit sha under review
 	State       string // open | merged | closed
@@ -86,13 +84,12 @@ func (r *Request) ApprovedBy(principal string) bool {
 // meta is the frontmatter head of request.md. Field names are part of the
 // public format. There is no updated field: the commit carries the time.
 type requestMeta struct {
-	Title    string `yaml:"title"`
-	Author   string `yaml:"author"`
-	AuthorID string `yaml:"author_id"`
-	Base     string `yaml:"base"`
-	Head     string `yaml:"head"`
-	State    string `yaml:"state"`
-	Created  string `yaml:"created"`
+	Title   string `yaml:"title"`
+	Author  string `yaml:"author"`
+	Base    string `yaml:"base"`
+	Head    string `yaml:"head"`
+	State   string `yaml:"state"`
+	Created string `yaml:"created"`
 }
 
 // Load reads and validates every request on the metadata branch.
@@ -179,7 +176,7 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		// Self-approval is not an approval. Catching it here rather than at the
 		// gate means the author learns immediately instead of after a rejection.
 		for _, a := range req.Approvals {
-			if a.Principal == req.AuthorID {
+			if a.Principal == req.Author {
 				problems = append(problems, fmt.Sprintf(
 					"%s/%s/%s/%s.md: the author cannot approve their own request", RequestsDir, req.ID, approvalDir, a.Principal))
 			}
@@ -221,11 +218,9 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 	req.Author = strings.TrimSpace(m.Author)
 	if req.Author == "" {
 		*problems = append(*problems, fmt.Sprintf("%s: author is required", path))
-	}
-	req.AuthorID = strings.TrimSpace(m.AuthorID)
-	if !id.Valid(req.AuthorID) {
+	} else if !assigneeRE.MatchString(req.Author) {
 		*problems = append(*problems, fmt.Sprintf(
-			"%s: author_id must be the author's account id (a 26-character ULID), not their name; it is what blocks self-approval", path))
+			"%s: author %q is not an account name", path, req.Author))
 	}
 	req.Base = strings.TrimSpace(m.Base)
 	if !branchNameRE.MatchString(req.Base) {
@@ -256,8 +251,8 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 
 func parseApproval(principal, raw, path string) (Approval, string) {
 	a := Approval{Principal: principal}
-	if !id.Valid(principal) {
-		return a, fmt.Sprintf("%s: the file name must be the approver's account id (a 26-character ULID)", path)
+	if !assigneeRE.MatchString(principal) {
+		return a, fmt.Sprintf("%s: the file name must be the approver's account name", path)
 	}
 	head, _, err := Split([]byte(raw))
 	if err != nil {

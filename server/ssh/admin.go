@@ -1,7 +1,7 @@
 package ssh
 
 // Remote administration over SSH. The command grammar is fixed; nothing here
-// goes through a shell. Authorization is the account id from the SSH handshake,
+// goes through a shell. Authorization is the account name from the SSH handshake,
 // and every successful or rejected command is recorded with that identity.
 
 import (
@@ -41,38 +41,38 @@ func (e *adminUsageError) Error() string { return e.msg }
 type adminRender func(stdout, stderr io.Writer)
 
 // serveAdmin runs one `vole-admin` command and returns the process exit code.
-func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, accountID, remote string) int {
+func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, remote string) int {
 	jsonOut, args, err := splitAdminJSON(argv)
 	if err != nil {
-		return s.adminError(ch, jsonOut, "usage", err, user, accountID, remote)
+		return s.adminError(ch, jsonOut, "usage", err, user, remote)
 	}
-	if !s.cfg.Identity.IsAdmin(accountID) {
+	if !s.cfg.Identity.IsAdmin(user) {
 		return s.adminError(ch, jsonOut, "permission_denied",
-			fmt.Errorf("instance admin required for %s", user), user, accountID, remote)
+			fmt.Errorf("instance admin required for %s", user), user, remote)
 	}
 	if s.cfg.Instance == nil {
 		return s.adminError(ch, jsonOut, "unavailable",
-			errors.New("admin API is not wired into this server"), user, accountID, remote)
+			errors.New("admin API is not wired into this server"), user, remote)
 	}
 	if len(args) < 2 {
 		return s.adminError(ch, jsonOut, "usage", &adminUsageError{msg: "usage: vole-admin <resource> <action> [args]"},
-			user, accountID, remote)
+			user, remote)
 	}
 
 	data, render, err := s.runAdmin(args, user, ch)
 	if err != nil {
-		return s.adminError(ch, jsonOut, "failed", err, user, accountID, remote)
+		return s.adminError(ch, jsonOut, "failed", err, user, remote)
 	}
 	if jsonOut {
 		_ = json.NewEncoder(ch).Encode(adminResponse{OK: true, Data: data})
 	} else if render != nil {
 		render(ch, ch.Stderr())
 	}
-	s.auditAdmin(user, accountID, remote, strings.Join(args, " ")+" ok")
+	s.auditAdmin(user, remote, strings.Join(args, " ")+" ok")
 	return 0
 }
 
-func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err error, user, accountID, remote string) int {
+func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err error, user, remote string) int {
 	exitCode := 1
 	if _, ok := err.(*adminUsageError); ok {
 		exitCode = 129
@@ -82,7 +82,7 @@ func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err erro
 	} else {
 		fmt.Fprintf(ch.Stderr(), "vole: %v\n", err)
 	}
-	s.auditAdmin(user, accountID, remote, "failed: "+err.Error())
+	s.auditAdmin(user, remote, "failed: "+err.Error())
 	return exitCode
 }
 
@@ -136,11 +136,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 				if a.Admin {
 					role = " admin"
 				}
-				display := a.Display
-				if display == "" {
-					display = "-"
-				}
-				fmt.Fprintf(out, "%-16s %s  %-24s %-8s%s keys=%d\n", a.Name, a.ID, display, a.Status, role, len(a.Keys))
+				fmt.Fprintf(out, "%-32s %-8s%s keys=%d\n", a.Name, a.Status, role, len(a.Keys))
 				for _, k := range a.Keys {
 					fmt.Fprintf(out, "  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 				}
@@ -149,41 +145,36 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "show":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user show <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user show <name>"}
 		}
 		a, err := s.cfg.Identity.Find(args[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		return userData(a), func(out, _ io.Writer) {
-			display := a.Display
-			if display == "" {
-				display = "-"
-			}
-			fmt.Fprintf(out, "name:    %s\ndisplay: %s\nid:      %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
-				a.Name, display, a.ID, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+			fmt.Fprintf(out, "name:    %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
+				a.Name, a.Status, a.Admin, a.Created.Format(time.RFC3339))
 			for _, k := range a.Keys {
 				fmt.Fprintf(out, "key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
 		}, nil
 
 	case "create":
-		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true}, adminFlagSpec{long: "display"})
+		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true})
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(f.rest) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] [--display <label>] <name> (public key on stdin unless --no-key)"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] <name> (public key on stdin unless --no-key)"}
 		}
-		display := f.one("display")
 		if f.has("no-key") {
-			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], display, actor, 0)
+			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], actor, 0)
 			if err != nil {
 				return nil, nil, err
 			}
 			data := map[string]any{"account": userData(a), "invite": s.inviteData(inv)}
 			return data, func(out, errOut io.Writer) {
-				fmt.Fprintf(out, "%s\t%s\n", a.Name, a.ID)
+				fmt.Fprintln(out, a.Name)
 				s.renderInvite(inv, out)
 			}, nil
 		}
@@ -191,12 +182,12 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		if err != nil {
 			return nil, nil, err
 		}
-		a, err := s.cfg.Identity.Create(f.rest[0], display, key, actor)
+		a, err := s.cfg.Identity.Create(f.rest[0], key, actor)
 		if err != nil {
 			return nil, nil, err
 		}
 		return userData(a), func(out, errOut io.Writer) {
-			fmt.Fprintf(out, "%s\t%s\n", a.Name, a.ID)
+			fmt.Fprintln(out, a.Name)
 			if len(a.Keys) > 0 {
 				fmt.Fprintf(errOut, "key %s\n", a.Keys[0].Fingerprint)
 			}
@@ -204,7 +195,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "invite":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user invite <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user invite <name>"}
 		}
 		inv, err := s.cfg.Identity.Invite(args[0], actor, 0)
 		if err != nil {
@@ -216,7 +207,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "credentials":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user credentials <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user credentials <name>"}
 		}
 		creds, err := s.cfg.Identity.Credentials(args[0])
 		if err != nil {
@@ -245,7 +236,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "rm-credential":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rm-credential <name|id> <credential-id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rm-credential <name> <credential-id>"}
 		}
 		id, err := identity.ParseCredentialID(args[1])
 		if err != nil {
@@ -260,7 +251,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "sessions":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user sessions <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user sessions <name>"}
 		}
 		a, err := s.cfg.Identity.Find(args[0])
 		if err != nil {
@@ -269,7 +260,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		if s.cfg.Instance == nil || s.cfg.Instance.Sessions == nil {
 			return nil, nil, errors.New("session store is not wired into this server")
 		}
-		list, err := s.cfg.Instance.Sessions.List(a.ID)
+		list, err := s.cfg.Instance.Sessions.List(a.Name)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -295,7 +286,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		}
 		if f.has("all") {
 			if len(f.rest) != 0 {
-				return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name|id>]"}
+				return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name>]"}
 			}
 			n, err := s.cfg.Instance.Sessions.RevokeAll()
 			if err != nil {
@@ -306,13 +297,13 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			}, nil
 		}
 		if len(f.rest) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name|id>]"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user revoke-sessions [--all | <name>]"}
 		}
 		a, err := s.cfg.Identity.Find(f.rest[0])
 		if err != nil {
 			return nil, nil, err
 		}
-		n, err := s.cfg.Instance.Sessions.RevokeAccount(a.ID)
+		n, err := s.cfg.Instance.Sessions.RevokeAccount(a.Name)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -322,7 +313,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "add-key":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user add-key <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user add-key <name>"}
 		}
 		key, err := readAdminKey(in)
 		if err != nil {
@@ -340,7 +331,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "rm-key":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rm-key <name|id> <fingerprint>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user rm-key <name> <fingerprint>"}
 		}
 		if err := s.cfg.Identity.RemoveKey(args[0], args[1], actor); err != nil {
 			return nil, nil, err
@@ -349,35 +340,19 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			fmt.Fprintf(out, "revoked %s\n", args[1])
 		}, nil
 
-	case "rename":
-		return nil, nil, &adminUsageError{msg: "account names are permanent; use vole-admin user display <name|id> <display-name>"}
-
-	case "display":
-		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user display <name|id> <display-name>"}
-		}
-		a, err := s.cfg.Identity.SetDisplay(args[0], args[1], actor)
-		if err != nil {
-			return nil, nil, err
-		}
-		return userData(a), func(out, _ io.Writer) {
-			if a.Display == "" {
-				fmt.Fprintf(out, "cleared the display name for %s; showing %s\n", a.Name, a.Name)
-			} else {
-				fmt.Fprintf(out, "%s now shows as %s\n", a.Name, a.Display)
-			}
-		}, nil
+	case "rename", "display":
+		return nil, nil, &adminUsageError{msg: "account names are permanent and are the only identifier an account has"}
 
 	case "retire", "rm", "delete":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user retire <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user retire <name>"}
 		}
 		a, err := s.cfg.Identity.Retire(args[0], actor)
 		if err != nil {
 			return nil, nil, err
 		}
 		return userData(a), func(out, errOut io.Writer) {
-			fmt.Fprintf(out, "retired %s\t%s\n", a.Name, a.ID)
+			fmt.Fprintln(out, "retired "+a.Name)
 			fmt.Fprintln(errOut, "keys stop working within 5s; the name is never reissued")
 		}, nil
 
@@ -386,7 +361,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 
 	case "grant-admin", "revoke-admin":
 		if len(args) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user " + action + " <name|id>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user " + action + " <name>"}
 		}
 		a, err := s.cfg.Identity.SetAdmin(args[0], action == "grant-admin", actor)
 		if err != nil {
@@ -394,9 +369,9 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		}
 		return userData(a), func(out, _ io.Writer) {
 			if action == "grant-admin" {
-				fmt.Fprintf(out, "granted instance admin to %s\t%s\n", a.Name, a.ID)
+				fmt.Fprintln(out, "granted instance admin to "+a.Name)
 			} else {
-				fmt.Fprintf(out, "revoked instance admin from %s\t%s\n", a.Name, a.ID)
+				fmt.Fprintln(out, "revoked instance admin from "+a.Name)
 			}
 		}, nil
 	}
@@ -471,7 +446,7 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 		if !owner.Active() {
 			return nil, nil, fmt.Errorf("owner %q is retired", owner.Name)
 		}
-		m, err := s.cfg.Instance.Repos.Create(f.rest[0], owner.ID, f.one("description"))
+		m, err := s.cfg.Instance.Repos.Create(f.rest[0], owner.Name, f.one("description"))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -554,7 +529,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := a.SetEntry(account.ID, role.String()); err != nil {
+		if err := a.SetEntry(account.Name, role.String()); err != nil {
 			return nil, nil, err
 		}
 		return finish()
@@ -631,7 +606,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			if err != nil {
 				return "", err
 			}
-			return account.ID, nil
+			return account.Name, nil
 		}
 		switch {
 		case f.has("clear"):
@@ -700,20 +675,12 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 	entries := make([]map[string]string, 0, len(a.Entries))
 	for _, principal := range a.Principals() {
 		entries = append(entries, map[string]string{
-			"id":      principal,
-			"name":    s.cfg.Identity.Name(principal),
-			"display": s.cfg.Identity.Label(principal),
-			"role":    a.Entries[principal],
+			"name": principal,
+			"role": a.Entries[principal],
 		})
 	}
-	runners := make([]map[string]string, 0, len(a.Runners))
-	for _, runner := range a.Runners {
-		runners = append(runners, map[string]string{
-			"id":      runner,
-			"name":    s.cfg.Identity.Name(runner),
-			"display": s.cfg.Identity.Label(runner),
-		})
-	}
+	runners := make([]string, 0, len(a.Runners))
+	runners = append(runners, a.Runners...)
 	data := map[string]any{
 		"repo":               m.Name,
 		"public":             a.Can("", access.Read),
@@ -732,7 +699,7 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 		fmt.Fprintf(out, "repo:    %s (%s)\n", m.Name, vis)
 		fmt.Fprintf(out, "default: %s\n", a.Default)
 		for _, e := range entries {
-			fmt.Fprintf(out, "  %-16s %-28s %s\n", e["display"], e["id"], e["role"])
+			fmt.Fprintf(out, "  %-32s %s\n", e["name"], e["role"])
 		}
 		if len(a.Protected) > 0 {
 			fmt.Fprintf(out, "protected: %s\n", strings.Join(a.Protected, ", "))
@@ -748,7 +715,7 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			return
 		}
 		for _, r := range runners {
-			fmt.Fprintf(out, "runner %-28s %s\n", r["id"], r["display"])
+			fmt.Fprintf(out, "runner %s\n", r)
 		}
 		fmt.Fprintln(out, "(admins may also report CI results)")
 	}, nil
@@ -790,9 +757,7 @@ func userData(a *identity.Account) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"id":      a.ID,
 		"name":    a.Name,
-		"display": a.Display,
 		"status":  a.Status,
 		"admin":   a.Admin,
 		"keys":    a.Keys,
@@ -800,7 +765,7 @@ func userData(a *identity.Account) map[string]any {
 	}
 }
 
-func (s *Server) auditAdmin(user, accountID, remote, detail string) {
+func (s *Server) auditAdmin(user, remote, detail string) {
 	if s.cfg.AuditPath == "" {
 		return
 	}
@@ -811,8 +776,8 @@ func (s *Server) auditAdmin(user, accountID, remote, detail string) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s\tadmin\t%s\t%s\t%s\t%s\n",
-		time.Now().UTC().Format(time.RFC3339), user, accountID, remote, detail)
+	fmt.Fprintf(f, "%s\tadmin\t%s\t%s\t%s\n",
+		time.Now().UTC().Format(time.RFC3339), user, remote, detail)
 }
 
 // adminFlagSpec and parseAdminFlags are a small local flag parser for the

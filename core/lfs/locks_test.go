@@ -29,19 +29,13 @@ func lockSession(t *testing.T, op string, canWrite bool) (*wire, []string, *Lock
 	}
 	t.Cleanup(func() { lockStore.Close() })
 	tr := &Transfer{
-		Store:     New(t.TempDir(), 1<<20),
-		Repo:      "demo",
-		RepoID:    "repo-id",
-		AccountID: "acct-a",
-		CanRead:   true,
-		CanWrite:  canWrite,
-		Locks:     lockStore,
-		Names: func(id string) string {
-			if id == "acct-a" {
-				return "keenan"
-			}
-			return "wilbur"
-		},
+		Store:    New(t.TempDir(), 1<<20),
+		Repo:     "demo",
+		RepoID:   "repo-id",
+		User:     "keenan",
+		CanRead:  true,
+		CanWrite: canWrite,
+		Locks:    lockStore,
 	}
 	clientConn, serverConn := net.Pipe()
 	go func() { _ = tr.Serve(op, serverConn, serverConn) }()
@@ -137,7 +131,7 @@ func TestListLockPartitionsByOwner(t *testing.T) {
 	c.status()
 	// A second account's lock written straight to the table: the wire cannot switch
 	// identity, and what is under test is the partition, not creation.
-	if _, err := lockStore.Create("repo-id", "theirs.psd", "", "acct-b", time.Now().UTC()); err != nil {
+	if _, err := lockStore.Create("repo-id", "theirs.psd", "", "wilbur", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -197,7 +191,7 @@ func TestUnlockReleasesOnlyYourOwn(t *testing.T) {
 
 	// Another account's lock needs force *and* the authorization to use it: a non-admin
 	// asking for force gets a refusal, not a release.
-	if _, err := lockStore.Create("repo-id", "theirs.psd", "", "acct-b", time.Now().UTC()); err != nil {
+	if _, err := lockStore.Create("repo-id", "theirs.psd", "", "wilbur", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	held, err := lockStore.Paths("repo-id")

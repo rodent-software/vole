@@ -42,14 +42,11 @@ func (w *Web) requestForm(r *http.Request, m *repo.Meta) requestFormData {
 	}
 	baseBranches := branches
 	headBranches := branches
-	accountID := w.accountID(r)
+	accountID := w.accountName(r)
 	acl, _ := m.ACL()
 	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
 	if acl != nil && acl.RoleFor(accountID) == access.Contributor {
 		name := accountID
-		if w.Ident != nil {
-			name = w.Ident.Name(accountID)
-		}
 		headBranches = nil
 		for _, branch := range branches {
 			if access.IsContributorRef(name, "refs/heads/"+branch) {
@@ -191,7 +188,7 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanOpenRequest(pr.account.ID) {
+	if err != nil || !acl.CanOpenRequest(pr.account.Name) {
 		http.Error(rw, "you do not have permission to open change requests here", http.StatusForbidden)
 		return
 	}
@@ -212,7 +209,7 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 // which approvals currently apply.
 type requestApproval struct {
 	metadata.Approval
-	// Name is the approver's current name; the file itself is keyed by account id.
+	// Name is the approver's account name; the file itself is keyed by that name.
 	Name string
 	// Current is false when the approval names a commit or base that is no longer
 	// what the request asks for, which is the normal state after a force-push.
@@ -326,15 +323,11 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	approvals := make([]requestApproval, 0, len(req.Approvals))
 	current := 0
 	for _, a := range req.Approvals {
-		name := a.Principal
-		if w.Ident != nil {
-			name = w.Ident.Label(a.Principal)
-		}
 		c := a.Head == req.Head && a.Base == req.Base
 		if c {
 			current++
 		}
-		approvals = append(approvals, requestApproval{Approval: a, Name: name, Current: c})
+		approvals = append(approvals, requestApproval{Approval: a, Name: w.who(a.Principal), Current: c})
 	}
 	required := 0
 	if acl != nil {
@@ -357,16 +350,16 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 			})
 		}
 	}
-	canApprove := acl != nil && req.Open() && w.canApprove(r, acl, req.AuthorID)
+	canApprove := acl != nil && req.Open() && w.canApprove(r, acl, req.Author)
 	canClose := false
 	if pr := w.principal(r); pr != nil && acl != nil {
-		canClose = acl.CanTriage(pr.account.ID) || req.AuthorID == pr.account.ID
+		canClose = acl.CanTriage(pr.account.Name) || req.Author == pr.account.Name
 	}
 	var contributorCI *requestCI
 	if req.Open() {
 		if ref := w.pendingContributorCI(m, req.Head); ref != "" {
 			canAllow := false
-			if id := w.accountID(r); id != "" && acl != nil && acl.CanApprove(id) {
+			if id := w.accountName(r); id != "" && acl != nil && acl.CanApprove(id) {
 				canAllow = true
 			}
 			contributorCI = &requestCI{Ref: strings.TrimPrefix(ref, "refs/heads/"), CanAllow: canAllow}
@@ -598,7 +591,7 @@ func (w *Web) requestDiscussion(r *http.Request, m *repo.Meta, req *metadata.Req
 func (w *Web) markRequestCommentActions(r *http.Request, m *repo.Meta, requestID string, comments []requestCommentView, canDiscuss bool) {
 	pr := w.principal(r)
 	acl, _ := m.ACL()
-	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+	admin := pr != nil && acl != nil && acl.RoleFor(pr.account.Name).AtLeast(access.Admin)
 	csrf := ""
 	if pr != nil {
 		csrf = pr.session.CSRF
@@ -645,7 +638,7 @@ func (w *Web) RequestCommentForm(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+	if err != nil || !acl.CanDiscuss(pr.account.Name) {
 		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
 		return
 	}

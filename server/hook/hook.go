@@ -16,7 +16,6 @@ import (
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
@@ -26,11 +25,8 @@ type Config struct {
 	RepoDir      string
 	Actor        string
 	MaxBlobBytes int64
-	// ActorID is the account id resolved at the SSH handshake. ACL entries and
-	// approvals are keyed by it.
-	ActorID string
-	// UsersDB, when set, is the roster database, used only to render account ids
-	// as names in messages.
+	// UsersDB, when set, is the roster database, read here for access rules and
+	// file locks. Attribution itself is the Actor name resolved at the handshake.
 	UsersDB string
 	// SpoolDir receives one file per accepted ref update, for the CI queue.
 	SpoolDir string
@@ -104,24 +100,16 @@ func PreReceive(cfg Config) int {
 		return 1
 	}
 
+	// The account name is the authorization identity: it comes from the SSH key
+	// the server resolved, never from the client, and every ACL entry, approval
+	// and record is keyed by it.
 	actor := strings.TrimSpace(cfg.Actor)
-	// The account id is the authorization identity; the name is what contributor
-	// branches are named after and what messages show. Both come from the SSH key
-	// the server resolved, never from the client. ACL entries and approval files
-	// are keyed by id, so the two answer different questions about the same person.
-	actorID := strings.TrimSpace(cfg.ActorID)
-	if actorID == "" {
-		actorID = actor // tolerate callers that only set a name (tests, manual runs)
-	}
 	if actor == "" {
 		reject(cfg.Out, "pushes must be authenticated; no user was supplied")
 		return 1
 	}
-	// Labels are a courtesy for the person reading the rejection; ids decide.
-	labels := openLabels(cfg.UsersDB)
-	who := func(accountID string) string { return labels(accountID) }
 
-	role := a.RoleFor(actorID)
+	role := a.RoleFor(actor)
 	if !role.AtLeast(access.Contributor) {
 		reject(cfg.Out, "%s does not have maintain access or contributor access to %s (role: %s)", actor, m.Name, role)
 		return 1
@@ -247,7 +235,7 @@ func PreReceive(cfg Config) int {
 			held, err := lockTable.Paths(m.ID)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: cannot read the lock table: %v", c.ref, err))
-			} else if lockProblems, err := lockedPathFindings(g, c, held, actorID, who); err != nil {
+			} else if lockProblems, err := lockedPathFindings(g, c, held, actor); err != nil {
 				problems = append(problems, fmt.Sprintf("%s: cannot check locks: %v", c.ref, err))
 			} else if len(lockProblems) > 0 {
 				if role.AtLeast(access.Admin) {
@@ -312,14 +300,14 @@ func PreReceive(cfg Config) int {
 			if m == nil {
 				problems = append(problems, fmt.Sprintf(
 					"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
-						"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-account-id>.md naming that same head.",
+						"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
 					c.ref, actor, a.RequiredApprovals(), format.SHA(c.new), branch, format.SHA(c.new)))
 				continue
 			}
 			// Approvals say a person read the change; checks say it works. Both are
 			// required unless the repository turns checks off.
 			if a.RequiresChecks() {
-				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a, who)
+				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a)
 				if err != nil {
 					problems = append(problems, fmt.Sprintf("%s: cannot verify required checks: %v", c.ref, err))
 					continue
@@ -340,8 +328,8 @@ func PreReceive(cfg Config) int {
 		// the runner that ran the job, and the gate's question about them is who was
 		// allowed to. See records.go.
 		if c.ref == metadata.Ref {
-			problems = append(problems, recordFindings(g, c, a, actor, actorID,
-				m.Name, cfg.UsersDB, cfg.RunsDB, who)...)
+			problems = append(problems, recordFindings(g, c, a, actor,
+				m.Name, cfg.UsersDB, cfg.RunsDB)...)
 		}
 		if c.ref == metadata.Ref && c.new != git.ZeroSHA {
 			for _, prob := range metadata.ValidateIssues(g, c.new) {
@@ -351,16 +339,16 @@ func PreReceive(cfg Config) int {
 				problems = append(problems, "requests: "+prob)
 			}
 			// An approval is a statement about the actor's own review, so the file
-			// name must be the actor's account id. Without this, anyone with write
+			// name must be the actor's account name. Without this, anyone with write
 			// access could commit approvals/<someone-else>.json and approve on their
 			// behalf.
-			for _, prob := range approvalOwnership(g, c, actor, actorID, role, cfg.AuditPath, who) {
+			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath) {
 				problems = append(problems, prob)
 			}
 			// A comment is somebody's own words, so changing or deleting it is
 			// theirs too — checked against the author on the *old* blob, which is
 			// the one that was validated when it landed.
-			for _, prob := range commentOwnership(g, c, actor, actorID, role, cfg.AuditPath, cfg.UsersDB, cfg.Out) {
+			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out) {
 				problems = append(problems, prob)
 			}
 		}
@@ -422,7 +410,7 @@ func readChanges(r io.Reader) ([]change, error) {
 // Every write counts: added, modified, renamed, retyped. Checking only additions
 // is not enough, because a file that already exists can simply be edited to name
 // a different commit.
-func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access.Role, auditPath string, who func(string) string) []string {
+func approvalOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath string) []string {
 	// On the first push the branch has no old commit, so every approval in the
 	// tree is new and must be checked. Skipping that would let whoever creates the
 	// branch seed approvals in other people's names.
@@ -433,9 +421,9 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 		}
 		var problems []string
 		for _, b := range blobs {
-			if owner := metadata.ApprovalPath(b.Name); owner != "" && owner != actorID {
+			if owner := metadata.ApprovalPath(b.Name); owner != "" && owner != actor {
 				problems = append(problems, fmt.Sprintf(
-					"requests: %s: %s may not create an approval for %s", b.Name, actor, who(owner)))
+					"requests: %s: %s may not create an approval for %s", b.Name, actor, owner))
 			}
 		}
 		return problems
@@ -448,7 +436,7 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 	var problems []string
 	for path, st := range status {
 		owner := metadata.ApprovalPath(path)
-		if owner == "" || owner == actorID {
+		if owner == "" || owner == actor {
 			continue
 		}
 		if st == "D" {
@@ -459,7 +447,7 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 			if !role.AtLeast(access.Admin) {
 				problems = append(problems, fmt.Sprintf(
 					"requests: %s: %s may not delete %s's approval; only %s can withdraw it",
-					path, actor, who(owner), who(owner)))
+					path, actor, owner, owner))
 			} else {
 				auditLine(auditPath, fmt.Sprintf("approval-removed %s by admin %s", path, actor))
 			}
@@ -467,7 +455,7 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 		}
 		problems = append(problems, fmt.Sprintf(
 			"requests: %s: %s may not add or change %s's approval; only that account can approve",
-			path, actor, who(owner)))
+			path, actor, owner))
 	}
 	return problems
 }
@@ -490,7 +478,7 @@ func approvalOwnership(g *git.Repo, c change, actor, actorID string, role access
 //   - A request's own file is not covered either, for the same reason: its state,
 //     head and base are shared, and updating them is the author's normal edit.
 //   - A first push has nothing to compare against, so it is skipped.
-func commentOwnership(g *git.Repo, c change, actor, actorID string, role access.Role, auditPath, usersDB string, out io.Writer) []string {
+func commentOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath string, out io.Writer) []string {
 	if c.old == "" || c.old == git.ZeroSHA {
 		return nil
 	}
@@ -499,25 +487,6 @@ func commentOwnership(g *git.Repo, c change, actor, actorID string, role access.
 		return []string{fmt.Sprintf("issues: cannot verify comment authorship: %v", err)}
 	}
 	var problems []string
-	// Only open the roster when there is a comment in the push to check.
-	var roster *identity.Store
-	openRoster := func() *identity.Store {
-		if roster != nil || usersDB == "" {
-			return roster
-		}
-		store, err := identity.Open(usersDB)
-		if err != nil {
-			return nil
-		}
-		roster = store
-		return roster
-	}
-	defer func() {
-		if roster != nil {
-			roster.Close()
-		}
-	}()
-
 	for path, st := range status {
 		// An issue comment and a review comment on a change request are the same
 		// file shape, so one rule covers both.
@@ -541,7 +510,7 @@ func commentOwnership(g *git.Repo, c change, actor, actorID string, role access.
 				"issues: %s: cannot establish whose comment this is, refusing the push: %v", path, err))
 			continue
 		}
-		if ownsAuthor(openRoster(), author, actor, actorID) {
+		if author == actor {
 			continue
 		}
 		verb := "change"
@@ -561,27 +530,6 @@ func commentOwnership(g *git.Repo, c change, actor, actorID string, role access.
 			path, author, verb, actor))
 	}
 	return problems
-}
-
-// ownsAuthor reports whether the name on a file is the pushing account. An
-// account name is fixed at creation and never reissued, so the name written into
-// a comment stays that account's for as long as the file exists.
-//
-// Without a roster the name the handshake supplied is all there is, and the
-// comparison fails closed.
-func ownsAuthor(roster *identity.Store, author, actor, actorID string) bool {
-	if roster != nil {
-		if id, ok := roster.ResolveID(author); ok {
-			return id == actorID
-		}
-		// ResolveID covers active names; Find also covers retired ones, so an
-		// account editing a comment it wrote before it retired still owns it.
-		if a, err := roster.Find(author); err == nil {
-			return a.ID == actorID
-		}
-		return false
-	}
-	return author == actor
 }
 
 // touchesWorkflows reports whether this push changes anything under the workflow
@@ -623,20 +571,6 @@ func repoNameFromDir(dir string) string {
 	return strings.TrimSuffix(filepath.Base(abs), ".git")
 }
 
-// openLabels returns a function rendering account ids as display labels, falling
-// back to the id when the roster is unavailable. Display only: nothing is
-// authorized by the result.
-func openLabels(usersDB string) func(string) string {
-	if usersDB == "" {
-		return func(accountID string) string { return accountID }
-	}
-	store, err := identity.Open(usersDB)
-	if err != nil {
-		return func(accountID string) string { return accountID }
-	}
-	return store.Label
-}
-
 // auditLine is best-effort: failing to write the log must not change policy.
 func auditLine(path, line string) {
 	if path == "" {
@@ -673,15 +607,7 @@ func reject(w io.Writer, format string, args ...any) {
 // turn it into an error the client reports as a rejected update.
 func PostReceive(cfg Config) int {
 	repo := repoNameFromDir(cfg.RepoDir)
-	actor := strings.TrimSpace(cfg.Actor)
-	actorID := strings.TrimSpace(cfg.ActorID)
-	if actorID == "" {
-		actorID = actor // tolerate callers that only set a name (tests, manual runs)
-	}
-	who := actor
-	if actorID != "" && actorID != actor {
-		who = fmt.Sprintf("%s (%s)", actor, actorID)
-	}
+	who := strings.TrimSpace(cfg.Actor)
 	if who == "" {
 		who = "unknown"
 	}

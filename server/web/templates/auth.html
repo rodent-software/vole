@@ -36,13 +36,10 @@
     <label>Account name
       <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
     </label>
-    <label>Display name <span class="muted">(optional, shown to other people)</span>
-      <input type="text" name="display" maxlength="64" autocomplete="name">
-    </label>
     <p class="error" data-auth-error></p>
     <p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.
     The account name is permanent — it is the folder your branches live under and cannot be
-    changed later. The display name is a label and can be changed any time.</p>
+    changed later.</p>
   </div>
   <div class="form-actions"><button type="submit">Create account and passkey</button></div>
 </form>

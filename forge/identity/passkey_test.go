@@ -36,11 +36,11 @@ func testCredential(t *testing.T, label string) Credential {
 func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ID == "" || len(a.Keys) != 0 {
+	if a.Name == "" || len(a.Keys) != 0 {
 		t.Fatalf("created account = %+v, want an id and no SSH key", a)
 	}
 	if inv.Token == "" || !inv.Expires.After(time.Now()) {
@@ -50,8 +50,8 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != a.ID || got.Name != "alice" {
-		t.Fatalf("InviteAccount = %+v, want %s", got, a.ID)
+	if got.Name != "alice" {
+		t.Fatalf("InviteAccount = %+v, want %s", got, a.Name)
 	}
 
 	cred := testCredential(t, "laptop")
@@ -59,8 +59,8 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if redeemed.ID != a.ID {
-		t.Fatalf("redeemed account = %s, want %s", redeemed.ID, a.ID)
+	if redeemed.Name != a.Name {
+		t.Fatalf("redeemed account = %s, want %s", redeemed.Name, a.Name)
 	}
 	creds, err := s.Credentials("alice")
 	if err != nil {
@@ -83,8 +83,8 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if owner.ID != a.ID || string(found.ID) != string(cred.ID) {
-		t.Fatalf("FindCredential = %s/%x, want %s/%x", owner.ID, found.ID, a.ID, cred.ID)
+	if owner.Name != a.Name || string(found.ID) != string(cred.ID) {
+		t.Fatalf("FindCredential = %s/%x, want %s/%x", owner.Name, found.ID, a.Name, cred.ID)
 	}
 
 	// The link is spent, including a second attempt with a fresh credential.
@@ -99,7 +99,7 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 func TestNewInviteSupersedesTheOldOne(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	_, first, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
+	_, first, err := s.CreateWithInvite("alice", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestNewInviteSupersedesTheOldOne(t *testing.T) {
 func TestExpiredInviteIsInvalid(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	_, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
+	_, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestExpiredInviteIsInvalid(t *testing.T) {
 func TestPasskeyOnlyAccountSurvivesReopen(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPasskeyOnlyAccountSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	creds, err := reopened.Credentials(a.ID)
+	creds, err := reopened.Credentials(a.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,10 +165,10 @@ func TestDuplicatePasskeyRejected(t *testing.T) {
 	alice := mustCreate(t, s, "alice")
 	bob := mustCreate(t, s, "bob")
 	cred := testCredential(t, "laptop")
-	if err := s.AddCredential(alice.ID, cred, "test"); err != nil {
+	if err := s.AddCredential(alice.Name, cred, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddCredential(bob.ID, cred, "test"); err == nil {
+	if err := s.AddCredential(bob.Name, cred, "test"); err == nil {
 		t.Fatal("the same passkey was attached to two accounts")
 	}
 }
@@ -182,27 +182,27 @@ func TestUpdatePasskeyCounterAndRemove(t *testing.T) {
 	// nullable and must not break a later read.
 	cred.Authenticator.AAGUID = nil
 	cred.Transport = nil
-	if err := s.AddCredential(a.ID, cred, "test"); err != nil {
+	if err := s.AddCredential(a.Name, cred, "test"); err != nil {
 		t.Fatal(err)
 	}
 	used := time.Now().UTC().Truncate(time.Second)
 	if err := s.UpdateCredential(cred.ID, 42, used); err != nil {
 		t.Fatal(err)
 	}
-	creds, err := s.Credentials(a.ID)
+	creds, err := s.Credentials(a.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if creds[0].Authenticator.SignCount != 42 || !creds[0].LastUsed.Equal(used) {
 		t.Fatalf("counter update lost: %+v", creds[0])
 	}
-	if err := s.RemoveCredential(a.ID, cred.ID, "test"); err != nil {
+	if err := s.RemoveCredential(a.Name, cred.ID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.FindCredential(cred.ID); !errors.Is(err, ErrCredentialNotFound) {
 		t.Fatalf("removed credential still resolves: %v", err)
 	}
-	if err := s.RemoveCredential(a.ID, cred.ID, "test"); !errors.Is(err, ErrCredentialNotFound) {
+	if err := s.RemoveCredential(a.Name, cred.ID, "test"); !errors.Is(err, ErrCredentialNotFound) {
 		t.Fatalf("removing twice = %v, want ErrCredentialNotFound", err)
 	}
 }
@@ -210,7 +210,7 @@ func TestUpdatePasskeyCounterAndRemove(t *testing.T) {
 func TestRetireEndsInvitesAndSessionsAndHidesCredentials(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	a, inv, err := s.CreateWithInvite("alice", "", "operator", time.Hour)
+	a, inv, err := s.CreateWithInvite("alice", "operator", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +218,8 @@ func TestRetireEndsInvitesAndSessionsAndHidesCredentials(t *testing.T) {
 	if _, err := s.AcceptInvite(inv.Token, cred, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO sessions(token_hash, account_id, credential_id, created, last_seen, expires)
-VALUES('hash', ?, ?, 1, 1, 9999999999)`, a.ID, credentialIDString(cred.ID)); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_name, credential_id, created, last_seen, expires)
+VALUES('hash', ?, ?, 1, 1, 9999999999)`, a.Name, credentialIDString(cred.ID)); err != nil {
 		t.Fatal(err)
 	}
 	// An outstanding invite must also die with the account.
@@ -230,13 +230,13 @@ VALUES('hash', ?, ?, 1, 1, 9999999999)`, a.ID, credentialIDString(cred.ID)); err
 		t.Fatal(err)
 	}
 	var sessions, invites int
-	if err := s.db.QueryRow(`SELECT count(*) FROM sessions WHERE account_id=?`, a.ID).Scan(&sessions); err != nil {
+	if err := s.db.QueryRow(`SELECT count(*) FROM sessions WHERE user_name=?`, a.Name).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
 	if sessions != 0 {
 		t.Fatalf("retire left %d session(s)", sessions)
 	}
-	if err := s.db.QueryRow(`SELECT count(*) FROM user_invites WHERE user_id=?`, a.ID).Scan(&invites); err != nil {
+	if err := s.db.QueryRow(`SELECT count(*) FROM user_invites WHERE user_name=?`, a.Name).Scan(&invites); err != nil {
 		t.Fatal(err)
 	}
 	if invites != 0 {
@@ -252,20 +252,20 @@ func TestRemovingPasskeyCascadesItsSessions(t *testing.T) {
 	s := newStore(t)
 	a := mustCreate(t, s, "alice")
 	cred := testCredential(t, "laptop")
-	if err := s.AddCredential(a.ID, cred, "test"); err != nil {
+	if err := s.AddCredential(a.Name, cred, "test"); err != nil {
 		t.Fatal(err)
 	}
 	other := testCredential(t, "phone")
-	if err := s.AddCredential(a.ID, other, "test"); err != nil {
+	if err := s.AddCredential(a.Name, other, "test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range [][]byte{cred.ID, other.ID} {
-		if _, err := s.db.Exec(`INSERT INTO sessions(token_hash, account_id, credential_id, created, last_seen, expires)
-VALUES(?, ?, ?, 1, 1, 9999999999)`, "hash-"+credentialIDString(id), a.ID, credentialIDString(id)); err != nil {
+		if _, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_name, credential_id, created, last_seen, expires)
+VALUES(?, ?, ?, 1, 1, 9999999999)`, "hash-"+credentialIDString(id), a.Name, credentialIDString(id)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.RemoveCredential(a.ID, cred.ID, "test"); err != nil {
+	if err := s.RemoveCredential(a.Name, cred.ID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -286,26 +286,21 @@ VALUES(?, ?, ?, 1, 1, 9999999999)`, "hash-"+credentialIDString(id), a.ID, creden
 func TestCreatePasskeySelfRegistration(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	id := "01M5JR2JK29KKMAA1T9MDNTPBP"
 	cred := testCredential(t, "first passkey")
-	a, err := s.CreatePasskey("alice", "", id, cred, "self-registration")
+	a, err := s.CreatePasskey("alice", cred, "self-registration")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ID != id || a.Name != "alice" || len(a.Keys) != 0 {
+	if a.Name != "alice" || len(a.Keys) != 0 {
 		t.Fatalf("created account = %+v", a)
 	}
-	creds, err := s.Credentials(a.ID)
+	creds, err := s.Credentials(a.Name)
 	if err != nil || len(creds) != 1 || string(creds[0].ID) != string(cred.ID) {
 		t.Fatalf("credentials = %+v, %v", creds, err)
 	}
 
 	// A second registration for the same name must not leave an account behind.
-	other := "01M5JR2JK29KKMAA1T9MDNTPBQ"
-	if _, err := s.CreatePasskey("alice", "", other, testCredential(t, "other"), "self-registration"); err == nil {
+	if _, err := s.CreatePasskey("alice", testCredential(t, "other"), "self-registration"); err == nil {
 		t.Fatal("duplicate name was accepted")
-	}
-	if _, err := s.Find(other); err == nil {
-		t.Fatal("failed registration left an account behind")
 	}
 }

@@ -41,19 +41,17 @@ type Transfer struct {
 	Repo  string
 	// RepoID is the repository's stable id, which is what a lock is keyed by: a
 	// rename must not release a lock.
-	RepoID    string
-	AccountID string
-	CanRead   bool
-	CanWrite  bool
+	RepoID string
+	// User is the account name the SSH key resolved to.
+	User     string
+	CanRead  bool
+	CanWrite bool
 	// IsAdmin lets an account release somebody else's lock. The lock store does not
 	// read ACLs; the session tells it, so the decision stays in one place.
 	IsAdmin bool
 	// Locks is the lock table. Nil means this server offers none, and the `locking`
 	// capability is not advertised.
 	Locks *LockStore
-	// Names renders an account id as a name for messages. Nil means ids are shown,
-	// which is honest but ugly; the SSH server always supplies one.
-	Names func(accountID string) string
 	Log   *slog.Logger
 }
 
@@ -230,7 +228,7 @@ func (t *Transfer) put(op, oid string, pr *pktReader, pw *pktWriter) error {
 		return pw.statusLines(code, nil, []string{msg})
 	}
 	if t.Log != nil {
-		t.Log.Info("lfs upload", "repo", t.Repo, "oid", oid, "bytes", n, "created", created, "user", t.AccountID)
+		t.Log.Info("lfs upload", "repo", t.Repo, "oid", oid, "bytes", n, "created", created, "user", t.User)
 	}
 	return pw.statusLines(200, nil, nil)
 }

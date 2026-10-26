@@ -52,7 +52,7 @@ func (f *fixture) account(t *testing.T, name string) *identity.Account {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.ident.Create(name, "", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
+	a, err := f.ident.Create(name, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func (f *fixture) credential(t *testing.T, a *identity.Account) identity.Credent
 		t.Fatal(err)
 	}
 	cred := identity.Credential{ID: id, PublicKey: pub, Label: "laptop"}
-	if err := f.ident.AddCredential(a.ID, cred, "test"); err != nil {
+	if err := f.ident.AddCredential(a.Name, cred, "test"); err != nil {
 		t.Fatal(err)
 	}
 	return cred
@@ -80,7 +80,7 @@ func TestCreateLookupAndRevoke(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	a := f.account(t, "alice")
-	sess, err := f.store.Create(a.ID, nil, "test-agent")
+	sess, err := f.store.Create(a.Name, nil, "test-agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCreateLookupAndRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.AccountID != a.ID || got.UserAgent != "test-agent" || got.Token != "" {
+	if got.Name != a.Name || got.UserAgent != "test-agent" || got.Token != "" {
 		t.Fatalf("lookup = %+v", got)
 	}
 	if _, err := f.store.Lookup("not-a-token"); !errors.Is(err, ErrNoSession) {
@@ -122,7 +122,7 @@ func TestIdleExpiryAndSlidingUse(t *testing.T) {
 	f.store.Idle = time.Hour
 	f.store.Absolute = 24 * time.Hour
 	a := f.account(t, "alice")
-	sess, err := f.store.Create(a.ID, nil, "agent")
+	sess, err := f.store.Create(a.Name, nil, "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestAbsoluteExpiry(t *testing.T) {
 	f.store.Idle = 100 * time.Hour
 	f.store.Absolute = 2 * time.Hour
 	a := f.account(t, "alice")
-	sess, err := f.store.Create(a.ID, nil, "agent")
+	sess, err := f.store.Create(a.Name, nil, "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestLastSeenIsWrittenCoarsely(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	a := f.account(t, "alice")
-	sess, err := f.store.Create(a.ID, nil, "agent")
+	sess, err := f.store.Create(a.Name, nil, "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestLastSeenIsWrittenCoarsely(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen int64
-	if err := f.store.db.QueryRow(`SELECT last_seen FROM sessions WHERE account_id=?`, a.ID).Scan(&seen); err != nil {
+	if err := f.store.db.QueryRow(`SELECT last_seen FROM sessions WHERE user_name=?`, a.Name).Scan(&seen); err != nil {
 		t.Fatal(err)
 	}
 	if seen != f.now.Unix() || seen == first {
@@ -183,7 +183,7 @@ func TestLastSeenIsWrittenCoarsely(t *testing.T) {
 		t.Fatal(err)
 	}
 	var again int64
-	if err := f.store.db.QueryRow(`SELECT last_seen FROM sessions WHERE account_id=?`, a.ID).Scan(&again); err != nil {
+	if err := f.store.db.QueryRow(`SELECT last_seen FROM sessions WHERE user_name=?`, a.Name).Scan(&again); err != nil {
 		t.Fatal(err)
 	}
 	if again != seen {
@@ -196,11 +196,11 @@ func TestRevokeAccountAndCredential(t *testing.T) {
 	f := newFixture(t)
 	a := f.account(t, "alice")
 	cred := f.credential(t, a)
-	byCredential, err := f.store.Create(a.ID, cred.ID, "laptop")
+	byCredential, err := f.store.Create(a.Name, cred.ID, "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	byCookie, err := f.store.Create(a.ID, nil, "other")
+	byCookie, err := f.store.Create(a.Name, nil, "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestRevokeAccountAndCredential(t *testing.T) {
 	if _, err := f.store.Lookup(byCookie.Token); err != nil {
 		t.Fatalf("unrelated session was revoked: %v", err)
 	}
-	n, err = f.store.RevokeAccount(a.ID)
+	n, err = f.store.RevokeAccount(a.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,27 +234,27 @@ func TestRetireAndCredentialRemovalEndSessions(t *testing.T) {
 	f := newFixture(t)
 	a := f.account(t, "alice")
 	cred := f.credential(t, a)
-	sess, err := f.store.Create(a.ID, cred.ID, "laptop")
+	sess, err := f.store.Create(a.Name, cred.ID, "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ident.RemoveCredential(a.ID, cred.ID, "test"); err != nil {
+	if err := f.ident.RemoveCredential(a.Name, cred.ID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Lookup(sess.Token); !errors.Is(err, ErrNoSession) {
 		t.Fatal("removing the passkey left its session alive")
 	}
-	sess, err = f.store.Create(a.ID, nil, "cookie")
+	sess, err = f.store.Create(a.Name, nil, "cookie")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ident.Retire(a.ID, "test"); err != nil {
+	if _, err := f.ident.Retire(a.Name, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Lookup(sess.Token); !errors.Is(err, ErrNoSession) {
 		t.Fatal("retiring the account left its session alive")
 	}
-	if _, err := f.store.Create(a.ID, nil, "retired"); !errors.Is(err, ErrNoAccount) {
+	if _, err := f.store.Create(a.Name, nil, "retired"); !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("created a session for a retired account: %v", err)
 	}
 }
@@ -263,14 +263,14 @@ func TestListShowsLiveSessionsWithoutTokens(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	a := f.account(t, "alice")
-	if _, err := f.store.Create(a.ID, nil, "one"); err != nil {
+	if _, err := f.store.Create(a.Name, nil, "one"); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(time.Minute)
-	if _, err := f.store.Create(a.ID, nil, "two"); err != nil {
+	if _, err := f.store.Create(a.Name, nil, "two"); err != nil {
 		t.Fatal(err)
 	}
-	list, err := f.store.List(a.ID)
+	list, err := f.store.List(a.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,11 +290,11 @@ func TestRevokeAll(t *testing.T) {
 	f := newFixture(t)
 	alice := f.account(t, "alice")
 	bob := f.account(t, "bob")
-	a, err := f.store.Create(alice.ID, nil, "one")
+	a, err := f.store.Create(alice.Name, nil, "one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := f.store.Create(bob.ID, nil, "two")
+	b, err := f.store.Create(bob.Name, nil, "two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestCreateRejectsAnotherAccountsPasskey(t *testing.T) {
 	alice := f.account(t, "alice")
 	bob := f.account(t, "bob")
 	cred := f.credential(t, alice)
-	if _, err := f.store.Create(bob.ID, cred.ID, "wrong"); !errors.Is(err, ErrCredentialMismatch) {
+	if _, err := f.store.Create(bob.Name, cred.ID, "wrong"); !errors.Is(err, ErrCredentialMismatch) {
 		t.Fatalf("created a session for somebody else's passkey: %v", err)
 	}
 }

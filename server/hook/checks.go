@@ -20,7 +20,7 @@ import (
 // counts when the host has allowed the account that reported it: a required check is
 // a claim about a commit, and without that rule any writer could satisfy it by
 // running CI on their own machine and saying it passed.
-func checkGaps(g *git.Repo, runsDB, repo, sha, branch string, a *access.ACL, names func(string) string) ([]string, error) {
+func checkGaps(g *git.Repo, runsDB, repo, sha, branch string, a *access.ACL) ([]string, error) {
 	wfs, problems := ci.At(g, sha)
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("cannot read the workflows at %s: %s", format.SHA(sha), strings.Join(problems, "; "))
@@ -88,8 +88,8 @@ func checkGaps(g *git.Repo, runsDB, repo, sha, branch string, a *access.ACL, nam
 						"repository (runners: %s) — so the result is recorded and does not count. "+
 						"An admin can allow that account with `vole admin acl runners %s --add %s`, "+
 						"or a permitted runner can run the job",
-					wf.Path, job.ID, format.SHA(sha), names(att.Signer),
-					runnerSummary(a, names), repo, att.Signer))
+					wf.Path, job.ID, format.SHA(sha), att.Signer,
+					runnerSummary(a), repo, att.Signer))
 			}
 		}
 	}
@@ -98,13 +98,13 @@ func checkGaps(g *git.Repo, runsDB, repo, sha, branch string, a *access.ACL, nam
 
 // runnerSummary renders the allowlist for a message. Admins are named as implicit
 // because an operator reading the refusal needs to know who already counts.
-func runnerSummary(a *access.ACL, names func(string) string) string {
+func runnerSummary(a *access.ACL) string {
 	if len(a.Runners) == 0 {
 		return "none named, so only admins"
 	}
 	out := make([]string, 0, len(a.Runners))
 	for _, r := range a.Runners {
-		out = append(out, names(r))
+		out = append(out, r)
 	}
 	return strings.Join(out, ", ") + " and admins"
 }

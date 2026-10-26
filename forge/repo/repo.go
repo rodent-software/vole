@@ -50,7 +50,7 @@ type Store struct {
 	// buffering to count bytes.
 	MaxInputBytes int64
 	// ACLs is where access rules live. They are not in the repository: they are
-	// configuration the instance owns, keyed by account id, read on every push and
+	// configuration the instance owns, keyed by account name, read on every push and
 	// every request (see the access package).
 	ACLs *access.Store
 }

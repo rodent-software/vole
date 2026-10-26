@@ -30,7 +30,7 @@ func (w *Web) runAction(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *r
 		return nil, nil, "", false
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanTriage(pr.account.ID) {
+	if err != nil || !acl.CanTriage(pr.account.Name) {
 		http.Error(rw, "only a maintainer or admin may manage CI", http.StatusForbidden)
 		return nil, nil, "", false
 	}
@@ -39,7 +39,7 @@ func (w *Web) runAction(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *r
 		w.notFound(rw, r)
 		return nil, nil, "", false
 	}
-	return m, run, pr.account.ID, true
+	return m, run, pr.account.Name, true
 }
 
 func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {

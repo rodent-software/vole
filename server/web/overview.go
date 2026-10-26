@@ -132,7 +132,7 @@ func (w *Web) readmeAt(m *repo.Meta, commit string) (template.HTML, string) {
 	return "", ""
 }
 
-// initial is the one-letter avatar label. Names are display names, so the first
+// initial is the one-letter avatar label. Account names are authoritative, so the first
 // rune is enough; an empty name gets "?" rather than an empty circle.
 func initial(name string) string {
 	for _, r := range strings.TrimSpace(name) {

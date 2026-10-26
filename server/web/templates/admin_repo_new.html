@@ -21,7 +21,7 @@
     <label>Owner
       <select name="owner" required>
         <option value="">Choose an account…</option>
-        {{range .Accounts}}<option value="{{.Name}}"{{if eq .Name $.Owner}} selected{{end}}>{{.Label}} @{{.Name}}</option>{{end}}
+        {{range .Accounts}}<option value="{{.Name}}"{{if eq .Name $.Owner}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
     </label>
     <label>Description

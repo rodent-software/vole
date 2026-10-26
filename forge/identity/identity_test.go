@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rodent-software/vole/core/id"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -49,7 +48,7 @@ func mustCreate(t *testing.T, s *Store, name string) *Account {
 func mustCreateBy(t *testing.T, s *Store, name, actor string) *Account {
 	t.Helper()
 	line, _ := pubLine(t)
-	a, err := s.Create(name, "", line, actor)
+	a, err := s.Create(name, line, actor)
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
@@ -75,22 +74,15 @@ func TestCreateAccountWithKeyAndAddKey(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, wantFP := pubLine(t)
-	a, err := s.Create("keenan", "", line, "test")
+	a, err := s.Create("keenan", line, "test")
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !id.Valid(a.ID) {
-		t.Fatalf("account id %q is not a ULID", a.ID)
 	}
 	if len(a.Keys) != 1 || a.Keys[0].Fingerprint != wantFP {
 		t.Fatalf("created account keys = %+v, want the supplied key %s", a.Keys, wantFP)
 	}
-	accountID, name, ok := s.Lookup(wantFP)
-	if !ok || accountID != a.ID || name != "keenan" {
-		t.Fatalf("Lookup = %q,%q,%v; want %q,keenan,true", accountID, name, ok, a.ID)
-	}
-	if got, ok := s.ResolveID("keenan"); !ok || got != a.ID {
-		t.Fatalf("ResolveID = %q,%v", got, ok)
+	if name, ok := s.Lookup(wantFP); !ok || name != "keenan" {
+		t.Fatalf("Lookup = %q,%v; want keenan,true", name, ok)
 	}
 
 	// add-key remains the way to attach a second credential.
@@ -111,7 +103,7 @@ func TestCreateRequiresAKeyAndDoesNotReserveTheName(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	for _, bad := range []string{"", "not an SSH key"} {
-		if _, err := s.Create("alice", "", bad, "test"); err == nil {
+		if _, err := s.Create("alice", bad, "test"); err == nil {
 			t.Fatalf("Create accepted key %q", bad)
 		}
 	}
@@ -119,7 +111,7 @@ func TestCreateRequiresAKeyAndDoesNotReserveTheName(t *testing.T) {
 		t.Fatal("a failed create left an account behind")
 	}
 	line, _ := pubLine(t)
-	a, err := s.Create("alice", "", line, "test")
+	a, err := s.Create("alice", line, "test")
 	if err != nil {
 		t.Fatalf("the failed attempts reserved the name: %v", err)
 	}
@@ -134,10 +126,10 @@ func TestCreateRejectsAKeyAlreadyRegistered(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("alice", "", line, "test"); err != nil {
+	if _, err := s.Create("alice", line, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create("bob", "", line, "test"); err == nil {
+	if _, err := s.Create("bob", line, "test"); err == nil {
 		t.Fatal("a registered key was accepted for a second account")
 	} else if !strings.Contains(err.Error(), "already registered") {
 		t.Fatalf("unclear error: %v", err)
@@ -146,7 +138,7 @@ func TestCreateRejectsAKeyAlreadyRegistered(t *testing.T) {
 		t.Fatal("the duplicate-key failure left an account behind")
 	}
 	fresh, _ := pubLine(t)
-	if _, err := s.Create("bob", "", fresh, "test"); err != nil {
+	if _, err := s.Create("bob", fresh, "test"); err != nil {
 		t.Fatalf("the duplicate-key failure reserved bob's name: %v", err)
 	}
 }
@@ -155,7 +147,7 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("keenan", "", line, "test"); err != nil {
+	if _, err := s.Create("keenan", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	var fps []string
@@ -178,7 +170,7 @@ func TestMultipleKeysPerAccount(t *testing.T) {
 		t.Fatalf("keys = %d, want 3", got)
 	}
 	for _, fp := range fps {
-		if _, _, ok := s.Lookup(fp); !ok {
+		if _, ok := s.Lookup(fp); !ok {
 			t.Fatalf("key %s lost", fp)
 		}
 	}
@@ -188,11 +180,11 @@ func TestDuplicateKeyAcrossAccountsRejected(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, _ := pubLine(t)
-	if _, err := s.Create("alice", "", line, "test"); err != nil {
+	if _, err := s.Create("alice", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	bobLine, _ := pubLine(t)
-	if _, err := s.Create("bob", "", bobLine, "test"); err != nil {
+	if _, err := s.Create("bob", bobLine, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddKey("bob", line, "test"); err == nil {
@@ -224,7 +216,7 @@ func TestOneKeyBelongsToOneAccount(t *testing.T) {
 	}
 	defer raw.Close()
 	if _, err := raw.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line) VALUES(?,?,'ssh-ed25519',?)`,
-		fp, bob.ID, line); err == nil {
+		fp, bob.Name, line); err == nil {
 		t.Fatal("a second account was allowed to claim a registered key")
 	}
 }
@@ -240,7 +232,7 @@ func TestCorruptRosterFailsStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec(`UPDATE users SET name='Not A Name'`); err != nil {
+	if _, err := raw.Exec(`INSERT INTO users(name, status, created) VALUES('Not A Name', 'active', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	raw.Close()
@@ -260,7 +252,7 @@ func TestRemoveKey(t *testing.T) {
 	s := newStore(t)
 	keepLine, keepFP := pubLine(t)
 	dropLine, dropFP := pubLine(t)
-	if _, err := s.Create("keenan", "", keepLine, "test"); err != nil {
+	if _, err := s.Create("keenan", keepLine, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddKey("keenan", dropLine, "test"); err != nil {
@@ -269,10 +261,10 @@ func TestRemoveKey(t *testing.T) {
 	if err := s.RemoveKey("keenan", dropFP, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := s.Lookup(dropFP); ok {
+	if _, ok := s.Lookup(dropFP); ok {
 		t.Fatal("revoked key still authenticates")
 	}
-	if _, _, ok := s.Lookup(keepFP); !ok {
+	if _, ok := s.Lookup(keepFP); !ok {
 		t.Fatal("removing one key took the other with it")
 	}
 }
@@ -283,107 +275,50 @@ func TestRetireStopsAuthenticationAndReservesTheName(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("wilbur", "", line, "test")
+	a, err := s.Create("wilbur", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Retire("wilbur", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := s.Lookup(fp); ok {
+	if _, ok := s.Lookup(fp); ok {
 		t.Fatal("a retired account's key still authenticates")
 	}
-	if _, ok := s.ResolveID("wilbur"); ok {
-		t.Fatal("a retired name still resolves")
-	}
 	reissue, _ := pubLine(t)
-	if _, err := s.Create("wilbur", "", reissue, "test"); err == nil {
+	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatalf("the retired name was reissued to a new account")
 	} else if !strings.Contains(err.Error(), "cannot be reused") {
 		t.Fatalf("unclear error: %v", err)
 	}
-	// The account itself still exists for display and history.
-	if got, err := s.Find(a.ID); err != nil || got.Status != "retired" {
+	// The account itself still exists for history.
+	if got, err := s.Find(a.Name); err != nil || got.Status != "retired" {
 		t.Fatalf("Find after retire = %v, %v", got, err)
 	}
 }
 
-// TestDisplayNameIsALabelAndTheNameIsFixed: the display name is what people
-// read, and it may change; the account name is what refs and metadata files were
-// written with, so it may not.
-func TestDisplayNameIsALabelAndTheNameIsFixed(t *testing.T) {
+// TestNameIsTheOnlyIdentity: an account is its registered name. The name may
+// not be taken by a second account, retired or not.
+func TestNameIsTheOnlyIdentity(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("wilbur", "Wilbur Wright", line, "test")
+	a, err := s.Create("wilbur", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Label() != "Wilbur Wright" {
-		t.Fatalf("Label = %q, want the display name", a.Label())
+	if a.Name != "wilbur" {
+		t.Fatalf("created account name = %q", a.Name)
 	}
-	// The display name is not an identity: only the fixed name resolves.
-	if _, ok := s.ResolveID("Wilbur Wright"); ok {
-		t.Fatal("a display name resolved as an account name")
+	if name, ok := s.Lookup(fp); !ok || name != a.Name {
+		t.Fatalf("Lookup = %q,%v; want %q", name, ok, a.Name)
 	}
-	if got, ok := s.ResolveID("wilbur"); !ok || got != a.ID {
-		t.Fatalf("ResolveID(wilbur) = %q,%v; want %s", got, ok, a.ID)
-	}
-
-	changed, err := s.SetDisplay("wilbur", "Wilbur", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed.ID != a.ID || changed.Name != "wilbur" {
-		t.Fatalf("SetDisplay touched the name: %+v", changed)
-	}
-	if changed.Label() != "Wilbur" {
-		t.Fatalf("Label after SetDisplay = %q", changed.Label())
-	}
-	if got, _, ok := s.Lookup(fp); !ok || got != a.ID {
-		t.Fatalf("Lookup after SetDisplay = %q,%v; want %s", got, ok, a.ID)
-	}
-
-	// Clearing the display falls back to the name.
-	cleared, err := s.SetDisplay(a.ID, "", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cleared.Display != "" || cleared.Label() != "wilbur" {
-		t.Fatalf("cleared display = %q, label %q", cleared.Display, cleared.Label())
-	}
-
-	// The name cannot be taken by a second account, and the API that used to
-	// move it is gone.
 	reissue, _ := pubLine(t)
-	if _, err := s.Create("wilbur", "", reissue, "test"); err == nil {
+	if _, err := s.Create("wilbur", reissue, "test"); err == nil {
 		t.Fatal("a second account took the name")
 	}
-	if _, err := s.SetDisplay("nobody", "x", "test"); err == nil {
-		t.Fatal("SetDisplay accepted an unknown account")
-	}
-}
-
-func TestInvalidDisplaysRefused(t *testing.T) {
-	t.Parallel()
-	s := newStore(t)
-	line, _ := pubLine(t)
-	if _, err := s.Create("keenan", "", line, "test"); err != nil {
-		t.Fatal(err)
-	}
-	for _, display := range []string{"two\nlines", "tab\there", strings.Repeat("x", maxDisplayRunes+1)} {
-		if err := ValidateDisplay(display); err == nil {
-			t.Fatalf("ValidateDisplay accepted %q", display)
-		}
-		if _, err := s.SetDisplay("keenan", display, "test"); err == nil {
-			t.Fatalf("SetDisplay accepted %q", display)
-		}
-	}
-	// Spaces, capitals and non-Latin scripts are exactly what a label is for.
-	for _, display := range []string{"Keenan O'Brien", "田中 健", "  padded  "} {
-		if _, err := s.SetDisplay("keenan", display, "test"); err != nil {
-			t.Fatalf("SetDisplay(%q): %v", display, err)
-		}
+	if _, err := s.Find("nobody"); err == nil {
+		t.Fatal("Find accepted an unknown account")
 	}
 }
 
@@ -392,7 +327,7 @@ func TestInvalidNamesRefused(t *testing.T) {
 	s := newStore(t)
 	line, _ := pubLine(t)
 	for _, name := range []string{"Keenan", "has space", "a", "with/slash", "trailing."} {
-		if _, err := s.Create(name, "", line, "test"); err == nil {
+		if _, err := s.Create(name, line, "test"); err == nil {
 			t.Fatalf("%q accepted as a name", name)
 		}
 	}
@@ -408,7 +343,7 @@ func TestConcurrentAddsAllLand(t *testing.T) {
 	for i := range lines {
 		lines[i], _ = pubLine(t)
 	}
-	if _, err := s.Create("keenan", "", lines[0], "test"); err != nil {
+	if _, err := s.Create("keenan", lines[0], "test"); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -438,14 +373,11 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	if _, err := s.Create("keenan", "", line, "test"); err != nil {
+	if _, err := s.Create("keenan", line, "test"); err != nil {
 		t.Fatal(err)
 	}
 	second, secondFP := pubLine(t)
 	if _, err := s.AddKey("keenan", second, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetDisplay("keenan", "Keenan", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveKey("keenan", secondFP, "test"); err != nil {
@@ -456,28 +388,29 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := string(data)
-	for _, want := range []string{"identity.create", "identity.add-key", "identity.display", "identity.remove-key", fp, secondFP} {
+	for _, want := range []string{"identity.create", "identity.add-key", "identity.remove-key", fp, secondFP} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("audit log missing %q:\n%s", want, log)
 		}
 	}
 }
 
-// TestRosterUpgradesFromTheAliasTable: rosters written before names were fixed
-// kept a user_names alias table and no display column. Opening one must add the
-// column, keep every account readable, and drop the alias table rather than
-// leave a list of former names nothing resolves.
-func TestRosterUpgradesFromTheAliasTable(t *testing.T) {
+// TestRosterUpgradesFromTheOldSchema: rosters used to key accounts by an internal
+// id. Opening one must rebuild every table around the registered name and drop
+// the alias table rather than leave a list of former names nothing resolves.
+func TestRosterUpgradesFromTheOldSchema(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "users.db")
 	db, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	keyLine, keyFP := pubLine(t)
 	if _, err := db.Exec(`
 CREATE TABLE users (
   id      TEXT PRIMARY KEY,
   name    TEXT NOT NULL UNIQUE,
+  display TEXT NOT NULL DEFAULT '',
   status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
   created INTEGER NOT NULL
 );
@@ -485,9 +418,77 @@ CREATE TABLE user_names (
   name    TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
 );
-INSERT INTO users(id, name, status, created) VALUES('01M5JR2JK29KKMAA1T9MDNTPBP', 'wilbur', 'active', 0);
+CREATE TABLE user_keys (
+  fingerprint TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  line        TEXT NOT NULL,
+  comment     TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE instance_admins (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE user_credentials (
+  credential_id    TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key       BLOB NOT NULL,
+  attestation_type TEXT NOT NULL DEFAULT '',
+  transports       TEXT NOT NULL DEFAULT '[]',
+  flags            INTEGER NOT NULL DEFAULT 0,
+  aaguid           BLOB,
+  sign_count       INTEGER NOT NULL DEFAULT 0,
+  clone_warning    INTEGER NOT NULL DEFAULT 0,
+  attachment       TEXT NOT NULL DEFAULT '',
+  label            TEXT NOT NULL DEFAULT '',
+  created          INTEGER NOT NULL,
+  last_used        INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE user_invites (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created    INTEGER NOT NULL,
+  expires    INTEGER NOT NULL,
+  used_at    INTEGER,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE sessions (
+  token_hash    TEXT PRIMARY KEY,
+  account_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id TEXT REFERENCES user_credentials(credential_id) ON DELETE CASCADE,
+  created       INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL,
+  expires       INTEGER NOT NULL,
+  user_agent    TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO users(id, name, display, status, created) VALUES('01M5JR2JK29KKMAA1T9MDNTPBP', 'wilbur', 'Wilbur Wright', 'active', 0);
 INSERT INTO user_names(name, user_id) VALUES('wilbur', '01M5JR2JK29KKMAA1T9MDNTPBP');
-INSERT INTO user_names(name, user_id) VALUES('robert', '01M5JR2JK29KKMAA1T9MDNTPBP');`); err != nil {
+INSERT INTO user_names(name, user_id) VALUES('robert', '01M5JR2JK29KKMAA1T9MDNTPBP');
+INSERT INTO instance_admins(user_id) VALUES('01M5JR2JK29KKMAA1T9MDNTPBP');
+INSERT INTO user_credentials(credential_id, user_id, public_key, created) VALUES('cred-1', '01M5JR2JK29KKMAA1T9MDNTPBP', x'00', 0);
+INSERT INTO user_invites(token_hash, user_id, created, expires) VALUES('` + hashToken("tok") + `', '01M5JR2JK29KKMAA1T9MDNTPBP', 0, 9999999999);
+INSERT INTO sessions(token_hash, account_id, credential_id, created, last_seen, expires) VALUES('sess-1', '01M5JR2JK29KKMAA1T9MDNTPBP', 'cred-1', 0, 0, 9999999999);
+CREATE TABLE repo_acl (
+  repo_id    TEXT PRIMARY KEY,
+  acl        TEXT NOT NULL,
+  updated    INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO repo_acl(repo_id, acl, updated, updated_by) VALUES('repo-1',
+  '{"version":1,"default":"none","entries":{"01M5JR2JK29KKMAA1T9MDNTPBP":"admin"},"runners":["01M5JR2JK29KKMAA1T9MDNTPBP"]}',
+  0, '01M5JR2JK29KKMAA1T9MDNTPBP');
+CREATE TABLE lfs_locks (
+  id        TEXT PRIMARY KEY,
+  repo_id   TEXT NOT NULL,
+  path      TEXT NOT NULL,
+  ref       TEXT NOT NULL DEFAULT '',
+  owner     TEXT NOT NULL,
+  locked_at INTEGER NOT NULL
+);
+INSERT INTO lfs_locks(id, repo_id, path, owner, locked_at) VALUES('lock-1', 'repo-1', 'art.psd', '01M5JR2JK29KKMAA1T9MDNTPBP', 0);`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO user_keys(fingerprint, user_id, type, line) VALUES(?,?,?,?)`,
+		keyFP, "01M5JR2JK29KKMAA1T9MDNTPBP", "ssh-ed25519", keyLine); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -503,8 +504,31 @@ INSERT INTO user_names(name, user_id) VALUES('robert', '01M5JR2JK29KKMAA1T9MDNTP
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Display != "" || a.Label() != "wilbur" {
-		t.Fatalf("upgraded account display = %q label = %q", a.Display, a.Label())
+	if a.Name != "wilbur" || !a.Admin || len(a.Keys) != 1 {
+		t.Fatalf("upgraded account = %+v", a)
+	}
+	if name, ok := s.Lookup(a.Keys[0].Fingerprint); !ok || name != "wilbur" {
+		t.Fatalf("upgraded key resolves to %q,%v", name, ok)
+	}
+	if creds, err := s.Credentials("wilbur"); err != nil || len(creds) != 1 {
+		t.Fatalf("upgraded credentials = %v, err = %v", creds, err)
+	}
+	if inviter, err := s.InviteAccount("tok"); err != nil || inviter.Name != "wilbur" {
+		t.Fatalf("upgraded invite = %v, err = %v", inviter, err)
+	}
+	var sessions int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sessions WHERE user_name='wilbur'`).Scan(&sessions); err != nil || sessions != 1 {
+		t.Fatalf("upgraded sessions = %d, err = %v", sessions, err)
+	}
+	var acl, aclUpdatedBy, lockOwner string
+	if err := s.db.QueryRow(`SELECT acl, updated_by FROM repo_acl WHERE repo_id='repo-1'`).Scan(&acl, &aclUpdatedBy); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(acl, `"wilbur"`) || strings.Contains(acl, "01M5JR2JK29") || aclUpdatedBy != "wilbur" {
+		t.Fatalf("upgraded ACL = %s (updated_by %q)", acl, aclUpdatedBy)
+	}
+	if err := s.db.QueryRow(`SELECT owner FROM lfs_locks WHERE id='lock-1'`).Scan(&lockOwner); err != nil || lockOwner != "wilbur" {
+		t.Fatalf("upgraded lock owner = %q, err = %v", lockOwner, err)
 	}
 	// The former name was only ever an alias, so it no longer resolves.
 	if _, err := s.Find("robert"); err == nil {
@@ -526,7 +550,7 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	line, fp := pubLine(t)
-	a, err := s.Create("keenan", "Keenan O'Brien", line, "test")
+	a, err := s.Create("keenan", line, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,14 +564,11 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	if got, ok := other.ResolveID("keenan"); !ok || got != a.ID {
-		t.Fatalf("copied roster resolves keenan to %q,%v; want %s", got, ok, a.ID)
+	if got, err := other.Find("keenan"); err != nil || got.Name != a.Name {
+		t.Fatalf("copied roster does not resolve keenan: %v", err)
 	}
-	if _, _, ok := other.Lookup(fp); !ok {
+	if name, ok := other.Lookup(fp); !ok || name != a.Name {
 		t.Fatal("copied roster lost the key")
-	}
-	if got := other.Label(a.ID); got != "Keenan O'Brien" {
-		t.Fatalf("copied roster display = %q", got)
 	}
 
 	for _, absent := range []string{"system.git", "trusted_keys"} {
@@ -561,13 +582,13 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	alice := mustCreateBy(t, s, "alice", "operator")
-	if s.IsAdmin(alice.ID) {
+	if s.IsAdmin(alice.Name) {
 		t.Fatal("a new account is an instance admin")
 	}
 	if _, err := s.SetAdmin("alice", true, "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.IsAdmin(alice.ID) {
+	if !s.IsAdmin(alice.Name) {
 		t.Fatal("alice was not made an instance admin")
 	}
 	if a, err := s.Find("alice"); err != nil || !a.Admin {
@@ -581,7 +602,7 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 		t.Fatalf("admin audit line does not name the actor:\n%s", log)
 	}
 	bobKey, _ := pubLine(t)
-	if _, err := s.Create("bob", "", bobKey, "operator"); err != nil {
+	if _, err := s.Create("bob", bobKey, "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetAdmin("bob", true, "operator"); err != nil {
@@ -590,7 +611,7 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 	if _, err := s.SetAdmin("alice", false, "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if s.IsAdmin(alice.ID) {
+	if s.IsAdmin(alice.Name) {
 		t.Fatal("admin grant survived revocation")
 	}
 }
@@ -600,22 +621,22 @@ func TestLastInstanceAdminCannotBeRemoved(t *testing.T) {
 	s := newStore(t)
 	alice := mustCreateBy(t, s, "alice", "operator")
 	bob := mustCreateBy(t, s, "bob", "operator")
-	if _, err := s.SetAdmin(alice.ID, true, "operator"); err != nil {
+	if _, err := s.SetAdmin(alice.Name, true, "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetAdmin(alice.ID, false, "operator"); err == nil {
+	if _, err := s.SetAdmin(alice.Name, false, "operator"); err == nil {
 		t.Fatal("revoked the last instance admin")
 	}
-	if _, err := s.Retire(alice.ID, "operator"); err == nil {
+	if _, err := s.Retire(alice.Name, "operator"); err == nil {
 		t.Fatal("retired the last instance admin")
 	}
-	if _, err := s.SetAdmin(bob.ID, true, "operator"); err != nil {
+	if _, err := s.SetAdmin(bob.Name, true, "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetAdmin(alice.ID, false, "operator"); err != nil {
+	if _, err := s.SetAdmin(alice.Name, false, "operator"); err != nil {
 		t.Fatalf("could not revoke an admin when another remained: %v", err)
 	}
-	if _, err := s.Retire(bob.ID, "operator"); err == nil {
+	if _, err := s.Retire(bob.Name, "operator"); err == nil {
 		t.Fatal("retired the last instance admin after revoking the other")
 	}
 }

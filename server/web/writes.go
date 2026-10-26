@@ -38,7 +38,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+	if err != nil || !acl.CanDiscuss(pr.account.Name) {
 		http.Error(rw, "you do not have permission to file issues here", http.StatusForbidden)
 		return
 	}
@@ -68,7 +68,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot create the issue: "+err.Error())
 		return
 	}
-	w.audit("web.issue.create", pr.account.ID, m.Name+" "+iss.ID)
+	w.audit("web.issue.create", pr.account.Name, m.Name+" "+iss.ID)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue %s left the metadata tree invalid: %v", iss.ID, problems)
 	}
@@ -99,7 +99,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+	if err != nil || (!acl.CanTriage(pr.account.Name) && iss.Author != pr.account.Name) {
 		http.Error(rw, "you do not have permission to edit these labels", http.StatusForbidden)
 		return
 	}
@@ -123,7 +123,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "cannot update the labels: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.issue.labels", pr.account.ID, m.Name+" "+id+" "+strings.Join(labels, ","))
+	w.audit("web.issue.labels", pr.account.Name, m.Name+" "+id+" "+strings.Join(labels, ","))
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue labels %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -160,7 +160,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+	if err != nil || (!acl.CanTriage(pr.account.Name) && iss.Author != pr.account.Name) {
 		http.Error(rw, "you do not have permission to edit these assignees", http.StatusForbidden)
 		return
 	}
@@ -195,7 +195,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "cannot update the assignees: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.issue.assignees", pr.account.ID, m.Name+" "+id+" "+strings.Join(assignees, ","))
+	w.audit("web.issue.assignees", pr.account.Name, m.Name+" "+id+" "+strings.Join(assignees, ","))
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue assignees %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -224,7 +224,7 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+	if err != nil || !acl.CanDiscuss(pr.account.Name) {
 		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
 		return
 	}
@@ -267,7 +267,7 @@ func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "cannot add the comment: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.issue.comment", pr.account.ID, m.Name+" "+id+" "+c.ID)
+	w.audit("web.issue.comment", pr.account.Name, m.Name+" "+id+" "+c.ID)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: comment %s left the metadata tree invalid: %v", c.ID, problems)
 	}
@@ -290,7 +290,7 @@ func canManageComment(pr *principal, acl *access.ACL, author string) bool {
 	if pr.account.Name == author {
 		return true
 	}
-	return acl != nil && acl.RoleFor(pr.account.ID).AtLeast(access.Admin)
+	return acl != nil && acl.RoleFor(pr.account.Name).AtLeast(access.Admin)
 }
 
 func issueCommentByID(iss *metadata.Issue, id string) *metadata.Comment {
@@ -368,7 +368,7 @@ func (w *Web) EditIssueComment(rw http.ResponseWriter, r *http.Request) {
 	if pr.account.Name != c.Author {
 		detail += " (author " + c.Author + ", admin override)"
 	}
-	w.audit("web.issue.comment.edit", pr.account.ID, detail)
+	w.audit("web.issue.comment.edit", pr.account.Name, detail)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: edit comment %s left the metadata tree invalid: %v", commentID, problems)
 	}
@@ -426,7 +426,7 @@ func (w *Web) DeleteIssueComment(rw http.ResponseWriter, r *http.Request) {
 	if pr.account.Name != c.Author {
 		detail += " (author " + c.Author + ", admin override)"
 	}
-	w.audit("web.issue.comment.delete", pr.account.ID, detail)
+	w.audit("web.issue.comment.delete", pr.account.Name, detail)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: delete comment %s left the metadata tree invalid: %v", commentID, problems)
 	}
@@ -457,7 +457,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanApprove(pr.account.ID) {
+	if err != nil || !acl.CanApprove(pr.account.Name) {
 		http.Error(rw, "you do not have permission to approve here", http.StatusForbidden)
 		return
 	}
@@ -471,11 +471,11 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "this change request is not open", http.StatusBadRequest)
 		return
 	}
-	if req.AuthorID == pr.account.ID {
+	if req.Author == pr.account.Name {
 		http.Error(rw, "you cannot approve your own change request", http.StatusForbidden)
 		return
 	}
-	if _, err := metadata.ApproveRequest(m.Git(), id, pr.account.ID, time.Now().UTC(), pr.account.Name); err != nil {
+	if _, err := metadata.ApproveRequest(m.Git(), id, pr.account.Name, time.Now().UTC(), pr.account.Name); err != nil {
 		if htmxRequest(r) {
 			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
 			return
@@ -483,7 +483,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "cannot approve: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.request.approve", pr.account.ID, m.Name+" "+id+" "+req.Head)
+	w.audit("web.request.approve", pr.account.Name, m.Name+" "+id+" "+req.Head)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: approval left the request tree invalid: %v", problems)
 	}
@@ -532,7 +532,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanOpenRequest(pr.account.ID) {
+	if err != nil || !acl.CanOpenRequest(pr.account.Name) {
 		http.Error(rw, "you do not have permission to open change requests here", http.StatusForbidden)
 		return
 	}
@@ -554,7 +554,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headRef := "refs/heads/" + head
-	if acl.RoleFor(pr.account.ID) == access.Contributor {
+	if acl.RoleFor(pr.account.Name) == access.Contributor {
 		// A contributor's head must be a branch the hook would let them push. The
 		// namespace is the account name, which cannot change, so this agrees with
 		// the gate without a roster lookup.
@@ -572,7 +572,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "that base branch does not exist", http.StatusBadRequest)
 		return
 	}
-	req, err := metadata.NewRequest(title, body, pr.account.Name, pr.account.ID, base, headCommit, time.Now().UTC())
+	req, err := metadata.NewRequest(title, body, pr.account.Name, base, headCommit, time.Now().UTC())
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
@@ -581,7 +581,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot open the change request: "+err.Error())
 		return
 	}
-	w.audit("web.request.create", pr.account.ID, m.Name+" "+req.ID+" "+headCommit)
+	w.audit("web.request.create", pr.account.Name, m.Name+" "+req.ID+" "+headCommit)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request %s left the request tree invalid: %v", req.ID, problems)
 	}
@@ -621,7 +621,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || (!acl.CanTriage(pr.account.ID) && iss.Author != pr.account.Name) {
+	if err != nil || (!acl.CanTriage(pr.account.Name) && iss.Author != pr.account.Name) {
 		http.Error(rw, "you do not have permission to change this issue", http.StatusForbidden)
 		return
 	}
@@ -630,7 +630,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot change the issue: "+err.Error())
 		return
 	}
-	w.audit("web.issue.state", pr.account.ID, m.Name+" "+id+" "+state)
+	w.audit("web.issue.state", pr.account.Name, m.Name+" "+id+" "+state)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue state %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -655,7 +655,7 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || !acl.CanDiscuss(pr.account.ID) {
+	if err != nil || !acl.CanDiscuss(pr.account.Name) {
 		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
 		return
 	}
@@ -727,7 +727,7 @@ func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "cannot add the comment: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.request.comment", pr.account.ID, m.Name+" "+id+" "+c.ID)
+	w.audit("web.request.comment", pr.account.Name, m.Name+" "+id+" "+c.ID)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request comment %s left the request tree invalid: %v", c.ID, problems)
 	}
@@ -807,7 +807,7 @@ func (w *Web) EditRequestComment(rw http.ResponseWriter, r *http.Request) {
 	if pr.account.Name != c.Author {
 		detail += " (author " + c.Author + ", admin override)"
 	}
-	w.audit("web.request.comment.edit", pr.account.ID, detail)
+	w.audit("web.request.comment.edit", pr.account.Name, detail)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: edit comment %s left the metadata tree invalid: %v", commentID, problems)
 	}
@@ -865,7 +865,7 @@ func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
 	if pr.account.Name != c.Author {
 		detail += " (author " + c.Author + ", admin override)"
 	}
-	w.audit("web.request.comment.delete", pr.account.ID, detail)
+	w.audit("web.request.comment.delete", pr.account.Name, detail)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: delete comment %s left the metadata tree invalid: %v", commentID, problems)
 	}
@@ -905,7 +905,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acl, err := m.ACL()
-	if err != nil || (!acl.CanTriage(pr.account.ID) && req.AuthorID != pr.account.ID) {
+	if err != nil || (!acl.CanTriage(pr.account.Name) && req.Author != pr.account.Name) {
 		http.Error(rw, "you do not have permission to change this change request", http.StatusForbidden)
 		return
 	}
@@ -922,7 +922,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot change the change request: "+err.Error())
 		return
 	}
-	w.audit("web.request.state", pr.account.ID, m.Name+" "+id+" "+state)
+	w.audit("web.request.state", pr.account.Name, m.Name+" "+id+" "+state)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
 	}

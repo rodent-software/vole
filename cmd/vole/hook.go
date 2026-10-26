@@ -24,7 +24,6 @@ func cmdHook(args []string) error {
 		hook.PostReceive(hook.Config{
 			RepoDir:   dir,
 			Actor:     os.Getenv("VOLE_ACTOR"),
-			ActorID:   os.Getenv("VOLE_ACTOR_ID"),
 			AuditPath: os.Getenv("VOLE_AUDIT"),
 			SpoolDir:  os.Getenv("VOLE_SPOOL"),
 			In:        os.Stdin,
@@ -44,7 +43,6 @@ func cmdHook(args []string) error {
 	code := hook.PreReceive(hook.Config{
 		RepoDir:      dir,
 		Actor:        os.Getenv("VOLE_ACTOR"),
-		ActorID:      os.Getenv("VOLE_ACTOR_ID"),
 		MaxBlobBytes: maxBlob,
 		LFS:          lfsFromEnv(),
 		LFSWarnBytes: envInt("VOLE_LFS_WARN"),

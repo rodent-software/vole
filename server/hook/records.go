@@ -26,7 +26,7 @@ import (
 	"github.com/rodent-software/vole/forge/access"
 )
 
-func recordFindings(g *git.Repo, c change, a *access.ACL, actor, actorID, repoName, usersDB, runsDB string, who func(string) string) []string {
+func recordFindings(g *git.Repo, c change, a *access.ACL, actor, repoName, usersDB, runsDB string) []string {
 	added, problems, err := runs.CheckPush(g, c.old, c.new)
 	if err != nil {
 		return []string{fmt.Sprintf("%s: cannot read the run records in this push: %v", c.ref, err)}
@@ -34,10 +34,10 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, actorID, repoNa
 	if len(added) == 0 {
 		return problems
 	}
-	if a == nil || !a.CanReport(actorID) {
+	if a == nil || !a.CanReport(actor) {
 		people := "none named, so only admins"
 		if a != nil {
-			people = runnerSummary(a, who)
+			people = runnerSummary(a)
 		}
 		return append(problems, fmt.Sprintf(
 			"%s: %s reported a run result but is not a runner for %s (runners: %s). "+
@@ -55,7 +55,7 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, actorID, repoNa
 	defer store.Close()
 
 	for _, rec := range added {
-		problems = append(problems, recordProblems(g, store, rec, actor, actorID, repoName)...)
+		problems = append(problems, recordProblems(g, store, rec, actor, repoName)...)
 	}
 	return problems
 }
@@ -65,13 +65,13 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, actorID, repoNa
 // account that pushed it, and that is the same rule an issue's author and an approval's
 // owner follow. There is no signature to check, because there is no signature anywhere
 // else either.
-func recordProblems(g *git.Repo, store *runs.Store, rec runs.Record, actor, actorID, repoName string) []string {
+func recordProblems(g *git.Repo, store *runs.Store, rec runs.Record, actor, repoName string) []string {
 	where := runs.RecordPath(rec.RunID, rec.Attempt)
 	var out []string
 
 	// The signer is not the pusher's to choose: the file names an account, and the
 	// commit has to be signed by that account, or the name is decoration.
-	if rec.Signer != actorID {
+	if rec.Signer != actor {
 		out = append(out, fmt.Sprintf(
 			"%s: the record names %s as the account that reported it, but %s pushed it; "+
 				"a runner reports its own results", where, rec.Signer, actor))
@@ -96,7 +96,7 @@ func recordProblems(g *git.Repo, store *runs.Store, rec runs.Record, actor, acto
 	switch {
 	case run.Repo != repoName:
 		out = append(out, fmt.Sprintf("%s: run %s belongs to %s", where, rec.RunID, run.Repo))
-	case run.Status != runs.StatusRunning || run.LeaseOwner != actorID:
+	case run.Status != runs.StatusRunning || run.LeaseOwner != actor:
 		out = append(out, fmt.Sprintf(
 			"%s: %s is not running under %s's lease right now (%s), so only the runner holding it can report it",
 			where, rec.RunID, actor, describe(run)))

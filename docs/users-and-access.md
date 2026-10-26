@@ -10,16 +10,12 @@ do not care which one you used.
 
 ## Accounts and keys
 
-An account has three names, and they are not interchangeable:
-
-- the **name**, chosen when the account is created and fixed for good. It is what
-  your contributor branches are named after (`refs/heads/contrib/<name>/`), so a
-  rename would strand every ref and every author field already written. Keep it.
-- the **display name**, an optional label shown next to your account on requests,
-  issues, approvals and user listings. It can be anything printable and can be
-  changed at any time. Nothing is authorized by it.
-- the **id**, a ULID Vole assigns internally. Access rules and approval files are
-  keyed by it.
+An account is identified by its **name**, chosen when the account is created and
+fixed for good. It is what your contributor branches are named after
+(`refs/heads/contrib/<name>/`), and it is the key for access rules, approvals,
+file locks and CI records. There is no second internal identifier and no separate
+display label, so a rename would strand every ref, approval and author field
+already written. Keep the name.
 
 Names are never reused: because the account row outlives retirement, retiring
 someone keeps their name attached to them. An old reference can never silently
@@ -33,11 +29,10 @@ take effect without restarting the server.
 
 ```sh
 vole admin user create alice --key ~/.ssh/id_ed25519.pub
-vole admin user create bob --display "Bob Smith" --key bob.pub
+vole admin user create bob --key bob.pub
 vole admin user add-key alice --key ~/.ssh/id_ed25519_work.pub
 vole admin user list
 vole admin user rm-key alice SHA256:...
-vole admin user display alice "Alice O'Brien"
 vole admin user retire alice
 vole admin user backup backup/users.db
 ```
@@ -46,8 +41,7 @@ vole admin user backup backup/users.db
 `--key` (and with no key on stdin), it creates a browser-only account and prints a
 one-time enrollment link. `user invite` issues a fresh link for an existing
 account. `user add-key` adds another SSH key; use it to rotate credentials
-without changing the account that access rules and approvals refer to.
-`user display` sets or clears the label (an empty string clears it); there is no
+without changing the account that access rules and approvals refer to. There is no
 command to change the account name.
 
 ## Browser sign-in
@@ -99,7 +93,6 @@ To see which account the current remote's key belongs to:
 
 ```sh
 vole whoami
-vole whoami --id
 ```
 
 ## Remote administration
@@ -211,10 +204,9 @@ metadata branch. The pre-receive hook checks the namespace, and rebasing or
 deleting a branch inside their own folder is allowed because it is not shared
 history.
 
-The namespace is the account name rather than the internal id, so a ref says
-whose work it is without decoding a ULID. It is also why names are fixed at
-creation: renaming an account would otherwise orphan every branch under its old
-folder. A display name is safe to change because no ref is named after it.
+The namespace is the account name, so a ref says whose work it is without a
+lookup. It is also why names are fixed at creation: renaming an account would
+otherwise orphan every branch under its old folder.
 
 The browser's **Open change request** form lists only the branches the account
 may use as a head. The head commit is resolved from that branch; a contributor

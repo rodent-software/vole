@@ -23,8 +23,8 @@ import (
 )
 
 // lockedPathFindings reports a push that would write over a path another account holds.
-// actorID is the account the SSH key resolved to; who renders ids as names.
-func lockedPathFindings(g *git.Repo, c change, table map[string]lfs.Lock, actorID string, who func(string) string) ([]string, error) {
+// actor is the account the SSH key resolved to.
+func lockedPathFindings(g *git.Repo, c change, table map[string]lfs.Lock, actor string) ([]string, error) {
 	// A tag names a commit that already exists, so it changes no path. A ref deletion
 	// removes a name, not a file.
 	if !isBranchPush(c) {
@@ -37,13 +37,13 @@ func lockedPathFindings(g *git.Repo, c change, table map[string]lfs.Lock, actorI
 	var out []string
 	for _, p := range paths {
 		held, ok := table[p]
-		if !ok || held.Owner == actorID {
+		if !ok || held.Owner == actor {
 			continue
 		}
 		out = append(out, fmt.Sprintf(
 			"%s: %s is locked by %s — unlock it with `git lfs unlock %s`, or ask them to "+
 				"release it, before pushing a change to it",
-			c.ref, p, who(held.Owner), p))
+			c.ref, p, held.Owner, p))
 	}
 	return out, nil
 }

@@ -61,25 +61,25 @@ func TestAdminUsersLifecycle(t *testing.T) {
 		t.Fatalf("duplicate name = %d:\n%s", resp.StatusCode, page)
 	}
 
-	resp, body = f.browserGet(t, "/admin/users/"+acct.ID, cookie)
+	resp, body = f.browserGet(t, "/admin/users/"+acct.Name, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "No SSH keys") || !strings.Contains(body, "No browser sessions") {
 		t.Fatalf("account page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, _ = f.browserPost(t, "/admin/users/"+acct.ID+"/admin", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/admin/users/"+acct.Name+"/admin", cookie, url.Values{
 		"csrf": {sess.CSRF}, "admin": {"true"},
 	})
-	if resp.StatusCode != 303 || !f.srv.Identity.IsAdmin(acct.ID) {
-		t.Fatalf("grant admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.ID))
+	if resp.StatusCode != 303 || !f.srv.Identity.IsAdmin(acct.Name) {
+		t.Fatalf("grant admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
 	}
-	resp, _ = f.browserPost(t, "/admin/users/"+acct.ID+"/admin", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/admin/users/"+acct.Name+"/admin", cookie, url.Values{
 		"csrf": {sess.CSRF}, "admin": {"false"},
 	})
-	if resp.StatusCode != 303 || f.srv.Identity.IsAdmin(acct.ID) {
-		t.Fatalf("revoke admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.ID))
+	if resp.StatusCode != 303 || f.srv.Identity.IsAdmin(acct.Name) {
+		t.Fatalf("revoke admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
 	}
 
-	resp, body = f.browserPost(t, "/admin/users/"+acct.ID+"/invite", cookie, url.Values{"csrf": {sess.CSRF}})
+	resp, body = f.browserPost(t, "/admin/users/"+acct.Name+"/invite", cookie, url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 200 || !strings.Contains(body, "Enrollment link") {
 		t.Fatalf("refresh invite = %d:\n%s", resp.StatusCode, body)
 	}
@@ -94,27 +94,27 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if len(writer.Keys) != 1 {
 		t.Fatalf("writer keys = %d", len(writer.Keys))
 	}
-	if _, err := f.srv.Sessions.Create(writer.ID, nil, "test-browser"); err != nil {
+	if _, err := f.srv.Sessions.Create(writer.Name, nil, "test-browser"); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserGet(t, "/admin/users/"+writer.ID, cookie)
+	resp, body = f.browserGet(t, "/admin/users/"+writer.Name, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "ssh-ed25519") || !strings.Contains(body, "test-browser") {
 		t.Fatalf("account detail with key and session = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/admin/users/"+writer.ID+"/sessions/revoke", cookie, url.Values{"csrf": {sess.CSRF}})
+	resp, _ = f.browserPost(t, "/admin/users/"+writer.Name+"/sessions/revoke", cookie, url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 303 {
 		t.Fatalf("revoke sessions = %d", resp.StatusCode)
 	}
-	if list, err := f.srv.Sessions.List(writer.ID); err != nil || len(list) != 0 {
+	if list, err := f.srv.Sessions.List(writer.Name); err != nil || len(list) != 0 {
 		t.Fatalf("sessions after revoke = %d, %v", len(list), err)
 	}
-	resp, _ = f.browserPost(t, "/admin/users/"+writer.ID+"/keys/remove", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/admin/users/"+writer.Name+"/keys/remove", cookie, url.Values{
 		"csrf": {sess.CSRF}, "fingerprint": {writer.Keys[0].Fingerprint},
 	})
 	if resp.StatusCode != 303 {
 		t.Fatalf("remove key = %d", resp.StatusCode)
 	}
-	writer, err = f.srv.Identity.Find(writer.ID)
+	writer, err = f.srv.Identity.Find(writer.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,19 +122,19 @@ func TestAdminUsersLifecycle(t *testing.T) {
 		t.Fatalf("writer still has %d key(s)", len(writer.Keys))
 	}
 
-	resp, body = f.browserPost(t, "/admin/users/"+writer.ID+"/retire", cookie, url.Values{
+	resp, body = f.browserPost(t, "/admin/users/"+writer.Name+"/retire", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wrong"},
 	})
 	if resp.StatusCode != 400 || !strings.Contains(body, "Type the account name") {
 		t.Fatalf("retire without confirmation = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/admin/users/"+writer.ID+"/retire", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/admin/users/"+writer.Name+"/retire", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wilbur"},
 	})
 	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/admin/users" {
 		t.Fatalf("retire = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	writer, err = f.srv.Identity.Find(writer.ID)
+	writer, err = f.srv.Identity.Find(writer.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 
 	// CSRF is checked before any mutation.
-	if resp, _ := f.browserPost(t, "/admin/users/"+acct.ID+"/admin", cookie, url.Values{"admin": {"true"}}); resp.StatusCode != 403 {
+	if resp, _ := f.browserPost(t, "/admin/users/"+acct.Name+"/admin", cookie, url.Values{"admin": {"true"}}); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }

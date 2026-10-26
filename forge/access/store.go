@@ -2,7 +2,7 @@
 //
 // The rules live in the instance database beside the roster, not in the repository.
 // They are configuration: only the instance writes them, only the instance reads them,
-// and they are keyed by account id — so a copy in a clone means nothing without the
+// and they are keyed by account name — so a copy in a clone means nothing without the
 // roster that gives those ids names. Keeping them in git bought a commit, a
 // compare-and-swap retry and a rev-parse per read to store a handful of rows, and that
 // is the same argument that moved the roster out of data/system.git.
@@ -28,7 +28,7 @@ type Store struct {
 }
 
 // Open opens (and creates) the access table in the instance database. It is the same
-// file as the roster: access rules are keyed by account id, so the two have to be
+// file as the roster: access rules are keyed by account name, so the two have to be
 // backed up and restored together or the ids stop resolving.
 func Open(path string) (*Store, error) {
 	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"

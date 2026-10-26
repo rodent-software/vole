@@ -11,7 +11,7 @@
 //	  issues/<ulid>/comments/<ulid>.md
 //	  requests/<ulid>/request.md
 //	  requests/<ulid>/comments/<ulid>.md
-//	  requests/<ulid>/approvals/<account-id>.md
+//	  requests/<ulid>/approvals/<account-name>.md
 //	  releases/<tag>/<artifact>
 //
 // Run records also live under runs/, but their format and queue belong to the CI

@@ -53,8 +53,8 @@ func TestARunnerSessionIsVisibleWhileItIsConnected(t *testing.T) {
 	if len(sessions) != 1 {
 		t.Fatalf("%d session(s) recorded for one connected runner", len(sessions))
 	}
-	if sessions[0].Account != h.writerID {
-		t.Fatalf("the session is recorded for %q, want the account the key resolves to", sessions[0].Account)
+	if sessions[0].Name != h.writerID {
+		t.Fatalf("the session is recorded for %q, want the account the key resolves to", sessions[0].Name)
 	}
 	if sessions[0].RunID != "" {
 		t.Fatalf("an idle runner is recorded as building %q", sessions[0].RunID)

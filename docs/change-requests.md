@@ -9,7 +9,7 @@ so if the branch changes after approval, the approval no longer applies.
 ```text
 requests/<ulid>/request.md                 # title, state, author, base, head
 requests/<ulid>/comments/<ulid>.md         # discussion
-requests/<ulid>/approvals/<account-id>.md  # one approval per account
+requests/<ulid>/approvals/<account-name>.md # one approval per account
 ```
 
 ## Opening and landing a request
@@ -19,7 +19,7 @@ A contributor opens a request from the web after pushing a branch under
 repository's change-request page lists their namespaced branches; the browser
 builds the request from the branch's current commit. A contributor cannot name an
 arbitrary commit or another account's branch. The namespace is the account name,
-which is fixed at creation, so changing a display name never moves a branch. CI
+which is fixed at creation. CI
 for that commit is held until a maintainer allows the exact tip from the
 repository page.
 
@@ -58,13 +58,13 @@ or a merge of that commit with the current branch. That is why "merge, then push
 works, but adding an extra commit after approval does not.
 
 An approval can also be recorded from the request page in the browser when the
-signed-in account has maintain access. The approver is the session's account id, not
+signed-in account has maintain access. The approver is the session's account name, not
 a name from the page.
 
-An approval is stored at `approvals/<account-id>.md`. Only the account named in
+An approval is stored at `approvals/<account-name>.md`. Only the account named in
 that path can create, change, or remove it. `request.md` records the author's
-account name in `author` and their id in `author_id`; the page shows the author's
-display name, but neither field carries authority. An admin can repair an
+account name in `author`; that is the only author field and it is what blocks
+self-approval. An admin can repair an
 approval, and the override is recorded in `data/audit.log`.
 
 The request page has three tabs. **Conversation** holds the description,

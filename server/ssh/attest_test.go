@@ -129,7 +129,7 @@ func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
 	// Who am I: the reply names the account the connection authenticated as, so a runner
 	// can say whose results it will report.
 	who := c.call(runnerRequest{Op: "ping"})
-	if !who.OK || who.Account != h.writerID || who.Name == "" {
+	if !who.OK || who.Name != h.writerID {
 		t.Fatalf("ping = %+v", who)
 	}
 

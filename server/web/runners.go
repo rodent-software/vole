@@ -66,13 +66,8 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 		}
 		for _, s := range rows {
 			v := runnerView{
-				Account: s.Account, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
+				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
 				Idle: s.RunID == "", Labels: strings.Join(s.Labels, ", "),
-			}
-			if w.Ident != nil {
-				if name := w.Ident.Label(s.Account); name != "" {
-					v.Account = name
-				}
 			}
 			if s.Repo != "" {
 				m, err := w.Repos.Open(s.Repo)

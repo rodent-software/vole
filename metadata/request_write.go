@@ -12,7 +12,7 @@ import (
 
 // New builds a request with a fresh ULID. Nothing is assigned server-side, so
 // concurrent authors never contend.
-func NewRequest(title, body, author, authorID, base, head string, now time.Time) (*Request, error) {
+func NewRequest(title, body, author, base, head string, now time.Time) (*Request, error) {
 	id, err := voleid.New(now)
 	if err != nil {
 		return nil, err
@@ -21,7 +21,6 @@ func NewRequest(title, body, author, authorID, base, head string, now time.Time)
 		ID:          id,
 		Title:       strings.TrimSpace(title),
 		Author:      strings.TrimSpace(author),
-		AuthorID:    authorID,
 		Base:        base,
 		Head:        head,
 		State:       "open",
@@ -44,8 +43,8 @@ func validateRequestForWrite(r *Request) error {
 	if r.Author == "" {
 		return fmt.Errorf("requests: author is required")
 	}
-	if !voleid.Valid(r.AuthorID) {
-		return fmt.Errorf("requests: author_id must be the author's account id")
+	if !assigneeRE.MatchString(r.Author) {
+		return fmt.Errorf("requests: author %q is not an account name", r.Author)
 	}
 	if !branchNameRE.MatchString(r.Base) {
 		return fmt.Errorf("requests: base %q is not a branch name", r.Base)
@@ -63,7 +62,6 @@ func renderRequest(r *Request) ([]byte, error) {
 	d.Text("title", r.Title)
 	d.Word("state", r.State)
 	d.Word("author", r.Author)
-	d.Word("author_id", r.AuthorID)
 	d.Word("base", r.Base)
 	d.Word("head", r.Head)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
@@ -140,8 +138,8 @@ func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
 
 // Approve records principal's approval of the request's current head and base.
 func ApproveRequest(g *git.Repo, id, principal string, now time.Time, actor string) (*Request, error) {
-	if !voleid.Valid(principal) {
-		return nil, fmt.Errorf("requests: %q is not an account id", principal)
+	if !assigneeRE.MatchString(principal) {
+		return nil, fmt.Errorf("requests: %q is not an account name", principal)
 	}
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
@@ -150,7 +148,7 @@ func ApproveRequest(g *git.Repo, id, principal string, now time.Time, actor stri
 		if err != nil {
 			return err
 		}
-		if r.AuthorID == principal {
+		if r.Author == principal {
 			return fmt.Errorf("requests: the author cannot approve their own request")
 		}
 		if r.Head == "" {

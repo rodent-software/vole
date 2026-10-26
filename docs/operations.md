@@ -39,9 +39,13 @@ with them because they are stored in Git.
 5. Start `vole serve`.
 
 Release notes for an upgrade: an older `users.db` is upgraded in place when it is
-opened. The `display` column is added, and the retired `user_names` alias table is
-dropped — an account name is fixed at creation now, so there are no former names
-to remember. Take a backup first if you might roll the binary back.
+opened. Accounts used to have an internal id and an optional display label; both
+are gone, and every key, passkey, invite, session and admin grant is rebuilt
+around the registered name. Access-rule entries and file locks in that database
+are rewritten through the same mapping, and the retired `user_names` alias table
+is dropped. Take a backup first if you might roll the binary back. Approval files
+live in Git and are not rewritten; an approval written under an old account id
+stops matching, so ask for a fresh approval.
 
 Contributor branches moved from `refs/heads/contrib/<account-id>/` to
 `refs/heads/contrib/<name>/`. Old refs stay in the repository and can still be

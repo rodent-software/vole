@@ -46,7 +46,7 @@ func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
 	for _, acct := range accounts {
 		row := adminUserRow{Account: acct}
 		if w.Sessions != nil {
-			if list, err := w.Sessions.List(acct.ID); err == nil {
+			if list, err := w.Sessions.List(acct.Name); err == nil {
 				row.Sessions = len(list)
 			}
 		}
@@ -56,9 +56,9 @@ func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
 }
 
 func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {
-	v := adminUserView{Page: w.page(r, acct.Label()), Account: acct, Error: msg}
+	v := adminUserView{Page: w.page(r, acct.Name), Account: acct, Error: msg}
 	if w.Sessions != nil {
-		v.Sessions, _ = w.Sessions.List(acct.ID)
+		v.Sessions, _ = w.Sessions.List(acct.Name)
 	}
 	return v
 }
@@ -69,7 +69,7 @@ func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *iden
 		link = base + link
 	}
 	return adminInviteView{
-		Page: w.page(r, "Invite "+acct.Label()), Account: acct,
+		Page: w.page(r, "Invite "+acct.Name), Account: acct,
 		Link: link, Expires: inv.Expires, BrowserLogin: w.enabled(),
 	}
 }
@@ -81,7 +81,7 @@ func (w *Web) adminUserPost(rw http.ResponseWriter, r *http.Request) (*identity.
 	if !ok {
 		return nil, nil, false
 	}
-	acct, err := w.Ident.Find(r.PathValue("id"))
+	acct, err := w.Ident.Find(r.PathValue("name"))
 	if err != nil {
 		w.notFound(rw, r)
 		return nil, nil, false
@@ -119,8 +119,7 @@ func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	display := strings.TrimSpace(r.PostFormValue("display"))
-	acct, inv, err := w.Ident.CreateWithInvite(name, display, w.accountID(r), 0)
+	acct, inv, err := w.Ident.CreateWithInvite(name, w.accountName(r), 0)
 	if err != nil {
 		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
 		return
@@ -133,7 +132,7 @@ func (w *Web) AdminUserPage(rw http.ResponseWriter, r *http.Request) {
 	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
 		return
 	}
-	acct, err := w.Ident.Find(r.PathValue("id"))
+	acct, err := w.Ident.Find(r.PathValue("name"))
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -147,11 +146,11 @@ func (w *Web) SetAdminUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := r.PostFormValue("admin") == "true"
-	if _, err := w.Ident.SetAdmin(acct.ID, admin, pr.account.ID); err != nil {
+	if _, err := w.Ident.SetAdmin(acct.Name, admin, pr.account.Name); err != nil {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -163,7 +162,7 @@ func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, "Type the account name exactly to confirm retirement."), http.StatusBadRequest)
 		return
 	}
-	if _, err := w.Ident.Retire(acct.ID, pr.account.ID); err != nil {
+	if _, err := w.Ident.Retire(acct.Name, pr.account.Name); err != nil {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
@@ -175,7 +174,7 @@ func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	inv, err := w.Ident.Invite(acct.ID, pr.account.ID, 0)
+	inv, err := w.Ident.Invite(acct.Name, pr.account.Name, 0)
 	if err != nil {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
@@ -193,11 +192,11 @@ func (w *Web) RevokeAdminUserSessions(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "sessions are unavailable")
 		return
 	}
-	if _, err := w.Sessions.RevokeAccount(acct.ID); err != nil {
+	if _, err := w.Sessions.RevokeAccount(acct.Name); err != nil {
 		w.serverError(rw, r, "cannot revoke sessions: "+err.Error())
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
@@ -210,9 +209,9 @@ func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, "Choose a key to remove."), http.StatusBadRequest)
 		return
 	}
-	if err := w.Ident.RemoveKey(acct.ID, fingerprint, pr.account.ID); err != nil {
+	if err := w.Ident.RemoveKey(acct.Name, fingerprint, pr.account.Name); err != nil {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
 }

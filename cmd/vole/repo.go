@@ -69,8 +69,8 @@ func cmdRepo(args []string) error {
 		if owner == "" {
 			return usageErr{msg: "--owner is required: it becomes the repository's first admin"}
 		}
-		// ACLs are keyed by account id, so the owner is resolved once here and the
-		// id is what gets stored; renaming the owner later changes nothing.
+		// ACLs are keyed by account name, so the owner is resolved once here and
+		// the name is what gets stored.
 		ownerAccount, err := st.Identity.Find(owner)
 		if err != nil {
 			return err
@@ -78,7 +78,7 @@ func cmdRepo(args []string) error {
 		if !ownerAccount.Active() {
 			return fmt.Errorf("owner %q is retired", ownerAccount.Name)
 		}
-		m, err := st.Repos.Create(f.rest[0], ownerAccount.ID, f.one("description"))
+		m, err := st.Repos.Create(f.rest[0], ownerAccount.Name, f.one("description"))
 		if err != nil {
 			return err
 		}

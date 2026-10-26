@@ -9,7 +9,6 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/session"
 )
@@ -113,7 +112,7 @@ func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "cannot begin login: "+err.Error())
 		return
 	}
-	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data, AccountID: acct.ID}, assertion); err != nil {
+	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data, Name: acct.Name}, assertion); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
 	}
 }
@@ -131,7 +130,7 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
 		return
 	}
-	acct, err := w.Ident.Find(c.AccountID)
+	acct, err := w.Ident.Find(c.Name)
 	if err != nil || !acct.Active() {
 		writeJSONError(rw, http.StatusUnauthorized, "login failed")
 		return
@@ -150,7 +149,7 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot update the passkey")
 		return
 	}
-	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	sess, err := w.Sessions.Create(acct.Name, cred.ID, r.UserAgent())
 	if err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
 		return
@@ -189,7 +188,7 @@ func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := w.beginCeremony(rw, ceremony{
-		Kind: "invite", Data: *data, AccountID: acct.ID,
+		Kind: "invite", Data: *data, Name: acct.Name,
 		InviteToken: strings.TrimSpace(body.Token),
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
@@ -210,7 +209,7 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acct, err := w.Ident.InviteAccount(c.InviteToken)
-	if err != nil || acct.ID != c.AccountID {
+	if err != nil || acct.Name != c.Name {
 		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
 		return
 	}
@@ -229,7 +228,7 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
 		return
 	}
-	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	sess, err := w.Sessions.Create(acct.Name, cred.ID, r.UserAgent())
 	if err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
 		return
@@ -262,7 +261,6 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Username string `json:"username"`
-		Display  string `json:"display"`
 	}
 	if err := decodeJSONBody(r, &body); err != nil {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
@@ -273,24 +271,13 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}
-	display := strings.TrimSpace(body.Display)
-	if err := identity.ValidateDisplay(display); err != nil {
-		writeJSONError(rw, http.StatusBadRequest, err.Error())
-		return
-	}
 	if _, err := w.Ident.Find(name); err == nil {
 		writeJSONError(rw, http.StatusConflict, "that account name is already taken")
 		return
 	}
-	accountID, err := id.New(time.Now().UTC())
-	if err != nil {
-		writeJSONError(rw, http.StatusInternalServerError, "cannot create an account")
-		return
-	}
-	// The user handle and display name are fixed now and written only when the
-	// ceremony succeeds. An abandoned registration therefore reserves neither a
-	// name nor an account.
-	user := &waUser{account: &identity.Account{ID: accountID, Name: name, Display: display, Status: "active"}}
+	// The name is the user handle, fixed now and written only when the ceremony
+	// succeeds. An abandoned registration therefore reserves no account.
+	user := &waUser{account: &identity.Account{Name: name, Status: "active"}}
 	creation, data, err := w.Auth.WA.BeginRegistration(user,
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
 	if err != nil {
@@ -298,7 +285,7 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := w.beginCeremony(rw, ceremony{
-		Kind: "register", Data: *data, AccountID: accountID, Name: name, Display: display,
+		Kind: "register", Data: *data, Name: name,
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
 	}
@@ -317,23 +304,23 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
 		return
 	}
-	user := &waUser{account: &identity.Account{ID: c.AccountID, Name: c.Name, Status: "active"}}
+	user := &waUser{account: &identity.Account{Name: c.Name, Status: "active"}}
 	cred, err := w.Auth.WA.FinishRegistration(user, c.Data, r)
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "registration failed: "+err.Error())
 		return
 	}
-	acct, err := w.Ident.CreatePasskey(c.Name, c.Display, c.AccountID, fromWebAuthn(cred, "first passkey"), "self-registration")
+	acct, err := w.Ident.CreatePasskey(c.Name, fromWebAuthn(cred, "first passkey"), "self-registration")
 	if err != nil {
 		writeJSONError(rw, http.StatusConflict, "cannot create the account: "+err.Error())
 		return
 	}
-	sess, err := w.Sessions.Create(acct.ID, cred.ID, r.UserAgent())
+	sess, err := w.Sessions.Create(acct.Name, cred.ID, r.UserAgent())
 	if err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
 		return
 	}
-	w.audit("web.register", acct.ID, acct.Name)
+	w.audit("web.register", acct.Name, acct.Name)
 	w.setSessionCookie(rw, sess)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
 }
@@ -367,14 +354,14 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	creds, err := w.Ident.Credentials(pr.account.ID)
+	creds, err := w.Ident.Credentials(pr.account.Name)
 	if err != nil {
 		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
 		return
 	}
 	var sessions []session.Session
 	if w.Sessions != nil {
-		sessions, _ = w.Sessions.List(pr.account.ID)
+		sessions, _ = w.Sessions.List(pr.account.Name)
 	}
 	w.render(rw, "account", struct {
 		Page
@@ -426,7 +413,7 @@ func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := w.beginCeremony(rw, ceremony{
-		Kind: "passkey", Data: *data, AccountID: pr.account.ID,
+		Kind: "passkey", Data: *data, Name: pr.account.Name,
 		Label: strings.TrimSpace(body.Label),
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
@@ -450,7 +437,7 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if c.Kind != "passkey" || c.AccountID != pr.account.ID {
+	if c.Kind != "passkey" || c.Name != pr.account.Name {
 		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
 		return
 	}
@@ -468,7 +455,7 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 	if label == "" {
 		label = "passkey"
 	}
-	if err := w.Ident.AddCredential(pr.account.ID, fromWebAuthn(cred, label), pr.account.Name); err != nil {
+	if err := w.Ident.AddCredential(pr.account.Name, fromWebAuthn(cred, label), pr.account.Name); err != nil {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}

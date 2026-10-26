@@ -24,7 +24,6 @@ func requestBody(head string) string {
 		`title: "Land the retry"` + "\n" +
 		"state: open\n" +
 		"author: keenan\n" +
-		"author_id: " + reqIDC + "\n" +
 		"base: main\n" +
 		"head: " + head + "\n" +
 		"created: 2026-10-22T22:00:00Z\n" +
@@ -42,7 +41,7 @@ func TestParseReadsTheDiscussion(t *testing.T) {
 	list, err := ParseRequests(map[string]string{
 		RequestsDir + "/" + reqIDA + "/request.md":                             requestBody(headSHA),
 		RequestsDir + "/" + reqIDA + "/comments/" + reqIDB + ".md":             "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nOne question.\n",
-		RequestsDir + "/" + reqIDA + "/approvals/" + reqIDD + ".md":            "---\nbase: main\nhead: " + headSHA + "\ncreated: 2026-10-22T23:10:00Z\n---\n",
+		RequestsDir + "/" + reqIDA + "/approvals/wilbur.md":                    "---\nbase: main\nhead: " + headSHA + "\ncreated: 2026-10-22T23:10:00Z\n---\n",
 		RequestsDir + "/" + reqIDA + "/comments/01M5JR2JK29KKMAA1T9MDNTRBZ.md": "---\nauthor: keenan\ncreated: 2026-10-22T23:05:00Z\n---\nEarlier.\n",
 	})
 	if err != nil {
@@ -63,7 +62,7 @@ func TestParseReadsTheDiscussion(t *testing.T) {
 	if strings.TrimSpace(req.Comments[0].Body) != "One question." {
 		t.Fatalf("body = %q", req.Comments[0].Body)
 	}
-	if len(req.Approvals) != 1 || req.Approvals[0].Principal != reqIDD {
+	if len(req.Approvals) != 1 || req.Approvals[0].Principal != "wilbur" {
 		t.Fatalf("approvals = %+v", req.Approvals)
 	}
 }

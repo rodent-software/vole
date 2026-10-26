@@ -51,13 +51,7 @@ func (w *Web) LocksPage(rw http.ResponseWriter, r *http.Request) {
 		}
 		total = len(found)
 		for _, l := range found {
-			name := l.Owner
-			if w.Ident != nil {
-				if n := w.Ident.Label(l.Owner); n != "" {
-					name = n
-				}
-			}
-			held = append(held, lockView{Path: l.Path, Owner: name, Since: l.LockedAt, Ref: l.Ref})
+			held = append(held, lockView{Path: l.Path, Owner: l.Owner, Since: l.LockedAt, Ref: l.Ref})
 		}
 		// Newest first: a lock somebody just took is the one being asked about.
 		sort.Slice(held, func(i, j int) bool { return held[i].Since.After(held[j].Since) })

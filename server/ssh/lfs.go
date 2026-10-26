@@ -16,7 +16,7 @@ import (
 // the same read rule the web and clone use — but resolved against the account
 // that owns the key, so a private repository's members can pull objects over
 // SSH while anonymous readers cannot.
-func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user, accountID string) {
+func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user string) {
 	refuse := func(format string, args ...any) {
 		req.Reply(true, nil)
 		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
@@ -47,8 +47,8 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user,
 		refuse("cannot read access rules for %s", name)
 		return
 	}
-	role := a.RoleFor(accountID)
-	canRead := a.Can(accountID, access.Read)
+	role := a.RoleFor(user)
+	canRead := a.Can(user, access.Read)
 	canMaintain := role.AtLeast(access.Maintain)
 	if op == "upload" && !canMaintain {
 		s.cfg.Log.Warn("ssh: refused lfs upload", "user", user, "repo", name, "role", role)
@@ -67,17 +67,16 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user,
 	}
 	start := time.Now()
 	t := &lfs.Transfer{
-		Store:     s.cfg.LFS,
-		Repo:      name,
-		RepoID:    m.ID,
-		AccountID: accountID,
-		CanRead:   canRead,
-		CanWrite:  canMaintain,
+		Store:    s.cfg.LFS,
+		Repo:     name,
+		RepoID:   m.ID,
+		User:     user,
+		CanRead:  canRead,
+		CanWrite: canMaintain,
 		// Releasing somebody else's lock is an admin act, the same rule a force-push
 		// follows: the alternative is a lock nobody can clear once its holder leaves.
 		IsAdmin: role.AtLeast(access.Admin),
 		Locks:   s.cfg.Locks,
-		Names:   s.cfg.Identity.Name,
 		Log:     s.cfg.Log,
 	}
 	serveErr := t.Serve(op, ch, ch)

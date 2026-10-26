@@ -67,7 +67,7 @@ func (w *Web) settingsRepo(rw http.ResponseWriter, r *http.Request) (*repo.Meta,
 		w.serverError(rw, r, "cannot read access rules: "+err.Error())
 		return nil, nil, nil, false
 	}
-	if !acl.Can(pr.account.ID, access.Admin) {
+	if !acl.Can(pr.account.Name, access.Admin) {
 		// Settings is an admin surface; a non-admin gets the same answer as a
 		// missing page rather than a reminder that the tab exists.
 		w.notFound(rw, r)
@@ -153,7 +153,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		} else {
 			acl.Default = access.None.String()
 		}
-		if err := m.SetACL(acl, pr.account.ID); err != nil {
+		if err := m.SetACL(acl, pr.account.Name); err != nil {
 			w.serverError(rw, r, "cannot save access rules: "+err.Error())
 			return
 		}
@@ -180,7 +180,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 				detail += " visibility=private"
 			}
 		}
-		w.audit("web.repo.settings", pr.account.ID, detail)
+		w.audit("web.repo.settings", pr.account.Name, detail)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
 }
@@ -232,7 +232,7 @@ func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot rename the repository: "+err.Error())
 		return
 	}
-	w.audit("web.repo.rename", pr.account.ID, m.Name+" -> "+next)
+	w.audit("web.repo.rename", pr.account.Name, m.Name+" -> "+next)
 	http.Redirect(rw, r, "/r/"+next+"/settings", http.StatusSeeOther)
 }
 
@@ -262,6 +262,6 @@ func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot delete the repository: "+err.Error())
 		return
 	}
-	w.audit("web.repo.delete", pr.account.ID, m.Name)
+	w.audit("web.repo.delete", pr.account.Name, m.Name)
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }

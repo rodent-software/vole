@@ -58,11 +58,11 @@ func newRecordFixture(t *testing.T) *recordFixture {
 		{"other", &f.otherID},
 	} {
 		_, pub := writeKey(t, filepath.Join(dir, u.name))
-		acct, err := ident.Create(u.name, "", pub, "test")
+		acct, err := ident.Create(u.name, pub, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
-		*u.into = acct.ID
+		*u.into = acct.Name
 	}
 
 	acls, err := access.Open(usersDB)
@@ -159,7 +159,7 @@ func (f *recordFixture) push(rec runs.Record) string {
 }
 
 // preReceive runs the gate for a push of the metadata branch by one account.
-func (f *recordFixture) preReceive(actor, actorID, old, new string) (int, string) {
+func (f *recordFixture) preReceive(actor, old, new string) (int, string) {
 	f.t.Helper()
 	if old == "" {
 		old = git.ZeroSHA
@@ -168,7 +168,6 @@ func (f *recordFixture) preReceive(actor, actorID, old, new string) (int, string
 	code := PreReceive(Config{
 		RepoDir: f.repo.Dir,
 		Actor:   actor,
-		ActorID: actorID,
 		UsersDB: f.usersDB,
 		RunsDB:  f.runsDB,
 		In:      strings.NewReader(old + " " + new + " " + metadata.Ref + "\n"),
@@ -184,7 +183,7 @@ func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
 	// The allowed runner reports its attempt: accepted, because it names the account
 	// that pushed it and describes the job it was leased.
 	old := f.push(f.record(1, f.runnerID))
-	if code, out := f.preReceive("runner", f.runnerID, old, f.current); code != 0 {
+	if code, out := f.preReceive(f.runnerID, old, f.current); code != 0 {
 		t.Fatalf("an allowed runner's record was refused:\n%s", out)
 	}
 
@@ -192,7 +191,7 @@ func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
 	// of its own making: whose build the host believes is the allowlist's question.
 	other := f.record(2, f.otherID)
 	old = f.push(other)
-	code, out := f.preReceive("other", f.otherID, old, f.current)
+	code, out := f.preReceive(f.otherID, old, f.current)
 	if code == 0 {
 		t.Fatalf("a non-runner's record was accepted:\n%s", out)
 	}
@@ -211,7 +210,7 @@ func TestARecordCannotBeAttributedToAnotherAccount(t *testing.T) {
 
 	rec := f.record(1, f.otherID)
 	old := f.push(rec)
-	code, out := f.preReceive("runner", f.runnerID, old, f.current)
+	code, out := f.preReceive(f.runnerID, old, f.current)
 	if code == 0 {
 		t.Fatalf("a record naming another account was accepted:\n%s", out)
 	}
@@ -241,7 +240,7 @@ func TestARecordNeedsNoSignature(t *testing.T) {
 	if err := g.UpdateRef(metadata.Ref, commit); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := f.preReceive("runner", f.runnerID, "", commit); code != 0 {
+	if code, out := f.preReceive(f.runnerID, "", commit); code != 0 {
 		t.Fatalf("an unsigned record was refused:\n%s", out)
 	}
 }
@@ -270,7 +269,7 @@ func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, out := f.preReceive("runner", f.runnerID, oldTip, edited)
+	code, out := f.preReceive(f.runnerID, oldTip, edited)
 	if code == 0 {
 		t.Fatalf("an edited record was accepted:\n%s", out)
 	}
@@ -294,7 +293,7 @@ func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
 	if err := g.UpdateRef(metadata.Ref, commit); err != nil {
 		t.Fatal(err)
 	}
-	code, out := f.preReceive("runner", f.runnerID, "", commit)
+	code, out := f.preReceive(f.runnerID, "", commit)
 	if code == 0 {
 		t.Fatalf("a record for another attempt was accepted:\n%s", out)
 	}

@@ -238,7 +238,6 @@ func TestPostReceiveRecordsThePush(t *testing.T) {
 	var out bytes.Buffer
 	code := PostReceive(Config{
 		Actor:     "keenan",
-		ActorID:   "01ACCOUNT",
 		AuditPath: audit,
 		SpoolDir:  filepath.Join(dir, "spool"),
 		RepoDir:   repoDir,
@@ -256,7 +255,7 @@ func TestPostReceiveRecordsThePush(t *testing.T) {
 	}
 	got := string(line)
 	for _, want := range []string{
-		"push refs/heads/main none -> ", "by keenan (01ACCOUNT) in demo",
+		"push refs/heads/main none -> ", "by keenan in demo",
 		"push refs/heads/gone ", "-> none",
 	} {
 		if !strings.Contains(got, want) {

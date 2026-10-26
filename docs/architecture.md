@@ -16,10 +16,9 @@ Vole uses one rule everywhere:
 > A credential proves which account you are. Vole checks every change before
 > accepting it, and records the decision in `data/audit.log`.
 
-There are two credentials, and they resolve to the same account: a **name** fixed
-at creation, which contributor branches and metadata authors are written with, and
-an internal **id**, which access rules and approval files are keyed by. A
-**display name** is a third, purely presentational label that anyone may change.
+There are two credentials, and they resolve to the same account: the **name**
+fixed at creation. Contributor branches and metadata authors are written with it,
+and access rules, approval files, locks and CI records are keyed by it.
 
 - an **SSH key** for Git over SSH, administration, and CI;
 - a **passkey** for browser sessions.
@@ -76,7 +75,7 @@ issues/<ulid>/issue.md
 issues/<ulid>/comments/<ulid>.md
 requests/<ulid>/request.md
 requests/<ulid>/comments/<ulid>.md
-requests/<ulid>/approvals/<account-id>.md
+requests/<ulid>/approvals/<account-name>.md
 releases/<tag>/<artifact>
 runs/<run-id>/<attempt>/...
 ```

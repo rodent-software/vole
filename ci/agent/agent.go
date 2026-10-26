@@ -125,11 +125,9 @@ type runnerReply struct {
 	Run   *runnerJob `json:"run,omitempty"`
 	OK    bool       `json:"ok"`
 	Lease int        `json:"lease,omitempty"`
-	// The account this session authenticated as and the fingerprints of its keys,
-	// which is how a runner finds out before it starts work whether the key it will
-	// sign with is one the server will accept.
-	Account string `json:"account,omitempty"`
-	Name    string `json:"name,omitempty"`
+	// The account name this session authenticated as, so a runner can say whose
+	// results it reports.
+	Name string `json:"name,omitempty"`
 	// Repos are the repositories this account may run jobs for. A runner answers the
 	// "ping" with these so a --repos filter can be checked against them at startup:
 	// a filter that matches nothing would otherwise look exactly like a quiet instance.
@@ -258,7 +256,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err := checkRepoFilter(opts.Repos, who); err != nil {
 		return err
 	}
-	sess.account, sess.name = who.Account, who.Name
+	sess.name = who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
 	sess.cacheRoot, sess.cacheMax, sess.cacheReuse = cacheRoot, cacheMax, !opts.NoCache
 	if opts.NoCache {
@@ -325,10 +323,9 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
-	// account is the account id the server resolved from the connection. A record
+	// name is the account the server resolved from the connection. A record
 	// names it, and the gate refuses a record whose signer is not the pusher.
-	account string
-	name    string
+	name string
 	// repos is the --repos filter, sent with every lease. It is what the operator
 	// asked for, not the effective list: the server intersects it with the grant on
 	// each request, so an allowlist edit takes effect without a restart.
@@ -612,7 +609,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
-		Signer: s.account, Artifacts: artifacts,
+		Signer: s.name, Artifacts: artifacts,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess
 		// and a platform quirk for a fact the binary already knows.

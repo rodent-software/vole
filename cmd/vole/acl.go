@@ -93,17 +93,7 @@ func cmdACL(args []string) error {
 		fmt.Printf("repo:    %s (%s)\n", m.Name, vis)
 		fmt.Printf("default: %s\n", a.Default)
 		for _, p := range a.Principals() {
-			// Entries are account ids; render the fixed name beside them — with the
-			// display label when there is one — so the list is readable without
-			// decoding ULIDs by hand.
-			name := p
-			if a2, err := st.Identity.Find(p); err == nil {
-				name = a2.Name
-				if a2.Display != "" {
-					name = a2.Display + " (" + a2.Name + ")"
-				}
-			}
-			fmt.Printf("  %-16s %-28s %s\n", name, p, a.Entries[p])
+			fmt.Printf("  %-32s %s\n", p, a.Entries[p])
 		}
 		if len(a.Protected) > 0 {
 			fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
@@ -113,11 +103,7 @@ func cmdACL(args []string) error {
 		if len(a.Runners) == 0 {
 			fmt.Println("runners: none named (admins may report CI results)")
 		} else {
-			names := make([]string, 0, len(a.Runners))
-			for _, r := range a.Runners {
-				names = append(names, st.Identity.Label(r)+" ("+r+")")
-			}
-			fmt.Printf("runners: %s (admins too)\n", strings.Join(names, ", "))
+			fmt.Printf("runners: %s (admins too)\n", strings.Join(a.Runners, ", "))
 		}
 		return nil
 
@@ -133,7 +119,7 @@ func cmdACL(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := a.SetEntry(account.ID, role.String()); err != nil {
+		if err := a.SetEntry(account.Name, role.String()); err != nil {
 			return err
 		}
 		if err := m.SetACL(a, os.Getenv("USER")); err != nil {
@@ -297,17 +283,17 @@ func cmdACL(args []string) error {
 	return usagef("unknown acl subcommand %q", sub)
 }
 
-// runnerAccount resolves a name or id to an account id, refusing an unknown one
+// runnerAccount resolves an account name, refusing an unknown one
 // rather than writing a typo that silently permits nobody.
 func runnerAccount(st *forge.Instance, name string) (string, error) {
 	if name == "" {
-		return "", usagef("a runner needs an account name or id")
+		return "", usagef("a runner needs an account name")
 	}
 	account, err := st.Identity.Find(name)
 	if err != nil {
 		return "", err
 	}
-	return account.ID, nil
+	return account.Name, nil
 }
 
 // printRunners renders the allowlist as names with ids, and says what an empty list
@@ -315,7 +301,7 @@ func runnerAccount(st *forge.Instance, name string) (string, error) {
 // count".
 func printRunners(st *forge.Instance, a *access.ACL, repo string) {
 	for _, r := range a.Runners {
-		fmt.Printf("runner %-28s %s\n", r, st.Identity.Label(r))
+		fmt.Printf("runner %s\n", r)
 	}
 	if len(a.Runners) > 0 {
 		fmt.Println("(admins may also report CI results)")
@@ -324,7 +310,7 @@ func printRunners(st *forge.Instance, a *access.ACL, repo string) {
 	fmt.Printf("runners: none named; only admins may report CI results for %s\n", repo)
 	for _, p := range a.Principals() {
 		if a.CanReport(p) {
-			fmt.Printf("  admin        %-28s %s\n", p, st.Identity.Label(p))
+			fmt.Printf("  admin        %s\n", p)
 		}
 	}
 }

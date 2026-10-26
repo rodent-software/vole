@@ -102,8 +102,8 @@ func cmdChange(args []string) error {
 		author = who.Name
 	}
 	noPush := f.has("no-push")
-	// Approvals are keyed by account id, so `approve --as` still needs the id for
-	// a name. The roster is one SSH verb away, on the same key.
+	// `approve --as` names another account, so it must be on the roster. The
+	// roster is one SSH verb away, on the same key.
 	ros, rosterErr := client.LoadRoster(c.Repo.Dir, c.Remote)
 
 	switch sub {
@@ -130,7 +130,7 @@ func cmdChange(args []string) error {
 		if whoErr != nil {
 			return fmt.Errorf("cannot resolve your account for a change request: %w", whoErr)
 		}
-		r, err := metadata.NewRequest(title, body, author, who.ID, base, head, time.Now())
+		r, err := metadata.NewRequest(title, body, author, base, head, time.Now())
 		if err != nil {
 			return err
 		}
@@ -308,11 +308,7 @@ func cmdChange(args []string) error {
 			if a.Head == r.Head && a.Base == r.Base {
 				mark = "current"
 			}
-			who := a.Principal
-			if ros != nil {
-				who = ros.NameFor(a.Principal)
-			}
-			fmt.Printf("approved: %s (%s, head %s)\n", who, mark, format.ID(a.Head))
+			fmt.Printf("approved: %s (%s, head %s)\n", a.Principal, mark, format.ID(a.Head))
 		}
 		if strings.TrimSpace(r.Description) != "" {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
@@ -369,9 +365,8 @@ func cmdChange(args []string) error {
 		if rosterErr != nil {
 			return rosterErr
 		}
-		principalID, err := ros.IDFor(principal)
-		if err != nil {
-			return err
+		if !ros.Has(principal) {
+			return fmt.Errorf("no active account %q in the instance roster (see `vole admin user list` on the server)", principal)
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
@@ -380,7 +375,7 @@ func cmdChange(args []string) error {
 		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principalID, time.Now(), principal)
+			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principal, time.Now(), principal)
 			return uerr
 		}
 		if err := reapply(); err != nil {

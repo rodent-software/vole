@@ -480,7 +480,7 @@ func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, er
 // that went away without closing cleanly — readers apply their own freshness window.
 type Session struct {
 	ID        string
-	Account   string
+	Name      string
 	Repo      string
 	RunID     string
 	Connected time.Time
@@ -497,7 +497,7 @@ type Session struct {
 // the paths that have no opinion (a heartbeat, the row created at connect) do not
 // erase what a lease request recorded. An empty but non-nil list clears them, which is
 // a runner that reported itself as unlabelled.
-func (s *Store) TouchSession(session, account string, labels []string, now time.Time) error {
+func (s *Store) TouchSession(session, name string, labels []string, now time.Time) error {
 	var encoded any // nil means "leave it alone"
 	if labels != nil {
 		b, err := json.Marshal(labels)
@@ -510,7 +510,7 @@ func (s *Store) TouchSession(session, account string, labels []string, now time.
 		VALUES (?,?,COALESCE(?, '[]'),?,?)
 		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
 		  labels = COALESCE(?, runner_sessions.labels)`,
-		session, account, encoded, now.Unix(), now.Unix(), encoded)
+		session, name, encoded, now.Unix(), now.Unix(), encoded)
 	return err
 }
 
@@ -551,7 +551,7 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 		var ses Session
 		var labels string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Account, &ses.Repo, &ses.RunID, &labels, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &connected, &seen); err != nil {
 			return nil, err
 		}
 		if labels != "" {

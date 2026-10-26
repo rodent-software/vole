@@ -15,17 +15,16 @@ import (
 )
 
 func whoamiUsage() string {
-	return `usage: vole whoami [--id] [--remote <name>]
+	return `usage: vole whoami [--remote <name>]
 
 Asks the instance which account the SSH key you push with belongs to. That
 mapping exists only on the instance; git config holds a name somebody typed.
 
-  --id       print the stable account id instead of the name
   --remote   the remote naming the instance (name or ssh:// URL); default origin`
 }
 
 func cmdWhoami(args []string) error {
-	f, err := parseFlags(args, flagSpec{long: "id", boolean: true}, flagSpec{long: "remote"})
+	f, err := parseFlags(args, flagSpec{long: "remote"})
 	if err != nil {
 		return err
 	}
@@ -47,10 +46,6 @@ func cmdWhoami(args []string) error {
 	a, err := client.AskIdentity(dir, remote)
 	if err != nil {
 		return err
-	}
-	if f.has("id") {
-		fmt.Println(a.ID)
-		return nil
 	}
 	fmt.Println(a.Name)
 	return nil

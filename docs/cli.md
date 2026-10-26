@@ -54,31 +54,30 @@ The pre-admin spellings `vole user`, `vole repo`, `vole acl`, `vole index` and
 ### Users
 
 ```sh
-vole admin user create [--key <file|->] [--display <label>] <name>
-vole admin user invite <name|id>
-vole admin user credentials <name|id>
-vole admin user rm-credential <name|id> <credential-id>
-vole admin user sessions <name|id>
-vole admin user revoke-sessions [--all | <name|id>]
-vole admin user add-key --key <file|-> <name|id>
-vole admin user rm-key <name|id> <fingerprint>
-vole admin user display <name|id> <display-name>
-vole admin user retire <name|id>
-vole admin user grant-admin <name|id>
-vole admin user revoke-admin <name|id>
-vole admin user show <name|id>
+vole admin user create [--key <file|->] <name>
+vole admin user invite <name>
+vole admin user credentials <name>
+vole admin user rm-credential <name> <credential-id>
+vole admin user sessions <name>
+vole admin user revoke-sessions [--all | <name>]
+vole admin user add-key --key <file|-> <name>
+vole admin user rm-key <name> <fingerprint>
+vole admin user retire <name>
+vole admin user grant-admin <name>
+vole admin user revoke-admin <name>
+vole admin user show <name>
 vole admin user list
 vole admin user backup <path>
-vole whoami [--id] [--remote <name>]
+vole whoami [--remote <name>]
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
 link. `user invite` issues a fresh link for an existing account. `user backup`
 writes a file on the host, so it is local-only.
 
-`--display` sets an optional human-friendly label; `vole admin user display`
-changes or clears it later. The account name cannot be changed: it is the folder a
-contributor's branches live under, so it is fixed at creation and never reissued.
+The account name is the only identifier an account has. It cannot be changed: it
+is the folder a contributor's branches live under, so it is fixed at creation and
+never reissued.
 
 ### Repositories
 
