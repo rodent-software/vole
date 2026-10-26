@@ -68,7 +68,6 @@ func TestPageSection(t *testing.T) {
 		"/":              "repos",
 		"/r/demo":        "repos",
 		"/r/demo/issues": "repos",
-		"/runners":       "runners",
 		"/activity":      "activity",
 		"/repos/new":     "repos",
 		"/users":         "users",

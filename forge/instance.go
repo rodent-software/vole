@@ -20,21 +20,23 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
 )
 
 // Instance is the state a running or administered Vole instance owns.
 type Instance struct {
-	Cfg      *config.Config
-	Repos    *repo.Store
-	Identity *identity.Store
-	Sessions *session.Store
-	Index    *index.Store
-	Runs     *runs.Store
-	ACLs     *access.Store
-	Locks    *lfs.LockStore
-	LFS      *lfs.Store
+	Cfg       *config.Config
+	Repos     *repo.Store
+	Identity  *identity.Store
+	Sessions  *session.Store
+	Index     *index.Store
+	Runs      *runs.Store
+	ACLs      *access.Store
+	Locks     *lfs.LockStore
+	LFS       *lfs.Store
+	PageViews *pageview.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
 	// Open, so a caller that logs startup can say so.
@@ -109,6 +111,16 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, err
 	}
+	views, err := pageview.Open(cfg.UsersDB())
+	if err != nil {
+		lk.Close()
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		sessions.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open page views: %w", err)
+	}
 
 	return &Instance{
 		Cfg:          cfg,
@@ -120,6 +132,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ACLs:         acls,
 		Locks:        lk,
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
+		PageViews:    views,
 		ImportedACLs: imported,
 	}, nil
 }
@@ -144,6 +157,7 @@ func (i *Instance) Close() error {
 	}
 	var err error
 	for _, closeFn := range []func() error{
+		i.PageViews.Close,
 		i.Locks.Close,
 		i.ACLs.Close,
 		i.Runs.Close,

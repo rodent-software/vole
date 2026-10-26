@@ -9,7 +9,7 @@ These are the tasks that keep an instance healthy.
 Back up the instance state:
 
 ```sh
-vole admin account backup backup/users.db       # accounts, keys, passkeys, sessions, rules, locks
+vole admin account backup backup/users.db       # accounts, keys, sessions, rules, locks, views
 cp data/ssh_host_ed25519_key backup/           # the SSH host key
 cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
@@ -110,6 +110,9 @@ repository's `vole` branch.
   admins can run it, and every admin command is audited.
 - Private repositories return `404` on the web and over HTTP, so visitors cannot
   confirm that they exist.
+- Page-view metrics are daily totals keyed by account, plus one anonymous total.
+  They store no path, address, referrer, or user agent; the admin-only status
+  page uses them only to show how much the instance is read.
 - Vole can obtain and renew TLS certificates itself when `https_addr` is set;
   otherwise put it behind a proxy that terminates TLS and keeps the `Host`
   header, so site routing still works. See

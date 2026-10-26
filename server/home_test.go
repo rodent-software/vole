@@ -48,14 +48,14 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 
 	_, body := f.get("/")
 	for _, want := range []string{
-		`class="topbar"`, `class="topnav"`, `href="/runners"`, `href="/activity"`,
+		`class="topbar"`, `class="topnav"`, `href="/activity"`,
 		`class="topsearch"`, `name="q"`, `href="/login"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Repositories</a>`} {
+	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Repositories</a>`, `href="/runners"`, `href="/status"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("home still has %q:\n%s", unwanted, body)
 		}
@@ -63,10 +63,21 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 
 	_, cookie := f.browserSession(t, f.ownerID)
 	_, body = f.browserGet(t, "/", cookie)
-	for _, want := range []string{`class="account-menu"`, `class="account-pop"`, `href="/account"`, `href="/status"`, `action="/logout"`} {
+	for _, want := range []string{`class="account-menu"`, `class="account-pop"`, `href="/account"`, `action="/logout"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("signed-in top bar is missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, `href="/status"`) {
+		t.Fatalf("non-admin sees the Status link:\n%s", body)
+	}
+
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, body = f.browserGet(t, "/", cookie)
+	if !strings.Contains(body, `href="/status"`) {
+		t.Fatalf("instance admin does not see the Status link:\n%s", body)
 	}
 }
 

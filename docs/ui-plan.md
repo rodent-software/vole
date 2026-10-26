@@ -20,17 +20,16 @@ deliberately rather than by drift.
   Handlers answer a fragment when `HX-Request: true` and a redirect otherwise.
 - **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
   type, radius, and spacing in tokens so a real identity is a token swap.
-- **Single tenant.** No organisation/workspace switcher. The global bar has two
-  destinations, plus the account menu; the repository owns its own horizontal
-  tabs.
+- **Single tenant.** No organisation/workspace switcher. The global bar has one
+  public destination, plus the account menu; the repository owns its own
+  horizontal tabs.
 
 ## Navigation model
 
-Global bar (slim): `vole` · `Runners` · `Activity` · search · account menu. The
-wordmark is home, so there is no separate Repositories link. The account menu
-carries Account, Admin for instance admins, Status, and Sign out; the current
-destination is marked. Search is a field on wide screens and takes its own row
-on narrow ones.
+Global bar (slim): `vole` · `Activity` · search · account menu. The wordmark is
+home, so there is no separate Repositories link. The account menu carries
+Account, Status for instance admins, and Sign out; the current destination is
+marked. Search is a field on wide screens and takes its own row on narrow ones.
 
 Repository header: the repository name and its short description sit above the
 tabs at the home-page header scale, with a lock for a private repository or a
@@ -40,8 +39,8 @@ the tabs, not the page, are the navigation. The tabs are:
 `Overview` · `Activity` · `Code` · `Issues` · `Change requests` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
-destinations; here the repository has seven and the global bar has two, and they
-fit on one row at desktop widths. On narrow screens the tab row scrolls
+destinations; here the repository has several and the global bar has one, and
+they fit on one row at desktop widths. On narrow screens the tab row scrolls
 horizontally rather than collapsing into a menu.
 
 Every tab opens with the same page header: a title and one-line summary on the
@@ -67,7 +66,6 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — repository list (`/`)
 - done — sign-in, registration, enrollment link
 - done — account (name, keys, passkeys, sessions)
-- done — runners and queue
 - done — styled 404 page everywhere, including missing detail resources and
   download paths
 - done — styled 500 page everywhere; a handler panic before the first byte is
@@ -82,7 +80,11 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   type filter, and 50-event pages
 - done — instance admin: repository creation and access rules, accounts,
   enrollment links, admin grants, keys, and sessions
-- done — health/status page at `/status`; `/healthz` stays the plain-text probe
+- done — instance-admin status page at `/status` with storage and filesystem
+  usage, LFS/log/artifact breakdowns, page-view and unique-user counts, runner
+  presence and queue depth, and an effective configuration summary. The page is
+  split into Overview, Storage, Runners, and Configuration tabs; `/healthz` stays
+  the plain-text probe and old `/runners` links redirect to the Runners tab.
 
 ### Repository
 

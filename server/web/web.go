@@ -24,6 +24,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/internal/format"
@@ -37,6 +38,7 @@ type Web struct {
 	Runs       *runs.Store
 	LFS        *lfs.Store
 	Locks      *lfs.LockStore
+	PageViews  *pageview.Store
 	Cfg        *config.Config
 	Tmpl       *template.Template
 	Auth       *Auth
@@ -61,6 +63,9 @@ type Web struct {
 	devAccount *identity.Account
 	devSess    *session.Session
 	devMu      sync.Mutex
+
+	// statusCache holds the last filesystem walk shown on the status page.
+	statusCache statusCache
 }
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
@@ -182,8 +187,6 @@ func pageSection(path string) string {
 	switch {
 	case path == "/" || path == "/repos/new" || strings.HasPrefix(path, "/r/"):
 		return "repos"
-	case strings.HasPrefix(path, "/runners"):
-		return "runners"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"
 	case path == "/users" || strings.HasPrefix(path, "/users/"):

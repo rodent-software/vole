@@ -16,7 +16,6 @@
 <header class="topbar">
   <a class="brand" href="/" aria-label="Vole home"><span class="mark" aria-hidden="true">v</span>vole</a>
   <nav class="topnav" aria-label="Global">
-    <a class="{{if eq .Section "runners"}}active{{end}}" href="/runners"{{if eq .Section "runners"}} aria-current="page"{{end}}>{{icon "server"}}Runners</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Accounts</a>{{end}}
   </nav>
@@ -33,7 +32,7 @@
       </summary>
       <div class="account-pop">
         <a href="/account">{{icon "user"}}Account</a>
-        <a href="/status">{{icon "info"}}Status</a>
+        {{if .InstanceAdmin}}<a href="/status">{{icon "info"}}Status</a>{{end}}
         <div class="account-sep"></div>
         <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Sign out</button></form>
       </div>

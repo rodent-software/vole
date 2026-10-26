@@ -101,15 +101,22 @@ func (w *Web) principal(r *http.Request) *principal {
 type statusWriter struct {
 	http.ResponseWriter
 	wroteHeader bool
+	status      int
 }
 
 func (s *statusWriter) WriteHeader(code int) {
+	if !s.wroteHeader {
+		s.status = code
+	}
 	s.wroteHeader = true
 	s.ResponseWriter.WriteHeader(code)
 }
 
 func (s *statusWriter) Write(b []byte) (int, error) {
-	s.wroteHeader = true
+	if !s.wroteHeader {
+		s.wroteHeader = true
+		s.status = http.StatusOK
+	}
 	return s.ResponseWriter.Write(b)
 }
 
@@ -168,7 +175,31 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			w.serverError(sw, r, "")
 		}()
 		next.ServeHTTP(sw, r)
+		w.recordPageView(r, sw)
 	})
+}
+
+// recordPageView counts a successfully rendered HTML page. Static files, Git
+// traffic, redirects, HTMX fragments and the status page itself are excluded, so
+// the metric follows reading rather than polling or asset loads. It is
+// best-effort: analytics must never turn a page into an error.
+func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
+	if w.PageViews == nil || r.Method != http.MethodGet || sw.status != http.StatusOK {
+		return
+	}
+	if r.Header.Get("HX-Request") == "true" || r.URL.Path == "/status" {
+		return
+	}
+	if !strings.HasPrefix(sw.Header().Get("Content-Type"), "text/html") {
+		return
+	}
+	account := ""
+	if pr := w.principal(r); pr != nil {
+		account = pr.account.Name
+	}
+	if err := w.PageViews.Record(account, time.Now().UTC()); err != nil && w.Logger != nil {
+		w.Logger("page view: %v", err)
+	}
 }
 
 // sessionFromCookie returns the first valid session cookie and the name it came

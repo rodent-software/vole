@@ -1,95 +1,364 @@
 package web
 
-// The status page is the human view of what /healthz answers for a probe: the
-// stores are open, the queue is readable, and a runner has been seen recently.
-// It exposes counts, never repository contents.
+// The status page reports how much disk the instance uses, what the LFS pool
+// contains, and whether people are reading it. It exposes counts and sizes, never
+// repository contents; /healthz remains the separate liveness probe.
 
 import (
 	"fmt"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
+
+	"github.com/rodent-software/vole/forge/pageview"
+	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/internal/storage"
 )
 
-type statusCheck struct {
-	Name   string
-	State  string // ok, warn, fail
-	Detail string
+const statusStatsTTL = 30 * time.Second
+
+type statusObjectCount struct {
+	Objects int
+	Bytes   int64
+}
+
+type statusStorageView struct {
+	Used       int64
+	Files      int
+	Categories []storage.Category
+	Disk       storage.Disk
+	DiskErr    string
+	Err        string
+	Measured   time.Time
+}
+
+type statusLFSView struct {
+	Total     statusObjectCount
+	Logs      statusObjectCount
+	Artifacts statusObjectCount
+	Other     statusObjectCount
+	Err       string
+	Disabled  bool
+}
+
+type statusViewsView struct {
+	Today    pageview.Count
+	Week     pageview.Count
+	Month    pageview.Count
+	Err      string
+	Disabled bool
+}
+
+type statusSetting struct {
+	Key   string
+	Value string
+	Note  string
+	Warn  bool
+}
+
+type statusSettingGroup struct {
+	Name     string
+	Settings []statusSetting
+}
+
+type statusConfigView struct {
+	Path   string
+	Loaded bool
+	Groups []statusSettingGroup
+}
+
+// statusCache keeps the filesystem walks off the request path when somebody
+// refreshes the status page repeatedly. Page-view counters are cheap to query and
+// are not cached.
+type statusCache struct {
+	mu         sync.Mutex
+	at         time.Time
+	storage    storage.Stats
+	storageErr error
+	lfs        statusLFSView
 }
 
 func (w *Web) StatusPage(rw http.ResponseWriter, r *http.Request) {
+	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
+		return
+	}
+	tab := statusTab(r.URL.Query().Get("tab"))
 	view := struct {
 		Page
-		Checks  []statusCheck
-		Healthy bool
-		Users   int
-		Repos   int
-		Queued  int
-		Running int
-		Runners int
-		Started time.Time
-	}{Page: w.page(r, "Status"), Started: w.Started}
-	healthy := true
-	add := func(name, state, detail string) {
-		if state == "fail" {
-			healthy = false
+		Tab            string
+		Accounts       int
+		Repos          int
+		Queued         int
+		Running        int
+		Runners        int
+		Started        time.Time
+		Storage        statusStorageView
+		LFS            statusLFSView
+		Views          statusViewsView
+		RunnerErr      string
+		RunnerSessions []runnerView
+		RunnerQueue    []queueView
+		RunnerWindow   string
+		Config         *statusConfigView
+	}{Page: w.page(r, "Status"), Tab: tab, Started: w.Started}
+
+	if tab == "overview" {
+		if w.Ident != nil {
+			view.Accounts = w.Ident.Snapshot().Count
 		}
-		view.Checks = append(view.Checks, statusCheck{Name: name, State: state, Detail: detail})
+		if w.Repos != nil {
+			if repos, err := w.Repos.List(); err == nil {
+				view.Repos = len(repos)
+			}
+		}
+		sessions, queue, runnerProblems := w.runnerStatus()
+		view.RunnerSessions, view.RunnerQueue = sessions, queue
+		view.RunnerWindow = presenceWindow.String()
+		view.RunnerErr = strings.Join(runnerProblems, "; ")
+		view.Runners = len(sessions)
+		for _, depth := range queue {
+			view.Queued += depth.Queued
+			view.Running += depth.Running
+		}
+
+		if w.PageViews != nil {
+			stats, err := w.PageViews.Stats(time.Now().UTC())
+			view.Views = statusViewsView{Today: stats.Today, Week: stats.Week, Month: stats.Month}
+			if err != nil {
+				view.Views.Err = err.Error()
+			}
+		} else {
+			view.Views.Disabled = true
+		}
+	}
+	if tab == "storage" || tab == "overview" {
+		if w.Cfg != nil {
+			st, err, lfs := w.instanceStats()
+			view.Storage = statusStorageView{
+				Used: st.Bytes, Files: st.Files, Disk: st.Disk, DiskErr: st.DiskErr,
+				Measured: st.Measured,
+			}
+			if err != nil {
+				view.Storage.Err = err.Error()
+			}
+			for _, c := range st.Categories {
+				if c.Bytes > 0 || c.Files > 0 {
+					view.Storage.Categories = append(view.Storage.Categories, c)
+				}
+			}
+			view.LFS = lfs
+		}
+	}
+	if tab == "runners" {
+		sessions, queue, runnerProblems := w.runnerStatus()
+		view.RunnerSessions, view.RunnerQueue = sessions, queue
+		view.RunnerWindow = presenceWindow.String()
+		view.RunnerErr = strings.Join(runnerProblems, "; ")
+	}
+	// Configuration is host-level detail. The page is instance-admin only, so it
+	// can show the effective values; the file itself may be package-owned and is
+	// never edited here.
+	if tab == "configuration" && w.Cfg != nil {
+		view.Config = w.statusConfig()
+	}
+	w.render(rw, "status", view, 0)
+}
+
+func statusTab(raw string) string {
+	switch raw {
+	case "storage", "runners", "configuration":
+		return raw
+	default:
+		return "overview"
+	}
+}
+
+func (w *Web) instanceStats() (storage.Stats, error, statusLFSView) {
+	c := &w.statusCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < statusStatsTTL {
+		return c.storage, c.storageErr, c.lfs
+	}
+	st, err := storage.Measure(w.Cfg.DataDir)
+	c.storage, c.storageErr = st, err
+	c.lfs = w.lfsUsage()
+	c.at = time.Now()
+	return c.storage, c.storageErr, c.lfs
+}
+
+// lfsUsage classifies the object pool by what the run queue says produced each
+// object. The pool itself is the only source of sizes: a stale run row must not
+// make the storage numbers disagree with the files on disk.
+func (w *Web) lfsUsage() statusLFSView {
+	var v statusLFSView
+	if w.LFS == nil {
+		v.Disabled = true
+		return v
+	}
+	logs, artifacts := map[string]bool{}, map[string]bool{}
+	var problems []string
+	if w.Runs != nil {
+		logOIDs, err := w.Runs.LogOIDs()
+		if err != nil {
+			problems = append(problems, "run logs: "+err.Error())
+		} else {
+			logs = objectSet(logOIDs)
+		}
+		artifactOIDs, err := w.Runs.ArtifactOIDs()
+		if err != nil {
+			problems = append(problems, "run artifacts: "+err.Error())
+		} else {
+			artifacts = objectSet(artifactOIDs)
+		}
+	}
+	err := w.LFS.Walk(func(oid string, size int64) error {
+		v.Total.Objects++
+		v.Total.Bytes += size
+		switch {
+		case logs[oid]:
+			v.Logs.Objects++
+			v.Logs.Bytes += size
+		case artifacts[oid]:
+			v.Artifacts.Objects++
+			v.Artifacts.Bytes += size
+		default:
+			v.Other.Objects++
+			v.Other.Bytes += size
+		}
+		return nil
+	})
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	v.Err = strings.Join(problems, "; ")
+	return v
+}
+
+func objectSet(refs map[string][]string) map[string]bool {
+	set := make(map[string]bool)
+	for _, oids := range refs {
+		for _, oid := range oids {
+			if oid != "" {
+				set[oid] = true
+			}
+		}
+	}
+	return set
+}
+
+func (w *Web) statusConfig() *statusConfigView {
+	cfg := w.Cfg
+	v := &statusConfigView{Path: cfg.Path, Loaded: cfg.Loaded}
+
+	loginDisabled := w.Auth == nil || !w.Auth.Enabled()
+	publicNote := ""
+	if loginDisabled && w.Auth != nil {
+		publicNote = w.Auth.Disabled
+	}
+	registrationNote := ""
+	if cfg.OpenRegistration && loginDisabled {
+		registrationNote = "inactive while browser sign-in is disabled"
+	}
+	instanceNameNote := ""
+	if strings.TrimSpace(cfg.InstanceName) == "" {
+		instanceNameNote = "default: Vole"
+	}
+	instanceTaglineNote := ""
+	if strings.TrimSpace(cfg.InstanceTagline) == "" {
+		instanceTaglineNote = "built-in tagline"
 	}
 
-	if w.Ident != nil {
-		view.Users = w.Ident.Snapshot().Count
-		add("identity", "ok", fmt.Sprintf("%d active account(s)", view.Users))
-	} else {
-		add("identity", "fail", "identity store is not wired")
+	devLogin := statusSetting{Key: "dev_login", Value: "off"}
+	if strings.TrimSpace(cfg.DevLogin) != "" {
+		devLogin.Value = cfg.DevLogin
+		devLogin.Note = "development-only sign-in"
+		devLogin.Warn = true
 	}
-	if w.Repos != nil {
-		if repos, err := w.Repos.List(); err == nil {
-			view.Repos = len(repos)
-			add("repositories", "ok", fmt.Sprintf("%d repository(s)", view.Repos))
-		} else {
-			add("repositories", "fail", err.Error())
-		}
-	} else {
-		add("repositories", "fail", "repository store is not wired")
+
+	httpsNote := ""
+	if strings.TrimSpace(cfg.HTTPSAddr) == "" {
+		httpsNote = "automatic HTTPS disabled"
 	}
-	if w.Index != nil {
-		if repos, err := w.Index.List(); err == nil {
-			add("index", "ok", fmt.Sprintf("%d indexed repository(s)", len(repos)))
-		} else {
-			add("index", "fail", err.Error())
-		}
-	} else {
-		add("index", "fail", "index store is not wired")
+	acmeDomainsNote := ""
+	if len(cfg.ACMEDomains) == 0 {
+		acmeDomainsNote = "derived from public_url"
 	}
-	if w.Runs != nil {
-		if queue, err := w.Runs.QueueByRepo(); err == nil {
-			for _, depth := range queue {
-				view.Queued += depth.Queued
-				view.Running += depth.Running
-			}
-			add("queue", "ok", fmt.Sprintf("%d queued · %d running", view.Queued, view.Running))
-		} else {
-			add("queue", "fail", err.Error())
-		}
-		if sessions, err := w.Runs.Sessions(time.Now().UTC().Add(-presenceWindow)); err == nil {
-			view.Runners = len(sessions)
-			state := "ok"
-			if view.Runners == 0 {
-				state = "warn"
-			}
-			add("runners", state, fmt.Sprintf("%d seen in the last %s", view.Runners, presenceWindow))
-		} else {
-			add("runners", "fail", err.Error())
-		}
-	} else {
-		add("queue", "fail", "run queue is not wired")
-		add("runners", "fail", "run queue is not wired")
+	acmeCacheNote := ""
+	if strings.TrimSpace(cfg.ACMECacheDir) == "" {
+		acmeCacheNote = "derived from data_dir"
 	}
-	if w.LFS != nil {
-		add("objects", "ok", "LFS object store is available")
-	} else {
-		add("objects", "warn", "LFS object store is disabled")
+	pagesNote := ""
+	if strings.TrimSpace(cfg.PagesDomain) == "" {
+		pagesNote = "sites disabled"
 	}
-	view.Healthy = healthy
-	w.render(rw, "status", view, 0)
+	jobsNote := ""
+	if cfg.MaxJobsPerRepo == 0 {
+		jobsNote = "unlimited"
+	}
+	leaseNote := ""
+	if cfg.LeaseSeconds <= 0 {
+		leaseNote = "default"
+	}
+	lfsWarnNote := ""
+	if cfg.LFSWarnBytes == 0 {
+		lfsWarnNote = "warning disabled"
+	}
+
+	v.Groups = []statusSettingGroup{
+		{Name: "Instance and access", Settings: []statusSetting{
+			configSetting("instance_name", cfg.InstanceName, instanceNameNote),
+			configSetting("instance_tagline", cfg.InstanceTagline, instanceTaglineNote),
+			configSetting("public_url", cfg.PublicURL, publicNote),
+			configSetting("open_registration", yesNo(cfg.OpenRegistration), registrationNote),
+			configSetting("open_registration_role", cfg.OpenRegistrationRole, ""),
+			devLogin,
+		}},
+		{Name: "Listeners and TLS", Settings: []statusSetting{
+			configSetting("http_addr", cfg.HTTPAddr, ""),
+			configSetting("https_addr", cfg.HTTPSAddr, httpsNote),
+			configSetting("ssh_addr", cfg.SSHAddr, ""),
+			configSetting("acme_email", cfg.ACMEEmail, ""),
+			configSetting("acme_domains", strings.Join(cfg.ACMEDomains, ", "), acmeDomainsNote),
+			configSetting("acme_cache_dir", cfg.ACMECachePath(), acmeCacheNote),
+			configSetting("acme_directory_url", cfg.ACMEDirectoryURL, ""),
+		}},
+		{Name: "Storage and push limits", Settings: []statusSetting{
+			configSetting("data_dir", cfg.DataDir, ""),
+			configSetting("max_blob_bytes", byteSetting(cfg.MaxBlobBytes), ""),
+			configSetting("receive_max_bytes", byteSetting(cfg.ReceiveMaxBytes), ""),
+			configSetting("lfs_object_max_bytes", byteSetting(cfg.LFSObjectMaxBytes), ""),
+			configSetting("lfs_warn_bytes", byteSetting(cfg.LFSWarnBytes), lfsWarnNote),
+		}},
+		{Name: "CI", Settings: []statusSetting{
+			configSetting("lease_seconds", fmt.Sprintf("%d seconds", int(cfg.Lease().Seconds())), leaseNote),
+			configSetting("max_jobs_per_repo", fmt.Sprintf("%d", cfg.MaxJobsPerRepo), jobsNote),
+		}},
+		{Name: "Sites", Settings: []statusSetting{
+			configSetting("pages_domain", cfg.PagesDomain, pagesNote),
+			configSetting("pages_ref", cfg.PagesRef, ""),
+			configSetting("pages_procs", fmt.Sprintf("%d", cfg.PagesProcs), ""),
+			configSetting("pages_cache_bytes", byteSetting(cfg.PagesCacheBytes), ""),
+		}},
+	}
+	return v
+}
+
+func configSetting(key, value, note string) statusSetting {
+	if strings.TrimSpace(value) == "" {
+		value = "not set"
+	}
+	return statusSetting{Key: key, Value: value, Note: note}
+}
+
+func byteSetting(n int64) string {
+	return fmt.Sprintf("%s (%d bytes)", format.Bytes(n), n)
+}
+
+func yesNo(v bool) string {
+	if v {
+		return "yes"
+	}
+	return "no"
 }

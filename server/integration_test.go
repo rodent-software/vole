@@ -3622,14 +3622,14 @@ func repoID(t *testing.T, f *fixture) string {
 	return mustRepo(t, f).ID
 }
 
-func TestHealthzReportsUsers(t *testing.T) {
+func TestHealthzIsAPlainProbe(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	code, body := f.get("/healthz")
 	if code != 200 {
 		t.Fatalf("healthz: %d", code)
 	}
-	if !strings.Contains(body, "users=1") {
+	if body != "ok\n" {
 		t.Fatalf("healthz body: %q", body)
 	}
 }

@@ -41,8 +41,6 @@ type instanceInfo struct {
 // from what the viewer can read: a private repository's activity is not counted.
 type homeVitals struct {
 	Repos        int
-	Runners      int
-	ShowRunners  bool
 	LastActivity time.Time
 }
 
@@ -301,30 +299,12 @@ func sortCards(cards []repoCard) {
 	})
 }
 
-// homeVitals counts the connected runners the viewer is allowed to see. A
-// session building a private repository is not counted, matching the runners
-// page: naming it would confirm that the repository exists.
+// homeVitals is the public front-door summary. Runner presence is deliberately
+// absent: the status page is the instance-admin surface for that.
 func (w *Web) homeVitals(r *http.Request, entries []index.Entry, events []activityEvent) homeVitals {
-	v := homeVitals{Repos: len(entries), ShowRunners: w.Runs != nil}
+	v := homeVitals{Repos: len(entries)}
 	if len(events) > 0 {
 		v.LastActivity = events[0].Time
-	}
-	if w.Runs == nil {
-		return v
-	}
-	sessions, err := w.Runs.Sessions(time.Now().UTC().Add(-presenceWindow))
-	if err != nil {
-		return v
-	}
-	for _, s := range sessions {
-		if s.Repo == "" {
-			v.Runners++
-			continue
-		}
-		m, err := w.Repos.Open(s.Repo)
-		if err == nil && w.canRead(r, m) {
-			v.Runners++
-		}
 	}
 	return v
 }

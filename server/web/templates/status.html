@@ -1,39 +1,184 @@
 {{define "status"}}
 {{template "header" .}}
-<div class="page-head">
+<div class="page-head status-head">
   <div class="page-head-main">
     <h1>Status</h1>
-    <p class="page-sub">Core services and queue state. Uptime counted from {{since .Started.Unix}}.</p>
+    <p class="page-sub">Storage, usage, runners, and configuration for this instance. Uptime counted from {{since .Started.Unix}}.</p>
   </div>
 </div>
 
-{{if .Healthy}}
-<div class="flash good">All core services are responding.</div>
-{{else}}
-<div class="flash bad">One or more core services are failing. Check the detail below.</div>
-{{end}}
+<nav class="tabs status-tabs" aria-label="Status">
+  <a class="{{if eq .Tab "overview"}}active{{end}}" href="/status"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
+  <a class="{{if eq .Tab "storage"}}active{{end}}" href="/status?tab=storage"{{if eq .Tab "storage"}} aria-current="page"{{end}}>{{icon "hard-drive"}}Storage</a>
+  <a class="{{if eq .Tab "runners"}}active{{end}}" href="/status?tab=runners"{{if eq .Tab "runners"}} aria-current="page"{{end}}>{{icon "server"}}Runners</a>
+  <a class="{{if eq .Tab "configuration"}}active{{end}}" href="/status?tab=configuration"{{if eq .Tab "configuration"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Configuration</a>
+</nav>
 
+{{if eq .Tab "overview"}}
 <div class="status-grid">
-  <div class="card"><span class="muted">Accounts</span><strong>{{.Users}}</strong></div>
-  <div class="card"><span class="muted">Repositories</span><strong>{{.Repos}}</strong></div>
-  <div class="card"><span class="muted">Queued runs</span><strong>{{.Queued}}</strong></div>
-  <div class="card"><span class="muted">Running runs</span><strong>{{.Running}}</strong></div>
-  <div class="card"><span class="muted">Runners</span><strong>{{.Runners}}</strong></div>
+  <div class="card">
+    <span class="muted">Storage used</span>
+    <strong>{{bytes .Storage.Used}}</strong>
+    {{if .Storage.Disk.Total}}<span class="status-note">of {{bytes .Storage.Disk.Total}} total</span>{{end}}
+  </div>
+  <div class="card">
+    <span class="muted">Free space</span>
+    <strong>{{if .Storage.DiskErr}}—{{else}}{{bytes .Storage.Disk.Available}}{{end}}</strong>
+    {{if .Storage.DiskErr}}<span class="status-note bad">unavailable</span>{{else}}<span class="status-note">available of {{bytes .Storage.Disk.Total}}</span>{{end}}
+  </div>
+  <div class="card">
+    <span class="muted">LFS objects</span>
+    <strong>{{bytes .LFS.Total.Bytes}}</strong>
+    <span class="status-note">{{.LFS.Total.Objects}} object(s)</span>
+  </div>
+  <div class="card">
+    <span class="muted">Page views</span>
+    <strong>{{if .Views.Disabled}}—{{else}}{{.Views.Month.Views}}{{end}}</strong>
+    <span class="status-note">{{if .Views.Disabled}}not recorded{{else}}last 30 days{{end}}</span>
+  </div>
+  <div class="card">
+    <span class="muted">Unique users</span>
+    <strong>{{if .Views.Disabled}}—{{else}}{{.Views.Month.Users}}{{end}}</strong>
+    <span class="status-note">{{if .Views.Disabled}}not recorded{{else}}signed in, last 30 days{{end}}</span>
+  </div>
 </div>
 
+<p class="muted status-inventory">{{.Accounts}} account(s) · {{.Repos}} repository(s) · {{.Queued}} queued · {{.Running}} running · {{.Runners}} runner(s)</p>
+
+<h2>Page views</h2>
+{{if .Views.Disabled}}
+<p class="muted">Page-view tracking is not wired on this instance.</p>
+{{else}}
+{{if .Views.Err}}<div class="flash bad">{{.Views.Err}}</div>{{end}}
 <div class="panel">
 <table>
-  <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+  <thead><tr><th>Period</th><th>Views</th><th>Unique signed-in users</th></tr></thead>
   <tbody>
-  {{range .Checks}}
+  <tr><td>Today (UTC)</td><td>{{.Views.Today.Views}}</td><td>{{.Views.Today.Users}}</td></tr>
+  <tr><td>Last 7 days</td><td>{{.Views.Week.Views}}</td><td>{{.Views.Week.Users}}</td></tr>
+  <tr><td>Last 30 days</td><td>{{.Views.Month.Views}}</td><td>{{.Views.Month.Users}}</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Counts successful HTML pages. Static files, Git traffic, redirects, HTMX fragments, and this status page are excluded. Anonymous views count toward Views; Unique users counts signed-in accounts.</p>
+{{end}}
+{{end}}
+
+{{if eq .Tab "storage"}}
+<h2>Storage</h2>
+{{if .Storage.Err}}<div class="flash bad">The data directory could not be fully measured: {{.Storage.Err}}</div>{{end}}
+<div class="panel">
+<table>
+  <thead><tr><th>Category</th><th>Size</th><th>Files</th></tr></thead>
+  <tbody>
+  {{range .Storage.Categories}}
+  <tr><td>{{.Name}}</td><td>{{bytes .Bytes}}</td><td class="muted">{{.Files}}</td></tr>
+  {{end}}
+  <tr class="status-total"><td>Total</td><td>{{bytes .Storage.Used}}</td><td class="muted">{{.Storage.Files}}</td></tr>
+  </tbody>
+</table>
+</div>
+{{if .Storage.Disk.Total}}
+<p class="muted">{{bytes .Storage.Disk.Available}} available of {{bytes .Storage.Disk.Total}} on the filesystem; {{bytes .Storage.Disk.Used}} used. Snapshot taken {{since .Storage.Measured.Unix}}.</p>
+{{else if .Storage.DiskErr}}
+<p class="bad">Filesystem capacity is unavailable: {{.Storage.DiskErr}}</p>
+{{end}}
+
+<h2>LFS and build objects</h2>
+{{if .LFS.Disabled}}
+<p class="muted">The LFS object store is disabled.</p>
+{{else}}
+{{if .LFS.Err}}<div class="flash bad">{{.LFS.Err}}</div>{{end}}
+<div class="panel">
+<table>
+  <thead><tr><th>Kind</th><th>Objects</th><th>Size</th></tr></thead>
+  <tbody>
+  <tr><td>CI logs</td><td>{{.LFS.Logs.Objects}}</td><td>{{bytes .LFS.Logs.Bytes}}</td></tr>
+  <tr><td>CI artifacts</td><td>{{.LFS.Artifacts.Objects}}</td><td>{{bytes .LFS.Artifacts.Bytes}}</td></tr>
+  <tr><td>Repository LFS and other</td><td>{{.LFS.Other.Objects}}</td><td>{{bytes .LFS.Other.Bytes}}</td></tr>
+  <tr class="status-total"><td>Object pool</td><td>{{.LFS.Total.Objects}}</td><td>{{bytes .LFS.Total.Bytes}}</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Sizes are the object pool's content. The storage table above reports allocated disk blocks, so the same bytes can appear slightly larger there. “Repository LFS and other” includes Git LFS files and any pool object the run queue does not reference.</p>
+{{end}}
+{{end}}
+
+{{if eq .Tab "runners"}}
+<h2 id="runners">Runners and queue</h2>
+{{if .RunnerErr}}<div class="flash bad">{{.RunnerErr}}</div>{{end}}
+{{if .RunnerSessions}}
+<div class="panel">
+<table>
+  <thead><tr><th>Runner</th><th>Takes</th><th>State</th><th>Last seen</th></tr></thead>
+  <tbody>
+  {{range .RunnerSessions}}
   <tr>
-    <td>{{.Name}}</td>
-    <td><span class="check-state {{.State}}">{{.State}}</span></td>
-    <td class="muted">{{.Detail}}</td>
+    <td>{{.Account}}</td>
+    <td class="muted">{{if .Labels}}{{.Labels}}{{else}}any job{{end}}</td>
+    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/r/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/r/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
+    <td class="muted">{{since .Seen.Unix}}</td>
   </tr>
   {{end}}
   </tbody>
 </table>
 </div>
+{{else}}
+<p class="muted">No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one
+with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with
+<code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
+{{end}}
+
+<h3>Queue</h3>
+{{if .RunnerQueue}}
+<div class="panel">
+<table>
+  <thead><tr><th>Repository</th><th>Waiting</th><th>Running</th></tr></thead>
+  <tbody>
+  {{range .RunnerQueue}}
+  <tr>
+    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted">{{.Queued}}</td>
+    <td class="muted">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">Nothing is waiting and nothing is running.</p>
+{{end}}
+{{end}}
+
+{{if eq .Tab "configuration"}}
+{{if .Config}}
+<h2 id="configuration">Configuration</h2>
+<p class="muted">Effective values read at startup. This page is read-only; edit the file on the host and restart Vole to apply changes.</p>
+{{if .Config.Path}}
+<p class="muted">Config file: <code>{{.Config.Path}}</code></p>
+{{if not .Config.Loaded}}<div class="flash warn">That file was not found or was empty at startup, so the built-in defaults below are in use.</div>{{end}}
+{{else}}
+<p class="muted">No config file was read; the built-in defaults below are in use.</p>
+{{end}}
+<div class="panel">
+<table class="config-table">
+  <thead><tr><th>Setting</th><th>Effective value</th></tr></thead>
+  <tbody>
+  {{range .Config.Groups}}
+  <tr class="config-group"><td colspan="2">{{.Name}}</td></tr>
+  {{range .Settings}}
+  <tr>
+    <td><code>{{.Key}}</code></td>
+    <td>{{.Value}}{{if .Note}} <span class="muted">— {{.Note}}</span>{{end}}{{if .Warn}} <span class="check-state warn">warning</span>{{end}}</td>
+  </tr>
+  {{end}}
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">Configuration is unavailable.</p>
+{{end}}
+{{end}}
 {{template "footer" .}}
 {{end}}

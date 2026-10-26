@@ -18,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/server/githttp"
@@ -27,23 +28,24 @@ import (
 )
 
 type Server struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	Cfg      *config.Config
-	Repos    *repo.Store
-	Identity *identity.Store
-	Sessions *session.Store
-	Runs     *runs.Store
-	Index    *index.Store
-	LFS      *lfs.Store
-	Locks    *lfs.LockStore
-	Pages    *pages.Server
-	Proxy    *githttp.Proxy
-	SSH      *ssh.Server
-	Web      *web.Web
-	Log      *slog.Logger
-	mux      *http.ServeMux
-	acme     *acmeSetup
+	ctx       context.Context
+	cancel    context.CancelFunc
+	Cfg       *config.Config
+	Repos     *repo.Store
+	Identity  *identity.Store
+	Sessions  *session.Store
+	Runs      *runs.Store
+	Index     *index.Store
+	LFS       *lfs.Store
+	Locks     *lfs.LockStore
+	PageViews *pageview.Store
+	Pages     *pages.Server
+	Proxy     *githttp.Proxy
+	SSH       *ssh.Server
+	Web       *web.Web
+	Log       *slog.Logger
+	mux       *http.ServeMux
+	acme      *acmeSetup
 }
 
 func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) {
@@ -109,6 +111,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.LFS = inst.LFS
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
+	wp.PageViews = inst.PageViews
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if cfg.DevLogin != "" {
 		log.Warn("development login enabled", "account", cfg.DevLogin, "http_addr", cfg.HTTPAddr)
@@ -122,7 +125,8 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
 		Runs: inst.Runs, Index: inst.Index, acme: acme,
-		LFS: inst.LFS, Locks: inst.Locks, Proxy: proxy, SSH: ssh, Web: wp, Log: log,
+		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews,
+		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	wp.AllowCI = s.allowContributorCI
 	wp.RenameRepo = inst.RenameRepo
@@ -177,7 +181,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /account/passkeys/begin", w.AddPasskeyBegin)
 	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
 	mux.HandleFunc("GET /auth.js", w.AuthJS)
-	mux.HandleFunc("GET /runners", w.RunnersPage)
+	mux.HandleFunc("GET /runners", func(rw http.ResponseWriter, r *http.Request) {
+		http.Redirect(rw, r, "/status?tab=runners", http.StatusMovedPermanently)
+	})
 	mux.HandleFunc("GET /repos/new", w.AdminNewRepoPage)
 	mux.HandleFunc("POST /repos", w.CreateAdminRepo)
 	mux.HandleFunc("GET /users", w.AdminUsersPage)
@@ -259,7 +265,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /status", w.StatusPage)
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
-		fmt.Fprintf(rw, "ok\nusers=%d\n", s.Identity.Snapshot().Count)
+		fmt.Fprint(rw, "ok\n")
 	})
 
 	// Anonymous, read-only git. Registered without a method so git's POSTs reach it.
@@ -404,6 +410,9 @@ func (s *Server) Close() error {
 	}
 	if s.Locks != nil {
 		_ = s.Locks.Close()
+	}
+	if s.PageViews != nil {
+		_ = s.PageViews.Close()
 	}
 	if s.Index != nil {
 		if err := s.Index.Close(); err != nil {

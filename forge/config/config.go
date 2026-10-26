@@ -91,7 +91,11 @@ type Config struct {
 	// warning at startup. Never enable it on a shared instance.
 	DevLogin string `toml:"dev_login"`
 
-	Path string `toml:"-"`
+	// Path is the file Load was asked to read. Loaded reports whether it found a
+	// non-empty file there; false means the built-in defaults are in use, which
+	// the status page shows to an instance admin.
+	Path   string `toml:"-"`
+	Loaded bool   `toml:"-"`
 }
 
 func defaults() *Config {
@@ -122,6 +126,7 @@ func Load(path string) (*Config, error) {
 			if _, err := toml.DecodeFile(path, c); err != nil {
 				return nil, fmt.Errorf("config %s: %w", path, err)
 			}
+			c.Loaded = true
 		} else if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}

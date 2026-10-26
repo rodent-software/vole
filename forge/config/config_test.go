@@ -119,3 +119,28 @@ acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
 		t.Fatalf("ACMEDirectoryURL = %q", c.ACMEDirectoryURL)
 	}
 }
+
+// Load records whether it actually read a file, so the status page can tell an
+// operator whether the effective values came from disk or the built-in defaults.
+func TestLoadRecordsTheSource(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "vole.toml")
+	if err := os.WriteFile(path, []byte("data_dir = \"/srv/vole\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Loaded || c.Path != path {
+		t.Fatalf("loaded config = %+v, want Loaded with path %q", c, path)
+	}
+
+	missing, err := Load(filepath.Join(t.TempDir(), "missing.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing.Loaded {
+		t.Fatal("a missing config file was reported as loaded")
+	}
+}

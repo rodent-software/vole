@@ -465,6 +465,7 @@ a.label:hover { color: var(--accent); border-color: var(--accent); text-decorati
 }
 .flash.bad { border-color: color-mix(in srgb, var(--bad) 50%, var(--border)); background: var(--bad-soft); }
 .flash.good { border-color: color-mix(in srgb, var(--good) 50%, var(--border)); background: var(--good-soft); }
+.flash.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); background: var(--warn-soft); }
 
 .empty-page {
   max-width: 34rem;
@@ -2056,14 +2057,35 @@ textarea:focus-visible {
   .repo-grid { grid-template-columns: 1fr; }
 }
 
-/* Status page: a small metrics row above the per-service checks. */
+/* Status page: no rule under the header itself; the tab row keeps its rule. */
+.status-head { border-bottom: 0; margin-bottom: 8px; }
+.status-tabs { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin: 14px 0; }
 .status-grid .card { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .status-grid strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.status-note { color: var(--fg-muted); font-size: 11.5px; }
+.status-inventory { margin: 4px 0 18px; font-size: 12px; }
+.status-total td { font-weight: 600; border-top: 1px solid var(--border-strong); }
 .check-state { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 .check-state.ok { color: var(--good); }
 .check-state.warn { color: var(--warn); }
 .check-state.fail { color: var(--bad); }
+
+/* The admin-only effective-configuration table below the health checks. */
+.config-table td:first-child { width: 15rem; }
+.config-table td:first-child code { white-space: nowrap; }
+.config-table td:last-child { overflow-wrap: anywhere; }
+.config-group td {
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.config-group:hover td { background: var(--bg-raised); }
 
 /* Language hints for file rows. Active tree rows still win through specificity. */
 .tree-icon.lang-go, .dirlist a.file.lang-go .icon { color: #00add8; }

@@ -4,7 +4,9 @@ Vole is designed to work out of the box. The defaults are enough for a local
 instance. Change them when you want Vole to listen on another address, limit what
 people can push, or serve websites.
 
-There is no control panel. One TOML file is the whole configuration.
+There is no control panel. One TOML file is the whole configuration. An
+instance admin can see the effective values and the file they came from on the
+Status page, but that page is read-only.
 
 ## A minimal config
 
@@ -216,7 +218,7 @@ connection intact.
 
 | Path | What it is |
 |---|---|
-| `data/users.db` | Accounts, names, instance roles, SSH keys, passkeys, enrollment links, browser sessions, access rules, and locks. This is the main account database. Session and enrollment-link tokens are stored only as hashes. |
+| `data/users.db` | Accounts, names, instance roles, SSH keys, passkeys, enrollment links, browser sessions, access rules, locks, and daily page-view counters. This is the main account database. Session and enrollment-link tokens are stored only as hashes. |
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |

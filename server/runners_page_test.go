@@ -6,6 +6,7 @@ package server_test
 // about a process on somebody else's machine.
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func queuedRun(id, repo, job string, created time.Time) runs.Run {
 	}
 }
 
-func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
+func TestStatusPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -46,9 +47,9 @@ func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.get("/runners")
+	code, body := f.adminGet(t, "/status?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /runners = %d\n%s", code, body)
+		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
 	}
 	for _, want := range []string{
 		"keenan",                      // the account the key resolved to
@@ -72,7 +73,7 @@ func TestRunnersPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 // A repository at its per-repository cap is the case where a waiting job has a
 // reason, and the page is where that reason has to be readable: "7 waiting, 4 running"
 // is a mystery, "4 of 4 (at the cap)" is not.
-func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
+func TestStatusPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.MaxJobsPerRepo = 1 })
 	f.publish(f.repo)
@@ -92,55 +93,31 @@ func TestRunnersPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.get("/runners")
+	code, body := f.adminGet(t, "/status?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /runners = %d\n%s", code, body)
+		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
 	}
 	if !strings.Contains(body, "1 of 1") || !strings.Contains(body, "at the cap") {
 		t.Fatalf("the page does not say the repository is at its cap of 1:\n%s", body)
 	}
 }
 
-func TestRunnersPageKeepsAPrivateRepositoryOut(t *testing.T) {
+func TestRunnersRedirectsToStatus(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.publish(f.repo)
-	now := time.Now().UTC()
-	f.addWriter(t) // wilbur, who may write the public repo and nothing else
-
-	secret, err := f.srv.Repos.Create("secret", f.ownerID, "not published")
-	if err != nil {
-		t.Fatal(err)
+	resp, _ := f.browserGet(t, "/runners", "")
+	if resp.StatusCode != http.StatusMovedPermanently {
+		t.Fatalf("GET /runners = %d, want a redirect", resp.StatusCode)
 	}
-	if err := f.srv.Index.Upsert(secret); err != nil {
-		t.Fatal(err)
-	}
-	private := queuedRun("01PRIVATERUN00000000000000", "secret", "private-job", now)
-	if _, err := f.srv.Runs.Enqueue(private, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.srv.Runs.TouchSession("session-private", f.writerID, nil, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.srv.Runs.SessionWorking("session-private", "secret", private.ID, now); err != nil {
-		t.Fatal(err)
-	}
-
-	code, body := f.get("/runners")
-	if code != 200 {
-		t.Fatalf("GET /runners = %d\n%s", code, body)
-	}
-	for _, hidden := range []string{"secret", "wilbur", private.ID, private.Job} {
-		if strings.Contains(body, hidden) {
-			t.Errorf("the runners page shows %q, which belongs to a private repository:\n%s", hidden, body)
-		}
+	if got := resp.Header.Get("Location"); got != "/status?tab=runners" {
+		t.Fatalf("GET /runners redirected to %q", got)
 	}
 }
 
 // A job waiting for a machine that is not connected is invisible from the queue side:
 // the depth says one is waiting, and nothing says why nobody took it. The runner's own
 // labels are the missing half, so the page shows them next to the agent.
-func TestRunnersPageShowsWhatEachRunnerTakes(t *testing.T) {
+func TestStatusPageShowsWhatEachRunnerTakes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -153,9 +130,9 @@ func TestRunnersPageShowsWhatEachRunnerTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.get("/runners")
+	code, body := f.adminGet(t, "/status?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /runners = %d\n%s", code, body)
+		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
 	}
 	if !strings.Contains(body, "linux, arm64") {
 		t.Fatalf("the page does not show the labels a runner carries:\n%s", body)

@@ -1,20 +1,15 @@
 package web
 
-// The runners page.
+// Runner presence and queue depth for the admin status page.
 //
 // A runner is not an entity the forge stores: it is an SSH channel that leases jobs,
-// authenticated by a key. So this page is built from two derived facts in the queue —
-// the presence rows a session writes while it is connected, and the work it is
-// holding — plus the queue depth per repository. Nothing here is authoritative; it
-// answers "is my build waiting because nobody is listening", which is otherwise a
-// question about a process on somebody else's machine.
-//
-// Visibility follows the clone rule, as every page does: a session building a private
-// repository is not shown at all, because naming it would confirm that the repository
-// exists, and a private repository's queue depth is not counted.
+// authenticated by a key. So this is built from two derived facts in the queue — the
+// presence rows a session writes while it is connected, and the work it is holding —
+// plus the queue depth per repository. Nothing here is authoritative; it answers "is
+// my build waiting because nobody is listening", which is otherwise a question about
+// a process on somebody else's machine.
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -50,29 +45,30 @@ type queueView struct {
 	Cap int
 }
 
-// RunnersPage serves GET /runners: who is connected, what they are building, and how
-// much work is waiting per repository.
-func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
+// runnerStatus reads the queue for the status page. The status page is an
+// instance-admin surface, so every repository is visible, including private ones.
+// Problems are returned alongside whatever could still be read.
+func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems []string) {
+	if w.Runs == nil {
+		return nil, nil, nil
+	}
 	now := time.Now().UTC()
-	var sessions []runnerView
-	var queue []queueView
 
-	if w.Runs != nil {
-		rows, err := w.Runs.Sessions(now.Add(-presenceWindow))
-		if err != nil {
-			w.Logger("runners page: sessions: %v", err)
-			w.serverError(rw, r, "cannot read the queue: "+err.Error())
-			return
-		}
+	rows, err := w.Runs.Sessions(now.Add(-presenceWindow))
+	if err != nil {
+		problems = append(problems, "sessions: "+err.Error())
+	} else {
 		for _, s := range rows {
 			v := runnerView{
 				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
 				Idle: s.RunID == "", Labels: strings.Join(s.Labels, ", "),
 			}
 			if s.Repo != "" {
-				m, err := w.Repos.Open(s.Repo)
-				if err != nil || !w.canRead(r, m) {
-					continue // a private repository's build is not an anonymous reader's business
+				if w.Repos == nil {
+					continue
+				}
+				if _, err := w.Repos.Open(s.Repo); err != nil {
+					continue // a stale row for a deleted repository
 				}
 				if run, err := w.Runs.Get(s.RunID); err == nil && run != nil {
 					v.Job = run.Job
@@ -80,34 +76,26 @@ func (w *Web) RunnersPage(rw http.ResponseWriter, r *http.Request) {
 			}
 			sessions = append(sessions, v)
 		}
-
-		depths, err := w.Runs.QueueByRepo()
-		if err != nil {
-			w.Logger("runners page: queue depth: %v", err)
-		}
-		perRepoCap := 0
-		if w.Cfg != nil {
-			perRepoCap = w.Cfg.MaxJobsPerRepo
-		}
-		for name, d := range depths {
-			m, err := w.Repos.Open(name)
-			if err != nil || !w.canRead(r, m) {
-				continue
-			}
-			queue = append(queue, queueView{Name: name, Queued: d.Queued, Running: d.Running, Cap: perRepoCap})
-		}
-		sort.Slice(queue, func(i, j int) bool { return queue[i].Name < queue[j].Name })
 	}
 
-	w.render(rw, "runners", struct {
-		Page
-		Sessions []runnerView
-		Queue    []queueView
-		Window   string
-	}{
-		Page:     w.page(r, "Runners"),
-		Sessions: sessions,
-		Queue:    queue,
-		Window:   presenceWindow.String(),
-	}, 0)
+	depths, err := w.Runs.QueueByRepo()
+	if err != nil {
+		problems = append(problems, "queue: "+err.Error())
+		return sessions, nil, problems
+	}
+	perRepoCap := 0
+	if w.Cfg != nil {
+		perRepoCap = w.Cfg.MaxJobsPerRepo
+	}
+	for name, d := range depths {
+		if w.Repos == nil {
+			continue
+		}
+		if _, err := w.Repos.Open(name); err != nil {
+			continue // a queue row whose repository is gone
+		}
+		queue = append(queue, queueView{Name: name, Queued: d.Queued, Running: d.Running, Cap: perRepoCap})
+	}
+	sort.Slice(queue, func(i, j int) bool { return queue[i].Name < queue[j].Name })
+	return sessions, queue, problems
 }

@@ -7,7 +7,7 @@
     {{if .Query}}
     <p class="hero-vitals">Results for “{{.Query}}” · <a href="/">clear search</a></p>
     {{else}}
-    <p class="hero-vitals">{{.Vitals.Repos}} {{if eq .Vitals.Repos 1}}repository{{else}}repositories{{end}}{{if .Vitals.ShowRunners}} · {{if .Vitals.Runners}}{{.Vitals.Runners}} runner{{if ne .Vitals.Runners 1}}s{{end}} online{{else}}no runners online{{end}}{{end}}{{if not .Vitals.LastActivity.IsZero}} · last activity {{since .Vitals.LastActivity.Unix}}{{end}}</p>
+    <p class="hero-vitals">{{.Vitals.Repos}} {{if eq .Vitals.Repos 1}}repository{{else}}repositories{{end}}{{if not .Vitals.LastActivity.IsZero}} · last activity {{since .Vitals.LastActivity.Unix}}{{end}}</p>
     {{end}}
   </div>
   <div class="hero-actions">
