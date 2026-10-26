@@ -132,11 +132,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 				return
 			}
 			for _, a := range all {
-				role := ""
-				if a.Admin {
-					role = " admin"
-				}
-				fmt.Fprintf(out, "%-32s %-8s%s keys=%d\n", a.Name, a.Status, role, len(a.Keys))
+				fmt.Fprintf(out, "%-32s %-8s %-12s keys=%d\n", a.Name, a.Status, a.Role, len(a.Keys))
 				for _, k := range a.Keys {
 					fmt.Fprintf(out, "  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 				}
@@ -152,23 +148,29 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			return nil, nil, err
 		}
 		return userData(a), func(out, _ io.Writer) {
-			fmt.Fprintf(out, "name:    %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
-				a.Name, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+			fmt.Fprintf(out, "name:    %s\nstatus:  %s\nrole:    %s\nadmin:   %t\ncreated: %s\n",
+				a.Name, a.Status, a.Role, a.Admin, a.Created.Format(time.RFC3339))
 			for _, k := range a.Keys {
 				fmt.Fprintf(out, "key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}
 		}, nil
 
 	case "create":
-		f, err := parseAdminFlags(args, adminFlagSpec{long: "no-key", boolean: true})
+		f, err := parseAdminFlags(args,
+			adminFlagSpec{long: "no-key", boolean: true},
+			adminFlagSpec{long: "role"})
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(f.rest) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] <name> (public key on stdin unless --no-key)"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user create [--no-key] [--role <role>] <name> (public key on stdin unless --no-key)"}
+		}
+		role, err := access.ParseRole(f.one("role"))
+		if err != nil {
+			return nil, nil, err
 		}
 		if f.has("no-key") {
-			a, inv, err := s.cfg.Identity.CreateWithInvite(f.rest[0], actor, 0)
+			a, inv, err := s.cfg.Identity.CreateWithInviteRole(f.rest[0], role, actor, 0)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -182,7 +184,7 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 		if err != nil {
 			return nil, nil, err
 		}
-		a, err := s.cfg.Identity.Create(f.rest[0], key, actor)
+		a, err := s.cfg.Identity.CreateWithRole(f.rest[0], role, key, actor)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -191,6 +193,22 @@ func (s *Server) adminUser(action string, args []string, actor string, in io.Rea
 			if len(a.Keys) > 0 {
 				fmt.Fprintf(errOut, "key %s\n", a.Keys[0].Fingerprint)
 			}
+		}, nil
+
+	case "role":
+		if len(args) != 2 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin user role <name> <none|read|contribute|maintain|admin>"}
+		}
+		role, err := access.ParseRole(args[1])
+		if err != nil {
+			return nil, nil, err
+		}
+		a, err := s.cfg.Identity.SetInstanceRole(args[0], role, actor)
+		if err != nil {
+			return nil, nil, err
+		}
+		return userData(a), func(out, _ io.Writer) {
+			fmt.Fprintf(out, "%s: %s\n", a.Name, a.Role)
 		}, nil
 
 	case "invite":
@@ -519,7 +537,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "set":
 		if len(args) != 3 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set <repo> <user> <none|read|contributor|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set <repo> <user> <none|read|contribute|maintain|admin>"}
 		}
 		role, err := access.ParseRole(args[2])
 		if err != nil {
@@ -536,7 +554,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "default":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl default <repo> <none|read|contributor|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl default <repo> <none|read|contribute|maintain|admin>"}
 		}
 		role, err := access.ParseRole(args[1])
 		if err != nil {
@@ -760,6 +778,7 @@ func userData(a *identity.Account) map[string]any {
 		"name":    a.Name,
 		"status":  a.Status,
 		"admin":   a.Admin,
+		"role":    a.Role.String(),
 		"keys":    a.Keys,
 		"created": a.Created,
 	}

@@ -65,16 +65,20 @@ is no password reset to phish. Retiring an account deletes its sessions
 immediately, and removing a passkey deletes the sessions that passkey created.
 
 With `open_registration = true`, `/register` creates a new account and its first
-passkey without an administrator. New accounts have no repository-specific ACL
-entry; the repository's default role applies. For an open-source project, the
-usual setup is a public repository whose default role is `contributor`:
+passkey without an administrator. Set `open_registration_role` to the
+instance-wide role those accounts should have; `contribute` is the usual choice
+for an open-source instance:
 
-```sh
-vole admin acl default demo contributor
+```toml
+open_registration = true
+open_registration_role = "contribute"
 ```
 
-A registered account can add its own SSH key from **Account**, which is what lets
-it push to `refs/heads/contrib/<name>/`. Open registration has no email
+That role applies to every **public** repository, so a new contributor can read,
+discuss, and push to `refs/heads/contrib/<name>/` without being added to each
+repository. It does not open private repositories. `admin` is refused here; grant
+instance admin explicitly. A registered account can add its own SSH key from
+**Account**, which is what lets it push. Open registration has no email
 verification, so leave it off on a private instance unless you want that policy.
 
 Admins can inspect and revoke sessions:
@@ -107,25 +111,23 @@ vole admin --remote origin repo create demo --owner bob
 vole admin --remote origin acl default demo read
 ```
 
-An instance admin is not the same as a repository admin. A repository admin can
-manage that repository's branches and reviews; an instance admin can create users
-and repositories and change access rules anywhere. Only instance admins may use
-`--remote`.
-
-Instance admins may also browse and clone any repository, private ones included,
-without an ACL entry of their own. That overlay is read-only: it does not grant
-push, comment, or repository-settings rights, which still need the matching ACL
-role. SSH Git and SSH LFS use the key's account for this check; anonymous HTTP
-clone has no identity, so a private repository still answers `404` there.
+An instance admin is the instance-wide `admin` role. They can create users and
+repositories, change access rules anywhere, and use `--remote`. They are also a
+repository admin on every repository, private ones included: they can push,
+change settings, and manage access without a repository-specific entry. SSH Git
+and SSH LFS use the key's account for this check; anonymous HTTP clone has no
+identity, so a private repository still answers `404` there.
 
 Instance admins also get a **Users** page in the top navigation. It covers
-accounts: create an account from an enrollment link, grant or revoke instance
-admin, retire an account, start a fresh enrollment link, and inspect or revoke
-SSH keys and browser sessions. Repository creation is a **New repository** action
+accounts: create an account from an enrollment link, set its instance-wide role
+(including `admin`), retire an account, start a fresh enrollment link, and
+inspect or revoke SSH keys and browser sessions. Repository creation is a **New repository** action
 on the home page, and per-repository access rules live on that repository's
 **Settings** tab, visible there to instance admins.
 
-The first instance admin must be granted on the host. Vole refuses to remove or
+The first instance admin must be granted on the host. Instance admin is the
+instance-wide `admin` role, so `vole admin user role alice admin` and
+`vole admin user grant-admin alice` mean the same thing. Vole refuses to remove or
 retire the last active instance admin, so a remote mistake cannot lock everyone
 out. Add `--json` to any remote command for a machine-readable response:
 
@@ -138,20 +140,31 @@ recovery operations, not remote administration.
 
 ## Roles
 
-Each repository has a default role for everyone and optional roles for specific
-accounts.
+A role can be granted in two places:
+
+- **instance-wide**, on the account: it applies to every public repository;
+- **per repository**: an explicit entry for that repository.
+
+The effective role is the higher of the repository's default role, the
+repository entry for the account, and the account's instance-wide role. Instance
+roles only take effect on public repositories. The exception is `admin`: an
+instance admin is an admin on every repository, including private ones.
+
+Each repository also has a default role for everyone and optional roles for
+specific accounts.
 
 | Role | What it allows |
 |---|---|
 | `none` | No access |
 | `read` | Clone, fetch, and browse the repository |
-| `contributor` | Read, file issues and comments, push only `refs/heads/contrib/<name>/*`, and open change requests from those branches |
-| `maintain` | Everything a contributor can do, plus push shared branches, triage issues, and approve change requests |
+| `contribute` | Read, file issues and comments, push only `refs/heads/contrib/<name>/*`, and open change requests from those branches |
+| `maintain` | Everything the contribute role can do, plus push shared branches, triage issues, and approve change requests |
 | `admin` | Everything a maintainer can do, plus manage access, push protected branches, override locks, and repair metadata |
 
 A new repository is private. Its default role is `none`, and its owner is an
 admin. Private repositories return `404` to anonymous visitors, so people cannot
-tell whether they exist.
+tell whether they exist. An instance-wide `read`, `contribute`, or `maintain`
+grant does not open a private repository; an instance admin does.
 
 To publish a repository, give the default role `read`:
 
@@ -161,18 +174,25 @@ vole admin acl default demo read
 
 A repository admin can also change the description, default branch, and
 visibility, and rename or delete the repository, from its **Settings** tab in
-the browser. Visibility
+the browser. An instance admin has those rights on every repository too.
+Visibility
 toggles the default role between `none` and `read`; explicit role entries are
-left alone. Access rules and review policy remain instance-admin operations:
-instance admins can edit them on the repository's **Settings** tab, or with
-`vole admin acl`.
+left alone. The Accounts table shows only accounts with an explicit role or
+runner entry; use **Add account** below it to grant another account a
+repository-specific role. Access rules and review policy remain instance-admin
+operations: instance admins can edit them on the repository's **Settings** tab,
+or with `vole admin acl`.
 
 ## Changing access
 
 ```sh
+vole admin user create carol --role contribute --key carol.pub
+vole admin user role alice maintain
+vole admin user role bob none
+
 vole admin acl show demo
 vole admin acl set demo alice maintain
-vole admin acl set demo bob contributor
+vole admin acl set demo bob contribute
 vole admin acl set demo carol read
 vole admin acl default demo read
 vole admin acl protect demo refs/heads/main
@@ -181,9 +201,14 @@ vole admin acl checks demo on
 vole admin acl runners demo ci-runner-1
 ```
 
-- `set` gives one account a role. The roles are `none`, `read`, `contributor`,
-  `maintain` and `admin`. `contribute` and `contrib` are accepted as aliases for
-  `contributor`; `write` is accepted as the historical spelling of `maintain`.
+- `user create --role` and `user role` set the account's instance-wide role.
+  On a public repository that role applies without a per-repository entry; on a
+  private repository it does not, unless the role is `admin`.
+- `set` gives one account a role in one repository. The roles are `none`,
+  `read`, `contribute`, `maintain` and `admin`. `contributor` and `contrib` are
+  accepted as aliases for `contribute`; `write` is accepted as the historical
+  spelling of `maintain`. A repository entry can raise the instance-wide role but
+  cannot lower it.
 - `default` changes the role for everyone else. `read` or higher makes the
   repository public.
 - `protect` replaces the list of protected branch patterns. Admins can still push
@@ -196,7 +221,7 @@ vole admin acl runners demo ci-runner-1
 
 ## Contributors and their branches
 
-The `contributor` role is for open-source projects that accept outside patches.
+The `contribute` role is for open-source projects that accept outside patches.
 A contributor can read, file issues and comments, and open a change request from
 the browser. Their Git writes are confined to a branch folder named after their
 account name:
@@ -228,7 +253,7 @@ Contributor branches are ordinary branches except for one rule: CI does not run
 for them automatically. A maintainer or admin opens the change request for the
 branch and chooses **Allow CI** there. The approval names the exact
 commit, so every new push waits again. Treat runner isolation as part of the trust decision before granting
-`contributor` on a public project.
+`contribute` on a public project.
 
 ## When rules are checked
 

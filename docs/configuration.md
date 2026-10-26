@@ -53,6 +53,7 @@ vole admin user list
 | `acme_directory_url` | Let's Encrypt production | ACME directory; use the staging URL or a private CA while testing |
 | `dev_login` | empty | Development only: sign loopback browser requests in as this account |
 | `open_registration` | `false` | Let anyone create an account by registering a passkey; requires `public_url` to be HTTPS |
+| `open_registration_role` | `"none"` | Instance-wide role a self-registered account gets; applies to public repositories, `admin` is refused |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
 | `lfs_object_max_bytes` | `2147483648` (2 GiB) | Largest single LFS object |
@@ -153,20 +154,23 @@ By default only an administrator can create an account. Set
 ```toml
 public_url = "https://forge.example.com"
 open_registration = true
+open_registration_role = "contribute"
 ```
 
-The setting has no effect unless `public_url` is HTTPS. New accounts start with
-no repository-specific access: each repository's default role still applies. An
-open-source project that wants outside contributions can publish the repository
-and set its default role to `contributor`:
+The setting has no effect unless `public_url` is HTTPS. New accounts have no
+repository-specific access, but `open_registration_role` gives them an
+instance-wide role that applies to every public repository. `contribute` lets
+them read, discuss, and push to their own `refs/heads/contrib/<name>/` namespace
+without being added to each repository. It does not open private repositories;
+`admin` is refused for self-registration. A registered account can add its own
+SSH key from **Account**, so it can push. There is no email verification;
+registration is a deliberate policy choice, not a safe default.
+
+A repository can still be published for anonymous readers with:
 
 ```sh
-vole admin acl default demo contributor
+vole admin acl default demo read
 ```
-
-A registered account can add its own SSH key from **Account**, so it can push to
-the contributor namespace without an administrator. There is no email
-verification; registration is a deliberate policy choice, not a safe default.
 
 ## Development login
 
@@ -212,7 +216,7 @@ connection intact.
 
 | Path | What it is |
 |---|---|
-| `data/users.db` | Accounts, names, SSH keys, passkeys, enrollment invites, browser sessions, instance admins, access rules, and locks. This is the main user database. Session and invite tokens are stored only as hashes. |
+| `data/users.db` | Accounts, names, instance roles, SSH keys, passkeys, enrollment invites, browser sessions, access rules, and locks. This is the main user database. Session and invite tokens are stored only as hashes. |
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |

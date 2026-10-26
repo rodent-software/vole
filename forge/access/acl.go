@@ -14,7 +14,7 @@ type Role int
 const (
 	None Role = iota
 	Read
-	Contributor
+	Contribute
 	Maintain
 	Admin
 )
@@ -25,8 +25,8 @@ func ParseRole(s string) (Role, error) {
 		return None, nil
 	case "read":
 		return Read, nil
-	case "contributor", "contribute", "contrib":
-		return Contributor, nil
+	case "contribute", "contributor", "contrib":
+		return Contribute, nil
 	case "maintain", "maintainer", "write":
 		// "write" is the historical spelling. Existing ACL rows and scripts keep
 		// working; new entries are written as "maintain".
@@ -34,14 +34,14 @@ func ParseRole(s string) (Role, error) {
 	case "admin", "owner":
 		return Admin, nil
 	}
-	return None, fmt.Errorf("unknown role %q (want none, read, contributor, maintain or admin)", s)
+	return None, fmt.Errorf("unknown role %q (want none, read, contribute, maintain or admin)", s)
 }
 func (r Role) String() string {
 	switch r {
 	case Read:
 		return "read"
-	case Contributor:
-		return "contributor"
+	case Contribute:
+		return "contribute"
 	case Maintain:
 		return "maintain"
 	case Admin:
@@ -55,6 +55,11 @@ func (r Role) AtLeast(need Role) bool { return r >= need }
 // access package, and ACL rows written before the rename, keep compiling and
 // parsing. New code should say Maintain.
 const Write = Maintain
+
+// Contributor is the historical spelling of Contribute. It stays so external
+// code and ACL rows written before the rename keep compiling and parsing. New
+// code should say Contribute.
+const Contributor = Contribute
 
 // ACL is one repository's rules. They live in the instance database beside the roster
 // (see the access package), not inside the repository: they are configuration the
@@ -85,6 +90,13 @@ type ACL struct {
 	// here would be theatre. Everyone else — a maintainer who runs CI on their laptop
 	// included — gets their result recorded but not counted.
 	Runners []string `json:"runners,omitempty"`
+
+	// instanceRole is not part of the repository document. The access store
+	// attaches the roster's instance-wide role when it loads the ACL, so every
+	// capability check below sees a global grant without every caller having to
+	// pass it in. It is deliberately unexported: instance roles belong to the
+	// account, and writing one into repo_acl would freeze it at that moment.
+	instanceRole func(string) Role
 }
 
 // CanReport says whether a CI result reported by this account counts as a check
@@ -181,10 +193,33 @@ func (a *ACL) Bytes() ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// RoleFor resolves a principal's effective role. Privilege only ever comes from
-// an explicit entry: the default applies to everyone else, and it may never
-// exceed read unless an operator explicitly says so.
+// RoleFor resolves a principal's effective role.
+//
+// A repository grant or the repository default is the base. An instance-wide
+// role raises that base, but only on a public repository: a private repository
+// is not made readable by an instance grant, because "contribute on everything"
+// should not mean "reader of every draft". The exception is the instance Admin
+// role: an instance administrator may govern every repository, private ones
+// included, so they are Admin everywhere.
 func (a *ACL) RoleFor(user string) Role {
+	role := a.RepositoryRoleFor(user)
+	if user == "" || a.instanceRole == nil {
+		return role
+	}
+	instance := a.instanceRole(user)
+	if instance.AtLeast(Admin) {
+		return Admin
+	}
+	if a.Public() && instance > role {
+		return instance
+	}
+	return role
+}
+
+// RepositoryRoleFor is RoleFor without the instance-wide overlay. Repository
+// settings use it so an inherited instance role is never mistaken for a
+// repository-specific entry.
+func (a *ACL) RepositoryRoleFor(user string) Role {
 	if user != "" {
 		if r, ok := a.Entries[user]; ok {
 			if role, err := ParseRole(r); err == nil {
@@ -195,18 +230,25 @@ func (a *ACL) RoleFor(user string) Role {
 	def, _ := ParseRole(a.Default)
 	return def
 }
+
+// Public reports whether anonymous readers may read the repository. Instance
+// roles only apply where this is true.
+func (a *ACL) Public() bool {
+	def, _ := ParseRole(a.Default)
+	return def.AtLeast(Read)
+}
+
 func (a *ACL) Can(user string, need Role) bool { return a.RoleFor(user).AtLeast(need) }
 
-// EffectiveRole is RoleFor with one policy overlay: an instance administrator may
-// read every repository. They can already rewrite any repository's rules, so
-// hiding the content would hide the thing they govern without protecting it. An
-// explicit role above read is kept; this only raises none and read to read.
+// EffectiveRole keeps the old call shape. The bool is retained for callers that
+// already know the account is an instance administrator; the role itself is
+// already part of RoleFor when the access store is wired to the roster. The
+// explicit check makes the rule true even for a bare ACL in a test.
 func (a *ACL) EffectiveRole(user string, instanceAdmin bool) Role {
-	role := a.RoleFor(user)
-	if user != "" && instanceAdmin && role < Read {
-		return Read
+	if user != "" && instanceAdmin {
+		return Admin
 	}
-	return role
+	return a.RoleFor(user)
 }
 
 // ContributorBranchPrefix is the only branch namespace a contributor may push.
@@ -245,19 +287,19 @@ func ContributorRefName(ref string) (name string, ok bool) {
 	return rest[:i], true
 }
 
-// CanDiscuss covers filing issues and commenting. A contributor may do this
-// without being able to move a shared branch.
-func (a *ACL) CanDiscuss(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+// CanDiscuss covers filing issues and commenting. The Contribute role may do
+// this without being able to move a shared branch.
+func (a *ACL) CanDiscuss(user string) bool { return a.RoleFor(user).AtLeast(Contribute) }
 
 // CanOpenRequest covers opening a change request. The head must still be a
 // branch the caller may push: the web checks the contributor namespace.
-func (a *ACL) CanOpenRequest(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+func (a *ACL) CanOpenRequest(user string) bool { return a.RoleFor(user).AtLeast(Contribute) }
 
-// CanPush says the account may push somewhere. Which refs a contributor may
-// write is a namespace question and needs the account *name*, not the id the ACL
+// CanPush says the account may push somewhere. Which refs the Contribute role
+// may write is a namespace question and needs the account *name*, not the id the ACL
 // is keyed by, so that half of the rule lives where the push is gate-kept: the
 // pre-receive hook, which has the name the SSH key resolved to.
-func (a *ACL) CanPush(user string) bool { return a.RoleFor(user).AtLeast(Contributor) }
+func (a *ACL) CanPush(user string) bool { return a.RoleFor(user).AtLeast(Contribute) }
 
 // CanTriage covers changing somebody else's issue: labels, assignees, state.
 func (a *ACL) CanTriage(user string) bool { return a.RoleFor(user).AtLeast(Maintain) }

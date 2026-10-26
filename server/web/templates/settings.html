@@ -44,16 +44,13 @@
 <h2 id="access">Access</h2>
 {{if .AccessError}}<div class="flash bad">{{.AccessError}}</div>{{end}}
 {{if .AccessSaved}}<div class="flash good">Access rules saved.</div>{{end}}
+{{if .AccessAdded}}<div class="flash good">Account added.</div>{{end}}
 <p class="muted">Instance-admin rules: roles, the default role, review policy, and which accounts' CI results count.</p>
 
 <form method="post" action="/r/{{.Name}}/settings/access" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
-    <label>Default role
-      <select name="default">
-        {{range .Roles}}<option value="{{.}}"{{if eq . $.AccessDefault}} selected{{end}}>{{.}}</option>{{end}}
-      </select>
-    </label>
+    {{template "role-picker" (rolePicker "default" .AccessDefault "Default role" "read or higher makes the repository public." "repo" false)}}
     <label>Approvals required
       <input type="number" name="approvals" min="0" value="{{.Approvals}}">
     </label>
@@ -64,10 +61,11 @@
   </div>
 
   <h2>Accounts</h2>
-  <p class="muted">Admins can report CI even when they are not listed. A runner's result counts as a check, and naming one also lets them lease jobs for this repository.</p>
+  <p class="muted">Instance roles apply to public repositories. A role here raises the account's access to this repository; Admin applies everywhere. Admins can report CI even when they are not listed. A runner's result counts as a check, and naming one also lets them lease jobs for this repository.</p>
+  {{if .ACLRows}}
   <div class="panel">
     <table class="acl">
-      <thead><tr><th>Account</th><th>Role</th><th>Runner</th></tr></thead>
+      <thead><tr><th>Account</th><th>Instance</th><th>Repo role</th><th>Effective</th><th>Runner</th></tr></thead>
       <tbody>
       {{range .ACLRows}}{{$row := .}}
       <tr>
@@ -75,22 +73,45 @@
           <span>{{.Name}}</span>
           {{if ne .Status "active"}}<span class="label">{{.Status}}</span>{{end}}
         </td>
+        <td><span class="muted">{{.InstanceRole}}</span></td>
         <td>
-          <select name="role:{{.Name}}" aria-label="Role for {{.Name}}">
-            {{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}
-          </select>
+          {{template "role-picker" (rolePicker (printf "role:%s" .Name) $row.Role (printf "Role for %s" .Name) "" "repo" true)}}
         </td>
+        <td><span class="muted">{{.EffectiveRole}}</span></td>
         <td><input type="checkbox" name="runner:{{.Name}}" aria-label="Runner for {{.Name}}"{{if .Runner}} checked{{end}}></td>
       </tr>
       {{end}}
       </tbody>
     </table>
   </div>
+  {{else}}
+  <p class="muted">No account has a repository-specific role or runner entry yet.</p>
+  {{end}}
 
   <div class="form-actions">
     <button type="submit">{{icon "check"}}Save access</button>
   </div>
 </form>
+
+{{if .AddAccounts}}
+<h2>Add account</h2>
+<form method="post" action="/r/{{.Name}}/settings/access/add" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Account
+      <select name="new_account">
+        <option value="">Choose an account…</option>
+        {{range .AddAccounts}}<option value="{{.}}">{{.}}</option>{{end}}
+      </select>
+    </label>
+    <p class="muted">The account gets the selected role when you add it.</p>
+    {{template "role-picker" (rolePicker "new_role" "read" "Role for the new account" "" "repo" false)}}
+  </div>
+  <div class="form-actions">
+    <button type="submit">{{icon "plus"}}Add account</button>
+  </div>
+</form>
+{{end}}
 {{end}}
 
 {{if .RepoAdmin}}

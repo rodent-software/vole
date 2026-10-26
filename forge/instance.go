@@ -82,6 +82,9 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		return nil, fmt.Errorf("open access rules: %w", err)
 	}
 	acls.AuditPath = cfg.AuditLog()
+	// Instance roles are account standing, owned by the roster. Wiring the
+	// lookup here means every ACL read from this instance applies them.
+	acls.InstanceRole = ident.InstanceRole
 
 	lk, err := lfs.OpenLocks(cfg.UsersDB())
 	if err != nil {

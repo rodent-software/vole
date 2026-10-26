@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rodent-software/vole/forge/access"
 )
 
 func TestRepositoryAccessSettings(t *testing.T) {
@@ -175,8 +177,9 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 		t.Fatalf("non-admin access save = %d, want 404", resp.StatusCode)
 	}
 
-	// Promote the writer to instance admin. They still have no repository-admin
-	// role, so the page shows only the access section and never the danger zone.
+	// Promote the writer to instance admin. The instance Admin role governs
+	// every repository, private ones included, so the settings page now opens
+	// completely rather than showing only the access section.
 	if _, err := f.srv.Identity.SetAdmin(f.writerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -184,22 +187,22 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="access"`) {
 		t.Fatalf("instance-admin settings = %d:\n%s", resp.StatusCode, body)
 	}
-	for _, unwanted := range []string{"Danger zone", "Default branch"} {
-		if strings.Contains(body, unwanted) {
-			t.Fatalf("instance admin without a repository role sees %q:\n%s", unwanted, body)
+	for _, want := range []string{"Danger zone", "Default branch"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("instance admin does not see %q:\n%s", want, body)
 		}
 	}
 	if _, home := f.browserGet(t, "/", writerCookie); !strings.Contains(home, `href="/users"`) {
 		t.Fatal("instance admin does not see the Users link")
 	}
 
-	// Repository details remain the repository admin's, even for an instance
-	// admin, and the handlers enforce that rather than trusting the template.
+	// Instance admin is Admin on every repository, so repository details save
+	// through the same handler as they do for a repository admin.
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
-		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"public"},
+		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"private"},
 	})
-	if resp.StatusCode != 404 {
-		t.Fatalf("instance-admin repository save = %d, want 404", resp.StatusCode)
+	if resp.StatusCode != 303 {
+		t.Fatalf("instance-admin repository save = %d, want 303", resp.StatusCode)
 	}
 
 	form := url.Values{"default": {"read"}, "approvals": {"0"}}
@@ -227,5 +230,101 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	}
 	if acl.Default == "read" {
 		t.Fatal("rejected save changed the default role")
+	}
+}
+
+func TestInstanceRoleIsNotFrozenIntoRepositoryACL(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	if _, err := f.srv.Identity.SetInstanceRole(f.writerID, access.Maintain, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl.Default = access.Read.String()
+	if err := m.SetACL(acl, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+	form := url.Values{
+		"csrf": {sess.CSRF}, "default": {"read"}, "approvals": {"1"},
+		"checks":             {"on"},
+		"role:" + f.writerID: {"none"},
+	}
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
+	if resp.StatusCode != 303 {
+		t.Fatalf("save access = %d:\n%s", resp.StatusCode, body)
+	}
+	acl, err = m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := acl.Entries[f.writerID]; ok {
+		t.Fatalf("inherited instance role was written into the repo ACL: %v", acl.Entries)
+	}
+	if got := acl.RoleFor(f.writerID); got != access.Maintain {
+		t.Fatalf("public instance role = %v, want maintain", got)
+	}
+}
+
+func TestRepositoryAccessListsOnlyExplicitAccountsAndCanAddOne(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_carol"))
+	if _, err := f.srv.Identity.Create("carol", pub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("settings = %d:\n%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `name="role:carol"`) {
+		t.Fatalf("carol has no repository entry but is in the access table:\n%s", body)
+	}
+	if !strings.Contains(body, `<option value="carol">carol</option>`) {
+		t.Fatalf("carol is not offered in Add account:\n%s", body)
+	}
+
+	form := url.Values{
+		"csrf": {sess.CSRF}, "default": {"none"}, "approvals": {"1"},
+		"new_account": {"carol"}, "new_role": {"contribute"},
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/settings/access/add", cookie, form)
+	if resp.StatusCode != 303 {
+		t.Fatalf("add account = %d:\n%s", resp.StatusCode, body)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acl.Entries["carol"] != access.Contribute.String() {
+		t.Fatalf("carol entry = %q, want contribute", acl.Entries["carol"])
+	}
+	_, body = f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	if !strings.Contains(body, `name="role:carol"`) {
+		t.Fatalf("carol is not in the access table after being added:\n%s", body)
+	}
+	if strings.Contains(body, `<option value="carol">carol</option>`) {
+		t.Fatalf("carol is still offered in Add account after being added:\n%s", body)
 	}
 }

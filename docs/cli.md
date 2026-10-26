@@ -54,7 +54,7 @@ The pre-admin spellings `vole user`, `vole repo`, `vole acl`, `vole index` and
 ### Users
 
 ```sh
-vole admin user create [--key <file|->] <name>
+vole admin user create [--key <file|->] [--role <role>] <name>
 vole admin user invite <name>
 vole admin user credentials <name>
 vole admin user rm-credential <name> <credential-id>
@@ -63,6 +63,7 @@ vole admin user revoke-sessions [--all | <name>]
 vole admin user add-key --key <file|-> <name>
 vole admin user rm-key <name> <fingerprint>
 vole admin user retire <name>
+vole admin user role <name> <none|read|contribute|maintain|admin>
 vole admin user grant-admin <name>
 vole admin user revoke-admin <name>
 vole admin user show <name>
@@ -72,7 +73,9 @@ vole whoami [--remote <name>]
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
-link. `user invite` issues a fresh link for an existing account. `user backup`
+link. `--role` sets the account's instance-wide role; it applies to public
+repositories, while `admin` applies to every repository. `user role` changes it
+later. `user invite` issues a fresh link for an existing account. `user backup`
 writes a file on the host, so it is local-only.
 
 The account name is the only identifier an account has. It cannot be changed: it
@@ -93,10 +96,13 @@ New repositories are private. The owner becomes the first admin.
 
 ### Access
 
+Instance-wide roles are account standing; repository rules are set with `acl`:
+
 ```sh
+vole admin user role <name> <none|read|contribute|maintain|admin>
 vole admin acl show <repo>
-vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>
-vole admin acl default <repo> <none|read|contributor|maintain|admin>
+vole admin acl set <repo> <user> <none|read|contribute|maintain|admin>
+vole admin acl default <repo> <none|read|contribute|maintain|admin>
 vole admin acl protect <repo> <ref-pattern>...
 vole admin acl approvals <repo> <n>
 vole admin acl checks <repo> <on|off>

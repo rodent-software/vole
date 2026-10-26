@@ -279,7 +279,7 @@ func (m *Meta) ACL() (*access.ACL, error) {
 		return nil, err
 	}
 	if a == nil {
-		return access.Empty(""), nil
+		return m.ACLs.Attach(access.Empty("")), nil
 	}
 	return a, nil
 }

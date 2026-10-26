@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/session"
 )
@@ -254,9 +256,24 @@ func (w *Web) RegisterPage(rw http.ResponseWriter, r *http.Request) {
 	}, 0)
 }
 
+func (w *Web) registrationRole() (access.Role, error) {
+	role, err := access.ParseRole(w.Cfg.OpenRegistrationRole)
+	if err != nil {
+		return access.None, fmt.Errorf("open_registration_role: %w", err)
+	}
+	if role.AtLeast(access.Admin) {
+		return access.None, fmt.Errorf("open_registration_role cannot be admin")
+	}
+	return role, nil
+}
+
 func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 	if !w.registrationEnabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, "open registration is disabled")
+		return
+	}
+	if _, err := w.registrationRole(); err != nil {
+		writeJSONError(rw, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	var body struct {
@@ -304,13 +321,18 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
 		return
 	}
+	role, err := w.registrationRole()
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, err.Error())
+		return
+	}
 	user := &waUser{account: &identity.Account{Name: c.Name, Status: "active"}}
 	cred, err := w.Auth.WA.FinishRegistration(user, c.Data, r)
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "registration failed: "+err.Error())
 		return
 	}
-	acct, err := w.Ident.CreatePasskey(c.Name, fromWebAuthn(cred, "first passkey"), "self-registration")
+	acct, err := w.Ident.CreatePasskeyWithRole(c.Name, role, fromWebAuthn(cred, "first passkey"), "self-registration")
 	if err != nil {
 		writeJSONError(rw, http.StatusConflict, "cannot create the account: "+err.Error())
 		return

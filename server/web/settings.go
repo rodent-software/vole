@@ -34,10 +34,11 @@ type settingsView struct {
 	Approvals     int
 	Checks        bool
 	Protected     string
-	Roles         []string
 	ACLRows       []aclRow
+	AddAccounts   []string
 	AccessError   string
 	AccessSaved   bool
+	AccessAdded   bool
 }
 
 type settingsContext struct {
@@ -61,10 +62,10 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		Approvals:     ctx.acl.RequiredApprovals(),
 		Checks:        ctx.acl.RequiresChecks(),
 		Protected:     strings.Join(ctx.acl.Protected, "\n"),
-		Roles:         aclRoles,
 	}
 	if ctx.instanceAdmin {
 		v.ACLRows = w.aclRows(ctx.acl)
+		v.AddAccounts = w.addableAccounts(v.ACLRows)
 	}
 	if refs, err := ctx.m.Git().ListRefs("refs/heads/"); err == nil {
 		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
@@ -80,13 +81,14 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 	saved := r.URL.Query().Get("saved")
 	v.Saved = saved == "1"
 	v.AccessSaved = saved == "access"
+	v.AccessAdded = saved == "added"
 	return v
 }
 
 // settingsContext applies the read rule before any admin rule, so a private
 // repository is a 404 to an anonymous viewer and settings cannot confirm it.
-// Repository admins own the settings; instance admins get the page for its
-// access section even when they have no role in the repository.
+// Repository admins own the settings; an instance admin is Admin on every
+// repository, private ones included, so they get the whole page too.
 func (w *Web) settingsContext(rw http.ResponseWriter, r *http.Request) (*settingsContext, bool) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -403,6 +405,62 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.audit("web.admin.acl", pr.account.Name, m.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=access#access", http.StatusSeeOther)
+}
+
+// AddRepositoryAccess grants one account a repository role and saves
+// immediately. It is a separate form and endpoint from SaveRepositoryAccess so
+// the button under the accounts table cannot be mistaken for the add control.
+func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.settingsContext(rw, r)
+	if !ok {
+		return
+	}
+	if !ctx.instanceAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, acl, pr := ctx.m, ctx.acl, ctx.pr
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("new_account"))
+	if name == "" {
+		w.accessFailure(rw, r, ctx, "Choose an account to add.")
+		return
+	}
+	acct, err := w.Ident.Find(name)
+	if err != nil || !acct.Active() {
+		w.accessFailure(rw, r, ctx, "Choose an active account to add.")
+		return
+	}
+	role, err := access.ParseRole(r.PostFormValue("new_role"))
+	if err != nil {
+		w.accessFailure(rw, r, ctx, "New account "+acct.Name+": "+err.Error())
+		return
+	}
+	if role == access.None {
+		w.accessFailure(rw, r, ctx, "Choose a role to grant.")
+		return
+	}
+	acl.Entries[acct.Name] = role.String()
+	if err := m.SetACL(acl, pr.account.Name); err != nil {
+		w.serverError(rw, r, "cannot save access rules: "+err.Error())
+		return
+	}
+	if w.Index != nil {
+		if err := w.Index.Upsert(m); err != nil {
+			w.serverError(rw, r, "cannot update the repository index: "+err.Error())
+			return
+		}
+	}
+	w.audit("web.admin.acl.add", pr.account.Name, m.Name+" "+acct.Name+"="+role.String())
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=added#access", http.StatusSeeOther)
 }
 
 func splitLines(raw string) []string {

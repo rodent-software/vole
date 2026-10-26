@@ -25,6 +25,10 @@ type Store struct {
 	// acceptable for tests: an access change is the one administrative act that must
 	// leave a trace, since the old copy was a commit message.
 	AuditPath string
+	// InstanceRole, when set, resolves an account's instance-wide role. The
+	// roster owns it; the store attaches it to every ACL it returns so RoleFor
+	// can apply the global grant without every caller having to pass it in.
+	InstanceRole func(string) Role
 }
 
 // Open opens (and creates) the access table in the instance database. It is the same
@@ -66,7 +70,17 @@ func (s *Store) Get(repoID string) (*ACL, error) {
 	if err != nil {
 		return nil, fmt.Errorf("access: %s: %w", repoID, err)
 	}
-	return a, nil
+	return s.Attach(a), nil
+}
+
+// Attach wires the roster's instance-role lookup into an ACL. It is exported for
+// the one path that has to build an empty rule set itself: a repository with no
+// row still needs the instance-wide rules to apply.
+func (s *Store) Attach(a *ACL) *ACL {
+	if a != nil && s != nil {
+		a.instanceRole = s.InstanceRole
+	}
+	return a
 }
 
 // Set replaces a repository's rules. The row keeps who changed them and when, because

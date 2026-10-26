@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/rodent-software/vole/forge/access"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -613,6 +614,61 @@ func TestInstanceAdminsAreExplicitAndAudited(t *testing.T) {
 	}
 	if s.IsAdmin(alice.Name) {
 		t.Fatal("admin grant survived revocation")
+	}
+}
+
+func TestInstanceRolesAreAccountStanding(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, _ := pubLine(t)
+	alice, err := s.Create("alice", line, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.Role != access.None || s.InstanceRole(alice.Name) != access.None {
+		t.Fatalf("new account role = %v", alice.Role)
+	}
+	if _, err := s.SetInstanceRole(alice.Name, access.Contribute, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Find(alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Role != access.Contribute || a.Admin || s.IsAdmin(alice.Name) {
+		t.Fatalf("instance role = %v admin=%t", a.Role, a.Admin)
+	}
+	if s.InstanceRole(alice.Name) != access.Contribute {
+		t.Fatalf("InstanceRole = %v", s.InstanceRole(alice.Name))
+	}
+	bob, inv, err := s.CreateWithInviteRole("bob", access.Maintain, "operator", 0)
+	if err != nil || inv == nil {
+		t.Fatal(err)
+	}
+	if bob.Role != access.Maintain {
+		t.Fatalf("invited role = %v", bob.Role)
+	}
+	if _, err := s.SetInstanceRole(alice.Name, access.Admin, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsAdmin(alice.Name) {
+		t.Fatal("Admin role did not grant instance admin")
+	}
+	if _, err := s.SetInstanceRole(alice.Name, access.None, "operator"); err == nil {
+		t.Fatal("removed the last instance admin")
+	}
+	if _, err := s.Retire(bob.Name, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.InstanceRole(bob.Name); got != access.None {
+		t.Fatalf("retired account role = %v, want none", got)
+	}
+	log, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "identity.set-role\toperator\talice\trole=contribute") {
+		t.Fatalf("role change was not audited:\n%s", log)
 	}
 }
 

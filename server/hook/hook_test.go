@@ -11,6 +11,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
 )
 
@@ -42,7 +43,7 @@ func newFixture(t *testing.T, blob string) *fixture {
 	if err := a.SetEntry("reader", "read"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry("contributor", "contributor"); err != nil {
+	if err := a.SetEntry("contributor", "contribute"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -141,9 +142,47 @@ func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("contributor was allowed to push %s", ref)
 		}
-		if !strings.Contains(out, "contributors may only push branches under refs/heads/contrib/contributor/") {
+		if !strings.Contains(out, "the contribute role may only push branches under refs/heads/contrib/contributor/") {
 			t.Fatalf("%s: unclear rejection: %s", ref, out)
 		}
+	}
+}
+
+func TestInstanceRoleAppliesOnlyToPublicReposAndAdminEverywhere(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	ident, err := identity.Open(f.usersDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ident.Close()
+	if _, _, err := ident.CreateWithInviteRole("invited", access.Contribute, "test", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	own := "refs/heads/contrib/invited/topic"
+	f.setACL(func(a *access.ACL) { a.Default = "read" })
+	if code, out := f.run("invited", own, 0); code != 0 {
+		t.Fatalf("instance contributor could not push their namespace to a public repo: %s", out)
+	}
+	if code, out := f.run("invited", "refs/heads/main", 0); code == 0 {
+		t.Fatal("instance contributor pushed a shared branch")
+	} else if !strings.Contains(out, "the contribute role may only push branches under") {
+		t.Fatalf("unclear contributor rejection: %s", out)
+	}
+
+	f.setACL(func(a *access.ACL) { a.Default = "none" })
+	if code, out := f.run("invited", own, 0); code == 0 {
+		t.Fatal("instance contributor pushed to a private repo")
+	} else if !strings.Contains(out, "does not have maintain or contribute access") {
+		t.Fatalf("unclear private-repo rejection: %s", out)
+	}
+
+	if _, err := ident.SetInstanceRole("invited", access.Admin, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := f.run("invited", "refs/heads/main", 0); code != 0 {
+		t.Fatalf("instance admin could not push to a private repo: %s", out)
 	}
 }
 
@@ -154,7 +193,7 @@ func TestReadOnlyCannotPush(t *testing.T) {
 	if code == 0 {
 		t.Fatal("read-only user was allowed to push")
 	}
-	if !strings.Contains(out, "does not have maintain access") {
+	if !strings.Contains(out, "does not have maintain or contribute access") {
 		t.Fatalf("message should name the reason, got: %s", out)
 	}
 	if !strings.Contains(out, "reader") {

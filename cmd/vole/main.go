@@ -43,10 +43,10 @@ Usage:
   vole serve [--config path]
   vole admin [--remote <name|url>] [--json] <command>...
       init [--dir <path>]
-      user create [--key <file|->] <name>
+      user create [--key <file|->] [--role <role>] <name>
       user invite|credentials|rm-credential|sessions
       user revoke-sessions [--all | <name>]
-      user add-key|rm-key|rename|retire|grant-admin|revoke-admin|show|list|backup
+      user add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
       acl show|set|default|protect|approvals|checks|runners
       gc [--dry-run] [--grace duration]

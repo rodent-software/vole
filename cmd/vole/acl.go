@@ -16,8 +16,8 @@ import (
 const aclUsage = `usage: vole admin acl <command> [options] [args]
 
   show <repo>
-  set <repo> <user> <none|read|contributor|maintain|admin>
-  default <repo> <none|read|contributor|maintain|admin>
+  set <repo> <user> <none|read|contribute|maintain|admin>
+  default <repo> <none|read|contribute|maintain|admin>
   protect <repo> <ref-pattern>...
   approvals <repo> <n>
   checks <repo> <on|off>
@@ -109,7 +109,7 @@ func cmdACL(args []string) error {
 
 	case "set":
 		if len(f.rest) != 3 {
-			return usageErr{msg: "usage: vole admin acl set <repo> <user> <none|read|contributor|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl set <repo> <user> <none|read|contribute|maintain|admin>"}
 		}
 		role, err := access.ParseRole(f.rest[2])
 		if err != nil {
@@ -131,7 +131,7 @@ func cmdACL(args []string) error {
 
 	case "default":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl default <repo> <none|read|contributor|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl default <repo> <none|read|contribute|maintain|admin>"}
 		}
 		role, err := access.ParseRole(f.rest[1])
 		if err != nil {

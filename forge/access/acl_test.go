@@ -4,8 +4,8 @@ import "testing"
 
 func TestRoleOrdering(t *testing.T) {
 	t.Parallel()
-	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Contributor) || !Contributor.AtLeast(Read) ||
-		Read.AtLeast(Contributor) || Contributor.AtLeast(Maintain) || Maintain != Write {
+	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Contribute) || !Contribute.AtLeast(Read) ||
+		Read.AtLeast(Contribute) || Contribute.AtLeast(Maintain) || Maintain != Write {
 		t.Fatal("role ordering is wrong")
 	}
 	for _, c := range []struct {
@@ -16,9 +16,9 @@ func TestRoleOrdering(t *testing.T) {
 		{"none", None, true},
 		{"", None, true},
 		{"read", Read, true},
-		{"contributor", Contributor, true},
-		{"contribute", Contributor, true},
-		{"contrib", Contributor, true},
+		{"contributor", Contribute, true},
+		{"contribute", Contribute, true},
+		{"contrib", Contribute, true},
 		{"maintain", Maintain, true},
 		{"maintainer", Maintain, true},
 		{"write", Maintain, true},
@@ -50,17 +50,31 @@ func TestWriteIsTheHistoricalSpellingOfMaintain(t *testing.T) {
 	}
 }
 
+func TestContributorIsTheHistoricalSpellingOfContribute(t *testing.T) {
+	t.Parallel()
+	if Contributor != Contribute || Contribute.String() != "contribute" {
+		t.Fatalf("Contribute = %v, alias = %v", Contribute, Contributor)
+	}
+	a, err := Parse([]byte(`{"version":1,"default":"contributor","entries":{"alice":"contributor"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "contribute" || a.Entries["alice"] != "contribute" {
+		t.Fatalf("old spelling was not normalized: %+v", a)
+	}
+}
+
 func TestRoleFor(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "none", Entries: map[string]string{
-		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contributor",
+		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
 	}}
 	cases := []struct {
 		user string
 		want Role
 	}{
 		{"owner", Admin}, {"dev", Maintain}, {"guest", Read},
-		{"contributor", Contributor}, {"stranger", None}, {"", None},
+		{"contributor", Contribute}, {"stranger", None}, {"", None},
 	}
 	for _, c := range cases {
 		if got := a.RoleFor(c.user); got != c.want {
@@ -69,7 +83,7 @@ func TestRoleFor(t *testing.T) {
 	}
 }
 
-func TestEffectiveRoleRaisesInstanceAdminsToRead(t *testing.T) {
+func TestInstanceAdminsAreAdminEverywhere(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "none", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read",
@@ -79,9 +93,9 @@ func TestEffectiveRoleRaisesInstanceAdminsToRead(t *testing.T) {
 		instanceAdmin bool
 		want          Role
 	}{
-		{"stranger", true, Read},
-		{"guest", true, Read},
-		{"dev", true, Maintain},
+		{"stranger", true, Admin},
+		{"guest", true, Admin},
+		{"dev", true, Admin},
 		{"owner", true, Admin},
 		{"stranger", false, None},
 		{"", true, None},
@@ -91,10 +105,56 @@ func TestEffectiveRoleRaisesInstanceAdminsToRead(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
+	t.Parallel()
+	roles := map[string]Role{
+		"contributor": Contribute,
+		"maintainer":  Maintain,
+		"admin":       Admin,
+	}
+	attach := func(a *ACL) *ACL {
+		a.instanceRole = func(name string) Role { return roles[name] }
+		return a
+	}
+
+	private := attach(&ACL{Default: "none", Entries: map[string]string{
+		"reader": "read",
+	}})
+	if got := private.RoleFor("contributor"); got != None {
+		t.Fatalf("instance contributor got %v on a private repo, want none", got)
+	}
+	if got := private.RoleFor("reader"); got != Read {
+		t.Fatalf("explicit repo read = %v, want read", got)
+	}
+	if got := private.RoleFor("admin"); got != Admin {
+		t.Fatalf("instance admin got %v on a private repo, want admin", got)
+	}
+
+	public := attach(&ACL{Default: "read"})
+	if got := public.RoleFor("contributor"); got != Contribute {
+		t.Fatalf("instance contributor on a public repo = %v", got)
+	}
+	if got := public.RoleFor("maintainer"); got != Maintain {
+		t.Fatalf("instance maintainer on a public repo = %v", got)
+	}
+	if got := public.RoleFor("stranger"); got != Read {
+		t.Fatalf("repository default on a public repo = %v", got)
+	}
+
+	raised := attach(&ACL{Default: "read", Entries: map[string]string{"maintainer": "admin"}})
+	if got := raised.RoleFor("maintainer"); got != Admin {
+		t.Fatalf("repo entry did not raise the instance role: %v", got)
+	}
+	if got := raised.RepositoryRoleFor("contributor"); got != Read {
+		t.Fatalf("repository-only role for a global contributor = %v, want the default read", got)
+	}
+}
+
 func TestCapabilitiesFollowTheRole(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "read", Entries: map[string]string{
-		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contributor",
+		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
 	}}
 	for _, c := range []struct {
 		user                           string

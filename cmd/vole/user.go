@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/forge"
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 )
 
@@ -15,8 +16,9 @@ import (
 // the shortest useful summary in adminUsage; this is what `-h` expands.
 const userUsage = `usage: vole admin user <command> [options] [args]
 
-  create [--key <file|->] <name>
+  create [--key <file|->] [--role <role>] <name>
   invite <name>
+  role <name> <none|read|contribute|maintain|admin>
   credentials <name>
   rm-credential <name> <credential-id>
   sessions <name>
@@ -29,7 +31,7 @@ const userUsage = `usage: vole admin user <command> [options] [args]
   list
   backup <path>`
 
-const usageCreate = "usage: vole admin user create [--key <file|->] <name>"
+const usageCreate = "usage: vole admin user create [--key <file|->] [--role <none|read|contribute|maintain|admin>] <name>"
 
 // readKeyInput reads one authorized_keys line from a file, or from stdin when
 // src is empty or "-".
@@ -69,7 +71,9 @@ func cmdUser(args []string) error {
 		return nil
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(), flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true})
+	f, err := parseFlags(args[1:], configFlag(),
+		flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true},
+		flagSpec{long: "role"})
 	if err != nil {
 		return err
 	}
@@ -78,8 +82,9 @@ func cmdUser(args []string) error {
 		return nil
 	}
 	userFlags := map[string][]string{
-		"create":          {"config", "key"},
+		"create":          {"config", "key", "role"},
 		"invite":          {"config"},
+		"role":            {"config"},
 		"credentials":     {"config"},
 		"rm-credential":   {"config"},
 		"sessions":        {"config"},
@@ -120,13 +125,17 @@ func cmdUser(args []string) error {
 		if len(f.rest) != 1 {
 			return usageErr{msg: usageCreate}
 		}
+		role, err := access.ParseRole(f.one("role"))
+		if err != nil {
+			return err
+		}
 		if !f.given("key") && !stdinIsTerminal() {
 			key, err := readKeyInput("")
 			if err != nil {
 				return err
 			}
 			if strings.TrimSpace(key) != "" {
-				a, err := st.Identity.Create(f.rest[0], key, actor)
+				a, err := st.Identity.CreateWithRole(f.rest[0], role, key, actor)
 				if err != nil {
 					return err
 				}
@@ -141,7 +150,7 @@ func cmdUser(args []string) error {
 			// No key means a browser-only account: create it with a one-time
 			// enrollment link so the name is never claimed by an account that has
 			// no way in.
-			a, inv, err := st.Identity.CreateWithInvite(f.rest[0], actor, 0)
+			a, inv, err := st.Identity.CreateWithInviteRole(f.rest[0], role, actor, 0)
 			if err != nil {
 				return err
 			}
@@ -153,7 +162,7 @@ func cmdUser(args []string) error {
 		if err != nil {
 			return err
 		}
-		a, err := st.Identity.Create(f.rest[0], key, actor)
+		a, err := st.Identity.CreateWithRole(f.rest[0], role, key, actor)
 		if err != nil {
 			return err
 		}
@@ -161,6 +170,21 @@ func cmdUser(args []string) error {
 		if len(a.Keys) > 0 {
 			fmt.Fprintf(os.Stderr, "key %s\n", a.Keys[0].Fingerprint)
 		}
+		return nil
+
+	case "role":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin user role <name> <none|read|contribute|maintain|admin>"}
+		}
+		role, err := access.ParseRole(f.rest[1])
+		if err != nil {
+			return err
+		}
+		a, err := st.Identity.SetInstanceRole(f.rest[0], role, actor)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %s\n", a.Name, a.Role)
 		return nil
 
 	case "invite":
@@ -338,8 +362,8 @@ func cmdUser(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("name:    %s\nstatus:  %s\nadmin:   %t\ncreated: %s\n",
-			a.Name, a.Status, a.Admin, a.Created.Format(time.RFC3339))
+		fmt.Printf("name:    %s\nstatus:  %s\nrole:    %s\nadmin:   %t\ncreated: %s\n",
+			a.Name, a.Status, a.Role, a.Admin, a.Created.Format(time.RFC3339))
 		for _, k := range a.Keys {
 			fmt.Printf("key:     %s %s %s\n", k.Fingerprint, k.Type, k.Comment)
 		}
@@ -361,15 +385,11 @@ func cmdUser(args []string) error {
 		}
 		for _, a := range all {
 			status := a.Status
-			role := ""
-			if a.Admin {
-				role = " admin"
-			}
 			passkeys := 0
 			if creds, err := st.Identity.Credentials(a.Name); err == nil {
 				passkeys = len(creds)
 			}
-			fmt.Printf("%-32s %-8s%s keys=%d passkeys=%d\n", a.Name, status, role, len(a.Keys), passkeys)
+			fmt.Printf("%-32s %-8s %-12s keys=%d passkeys=%d\n", a.Name, status, a.Role, len(a.Keys), passkeys)
 			for _, k := range a.Keys {
 				fmt.Printf("  %s  %s %s\n", k.Fingerprint, k.Type, k.Comment)
 			}

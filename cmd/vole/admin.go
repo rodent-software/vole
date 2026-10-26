@@ -14,13 +14,13 @@ const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>
 
 Server management:
   init [--dir <path>]
-  user create [--key <file|->] <name>
+  user create [--key <file|->] [--role <role>] <name>
                                        create an account, with a key or a passkey invite
   user invite <name>                print a fresh one-time enrollment link
   user credentials|rm-credential <name> [credential-id]
   user sessions <name>
   user revoke-sessions [--all | <name>]
-  user add-key|rm-key|retire|grant-admin|revoke-admin|show|list|backup
+  user add-key|rm-key|retire|role|grant-admin|revoke-admin|show|list|backup
   repo create|rename|delete|list
   acl show|set|default|protect|approvals|checks|runners
   gc [--dry-run] [--grace <duration>]

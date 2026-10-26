@@ -4,7 +4,7 @@
 // the CI queue (runs.db). A roster is small and written by a handful of operator
 // commands, so the whole thing is a handful of rows:
 //
-//	users            one row per account: fixed name, status, created
+//	users            one row per account: fixed name, status, instance role, created
 //	user_keys        one row per authorized SSH key, unique by fingerprint
 //	user_credentials one row per passkey: the browser credential's public half
 //	user_invites     one-time enrollment tokens, stored only as hashes
@@ -46,6 +46,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/rodent-software/vole/forge/access"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -69,9 +70,14 @@ type Key struct {
 }
 
 type Account struct {
-	Name    string // fixed at creation; contributor branches are named after it
-	Status  string // active | retired
-	Keys    []Key
+	Name   string // fixed at creation; contributor branches are named after it
+	Status string // active | retired
+	Keys   []Key
+	// Role is the account's instance-wide role. It applies to public
+	// repositories; Admin applies to every repository, private ones included.
+	// Admin is kept as a derived convenience for callers that only ask whether
+	// the account may use the instance-admin surfaces.
+	Role    access.Role
 	Admin   bool
 	Created time.Time
 }
@@ -87,9 +93,6 @@ type Snapshot struct {
 	// ByName maps a name to its account, including retired accounts: a name is
 	// fixed at creation and remains attached to the account that took it.
 	ByName map[string]*Account
-
-	// Admins holds the account names that may use the remote administration API.
-	Admins map[string]bool
 
 	Count int // active accounts
 }
@@ -112,9 +115,10 @@ type Store struct {
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
-  name    TEXT PRIMARY KEY,
-  status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
-  created INTEGER NOT NULL
+  name          TEXT PRIMARY KEY,
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  created       INTEGER NOT NULL,
+  instance_role TEXT NOT NULL DEFAULT 'none'
 );
 CREATE TABLE IF NOT EXISTS user_keys (
   fingerprint TEXT PRIMARY KEY,
@@ -124,9 +128,6 @@ CREATE TABLE IF NOT EXISTS user_keys (
   comment     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS user_keys_owner ON user_keys(user_name);
-CREATE TABLE IF NOT EXISTS instance_admins (
-  user_name TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE
-);
 CREATE TABLE IF NOT EXISTS user_credentials (
   credential_id    TEXT PRIMARY KEY,
   user_name        TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
@@ -191,6 +192,9 @@ func Init(path string) error {
 	if err := migrate(db); err != nil {
 		return fmt.Errorf("identity: migrate roster: %w", err)
 	}
+	if err := migrateInstanceRoles(db); err != nil {
+		return fmt.Errorf("identity: migrate instance roles: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("identity: create roster: %w", err)
 	}
@@ -240,9 +244,10 @@ func migrate(db *sql.DB) error {
 	}
 	if _, err := tx.Exec(`
 CREATE TABLE users_new (
-  name    TEXT PRIMARY KEY,
-  status  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
-  created INTEGER NOT NULL
+  name          TEXT PRIMARY KEY,
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  created       INTEGER NOT NULL,
+  instance_role TEXT NOT NULL DEFAULT 'none'
 );
 CREATE TABLE user_keys_new (
   fingerprint TEXT PRIMARY KEY,
@@ -353,6 +358,43 @@ CREATE INDEX sessions_expiry ON sessions(expires);`); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// migrateInstanceRoles turns the old instance_admins table into the instance_role
+// column on users. An instance admin is now the Admin role in the same ladder as
+// every other instance-wide grant, so there is one answer to "what may this
+// account do here". The old rows are copied and then cleared: leaving them would
+// re-grant admin on the next open after somebody revoked it.
+func migrateInstanceRoles(db *sql.DB) error {
+	hasUsers, err := tableExists(db, "users")
+	if err != nil || !hasUsers {
+		return err
+	}
+	hasRole, err := columnExists(db, "users", "instance_role")
+	if err != nil {
+		return err
+	}
+	if !hasRole {
+		if _, err := db.Exec(`ALTER TABLE users ADD COLUMN instance_role TEXT NOT NULL DEFAULT 'none'`); err != nil {
+			return err
+		}
+	}
+	// contributor was the historical spelling of contribute. Normalise the
+	// stored value so a raw look at the roster shows the same role the UI and
+	// CLI do.
+	if _, err := db.Exec(`UPDATE users SET instance_role='contribute' WHERE instance_role IN ('contributor','contrib')`); err != nil {
+		return err
+	}
+	hasAdmins, err := tableExists(db, "instance_admins")
+	if err != nil || !hasAdmins {
+		return err
+	}
+	if _, err := db.Exec(`UPDATE users SET instance_role='admin'
+WHERE instance_role='none' AND name IN (SELECT user_name FROM instance_admins)`); err != nil {
+		return err
+	}
+	_, err = db.Exec(`DELETE FROM instance_admins`)
+	return err
 }
 
 // migrateUserReferences rewrites the tables that store an account key as plain
@@ -530,6 +572,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
+	if err := migrateInstanceRoles(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
@@ -575,18 +621,17 @@ func (s *Store) load() (*Snapshot, error) {
 	snap := &Snapshot{
 		ByKey:  map[string]string{},
 		ByName: map[string]*Account{},
-		Admins: map[string]bool{},
 	}
-	rows, err := s.db.Query(`SELECT name, status, created FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, status, created, instance_role FROM users ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var a Account
-		var status string
+		var status, role string
 		var created int64
-		if err := rows.Scan(&a.Name, &status, &created); err != nil {
+		if err := rows.Scan(&a.Name, &status, &created, &role); err != nil {
 			return nil, fmt.Errorf("identity: read roster: %w", err)
 		}
 		if err := ValidateName(a.Name); err != nil {
@@ -599,7 +644,13 @@ func (s *Store) load() (*Snapshot, error) {
 		default:
 			return nil, fmt.Errorf("identity: account %s: status must be active or retired", a.Name)
 		}
+		r, err := access.ParseRole(role)
+		if err != nil {
+			return nil, fmt.Errorf("identity: account %s: instance role: %w", a.Name, err)
+		}
 		a.Status = status
+		a.Role = r
+		a.Admin = r.AtLeast(access.Admin)
 		a.Created = time.Unix(created, 0).UTC()
 		snap.ByName[a.Name] = &a
 	}
@@ -634,27 +685,7 @@ func (s *Store) load() (*Snapshot, error) {
 		return nil, err
 	}
 
-	admins, err := s.db.Query(`SELECT user_name FROM instance_admins`)
-	if err != nil {
-		return nil, fmt.Errorf("identity: read instance admins: %w", err)
-	}
-	defer admins.Close()
-	for admins.Next() {
-		var name string
-		if err := admins.Scan(&name); err != nil {
-			return nil, fmt.Errorf("identity: read instance admins: %w", err)
-		}
-		if _, ok := snap.ByName[name]; !ok {
-			return nil, fmt.Errorf("identity: instance admin %s is not an account", name)
-		}
-		snap.Admins[name] = true
-	}
-	if err := admins.Err(); err != nil {
-		return nil, err
-	}
-
 	for _, a := range snap.ByName {
-		a.Admin = snap.Admins[a.Name]
 		sort.Slice(a.Keys, func(i, j int) bool { return a.Keys[i].Fingerprint < a.Keys[j].Fingerprint })
 		if a.Active() {
 			snap.Count++
@@ -663,25 +694,31 @@ func (s *Store) load() (*Snapshot, error) {
 	return snap, nil
 }
 
-// IsAdmin reports whether an active account may use the remote admin API.
-func (s *Store) IsAdmin(name string) bool {
+// InstanceRole returns an account's instance-wide role. Retired and unknown
+// accounts have none, so a revoked account cannot keep a public repository open.
+func (s *Store) InstanceRole(name string) access.Role {
 	snap := s.Snapshot()
 	if snap == nil {
-		return false
+		return access.None
 	}
 	a, ok := snap.ByName[name]
-	return ok && a.Active() && snap.Admins[name]
+	if !ok || !a.Active() {
+		return access.None
+	}
+	return a.Role
 }
 
-// SetAdmin grants or revokes instance-admin access. It refuses to remove the
-// last active instance admin, so a remote mistake cannot lock everybody out of
-// the remote API.
-func (s *Store) SetAdmin(name string, admin bool, actor string) (*Account, error) {
-	action := "identity.revoke-admin"
-	if admin {
-		action = "identity.grant-admin"
+// IsAdmin reports whether an active account has the instance-wide Admin role,
+// which is also the remote administration API's gate.
+func (s *Store) IsAdmin(name string) bool {
+	return s.InstanceRole(name).AtLeast(access.Admin)
+}
+
+func (s *Store) setInstanceRole(name string, role access.Role, actor, action, detail string) (*Account, error) {
+	if role < access.None || role > access.Admin {
+		return nil, fmt.Errorf("identity: invalid role %d", role)
 	}
-	err := s.mutate(action, actor, name, "", func(tx *sql.Tx) error {
+	err := s.mutate(action, actor, name, detail, func(tx *sql.Tx) error {
 		a, err := findTx(tx, name)
 		if err != nil {
 			return err
@@ -689,30 +726,44 @@ func (s *Store) SetAdmin(name string, admin bool, actor string) (*Account, error
 		if !a.Active() {
 			return fmt.Errorf("identity: %s is retired", a.Name)
 		}
-		if admin {
-			_, err := tx.Exec(`INSERT OR IGNORE INTO instance_admins(user_name) VALUES(?)`, a.Name)
-			return err
+		if a.Role.AtLeast(access.Admin) && role < access.Admin {
+			var activeAdmins int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE status='active' AND instance_role='admin'`).Scan(&activeAdmins); err != nil {
+				return err
+			}
+			if activeAdmins <= 1 {
+				return fmt.Errorf("identity: %s is the last instance admin; grant another admin before revoking this one", a.Name)
+			}
 		}
-		var existing int
-		if err := tx.QueryRow(`SELECT 1 FROM instance_admins WHERE user_name=?`, a.Name).Scan(&existing); errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("identity: %s is not an instance admin", a.Name)
-		} else if err != nil {
-			return err
-		}
-		var activeAdmins int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM instance_admins ia JOIN users u ON u.name=ia.user_name WHERE u.status='active'`).Scan(&activeAdmins); err != nil {
-			return err
-		}
-		if activeAdmins <= 1 {
-			return fmt.Errorf("identity: %s is the last instance admin; grant another admin before revoking this one", a.Name)
-		}
-		_, err = tx.Exec(`DELETE FROM instance_admins WHERE user_name=?`, a.Name)
+		_, err = tx.Exec(`UPDATE users SET instance_role=? WHERE name=?`, role.String(), a.Name)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.Find(name)
+}
+
+// SetInstanceRole changes an account's instance-wide role. It refuses to remove
+// the last active instance admin, so a remote mistake cannot lock everybody out.
+func (s *Store) SetInstanceRole(name string, role access.Role, actor string) (*Account, error) {
+	return s.setInstanceRole(name, role, actor, "identity.set-role", "role="+role.String())
+}
+
+// SetAdmin is the historical spelling of setting or clearing the Admin role. It
+// stays so existing CLI scripts and remote callers keep working.
+func (s *Store) SetAdmin(name string, admin bool, actor string) (*Account, error) {
+	if admin {
+		return s.setInstanceRole(name, access.Admin, actor, "identity.grant-admin", "role=admin")
+	}
+	a, err := s.Find(name)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Role.AtLeast(access.Admin) {
+		return nil, fmt.Errorf("identity: %s is not an instance admin", a.Name)
+	}
+	return s.setInstanceRole(name, access.None, actor, "identity.revoke-admin", "role=none")
 }
 
 // Lookup resolves a key fingerprint to an active account name.
@@ -788,6 +839,13 @@ func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx
 // An account that will use a passkey instead is created with CreateWithInvite;
 // the invite is the credential-shaped way in.
 func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
+	return s.CreateWithRole(name, access.None, authorizedKey, actor)
+}
+
+// CreateWithRole creates an account with an instance-wide role and its first SSH
+// key in one transaction. The role is account standing, not a repository rule:
+// it applies to public repositories, while Admin applies to every repository.
+func (s *Store) CreateWithRole(name string, role access.Role, authorizedKey, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
@@ -796,8 +854,8 @@ func (s *Store) Create(name, authorizedKey, actor string) (*Account, error) {
 		return nil, err
 	}
 	now := time.Now().UTC()
-	err = s.mutate("identity.create", actor, name, name+" "+key.Fingerprint, func(tx *sql.Tx) error {
-		return createAccount(tx, name, now, &key, nil)
+	err = s.mutate("identity.create", actor, name, name+" "+key.Fingerprint+" role="+role.String(), func(tx *sql.Tx) error {
+		return createAccount(tx, name, role, now, &key, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -813,7 +871,10 @@ type pendingInvite struct {
 	createdBy string
 }
 
-func createAccount(tx *sql.Tx, name string, now time.Time, key *Key, invite *pendingInvite) error {
+func createAccount(tx *sql.Tx, name string, role access.Role, now time.Time, key *Key, invite *pendingInvite) error {
+	if role < access.None || role > access.Admin {
+		return fmt.Errorf("identity: invalid role %d", role)
+	}
 	if owner, err := nameOwner(tx, name); err != nil {
 		return err
 	} else if owner != "" {
@@ -826,8 +887,8 @@ func createAccount(tx *sql.Tx, name string, now time.Time, key *Key, invite *pen
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO users(name, status, created) VALUES(?, 'active', ?)`,
-		name, now.Unix()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO users(name, status, created, instance_role) VALUES(?, 'active', ?, ?)`,
+		name, now.Unix(), role.String()); err != nil {
 		return fmt.Errorf("identity: create %s: %w", name, err)
 	}
 	if key != nil {
@@ -861,17 +922,14 @@ func (s *Store) Retire(name, actor string) (*Account, error) {
 		if a.Status == "retired" {
 			return fmt.Errorf("identity: %s is already retired", a.Name)
 		}
-		var isAdmin bool
-		if err := tx.QueryRow(`SELECT 1 FROM instance_admins WHERE user_name=?`, a.Name).Scan(&isAdmin); err == nil && isAdmin {
+		if a.Role.AtLeast(access.Admin) {
 			var activeAdmins int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM instance_admins ia JOIN users u ON u.name=ia.user_name WHERE u.status='active'`).Scan(&activeAdmins); err != nil {
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE status='active' AND instance_role='admin'`).Scan(&activeAdmins); err != nil {
 				return err
 			}
 			if activeAdmins <= 1 {
 				return fmt.Errorf("identity: %s is the last instance admin; grant another admin before retiring this one", a.Name)
 			}
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
 		}
 		if _, err := tx.Exec(`UPDATE users SET status='retired' WHERE name=?`, a.Name); err != nil {
 			return fmt.Errorf("identity: retire %s: %w", a.Name, err)
@@ -1018,14 +1076,21 @@ func nameOwner(tx *sql.Tx, name string) (string, error) {
 func findTx(tx *sql.Tx, name string) (*Account, error) {
 	var a Account
 	var created int64
-	err := tx.QueryRow(`SELECT name, status, created FROM users WHERE name=?`, name).
-		Scan(&a.Name, &a.Status, &created)
+	var role string
+	err := tx.QueryRow(`SELECT name, status, created, instance_role FROM users WHERE name=?`, name).
+		Scan(&a.Name, &a.Status, &created, &role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("identity: no account %q", name)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
+	r, err := access.ParseRole(role)
+	if err != nil {
+		return nil, fmt.Errorf("identity: account %s: instance role: %w", a.Name, err)
+	}
+	a.Role = r
+	a.Admin = r.AtLeast(access.Admin)
 	a.Created = time.Unix(created, 0).UTC()
 	return &a, nil
 }

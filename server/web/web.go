@@ -88,6 +88,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 		"urlquery":          url.QueryEscape,
 		"join":              strings.Join,
 		"tokenPicker":       tokenPicker,
+		"rolePicker":        newRolePicker,
 		"icon":              icon,
 		"treeContext":       treeContext,
 		"reviewTreeContext": reviewTreeContext,

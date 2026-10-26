@@ -554,7 +554,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headRef := "refs/heads/" + head
-	if acl.RoleFor(pr.account.Name) == access.Contributor {
+	if acl.RoleFor(pr.account.Name) == access.Contribute {
 		// A contributor's head must be a branch the hook would let them push. The
 		// namespace is the account name, which cannot change, so this agrees with
 		// the gate without a roster lookup.

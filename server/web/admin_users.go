@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/session"
 )
@@ -119,7 +120,12 @@ func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	acct, inv, err := w.Ident.CreateWithInvite(name, w.accountName(r), 0)
+	role, err := access.ParseRole(r.PostFormValue("role"))
+	if err != nil {
+		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		return
+	}
+	acct, inv, err := w.Ident.CreateWithInviteRole(name, role, w.accountName(r), 0)
 	if err != nil {
 		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
 		return
@@ -140,13 +146,17 @@ func (w *Web) AdminUserPage(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, "admin_user", w.adminUserView(r, acct, ""), 0)
 }
 
-func (w *Web) SetAdminUser(rw http.ResponseWriter, r *http.Request) {
+func (w *Web) SetAdminUserRole(rw http.ResponseWriter, r *http.Request) {
 	acct, pr, ok := w.adminUserPost(rw, r)
 	if !ok {
 		return
 	}
-	admin := r.PostFormValue("admin") == "true"
-	if _, err := w.Ident.SetAdmin(acct.Name, admin, pr.account.Name); err != nil {
+	role, err := access.ParseRole(r.PostFormValue("role"))
+	if err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	if _, err := w.Ident.SetInstanceRole(acct.Name, role, pr.account.Name); err != nil {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}

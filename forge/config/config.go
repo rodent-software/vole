@@ -68,6 +68,11 @@ type Config struct {
 	// Off by default: an instance with no public contribution policy should not
 	// grow accounts just because it is reachable.
 	OpenRegistration bool `toml:"open_registration"`
+	// OpenRegistrationRole is the instance-wide role a self-registered account
+	// gets. Empty or "none" preserves the old behaviour: the account has no
+	// instance grant and only repository defaults apply. The role applies to
+	// public repositories; "admin" is refused for self-registration.
+	OpenRegistrationRole string `toml:"open_registration_role"`
 	// InstanceName is what the forge calls itself in the landing page heading and
 	// the page title. Empty uses "Vole".
 	InstanceName string `toml:"instance_name"`
@@ -100,9 +105,10 @@ func defaults() *Config {
 		LFSObjectMaxBytes: 2 << 30, // 2 GiB per LFS object
 		LFSWarnBytes:      5 << 20, // flag binaries over 5 MiB that are not in LFS
 
-		PagesRef:        "pages",
-		PagesProcs:      4,
-		PagesCacheBytes: 32 << 20, // 32 MiB holds several 10k-file sites
+		PagesRef:             "pages",
+		PagesProcs:           4,
+		PagesCacheBytes:      32 << 20, // 32 MiB holds several 10k-file sites
+		OpenRegistrationRole: "none",
 	}
 }
 
@@ -247,6 +253,11 @@ ssh_addr = "127.0.0.1:2222"
 # repository-specific access; each repository's default role still applies.
 # Off unless you are running an instance that wants public contributions.
 # open_registration = true
+
+# The instance-wide role a self-registered account gets. It applies to public
+# repositories only; an instance admin still has admin access to every
+# repository. Use "contribute" for an open-source instance. "admin" is refused.
+# open_registration_role = "contribute"
 
 # Reject individual blobs above this size (pre-receive). Point people at
 # git-lfs instead.

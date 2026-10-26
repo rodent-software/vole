@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/rodent-software/vole/forge/access"
 )
 
 func testCredential(t *testing.T, label string) Credential {
@@ -287,11 +289,11 @@ func TestCreatePasskeySelfRegistration(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	cred := testCredential(t, "first passkey")
-	a, err := s.CreatePasskey("alice", cred, "self-registration")
+	a, err := s.CreatePasskeyWithRole("alice", access.Contribute, cred, "self-registration")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "alice" || len(a.Keys) != 0 {
+	if a.Name != "alice" || len(a.Keys) != 0 || a.Role != access.Contribute {
 		t.Fatalf("created account = %+v", a)
 	}
 	creds, err := s.Credentials(a.Name)

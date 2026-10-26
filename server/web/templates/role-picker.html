@@ -1,0 +1,13 @@
+{{define "role-picker"}}
+<fieldset class="role-options{{if .Compact}} compact{{end}}">
+  {{if .Legend}}<legend>{{.Legend}}</legend>{{end}}
+  {{if .Help}}<p class="muted">{{.Help}}</p>{{end}}
+  {{range .Options}}
+  <label class="role-option" title="{{.Description}}">
+    <input type="radio" name="{{$.Name}}" value="{{.Value}}" aria-label="{{.Name}}: {{.Description}}"{{if eq .Value $.Selected}} checked{{end}}>
+    <span class="role-name">{{.Name}}</span>
+    <span class="role-desc">{{.Description}}</span>
+  </label>
+  {{end}}
+</fieldset>
+{{end}}

@@ -306,7 +306,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(contrib.Name, "contributor"); err != nil {
+	if err := a.SetEntry(contrib.Name, "contribute"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {
@@ -387,7 +387,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetEntry(contrib.Name, "contributor"); err != nil {
+	if err := a.SetEntry(contrib.Name, "contribute"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetACL(a, "test"); err != nil {

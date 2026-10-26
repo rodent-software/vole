@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rodent-software/vole/forge/access"
 )
 
 // adminSSH runs one `vole-admin` command over the SSH listener and returns
@@ -74,6 +76,13 @@ func TestRemoteAdminManagesUsersAndRepos(t *testing.T) {
 	}
 	if !strings.Contains(out, "enrollment") {
 		t.Fatalf("user create --no-key did not print an enrollment link: %s", out)
+	}
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "user", "role", "bob", "contribute")
+	if err != nil {
+		t.Fatalf("user role: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if a, err := f.srv.Identity.Find("bob"); err != nil || a.Role != access.Contribute {
+		t.Fatalf("remote role did not land: %+v, %v", a, err)
 	}
 
 	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_alice"))

@@ -19,7 +19,7 @@
         <a href="/users/{{.Account.Name}}">{{.Account.Name}}</a>
       </td>
       <td><span class="state {{.Account.Status}}">{{.Account.Status}}</span></td>
-      <td>{{if .Account.Admin}}<span class="label">instance admin</span>{{else}}<span class="muted">account</span>{{end}}</td>
+      <td>{{if .Account.Admin}}<span class="label">instance admin</span>{{else}}<span class="muted">{{.Account.Role}}</span>{{end}}</td>
       <td>{{len .Account.Keys}}</td>
       <td>{{.Sessions}}</td>
       <td><a href="/users/{{.Account.Name}}">Manage</a></td>
@@ -36,6 +36,7 @@
     <label>Account name
       <input type="text" name="name" required maxlength="63" autocomplete="off" placeholder="lowercase-name">
     </label>
+    {{template "role-picker" (rolePicker "role" "none" "Instance role" "Instance roles apply to public repositories; admin applies everywhere." "instance" false)}}
   </div>
   <div class="form-actions"><button type="submit">{{icon "user"}}Create invite</button></div>
 </form>
@@ -49,21 +50,11 @@
     <h1>{{.Account.Name}}</h1>
     <p class="page-sub">
       <span class="state {{.Account.Status}}">{{.Account.Status}}</span>
-      {{if .Account.Admin}}· instance admin{{end}}
+      · instance role {{.Account.Role}}
       · created {{since .Account.Created.Unix}}
     </p>
   </div>
   <div class="page-head-actions">
-    <form class="inline" method="post" action="/users/{{.Account.Name}}/admin">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{if .Account.Admin}}
-      <input type="hidden" name="admin" value="false">
-      <button type="submit" class="secondary">{{icon "user"}}Revoke instance admin</button>
-      {{else}}
-      <input type="hidden" name="admin" value="true">
-      <button type="submit" class="secondary">{{icon "user"}}Grant instance admin</button>
-      {{end}}
-    </form>
     <form class="inline" method="post" action="/users/{{.Account.Name}}/invite">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit" class="secondary">{{icon "external-link"}}New enrollment link</button>
@@ -72,6 +63,18 @@
 </div>
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+<h2>Instance role</h2>
+{{$role := .Account.Role.String}}
+<form method="post" action="/users/{{.Account.Name}}/role" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    {{template "role-picker" (rolePicker "role" $role (printf "Role for %s" .Account.Name) "Instance roles apply to public repositories. A repository-specific role can grant more on one repository. admin is the exception: it applies to every repository, private ones included." "instance" false)}}
+  </div>
+  <div class="form-actions">
+    <button type="submit">{{icon "check"}}Save role</button>
+  </div>
+</form>
 
 <h2>SSH keys</h2>
 {{if .Account.Keys}}

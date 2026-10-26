@@ -45,7 +45,7 @@ func (w *Web) requestForm(r *http.Request, m *repo.Meta) requestFormData {
 	accountID := w.accountName(r)
 	acl, _ := m.ACL()
 	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
-	if acl != nil && acl.RoleFor(accountID) == access.Contributor {
+	if acl != nil && acl.RoleFor(accountID) == access.Contribute {
 		name := accountID
 		headBranches = nil
 		for _, branch := range branches {

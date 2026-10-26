@@ -16,6 +16,7 @@ import (
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
@@ -73,6 +74,17 @@ func PreReceive(cfg Config) int {
 			return 1
 		}
 		defer acls.Close()
+		// The push gate runs as a separate process, so it opens the roster itself
+		// to learn the actor's instance-wide role. Without this the hook would
+		// enforce only repository entries and silently ignore an invitation that
+		// granted contribute everywhere.
+		ident, err := identity.Open(cfg.UsersDB)
+		if err != nil {
+			reject(cfg.Out, "cannot open the roster: %v", err)
+			return 1
+		}
+		defer ident.Close()
+		acls.InstanceRole = ident.InstanceRole
 		// The lock table shares that database, so the push path learns what is held
 		// without a second endpoint and without the client's cooperation.
 		lockTable, err = lfs.OpenLocks(cfg.UsersDB)
@@ -110,8 +122,8 @@ func PreReceive(cfg Config) int {
 	}
 
 	role := a.RoleFor(actor)
-	if !role.AtLeast(access.Contributor) {
-		reject(cfg.Out, "%s does not have maintain access or contributor access to %s (role: %s)", actor, m.Name, role)
+	if !role.AtLeast(access.Contribute) {
+		reject(cfg.Out, "%s does not have maintain or contribute access to %s (role: %s)", actor, m.Name, role)
 		return 1
 	}
 
@@ -155,7 +167,7 @@ func PreReceive(cfg Config) int {
 		// only knows that the account may push something.
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) {
 			problems = append(problems, fmt.Sprintf(
-				"%s: contributors may only push branches under %s (role: %s)",
+				"%s: the contribute role may only push branches under %s (role: %s)",
 				c.ref, access.ContributorBranchPrefix(actor), role))
 			continue
 		}
@@ -182,7 +194,7 @@ func PreReceive(cfg Config) int {
 				case role.AtLeast(access.Admin):
 					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
 						c.ref, format.SHA(c.old), format.SHA(c.new), actor, m.Name))
-				case role == access.Contributor && access.IsContributorRef(actor, c.ref):
+				case role == access.Contribute && access.IsContributorRef(actor, c.ref):
 					// The namespace is theirs: rebasing or deleting their own branch is
 					// not a rewrite of shared history.
 				default:

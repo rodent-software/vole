@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/rodent-software/vole/forge/access"
 )
 
 const (
@@ -86,6 +88,12 @@ type Invite struct {
 // written when the authenticator has actually produced a credential, so an
 // abandoned registration reserves no name.
 func (s *Store) CreatePasskey(name string, cred Credential, actor string) (*Account, error) {
+	return s.CreatePasskeyWithRole(name, access.None, cred, actor)
+}
+
+// CreatePasskeyWithRole is self-registration with an instance-wide role. The
+// role is chosen by instance policy, never by the person registering.
+func (s *Store) CreatePasskeyWithRole(name string, role access.Role, cred Credential, actor string) (*Account, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
@@ -93,8 +101,8 @@ func (s *Store) CreatePasskey(name string, cred Credential, actor string) (*Acco
 		return nil, err
 	}
 	now := time.Now().UTC()
-	err := s.mutate("identity.create", actor, name, name+" passkey", func(tx *sql.Tx) error {
-		if err := createAccount(tx, name, now, nil, nil); err != nil {
+	err := s.mutate("identity.create", actor, name, name+" passkey role="+role.String(), func(tx *sql.Tx) error {
+		if err := createAccount(tx, name, role, now, nil, nil); err != nil {
 			return err
 		}
 		return insertCredential(tx, name, cred, now)
@@ -109,6 +117,13 @@ func (s *Store) CreatePasskey(name string, cred Credential, actor string) (*Acco
 // in the same transaction. This is how a browser-only account — somebody who
 // files issues but does not push — comes into existence.
 func (s *Store) CreateWithInvite(name, actor string, ttl time.Duration) (*Account, *Invite, error) {
+	return s.CreateWithInviteRole(name, access.None, actor, ttl)
+}
+
+// CreateWithInviteRole creates an account with an instance-wide role and an
+// enrollment invite in the same transaction. This is how an invited
+// contributor comes into existence without being added to every repository.
+func (s *Store) CreateWithInviteRole(name string, role access.Role, actor string, ttl time.Duration) (*Account, *Invite, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, nil, err
 	}
@@ -119,8 +134,8 @@ func (s *Store) CreateWithInvite(name, actor string, ttl time.Duration) (*Accoun
 	}
 	inv := &Invite{Token: token, Expires: now.Add(inviteTTL(ttl))}
 	pending := &pendingInvite{tokenHash: tokenHash, expires: inv.Expires, createdBy: actor}
-	err = s.mutate("identity.create", actor, name, name+" invite", func(tx *sql.Tx) error {
-		return createAccount(tx, name, now, nil, pending)
+	err = s.mutate("identity.create", actor, name, name+" invite role="+role.String(), func(tx *sql.Tx) error {
+		return createAccount(tx, name, role, now, nil, pending)
 	})
 	if err != nil {
 		return nil, nil, err

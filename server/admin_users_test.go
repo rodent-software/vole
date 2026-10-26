@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/rodent-software/vole/forge/access"
 )
 
 func TestAdminUsersLifecycle(t *testing.T) {
@@ -26,7 +28,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 
 	create := url.Values{
-		"csrf": {sess.CSRF}, "name": {"newbie"}, "display": {"New Bie"},
+		"csrf": {sess.CSRF}, "name": {"newbie"}, "display": {"New Bie"}, "role": {"contribute"},
 	}
 	resp, body = f.browserPost(t, "/users", cookie, create)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Enrollment link") || !strings.Contains(body, "newbie") {
@@ -49,7 +51,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(acct.Keys) != 0 || !acct.Active() || acct.Admin {
+	if len(acct.Keys) != 0 || !acct.Active() || acct.Admin || acct.Role != access.Contribute {
 		t.Fatalf("created account = %+v", acct)
 	}
 
@@ -65,14 +67,23 @@ func TestAdminUsersLifecycle(t *testing.T) {
 		t.Fatalf("account page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/admin", cookie, url.Values{
-		"csrf": {sess.CSRF}, "admin": {"true"},
+	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+		"csrf": {sess.CSRF}, "role": {"maintain"},
+	})
+	if resp.StatusCode != 303 {
+		t.Fatalf("set role = %d", resp.StatusCode)
+	}
+	if acct, err = f.srv.Identity.Find(acct.Name); err != nil || acct.Role != access.Maintain {
+		t.Fatalf("role after set = %+v, %v", acct, err)
+	}
+	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+		"csrf": {sess.CSRF}, "role": {"admin"},
 	})
 	if resp.StatusCode != 303 || !f.srv.Identity.IsAdmin(acct.Name) {
 		t.Fatalf("grant admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
 	}
-	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/admin", cookie, url.Values{
-		"csrf": {sess.CSRF}, "admin": {"false"},
+	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+		"csrf": {sess.CSRF}, "role": {"none"},
 	})
 	if resp.StatusCode != 303 || f.srv.Identity.IsAdmin(acct.Name) {
 		t.Fatalf("revoke admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
@@ -142,7 +153,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 
 	// CSRF is checked before any mutation.
-	if resp, _ := f.browserPost(t, "/users/"+acct.Name+"/admin", cookie, url.Values{"admin": {"true"}}); resp.StatusCode != 403 {
+	if resp, _ := f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{"role": {"admin"}}); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }

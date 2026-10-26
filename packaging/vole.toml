@@ -33,3 +33,8 @@ ssh_addr = "0.0.0.0:2222"
 # repository-specific access; each repository's default role still applies.
 # Off unless you are running an instance that wants public contributions.
 # open_registration = true
+
+# The instance-wide role a self-registered account gets. It applies to public
+# repositories only; an instance admin still has admin access to every
+# repository. Use "contribute" for an open-source instance. "admin" is refused.
+# open_registration_role = "contribute"
