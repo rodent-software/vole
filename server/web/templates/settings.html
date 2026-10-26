@@ -5,13 +5,18 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Settings</h1>
-    <p class="page-sub">How this repository appears and who may read it. Access rules and review policy are managed by an instance admin.</p>
+    <p class="page-sub">{{if .RepoAdmin}}How this repository appears and who may read it.{{else}}Access rules and review policy for this repository.{{end}}{{if and .RepoAdmin .InstanceAdmin}} Access rules and review policy are below.{{end}}</p>
   </div>
 </div>
+
+{{if and .InstanceAdmin (not .RepoAdmin)}}
+<p class="muted">Repository details are managed by this repository's admins. You can change access rules and review policy below.</p>
+{{end}}
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 {{if .Saved}}<div class="flash good">Settings saved.</div>{{end}}
 
+{{if .RepoAdmin}}
 <form method="post" action="/r/{{.Name}}/settings" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
@@ -30,35 +35,90 @@
     </label>
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}">Cancel</a>
     <button type="submit">{{icon "check"}}Save settings</button>
   </div>
 </form>
+{{end}}
 
+{{if .InstanceAdmin}}
+<h2 id="access">Access</h2>
+{{if .AccessError}}<div class="flash bad">{{.AccessError}}</div>{{end}}
+{{if .AccessSaved}}<div class="flash good">Access rules saved.</div>{{end}}
+<p class="muted">Instance-admin rules: roles, the default role, review policy, and which accounts' CI results count.</p>
+
+<form method="post" action="/r/{{.Name}}/settings/access" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Default role
+      <select name="default">
+        {{range .Roles}}<option value="{{.}}"{{if eq . $.AccessDefault}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+    <label>Approvals required
+      <input type="number" name="approvals" min="0" value="{{.Approvals}}">
+    </label>
+    <label class="acl-check"><input type="checkbox" name="checks"{{if .Checks}} checked{{end}}> Require CI checks before landing a protected branch</label>
+    <label>Protected branches
+      <textarea name="protected" placeholder="refs/heads/main&#10;refs/heads/release/*">{{.Protected}}</textarea>
+    </label>
+  </div>
+
+  <h2>Accounts</h2>
+  <p class="muted">Admins can report CI even when they are not listed. A runner's result counts as a check, and naming one also lets them lease jobs for this repository.</p>
+  <div class="panel">
+    <table class="acl">
+      <thead><tr><th>Account</th><th>Role</th><th>Runner</th></tr></thead>
+      <tbody>
+      {{range .ACLRows}}{{$row := .}}
+      <tr>
+        <td>
+          <span>{{.Name}}</span>
+          {{if ne .Status "active"}}<span class="label">{{.Status}}</span>{{end}}
+        </td>
+        <td>
+          <select name="role:{{.Name}}" aria-label="Role for {{.Name}}">
+            {{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+        </td>
+        <td><input type="checkbox" name="runner:{{.Name}}" aria-label="Runner for {{.Name}}"{{if .Runner}} checked{{end}}></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit">{{icon "check"}}Save access</button>
+  </div>
+</form>
+{{end}}
+
+{{if .RepoAdmin}}
 <h2>Danger zone</h2>
-<div class="card danger-zone">
-  <form method="post" action="/r/{{.Name}}/settings/rename" class="form-block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
+<form method="post" action="/r/{{.Name}}/settings/rename" class="form-block danger-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card danger-zone">
     <h3>Rename repository</h3>
     <p class="muted">The clone URL, repository links, queue history, LFS objects, and locks move with the new name. Existing links stop working.</p>
     <label>New name
       <input type="text" name="name" required maxlength="63" autocomplete="off" placeholder="new-name">
     </label>
     <label class="acl-check"><input type="checkbox" name="confirm" value="yes"> I understand existing links will stop working.</label>
-    <div class="form-actions"><button type="submit" class="danger">{{icon "sliders-horizontal"}}Rename</button></div>
-  </form>
+  </div>
+  <div class="form-actions"><button type="submit" class="danger">{{icon "sliders-horizontal"}}Rename repository</button></div>
+</form>
 
-  <hr>
-
-  <form method="post" action="/r/{{.Name}}/settings/delete" class="form-block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
+<form method="post" action="/r/{{.Name}}/settings/delete" class="form-block danger-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card danger-zone">
     <h3>Delete repository</h3>
     <p class="muted">Removes the repository, its access rules, locks, and queue history. This cannot be undone.</p>
     <label>Type <code>{{.Name}}</code> to confirm
       <input type="text" name="confirm" required autocomplete="off">
     </label>
-    <div class="form-actions"><button type="submit" class="danger">{{icon "circle-x"}}Delete repository</button></div>
-  </form>
-</div>
+  </div>
+  <div class="form-actions"><button type="submit" class="danger">{{icon "circle-x"}}Delete repository</button></div>
+</form>
+{{end}}
 {{template "footer" .}}
 {{end}}

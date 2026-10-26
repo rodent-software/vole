@@ -241,25 +241,22 @@ img { max-width: 100%; }
 }
 
 /* The tab pages are a level below the repository identity: their own headers
-   stay small. Top-level pages (Runners, Account, Status, Admin) keep the
-   home-page header scale. */
-.repohead + .page-head,
-.page-head.subhead {
+   stay small. Top-level pages (Runners, Activity, Users, Account, Status) keep
+   the home-page header scale. */
+.repohead + .page-head {
   align-items: flex-start;
   gap: 16px;
   padding: 0;
   margin-bottom: 12px;
   border-bottom: 0;
 }
-.repohead + .page-head h1,
-.page-head.subhead h1 {
+.repohead + .page-head h1 {
   font-size: 18px;
   line-height: 1.35;
   letter-spacing: -0.005em;
   margin: 0 0 3px;
 }
-.repohead + .page-head .page-sub,
-.page-head.subhead .page-sub { font-size: 12.5px; }
+.repohead + .page-head .page-sub { font-size: 12.5px; }
 
 @media (max-width: 720px) {
   .repo-title { padding: 18px 0 10px; }
@@ -1189,19 +1186,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .page-head-actions .clone-pop { left: auto; right: 0; }
 .page-sub { color: var(--fg-muted); font-size: 13px; margin: 0; max-width: 80ch; }
 
-/* Admin is a top-level page with its own tabs, so its title does not need the
-   usual rule; the tab bar is the divider. Detail pages under it use .subhead. */
-.page-head.admin-head { padding-bottom: 8px; margin-bottom: 0; border-bottom: 0; }
-.admin-tabs { border-bottom: 1px solid var(--border); margin-bottom: 20px; }
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 12px;
-}
-.toolbar .muted { font-size: 12px; }
-
 @media (max-width: 720px) {
   .page-head { padding: 18px 0 16px; }
   .page-head h1 { font-size: 22px; }
@@ -1570,6 +1554,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 /* Form cards: fields live on a card, actions sit below it and align right.
    Every primary action uses the same height and horizontal padding. */
 .form-block { margin: 12px 0; }
+.danger-form + .danger-form { margin-top: 28px; }
 .acl-check { display: flex; align-items: center; gap: 6px; }
 .acl-check input[type="checkbox"] { width: auto; margin: 0; }
 table.acl select { min-width: 9rem; }
@@ -1769,7 +1754,7 @@ form.htmx-request .label-tokens { opacity: 0.6; }
   .activity-title { white-space: normal; }
 }
 .danger-zone { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
-.danger-zone h3 { margin: 14px 0 4px; }
+.danger-zone h3 { margin: 14px 0 4px; color: var(--fg-muted); }
 .state.active { color: var(--good); }
 .state.retired { color: var(--fg-faint); }
 

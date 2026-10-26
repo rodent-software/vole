@@ -34,6 +34,9 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 			t.Fatalf("settings page does not show %q:\n%s", want, body)
 		}
 	}
+	if strings.Contains(body, `id="access"`) {
+		t.Fatal("a repository admin who is not an instance admin saw the access section")
+	}
 
 	form := url.Values{
 		"csrf":           {sess.CSRF},

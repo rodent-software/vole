@@ -179,16 +179,14 @@ type Page struct {
 // finer context.
 func pageSection(path string) string {
 	switch {
-	case path == "/" || strings.HasPrefix(path, "/r/"):
+	case path == "/" || path == "/repos/new" || strings.HasPrefix(path, "/r/"):
 		return "repos"
 	case strings.HasPrefix(path, "/runners"):
 		return "runners"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"
-	case path == "/admin" || strings.HasPrefix(path, "/admin/repos"):
-		return "admin-repos"
-	case strings.HasPrefix(path, "/admin/users"):
-		return "admin-users"
+	case path == "/users" || strings.HasPrefix(path, "/users/"):
+		return "users"
 	case strings.HasPrefix(path, "/account"):
 		return "account"
 	}

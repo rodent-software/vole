@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestAdminAccessEditor(t *testing.T) {
+func TestRepositoryAccessSettings(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
@@ -17,27 +17,18 @@ func TestAdminAccessEditor(t *testing.T) {
 	f.addWriter(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, `href="/admin"`) {
-		t.Fatalf("instance admin does not see the Admin link: %d", resp.StatusCode)
-	}
-	resp, body = f.browserGet(t, "/admin", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, f.repo) || !strings.Contains(body, "/access") {
-		t.Fatalf("admin page = %d:\n%s", resp.StatusCode, body)
-	}
-
-	// The repository is private and the admin has no ACL entry beyond the owner
-	// role; the admin route must still open it.
-	resp, body = f.browserGet(t, "/admin/repos/"+f.repo+"/access", cookie)
+	// Access rules are instance-admin settings, so they live on the repository's
+	// own Settings page rather than in a separate admin surface.
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("access page = %d:\n%s", resp.StatusCode, body)
+		t.Fatalf("settings page = %d:\n%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `class="admin-tabs"`) || !strings.Contains(body, `href="/admin" aria-current="page"`) {
-		t.Fatalf("access page is missing the active admin tab:\n%s", body)
+	if !strings.Contains(body, `id="access"`) {
+		t.Fatalf("settings page has no access section:\n%s", body)
 	}
 	for _, want := range []string{"Default role", "Approvals required", "wilbur", "Runner"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("access page does not show %q:\n%s", want, body)
+			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
 	}
 
@@ -50,9 +41,12 @@ func TestAdminAccessEditor(t *testing.T) {
 		"role:" + f.writerID:   {"maintain"},
 		"runner:" + f.writerID: {"on"},
 	}
-	resp, _ = f.browserPost(t, "/admin/repos/"+f.repo+"/access", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/admin/repos/"+f.repo+"/access?saved=1" {
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/settings?saved=access#access" {
 		t.Fatalf("save = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?saved=access", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Access rules saved") {
+		t.Fatalf("saved access page = %d:\n%s", resp.StatusCode, body)
 	}
 
 	m, err := f.srv.Repos.Open(f.repo)
@@ -104,7 +98,7 @@ func TestAdminAccessEditor(t *testing.T) {
 	form.Set("checks", "on")
 	form.Set("approvals", "0")
 	form.Set("role:"+f.writerID, "none")
-	resp, _ = f.browserPost(t, "/admin/repos/"+f.repo+"/access", cookie, form)
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
 	if resp.StatusCode != 303 {
 		t.Fatalf("second save = %d", resp.StatusCode)
 	}
@@ -153,51 +147,74 @@ func TestInstanceAdminCanBrowsePrivateRepoWithoutACLEntry(t *testing.T) {
 	}
 }
 
-func TestAdminAccessRequiresInstanceAdmin(t *testing.T) {
+func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	f.addWriter(t)
 
 	// Anonymous is sent to login; an authenticated non-admin gets the same 404
 	// as a missing page.
-	resp, _ := f.browserGet(t, "/admin", "")
+	resp, _ := f.browserGet(t, "/users", "")
 	if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "/login") {
-		t.Fatalf("anonymous admin = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("anonymous users page = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
-	if resp, _ := f.browserGet(t, "/admin", writerCookie); resp.StatusCode != 404 {
-		t.Fatalf("non-admin admin page = %d, want 404", resp.StatusCode)
+	if resp, _ := f.browserGet(t, "/users", writerCookie); resp.StatusCode != 404 {
+		t.Fatalf("non-admin users page = %d, want 404", resp.StatusCode)
 	}
-	if resp, _ := f.browserGet(t, "/admin/repos/"+f.repo+"/access", writerCookie); resp.StatusCode != 404 {
-		t.Fatalf("non-admin access page = %d, want 404", resp.StatusCode)
+	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie); resp.StatusCode != 404 {
+		t.Fatalf("maintainer settings = %d, want 404", resp.StatusCode)
 	}
-	if _, body := f.browserGet(t, "/", writerCookie); strings.Contains(body, `href="/admin"`) {
-		t.Fatal("non-admin sees the Admin link")
+	if _, body := f.browserGet(t, "/", writerCookie); strings.Contains(body, `href="/users"`) {
+		t.Fatal("non-admin sees the Users link")
 	}
-	resp, _ = f.browserPost(t, "/admin/repos/"+f.repo+"/access", writerCookie, url.Values{
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "default": {"read"}, "approvals": {"0"},
 	})
 	if resp.StatusCode != 404 {
-		t.Fatalf("non-admin save = %d, want 404", resp.StatusCode)
+		t.Fatalf("non-admin access save = %d, want 404", resp.StatusCode)
 	}
 
-	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+	// Promote the writer to instance admin. They still have no repository-admin
+	// role, so the page shows only the access section and never the danger zone.
+	if _, err := f.srv.Identity.SetAdmin(f.writerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `id="access"`) {
+		t.Fatalf("instance-admin settings = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, unwanted := range []string{"Danger zone", "Default branch"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("instance admin without a repository role sees %q:\n%s", unwanted, body)
+		}
+	}
+	if _, home := f.browserGet(t, "/", writerCookie); !strings.Contains(home, `href="/users"`) {
+		t.Fatal("instance admin does not see the Users link")
+	}
+
+	// Repository details remain the repository admin's, even for an instance
+	// admin, and the handlers enforce that rather than trusting the template.
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"public"},
+	})
+	if resp.StatusCode != 404 {
+		t.Fatalf("instance-admin repository save = %d, want 404", resp.StatusCode)
+	}
+
 	form := url.Values{"default": {"read"}, "approvals": {"0"}}
-	resp, _ = f.browserPost(t, "/admin/repos/"+f.repo+"/access", cookie, form)
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", writerCookie, form)
 	if resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
-	form.Set("csrf", sess.CSRF)
+	form.Set("csrf", writerSess.CSRF)
 	form.Set("approvals", "-1")
-	if resp, body := f.browserPost(t, "/admin/repos/"+f.repo+"/access", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "non-negative") {
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/access", writerCookie, form); resp.StatusCode != 400 || !strings.Contains(body, "non-negative") {
 		t.Fatalf("negative approvals = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("approvals", "1")
 	form.Set("default", "wizard")
-	if resp, body := f.browserPost(t, "/admin/repos/"+f.repo+"/access", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "unknown role") {
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/access", writerCookie, form); resp.StatusCode != 400 || !strings.Contains(body, "unknown role") {
 		t.Fatalf("unknown role = %d:\n%s", resp.StatusCode, body)
 	}
 	m, err := f.srv.Repos.Open(f.repo)

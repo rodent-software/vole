@@ -65,19 +65,17 @@ func TestPaginateClampsToTheFeed(t *testing.T) {
 
 func TestPageSection(t *testing.T) {
 	cases := map[string]string{
-		"/":                        "repos",
-		"/r/demo":                  "repos",
-		"/r/demo/issues":           "repos",
-		"/runners":                 "runners",
-		"/activity":                "activity",
-		"/admin":                   "admin-repos",
-		"/admin/repos/new":         "admin-repos",
-		"/admin/repos/demo/access": "admin-repos",
-		"/admin/users":             "admin-users",
-		"/admin/users/keenan":      "admin-users",
-		"/account":                 "account",
-		"/login":                   "",
-		"/status":                  "",
+		"/":              "repos",
+		"/r/demo":        "repos",
+		"/r/demo/issues": "repos",
+		"/runners":       "runners",
+		"/activity":      "activity",
+		"/repos/new":     "repos",
+		"/users":         "users",
+		"/users/keenan":  "users",
+		"/account":       "account",
+		"/login":         "",
+		"/status":        "",
 	}
 	for path, want := range cases {
 		if got := pageSection(path); got != want {

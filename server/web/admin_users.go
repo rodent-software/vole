@@ -150,7 +150,7 @@ func (w *Web) SetAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -166,7 +166,7 @@ func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin/users", http.StatusSeeOther)
+	http.Redirect(rw, r, "/users", http.StatusSeeOther)
 }
 
 func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -196,7 +196,7 @@ func (w *Web) RevokeAdminUserSessions(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot revoke sessions: "+err.Error())
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
@@ -213,5 +213,5 @@ func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
 }

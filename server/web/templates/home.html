@@ -11,7 +11,7 @@
     {{end}}
   </div>
   <div class="hero-actions">
-    {{if and .InstanceAdmin .Cards}}<a class="button" href="/admin/repos/new">{{icon "plus"}}New repository</a>{{end}}
+    {{if and .InstanceAdmin .Cards}}<a class="button" href="/repos/new">{{icon "plus"}}New repository</a>{{end}}
     {{if not .LoggedIn}}
     <a class="button secondary" href="/login">{{icon "user"}}Sign in</a>
     {{if .OpenRegistration}}<a class="button secondary" href="/register">Create an account</a>{{end}}
@@ -55,7 +55,7 @@
   <span class="empty-icon" aria-hidden="true">{{icon "folder"}}</span>
   <h2>No repositories yet</h2>
   <p class="muted">A repository is where code, issues, changes, and runs live. Create the first one to get started.</p>
-  <p class="empty-actions"><a class="button" href="/admin/repos/new">{{icon "plus"}}New repository</a></p>
+  <p class="empty-actions"><a class="button" href="/repos/new">{{icon "plus"}}New repository</a></p>
   <p class="empty-hint">Or from the instance directory: <code>vole admin repo create demo --owner {{if .User}}{{.User}}{{else}}you{{end}}</code></p>
 </div>
 {{else if .LoggedIn}}

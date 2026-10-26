@@ -135,10 +135,11 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
    comments.
 4. **Activity and settings** — done: repository activity feed with state
    changes and actor/assignee filters, repository settings (description, default
-   branch, visibility, danger zone), and the instance-admin ACL editor.
-5. **Instance admin** — done: repository create, access rules at
-   `/admin/repos/{name}/access`, rename/delete in repository settings, and
-   `/admin/users` for invitations, admin grants, retirement, keys, and sessions.
+   branch, visibility, danger zone), and the instance-admin access section on the
+   same Settings page.
+5. **Instance admin** — done: repository create at `/repos/new`, access rules on
+   each repository's Settings tab, rename/delete for repository admins, and
+   `/users` for invitations, admin grants, retirement, keys, and sessions.
 6. **CI** — done: workflow/job list, cancel a queued run, rerun a finished
    one as another attempt.
 7. **Polish** — done: repository search, code search, issue/change pagination,
@@ -196,19 +197,20 @@ Instance admin covers the operations that used to be CLI-only:
 - repositories: create, rename, delete
 - per-repository ACL: set roles, default role, approvals, checks, runners
 
-The web admin will not ask an admin to paste a user's SSH key. Account creation
+The Users page will not ask an admin to paste a user's SSH key. Account creation
 uses the existing `identity.CreateWithInvite` path and returns a one-time
 enrollment link; browser auth must be enabled for that link to work.
 
 Repository admins still own repository settings (description, default branch,
-visibility, danger zone). Every admin write uses the existing stores, CSRF, and
-the audit log; the web is a second surface over the same operations, not a
-second implementation.
+visibility, danger zone). Instance admins see an additional access section on the
+same Settings page: roles, the default role, approvals, checks, and runners.
+Repository creation stays an instance-admin operation, but it is a standalone
+page reached from the home page rather than a repository-list admin screen.
 
-The web admin is one surface at `/admin`, with `Repositories` and `Users` tabs.
-Repository creation and the per-repository ACL editor live under Repositories;
-account detail and enrollment links live under Users. Repository settings that
-belong to a repository's own admins stay on that repository's Settings tab.
+Accounts live at `/users`, reached from a Users item in the top navigation that
+is shown only to instance admins. Every admin write uses the existing stores,
+CSRF, and the audit log; the web is a second surface over the same operations,
+not a second implementation.
 
 ## Icons
 

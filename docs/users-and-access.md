@@ -118,11 +118,12 @@ push, comment, or repository-settings rights, which still need the matching ACL
 role. SSH Git and SSH LFS use the key's account for this check; anonymous HTTP
 clone has no identity, so a private repository still answers `404` there.
 
-Instance admins also get an **Admin** section in the browser. It covers
-repository creation and per-repository access rules, plus accounts: create an
-account from an enrollment link, grant or revoke instance admin, retire an
-account, start a fresh enrollment link, and inspect or revoke SSH keys and
-browser sessions.
+Instance admins also get a **Users** page in the top navigation. It covers
+accounts: create an account from an enrollment link, grant or revoke instance
+admin, retire an account, start a fresh enrollment link, and inspect or revoke
+SSH keys and browser sessions. Repository creation is a **New repository** action
+on the home page, and per-repository access rules live on that repository's
+**Settings** tab, visible there to instance admins.
 
 The first instance admin must be granted on the host. Vole refuses to remove or
 retire the last active instance admin, so a remote mistake cannot lock everyone
@@ -163,7 +164,7 @@ visibility, and rename or delete the repository, from its **Settings** tab in
 the browser. Visibility
 toggles the default role between `none` and `read`; explicit role entries are
 left alone. Access rules and review policy remain instance-admin operations:
-instance admins can edit them in the browser under **Admin → Access**, or with
+instance admins can edit them on the repository's **Settings** tab, or with
 `vole admin acl`.
 
 ## Changing access

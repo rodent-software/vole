@@ -187,7 +187,7 @@ func TestFirstRunOnboardingIsAnInstanceAdminPage(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("home = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/admin/repos/new"`} {
+	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/repos/new"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("first-run page is missing %q:\n%s", want, body)
 		}

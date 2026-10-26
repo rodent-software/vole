@@ -2,7 +2,7 @@ package web
 
 // Creating a repository is an instance-admin operation because it chooses the
 // owner and the name that every clone URL will use. After creation the admin is
-// sent straight to the access editor, which is the next thing they usually need.
+// sent straight to the repository's Settings page, where access rules live.
 
 import (
 	"net/http"
@@ -79,5 +79,5 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.audit("web.admin.repo.create", pr.account.Name, m.Name+" owner="+owner.Name)
-	http.Redirect(rw, r, "/admin/repos/"+m.Name+"/access", http.StatusSeeOther)
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings", http.StatusSeeOther)
 }

@@ -330,8 +330,10 @@ func (w *Web) page(r *http.Request, title string) Page {
 	if p.LoggedIn && w.Repos != nil {
 		if name := r.PathValue("name"); name != "" {
 			if m, err := w.Repos.Open(name); err == nil {
-				if acl, err := m.ACL(); err == nil && acl.Can(p.AccountName, access.Admin) {
-					p.CanAdmin = true
+				if acl, err := m.ACL(); err == nil {
+					// Instance admins get the Settings tab for its access section,
+					// even when the repository has no role for them.
+					p.CanAdmin = p.InstanceAdmin || acl.Can(p.AccountName, access.Admin)
 				}
 			}
 		}

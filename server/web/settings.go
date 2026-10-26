@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -26,17 +27,46 @@ type settingsView struct {
 	Branches      []string
 	Error         string
 	Saved         bool
+
+	RepoAdmin     bool
+	InstanceAdmin bool
+	AccessDefault string
+	Approvals     int
+	Checks        bool
+	Protected     string
+	Roles         []string
+	ACLRows       []aclRow
+	AccessError   string
+	AccessSaved   bool
 }
 
-func (w *Web) settingsView(r *http.Request, m *repo.Meta, acl *access.ACL) settingsView {
+type settingsContext struct {
+	m             *repo.Meta
+	acl           *access.ACL
+	pr            *principal
+	repoAdmin     bool
+	instanceAdmin bool
+}
+
+func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 	v := settingsView{
-		Page:          w.page(r, m.Name+" · settings"),
-		Name:          m.Name,
-		Description:   m.Description,
-		DefaultBranch: m.DefaultBranch,
-		Public:        acl.Can("", access.Read),
+		Page:          w.page(r, ctx.m.Name+" · settings"),
+		Name:          ctx.m.Name,
+		Description:   ctx.m.Description,
+		DefaultBranch: ctx.m.DefaultBranch,
+		Public:        ctx.acl.Can("", access.Read),
+		RepoAdmin:     ctx.repoAdmin,
+		InstanceAdmin: ctx.instanceAdmin,
+		AccessDefault: ctx.acl.Default,
+		Approvals:     ctx.acl.RequiredApprovals(),
+		Checks:        ctx.acl.RequiresChecks(),
+		Protected:     strings.Join(ctx.acl.Protected, "\n"),
+		Roles:         aclRoles,
 	}
-	if refs, err := m.Git().ListRefs("refs/heads/"); err == nil {
+	if ctx.instanceAdmin {
+		v.ACLRows = w.aclRows(ctx.acl)
+	}
+	if refs, err := ctx.m.Git().ListRefs("refs/heads/"); err == nil {
 		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 		for ref := range refs {
 			name := strings.TrimPrefix(ref, "refs/heads/")
@@ -47,49 +77,64 @@ func (w *Web) settingsView(r *http.Request, m *repo.Meta, acl *access.ACL) setti
 		}
 		sort.Strings(v.Branches)
 	}
-	v.Saved = r.URL.Query().Get("saved") == "1"
+	saved := r.URL.Query().Get("saved")
+	v.Saved = saved == "1"
+	v.AccessSaved = saved == "access"
 	return v
 }
 
-// settingsRepo applies the read rule before the admin rule, so a private
+// settingsContext applies the read rule before any admin rule, so a private
 // repository is a 404 to an anonymous viewer and settings cannot confirm it.
-func (w *Web) settingsRepo(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *access.ACL, *principal, bool) {
+// Repository admins own the settings; instance admins get the page for its
+// access section even when they have no role in the repository.
+func (w *Web) settingsContext(rw http.ResponseWriter, r *http.Request) (*settingsContext, bool) {
 	m, ok := w.open(rw, r)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, false
 	}
 	pr, ok := w.requireHTMLUser(rw, r)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, false
 	}
 	acl, err := m.ACL()
 	if err != nil {
 		w.serverError(rw, r, "cannot read access rules: "+err.Error())
-		return nil, nil, nil, false
+		return nil, false
 	}
-	if !acl.Can(pr.account.Name, access.Admin) {
+	ctx := &settingsContext{
+		m:             m,
+		acl:           acl,
+		pr:            pr,
+		repoAdmin:     acl.Can(pr.account.Name, access.Admin),
+		instanceAdmin: w.Ident != nil && w.Ident.IsAdmin(pr.account.Name),
+	}
+	if !ctx.repoAdmin && !ctx.instanceAdmin {
 		// Settings is an admin surface; a non-admin gets the same answer as a
 		// missing page rather than a reminder that the tab exists.
 		w.notFound(rw, r)
-		return nil, nil, nil, false
+		return nil, false
 	}
-	return m, acl, pr, true
+	return ctx, true
 }
 
 func (w *Web) SettingsPage(rw http.ResponseWriter, r *http.Request) {
-	m, acl, _, ok := w.settingsRepo(rw, r)
+	ctx, ok := w.settingsContext(rw, r)
 	if !ok {
 		return
 	}
-	w.render(rw, "settings", w.settingsView(r, m, acl), 0)
+	w.render(rw, "settings", w.settingsView(r, ctx), 0)
 }
 
 func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
-	m, acl, pr, ok := w.settingsRepo(rw, r)
+	ctx, ok := w.settingsContext(rw, r)
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !ctx.repoAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, acl, pr := ctx.m, ctx.acl, ctx.pr
 	if !w.checkCSRF(r) {
 		http.Error(rw, "bad request", http.StatusForbidden)
 		return
@@ -103,7 +148,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 	branch := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("default_branch")), "refs/heads/")
 	visibility := strings.ToLower(strings.TrimSpace(r.PostFormValue("visibility")))
 
-	view := w.settingsView(r, m, acl)
+	view := w.settingsView(r, ctx)
 	fail := func(msg string) {
 		view.Error = msg
 		view.Description = description
@@ -187,17 +232,22 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 
 // settingsFailure re-renders the form with the page's current values and a
 // message, which is the right answer for a rejected confirmation or name.
-func (w *Web) settingsFailure(rw http.ResponseWriter, r *http.Request, m *repo.Meta, acl *access.ACL, msg string) {
-	v := w.settingsView(r, m, acl)
+func (w *Web) settingsFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
+	v := w.settingsView(r, ctx)
 	v.Error = msg
 	w.render(rw, "settings", v, http.StatusBadRequest)
 }
 
 func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
-	m, acl, pr, ok := w.settingsRepo(rw, r)
+	ctx, ok := w.settingsContext(rw, r)
 	if !ok {
 		return
 	}
+	if !ctx.repoAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, pr := ctx.m, ctx.pr
 	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
 	if !w.checkCSRF(r) {
 		http.Error(rw, "bad request", http.StatusForbidden)
@@ -209,19 +259,19 @@ func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
 	}
 	next := strings.TrimSpace(r.PostFormValue("name"))
 	if strings.TrimSpace(r.PostFormValue("confirm")) != "yes" {
-		w.settingsFailure(rw, r, m, acl, "Confirm that existing links will stop working.")
+		w.settingsFailure(rw, r, ctx, "Confirm that existing links will stop working.")
 		return
 	}
 	if err := repo.ValidateName(next); err != nil {
-		w.settingsFailure(rw, r, m, acl, err.Error())
+		w.settingsFailure(rw, r, ctx, err.Error())
 		return
 	}
 	if next == m.Name {
-		w.settingsFailure(rw, r, m, acl, "That is already the repository's name.")
+		w.settingsFailure(rw, r, ctx, "That is already the repository's name.")
 		return
 	}
 	if _, err := w.Repos.Open(next); err == nil {
-		w.settingsFailure(rw, r, m, acl, fmt.Sprintf("Repository %q already exists.", next))
+		w.settingsFailure(rw, r, ctx, fmt.Sprintf("Repository %q already exists.", next))
 		return
 	}
 	if w.RenameRepo == nil {
@@ -237,10 +287,15 @@ func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
-	m, acl, pr, ok := w.settingsRepo(rw, r)
+	ctx, ok := w.settingsContext(rw, r)
 	if !ok {
 		return
 	}
+	if !ctx.repoAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, pr := ctx.m, ctx.pr
 	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
 	if !w.checkCSRF(r) {
 		http.Error(rw, "bad request", http.StatusForbidden)
@@ -251,7 +306,7 @@ func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got := strings.TrimSpace(r.PostFormValue("confirm")); got != m.Name {
-		w.settingsFailure(rw, r, m, acl, "Type the repository name exactly to confirm deletion.")
+		w.settingsFailure(rw, r, ctx, "Type the repository name exactly to confirm deletion.")
 		return
 	}
 	if w.DeleteRepo == nil {
@@ -264,4 +319,98 @@ func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.audit("web.repo.delete", pr.account.Name, m.Name)
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
+}
+
+// accessFailure re-renders the access form with the page's current values and a
+// message, so a rejected role does not throw away the rest of the editor.
+func (w *Web) accessFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
+	v := w.settingsView(r, ctx)
+	v.AccessError = msg
+	w.render(rw, "settings", v, http.StatusBadRequest)
+}
+
+// SaveRepositoryAccess applies the instance-admin half of Settings: who may do
+// what here, and what a protected branch requires before it can land.
+func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.settingsContext(rw, r)
+	if !ok {
+		return
+	}
+	if !ctx.instanceAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, acl, pr := ctx.m, ctx.acl, ctx.pr
+	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
+	if !w.checkCSRF(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return
+	}
+
+	updated := *acl
+	updated.Entries = map[string]string{}
+	defaultRole, err := access.ParseRole(r.PostFormValue("default"))
+	if err != nil {
+		w.accessFailure(rw, r, ctx, err.Error())
+		return
+	}
+	updated.Default = defaultRole.String()
+	approvals, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("approvals")))
+	if err != nil || approvals < 0 {
+		w.accessFailure(rw, r, ctx, "approvals must be a non-negative number")
+		return
+	}
+	updated.ApprovalsRequired = &approvals
+	checks := r.PostFormValue("checks") != ""
+	updated.ChecksRequired = &checks
+	updated.Protected = splitLines(r.PostFormValue("protected"))
+
+	var runners []string
+	for _, row := range w.aclRows(acl) {
+		// A field the form did not submit keeps whatever the ACL already had,
+		// so a race with a newly added entry cannot silently delete it.
+		if raw, present := r.PostForm["role:"+row.Name]; present {
+			role, err := access.ParseRole(raw[0])
+			if err != nil {
+				w.accessFailure(rw, r, ctx, "account "+row.Name+": "+err.Error())
+				return
+			}
+			if role != access.None {
+				updated.Entries[row.Name] = role.String()
+			}
+		} else if existing, ok := acl.Entries[row.Name]; ok {
+			updated.Entries[row.Name] = existing
+		}
+		if r.PostFormValue("runner:"+row.Name) != "" {
+			runners = append(runners, row.Name)
+		}
+	}
+	updated.Runners = nil
+	updated.SetRunners(runners)
+	if err := m.SetACL(&updated, pr.account.Name); err != nil {
+		w.serverError(rw, r, "cannot save access rules: "+err.Error())
+		return
+	}
+	if w.Index != nil {
+		if err := w.Index.Upsert(m); err != nil {
+			w.serverError(rw, r, "cannot update the repository index: "+err.Error())
+			return
+		}
+	}
+	w.audit("web.admin.acl", pr.account.Name, m.Name)
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=access#access", http.StatusSeeOther)
+}
+
+func splitLines(raw string) []string {
+	var out []string
+	for _, line := range strings.Split(raw, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }
