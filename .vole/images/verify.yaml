@@ -1,4 +1,4 @@
-# The image CI runs in. It carries everything the steps call: the Go toolchain
+# The image .vole/workflows/verify.yaml runs in. It carries everything the steps call: the Go toolchain
 # (with gcc, so -race works), git and the ssh client and keygen the server tests
 # spawn, and python3 for the link check.
 #

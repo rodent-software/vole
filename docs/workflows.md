@@ -156,11 +156,11 @@ You can also run the steps without a server or a runner. From the repository roo
 ```sh
 vole workflow run                 # every job in every workflow
 vole workflow run build           # every job in build.yaml
-vole workflow run ci -j test      # one job in one workflow
+vole workflow run build -j test   # one job in one workflow
 vole workflow run -j test         # the job named test in every workflow
 ```
 
-A workflow can be named with or without its extension (`ci` or `ci.yaml`). The
+A workflow can be named with or without its extension (`verify` or `verify.yaml`). The
 command validates the workflow first, with the same checker a push uses, then
 stops at the first failure and exits with that step's status, so it can wrap a
 script.

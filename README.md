@@ -92,11 +92,11 @@ Full index: [docs/README.md](docs/README.md).
 
 ```sh
 go test ./...
-vole workflow run ci     # everything CI runs, before you push
+vole workflow run verify  # everything CI runs, before you push
 ```
 
-The checks live in [`.vole/workflows/ci.yaml`](.vole/workflows/ci.yaml), so the
-workflow and `vole workflow run ci` cannot drift apart: a local run executes the
+The checks live in [`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml),
+so the workflow and `vole workflow run verify` cannot drift apart: a local run executes the
 steps in the same image, so it needs a container runtime (Docker, Podman, or
 nerdctl) rather than the tools installed on your `PATH`. The workflow needs network
 for module downloads, which is why the runner that takes it is started with

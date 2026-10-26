@@ -115,7 +115,7 @@ defend against a default it never asked for.
 Opt in where the environment already lives — the image definition:
 
 ```yaml
-# .vole/images/ci.yaml
+# .vole/images/verify.yaml
 version: 1
 from: golang:1.27-bookworm
 env:

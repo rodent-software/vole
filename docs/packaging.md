@@ -96,7 +96,7 @@ tag stops before building anything.
 
 ## The package definition is checked on every push
 
-The CI workflow (`.vole/workflows/ci.yaml`) builds one architecture and packages
+The CI workflow (`.vole/workflows/verify.yaml`) builds one architecture and packages
 it with the same `packaging/nfpm.yaml` on every branch push. A broken definition,
 install path, or unit file therefore fails the push that broke it, instead of the
 tag that cannot be rebuilt.
