@@ -3,10 +3,22 @@
 # to create the repository tree and user database it names.
 data_dir = "/var/lib/vole/data"
 
-# Read-only: the web UI and anonymous git clone.
-# TLS is not Vole's job: terminate it in a proxy in front of this address and keep
-# the Host header intact, because site requests are routed by hostname.
+# Read-only: the web UI and anonymous git clone. Leave HTTPS off and terminate
+# TLS in a proxy in front of this address, keeping the Host header intact because
+# site requests are routed by hostname.
 http_addr = "127.0.0.1:8080"
+
+# Or let Vole obtain and renew its own certificates with ACME. Setting https_addr
+# enables it; http_addr then answers ACME challenges and redirects to HTTPS, so it
+# must be reachable on port 80. public_url below (or acme_domains) must name a
+# host that resolves to this server. Ports 80 and 443 need the service unit to
+# grant CAP_NET_BIND_SERVICE.
+# https_addr = ":443"
+# http_addr = ":80"
+# acme_email = "admin@example.com"
+# acme_domains = ["forge.example.com"]
+# acme_cache_dir = "/var/lib/vole/data/acme"
+# acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 # The only write transport. Identity is the SSH key presented at handshake.
 # 2222 keeps this listener off sshd's port; open it in the firewall.

@@ -16,7 +16,8 @@ you do not own.
   an OCI runtime (Docker, rootless Podman, or nerdctl), and Vole sends it work over
   SSH. Your build machines can be a server, a spare desktop, or a box in the closet.
 - **It is easy to run.** One binary, one config file, and no extra services to
-  operate. You do not need a cloud account to get started.
+  operate. Vole can obtain its own TLS certificates, so a public instance does
+  not need a proxy in front of it. You do not need a cloud account to get started.
 - **Browser sign-in without passwords.** People who file issues can enroll a
   passkey from a one-time link; there is no password database to protect.
 - **Admins can work from anywhere.** Instance admins can create users,
@@ -52,8 +53,9 @@ git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 ```
 
 To let people file issues and approve changes in a browser, set `public_url` to
-the instance's `https://` address, then create an account and its enrollment
-link:
+the instance's `https://` address. Add `https_addr` if you want Vole to obtain the
+certificate itself instead of running a proxy, then create an account and its
+enrollment link:
 
 ```sh
 vole admin user create reporter

@@ -41,9 +41,14 @@ vole admin user list
 | Setting | Default | What it does |
 |---|---:|---|
 | `data_dir` | `"./data"` | Where Vole keeps repositories, databases, stored files, and the audit log |
-| `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone |
+| `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone; with `https_addr`, the ACME challenge and redirect address |
+| `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
+| `acme_email` | empty | Contact address given to the certificate authority |
+| `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
+| `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
+| `acme_directory_url` | Let's Encrypt production | ACME directory; use the staging URL or a private CA while testing |
 | `dev_login` | empty | Development only: sign loopback browser requests in as this account |
 | `open_registration` | `false` | Let anyone create an account by registering a passkey; requires `public_url` to be HTTPS |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
@@ -74,6 +79,56 @@ The CLI uses this to print a link to an issue, comment, or release it just
 created. It is also the WebAuthn relying-party origin: browser login is enabled
 only when `public_url` is an `https://` URL. Vole does not change how it routes
 requests based on this setting.
+
+## Automatic HTTPS with ACME
+
+Vole can obtain and renew its own TLS certificates, so a small public instance
+does not need a proxy in front of it. Set `https_addr`, point the host name in
+`public_url` at the server, and make both ports reachable:
+
+```toml
+http_addr  = ":80"
+https_addr = ":443"
+public_url = "https://forge.example.com"
+acme_email = "admin@example.com"
+```
+
+`https_addr` turns it on, and `public_url` must then be an `https://` URL. Vole
+serves the forge over TLS on that address. `http_addr` stops serving pages: it
+answers ACME HTTP-01 challenges and redirects everything else to HTTPS. The
+certificate host comes from `public_url`; to serve more than one name, list each
+one in `acme_domains` (each host gets its own certificate):
+
+```toml
+acme_domains = ["forge.example.com", "git.example.com"]
+```
+
+Certificates are obtained on first use and renewed in the background. Vole tries
+tls-alpn-01 on port 443 and http-01 on port 80, so a network that blocks one can
+still validate through the other. DNS must already point at the instance; ACME
+cannot issue a name that does not resolve here. There is no wildcard support:
+list concrete names, or keep a proxy for a wildcard certificate.
+
+State lives in `data/acme/` by default. It contains the ACME account key, so the
+directory is created private; back it up with the other instance data, though
+losing it only means registering again and asking for new certificates.
+
+While setting this up, use the staging directory so a mistake does not consume a
+production rate limit:
+
+```toml
+acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
+```
+
+Ports below 1024 need `CAP_NET_BIND_SERVICE`. The packaged systemd unit can grant
+it; see [Packages](packaging.md). An instance with `https_addr` empty behaves as
+before and leaves TLS to a proxy.
+
+When `pages_domain` is also set, Vole obtains a certificate for a site host the
+first time that host is requested, provided the repository exists and is
+publicly readable. Site certificates therefore work with a wildcard DNS record
+pointing at the instance, but they count against the certificate authority's
+per-domain rate limit.
 
 ## Open registration
 
@@ -119,9 +174,9 @@ sign back in. Remove `dev_login` and restart to turn it off entirely.
 
 ## Running behind a proxy
 
-Vole serves plain HTTP. If the instance is public, terminate TLS in a proxy in
-front of `http_addr`. Keep the `Host` header intact: Vole uses it to decide which
-site a request belongs to.
+If a proxy already terminates TLS, leave `https_addr` empty. Vole serves plain
+HTTP on `http_addr`; keep the `Host` header intact, because Vole uses it to
+decide which site a request belongs to.
 
 ```nginx
 server {
@@ -148,6 +203,7 @@ connection intact.
 | `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |
 | `data/lfs/` | Stored large files, CI logs, and build artifacts. |
 | `data/audit.log` | A record of privileged actions. |
-| `data/ssh_host_ed25519_key` | The SSH host key. It is Vole's only long-term stored secret; browser credentials are public keys and session tokens are hashed. |
+| `data/ssh_host_ed25519_key` | The SSH host key. It is the instance's long-term secret; browser credentials are public keys and session tokens are hashed. |
+| `data/acme/` | The ACME account key and issued TLS certificates, when automatic HTTPS is enabled. |
 
 See [Operations](operations.md) for backup and recovery.

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
@@ -42,6 +43,7 @@ type Server struct {
 	Web      *web.Web
 	Log      *slog.Logger
 	mux      *http.ServeMux
+	acme     *acmeSetup
 }
 
 func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) {
@@ -59,6 +61,17 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		log.Warn("install hooks", "err", err)
 	} else if n > 0 {
 		log.Info("hooks installed", "repos", n)
+	}
+	acme, err := newACME(cfg, inst.Repos.Public)
+	if err != nil {
+		inst.Close()
+		return nil, err
+	}
+	if acme != nil {
+		log.Info("automatic HTTPS enabled", "addr", cfg.HTTPSAddr, "hosts", strings.Join(acme.hostNames(), ", "), "cache", cfg.ACMECachePath())
+		if cfg.PagesDomain != "" {
+			log.Info("site certificates issued on demand", "domain", cfg.PagesDomain)
+		}
 	}
 	proxy := githttp.New(githttp.Config{
 		Root: cfg.ReposDir(),
@@ -108,7 +121,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
-		Runs: inst.Runs, Index: inst.Index,
+		Runs: inst.Runs, Index: inst.Index, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	wp.AllowCI = s.allowContributorCI
@@ -276,7 +289,9 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// Run starts both listeners and blocks until ctx is cancelled.
+// Run starts the listeners and blocks until ctx is cancelled. With automatic
+// HTTPS, the HTTP address only answers ACME challenges and redirects, and the
+// forge is served over TLS on HTTPSAddr.
 func (s *Server) Run(ctx context.Context) error {
 	sshLn, err := net.Listen("tcp", s.Cfg.SSHAddr)
 	if err != nil {
@@ -288,36 +303,72 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("http listen %s: %w", s.Cfg.HTTPAddr, err)
 	}
 
-	hs := &http.Server{
+	httpSrv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	errCh := make(chan error, 2)
+	var httpsLn net.Listener
+	var httpsSrv *http.Server
+	if s.acme != nil {
+		httpSrv.Handler = s.acme.httpHandler()
+		httpsLn, err = net.Listen("tcp", s.Cfg.HTTPSAddr)
+		if err != nil {
+			httpLn.Close()
+			sshLn.Close()
+			return fmt.Errorf("https listen %s: %w", s.Cfg.HTTPSAddr, err)
+		}
+		httpsSrv = &http.Server{
+			Handler:           s.Handler(),
+			TLSConfig:         s.acme.tlsConfig(),
+			ReadHeaderTimeout: 15 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+	}
+
+	errCh := make(chan error, 3)
 	go func() {
 		if err := s.SSH.Serve(sshLn); err != nil {
 			errCh <- fmt.Errorf("ssh serve: %w", err)
 		}
 	}()
 	go func() {
-		if err := hs.Serve(httpLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(httpLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- fmt.Errorf("http serve: %w", err)
 		}
 	}()
+	if httpsSrv != nil {
+		go func() {
+			if err := httpsSrv.ServeTLS(httpsLn, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("https serve: %w", err)
+			}
+		}()
+	}
 
-	s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
-		"data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
+	if httpsSrv != nil {
+		s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
+			"https", httpsLn.Addr().String(), "data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
+	} else {
+		s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
+			"data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
+	}
 
 	select {
 	case <-ctx.Done():
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		s.SSH.Close()
-		hs.Shutdown(sh)
+		httpSrv.Shutdown(sh)
+		if httpsSrv != nil {
+			httpsSrv.Shutdown(sh)
+		}
 		return nil
 	case err := <-errCh:
 		s.SSH.Close()
-		hs.Close()
+		httpSrv.Close()
+		if httpsSrv != nil {
+			httpsSrv.Close()
+		}
 		return err
 	}
 }

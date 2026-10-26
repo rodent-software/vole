@@ -6,11 +6,12 @@ These are the tasks that keep an instance healthy.
 
 ## Back up an instance
 
-Back up three things:
+Back up the instance state:
 
 ```sh
 vole admin user backup backup/users.db       # accounts, keys, passkeys, sessions, rules, locks
-cp data/ssh_host_ed25519_key backup/           # the only secret on the machine
+cp data/ssh_host_ed25519_key backup/           # the SSH host key
+cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 ```
 
@@ -29,7 +30,8 @@ with them because they are stored in Git.
 
 ## Restore an instance
 
-1. Restore `data/users.db`, `data/ssh_host_ed25519_key`, and `data/audit.log`.
+1. Restore `data/users.db`, `data/ssh_host_ed25519_key`, `data/audit.log`, and
+   `data/acme/` if the instance obtains its own TLS certificates.
 2. Restore the repositories under `data/repos/`.
 3. Run `vole admin index rebuild`.
 4. Run `vole admin user revoke-sessions --all` so sessions from the restored copy
@@ -104,5 +106,7 @@ repository's `vole` branch.
   admins can run it, and every admin command is audited.
 - Private repositories return `404` on the web and over HTTP, so visitors cannot
   confirm that they exist.
-- Vole does not handle TLS. Put it behind a proxy that terminates TLS and keeps
-  the `Host` header, so site routing still works.
+- Vole can obtain and renew TLS certificates itself when `https_addr` is set;
+  otherwise put it behind a proxy that terminates TLS and keeps the `Host`
+  header, so site routing still works. See
+  [Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme).

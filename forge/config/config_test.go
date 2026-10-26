@@ -84,3 +84,38 @@ func TestMaxJobsPerRepoLoads(t *testing.T) {
 		t.Fatalf("default = %d, want 0 (no cap)", unset.MaxJobsPerRepo)
 	}
 }
+
+// Automatic HTTPS is opted into by naming an address; the rest of the settings
+// only matter once that switch is on, so pin their TOML names as a group.
+func TestACMESettingsLoad(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "vole.toml")
+	body := `https_addr = ":443"
+acme_email = "admin@example.com"
+acme_domains = ["forge.example.com", "git.example.com"]
+acme_cache_dir = "/var/lib/vole/acme"
+acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HTTPSAddr != ":443" {
+		t.Fatalf("HTTPSAddr = %q", c.HTTPSAddr)
+	}
+	if c.ACMEEmail != "admin@example.com" {
+		t.Fatalf("ACMEEmail = %q", c.ACMEEmail)
+	}
+	if got := len(c.ACMEDomains); got != 2 || c.ACMEDomains[0] != "forge.example.com" {
+		t.Fatalf("ACMEDomains = %v", c.ACMEDomains)
+	}
+	if got := c.ACMECachePath(); got != "/var/lib/vole/acme" {
+		t.Fatalf("ACMECachePath = %q", got)
+	}
+	if c.ACMEDirectoryURL != "https://acme-staging-v02.api.letsencrypt.org/directory" {
+		t.Fatalf("ACMEDirectoryURL = %q", c.ACMEDirectoryURL)
+	}
+}

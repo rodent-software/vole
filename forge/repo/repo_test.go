@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
@@ -167,5 +168,34 @@ func TestDescriptionWritesAndClears(t *testing.T) {
 	}
 	if reopened.Description != "" {
 		t.Fatalf("cleared description came back as %q", reopened.Description)
+	}
+}
+
+// Public is the other cheap question host policy asks: does this repository have
+// an anonymous reader role? Private repository names must not reach a public
+// certificate log.
+func TestPublicRepositoriesAreTheOnlySitesEligibleForCertificates(t *testing.T) {
+	t.Parallel()
+	st, acls := withACLs(t)
+	if st.Public("missing") {
+		t.Fatal("a missing repository is public")
+	}
+	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Public("demo") {
+		t.Fatal("a new repository with no default role is public")
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl.Default = "read"
+	if err := acls.Set(m.ID, acl, "01M5OWNER0000000000000000A", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Public("demo") {
+		t.Fatal("a repository readable by default is not public")
 	}
 }

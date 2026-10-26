@@ -13,8 +13,22 @@ import (
 
 type Config struct {
 	DataDir string `toml:"data_dir"`
-	// HTTPAddr serves the web UI and anonymous git clone.
+	// HTTPAddr serves the web UI and anonymous git clone. When HTTPSAddr is
+	// set it instead answers ACME HTTP-01 challenges and redirects to HTTPS.
 	HTTPAddr string `toml:"http_addr"`
+	// HTTPSAddr enables automatic HTTPS with ACME. Empty leaves TLS to a proxy.
+	HTTPSAddr string `toml:"https_addr"`
+	// ACMEEmail is the contact address given to the certificate authority.
+	ACMEEmail string `toml:"acme_email"`
+	// ACMEDomains are the host names Vole may obtain certificates for. When
+	// empty, the host in PublicURL is used. Each host gets its own certificate.
+	ACMEDomains []string `toml:"acme_domains"`
+	// ACMECacheDir stores the ACME account key and issued certificates. Empty
+	// means <data_dir>/acme.
+	ACMECacheDir string `toml:"acme_cache_dir"`
+	// ACMEDirectoryURL overrides the certificate authority, for a private ACME
+	// server or the Let's Encrypt staging directory while testing.
+	ACMEDirectoryURL string `toml:"acme_directory_url"`
 	// SSHAddr is the only write githttp.
 	SSHAddr string `toml:"ssh_addr"`
 	// MaxBlobBytes rejects individual objects in pre-receive.
@@ -171,6 +185,16 @@ func (c *Config) Lease() time.Duration {
 }
 func (c *Config) SSHHostKey() string { return filepath.Join(c.DataDir, "ssh_host_ed25519_key") }
 
+// ACMECachePath is where automatic-HTTPS state lives. The ACME account key is a
+// secret, so it belongs beside the SSH host key rather than in a world-readable
+// system directory.
+func (c *Config) ACMECachePath() string {
+	if dir := strings.TrimSpace(c.ACMECacheDir); dir != "" {
+		return dir
+	}
+	return filepath.Join(c.DataDir, "acme")
+}
+
 // BaseURL is PublicURL without a trailing slash, so a caller can append
 // "/r/<repo>/issues/<id>" without thinking about it.
 func (c *Config) BaseURL() string { return strings.TrimRight(c.PublicURL, "/") }
@@ -180,10 +204,22 @@ func Sample() string {
 	return `# Vole configuration
 data_dir = "./data"
 
-# Read-only: the web UI and anonymous git clone.
-# TLS is not Vole's job: terminate it in a proxy in front of this address and keep
-# the Host header intact, because site requests are routed by hostname.
+# Read-only: the web UI and anonymous git clone. Leave HTTPS off and terminate
+# TLS in a proxy in front of this address, keeping the Host header intact because
+# site requests are routed by hostname.
 http_addr = "127.0.0.1:8080"
+
+# Or let Vole obtain and renew its own certificates with ACME. Setting https_addr
+# enables it; http_addr then answers ACME challenges and redirects to HTTPS, so
+# it must be reachable on port 80. public_url below (or acme_domains) must name
+# a host that resolves to this server.
+# https_addr = ":443"
+# http_addr = ":80"
+# acme_email = "admin@example.com"
+# acme_domains = ["forge.example.com"]
+# acme_cache_dir = "./data/acme"
+# Use the staging directory while testing to avoid a production rate limit.
+# acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 # The only write githttp. Identity is the SSH key presented at handshake.
 ssh_addr = "127.0.0.1:2222"

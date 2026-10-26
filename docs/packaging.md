@@ -28,9 +28,12 @@ service: who may administer the instance is the operator's decision, not the
 package's.
 
 The shipped config listens on `0.0.0.0:2222` for SSH and `127.0.0.1:8080` for the
-web. Open 2222 in the firewall, terminate TLS in a proxy in front of 8080, and set
-`public_url` before anyone signs in with a passkey. See
-[Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
+web. Open 2222 in the firewall, set `public_url` before anyone signs in with a
+passkey, and either terminate TLS in a proxy in front of 8080 or use `https_addr`
+to let Vole obtain certificates itself. For ports 80 and 443, add
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` to the unit. See
+[Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme)
+and [Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
 
 ## First steps after install
 

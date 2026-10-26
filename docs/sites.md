@@ -61,10 +61,14 @@ branch name to `vole pages deploy --branch`.
 - A private repository has no public website. There is no logged-in reader, so the
   site returns `404`, just like its clone URL.
 
-Sites use subdomains of the instance's own domain, so they can share the
-certificate you already have. Terminate TLS in a proxy in front of `http_addr` and
-keep the `Host` header; it is how Vole knows which site was requested. See
-[Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
+With automatic HTTPS enabled (`https_addr`), Vole obtains a certificate for each
+site host the first time it is requested, as long as the repository exists and is
+publicly readable. A wildcard DNS record pointing at the instance is enough;
+wildcard certificates are not supported, so each host is issued separately. Without `https_addr`, terminate
+TLS in a proxy in front of `http_addr` and keep the `Host` header: it is how Vole
+knows which site was requested. See
+[Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme)
+and [Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
 
 A workflow can publish the site as its last step. See
 [Workflows § Publish a website](workflows.md#publish-a-website).

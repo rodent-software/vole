@@ -121,6 +121,25 @@ func (s *Store) Create(name, owner, description string) (*Meta, error) {
 	return m, nil
 }
 
+// Public reports whether anonymous readers may read the repository. It avoids
+// git: certificate host policy calls it on a handshake, and a private
+// repository's name should not end up in a public certificate.
+func (s *Store) Public(name string) bool {
+	if ValidateName(name) != nil {
+		return false
+	}
+	idb, err := os.ReadFile(filepath.Join(s.path(name), idFile))
+	if err != nil {
+		return false
+	}
+	id := strings.TrimSpace(string(idb))
+	if id == "" || s.ACLs == nil {
+		return false
+	}
+	a, err := s.ACLs.Get(id)
+	return err == nil && a != nil && a.Can("", access.Read)
+}
+
 // Open loads a repo by name, returning an error if it is not a Vole repo.
 func (s *Store) Open(name string) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
