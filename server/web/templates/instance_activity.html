@@ -1,0 +1,35 @@
+{{define "instance_activity"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Activity</h1>
+    <p class="page-sub">Issues, changes, comments, and releases across every repository you can read.</p>
+  </div>
+</div>
+
+<div id="instance-activity">
+  <div class="chips">
+    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/activity">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/activity?kind=issues">{{icon "circle-dot"}}Issues</a>
+    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/activity?kind=changes">{{icon "git-pull-request"}}Changes</a>
+    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/activity?kind=releases">{{icon "tag"}}Releases</a>
+  </div>
+
+  {{if .Events}}
+  {{template "activity_events" .}}
+  {{if gt .Pager.Pages 1}}
+  <nav class="pager" aria-label="Activity pages">
+    {{if .Pager.Prev}}<a class="button secondary" href="/activity?kind={{.Kind}}&amp;page={{.Pager.Prev}}">Newer</a>{{else}}<span></span>{{end}}
+    <span class="muted">Page {{.Pager.Number}} of {{.Pager.Pages}}</span>
+    {{if .Pager.Next}}<a class="button secondary" href="/activity?kind={{.Kind}}&amp;page={{.Pager.Next}}">Older</a>{{else}}<span></span>{{end}}
+  </nav>
+  {{end}}
+  {{else}}
+  <div class="empty-state">
+    <p>No activity of this kind yet.</p>
+    <p class="muted">Push a commit, open an issue, or queue a run and it appears here.</p>
+  </div>
+  {{end}}
+</div>
+{{template "footer" .}}
+{{end}}

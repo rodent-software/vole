@@ -1,10 +1,11 @@
 package web
 
-// The repository activity feed. It is derived, never stored: commits come from
-// git, issues and changes from the metadata branch, releases from tags, and runs
-// from the queue. That means there is no notification table or unread state to
-// keep in sync, and a private repository's feed follows the same read rule as
-// every other page.
+// The repository activity feed. It is derived, never stored: issues, changes,
+// comments, and state changes come from the metadata branch; releases come from
+// tags. Commits and CI runs are deliberately not events: the feed is for things
+// people said and shipped. That means there is no notification table or unread
+// state to keep in sync, and a private repository's feed follows the same read
+// rule as every other page.
 
 import (
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -20,16 +22,14 @@ import (
 const activityLimit = 100
 
 type activityEvent struct {
-	Kind       string
-	Icon       string
-	Time       time.Time
-	Actor      string
-	ActorName  string
-	Title      string
-	Detail     string
-	URL        string
-	Badge      string
-	BadgeClass string
+	Kind      string
+	Icon      string
+	Time      time.Time
+	Actor     string
+	ActorName string
+	Title     string
+	Detail    string
+	URL       string
 	// Assignees is kept on issue events so a filter can narrow the feed to
 	// "things assigned to me" without changing the event source.
 	Assignees []string
@@ -46,6 +46,13 @@ type activityActor struct {
 type activityFeed struct {
 	Events    []activityEvent
 	Assignees []string
+	// Summary fields describe the repository itself rather than the feed. The
+	// landing page builds its cards from the same read, so listing a repository
+	// costs one pass instead of one for the card and another for the events.
+	LastCommit  *git.Commit
+	LastTag     *git.Tag
+	OpenIssues  int
+	OpenChanges int
 }
 
 type activityView struct {
@@ -61,16 +68,12 @@ type activityView struct {
 
 func normalizeActivityKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "commit", "commits":
-		return "commit"
 	case "issue", "issues":
 		return "issue"
 	case "change", "changes":
 		return "change"
 	case "release", "releases":
 		return "release"
-	case "run", "runs":
-		return "run"
 	}
 	return ""
 }
@@ -78,6 +81,9 @@ func normalizeActivityKind(kind string) string {
 func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityFeed {
 	g := m.Git()
 	var events []activityEvent
+	var lastCommit *git.Commit
+	var lastTag *git.Tag
+	openIssues, openChanges := 0, 0
 
 	var stateChanges []metadata.StateChange
 	if kind == "" || kind == "issue" || kind == "change" {
@@ -86,17 +92,12 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 	issuesByID := map[string]*metadata.Issue{}
 	requestsByID := map[string]*metadata.Request{}
 
-	if kind == "" || kind == "commit" {
+	// The landing page card still needs the head commit; commits themselves are
+	// not feed events, so only the newest one is read.
+	if kind == "" {
 		if commit, _ := g.RevParse(m.DefaultBranch); commit != "" {
-			if commits, err := g.Log(commit, 20); err == nil {
-				for _, c := range commits {
-					events = append(events, activityEvent{
-						Kind: "commit", Icon: "git-commit-horizontal",
-						Time: time.Unix(c.When, 0).UTC(), Actor: c.Author, ActorName: c.Author,
-						Title: c.Subject, Detail: "committed",
-						URL: "/r/" + m.Name + "/commit/" + c.SHA,
-					})
-				}
+			if commits, err := g.Log(commit, 1); err == nil && len(commits) > 0 {
+				lastCommit = &commits[0]
 			}
 		}
 	}
@@ -104,6 +105,9 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 	if kind == "" || kind == "issue" {
 		if issues, err := metadata.LoadIssues(g, metadata.Ref); err == nil {
 			for _, iss := range issues {
+				if iss.Open() {
+					openIssues++
+				}
 				issuesByID[iss.ID] = iss
 				actor := w.who(iss.Author)
 				events = append(events, activityEvent{
@@ -128,6 +132,9 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 	if kind == "" || kind == "change" {
 		if requests, err := metadata.LoadRequests(g, metadata.Ref); err == nil {
 			for _, req := range requests {
+				if req.Open() {
+					openChanges++
+				}
 				requestsByID[req.ID] = req
 				events = append(events, activityEvent{
 					Kind: "change", Icon: "git-pull-request", Time: req.Created,
@@ -190,32 +197,14 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 
 	if kind == "" || kind == "release" {
 		if tags, err := g.Tags(); err == nil {
+			if len(tags) > 0 {
+				lastTag = &tags[0]
+			}
 			for _, t := range tags {
 				events = append(events, activityEvent{
 					Kind: "release", Icon: "tag", Time: time.Unix(t.When, 0).UTC(),
 					Actor: t.Tagger, ActorName: t.Tagger, Title: t.Name, Detail: "released",
 					URL: "/r/" + m.Name + "/releases/" + t.Name,
-				})
-			}
-		}
-	}
-
-	if (kind == "" || kind == "run") && w.Runs != nil {
-		if runs, err := w.Runs.Recent(m.Name, 20); err == nil {
-			for _, run := range runs {
-				at := run.Finished
-				if at.IsZero() {
-					at = run.Created
-				}
-				ref := run.Branch
-				if run.Tag != "" {
-					ref = "tag " + run.Tag
-				}
-				events = append(events, activityEvent{
-					Kind: "run", Icon: "play", Time: at,
-					Title: run.Job, Detail: run.Workflow + " · " + ref,
-					URL:   "/r/" + m.Name + "/runs/" + run.ID,
-					Badge: run.Status, BadgeClass: run.Status,
 				})
 			}
 		}
@@ -241,7 +230,11 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 	if len(events) > activityLimit {
 		events = events[:activityLimit]
 	}
-	return activityFeed{Events: events, Assignees: assignees}
+	return activityFeed{
+		Events: events, Assignees: assignees,
+		LastCommit: lastCommit, LastTag: lastTag,
+		OpenIssues: openIssues, OpenChanges: openChanges,
+	}
 }
 
 func activityAssignees(events []activityEvent) []string {

@@ -1,7 +1,11 @@
 {{define "account"}}
 {{template "header" .}}
-<h1>Account</h1>
-<p><strong>{{.Account.Name}}</strong> <span class="muted">your account name is permanent</span></p>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Account</h1>
+    <p class="page-sub"><strong>{{.Account.Name}}</strong> · your account name is permanent</p>
+  </div>
+</div>
 
 <h2>SSH keys</h2>
 {{if .Account.Keys}}

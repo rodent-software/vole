@@ -68,6 +68,12 @@ type Config struct {
 	// Off by default: an instance with no public contribution policy should not
 	// grow accounts just because it is reachable.
 	OpenRegistration bool `toml:"open_registration"`
+	// InstanceName is what the forge calls itself in the landing page heading and
+	// the page title. Empty uses "Vole".
+	InstanceName string `toml:"instance_name"`
+	// InstanceTagline is the one line under the name on the landing page. Empty
+	// uses a neutral description of what the instance is for.
+	InstanceTagline string `toml:"instance_tagline"`
 	// PublicURL is where this instance is reachable from a browser:
 	// "https://forge.example.com" behind a proxy, normally. It is optional for a
 	// read-only instance; browser login is enabled only when it is an https URL,
@@ -228,6 +234,10 @@ ssh_addr = "127.0.0.1:2222"
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to
 # print the page for something it just created. Trailing slash is ignored.
 # public_url = "https://forge.example.com"
+
+# What the landing page calls this forge. Empty uses "Vole" and a neutral line.
+# instance_name = "Acme Forge"
+# instance_tagline = "Code, issues, changes, and CI for the Acme team."
 
 # Development only: sign loopback browser requests in as this account. Refused
 # unless http_addr is a loopback address. Never enable this on a shared instance.

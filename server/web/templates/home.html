@@ -1,84 +1,103 @@
 {{define "index"}}
 {{template "header" .}}
-{{if .Query}}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>Repositories</h1>
-    <p class="page-sub">Matches for “{{.Query}}”</p>
+<section class="hero">
+  <div class="hero-main">
+    <h1>{{.Instance.Name}}</h1>
+    <p class="hero-tagline">{{.Instance.Tagline}}</p>
+    {{if .Query}}
+    <p class="hero-vitals">Results for “{{.Query}}” · <a href="/">clear search</a></p>
+    {{else}}
+    <p class="hero-vitals">{{.Vitals.Repos}} {{if eq .Vitals.Repos 1}}repository{{else}}repositories{{end}}{{if .Vitals.ShowRunners}} · {{if .Vitals.Runners}}{{.Vitals.Runners}} runner{{if ne .Vitals.Runners 1}}s{{end}} online{{else}}no runners online{{end}}{{end}}{{if not .Vitals.LastActivity.IsZero}} · last activity {{since .Vitals.LastActivity.Unix}}{{end}}</p>
+    {{end}}
   </div>
-</div>
+  <div class="hero-actions">
+    {{if and .InstanceAdmin .Cards}}<a class="button" href="/admin/repos/new">{{icon "plus"}}New repository</a>{{end}}
+    {{if not .LoggedIn}}
+    <a class="button secondary" href="/login">{{icon "user"}}Sign in</a>
+    {{if .OpenRegistration}}<a class="button secondary" href="/register">Create an account</a>{{end}}
+    {{end}}
+  </div>
+</section>
 
-<form class="filters" method="get" action="/" role="search">
-  <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
-  <button type="submit">{{icon "search"}}Search</button>
-  <a href="/">clear</a>
-</form>
+{{if .Cards}}
+<div class="home-grid">
+  <section class="home-main">
+    <div class="section-head">
+      <h2>{{if .Query}}Results{{else}}Projects{{end}}</h2>
+    </div>
+    <div class="repo-grid">
+      {{range .Cards}}{{template "repo_card" .}}{{end}}
+    </div>
+  </section>
 
-{{if .Repos}}
-<div class="panel">
-<table>
-  <thead><tr><th>Name</th><th>Description</th><th>Created</th></tr></thead>
-  <tbody>
-  {{range .Repos}}
-  <tr>
-    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
-    <td class="muted">{{.Description}}</td>
-    <td class="muted nowrap">{{since .Created.Unix}}</td>
-  </tr>
+  {{if not .Query}}
+  <aside class="home-rail">
+    <div class="section-head">
+      <h2>Latest</h2>
+      <a class="more" href="/activity">all activity</a>
+    </div>
+    {{if .Events}}
+    {{template "activity_events" .}}
+    {{else}}
+    <p class="muted">Nothing has happened yet. Push a commit, open an issue, or queue a run.</p>
+    {{end}}
+  </aside>
   {{end}}
-  </tbody>
-</table>
 </div>
-{{else}}
+{{else if .Query}}
 <div class="empty-state">
   <p>No repositories match “{{.Query}}”.</p>
   <p class="muted">Search looks at repository names and descriptions. Private repositories you cannot read are not included.</p>
   <a href="/">Clear the search</a>
 </div>
-{{end}}
+{{else if .InstanceAdmin}}
+<div class="empty-state first-run">
+  <span class="empty-icon" aria-hidden="true">{{icon "folder"}}</span>
+  <h2>No repositories yet</h2>
+  <p class="muted">A repository is where code, issues, changes, and runs live. Create the first one to get started.</p>
+  <p class="empty-actions"><a class="button" href="/admin/repos/new">{{icon "plus"}}New repository</a></p>
+  <p class="empty-hint">Or from the instance directory: <code>vole admin repo create demo --owner {{if .User}}{{.User}}{{else}}you{{end}}</code></p>
+</div>
+{{else if .LoggedIn}}
+<div class="empty-state">
+  <p>You do not have access to any repositories yet.</p>
+  <p class="muted">An instance admin can grant your account a role on a repository. Once you have one, it appears here.</p>
+</div>
 {{else}}
-<div class="home">
-  <section class="home-main">
-    <div class="page-head">
-      <div class="page-head-main">
-        <h1>Recent activity</h1>
-        <p class="page-sub">Across every repository you can read.</p>
-      </div>
-    </div>
-    {{if .Events}}
-    {{template "activity_events" .}}
-    {{else if .Repos}}
-    <div class="empty-state">
-      <p>No activity yet.</p>
-      <p class="muted">Push a commit, open an issue, or queue a run in one of the repositories.</p>
-    </div>
-    {{else}}
-    <div class="empty-state">
-      <p>No repositories yet.</p>
-      <p class="muted">An instance admin can create one.{{if .InstanceAdmin}} <a href="/admin/repos/new">Create a repository</a>.{{end}}</p>
-    </div>
-    {{end}}
-  </section>
-
-  <aside class="home-side">
-    <h2>Repositories</h2>
-    <form class="side-search" method="get" action="/" role="search">
-      <input type="search" name="q" placeholder="Search repositories" aria-label="Search repositories">
-    </form>
-    {{if .Repos}}
-    <div class="side-list repo-side">
-      {{range .Repos}}
-      <a class="side-row" href="/r/{{.Name}}">
-        <span class="row-title">{{.Name}}</span>
-        {{if .Description}}<span class="muted">{{.Description}}</span>{{end}}
-      </a>
-      {{end}}
-    </div>
-    {{else}}
-    <p class="muted">No repositories.</p>
-    {{end}}
-  </aside>
+<div class="empty-state">
+  <p>Nothing here is readable without an account.</p>
+  <p class="muted">Sign in with a passkey to see the repositories you have access to. Read-only clones of public repositories need no account.</p>
+  <p><a class="button" href="/login">Sign in</a>{{if .OpenRegistration}} <a class="button secondary" href="/register">Create an account</a>{{end}}</p>
 </div>
 {{end}}
 {{template "footer" .}}
+{{end}}
+
+{{define "repo_card"}}
+<article class="repo-card">
+  <div class="repo-card-top">
+    <span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>
+    <h3><a href="/r/{{.Name}}" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{.Name}}</a></h3>
+    {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
+    {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">{{since .Updated.Unix}}</span>{{end}}
+  </div>
+  {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
+  <p class="repo-meta">
+    {{if .Commit}}
+    <span class="sha">{{.Branch}}@{{short .Commit.SHA}}</span>
+    <span class="repo-subject">{{.Commit.Subject}}</span>
+    <span>{{.Commit.Author}}</span>
+    <span>{{since .Commit.When}}</span>
+    {{else}}
+    <span class="muted">No commits yet</span>
+    {{end}}
+  </p>
+  {{if or .OpenIssues .OpenChanges .LastTag}}
+  <div class="repo-chips">
+    {{if .OpenIssues}}<a class="chip" href="/r/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
+    {{if .OpenChanges}}<a class="chip" href="/r/{{.Name}}/requests">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
+    {{if .LastTag}}<a class="chip" href="/r/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
+  </div>
+  {{end}}
+</article>
 {{end}}

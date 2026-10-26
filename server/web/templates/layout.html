@@ -16,19 +16,32 @@
 <header class="topbar">
   <a class="brand" href="/" aria-label="Vole home"><span class="mark" aria-hidden="true">v</span>vole</a>
   <nav class="topnav" aria-label="Global">
-    <a href="/">{{icon "book-open"}}Repositories</a>
-    <a href="/runners">{{icon "server"}}Runners</a>
-    {{if .InstanceAdmin}}<a href="/admin">{{icon "sliders-horizontal"}}Admin</a>{{end}}
+    <a class="{{if eq .Section "runners"}}active{{end}}" href="/runners"{{if eq .Section "runners"}} aria-current="page"{{end}}>{{icon "server"}}Runners</a>
+    <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
   </nav>
   <form class="topsearch" method="get" action="/" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
   </form>
   <div class="topright">
     {{if .LoggedIn}}
-    <a class="account" href="/account">{{icon "user"}}{{.User}}</a>
-    {{if .DevLogin}}<span class="label" title="Development login">dev</span>{{end}}
-    <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link" type="submit">Log out</button></form>
-    {{else}}{{if .DevLogin}}<a href="/dev/login">Dev login</a> · {{end}}<a href="/login">Log in</a>{{end}}
+    <details class="account-menu">
+      <summary>
+        {{icon "user"}}<span class="account-name">{{.User}}</span>
+        {{if .DevLogin}}<span class="label" title="Development login">dev</span>{{end}}
+        <span class="account-caret">{{icon "chevron-right"}}</span>
+      </summary>
+      <div class="account-pop">
+        <a href="/account">{{icon "user"}}Account</a>
+        {{if .InstanceAdmin}}<a href="/admin">{{icon "sliders-horizontal"}}Admin</a>{{end}}
+        <a href="/status">{{icon "info"}}Status</a>
+        <div class="account-sep"></div>
+        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Log out</button></form>
+      </div>
+    </details>
+    {{else}}
+    {{if .DevLogin}}<a href="/dev/login">{{icon "user"}}Dev login</a>{{end}}
+    <a href="/login">{{icon "user"}}Log in</a>
+    {{end}}
   </div>
 </header>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -38,15 +51,18 @@
 
 {{define "footer"}}
 </main>
-<footer class="pagefoot"><a href="/status">Status</a></footer>
 </body>
 </html>
 {{end}}
 
 {{define "repohead"}}
 <div class="repohead">
+  <div class="repo-title">
+    <div class="repo-name"><span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>{{.Name}}</div>
+    {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
+  </div>
   <nav class="tabs" aria-label="Repository">
-    <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/r/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}} title="{{if .Private}}Private repository{{else}}Public repository{{end}}" aria-label="{{.Name}} ({{if .Private}}private{{else}}public{{end}} repository)">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}{{.Name}}</a>
+    <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/r/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
     <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
     <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues</a>

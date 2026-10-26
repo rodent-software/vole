@@ -314,7 +314,7 @@ func (w *Web) canApprove(r *http.Request, acl *access.ACL, author string) bool {
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
-	p := Page{Title: title}
+	p := Page{Title: title, Section: pageSection(r.URL.Path)}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
 		p.User = pr.account.Name

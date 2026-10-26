@@ -1,0 +1,210 @@
+package server_test
+
+// The landing page is the instance's front door: identity, projects, and a short
+// activity rail. The full feed has its own page so the landing page can stay
+// about the work rather than the log.
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rodent-software/vole/forge/config"
+)
+
+func TestHomeIsALandingPage(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.InstanceName = "Acme Forge"
+		c.InstanceTagline = "Code for the Acme team."
+	})
+	f.publish(f.repo)
+
+	code, body := f.get("/")
+	if code != 200 {
+		t.Fatalf("home = %d", code)
+	}
+	for _, want := range []string{
+		`class="hero"`, "Acme Forge", "Code for the Acme team.",
+		"Projects", `class="repo-card"`, `href="/r/demo"`,
+		"Latest", `href="/activity"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("home is missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Recent activity") {
+		t.Fatalf("home still leads with the feed:\n%s", body)
+	}
+	if !strings.Contains(body, "0 repositories") && !strings.Contains(body, "1 repository") {
+		t.Fatalf("home has no vitals line:\n%s", body)
+	}
+}
+
+func TestHomeHasTheCleanTopBar(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	_, body := f.get("/")
+	for _, want := range []string{
+		`class="topbar"`, `class="topnav"`, `href="/runners"`, `href="/activity"`,
+		`class="topsearch"`, `name="q"`, `href="/login"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Repositories</a>`} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("home still has %q:\n%s", unwanted, body)
+		}
+	}
+
+	_, cookie := f.browserSession(t, f.ownerID)
+	_, body = f.browserGet(t, "/", cookie)
+	for _, want := range []string{`class="account-menu"`, `class="account-pop"`, `href="/account"`, `href="/status"`, `action="/logout"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("signed-in top bar is missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestHomeSearchShowsProjectCards(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	_, body := f.get("/?q=demo")
+	for _, want := range []string{"Results", `class="repo-card"`, `href="/r/demo"`, "clear search"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("search results are missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `class="home-rail"`) {
+		t.Fatalf("search results kept the landing-page activity rail:\n%s", body)
+	}
+
+	_, body = f.get("/?q=nomatch")
+	if !strings.Contains(body, "No repositories match") {
+		t.Fatalf("empty search state missing:\n%s", body)
+	}
+}
+
+func TestInstanceActivityListsOnlyVisibleRepositories(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	// The public repository has a commit (not an event), an issue, and a release.
+	work := workRepo(t, map[string]string{"readme.md": "public\n"})
+	if _, errs, err := runGit(t, work, "commit", "--allow-empty", "-qm", "public-commit"); err != nil {
+		t.Fatalf("public commit: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "public release"); err != nil {
+		t.Fatalf("public tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main", "refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("public push: %s", errs)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("public clone: %s", errs)
+	}
+	if _, errs, err := f.cli(clone, "issue", "new", "--title", "public-issue-marker", "-m", "body"); err != nil {
+		t.Fatalf("public issue: %v\n%s", err, errs)
+	}
+
+	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secret); err != nil {
+		t.Fatal(err)
+	}
+	privateWork := workRepo(t, map[string]string{"hidden.md": "private\n"})
+	if _, errs, err := runGit(t, privateWork, "commit", "--allow-empty", "-qm", "private-commit"); err != nil {
+		t.Fatalf("private commit: %s", errs)
+	}
+	if _, errs, err := f.git(privateWork, "push", f.sshURL("secret"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("private push: %s", errs)
+	}
+	privateClone := filepath.Join(t.TempDir(), "private-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL("secret"), privateClone); err != nil {
+		t.Fatalf("private clone: %s", errs)
+	}
+	if _, errs, err := f.cli(privateClone, "issue", "new", "--title", "private-issue-marker", "-m", "body"); err != nil {
+		t.Fatalf("private issue: %v\n%s", err, errs)
+	}
+
+	code, body := f.get("/activity")
+	if code != 200 {
+		t.Fatalf("activity = %d", code)
+	}
+	for _, want := range []string{`href="/r/demo"`, "public-issue-marker", "v1.0.0", "released"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("activity feed is missing %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"private-issue-marker", `href="/r/secret"`, "public-commit", "private-commit", "committed"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("activity feed contains %q:\n%s", unwanted, body)
+		}
+	}
+
+	_, body = f.get("/activity?kind=issues")
+	if !strings.Contains(body, "public-issue-marker") || strings.Contains(body, "v1.0.0") {
+		t.Fatalf("issue filter is wrong:\n%s", body)
+	}
+	_, body = f.get("/activity?kind=releases")
+	if !strings.Contains(body, "v1.0.0") || strings.Contains(body, "public-issue-marker") {
+		t.Fatalf("release filter is wrong:\n%s", body)
+	}
+}
+
+func TestFirstRunOnboardingIsAnInstanceAdminPage(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	// The fixture's one repository is owned by the account we sign in as, so
+	// remove it to reach the state a fresh instance is in: an admin and no
+	// repositories.
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Repos.Delete(f.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Remove(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("home = %d", resp.StatusCode)
+	}
+	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/admin/repos/new"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("first-run page is missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestHomeCardShowsTopLanguage(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"main.go": "package main\n", "README.md": "readme\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	_, body := f.get("/")
+	if !strings.Contains(body, `class="lang-dot lang-go"`) || !strings.Contains(body, `class="repo-lang"`) {
+		t.Fatalf("home card has no top-language marker:\n%s", body)
+	}
+}

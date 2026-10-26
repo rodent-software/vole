@@ -12,7 +12,7 @@ func TestStatusPageSummarizesTheInstance(t *testing.T) {
 		t.Fatalf("status page = %d:\n%s", code, body)
 	}
 	_, body := f.get("/status")
-	for _, want := range []string{"Accounts", "Repositories", "Queued runs", "Runners", "identity", "queue", "/status"} {
+	for _, want := range []string{"Accounts", "Repositories", "Queued runs", "Runners", "identity", "queue"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("status page does not show %q:\n%s", want, body)
 		}

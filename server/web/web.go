@@ -131,6 +131,7 @@ func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
 	if err != nil {
 		return n
 	}
+	n.Description = m.Description
 	if acl, err := m.ACL(); err == nil {
 		n.Private = !acl.Can("", access.Read)
 	}
@@ -138,10 +139,11 @@ func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
 }
 
 type repoNavData struct {
-	Name     string
-	Tab      string
-	Private  bool
-	CanAdmin bool
+	Name        string
+	Description string
+	Tab         string
+	Private     bool
+	CanAdmin    bool
 }
 
 // Page is embedded by every view. Exported so html/template can promote its
@@ -167,6 +169,28 @@ type Page struct {
 	// Query is the repository search on the index page. The global search box
 	// echoes it; other pages leave it empty.
 	Query string
+	// Section is the global destination the current page belongs to, used by the
+	// rail to mark the current item. It is presentation only.
+	Section string
+}
+
+// pageSection maps a request path to the global destination it belongs to. A
+// repository page belongs to Repositories: the repository's own tabs carry the
+// finer context.
+func pageSection(path string) string {
+	switch {
+	case path == "/" || strings.HasPrefix(path, "/r/"):
+		return "repos"
+	case strings.HasPrefix(path, "/runners"):
+		return "runners"
+	case strings.HasPrefix(path, "/activity"):
+		return "activity"
+	case strings.HasPrefix(path, "/admin"):
+		return "admin"
+	case strings.HasPrefix(path, "/account"):
+		return "account"
+	}
+	return ""
 }
 
 // canRead reports whether the viewer may see the repository. An anonymous
@@ -223,67 +247,6 @@ func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) 
 }
 
 // ---------- handlers ----------
-
-func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
-	entries, err := w.Index.List()
-	if err != nil {
-		w.serverError(rw, r, "index unavailable: "+err.Error())
-		return
-	}
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	needle := strings.ToLower(query)
-	var visible []index.Entry
-	for _, e := range entries {
-		m, err := w.Repos.Open(e.Name)
-		if err != nil {
-			continue
-		}
-		if !w.canRead(r, m) {
-			continue
-		}
-		if needle != "" &&
-			!strings.Contains(strings.ToLower(e.Name), needle) &&
-			!strings.Contains(strings.ToLower(e.Description), needle) {
-			continue
-		}
-		visible = append(visible, e)
-	}
-	page := w.page(r, "Repositories")
-	page.Query = query
-	var events []activityEvent
-	if query == "" {
-		events = w.instanceActivity(visible)
-	}
-	w.render(rw, "index", struct {
-		Page
-		Repos  []index.Entry
-		Query  string
-		Events []activityEvent
-	}{page, visible, query, events}, 0)
-}
-
-// instanceActivity merges the visible repositories' feeds. It is intentionally
-// bounded after the merge: a single-tenant instance has few repositories, and a
-// per-repository cap would hide a quiet repository's only event.
-func (w *Web) instanceActivity(entries []index.Entry) []activityEvent {
-	const limit = 50
-	var events []activityEvent
-	for _, e := range entries {
-		m, err := w.Repos.Open(e.Name)
-		if err != nil {
-			continue
-		}
-		for _, ev := range w.repoActivity(m, "", "", "").Events {
-			ev.Repo = m.Name
-			events = append(events, ev)
-		}
-	}
-	sort.SliceStable(events, func(i, j int) bool { return events[i].Time.After(events[j].Time) })
-	if len(events) > limit {
-		events = events[:limit]
-	}
-	return events
-}
 
 // open resolves a repository for the viewer, answering 404 when it is missing
 // or not readable. A private repository is indistinguishable from a missing one.
@@ -524,7 +487,10 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 
 // ---------- helpers ----------
 
-func cloneURL(r *http.Request, name string) string {
+// cloneBase is the read-only HTTP transport root for this instance, as the
+// browser reached it. It is what the landing page shows an anonymous visitor
+// who wants to clone without an account.
+func cloneBase(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -532,7 +498,11 @@ func cloneURL(r *http.Request, name string) string {
 	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
 		scheme = p
 	}
-	return fmt.Sprintf("%s://%s/git/%s.git", scheme, r.Host, name)
+	return fmt.Sprintf("%s://%s/git/", scheme, r.Host)
+}
+
+func cloneURL(r *http.Request, name string) string {
+	return cloneBase(r) + name + ".git"
 }
 
 func sshURL(addr, name string) string {

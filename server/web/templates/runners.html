@@ -1,8 +1,11 @@
 {{define "runners"}}
 {{template "header" .}}
-<h1>Runners</h1>
-<p class="muted">A runner is an SSH connection that leases jobs. Nothing is registered: a
-channel that is open and being refreshed is a runner, and it disappears when it closes.</p>
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Runners</h1>
+    <p class="page-sub">A runner is an SSH connection that leases jobs. Nothing is registered: a channel that is open and being refreshed is a runner, and it disappears when it closes.</p>
+  </div>
+</div>
 {{if .Sessions}}
 <table>
   <tr><th>Runner</th><th>Takes</th><th>State</th><th>Last seen</th></tr>

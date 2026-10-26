@@ -159,6 +159,7 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.Handle("GET /static/", web.Static())
 	mux.HandleFunc("GET /{$}", w.IndexPage)
+	mux.HandleFunc("GET /activity", w.InstanceActivity)
 	mux.HandleFunc("GET /login", w.LoginPage)
 	mux.HandleFunc("GET /dev/login", w.DevLogin)
 	mux.HandleFunc("GET /register", w.RegisterPage)

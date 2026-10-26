@@ -132,6 +132,10 @@ func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("public push: %s", errs)
 	}
+	publicIssues := f.issuesRepo(t, issueFiles("01M5JR2JK29KKMAA1T9MDNTPE1", "Public issue marker", "body\n"))
+	if _, errs, err := f.git(publicIssues, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("public issues push: %s", errs)
+	}
 
 	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private")
 	if err != nil {
@@ -141,18 +145,19 @@ func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	privateWork := workRepo(t, map[string]string{"hidden.md": "private\n"})
-	if _, errs, err := runGit(t, privateWork, "commit", "--allow-empty", "-qm", "private-marker"); err != nil {
-		t.Fatalf("private commit: %s", errs)
-	}
 	if _, errs, err := f.git(privateWork, "push", f.sshURL("secret"), "main:refs/heads/main"); err != nil {
 		t.Fatalf("private push: %s", errs)
 	}
+	privateIssues := f.issuesRepo(t, issueFiles("01M5JR2JK29KKMAA1T9MDNTPE2", "Private issue marker", "body\n"))
+	if _, errs, err := f.git(privateIssues, "push", f.sshURL("secret"), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("private issues push: %s", errs)
+	}
 
 	_, body := f.get("/")
-	if !strings.Contains(body, "initial") || !strings.Contains(body, `href="/r/demo"`) {
+	if !strings.Contains(body, "Public issue marker") || !strings.Contains(body, `href="/r/demo"`) {
 		t.Fatalf("home feed does not show the public repository:\n%s", body)
 	}
-	if strings.Contains(body, "private-marker") || strings.Contains(body, `href="/r/secret"`) {
+	if strings.Contains(body, "Private issue marker") || strings.Contains(body, `href="/r/secret"`) {
 		t.Fatalf("home feed leaked a private repository:\n%s", body)
 	}
 }

@@ -58,15 +58,17 @@ func TestRepoTabShowsNameAndVisibility(t *testing.T) {
 	_, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `class="repotab active"`) ||
-		!strings.Contains(body, `title="Private repository"`) || !strings.Contains(body, ">demo</a>") {
-		t.Fatalf("private repo tab = %d:\n%s", resp.StatusCode, body)
+		!strings.Contains(body, `title="Private repository"`) || !strings.Contains(body, "demo</div>") {
+		t.Fatalf("private repo header = %d:\n%s", resp.StatusCode, body)
+	}
+	if strings.Index(body, `class="repo-name"`) > strings.Index(body, `class="tabs"`) {
+		t.Fatalf("repository title is not above the tabs:\n%s", body)
 	}
 
 	f.publish(f.repo)
 	_, body = f.get("/r/" + f.repo + "/code")
-	if !strings.Contains(body, `title="Public repository"`) ||
-		!strings.Contains(body, `aria-label="demo (public repository)"`) {
-		t.Fatalf("public repo tab does not show the globe state:\n%s", body)
+	if !strings.Contains(body, `title="Public repository"`) || !strings.Contains(body, ">Overview</a>") {
+		t.Fatalf("public repo header does not show the globe state or Overview tab:\n%s", body)
 	}
 }
 
@@ -121,15 +123,11 @@ func TestOverviewAndActivityPages(t *testing.T) {
 			t.Fatalf("overview page does not show %q:\n%s", want, body)
 		}
 	}
-	// The activity tab is a separate page, and its commit filter is a fragment.
+	// The activity tab is a separate page. Commits are not feed events: they
+	// belong to the overview and the code browser.
 	code, body = f.get("/r/" + f.repo + "/activity")
-	if code != 200 || !strings.Contains(body, "Activity") || !strings.Contains(body, "initial") {
+	if code != 200 || !strings.Contains(body, "Activity") || strings.Contains(body, "committed") {
 		t.Fatalf("activity page = %d:\n%s", code, body)
-	}
-	resp, fragment := f.htmxGet(t, "/r/"+f.repo+"/activity?kind=commits", "")
-	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="activity-feed"`) ||
-		strings.Contains(fragment, "<!doctype html>") || !strings.Contains(fragment, "initial") {
-		t.Fatalf("commit activity fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
 	// Code browsing moved to its own tab, and that page still lists the tree.
 	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
@@ -235,7 +233,10 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{"README.md": "# activity\n"})
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "release notes"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main", "refs/tags/v1.0.0"); err != nil {
 		t.Fatalf("main push: %s", errs)
 	}
 	issues := f.issuesRepo(t, issueFiles("01M5JR2JK29KKMAA1T9MDNTPE1", "Activity issue", "body\n"))
@@ -244,17 +245,20 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 	}
 
 	_, body := f.get("/r/" + f.repo + "/activity")
-	for _, want := range []string{"Activity issue", "opened issue", "committed"} {
+	for _, want := range []string{"Activity issue", "opened issue", "v1.0.0", "released"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("activity feed does not show %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "committed") {
+		t.Fatalf("activity feed still shows commits:\n%s", body)
 	}
 	_, body = f.get("/r/" + f.repo + "/activity?kind=issues")
 	if !strings.Contains(body, "Activity issue") {
 		t.Fatalf("issue filter dropped the issue:\n%s", body)
 	}
-	if strings.Contains(body, "committed") {
-		t.Fatalf("issue filter kept a commit:\n%s", body)
+	if strings.Contains(body, "v1.0.0") {
+		t.Fatalf("issue filter kept a release:\n%s", body)
 	}
 	resp, fragment := f.htmxGet(t, "/r/"+f.repo+"/activity?kind=issues", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="activity-feed"`) ||

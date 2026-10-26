@@ -20,23 +20,29 @@ deliberately rather than by drift.
   Handlers answer a fragment when `HX-Request: true` and a redirect otherwise.
 - **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
   type, radius, and spacing in tokens so a real identity is a token swap.
-- **Single tenant.** No organisation/workspace switcher. The global bar has
-  three destinations, plus Admin for instance admins; the repository owns its
-  own horizontal tabs.
+- **Single tenant.** No organisation/workspace switcher. The global bar has two
+  destinations, plus the account menu; the repository owns its own horizontal
+  tabs.
 
 ## Navigation model
 
-Global bar (slim): `Repositories` · `Runners` · account/login.
+Global bar (slim): `vole` · `Runners` · `Activity` · search · account menu. The
+wordmark is home, so there is no separate Repositories link. The account menu
+carries Account, Admin for instance admins, Status, and Log out; the current
+destination is marked. Search is a field on wide screens and takes its own row
+on narrow ones.
 
-Repository header: the repository name is the first tab, carrying a lock for a
-private repository or a globe for a public one. The rest of the row is:
+Repository header: the repository name and its short description sit above the
+tabs at the home-page header scale, with a lock for a private repository or a
+globe for a public one. The tab's own header is a smaller section title because
+the tabs, not the page, are the navigation. The tabs are:
 
-`Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
+`Overview` · `Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
-destinations; here the repository has seven, and they fit on one row at desktop
-widths. On narrow screens the row scrolls horizontally rather than collapsing
-into a menu.
+destinations; here the repository has seven and the global bar has two, and they
+fit on one row at desktop widths. On narrow screens the tab row scrolls
+horizontally rather than collapsing into a menu.
 
 Every tab opens with the same page header: a title and one-line summary on the
 left, and that tab's actions (or branch picker) grouped on the right. Filters and
@@ -45,8 +51,7 @@ action lives.
 
 The repository tab opens Overview: README in the main column; recent commits,
 recent runs, releases, contributors, languages, and size in the sidebar. Activity is the
-chronological feed: commits, issues, changes, releases, and runs with type
-filters. Code is an editor-style browser: a persistent tree on the left and the
+chronological feed: issues, changes, comments, and releases with type filters. Code is an editor-style browser: a persistent tree on the left and the
 open file in the large right-hand pane; file and folder links swap only that pane
 through HTMX. Markdown opens as source; a Source/Preview toggle renders it at full
 pane width. The branch crumb returns to the Code overview rather than opening a
@@ -67,10 +72,14 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
   download paths
 - done — styled 500 page everywhere; a handler panic before the first byte is
   recovered into it, and the detail is logged rather than rendered
-- done — search across visible repositories, by name and description, in the
-  chrome and on the index page
-- done — instance-wide activity feed on the home page, merged from every
-  repository the viewer can read, with the repository named on each event
+- done — search across visible repositories, by name and description, from the
+  chrome on every page
+- done — landing page at `/`: instance identity, project cards with top
+  language, last commit, issue/change counts, and latest release, with a short
+  activity rail beside them
+- done — instance-wide activity feed at `/activity`, merged from every
+  repository the viewer can read, with the repository named on each event, a
+  type filter, and 50-event pages
 - done — instance admin: repository creation and access rules, users,
   invitations, admin grants, keys, and sessions
 - done — health/status page at `/status`; `/healthz` stays the plain-text probe
@@ -86,8 +95,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — locks
 - done — run detail, log, artifacts
 - done — runs list per repository (`/r/{name}/runs`) with status filters
-- done — repository activity feed on `/r/{name}/activity`: commits, issues,
-  changes, releases, runs, type filters, and HTMX fragment updates
+- done — repository activity feed on `/r/{name}/activity`: issues, changes,
+  comments, releases, type filters, and HTMX fragment updates
 - done — activity events from metadata-log state changes (closed/reopened),
   actor filter, and assignee filter
 - done — repository settings: description, default branch, visibility
@@ -169,12 +178,14 @@ title, link, and (for issue/change events) assignees, so the same feed can be
 filtered by actor and assignee.
 
 Repository feed is done on `/r/{name}/activity`; Overview stays the project
-summary. The home page is the instance-wide feed over visible repositories, with
-the repository named on each event and the repository list beside it. State
-changes such as closed and reopened come from the metadata branch log, which
-carries a canonical `issue: <id> <state>` and `request: <id> <state>` subject.
-The feed covers creation, comments, approvals, state changes, commits, releases,
-and runs.
+summary. The instance feed is `/activity`, over visible repositories, with the
+repository named on each event, a type filter, and 50-event pages. The landing
+page shows the ten most recent events as a rail beside the project grid, because
+a forge's front door should show its projects first. State changes such as closed and reopened
+come from the metadata branch log, which carries a canonical
+`issue: <id> <state>` and `request: <id> <state>` subject. The feed covers
+issues, changes, comments, approvals, state changes, and releases. Commits and
+CI runs are not events: the overview and the runs tab already show them.
 
 ## Admin scope
 

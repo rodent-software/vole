@@ -38,15 +38,11 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	ref := m.DefaultBranch
 	commit, _ := g.RevParse(ref)
 
-	var size int64
 	var commits []git.Commit
 	var languages []languageShare
 	if commit != "" {
 		commits, _ = g.Log(commit, 5)
 		if blobs, err := g.TreeBlobs(commit); err == nil {
-			for _, b := range blobs {
-				size += b.Size
-			}
 			languages = languageShares(blobs)
 		}
 	}
@@ -93,7 +89,6 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		Site         string
 		Readme       template.HTML
 		ReadmeName   string
-		Size         int64
 		Languages    []languageShare
 		Commits      []git.Commit
 		Runs         []*runs.Run
@@ -109,7 +104,6 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		Site:         site,
 		Readme:       readme,
 		ReadmeName:   readmeName,
-		Size:         size,
 		Languages:    languages,
 		Commits:      commits,
 		Runs:         recentRuns,

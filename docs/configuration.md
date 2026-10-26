@@ -45,6 +45,8 @@ vole admin user list
 | `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey login |
+| `instance_name` | `"Vole"` | Name the landing page shows for this forge |
+| `instance_tagline` | `"Code, issues, changes, and CI, hosted here."` | One line under the name on the landing page |
 | `acme_email` | empty | Contact address given to the certificate authority |
 | `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
 | `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
@@ -65,6 +67,19 @@ vole admin user list
 The two push limits work at different levels. `max_blob_bytes` checks each file in
 a push. `receive_max_bytes` caps the size of the whole push and is enforced by Git
 while it receives the data, before any branch is updated.
+
+## Instance name and tagline
+
+The landing page names the forge above its project list. Set these when the
+instance belongs to a project or team, so a visitor knows where they are without
+reading the URL:
+
+```toml
+instance_name = "Acme Forge"
+instance_tagline = "Code, issues, changes, and CI for the Acme team."
+```
+
+Neither setting changes the `vole` wordmark in the top bar.
 
 ## Public URL
 
