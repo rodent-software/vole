@@ -136,15 +136,13 @@ img { max-width: 100%; }
   letter-spacing: -0.01em;
 }
 .brand:hover { text-decoration: none; }
+/* The rodent emblem: a dark tile with a white face, so the mark reads the same
+   on the light and the dark theme without a second set of assets. */
 .brand .mark {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font: 700 12px/1 var(--mono);
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 22px;
 }
 
 .topnav { display: flex; gap: 2px; }

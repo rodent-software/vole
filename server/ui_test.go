@@ -4,6 +4,8 @@ package server_test
 // normal page must all come back as Vole HTML, not as a bare Go error string.
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +83,54 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 	if !strings.Contains(body, "--accent") {
 		t.Fatalf("stylesheet does not look like the token sheet:\n%s", body[:min(len(body), 200)])
+	}
+}
+
+// TestTheEmblemShipsAndTheShellNamesIt: the mark and the favicon are one file,
+// so a page that points at a name nobody ships is a broken tab icon on every
+// page. This is the test that would have caught the rename.
+func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	for _, name := range []string{"logo.png", "favicon-32.png", "favicon-16.png"} {
+		resp, err := http.Get(f.http.URL + "/static/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			t.Fatalf("/static/%s = %d", name, resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "png") {
+			resp.Body.Close()
+			t.Fatalf("%s Content-Type = %q", name, ct)
+		}
+		head := make([]byte, 8)
+		if _, err := io.ReadFull(resp.Body, head); err != nil {
+			resp.Body.Close()
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if string(head) != "\x89PNG\r\n\x1a\n" {
+			t.Errorf("%s is not a PNG: %x", name, head)
+		}
+	}
+
+	code, shell := f.get("/")
+	if code != http.StatusOK {
+		t.Fatalf("landing page = %d", code)
+	}
+	if !strings.Contains(shell, `href="/static/favicon-32.png"`) {
+		t.Error("the shell does not name the emblem as its icon")
+	}
+	if !strings.Contains(shell, `src="/static/logo.png"`) {
+		t.Error("the header does not use the emblem")
+	}
+	for _, gone := range []string{"logo.svg", "favicon.svg"} {
+		if strings.Contains(shell, gone) {
+			t.Errorf("the shell still points at the removed %s", gone)
+		}
 	}
 }
 
