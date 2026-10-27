@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rodent-software/vole/core/git"
 )
 
 const (
@@ -177,5 +179,71 @@ func TestRepliesAllowAnyCommentAsParent(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("orphan reply was rejected: %v", err)
+	}
+}
+
+// A merged request is a record of a landing, so the file has to name the commit
+// that landed. Without this, "merged" would be a claim no commit backs, and a
+// reopened request could keep a stale one.
+func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		RequestsDir + "/" + reqIDA + "/request.md": "",
+	}
+	merged := func(extra string) map[string]string {
+		m := map[string]string{}
+		for k := range base {
+			m[k] = "---\n" +
+				`title: "Land the retry"` + "\n" +
+				"state: merged\n" +
+				"author: keenan\n" +
+				"base: main\n" +
+				"head: " + headSHA + "\n" +
+				"created: 2026-10-22T22:00:00Z\n" +
+				extra +
+				"---\n" +
+				"why this change\n"
+		}
+		return m
+	}
+
+	if _, err := ParseRequests(merged("merged_head: " + sideSHA + "\nmerged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n")); err != nil {
+		t.Fatalf("a merged request with a commit was refused: %v", err)
+	}
+	for name, extra := range map[string]string{
+		"no merged_head":      "merged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n",
+		"short merged_head":   "merged_head: " + headSHA[:12] + "\nmerged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n",
+		"no merged_by":        "merged_head: " + sideSHA + "\nmerged_at: 2026-10-23T09:00:00Z\n",
+		"no merged_at":        "merged_head: " + sideSHA + "\nmerged_by: wilbur\n",
+		"merged_at is not TS": "merged_head: " + sideSHA + "\nmerged_by: wilbur\nmerged_at: yesterday\n",
+	} {
+		if _, err := ParseRequests(merged(extra)); err == nil {
+			t.Errorf("a merged request with %s was accepted", name)
+		}
+	}
+	// A request that is not merged may not carry the record either.
+	pending := map[string]string{
+		RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+			`title: "Land the retry"` + "\n" +
+			"state: open\n" +
+			"author: keenan\n" +
+			"base: main\n" +
+			"head: " + headSHA + "\n" +
+			"created: 2026-10-22T22:00:00Z\n" +
+			"merged_head: " + sideSHA + "\n" +
+			"---\n",
+	}
+	if _, err := ParseRequests(pending); err == nil {
+		t.Error("an open request with a merged_head was accepted")
+	}
+}
+
+// "merged" is not settable through the generic state writer: it has to travel with
+// the commit, so MarkMerged is the only way in.
+func TestMergedIsNotAGenericState(t *testing.T) {
+	t.Parallel()
+	var g *git.Repo
+	if _, err := SetRequestState(g, reqIDA, "merged", "keenan"); err == nil {
+		t.Fatal("SetRequestState accepted merged")
 	}
 }

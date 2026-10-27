@@ -266,9 +266,31 @@ func (r *Repo) CommitTreeAs(tree, parent, msg, author string) (string, error) {
 }
 
 func (r *Repo) commitTree(tree, parent, msg, author string) (string, error) {
-	args := []string{"commit-tree", tree}
+	parents := []string{}
 	if parent != "" {
-		args = append(args, "-p", parent)
+		parents = append(parents, parent)
+	}
+	return r.commitTreeParents(tree, parents, msg, author)
+}
+
+// CommitMergeTree writes a merge commit over an already-built tree with the given
+// parents, in order: the base tip first, then the approved head. The order matters
+// to the gate, which accepts a merge whose parents are the old tip and the approved
+// head in either order but nothing else.
+func (r *Repo) CommitMergeTree(tree string, parents []string, msg, author string) (string, error) {
+	if len(parents) != 2 {
+		return "", fmt.Errorf("commit-tree: a merge commit needs two parents, got %d", len(parents))
+	}
+	return r.commitTreeParents(tree, parents, msg, author)
+}
+
+func (r *Repo) commitTreeParents(tree string, parents []string, msg, author string) (string, error) {
+	args := []string{"commit-tree", tree}
+	for _, p := range parents {
+		if p == "" {
+			continue
+		}
+		args = append(args, "-p", p)
 	}
 	env := []string{}
 	if strings.TrimSpace(author) != "" {

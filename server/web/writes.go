@@ -16,8 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/landing"
+	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -343,4 +346,55 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
+// landGate is the landing gate wired to the stores this process already holds. The
+// run queue is the web's own open handle, not a path: the server is long-lived and
+// the gate must not close it.
+func (w *Web) landGate(m *repo.Meta, acl *access.ACL, actor string) landing.Gate {
+	return landing.Gate{
+		Repo: m.Git(), Name: m.Name, ACL: acl, Actor: actor, Role: acl.RoleFor(actor),
+		Runs: func() (*runs.Store, error) { return w.Runs, nil },
+		Audit: func(line string) {
+			w.audit("web.request.merge", actor, m.Name+" "+line)
+		},
+	}
+}
+
+// MergeRequest lands a change request in the browser: the same operation
+// `vole change merge` runs, through the same gate the pre-receive hook applies to a
+// push. The branch moves here, so without that call this handler would be the
+// easiest way to land an unapproved change.
+func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	if !ctx.canMergeChange() {
+		w.refuse(rw, r, "you do not have permission to merge here")
+		return
+	}
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !req.Open() {
+		http.Error(rw, "this change request is not open", http.StatusBadRequest)
+		return
+	}
+	res, err := landing.Land(w.landGate(m, ctx.ACL, ctx.Name), id, ctx.Name, time.Now().UTC())
+	if err != nil {
+		// The gate's refusal is the answer, so it is shown as written: it names the
+		// missing approval, the failing check, or the conflicting path.
+		http.Error(rw, err.Error(), http.StatusConflict)
+		return
+	}
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: merge left the request tree invalid: %v", problems)
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+	_ = res
 }

@@ -44,14 +44,20 @@ type requestCI struct {
 // refresh the whole sidebar without rebuilding the rest of the review.
 type requestSidebarView struct {
 	Page
-	Name          string
-	Request       *metadata.Request
-	Approvals     []requestApproval
-	Checks        []requestCheck
-	Required      int
-	Current       int
-	CanApprove    bool
-	CanClose      bool
+	Name       string
+	Request    *metadata.Request
+	Approvals  []requestApproval
+	Checks     []requestCheck
+	Required   int
+	Current    int
+	CanApprove bool
+	CanClose   bool
+	// CanMerge is the merge control: true only when the gate would accept the
+	// landing now, so the button never offers something the handler would refuse.
+	CanMerge bool
+	// MergeBlocked is the gate's reason when the caller may merge in principle but
+	// the request is not ready (missing approval, failing check, conflict).
+	MergeBlocked  string
 	CanDiscuss    bool
 	ContributorCI *requestCI
 	Error         string
@@ -107,6 +113,21 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	who := w.accountName(r)
 	approvable := req.Open() && canApproveRequest(acl, who, req.Author)
 	canClose := canTriage(acl, who, req.Author)
+	// Preflight the landing rather than guessing from the approval count: the same
+	// gate the handler calls is asked here, so the button and the write agree about
+	// approvals, checks and conflicts.
+	var mergeable bool
+	var mergeBlocked string
+	if req.Open() && canMerge(acl, who) {
+		gate := w.landGate(m, acl, who)
+		if tip, _ := m.Git().RevParse("refs/heads/" + req.Base); tip == "" {
+			mergeBlocked = "The base branch " + req.Base + " does not exist."
+		} else if _, err := gate.Check(req.Base, req.Head, tip); err != nil {
+			mergeBlocked = err.Error()
+		} else {
+			mergeable = true
+		}
+	}
 	var contributorCI *requestCI
 	if req.Open() {
 		if ref := w.pendingContributorCI(m, req.Head); ref != "" {
@@ -120,6 +141,7 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		Page: w.page(r, title), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose,
+		CanMerge: mergeable, MergeBlocked: mergeBlocked,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,
 		Error:         errMsg,

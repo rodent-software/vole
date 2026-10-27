@@ -28,22 +28,33 @@ var treeIDRE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // output: a real merge prints the resulting tree's id first, and a refusal prints
 // a message instead.
 func (r *Repo) MergeConflicts(base, head string) ([]string, error) {
+	_, conflicts, err := r.MergeTree(base, head)
+	return conflicts, err
+}
+
+// MergeTree performs the same in-memory merge and also returns the id of the tree
+// it built, which is what a real merge commit needs. Asking for it is how a
+// landing operation merges without a worktree: the tree is in the object store,
+// so a commit over it costs nothing even when the merge is thrown away because the
+// ref moved in the meantime.
+func (r *Repo) MergeTree(base, head string) (string, []string, error) {
 	out, errs, err := r.run(nil, "merge-tree", "--write-tree", "--name-only", "--no-messages", base, head)
 	text := string(out)
 	if err != nil {
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
-			return nil, fmt.Errorf("merge-tree %s %s: %w: %s", base, head, err, errs)
+			return "", nil, fmt.Errorf("merge-tree %s %s: %w: %s", base, head, err, errs)
 		}
 		if !treeIDAhead(text) {
 			reason := strings.TrimSpace(text)
 			if reason == "" {
 				reason = errs
 			}
-			return nil, fmt.Errorf("cannot merge %s into %s: %s", head, base, reason)
+			return "", nil, fmt.Errorf("cannot merge %s into %s: %s", head, base, reason)
 		}
 	}
-	return parseMergeTree(text), nil
+	tree, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(tree), parseMergeTree(text), nil
 }
 
 // treeIDAhead reports whether the output starts with a tree id rather than a

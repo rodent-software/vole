@@ -51,8 +51,15 @@ type Request struct {
 	State       string // open | merged | closed
 	Created     time.Time
 	Description string
-	Approvals   []Approval
-	Comments    []Comment
+	// MergedHead is the commit that landed on Base, which is the head itself for a
+	// fast-forward and a merge commit otherwise. It is empty unless State is
+	// "merged": a request that claims a landing has to name one, so the file can
+	// never say "merged" without a commit behind it.
+	MergedHead string
+	MergedBy   string // account that ran the merge
+	MergedAt   time.Time
+	Approvals  []Approval
+	Comments   []Comment
 }
 
 // Comment is a remark on a request. It is the same file shape as a comment on an
@@ -84,12 +91,15 @@ func (r *Request) ApprovedBy(principal string) bool {
 // meta is the frontmatter head of request.md. Field names are part of the
 // public format. There is no updated field: the commit carries the time.
 type requestMeta struct {
-	Title   string `yaml:"title"`
-	Author  string `yaml:"author"`
-	Base    string `yaml:"base"`
-	Head    string `yaml:"head"`
-	State   string `yaml:"state"`
-	Created string `yaml:"created"`
+	Title      string `yaml:"title"`
+	Author     string `yaml:"author"`
+	Base       string `yaml:"base"`
+	Head       string `yaml:"head"`
+	State      string `yaml:"state"`
+	Created    string `yaml:"created"`
+	MergedHead string `yaml:"merged_head"`
+	MergedBy   string `yaml:"merged_by"`
+	MergedAt   string `yaml:"merged_at"`
 }
 
 // Load reads and validates every request on the metadata branch.
@@ -245,6 +255,33 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 		*problems = append(*problems, fmt.Sprintf("%s: created must be RFC3339: %v", path, err))
 	} else {
 		req.Created = t.UTC()
+	}
+	// The merged fields are the record of a landing, so they are all-or-nothing and
+	// only exist on a merged request. A file that says "merged" without naming a
+	// commit is refused rather than shown as landed, and a stale merged_head left on
+	// a reopened request is refused too: the next landing writes a new one.
+	req.MergedHead = strings.TrimSpace(m.MergedHead)
+	req.MergedBy = strings.TrimSpace(m.MergedBy)
+	if req.State == "merged" {
+		if !shaRE.MatchString(req.MergedHead) {
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: state is merged, so merged_head must be the full commit id that landed", path))
+		}
+		if req.MergedBy == "" {
+			*problems = append(*problems, fmt.Sprintf("%s: state is merged, so merged_by is required", path))
+		} else if !assigneeRE.MatchString(req.MergedBy) {
+			*problems = append(*problems, fmt.Sprintf("%s: merged_by %q is not an account name", path, req.MergedBy))
+		}
+		if m.MergedAt == "" {
+			*problems = append(*problems, fmt.Sprintf("%s: state is merged, so merged_at is required", path))
+		} else if t, err := time.Parse(time.RFC3339, m.MergedAt); err != nil {
+			*problems = append(*problems, fmt.Sprintf("%s: merged_at must be RFC3339: %v", path, err))
+		} else {
+			req.MergedAt = t.UTC()
+		}
+	} else if req.MergedHead != "" || req.MergedBy != "" || strings.TrimSpace(m.MergedAt) != "" {
+		*problems = append(*problems, fmt.Sprintf(
+			"%s: merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
 	}
 	req.Description = body
 }

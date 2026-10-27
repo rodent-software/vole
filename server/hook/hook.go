@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
@@ -280,58 +281,26 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
+		// The gate a push meets is the same one a server-side merge meets, so it is
+		// asked here in the same function the merge operation calls
+		// (forge/landing). An unprotected ref needs nothing; an admin keeps the bypass
+		// it always had; everyone else needs an approved request naming this exact
+		// commit, with the required checks passing.
 		if a.IsProtected(c.ref) {
-			// Admins keep the bypass they always had. Everyone else needs an
-			// approved request that names the exact commit they are landing.
-			if role.AtLeast(access.Admin) {
-				continue
-			}
-			if a.RequiredApprovals() <= 0 {
-				problems = append(problems, fmt.Sprintf(
-					"%s is protected and this repository requires approvals_required=0, so only admins may push it (role: %s)",
-					c.ref, role))
-				continue
-			}
-			reqs, err := metadata.LoadRequests(g, metadata.Ref)
-			if err != nil {
-				problems = append(problems, fmt.Sprintf(
-					"%s: cannot read change requests, refusing the push: %v", c.ref, err))
-				continue
-			}
 			branch := strings.TrimPrefix(c.ref, "refs/heads/")
-			m, err := metadata.FindApprovedMatch(g, reqs, metadata.ApprovalRequirement{
-				Branch:   branch,
-				NewTip:   c.new,
-				OldTip:   c.old,
-				Required: a.RequiredApprovals(),
-			})
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: cannot evaluate approvals: %v", c.ref, err))
+			merge, gateErr := landing.Gate{
+				Repo: g, Name: repoNameFromDir(cfg.RepoDir),
+				Runs: openRuns(cfg.RunsDB),
+				ACL:  a, Actor: actor, Role: role,
+			}.Check(branch, c.new, c.old)
+			if gateErr != nil {
+				problems = append(problems, gateErr.Error())
 				continue
 			}
-			if m == nil {
-				problems = append(problems, fmt.Sprintf(
-					"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
-						"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
-					c.ref, actor, a.RequiredApprovals(), format.SHA(c.new), branch, format.SHA(c.new)))
-				continue
+			if merge != nil {
+				auditLine(cfg.AuditPath, fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
+					c.ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ",")))
 			}
-			// Approvals say a person read the change; checks say it works. Both are
-			// required unless the repository turns checks off.
-			if a.RequiresChecks() {
-				gaps, err := checkGaps(g, cfg.RunsDB, repoNameFromDir(cfg.RepoDir), m.Request.Head, branch, a)
-				if err != nil {
-					problems = append(problems, fmt.Sprintf("%s: cannot verify required checks: %v", c.ref, err))
-					continue
-				}
-				if len(gaps) > 0 {
-					problems = append(problems, fmt.Sprintf("%s: checks have not passed for %s:\n    %s",
-						c.ref, format.SHA(m.Request.Head), strings.Join(gaps, "\n    ")))
-					continue
-				}
-			}
-			auditLine(cfg.AuditPath, fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
-				c.ref, m.Request.ID, format.SHA(m.Request.Head), strings.Join(m.Approvers, ",")))
 		}
 		// The issues branch is user-authored content, so it is validated at the
 		// boundary: bad data never reaches the tree the web reads.

@@ -110,6 +110,7 @@ func (w *Web) readForm(rw http.ResponseWriter, r *http.Request, maxBody int64) b
 func (c *writeContext) canDiscuss() bool             { return canDiscuss(c.ACL, c.Name) }
 func (c *writeContext) canOpenChangeRequest() bool   { return canOpenChangeRequest(c.ACL, c.Name) }
 func (c *writeContext) canApproveChange() bool       { return canApprove(c.ACL, c.Name) }
+func (c *writeContext) canMergeChange() bool         { return canMerge(c.ACL, c.Name) }
 func (c *writeContext) canTriage(author string) bool { return canTriage(c.ACL, c.Name, author) }
 
 // fragmentFor renders the section a write came from, with the message the reader

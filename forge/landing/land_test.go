@@ -1,0 +1,299 @@
+package landing
+
+// The landing operation moves a protected branch without the pre-receive hook, so
+// these tests are the ones that hold it to the same rule a push meets: no approval,
+// no landing; a moved base gets a merge commit rather than a lost approval; a
+// conflict is a refusal and not a resolved mess; and the request says "merged" only
+// when a commit backs it.
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+type fixture struct {
+	t    *testing.T
+	g    *git.Repo
+	m    *repo.Meta
+	meta string // the metadata branch's first commit
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	root := t.TempDir()
+	acls, err := access.Open(filepath.Join(root, "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { acls.Close() })
+	st := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
+	m, err := st.Create("demo", "owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := m.Git()
+	// The metadata branch has to exist before a request can be written to it.
+	tree, err := g.MkTree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := g.CommitTree(tree, "", "start the metadata branch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(metadata.Ref, seed); err != nil {
+		t.Fatal(err)
+	}
+	return &fixture{t: t, g: g, m: m, meta: seed}
+}
+
+// rules rewrites the repository's ACL, which is where protection and the approval
+// count live.
+func (f *fixture) rules(mut func(*access.ACL)) {
+	f.t.Helper()
+	a, err := f.m.ACL()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	mut(a)
+	if err := f.m.SetACL(a, "test"); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// commit writes one file on top of parent and returns the commit.
+func (f *fixture) commit(parent, name, content, msg string) string {
+	f.t.Helper()
+	blob, err := f.g.HashObject([]byte(content))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	tree, err := f.g.MkTree([]git.Entry{{Mode: "100644", Type: "blob", SHA: blob, Name: name}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	c, err := f.g.CommitTree(tree, parent, msg)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return c
+}
+
+// review opens a request for head against main and has reviewer approve it.
+func (f *fixture) review(author, head, reviewer string) string {
+	f.t.Helper()
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	req, err := metadata.NewRequest("Land it", "why", author, "main", head, now)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(f.g, req, author); err != nil {
+		f.t.Fatal(err)
+	}
+	if reviewer != "" {
+		if _, err := metadata.ApproveRequest(f.g, req.ID, reviewer, now.Add(time.Minute), reviewer); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return req.ID
+}
+
+func (f *fixture) gate(actor string, role access.Role) Gate {
+	a, err := f.m.ACL()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return Gate{Repo: f.g, Name: "demo", ACL: a, Actor: actor, Role: role}
+}
+
+// protectMain makes main review-gated with a given number of required approvals and
+// no check requirement, because a fixture has no run queue.
+func (f *fixture) protectMain(approvals int) {
+	f.rules(func(a *access.ACL) {
+		a.Protected = []string{"refs/heads/main"}
+		n := approvals
+		a.ApprovalsRequired = &n
+		no := false
+		a.ChecksRequired = &no
+	})
+}
+
+func TestLandFastForwardsAnApprovedRequest(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	if err := f.g.UpdateRef("refs/heads/topic", head); err != nil {
+		t.Fatal(err)
+	}
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+
+	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	if !res.FastForward || res.NewTip != head {
+		t.Fatalf("landed %s fast-forward=%t, want the reviewed head %s", res.NewTip, res.FastForward, head)
+	}
+	if tip, _ := f.g.RevParse("refs/heads/main"); tip != head {
+		t.Fatalf("main = %s, want %s", tip, head)
+	}
+	got, err := metadata.GetRequest(f.g, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != "merged" {
+		t.Fatalf("state = %q, want merged", got.State)
+	}
+	if got.MergedHead != head || got.MergedBy != "reviewer" || got.MergedAt.IsZero() {
+		t.Fatalf("merged record = %q by %q at %v, want head %s by reviewer",
+			got.MergedHead, got.MergedBy, got.MergedAt, head)
+	}
+}
+
+func TestLandRefusesWithoutAnApproval(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	f.protectMain(1)
+	id := f.review("keenan", head, "") // no approval
+
+	_, err := Land(f.gate("writer", access.Maintain), id, "writer", time.Now().UTC())
+	if err == nil {
+		t.Fatal("landed without an approval")
+	}
+	if !strings.Contains(err.Error(), "needs 1 approval") {
+		t.Fatalf("refusal = %q, want it to name the missing approval", err)
+	}
+	if tip, _ := f.g.RevParse("refs/heads/main"); tip != base {
+		t.Fatalf("main moved to %s despite the refusal", tip)
+	}
+	if got, _ := metadata.GetRequest(f.g, id); got.State != "open" {
+		t.Fatalf("state = %q, want open after a refused landing", got.State)
+	}
+}
+
+func TestLandWritesAMergeCommitWhenTheBaseMoved(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "topic.md", "topic\n", "change on the branch")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	// Somebody else lands a different file first, so the approved head is no longer a
+	// fast-forward. The approval still names that head, and the merge commit keeps it
+	// as a parent.
+	moved := f.commit(base, "other.md", "other\n", "landed first")
+	if err := f.g.UpdateRef("refs/heads/main", moved); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	if !res.MergeCommit || res.NewTip == head {
+		t.Fatalf("landed %s merge-commit=%t, want a merge commit", res.NewTip, res.MergeCommit)
+	}
+	parents, err := f.g.CommitParents(res.NewTip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parents) != 2 || parents[0] != moved || parents[1] != head {
+		t.Fatalf("parents = %v, want [%s %s]", parents, moved, head)
+	}
+	got, _ := metadata.GetRequest(f.g, id)
+	if got.MergedHead != res.NewTip {
+		t.Fatalf("merged_head = %s, want the merge commit %s", got.MergedHead, res.NewTip)
+	}
+}
+
+func TestLandRefusesAConflict(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "branch\n", "branch edit")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	moved := f.commit(base, "readme.md", "base edit\n", "base edit")
+	if err := f.g.UpdateRef("refs/heads/main", moved); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err == nil {
+		t.Fatal("landed a conflicting change")
+	}
+	if !strings.Contains(err.Error(), "readme.md") {
+		t.Fatalf("refusal = %q, want it to name the conflicting path", err)
+	}
+	if tip, _ := f.g.RevParse("refs/heads/main"); tip != moved {
+		t.Fatalf("main = %s, want the untouched %s", tip, moved)
+	}
+}
+
+func TestLandTwiceMarksOnceAndKeepsTheHead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+
+	if _, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC()); err != nil {
+		t.Fatalf("first land: %v", err)
+	}
+	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("second land: %v", err)
+	}
+	if !res.AlreadyLanded {
+		t.Fatal("second landing did not report the head as already landed")
+	}
+	got, _ := metadata.GetRequest(f.g, id)
+	if got.State != "merged" || got.MergedHead != head {
+		t.Fatalf("record = %q/%q, want merged at %s", got.State, got.MergedHead, head)
+	}
+}
+
+func TestLandRefusesAClosedRequest(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	if _, err := metadata.SetRequestState(f.g, id, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC()); err == nil {
+		t.Fatal("landed a closed request")
+	}
+}

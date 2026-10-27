@@ -173,9 +173,13 @@
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
       · <span class="sha">#{{short .Request.ID}}</span>
       · by {{who .Request.Author}} {{since .Request.Created.Unix}}
+      {{if eq .Request.State "merged"}}
+      · merged into <code>{{.Request.Base}}</code> at <span class="sha">{{short .Request.MergedHead}}</span>
+      by {{who .Request.MergedBy}} {{since .Request.MergedAt.Unix}}
+      {{end}}
     </p>
   </div>
-  {{if or .CanApprove .CanClose .ContributorCI}}
+  {{if or .CanApprove .CanClose .CanMerge .ContributorCI}}
   <div class="page-head-actions">
     {{with .ContributorCI}}{{if .CanAllow}}
     <form method="post" action="/r/{{$.Name}}/ci/allow">
@@ -191,6 +195,12 @@
       <button class="success" type="submit">{{icon "check"}}Approve</button>
     </form>
     {{end}}
+    {{if .CanMerge}}
+    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="success" type="submit">{{icon "git-merge"}}Merge</button>
+    </form>
+    {{end}}
     {{if .CanClose}}
     <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -200,6 +210,7 @@
     {{end}}
   </div>
   {{end}}
+  {{if .MergeBlocked}}<p class="muted small">{{.MergeBlocked}}</p>{{end}}
 </div>
 {{end}}
 

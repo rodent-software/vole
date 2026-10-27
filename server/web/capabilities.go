@@ -54,6 +54,15 @@ func canApproveRequest(acl *access.ACL, name, author string) bool {
 	return canApprove(acl, name) && name != author
 }
 
+// canMerge reports whether the account may land a change request here. It is the
+// approve capability: landing is the act of accepting the review, so the accounts
+// that may approve may merge. The author is not excluded — merging your own request
+// after somebody else approved it is the point of separating the two — and whether
+// this approval count is satisfied is the gate's question, not this one.
+func canMerge(acl *access.ACL, name string) bool {
+	return canMaintain(acl, name)
+}
+
 // contributorOnly reports whether the account is a contributor and nothing more,
 // so every branch it may push is inside its own contrib/ namespace. The rule
 // matters to change requests: a contributor must open one from their own branch,

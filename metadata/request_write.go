@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -65,6 +66,11 @@ func renderRequest(r *Request) ([]byte, error) {
 	d.Word("base", r.Base)
 	d.Word("head", r.Head)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
+	if r.State == "merged" {
+		d.Word("merged_head", r.MergedHead)
+		d.Word("merged_by", r.MergedBy)
+		d.Word("merged_at", r.MergedAt.UTC().Format(time.RFC3339))
+	}
 	return d.Bytes(strings.TrimRight(r.Description, "\n"))
 }
 
@@ -172,8 +178,12 @@ func ApproveRequest(g *git.Repo, id, principal string, now time.Time, actor stri
 
 // SetState moves a request between open and closed.
 func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
+	// "merged" is not a state a caller may set: it is the outcome of a landing, and
+	// it has to travel with the commit that landed. Use MarkMerged, which writes the
+	// state and the commit together, so a request cannot claim a merge no commit
+	// backs.
 	switch state {
-	case "open", "merged", "closed":
+	case "open", "closed":
 	default:
 		return nil, fmt.Errorf("requests: state must be open or closed")
 	}
@@ -194,6 +204,52 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 		return nil
 	}, fmt.Sprintf("request: %s %s", id, state), actor)
 	return out, err
+}
+
+// MarkMerged records a landing: the state becomes merged and the request names the
+// commit that landed, who landed it, and when. The commit is written in the same
+// commit as the state, so the file cannot say "merged" and mean nothing.
+//
+// A request that is already merged with the same commit is left alone and returned
+// unchanged, which makes a retry after a half-finished landing harmless.
+func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Request, bool, error) {
+	if !shaRE.MatchString(landedHead) {
+		return nil, false, fmt.Errorf("requests: merged head must be a full commit id, got %q", landedHead)
+	}
+	var (
+		out     *Request
+		changed bool
+	)
+	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.State == "merged" && r.MergedHead == landedHead {
+			out = r
+			return ErrNoChange
+		}
+		r.State = "merged"
+		r.MergedHead = landedHead
+		r.MergedBy = actor
+		r.MergedAt = at.UTC()
+		raw, err := renderRequest(r)
+		if err != nil {
+			return err
+		}
+		files[base+requestName] = raw
+		out = r
+		changed = true
+		return nil
+	}, fmt.Sprintf("request: %s merged %s", id, landedHead), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return out, changed, nil
 }
 
 // NewComment builds a comment on a request with a fresh id.

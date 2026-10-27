@@ -24,6 +24,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/landing"
 )
 
 func recordFindings(g *git.Repo, c change, a *access.ACL, actor, repoName, usersDB, runsDB string) []string {
@@ -37,7 +38,7 @@ func recordFindings(g *git.Repo, c change, a *access.ACL, actor, repoName, users
 	if a == nil || !a.CanReport(actor) {
 		people := "none named, so only admins"
 		if a != nil {
-			people = runnerSummary(a)
+			people = landing.RunnerSummary(a)
 		}
 		return append(problems, fmt.Sprintf(
 			"%s: %s reported a run result but is not a runner for %s (runners: %s). "+
@@ -119,4 +120,15 @@ func describe(run *runs.Run) string {
 		return run.Status
 	}
 	return run.Status + " on " + run.LeaseOwner
+}
+
+// openRuns opens the run queue for one gate check. The pre-receive hook is a
+// process that answers one push and exits, so the store is opened per check and not
+// closed: the close would come after the answer, and the process ends there anyway.
+// The server, which is long-lived, passes its own open handle instead.
+func openRuns(path string) func() (*runs.Store, error) {
+	if path == "" {
+		return nil
+	}
+	return func() (*runs.Store, error) { return runs.Open(path) }
 }

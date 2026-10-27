@@ -1,0 +1,211 @@
+// Package landing answers one question, "may this commit land on this branch, and
+// where does it go?", for both callers that can move a branch: the pre-receive hook
+// and the server's own merge operation.
+//
+// It exists because those two callers must not disagree. The hook is the gate a
+// push meets; a merge performed inside the server moves the ref without running the
+// hook at all, so if the rule lived only in the hook, the merge button would be the
+// easiest way to land an unapproved change. One function, called twice, is the whole
+// design.
+package landing
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/rodent-software/vole/ci"
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// Gate is what one check needs to know: which repository, whose turn it is, and
+// what the rules are. It is the same struct for a push and for a merge.
+type Gate struct {
+	// Repo is the repository the commit lands in.
+	Repo *git.Repo
+	// Name is the repository's name, which is the key the run queue files results
+	// under.
+	Name string
+	// Runs returns the run queue. Nil, or a nil store, means this instance has no
+	// queue, which only matters when a workflow requires a check. It is a function
+	// rather than a path because the two callers hold the queue differently: the
+	// pre-receive hook is a separate process that must open it, and the server
+	// already has it open. Neither is closed here — the caller owns it.
+	Runs func() (*runs.Store, error)
+	// ACL holds the approvals and checks settings for the repository.
+	ACL *access.ACL
+	// Audit receives one line per landing, in the same wording the hook writes.
+	// Nil means the caller records it another way.
+	Audit func(string)
+	// Actor is the account landing the change, and Role is what the ACL says about
+	// it. The two are passed rather than looked up because the hook already resolved
+	// them for this push, and the name it resolved is the one the key owns.
+	Actor string
+	Role  access.Role
+}
+
+// Ref is the protected ref a landing writes.
+func (g Gate) Ref(branch string) string { return "refs/heads/" + branch }
+
+// Admin reports whether this actor keeps the bypass the hook has always had: an
+// admin may move a protected branch directly, and the caller records that it
+// happened.
+func (g Gate) Admin() bool { return g.Role.AtLeast(access.Admin) }
+
+// RequiresApprovals reports whether this branch is review-gated at all. An
+// unprotected branch is not: push access was the only rule, and inventing a review
+// requirement for it here would refuse landings the hook accepts.
+func (g Gate) RequiresApprovals(branch string) bool {
+	return g.ACL != nil && g.ACL.IsProtected(g.Ref(branch))
+}
+
+// Check decides whether newTip may land on branch, replacing oldTip. It returns the
+// request that authorised the landing when one did.
+//
+// The three answers, which the callers word for their own audience:
+//
+//	(nil, nil)      the landing needs no approval: unprotected branch, or an admin
+//	(merge, nil)    an approved request whose head is exactly this commit
+//	(nil, err)      refused, and err says why
+func (g Gate) Check(branch, newTip, oldTip string) (*metadata.Merge, error) {
+	if g.ACL == nil {
+		return nil, fmt.Errorf("no access rules for this repository, refusing the landing")
+	}
+	if !g.RequiresApprovals(branch) {
+		return nil, nil
+	}
+	if g.Admin() {
+		return nil, nil
+	}
+	required := g.ACL.RequiredApprovals()
+	if required <= 0 {
+		return nil, fmt.Errorf(
+			"%s is protected and this repository requires approvals_required=0, so only admins may land it (role: %s)",
+			g.Ref(branch), g.Role)
+	}
+	reqs, err := metadata.LoadRequests(g.Repo, metadata.Ref)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read change requests, refusing the landing: %w", err)
+	}
+	m, err := metadata.FindApprovedMatch(g.Repo, reqs, metadata.ApprovalRequirement{
+		Branch: branch, NewTip: newTip, OldTip: oldTip, Required: required,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cannot evaluate approvals, refusing the landing: %w", err)
+	}
+	if m == nil {
+		return nil, fmt.Errorf(
+			"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
+				"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
+			g.Ref(branch), g.Actor, required, format.SHA(newTip), branch, format.SHA(newTip))
+	}
+	// Approvals say a person read the change; checks say it works. Both are required
+	// unless the repository turns checks off. The checks are asked of the approved
+	// head, not of the commit being written: CI runs on what was reviewed.
+	if g.ACL.RequiresChecks() {
+		gaps, err := g.CheckGaps(m.Request.Head, branch)
+		if err != nil {
+			return nil, fmt.Errorf("cannot verify required checks: %w", err)
+		}
+		if len(gaps) > 0 {
+			return nil, fmt.Errorf("checks have not passed for %s:\n    %s",
+				format.SHA(m.Request.Head), strings.Join(gaps, "\n    "))
+		}
+	}
+	return m, nil
+}
+
+// CheckGaps reports which required CI jobs have not passed for a commit.
+//
+// A green run only counts when the host has allowed the account that reported it: a
+// required check is a claim about a commit, and without that rule any writer could
+// satisfy it by running CI on their own machine and saying it passed.
+func (g Gate) CheckGaps(sha, branch string) ([]string, error) {
+	wfs, problems := ci.At(g.Repo, sha)
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("cannot read the workflows at %s: %s", format.SHA(sha), strings.Join(problems, "; "))
+	}
+	var required []*ci.Workflow
+	for _, wf := range wfs {
+		if wf.Applies(branch) {
+			required = append(required, wf)
+		}
+	}
+	if len(required) == 0 {
+		return nil, nil // nothing to run, so nothing to wait for
+	}
+	if g.Runs == nil {
+		return nil, fmt.Errorf("this repository has workflows but no queue is configured, so required checks can never pass")
+	}
+	store, err := g.Runs()
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the run queue: %w", err)
+	}
+	if store == nil {
+		return nil, fmt.Errorf("this repository has workflows but no queue is configured, so required checks can never pass")
+	}
+
+	results, err := store.ForSHA(g.Name, sha)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read run results: %w", err)
+	}
+
+	var gaps []string
+	for _, wf := range required {
+		for _, job := range wf.Jobs {
+			run := results[runs.Key(wf.Path, job.ID)]
+			switch {
+			case run == nil:
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q has no run for %s — push the branch and let CI run on it "+
+						"(this job filters on [%s]; a commit tested only on other branches has no result here)",
+					wf.Path, job.ID, format.SHA(sha), strings.Join(wf.Branches, " ")))
+			case run.Status == runs.StatusFailed:
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q failed for %s (exit %d)", wf.Path, job.ID, format.SHA(sha), run.ExitCode))
+			case run.Status == runs.StatusCanceled:
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q was canceled for %s", wf.Path, job.ID, format.SHA(sha)))
+			case run.Status != runs.StatusSuccess:
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q is %s for %s; wait for it to finish", wf.Path, job.ID, run.Status, format.SHA(sha)))
+			}
+			if run == nil || run.Status != runs.StatusSuccess {
+				continue
+			}
+			// The result has to be attributable to somebody the host allowed, or it
+			// is a green light from a party with nothing at stake in this branch.
+			att, err := store.Attestation(run.ID)
+			if err != nil {
+				return nil, fmt.Errorf("cannot read who reported the run for %s: %w", format.SHA(sha), err)
+			}
+			switch {
+			case att == nil:
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q passed for %s but the result is unsigned, so it cannot count as a check; "+
+						"re-run it with a current `vole runner`", wf.Path, job.ID, format.SHA(sha)))
+			case !g.ACL.CanReport(att.Signer):
+				gaps = append(gaps, fmt.Sprintf(
+					"%s: job %q passed for %s, but %s reported it and is not a runner for this "+
+						"repository (runners: %s) — so the result is recorded and does not count. "+
+						"An admin can allow that account with `vole admin acl runners add %s %s`, "+
+						"or a permitted runner can run the job",
+					wf.Path, job.ID, format.SHA(sha), att.Signer,
+					RunnerSummary(g.ACL), g.Name, att.Signer))
+			}
+		}
+	}
+	return gaps, nil
+}
+
+// RunnerSummary renders the allowlist for a message. Admins are named as implicit
+// because an operator reading the refusal needs to know who already counts.
+func RunnerSummary(a *access.ACL) string {
+	if len(a.Runners) == 0 {
+		return "none named, so only admins"
+	}
+	return strings.Join(a.Runners, ", ") + " and admins"
+}
