@@ -1,10 +1,13 @@
 ---
 title: "Land a change request on the server instead of by pushing"
-state: open
+state: merged
 author: keenan
 base: main
 head: 38b3025145d8cee8479733fd4d3b0df443c72607
 created: 2026-10-27T01:26:28Z
+merged_head: 38b3025145d8cee8479733fd4d3b0df443c72607
+merged_by: keenan
+merged_at: 2026-10-27T01:31:10Z
 ---
 Part of #01M5XF4XWHVMMCQEYENA8X32GK. This change is the landing half: a
 server-side merge with the merged status. `vole change merge` follows in its own
