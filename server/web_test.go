@@ -392,3 +392,68 @@ func TestReadmeIsSanitised(t *testing.T) {
 		t.Fatalf("rendered README executed a tag:\n%s", body)
 	}
 }
+
+// TestReadmeRelativeLinksOpenTheFileTheyName is the bug this fixes: a relative
+// link in a README resolves against the page it is rendered on, so `/r/demo` sent
+// `docs/guide.md` to `/r/demo/docs/guide.md`. It has to resolve against the
+// document instead, on both surfaces that render the README, and a document in a
+// subdirectory has to resolve its own links the same way.
+func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		"README.md": "# Demo\n\n" +
+			"[guide](docs/guide.md) [terms](LICENSE) [workflow](.vole/workflows/verify.yaml)\n\n" +
+			"[site](https://example.com/x) [top](#demo) [dir](docs/)\n\n" +
+			"![shot](img/shot.png)\n",
+		"docs/guide.md": "# Guide\n\n[back](../README.md) ![local](shot.png)\n",
+		"LICENSE":       "terms\n",
+		"img/shot.png":  "not really a png\n",
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	want := []string{
+		`href="/r/demo/blob/main/docs/guide.md?preview=1"`,
+		`href="/r/demo/blob/main/LICENSE"`,
+		`href="/r/demo/blob/main/.vole/workflows/verify.yaml"`,
+		`href="/r/demo/tree/main/docs"`,
+		`href="https://example.com/x"`,
+		`href="#demo"`,
+		`src="/r/demo/raw/main/img/shot.png"`,
+	}
+	for _, page := range []string{"/r/" + f.repo, "/r/" + f.repo + "/code"} {
+		code, body := f.get(page)
+		if code != 200 {
+			t.Fatalf("%s = %d", page, code)
+		}
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Fatalf("%s does not contain %s:\n%s", page, w, body)
+			}
+		}
+	}
+
+	// A document below the root resolves against its own directory.
+	code, body := f.get("/r/" + f.repo + "/blob/main/docs/guide.md?preview=1")
+	if code != 200 {
+		t.Fatalf("guide preview = %d", code)
+	}
+	for _, w := range []string{
+		`href="/r/demo/blob/main/README.md?preview=1"`,
+		`src="/r/demo/raw/main/docs/shot.png"`,
+	} {
+		if !strings.Contains(body, w) {
+			t.Fatalf("guide preview does not contain %s:\n%s", w, body)
+		}
+	}
+
+	// The source view shows the file's bytes, so the link stays as it was written
+	// there rather than becoming the URL the preview would use.
+	if _, body := f.get("/r/" + f.repo + "/blob/main/README.md"); !strings.Contains(body, "docs/guide.md") ||
+		strings.Contains(body, `href="/r/demo/blob/main/docs/guide.md?preview=1"`) {
+		t.Fatalf("the source view is not the file as written:\n%s", body)
+	}
+}
