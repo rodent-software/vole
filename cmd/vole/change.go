@@ -23,6 +23,7 @@ func changeUsage() string {
   rm-comment   <id> <comment-id>
   update       <id> [--head <rev>]
   approve      <id> [--as <account>]
+  merge        <id>
   close|reopen <id>
 
 --no-push commits locally without pushing; -- ends option parsing. A comment is
@@ -74,6 +75,7 @@ func cmdChange(args []string) error {
 		"show":         {"remote"},
 		"update":       {"head", "remote", "no-push"},
 		"approve":      {"as", "remote", "no-push"},
+		"merge":        {"remote"},
 		"close":        {"remote", "no-push"},
 		"reopen":       {"remote", "no-push"},
 	}
@@ -353,6 +355,20 @@ func cmdChange(args []string) error {
 		fmt.Printf("%s\t%s\t%s\n", out.ID, format.ID(out.Head), out.Title)
 		fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
 		return c.CommitAndPush(noPush, reapply)
+
+	case "merge":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole change merge <id>")
+		}
+		// The landing happens on the server: the ACL, the approvals and the run
+		// results are all there, and none of them are in this clone. The answer is
+		// printed as the server wrote it, because it names the commit that landed.
+		out, err := client.MergeChange(c.Repo.Dir, c.Remote, f.rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Println(out)
+		return nil
 
 	case "approve":
 		if len(f.rest) != 1 {

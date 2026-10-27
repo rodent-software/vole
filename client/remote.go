@@ -193,3 +193,28 @@ func (a *Actor) Page(kind, id, anchor string) string {
 	}
 	return u
 }
+
+// MergeChange asks the instance to land a change request, and returns the server's
+// one-line answer.
+//
+// Landing moves a branch, so it cannot be done from a clone: the rules that decide
+// it — the repository's ACL, the approvals filed against the request, and the run
+// results — live in the instance. The CLI asks over the key it already pushes with,
+// and the server runs the same operation the browser's merge button runs.
+func MergeChange(gitDir, remote, id string) (string, error) {
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return "", err
+	}
+	if RepoNameFromPath(path) == "" {
+		return "", fmt.Errorf("%s does not name a repository", remote)
+	}
+	// The path goes as the remote names it ("/demo.git"), which is the shape the
+	// server's own repository-path check accepts for the git verbs. One check, one
+	// shape, so a name that would be refused on a push is refused here too.
+	out, err := RunSSH(host, port, "vole-change-merge "+path+" "+id)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}

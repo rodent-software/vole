@@ -218,6 +218,14 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, 0)
 		return
 	}
+	// `vole change merge` lands a change request. It moves a branch, so the rules
+	// and the run results it needs live here, not in the caller's clone; the verb
+	// takes a repository name and a request id and answers one line.
+	if len(argv) >= 1 && argv[0] == "vole-change-merge" {
+		req.Reply(true, nil)
+		exit(ch, s.serveChangeMerge(ch, argv, user, remote))
+		return
+	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
@@ -259,7 +267,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami and vole-runner are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner and vole-change-merge are available")
 		return
 	}
 	verb := argv[0]
