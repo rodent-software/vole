@@ -1,6 +1,6 @@
 ---
 title: "P0: Harden Git HTTP and HTTP server limits"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:55Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Bound the anonymous Git HTTP read path"
-state: open
+state: merged
 author: keenan
 base: main
 head: 86991e7020a418a08a5e3a36ce8f296561392e3b
@@ -8,6 +8,10 @@ head_ref: 01M5XCJ0WHNF4HFXXYVWWMW1R2-githttp-limits
 closes:
   - 01M5XCJ096HEGVZ8231AJC0PNY
 created: 2026-10-27T17:37:50Z
+merged_base: 4581690d1ae9d87c272428d101a0fbe3538d7f44
+merged_head: 13cff33f76887775ede5358a47a704c8c8ec2542
+merged_by: keenan
+merged_at: 2026-10-27T19:44:32Z
 ---
 Closes #4.
 
