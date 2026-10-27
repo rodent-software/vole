@@ -21,20 +21,22 @@ func findTreeNode(nodes []*treeNode, path string) *treeNode {
 	return nil
 }
 
-func TestBuildReviewTreeStatusesAndActiveAncestors(t *testing.T) {
+func TestBuildReviewTreeStatusesAndOpenDirectories(t *testing.T) {
 	files := []diffFile{
 		{NewPath: "docs/new.md"},
 		{OldPath: "old.go", NewPath: "new.go"},
 		{OldPath: "removed.txt"},
 		{OldPath: "keep.go", NewPath: "keep.go"},
+		{NewPath: "other/deep/file.go"},
 	}
 	tree := buildReviewTree(files, "docs/new.md")
 
 	for path, want := range map[string]string{
-		"docs/new.md": "A",
-		"new.go":      "R",
-		"removed.txt": "D",
-		"keep.go":     "M",
+		"docs/new.md":        "A",
+		"new.go":             "R",
+		"removed.txt":        "D",
+		"keep.go":            "M",
+		"other/deep/file.go": "A",
 	} {
 		node := findTreeNode(tree, path)
 		if node == nil {
@@ -47,8 +49,17 @@ func TestBuildReviewTreeStatusesAndActiveAncestors(t *testing.T) {
 	if node := findTreeNode(tree, "docs/new.md"); !node.Active {
 		t.Fatal("the selected file is not active")
 	}
-	if docs := findTreeNode(tree, "docs"); docs == nil || !docs.Open {
-		t.Fatal("the selected file's directory is not open")
+	// Every directory starts open, not just the one on the path to the selected
+	// file: the tree is an index of the change, so a nested file is visible without
+	// unfolding each folder first.
+	for _, dir := range []string{"docs", "other", "other/deep"} {
+		node := findTreeNode(tree, dir)
+		if node == nil || node.Type != "tree" {
+			t.Fatalf("tree is missing the directory %s", dir)
+		}
+		if !node.Open {
+			t.Fatalf("the directory %s starts collapsed", dir)
+		}
 	}
 	// Deleted files keep their old path; renamed files take the new one.
 	if findTreeNode(tree, "old.go") != nil {

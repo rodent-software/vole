@@ -45,6 +45,11 @@ func reviewFileStatus(f diffFile) string {
 // buildReviewTree folds the changed paths into the same nested shape the code
 // browser uses. Only changed files are present, so the tree stays an index of
 // the review rather than a second copy of the repository.
+//
+// Every directory starts open. The tree is an index of what the change touches, and
+// a reviewer looking for a file should not have to unfold each folder to find out
+// whether something is in it; a folder can still be collapsed by hand, and the tree
+// opens the way back to the selected file when a link moves it.
 func buildReviewTree(files []diffFile, active string) []*treeNode {
 	root := &treeNode{Type: "tree"}
 	for _, f := range files {
@@ -72,11 +77,8 @@ func buildReviewTree(files []diffFile, active string) []*treeNode {
 				}
 			}
 			if next == nil {
-				next = &treeNode{Name: part, Path: nodePath, Type: "tree"}
+				next = &treeNode{Name: part, Path: nodePath, Type: "tree", Open: true}
 				cur.Children = append(cur.Children, next)
-			}
-			if active == nodePath || strings.HasPrefix(active, nodePath+"/") {
-				next.Open = true
 			}
 			cur = next
 		}

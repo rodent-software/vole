@@ -70,7 +70,10 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 		t.Fatalf("main push: %s", errs)
 	}
 
-	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature line\n"}, "feature")
+	feature, head := f.cloneWithChange(t, map[string]string{
+		"readme.md":      "v1\nfeature line\n",
+		"docs/nested.md": "nested in a folder\n",
+	}, "feature")
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature push: %s", errs)
 	}
@@ -96,14 +99,31 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request files page = %d", code)
 	}
-	for _, want := range []string{"readme.md", "feature line", `class="add"`, `id="review-tree"`} {
+	for _, want := range []string{"readme.md", "docs/nested.md", `id="review-tree"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("request files page does not show %q:\n%s", want, body)
 		}
 	}
+	// The tree opens every folder: a changed file nested in one is part of the
+	// review index, so it should not need unfolding to be found. Clicking still
+	// collapses the folder in the browser.
+	if !strings.Contains(body, `data-path="docs" open`) || !strings.Contains(body, "nested in a folder") {
+		t.Fatalf("the review tree hid a file in a collapsed folder:\n%s", body)
+	}
 	// The Files tab is the approval surface, so it must not need a clone.
 	if strings.Contains(body, "No changes, or the head is not reachable") {
 		t.Fatalf("request files page found no diff for a branch with a change:\n%s", body)
+	}
+	// Each file is a review of its own: the top of the list is selected by default,
+	// and any other row opens the same surface.
+	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files/readme.md")
+	if code != 200 {
+		t.Fatalf("request file page = %d", code)
+	}
+	for _, want := range []string{"feature line", `class="add"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the readme review does not show %q:\n%s", want, body)
+		}
 	}
 }
 
