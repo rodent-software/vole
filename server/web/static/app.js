@@ -342,9 +342,15 @@ const copyText = (value, done) => {
 // gets one burst of confetti. The library is a separate 25 KB asset and is fetched
 // only on the redirect that carries ?merged=1: no other page pays for it, and a
 // reload, bookmark or shared link is an ordinary visit because the flag is dropped
-// from the address as soon as it has been read. The library honours
-// prefers-reduced-motion itself (disableForReducedMotion), and reset() first means a
-// page restored from the back/forward cache cannot stack a second canvas.
+// from the address as soon as it has been read.
+//
+// The burst is drawn by an instance created with useWorker:false, not by the
+// library's default export. The default export opts into a Web Worker built from
+// a blob: URL, and this page's CSP (default-src 'self', no worker-src) blocks that
+// worker — but the library hands its canvas to the worker anyway, transferring it
+// with transferControlToOffscreen, and then draws nothing: the canvas is present
+// and permanently empty, with no error to see. An instance that draws on the main
+// thread costs 120 particles for ~2s, which is nothing, and needs no CSP change.
 (() => {
   const params = new URLSearchParams(window.location.search);
   if (!params.has('merged')) return;
@@ -357,8 +363,8 @@ const copyText = (value, done) => {
   script.src = '/static/confetti.browser.js';
   script.onload = () => {
     if (typeof window.confetti !== 'function') return;
-    window.confetti.reset();
-    window.confetti({
+    const burst = window.confetti.create(null, { resize: true, useWorker: false });
+    burst({
       particleCount: 120,
       spread: 70,
       origin: { x: 0.5, y: 0.6 },

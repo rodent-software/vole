@@ -105,6 +105,14 @@ func TestConfettiIsFetchedOnlyForALanding(t *testing.T) {
 	if n := strings.Count(app, "/static/confetti.browser.js"); n != 1 {
 		t.Fatalf("app.js names the confetti asset %d times, want 1", n)
 	}
+	// The library's default export offloads to a Web Worker built from a blob:
+	// URL, and default-src 'self' blocks it; the canvas is transferred to the
+	// blocked worker first, so the burst silently draws nothing. Only a real
+	// browser can see that, so what this test can hold is the choice that avoids
+	// it: our own instance, on the main thread.
+	if !strings.Contains(app, "useWorker: false") {
+		t.Fatalf("app.js does not create a main-thread confetti instance:\n%s", app)
+	}
 	for _, page := range []string{"/", "/r/" + f.repo + "/requests"} {
 		if code, html := f.get(page); code != 200 {
 			t.Fatalf("%s = %d", page, code)

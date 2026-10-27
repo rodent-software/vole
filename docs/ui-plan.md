@@ -303,6 +303,13 @@ or a shared link is an ordinary visit; the library honours
 nothing for it, which is why the 25 KB bundle is acceptable where a
 loaded-always library would not be.
 
+The burst always comes from an instance created with `useWorker: false`. The
+library's default export opts into a Web Worker built from a `blob:` URL, which
+`default-src 'self'` blocks — and it transfers its canvas to that worker before
+drawing, so the canvas appears and stays empty with no error. Drawing on the main
+thread avoids the CSP question entirely instead of widening the policy with
+`worker-src blob:` for a celebration.
+
 The route table is `server/routes.go`, one function per surface (assets, global,
 auth, admin, repository, git). Routes are grouped by prefix rather than by
 registration order because `ServeMux` ranks by pattern specificity, and the
