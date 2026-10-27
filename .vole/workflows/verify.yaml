@@ -1,5 +1,5 @@
 # Everything that must pass before a push to a branch: formatting, vet, build,
-# packaging, links, and the tests.
+# reachable vulnerabilities, packaging, links, and the tests.
 #
 # This is the single entry point for CI and for people: `vole workflow run verify`
 # executes these same steps in your working tree.
@@ -31,6 +31,15 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
+      # A new reachable standard-library or dependency vulnerability fails the
+      # push. govulncheck is fetched at a pinned version for the same reason nfpm
+      # is: a local run and a pushed run execute the same scanner. It updates the
+      # vulnerability database from vuln.go.dev, so this step needs the network
+      # the header describes. A vulnerability the code cannot reach is reported
+      # and does not fail the build; only a reachable one is a finding.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        timeout: 15m
       # The release builds packages on a tag. Build one architecture here so a
       # broken nfpm config, unit file, or install path fails on the push that
       # broke it instead of on the tag that cannot be rebuilt.

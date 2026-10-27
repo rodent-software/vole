@@ -25,6 +25,13 @@ jobs:
       - name: test
         run: go vet ./... && go test ./...
         timeout: 30m
+      # The release gate. Branch CI checks the same thing, but a tag can point at
+      # a commit that never passed it, and a release cannot be recalled. The
+      # pinned scanner and the pinned toolchain in go.mod mean the answer here is
+      # the answer the release was built with.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        timeout: 15m
       - name: build .deb and .rpm
         run: |
           set -eu
@@ -35,10 +42,13 @@ jobs:
             exit 1
           fi
           echo "building vole $VERSION"
+          # Reproducible artifacts: the packages carry the tag's commit time and the
+          # binaries carry no build id, so the same tag rebuilds byte for byte.
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           mkdir -p dist
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-              go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
               -o "dist/vole-linux-$arch" ./cmd/vole
             # --packager takes one value, so it is asked once per format.
             for format in deb rpm; do

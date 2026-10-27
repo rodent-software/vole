@@ -6,7 +6,8 @@ to configure. You can have a working forge in a few minutes.
 
 ## What you need
 
-- Go 1.27 or newer, to build Vole.
+- Go 1.27.3 or newer, to build Vole. `go.mod` pins that toolchain, so an older
+  `go` on `PATH` fetches it on the first build instead of failing.
 - Git.
 - An SSH key. Vole uses the key to recognize you when you push. If you already use
   GitHub or another forge with SSH, you can reuse that key.
