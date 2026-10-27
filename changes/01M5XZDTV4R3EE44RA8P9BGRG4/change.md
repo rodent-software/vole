@@ -1,6 +1,6 @@
 ---
 title: "Celebrate a landed change request with a confetti burst"
-state: open
+state: merged
 author: keenan
 base: main
 head: c8fa5759b293126f1b247abc746bc339791568cb
@@ -8,6 +8,9 @@ head_ref: 01M5XZ7T4R88BA9KV1KTSV7ZXP-confetti
 closes:
   - 01M5XZ7T4R88BA9KV1KTSV7ZXP
 created: 2026-10-27T06:05:42Z
+merged_head: c8fa5759b293126f1b247abc746bc339791568cb
+merged_by: keenan
+merged_at: 2026-10-27T14:59:56Z
 ---
 Landing a change request is the payoff for the review loop, and until now the
 page it landed on looked exactly like any other view.

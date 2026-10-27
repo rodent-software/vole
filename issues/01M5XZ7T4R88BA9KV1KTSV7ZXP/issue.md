@@ -1,6 +1,6 @@
 ---
 title: "Celebrate a landed change request with a confetti burst"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T06:02:24Z
 labels:
