@@ -1,12 +1,15 @@
 ---
 title: "Let an author move their change request's head from the browser"
-state: open
+state: merged
 author: keenan
 base: main
 head: 53ff967be619894b62ca0ca69cd9a9f5f52bce01
 closes:
   - 01M5XMWZ31K4607MHTXCD2VNZE
 created: 2026-10-27T03:09:49Z
+merged_head: 53ff967be619894b62ca0ca69cd9a9f5f52bce01
+merged_by: keenan
+merged_at: 2026-10-27T03:43:14Z
 ---
 Fixes #01M5XMWZ31K4607MHTXCD2VNZE.
 

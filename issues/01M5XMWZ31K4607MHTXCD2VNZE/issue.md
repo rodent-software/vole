@@ -1,6 +1,6 @@
 ---
 title: "P2: A contributor cannot move the head of their own change request"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T03:01:43Z
 labels:
