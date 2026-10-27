@@ -1,6 +1,6 @@
 ---
 title: "Links in README are broken"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T01:21:18Z
 labels:

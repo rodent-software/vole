@@ -1,6 +1,6 @@
 ---
 title: "Resolve a README's relative links against the file, not the page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 796ccd9051ef49f10655088ec39b8dfb844f4124
@@ -8,6 +8,10 @@ head_ref: 01M5XF52R132A88C6WEQ6H6BK6-readme-links
 closes:
   - 01M5XF52R132A88C6WEQ6H6BK6
 created: 2026-10-27T15:09:00Z
+merged_base: c8fa5759b293126f1b247abc746bc339791568cb
+merged_head: 43597e5bbd6457fe184f24508aefdea2fdb33b8c
+merged_by: keenan
+merged_at: 2026-10-27T15:11:34Z
 ---
 A relative link in a README was resolved by the browser against the URL the
 README happened to be rendered at, not against the file that contains it. On
