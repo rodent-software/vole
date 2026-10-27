@@ -1,12 +1,15 @@
 ---
 title: "Show what a merged change request landed"
-state: open
+state: merged
 author: keenan
 base: main
 head: 43f98bcd93c6ae44d4a7e20f715408d9d324e201
 closes:
   - 01M5XFSJTVQ8ZY5WWC1GMTPNFZ
 created: 2026-10-27T02:48:23Z
+merged_head: 43f98bcd93c6ae44d4a7e20f715408d9d324e201
+merged_by: keenan
+merged_at: 2026-10-27T03:05:14Z
 ---
 Fixes #01M5XFSJTVQ8ZY5WWC1GMTPNFZ.
 
