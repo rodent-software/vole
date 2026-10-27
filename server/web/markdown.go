@@ -8,12 +8,16 @@ package web
 import (
 	"bytes"
 	"html/template"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/text"
 )
 
 var (
@@ -21,6 +25,16 @@ var (
 	sanitizer = bluemonday.UGCPolicy()
 	xrefRE    = regexp.MustCompile(`#([0-9A-HJKMNP-TV-Z]{26})\b`)
 )
+
+// treeDoc is a document that lives at a path in a repository, which is what a
+// relative link inside it resolves against. An empty Ref means the content is not
+// a file in a tree — an issue body, a comment, release notes — and relative links
+// in it are left exactly as they were written.
+type treeDoc struct {
+	Repo string
+	Ref  string
+	Path string
+}
 
 // renderMarkdown converts untrusted commit content into HTML that is safe to put
 // in a page. Issues are authored by pushes, so this is the boundary where a
@@ -30,12 +44,108 @@ var (
 // rather than on the HTML, and fenced code blocks are skipped so a reference
 // inside a code sample stays literal.
 func (w *Web) renderMarkdown(repoName, src string) template.HTML {
-	src = linkCrossReferences(repoName, src)
+	return w.renderTreeMarkdown(treeDoc{Repo: repoName}, src)
+}
+
+// renderTreeMarkdown is renderMarkdown for a document that has a place in the
+// tree. A README is rendered from the repository overview and from the code
+// browser, so a link written as `docs/getting-started.md` would resolve under
+// `/r/<repo>` and 404; here it is resolved against the document's own directory
+// and pointed at the code browser, which is the surface that serves files.
+func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
+	src = linkCrossReferences(doc.Repo, src)
+	source := []byte(src)
+	parsed := markdown.Parser().Parse(text.NewReader(source))
+	rewriteTreeLinks(parsed, doc)
 	var buf bytes.Buffer
-	if err := markdown.Convert([]byte(src), &buf); err != nil {
+	if err := markdown.Renderer().Render(&buf, source, parsed); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
 	}
 	return template.HTML(sanitizer.SanitizeBytes(buf.Bytes()))
+}
+
+// rewriteTreeLinks points the relative links and images in a tree document at the
+// file they name. It works on the parsed tree rather than on the markdown text so
+// that every destination goldmark understands is covered the same way, including
+// reference-style links and images.
+func rewriteTreeLinks(doc ast.Node, tree treeDoc) {
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch v := n.(type) {
+		case *ast.Link:
+			if href, ok := docHref(tree, string(v.Destination), false); ok {
+				v.Destination = []byte(href)
+			}
+		case *ast.Image:
+			if href, ok := docHref(tree, string(v.Destination), true); ok {
+				v.Destination = []byte(href)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+}
+
+// docHref resolves one destination written in a tree document into the URL that
+// serves it, reporting false for a destination that is already somewhere else:
+// a scheme, a protocol-relative `//host`, a site-absolute `/path`, a bare
+// `#anchor`/`?query` that refers to the document itself, or any document that
+// does not live in a tree at all.
+//
+// A fragment and query on a relative link are kept, so `docs/x.md#heading`
+// previews the file and then jumps. `..` is clamped at the repository root rather
+// than allowed to walk out of it.
+func docHref(doc treeDoc, dest string, image bool) (string, bool) {
+	if doc.Ref == "" || dest == "" || strings.HasPrefix(dest, "/") {
+		return "", false
+	}
+	u, err := url.Parse(dest)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "", false
+	}
+	name, suffix := dest, ""
+	if i := strings.IndexAny(dest, "?#"); i >= 0 {
+		name, suffix = dest[:i], dest[i:]
+	}
+	if name == "" {
+		return "", false
+	}
+	dir := path.Dir(doc.Path)
+	if dir == "." {
+		dir = ""
+	}
+	// A trailing slash, or a reference to a directory itself, opens the tree.
+	directory := strings.HasSuffix(name, "/") || name == "." || name == ".."
+	target := path.Join(dir, name)
+	if target == "." {
+		target = ""
+	}
+	for strings.HasPrefix(target, "../") {
+		target = strings.TrimPrefix(target, "../")
+	}
+	if target == ".." {
+		target = ""
+	}
+
+	base := "/r/" + url.PathEscape(doc.Repo) + "/"
+	ref := url.PathEscape(doc.Ref)
+	switch {
+	case image:
+		return base + "raw/" + ref + "/" + target + suffix, true
+	case directory && target == "":
+		// The repository root, which the code page is: there is no tree route
+		// for an empty path.
+		return base + "code?ref=" + url.QueryEscape(doc.Ref), true
+	case directory:
+		return base + "tree/" + ref + "/" + target + suffix, true
+	case isMarkdown(target):
+		// A documentation link wants the rendered page, and it opens on the same
+		// surface with a toggle back to the source.
+		return base + "blob/" + ref + "/" + target + "?preview=1" + suffix, true
+	default:
+		return base + "blob/" + ref + "/" + target + suffix, true
+	}
 }
 
 func linkCrossReferences(repoName, src string) string {

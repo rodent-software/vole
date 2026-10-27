@@ -73,7 +73,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		recentRuns, _ = w.Runs.Recent(m.Name, 5)
 	}
 
-	readme, readmeName := w.readmeAt(m, commit)
+	readme, readmeName := w.readmeAt(m, ref, commit)
 	site := ""
 	if w.Cfg.PagesDomain != "" {
 		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
@@ -114,13 +114,16 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 
 // readmeAt returns the rendered README and the name it was found under. The name
 // is shown above the body: a rendered file with no filename is harder to trust.
-func (w *Web) readmeAt(m *repo.Meta, commit string) (template.HTML, string) {
+// The ref travels with it because a relative link in the README has to resolve to
+// a URL under the branch the reader is looking at.
+func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string) {
 	if commit == "" {
 		return "", ""
 	}
 	for _, name := range []string{"README.md", "readme.md", "Readme.md", "README.markdown"} {
 		if data, err := m.Git().BlobAt(commit, name); err == nil {
-			return w.renderMarkdown(m.Name, string(data)), name
+			doc := treeDoc{Repo: m.Name, Ref: ref, Path: name}
+			return w.renderTreeMarkdown(doc, string(data)), name
 		}
 	}
 	return "", ""

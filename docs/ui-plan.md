@@ -90,6 +90,9 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 - done — code browser: persistent file tree, HTMX file/folder swaps, blob with
   line numbers, raw, markdown source with an explicit full-width preview
+- done — a README's relative links and images resolve against the document's own
+  directory and open on the code surface, so the same README works from the
+  overview and from the code browser
 - done — commit history, commit view, parent links, diff
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
 - done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen
@@ -226,7 +229,7 @@ answers rather than by layer:
 | `page.go` | `Page`, `pageSection`, `who`, `nav` — the data every page and fragment starts from |
 | `templatefuncs.go` | the template function map, with a note on escaping (`esc` vs `pathurl`) |
 | `ui.go` | relative time, avatar initials and tone, breadcrumbs, `safePath`, the `pager` |
-| `markdown.go` | the goldmark + bluemonday boundary and `#<ulid>` cross-references |
+| `markdown.go` | the goldmark + bluemonday boundary, `#<ulid>` cross-references, and resolving a tree document's relative links against its own directory |
 | `auth.go`, `auth_handlers.go` | passkeys, sessions, CSRF, the middleware, the sign-in pages |
 | `templates.go`, `icons.go`, `file_icons.go` | embedding, the icon set, language classes |
 | `templates/` | one file per destination; `chrome.html`, `components.html`, `diff.html` and `role-picker.html` hold what two surfaces share |

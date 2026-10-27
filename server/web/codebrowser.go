@@ -75,7 +75,7 @@ func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 	var readme template.HTML
 	readmeName := ""
 	if commit != "" {
-		readme, readmeName = w.readmeAt(m, commit)
+		readme, readmeName = w.readmeAt(m, ref, commit)
 	}
 	// The README is what the main pane opens with, so it is also the tree row
 	// that should look current when no file has been selected yet.
@@ -232,7 +232,9 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	preview := markdown && !truncated && r.URL.Query().Get("preview") == "1"
 	var rendered template.HTML
 	if preview {
-		rendered = w.renderMarkdown(m.Name, content)
+		// The document knows where it lives, so a relative link in it can be
+		// resolved against its directory instead of the URL it is being read at.
+		rendered = w.renderTreeMarkdown(treeDoc{Repo: m.Name, Ref: ref, Path: p}, content)
 	}
 	full := !htmxRequest(r)
 	view := w.codeShell(r, m, ref, commit, p, full)
