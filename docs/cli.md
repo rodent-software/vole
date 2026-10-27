@@ -164,20 +164,23 @@ Ids and comment ids accept a unique prefix. See [Issues](issues.md).
 ## Change requests
 
 ```sh
-vole change new --title <title> --base <branch> [--head <rev>] [-m <text> | -F <file>]
+vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]
 vole change list [--state open|closed|all] [--format <fmt>]
 vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
-vole change update <id> --head <rev>
+vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change approve <id> [--as <account>]
 vole change close <id>
 vole change reopen <id>
 ```
 
 `change` also accepts `request`, `requests` and `cr` as compatibility aliases. An
-approval is only accepted from the account it names. See [Change requests](change-requests.md).
+approval is only accepted from the account it names. `--closes` takes a full
+issue id (repeatable, comma lists accepted) and names the issues landing the
+request closes; it replaces the list on `update`, and `--no-closes` clears it.
+See [Change requests](change-requests.md).
 
 ## Releases
 

@@ -97,10 +97,17 @@ git push -u origin <branch>
 Then open a Vole change request if the branch should be reviewed:
 
 ```sh
-./vole change new --title "..." --base main --head <branch> -F /tmp/change-body.md
+./vole change new --title "..." --base main --head <branch> \
+  --closes <full-ulid> -F /tmp/change-body.md
 ./vole change list --state open --format '%(id) %(title)'
 ./vole change show <full-id>
 ```
+
+Link the issue with `--closes <full-ulid>` (repeatable) when the branch fixes
+one. That field is what the request page shows and what landing the request
+closes; `Fixes #<ulid>` in the description is only text. A link may be added or
+replaced later with `./vole change update <full-id> --closes <full-ulid>` while
+the request is open.
 
 Important differences from a GitHub-style forge:
 
