@@ -380,8 +380,12 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 
 	// A maintainer approves; the sidebar comes back with the approval and progress.
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
+	request, err := metadata.GetRequest(mustRepo(t, f).Git(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/approve", writerCookie, url.Values{
-		"csrf": {writerSess.CSRF},
+		"csrf": {writerSess.CSRF}, "base": {request.Base}, "head": {request.Head},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-sidebar"`) ||
 		!strings.Contains(body, "1 of 1 required approval(s).") {

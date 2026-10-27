@@ -195,7 +195,17 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 	sidebar := func(msg string) (string, any) {
 		return "request_sidebar", w.requestSidebar(r, m, req, "", msg)
 	}
-	if _, err := metadata.ApproveRequest(m.Git(), id, ctx.Name, time.Now().UTC(), ctx.Name); err != nil {
+	// The form carries the base and head the page displayed. If a push moved the
+	// followed branch, or the request was retargeted, the writer refuses rather than
+	// approving a target the approver never saw.
+	expectedBase := strings.TrimSpace(r.PostFormValue("base"))
+	expectedHead := strings.TrimSpace(r.PostFormValue("head"))
+	if expectedBase == "" || expectedHead == "" {
+		w.fail(rw, r, http.StatusBadRequest,
+			"reload the request before approving: the form did not name the base and head you reviewed", sidebar)
+		return
+	}
+	if _, err := metadata.ApproveRequest(m.Git(), id, ctx.Name, expectedBase, expectedHead, time.Now().UTC(), ctx.Name); err != nil {
 		w.fail(rw, r, http.StatusBadRequest, "cannot approve: "+err.Error(), sidebar)
 		return
 	}
@@ -242,9 +252,9 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "choose a base and a head branch", http.StatusBadRequest)
 		return
 	}
-	// The head is a commit; the branch it came from is recorded as a display hint.
-	// It has to be a real branch name, or a hand-edited form could store something
-	// the metadata reader would refuse.
+	// The head starts at the branch tip and the request follows that branch afterwards.
+	// It has to be a real branch name, or a hand-edited form could store something the
+	// metadata reader would refuse.
 	if !m.Git().ValidBranch(head) {
 		http.Error(rw, "that head branch does not exist yet; push it first", http.StatusBadRequest)
 		return
@@ -359,11 +369,10 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }
 
-// UpdateRequestHead points an open change request at the tip of a branch. A request
-// names a commit, not a branch, so a fixup pushed after it was opened is invisible
-// until the head moves. The CLI can do that, but only by writing the metadata
-// branch, which a contributor cannot push; this is the same move on the surface a
-// contributor can already write to.
+// UpdateRequestHead repoints an open change request at another branch. The request
+// already follows the branch it was opened from, so this is only for changing which
+// branch it follows, or for attaching a request that was opened from a bare commit.
+// Pushes move the head from then on.
 //
 // The head must be a branch tip, and a contributor may only name a branch in their
 // own namespace — the same rule the browser applies when opening a request, so the
@@ -404,14 +413,61 @@ func (w *Web) UpdateRequestHead(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "that branch does not exist; push it first", http.StatusBadRequest)
 		return
 	}
-	if tip != req.Head {
-		if _, err := metadata.SetRequestHead(m.Git(), id, tip, ctx.Name); err != nil {
+	if tip != req.Head || branch != req.HeadRef {
+		if _, err := metadata.SetRequestHead(m.Git(), id, tip, branch, ctx.Name); err != nil {
 			w.serverError(rw, r, "cannot move the change request's head: "+err.Error())
 			return
 		}
-		w.audit("web.request.head", ctx.Name, m.Name+" "+id+" "+req.Head+"->"+tip)
+		w.audit("web.request.head", ctx.Name, m.Name+" "+id+" "+req.Head+"->"+tip+" following "+branch)
 		if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 			w.Logger("web: request head %s left the request tree invalid: %v", id, problems)
+		}
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
+// UpdateRequestBase retargets an open change request at another base branch. This is
+// how a stacked request is repointed when the branch below it lands, or when it
+// should land somewhere else. A new base changes the diff, so the approvals that
+// named the old base stop counting.
+func (w *Web) UpdateRequestBase(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !ctx.canTriage(req.Author) {
+		w.refuse(rw, r, "you do not have permission to change this change request's base")
+		return
+	}
+	if !req.Open() {
+		w.refuse(rw, r, "only an open change request can change its base")
+		return
+	}
+	base := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("base")), "refs/heads/")
+	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	if base == "" || base == metadataBranch || !m.Git().ValidBranch(base) {
+		http.Error(rw, "choose the branch this change should land on", http.StatusBadRequest)
+		return
+	}
+	if tip, err := m.Git().RevParse("refs/heads/" + base); err != nil || tip == "" {
+		http.Error(rw, "that base branch does not exist", http.StatusBadRequest)
+		return
+	}
+	if base != req.Base {
+		if _, err := metadata.SetRequestBase(m.Git(), id, base, ctx.Name); err != nil {
+			w.serverError(rw, r, "cannot change the change request's base: "+err.Error())
+			return
+		}
+		w.audit("web.request.base", ctx.Name, m.Name+" "+id+" "+req.Base+"->"+base)
+		if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+			w.Logger("web: request base %s left the request tree invalid: %v", id, problems)
 		}
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)

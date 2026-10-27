@@ -63,7 +63,7 @@ Usage:
   vole change new --title "..." --base <branch> [--head rev] [-m text | -F file]
   vole change list [--state open|closed|all] [--format fmt]
   vole change show <id>
-  vole change update <id> --head <rev>
+  vole change update <id> [--base <branch>] [--head <rev>]
   vole change approve <id> [--as <account>]
   vole change close|reopen <id>
   vole release create <tag> (-m <text> | -F <file|->)

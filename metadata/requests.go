@@ -12,7 +12,8 @@
 // An approval names the exact commit it reviewed. That is the whole point: a
 // general "I approve this request" is worthless, because the head can move
 // afterwards. If the head changes, the approvals no longer match and the gate
-// closes again.
+// closes again. A request opened from a branch follows that branch, so a push moves
+// its head; a request opened from a bare commit stays pinned to that commit.
 //
 // Landing is either a push the pre-receive hook accepts — it permits a protected
 // branch when the push carries an approved request — or the server's own merge
@@ -42,7 +43,6 @@ const (
 var (
 	shaRE         = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	requestPathRE = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
-	branchNameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
 type Request struct {
@@ -51,11 +51,11 @@ type Request struct {
 	Author string // account name: what the approval gate compares against
 	Base   string // branch name, e.g. "main"
 	Head   string // commit sha under review
-	// HeadRef is the branch the head was taken from when the request was opened,
-	// e.g. "contrib/alice/fix". It is a display hint, not part of the review: the
-	// commit in Head is what approvals, checks, the diff and the landing gate name.
-	// It is empty for requests opened from a bare commit, for older records, and it
-	// may no longer point at Head if the branch has moved or been deleted.
+	// HeadRef is the branch the request follows, e.g. "contrib/alice/fix". A push
+	// that moves that branch moves Head to the new tip, which makes approvals of the
+	// old tip stale and asks for checks on the new one. It is empty for requests
+	// opened from a bare commit, for older records, and for a request whose branch
+	// has been deleted (Head keeps the last tip it saw).
 	HeadRef     string
 	State       string // open | merged | closed
 	Created     time.Time
@@ -256,19 +256,19 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 			"%s: author %q is not an account name", path, req.Author))
 	}
 	req.Base = strings.TrimSpace(m.Base)
-	if !branchNameRE.MatchString(req.Base) {
+	if !validBranchName(req.Base) {
 		*problems = append(*problems, fmt.Sprintf("%s: base must be a branch name, got %q", path, req.Base))
 	}
 	req.Head = strings.TrimSpace(m.Head)
 	if req.Head != "" && !shaRE.MatchString(req.Head) {
 		*problems = append(*problems, fmt.Sprintf("%s: head must be a full 40-character commit id, got %q", path, req.Head))
 	}
-	// The branch is a display hint, and a branch with no commit behind it says
-	// nothing: the commit is what the request is about.
+	// HeadRef names the branch this request follows. It needs a commit behind it so
+	// a reader that cannot see the branch still knows what was last reviewed.
 	req.HeadRef = strings.TrimSpace(m.HeadRef)
 	if req.HeadRef != "" {
 		switch {
-		case !validHeadRef(req.HeadRef):
+		case !validBranchName(req.HeadRef):
 			*problems = append(*problems, fmt.Sprintf(
 				"%s: head_ref must be a branch name, got %q", path, req.HeadRef))
 		case req.Head == "":
@@ -338,12 +338,12 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 	req.Description = body
 }
 
-// validHeadRef is the file-format check for head_ref: one line, no spaces, and not a
-// full ref. It is deliberately looser than git's ref rules because the branch the
-// request names may not exist yet on the reader's side, and because git is the
-// authority where the branch does exist (Repo.ValidBranch at the writer). A reader
-// that refused a name git accepts would reject a request that was written correctly.
-func validHeadRef(name string) bool {
+// validBranchName is the file-format check for base and head_ref: one line, no
+// spaces, and not a full ref. It is deliberately looser than git's ref rules because
+// the branch a request names may not exist yet on the reader's side, and because git
+// is the authority where the branch does exist (Repo.ValidBranch at the writer). A
+// reader that refused a name git accepts would reject a request written correctly.
+func validBranchName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "refs/") || strings.ContainsAny(name, " \t") {
 		return false
 	}
@@ -397,7 +397,7 @@ func parseApproval(principal, raw, path string) (Approval, string) {
 		return a, fmt.Sprintf("%s: head must be the full commit id that was reviewed", path)
 	}
 	a.Head = m.Head
-	if !branchNameRE.MatchString(m.Base) {
+	if !validBranchName(m.Base) {
 		return a, fmt.Sprintf("%s: base must name the branch you approved (e.g. \"main\")", path)
 	}
 	a.Base = m.Base

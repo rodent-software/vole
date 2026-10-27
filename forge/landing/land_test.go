@@ -104,7 +104,7 @@ func (f *fixture) reviewWith(author, head, reviewer string, closes []string) str
 		f.t.Fatal(err)
 	}
 	if reviewer != "" {
-		if _, err := metadata.ApproveRequest(f.g, req.ID, reviewer, now.Add(time.Minute), reviewer); err != nil {
+		if _, err := metadata.ApproveRequest(f.g, req.ID, reviewer, req.Base, req.Head, now.Add(time.Minute), reviewer); err != nil {
 			f.t.Fatal(err)
 		}
 	}
@@ -385,13 +385,23 @@ func TestPrepareDescribesAMergeCommit(t *testing.T) {
 	if tip, _ := f.g.RevParse("refs/heads/main"); tip != moved {
 		t.Fatalf("main = %s, want the untouched %s", tip, moved)
 	}
-	// The plan the write carries out is the same one: same tip, same shape.
+	// The plan the write carries out is the same one: same parents and shape. The
+	// commit id may differ because a merge commit's timestamp has second resolution,
+	// so a Prepare and a Land that straddle a second boundary write different objects
+	// for the same merge.
 	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
 	if err != nil {
 		t.Fatalf("land: %v", err)
 	}
-	if res.NewTip != plan.NewTip {
-		t.Fatalf("landed %s but the plan said %s", res.NewTip, plan.NewTip)
+	if !res.MergeCommit {
+		t.Fatalf("landed %s, want a merge commit", res.NewTip)
+	}
+	landedParents, err := f.g.CommitParents(res.NewTip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(landedParents) != 2 || landedParents[0] != moved || landedParents[1] != head {
+		t.Fatalf("landed parents = %v, want [%s %s]", landedParents, moved, head)
 	}
 }
 

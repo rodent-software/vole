@@ -47,14 +47,14 @@ func validateRequestForWrite(r *Request) error {
 	if !assigneeRE.MatchString(r.Author) {
 		return fmt.Errorf("requests: author %q is not an account name", r.Author)
 	}
-	if !branchNameRE.MatchString(r.Base) {
+	if !validBranchName(r.Base) {
 		return fmt.Errorf("requests: base %q is not a branch name", r.Base)
 	}
 	if r.Head != "" && !shaRE.MatchString(r.Head) {
 		return fmt.Errorf("requests: head %q is not a full commit id", r.Head)
 	}
 	if r.HeadRef != "" {
-		if !validHeadRef(r.HeadRef) {
+		if !validBranchName(r.HeadRef) {
 			return fmt.Errorf("requests: head_ref %q is not a branch name", r.HeadRef)
 		}
 		if r.Head == "" {
@@ -156,15 +156,22 @@ func GetRequest(g *git.Repo, id string) (*Request, error) {
 	return nil, fmt.Errorf("requests: no request %s", id)
 }
 
-// SetHead repoints a request at a new commit. The approvals stay in the tree but
-// stop matching, because they name the commit they reviewed.
+// SetRequestHead repoints an open request at a commit and, optionally, at the
+// branch it should follow. A non-empty headRef makes the request follow that
+// branch, so the next push moves the head again; an empty one pins it to head.
+// Approvals stay in the tree but stop matching when the head moves, because they
+// name the commit they reviewed.
 //
 // Only an open request may move: a merged request's head is the record of what
 // landed, and a closed one is not going to land at all. Refusing here rather than
 // in each caller is what keeps the CLI and the browser on the same rule.
-func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
+func SetRequestHead(g *git.Repo, id, head, headRef, actor string) (*Request, error) {
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	message := fmt.Sprintf("request: %s head -> %s", id, format.SHA(head))
+	if headRef != "" {
+		message = fmt.Sprintf("request: %s follows %s at %s", id, headRef, format.SHA(head))
+	}
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -174,6 +181,7 @@ func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
 			return fmt.Errorf("requests: %s is %s, so its head cannot move", id, r.State)
 		}
 		r.Head = head
+		r.HeadRef = headRef
 		if err := validateRequestForWrite(r); err != nil {
 			return err
 		}
@@ -184,12 +192,111 @@ func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
 		files[base+requestName] = raw
 		out = r
 		return nil
-	}, fmt.Sprintf("request: %s head -> %s", id, format.SHA(head)), actor)
+	}, message, actor)
 	return out, err
 }
 
+// SetRequestBase retargets an open request at another base branch. It is how a
+// stacked request is repointed when the branch below it lands: the diff is now
+// against the new base, and every approval named the old base, so the review starts
+// over.
+//
+// Only an open request may move: a merged request's base is the record of what it
+// landed on, and a closed one is not going to land at all.
+func SetRequestBase(g *git.Repo, id, newBase, actor string) (*Request, error) {
+	var out *Request
+	dir := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so its base cannot move", id, r.State)
+		}
+		if r.Base == newBase {
+			out = r
+			return ErrNoChange
+		}
+		r.Base = newBase
+		if err := validateRequestForWrite(r); err != nil {
+			return err
+		}
+		raw, err := renderRequest(r)
+		if err != nil {
+			return err
+		}
+		files[dir+requestName] = raw
+		out = r
+		return nil
+	}, fmt.Sprintf("request: %s base -> %s", id, newBase), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	return out, err
+}
+
+// SyncBranchHead moves every open request that follows branch to head. It is the
+// server-side half of following a branch: post-receive calls it after the ref has
+// moved, so the request names the tip a reviewer will see. It changes only head;
+// approvals of the old tip stay where their owners wrote them and stop matching,
+// and checks are keyed by commit, so the new tip starts without any.
+//
+// This is deliberately separate from SetRequestHead: it is the server reacting to
+// a push, not an account moving a request, so it does not take an actor's
+// permission to edit the request. The only field it can change is head, and only
+// for a request that already named this branch.
+func SyncBranchHead(g *git.Repo, branch, head, actor string) (int, error) {
+	if branch == "" || !shaRE.MatchString(head) {
+		return 0, nil
+	}
+	updated := 0
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		// CommitFiles re-runs this on a lost race, so the count is per attempt.
+		updated = 0
+		contents := make(map[string]string)
+		for path, raw := range files {
+			if strings.HasPrefix(path, RequestsDir+"/") {
+				contents[path] = string(raw)
+			}
+		}
+		list, err := ParseRequests(contents)
+		if err != nil {
+			return fmt.Errorf("requests: cannot follow %s: %w", branch, err)
+		}
+		for _, r := range list {
+			if r.State != "open" || r.HeadRef != branch || r.Head == head {
+				continue
+			}
+			r.Head = head
+			raw, err := renderRequest(r)
+			if err != nil {
+				return err
+			}
+			files[fmt.Sprintf("%s/%s/%s", RequestsDir, r.ID, requestName)] = raw
+			updated++
+		}
+		if updated == 0 {
+			return ErrNoChange
+		}
+		return nil
+	}, fmt.Sprintf("request: follow %s at %s", branch, format.SHA(head)), actor)
+	if errors.Is(err, ErrNoChange) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return updated, nil
+}
+
 // Approve records principal's approval of the request's current head and base.
-func ApproveRequest(g *git.Repo, id, principal string, now time.Time, actor string) (*Request, error) {
+//
+// expectedBase and expectedHead are the target the approver was looking at. If a
+// push moved the followed branch, or the request was retargeted at another base,
+// the approval is refused rather than silently transferred to a target nobody
+// reviewed, and the caller reads the request again.
+func ApproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead string, now time.Time, actor string) (*Request, error) {
 	if !assigneeRE.MatchString(principal) {
 		return nil, fmt.Errorf("requests: %q is not an account name", principal)
 	}
@@ -200,11 +307,24 @@ func ApproveRequest(g *git.Repo, id, principal string, now time.Time, actor stri
 		if err != nil {
 			return err
 		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so it cannot be approved", id, r.State)
+		}
 		if r.Author == principal {
 			return fmt.Errorf("requests: the author cannot approve their own request")
 		}
 		if r.Head == "" {
 			return fmt.Errorf("requests: %s has no head commit to approve", id)
+		}
+		if expectedBase != "" && r.Base != expectedBase {
+			return fmt.Errorf(
+				"requests: %s moved base from %s to %s before the approval was written; review the new base and approve again",
+				id, expectedBase, r.Base)
+		}
+		if expectedHead != "" && r.Head != expectedHead {
+			return fmt.Errorf(
+				"requests: %s moved from %s to %s before the approval was written; review the new head and approve again",
+				id, format.SHA(expectedHead), format.SHA(r.Head))
 		}
 		raw, err := renderApproval(Approval{
 			Principal: principal,
@@ -263,14 +383,21 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 // does not know it — a retry that finds the head already landed has no base tip of
 // its own to name — passes "", which leaves whatever the record already says.
 //
+// reviewedHead is the commit the approvals named. It is written to head as the
+// record is marked merged, because a followed branch may have moved after the
+// landing was prepared and the merged request must describe what actually landed.
+//
 // A request that is already merged with the same commit is left alone and returned
 // unchanged, which makes a retry after a half-finished landing harmless.
-func MarkMerged(g *git.Repo, id, landedBase, landedHead, actor string, at time.Time) (*Request, []string, error) {
+func MarkMerged(g *git.Repo, id, landedBase, landedHead, reviewedHead, actor string, at time.Time) (*Request, []string, error) {
 	if !shaRE.MatchString(landedHead) {
 		return nil, nil, fmt.Errorf("requests: merged head must be a full commit id, got %q", landedHead)
 	}
 	if landedBase != "" && !shaRE.MatchString(landedBase) {
 		return nil, nil, fmt.Errorf("requests: merged base must be a full commit id, got %q", landedBase)
+	}
+	if reviewedHead != "" && !shaRE.MatchString(reviewedHead) {
+		return nil, nil, fmt.Errorf("requests: reviewed head must be a full commit id, got %q", reviewedHead)
 	}
 	var (
 		out    *Request
@@ -290,6 +417,12 @@ func MarkMerged(g *git.Repo, id, landedBase, landedHead, actor string, at time.T
 			return ErrNoChange
 		}
 		r.State = "merged"
+		// Freeze the commit the review named. The branch may have moved after the
+		// landing was prepared; the merged record has to describe what landed, not
+		// where the branch went next.
+		if reviewedHead != "" {
+			r.Head = reviewedHead
+		}
 		r.MergedBase = landedBase
 		r.MergedHead = landedHead
 		r.MergedBy = actor

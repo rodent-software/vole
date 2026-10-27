@@ -239,7 +239,7 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
-		url.Values{"csrf": {sess.CSRF}})
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -249,6 +249,57 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 	if len(list) != 1 || len(list[0].Approvals) != 1 || list[0].Approvals[0].Principal != f.ownerID {
 		t.Fatalf("approval was not written for the session account: %+v", list)
+	}
+}
+
+// A followed branch, or the request's base, can move between rendering the approval
+// form and submitting it. The form names the target it showed, so the server refuses
+// a form for a base or head that is no longer current instead of approving the new
+// target unseen.
+func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	m := mustRepo(t, f)
+	head := strings.Repeat("a", 40)
+	stale := strings.Repeat("b", 40)
+	req, err := metadata.NewRequest("A change", "please review", "wilbur", "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(m.Git(), req, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {stale}})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("stale approval: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "moved from") {
+		t.Fatalf("the refusal does not explain the moved head:\n%s", body)
+	}
+
+	// Retargeting the request has the same effect: the base the form names is no
+	// longer the base the request would land on.
+	if _, err := metadata.SetRequestBase(m.Git(), req.ID, "other", f.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("stale base approval: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "moved base from main to other") {
+		t.Fatalf("the refusal does not explain the moved base:\n%s", body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || len(list[0].Approvals) != 0 {
+		t.Fatalf("a stale form wrote an approval: %+v", list)
 	}
 }
 
@@ -374,11 +425,10 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	}
 }
 
-// TestContributorMovesTheirOwnRequestHead: a request names a commit, not a branch,
-// so a fixup pushed after it was opened is invisible until the head moves. The CLI
-// can move it, but only by writing the metadata branch a contributor cannot push,
-// so the browser has to offer the same move — under the same namespace rule the
-// create form uses, and only while the request is open.
+// TestContributorMovesTheirOwnRequestHead: a request opened from a branch follows
+// it, so a fixup push moves the head without the contributor writing metadata. The
+// browser's head control is how a request is repointed at another branch, under the
+// same namespace rule the create form uses, and only while the request is open.
 func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
@@ -424,8 +474,8 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	id := list[0].ID
 	first := list[0].Head
 
-	// A fixup lands on the contributor's branch; the request still names the old
-	// commit until somebody moves it.
+	// A fixup lands on the contributor's branch; the request follows it, without a
+	// metadata write from the contributor (who could not push one anyway).
 	if err := os.WriteFile(filepath.Join(work, "readme.md"), []byte("contribution v2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -438,6 +488,13 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	second, err := m.Git().RevParse("refs/heads/" + headRef)
 	if err != nil || second == first {
 		t.Fatalf("second tip = %q, %v (first %s)", second, err, first)
+	}
+	followed, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if followed.Head != second {
+		t.Fatalf("request head = %s, want the pushed tip %s", followed.Head, second)
 	}
 
 	// The control is offered, with the contributor's own branch as a choice.
@@ -459,8 +516,8 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Head != second {
-		t.Fatalf("head = %s, want the branch tip %s", got.Head, second)
+	if got.Head != second || got.HeadRef != headRef {
+		t.Fatalf("head = %s on %q, want the branch tip %s on %s", got.Head, got.HeadRef, second, headRef)
 	}
 
 	// The namespace rule is the one the create form applies: a contributor cannot
@@ -484,11 +541,31 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("maintainer move head: status=%d body=%s", resp.StatusCode, body)
 	}
-	if got, _ := metadata.GetRequest(m.Git(), id); got.Head != mainTip {
-		t.Fatalf("head = %s, want the maintainer's choice %s", got.Head, mainTip)
+	if got, _ := metadata.GetRequest(m.Git(), id); got.Head != mainTip || got.HeadRef != "main" {
+		t.Fatalf("head = %s on %q, want the maintainer's choice %s on main", got.Head, got.HeadRef, mainTip)
 	}
 
-	// Closed requests are settled: the head is history, not a setting.
+	// A stacked request can be retargeted at the branch it should land on now. The
+	// page offers the base control, and the change moves the diff and starts
+	// approvals over.
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/parent"); err != nil {
+		t.Fatalf("parent push: %v\n%s", err, errs)
+	}
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/base"`) {
+		t.Fatalf("the request page does not offer to change the base:\n%s", body)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/base", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"parent"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("change base: status=%d body=%s", resp.StatusCode, body)
+	}
+	if got, _ := metadata.GetRequest(m.Git(), id); got.Base != "parent" {
+		t.Fatalf("base = %s, want parent", got.Base)
+	}
+
+	// Closed requests are settled: the head and base are history, not settings.
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"closed"},
 	})
@@ -500,6 +577,12 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("a closed request moved its head: status=%d", resp.StatusCode)
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/base", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"main"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a closed request changed its base: status=%d", resp.StatusCode)
 	}
 }
 

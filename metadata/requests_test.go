@@ -450,7 +450,7 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 		t.Fatal("a request closing a non-existent issue was written")
 	}
 
-	got, closed, err := MarkMerged(g, req.ID, sideSHA, headSHA, "reviewer", now)
+	got, closed, err := MarkMerged(g, req.ID, sideSHA, headSHA, headSHA, "reviewer", now)
 	if err != nil {
 		t.Fatalf("mark: %v", err)
 	}
@@ -471,7 +471,7 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 	}
 	// Marking again is a no-op, so a retried landing does not re-close anything.
 	// A retry that cannot name the base keeps the one the record already has.
-	if _, again, err := MarkMerged(g, req.ID, "", headSHA, "reviewer", now); err != nil || len(again) != 0 {
+	if _, again, err := MarkMerged(g, req.ID, "", headSHA, headSHA, "reviewer", now); err != nil || len(again) != 0 {
 		t.Fatalf("second mark = %v, %v", again, err)
 	}
 	if again, err := GetRequest(g, req.ID); err != nil {
@@ -508,16 +508,16 @@ func TestSetRequestHeadMovesOnlyAnOpenRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := SetRequestHead(g, req.ID, sideSHA, "keenan")
-	if err != nil || got.Head != sideSHA {
-		t.Fatalf("open head move = %v, %v", got.Head, err)
+	got, err := SetRequestHead(g, req.ID, sideSHA, "feature", "keenan")
+	if err != nil || got.Head != sideSHA || got.HeadRef != "feature" {
+		t.Fatalf("open head move = %s on %q, %v; want %s on feature", got.Head, got.HeadRef, err, sideSHA)
 	}
 
 	// Closed: the head is history, not a setting.
 	if _, err := SetRequestState(g, req.ID, "closed", "keenan"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetRequestHead(g, req.ID, headSHA, "keenan"); err == nil {
+	if _, err := SetRequestHead(g, req.ID, headSHA, "", "keenan"); err == nil {
 		t.Fatal("a closed request's head moved")
 	}
 
@@ -525,12 +525,248 @@ func TestSetRequestHeadMovesOnlyAnOpenRequest(t *testing.T) {
 	if _, err := SetRequestState(g, req.ID, "open", "keenan"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := MarkMerged(g, req.ID, "", sideSHA, "reviewer", now); err != nil {
+	if _, _, err := MarkMerged(g, req.ID, "", sideSHA, sideSHA, "reviewer", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetRequestHead(g, req.ID, headSHA, "keenan"); err == nil {
+	if _, err := SetRequestHead(g, req.ID, headSHA, "", "keenan"); err == nil {
 		t.Fatal("a merged request's head moved")
 	}
+}
+
+// Retargeting a stacked request changes the base and therefore the diff, so every
+// approval that named the old base stops counting. A base may contain a slash, which
+// is what a stacked request on another feature branch usually needs.
+func TestSetRequestBaseRetargetsAStackedRequest(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Stacked", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", headSHA, now, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := SetRequestBase(g, r.ID, "feature/parent", "keenan")
+	if err != nil || got.Base != "feature/parent" {
+		t.Fatalf("retarget = %q, %v; want feature/parent", got.Base, err)
+	}
+	if got.CurrentApprovals() != 0 {
+		t.Fatalf("an approval of the old base still counts: %+v", got.Approvals)
+	}
+	if len(got.Approvals) != 1 || got.Approvals[0].Base != "main" {
+		t.Fatalf("the approval was not left as history: %+v", got.Approvals)
+	}
+
+	// Repeating the same base is not an edit, so the metadata branch does not move.
+	before, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestBase(g, r.ID, "feature/parent", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("a no-op retarget moved %s: %s -> %s", Ref, before, after)
+	}
+
+	// Closed and merged requests have settled their base.
+	if _, err := SetRequestState(g, r.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestBase(g, r.ID, "main", "keenan"); err == nil {
+		t.Fatal("a closed request's base moved")
+	}
+	if _, err := SetRequestState(g, r.ID, "open", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := MarkMerged(g, r.ID, "", headSHA, headSHA, "reviewer", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestBase(g, r.ID, "main", "keenan"); err == nil {
+		t.Fatal("a merged request's base moved")
+	}
+}
+
+// A request opened from a branch follows it: a push moves the head to the new tip,
+// the approval of the old tip stops counting, and a pinned or closed request is left
+// alone. A sync that changes nothing does not grow the metadata log.
+func TestSyncBranchHeadFollowsOpenRequests(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+
+	mk := func(title, headRef, head string) *Request {
+		r, err := NewRequest(title, "", "keenan", "main", head, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.HeadRef = headRef
+		if err := CreateRequest(g, r, "keenan"); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	followed := mk("Followed", "feature", headSHA)
+	pinned := mk("Pinned", "", headSHA)
+	closed := mk("Closed", "feature", headSHA)
+	if _, err := SetRequestState(g, closed.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, followed.ID, "wilbur", "main", headSHA, now, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := SyncBranchHead(g, "feature", sideSHA, "keenan")
+	if err != nil || n != 1 {
+		t.Fatalf("sync = %d, %v; want 1", n, err)
+	}
+	got, err := GetRequest(g, followed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != sideSHA || got.HeadRef != "feature" {
+		t.Fatalf("followed = %s on %q, want %s on feature", got.Head, got.HeadRef, sideSHA)
+	}
+	if got.CurrentApprovals() != 0 {
+		t.Fatalf("the approval of the old head still counts: %+v", got.Approvals)
+	}
+	if len(got.Approvals) != 1 || got.Approvals[0].Head != headSHA {
+		t.Fatalf("the approval was not left as history: %+v", got.Approvals)
+	}
+	for _, want := range []*Request{pinned, closed} {
+		cur, err := GetRequest(g, want.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.Head != headSHA {
+			t.Fatalf("%s moved to %s", cur.Title, cur.Head)
+		}
+	}
+
+	// A ref that already names the head is not a change, so it must not add a commit.
+	before, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := SyncBranchHead(g, "feature", sideSHA, "keenan"); err != nil || n != 0 {
+		t.Fatalf("second sync = %d, %v", n, err)
+	}
+	after, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("a no-op sync moved %s: %s -> %s", Ref, before, after)
+	}
+	if n, err := SyncBranchHead(g, "other", sideSHA, "keenan"); err != nil || n != 0 {
+		t.Fatalf("unrelated branch sync = %d, %v", n, err)
+	}
+}
+
+// The head can move between reading a request and approving it, because a push to
+// the followed branch moves it, and the base can move when a stacked request is
+// retargeted. The approval must name the target the approver saw, so the writer
+// refuses a moved base or head instead of approving the new one.
+func TestApproveRequestRefusesAMovedTarget(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.HeadRef = "feature"
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", sideSHA, now, "wilbur"); err == nil ||
+		!strings.Contains(err.Error(), "moved from") ||
+		!strings.Contains(err.Error(), "review the new head") {
+		t.Fatalf("a moved head was approved: %v", err)
+	}
+	got, err := GetRequest(g, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Approvals) != 0 {
+		t.Fatalf("a refused approval was written: %+v", got.Approvals)
+	}
+
+	// Retargeting is the other way the review target can move under an approver.
+	if _, err := SetRequestBase(g, r.ID, "next", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", headSHA, now, "wilbur"); err == nil ||
+		!strings.Contains(err.Error(), "moved base from main to next") {
+		t.Fatalf("a moved base was approved: %v", err)
+	}
+	if _, err := SetRequestBase(g, r.ID, "main", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", headSHA, now, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = GetRequest(g, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Approvals) != 1 || got.Approvals[0].Head != headSHA {
+		t.Fatalf("approval = %+v, want head %s", got.Approvals, headSHA)
+	}
+}
+
+// A merged record names what landed. If the followed branch moves after the landing
+// was prepared, head is frozen to the reviewed commit rather than following the
+// branch past it.
+func TestMarkMergedFreezesTheReviewedHead(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.HeadRef = "feature"
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncBranchHead(g, "feature", sideSHA, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := MarkMerged(g, r.ID, "", headSHA, headSHA, "reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != headSHA || got.MergedHead != headSHA {
+		t.Fatalf("merged record = head %s, merged %s; want both %s", got.Head, got.MergedHead, headSHA)
+	}
+}
+
+func newRequestRepo(t *testing.T) *git.Repo {
+	t.Helper()
+	root := t.TempDir()
+	if err := git.InitBare(root, "main"); err != nil {
+		t.Fatal(err)
+	}
+	g := git.Open(root)
+	seed, err := g.CommitTree(mustTree(t, g), "", "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(Ref, seed); err != nil {
+		t.Fatal(err)
+	}
+	return g
 }
 
 // A link is often discovered after a request is opened, so it can be set later. The
@@ -583,7 +819,7 @@ func TestSetRequestClosesEditsAnOpenRequest(t *testing.T) {
 		}
 	}
 	// Once merged, the list is a record of what happened, not a setting.
-	if _, _, err := MarkMerged(g, req.ID, sideSHA, headSHA, "reviewer", now); err != nil {
+	if _, _, err := MarkMerged(g, req.ID, sideSHA, headSHA, headSHA, "reviewer", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SetRequestCloses(g, req.ID, nil, "keenan"); err == nil {

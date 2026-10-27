@@ -23,7 +23,7 @@ func changeUsage() string {
   comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
   edit-comment <id> <comment-id> [-m <text> | -F <file>]
   rm-comment   <id> <comment-id>
-  update       <id> [--head <rev>] [--closes <issue>]... [--no-closes]
+  update       <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
   approve      <id> [--as <account>]
   merge        <id>
   close|reopen <id>
@@ -33,7 +33,9 @@ yours to edit or delete; an admin may repair somebody else's, audited.`
 }
 
 // cmdChange implements the change-request commands. A request is a promise to
-// land one specific commit; approving it approves that commit, not the branch.
+// land one specific commit; approving it approves that commit, not the branch. A
+// request opened from a branch follows it, so a push moves the head and the
+// approval has to name the tip it actually reviewed.
 func cmdChange(args []string) error {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, changeUsage()+"\n")
@@ -77,7 +79,7 @@ func cmdChange(args []string) error {
 		"rm-comment":   {"remote", "no-push"},
 		"list":         {"state", "format", "remote"},
 		"show":         {"remote"},
-		"update":       {"head", "closes", "no-closes", "remote", "no-push"},
+		"update":       {"base", "head", "closes", "no-closes", "remote", "no-push"},
 		"approve":      {"as", "remote", "no-push"},
 		"merge":        {"remote"},
 		"close":        {"remote", "no-push"},
@@ -342,20 +344,30 @@ func cmdChange(args []string) error {
 
 	case "update":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]")
+			return usagef("usage: vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
-		head := r.Head
+		base, baseChanged := r.Base, false
+		if f.given("base") {
+			base = strings.TrimPrefix(strings.TrimSpace(f.one("base")), "refs/heads/")
+			if base == "" {
+				return usagef("--base needs a branch name")
+			}
+			baseChanged = base != r.Base
+		}
+		head, headRef := r.Head, r.HeadRef
 		headMoved := false
 		if v := f.one("head"); v != "" {
 			head, err = client.ResolveHead(c, v)
 			if err != nil {
 				return err
 			}
-			headMoved = head != r.Head
+			// A branch makes the request follow it; a bare commit pins it.
+			headRef = headBranch(c.Repo, v, head)
+			headMoved = head != r.Head || headRef != r.HeadRef
 		}
 		// A link can be added or corrected long after a request was opened, which is
 		// the case that made prose references useless: the issue is discovered later.
@@ -370,20 +382,25 @@ func cmdChange(args []string) error {
 			closes = closesFlag(f.all("closes"))
 			linksChanged = !equalIDs(closes, r.Closes)
 		}
-		if !headMoved && !linksChanged {
-			return usagef("nothing to update: pass --head <rev> or --closes <issue>")
+		if !baseChanged && !headMoved && !linksChanged {
+			return usagef("nothing to update: pass --base <branch>, --head <rev> or --closes <issue>")
 		}
 		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
 			out = r
+			if baseChanged {
+				if out, uerr = metadata.SetRequestBase(c.Repo, r.ID, base, author); uerr != nil {
+					return uerr
+				}
+			}
 			if linksChanged {
 				if out, uerr = metadata.SetRequestCloses(c.Repo, r.ID, closes, author); uerr != nil {
 					return uerr
 				}
 			}
 			if headMoved {
-				out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, author)
+				out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, headRef, author)
 			}
 			return uerr
 		}
@@ -394,7 +411,10 @@ func cmdChange(args []string) error {
 		for _, id := range out.Closes {
 			fmt.Fprintf(os.Stderr, "closes %s when merged\n", id)
 		}
-		if headMoved {
+		if baseChanged {
+			fmt.Fprintf(os.Stderr, "note: existing approvals named the old base and no longer apply\n")
+		}
+		if headMoved && out.Head != r.Head {
 			fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
 		}
 		return c.CommitAndPush(noPush, reapply)
@@ -434,7 +454,10 @@ func cmdChange(args []string) error {
 		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principal, time.Now(), principal)
+			// r.Base and r.Head are the target this command read and displayed.
+			// If a push moved the followed branch or the request was retargeted,
+			// the writer refuses instead of approving a target nobody looked at.
+			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principal, r.Base, r.Head, time.Now(), principal)
 			return uerr
 		}
 		if err := reapply(); err != nil {
@@ -472,8 +495,9 @@ func cmdChange(args []string) error {
 }
 
 // headBranch names the branch a --head revision was resolved from, when it is one.
-// The request records the commit it reviews; the branch is a display hint, so a raw
-// commit id, a tag, or HEAD records nothing.
+// A request opened or moved with that revision follows the branch, so a later push
+// moves the head; a raw commit id, a tag, or HEAD records no branch and pins the
+// request to the commit.
 func headBranch(g *git.Repo, rev, head string) string {
 	name := strings.TrimPrefix(strings.TrimSpace(rev), "refs/heads/")
 	if name == "" || !g.ValidBranch(name) {

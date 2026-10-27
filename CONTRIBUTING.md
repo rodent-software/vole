@@ -103,6 +103,12 @@ Then open a Vole change request if the branch should be reviewed:
 ./vole change show <full-id>
 ```
 
+A request opened from a branch follows it. Pushing a fixup to that branch moves
+the request's head automatically; the approvals and CI results that named the old
+head no longer count, so the new tip needs its own approval and checks. You do not
+need to run `change update --head` after every push; use it only to repoint an
+open request at a different branch, or at a bare commit.
+
 Link the issue with `--closes <full-ulid>` (repeatable) when the branch fixes
 one. That field is what the request page shows and what landing the request
 closes; `Fixes #<ulid>` in the description is only text. A link may be added or
@@ -117,8 +123,9 @@ Important differences from a GitHub-style forge:
   Contributors use the web to open change requests; the CLI `change new`
   writes the metadata branch directly and needs `maintain`.
 - Protected branches require an approved change request naming the exact head
-  commit. CI checks may also be required. Do not try to bypass the pre-receive
-  gate.
+  commit. A request that follows a branch names that branch's current tip, and a
+  push to the branch moves it. CI checks may also be required. Do not try to
+  bypass the pre-receive gate.
 - Do not approve your own change request. Approval is an attestation by a
   different account.
 - CI for a contributor branch does not run until a maintainer allows that exact

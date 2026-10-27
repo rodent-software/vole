@@ -42,7 +42,7 @@
       <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
       <div class="row-meta"><span class="sha">#{{short .ID}}</span><span>{{len .Comments}} comment(s)</span></div>
     </td>
-    <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch the request was opened from">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
+    <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
     <td class="muted nowrap">{{who .Author}}</td>
     <td class="muted">{{.Current}}/{{$.Required}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
@@ -106,12 +106,26 @@
       <h2>{{icon "git-branch"}}Review</h2>
       <dl class="meta-list">
         <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
-        <dt>Head</dt><dd>{{with .Request.HeadRef}}<code title="the branch the request was opened from">{{.}}</code>{{if $.HeadRefNote}} <span class="muted">({{$.HeadRefNote}})</span>{{end}} {{end}}<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
+        <dt>Head</dt><dd>{{with .Request.HeadRef}}<code title="the branch this request follows">{{.}}</code>{{if $.HeadRefNote}} <span class="muted">({{$.HeadRefNote}})</span>{{end}} {{end}}<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
       </dl>
+      {{if .CanChangeBase}}
+      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/base" class="base-move">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Change base
+          <select name="base" required>
+            <option value="" selected disabled>Choose a branch</option>
+            {{range .BaseBranches}}<option value="{{.}}">{{.}}</option>{{end}}
+          </select>
+        </label>
+        <button class="secondary" type="submit"{{if not .BaseBranches}} disabled{{end}}>{{icon "rotate-ccw"}}Update</button>
+      </form>
+      <p class="muted">A new base changes the diff and starts approvals over. Retarget a stacked request after the branch below it lands.</p>
+      {{if not .BaseBranches}}<p class="muted">Push a branch first.</p>{{end}}
+      {{end}}
       {{if .CanMoveHead}}
       <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/head" class="head-move">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label>Move head to
+        <label>Repoint request
           <select name="head" required>
             <option value="" selected disabled>Choose a branch</option>
             {{range .HeadBranches}}<option value="{{.}}">{{.}}</option>{{end}}
@@ -119,6 +133,11 @@
         </label>
         <button class="secondary" type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "rotate-ccw"}}Update</button>
       </form>
+      {{if .Request.HeadRef}}
+      <p class="muted">Pushes to <code>{{.Request.HeadRef}}</code> move this request automatically. Repoint only to follow a different branch.</p>
+      {{else}}
+      <p class="muted">This request is pinned to a commit. Choose a branch to make it follow pushes.</p>
+      {{end}}
       {{if not .HeadBranches}}<p class="muted">Push a branch first.</p>{{end}}
       {{end}}
     </section>
@@ -210,6 +229,8 @@
     {{if .CanApprove}}
     <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="base" value="{{.Request.Base}}">
+      <input type="hidden" name="head" value="{{.Request.Head}}">
       <button class="success" type="submit">{{icon "check"}}Approve</button>
     </form>
     {{end}}

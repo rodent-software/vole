@@ -32,9 +32,11 @@ change request from a branch the account may push, and approve a change request.
 An untrusted contributor's Git writes are confined to
 `refs/heads/contrib/<name>/`; the pre-receive gate enforces the namespace,
 and CI for that branch does not run until a maintainer allows the exact tip. They are built by the same metadata writers the CLI uses, so
-the file format and its validation do not fork. Everything else still changes by
-pushing over SSH. Approvals, comments, and CI results belong to the account the
-credential resolved to, never to a name typed into a form.
+the file format and its validation do not fork. A change request opened from a
+branch follows it: after an accepted push, the server records the new tip as the
+request's head, so approvals of the old tip stop counting. Everything else still
+changes by pushing over SSH. Approvals, comments, and CI results belong to the
+account the credential resolved to, never to a name typed into a form.
 
 Vole does not require or check Git commit signatures. A signature would only
 repeat what the credential already established, and it cannot reliably prove who
@@ -83,8 +85,10 @@ runs/<run-id>/<attempt>/steps/<n>.md
 runs/<run-id>/<attempt>/artifacts/<name>
 ```
 
-People write the issue and request files. Vole writes the run records. All of it
-is checked when it is pushed.
+People write the issue and request files. Vole writes the run records and moves
+the head of a change request that follows a branch: post-receive derives the new
+head from the accepted ref and validates the request tree before committing it.
+Everything that is pushed is checked at the boundary.
 
 ## Why these choices
 

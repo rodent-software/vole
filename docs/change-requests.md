@@ -1,8 +1,9 @@
 # Change requests
 
 Review should not depend on a web session or a vendor. In Vole, a change request
-is a normal branch and a normal push. Vole ties each approval to an exact commit,
-so if the branch changes after approval, the approval no longer applies.
+is a normal branch and a normal push. A request opened from a branch follows that
+branch: every push moves the request's head, so an approval always names the exact
+commit it reviewed and a moved branch starts the review over.
 
 ## Files behind a request
 
@@ -38,19 +39,29 @@ vole change approve <id> --as <your-name>
 git push origin feature:refs/heads/main
 ```
 
-The request records the commit under review in `head:` and the branch it was opened
-from in `head_ref:`, and the request page, the request list and `vole change show`
-show both. The branch is a display hint, not part of the review: approvals, checks,
-the diff and the landing gate all name the commit, and when the branch moves past it
-the page says so instead of presenting the new tip as reviewed. A request opened
-from a bare commit id records no branch.
+The request records the branch it follows in `head_ref:` and the commit currently
+under review in `head:`. The request page, the request list and `vole change show`
+show both. After every accepted push, Vole moves `head:` to the new tip of the
+followed branch, so a fixup does not need a second command. Approvals and checks
+still name a commit: the approvals that named the old tip stop counting, and the new
+tip needs its own CI result. An approval is never carried silently to a commit nobody
+reviewed — the approver's form names the base and head it displayed, and the writer
+refuses if a push or a retarget moved either one in between.
+
+A request opened from a bare commit id records no branch and stays pinned to that
+commit. `vole change update <id> --head <branch>` makes an open request follow a
+branch (or a different one); `--head <commit>` pins it to one commit. The request
+page's **Repoint request** control does the same for a branch. Neither is needed
+after a normal push: the request already follows the branch it was opened from. A
+branch that is deleted leaves the last tip it saw in `head:` and the page says the
+branch is gone.
 
 Other commands:
 
 ```sh
 vole change list [--state open|closed]
 vole change show <id>
-vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]
+vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change close <id>
 vole change reopen <id>
 ```
@@ -58,6 +69,24 @@ vole change reopen <id>
 `vole change show <id>` also tells you whether the branch still merges, when the
 needed commits are available locally. If they are not, it says so rather than
 guessing.
+
+## Stacked requests
+
+A request may target another feature branch instead of `main`. Push the lower
+branch first, then open the upper request with `--base <lower-branch> --head
+<upper-branch>`. Its diff is only the upper change, not everything the lower branch
+adds as well.
+
+When the lower request lands, retarget the upper one:
+
+```sh
+vole change update <id> --base main
+```
+
+The request page's **Change base** control does the same. A new base changes the
+diff, and every approval named the old base, so the upper request needs a fresh
+review against the new base. Changing the base does not change the branch the
+request follows; pass `--head` as well only if the upper branch itself moved.
 
 ## Linking the issues it closes
 
@@ -90,11 +119,16 @@ its issues open.
 
 A protected branch only accepts an update if the new tip is the approved commit,
 or a merge of that commit with the current branch. That is why "merge, then push"
-works, but adding an extra commit after approval does not.
+works, but adding an extra commit after approval does not. Because a request follows
+its branch, pushing that extra commit moves the request's head and leaves the old
+approval naming a commit that is no longer the head.
 
 An approval can also be recorded from the request page in the browser when the
 signed-in account has maintain access. The approver is the session's account name, not
-a name from the page.
+a name from the page. The page's Approve form carries the base and head it
+displayed; if a push moved the branch, or the request was retargeted, before the form
+was submitted, the approval is refused and the approver sees the new target instead
+of approving it unseen.
 
 An approval is stored at `approvals/<account-name>.md`. Only the account named in
 that path can create, change, or remove it. `request.md` records the author's

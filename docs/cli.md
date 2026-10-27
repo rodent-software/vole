@@ -176,7 +176,7 @@ vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
-vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]
+vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change approve <id> [--as <account>]
 vole change close <id>
 vole change reopen <id>
@@ -186,7 +186,12 @@ vole change reopen <id>
 approval is only accepted from the account it names. `--closes` takes a full
 issue id (repeatable, comma lists accepted) and names the issues landing the
 request closes; it replaces the list on `update`, and `--no-closes` clears it.
-See [Change requests](change-requests.md).
+A request opened with `--head <branch>` follows that branch: a later push moves its
+head and invalidates the old approvals and checks. `--head <commit>` (or a tag)
+pins the request to that commit instead. `--base <branch>` on `update` retargets an
+open request, which is how a stacked request moves onto `main` after the branch
+below it lands; approvals named the old base and stop counting. See
+[Change requests](change-requests.md).
 
 ## Releases
 

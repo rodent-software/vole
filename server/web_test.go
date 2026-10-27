@@ -256,8 +256,8 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 		t.Fatalf("change show does not name the branch:\n%s", out)
 	}
 
-	// A branch that moves past the reviewed commit is still the branch the request
-	// came from, but the page must not present it as what is being reviewed.
+	// A push to the followed branch moves the request with it: the page shows the
+	// new tip as what would land, not the old one with a "branch moved" note.
 	if err := os.WriteFile(filepath.Join(feature, "readme.md"), []byte("v1\nfeature line\nand more\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -267,19 +267,36 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("fixup push: %s", errs)
 	}
+	second, _, err := runGit(t, feature, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second = strings.TrimSpace(second)
+	if second == head {
+		t.Fatalf("the fixup did not create a new tip")
+	}
+	record, _, err = runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"show", "refs/heads/vole:requests/"+id+"/request.md")
+	if err != nil {
+		t.Fatalf("read the followed request: %v", err)
+	}
+	if !strings.Contains(record, "head: "+second) {
+		t.Fatalf("the request did not follow the branch to %s:\n%s", second, record)
+	}
 	_, body = f.get("/r/" + f.repo + "/requests/" + id)
-	if !strings.Contains(body, "branch moved") || !strings.Contains(body, "/commit/"+head) {
-		t.Fatalf("a moved branch is not labelled, or the reviewed commit is gone:\n%s", body)
+	if !strings.Contains(body, "/commit/"+second) {
+		t.Fatalf("the page does not show the followed tip %s:\n%s", second, body)
 	}
 
-	// A branch that is gone is still the branch the request came from, and the page
-	// says so instead of dropping the name or pretending it can check it.
+	// A branch that is gone is still the branch the request follows, and the page
+	// says so instead of dropping the name; the last tip it saw stays the head.
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), ":refs/heads/feature"); err != nil {
 		t.Fatalf("delete branch: %s", errs)
 	}
 	_, body = f.get("/r/" + f.repo + "/requests/" + id)
-	if !strings.Contains(body, "branch deleted") || !strings.Contains(body, ">feature</code>") {
-		t.Fatalf("a deleted branch is not labelled, or its name is gone:\n%s", body)
+	if !strings.Contains(body, "branch deleted") || !strings.Contains(body, ">feature</code>") ||
+		!strings.Contains(body, "/commit/"+second) {
+		t.Fatalf("a deleted branch is not labelled, or its last head is gone:\n%s", body)
 	}
 
 	// A raw commit is a head with no branch behind it.

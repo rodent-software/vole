@@ -587,8 +587,12 @@ func reject(w io.Writer, format string, args ...any) {
 // Nothing here may fail the push. A push that landed is done, and a full disk must not
 // turn it into an error the client reports as a rejected update.
 func PostReceive(cfg Config) int {
+	if cfg.Out == nil {
+		cfg.Out = io.Discard
+	}
 	repo := repoNameFromDir(cfg.RepoDir)
-	who := strings.TrimSpace(cfg.Actor)
+	actor := strings.TrimSpace(cfg.Actor)
+	who := actor
 	if who == "" {
 		who = "unknown"
 	}
@@ -601,6 +605,23 @@ func PostReceive(cfg Config) int {
 		old, next, ref := fields[0], fields[1], fields[2]
 		auditLine(cfg.AuditPath, fmt.Sprintf("push %s %s -> %s by %s in %s",
 			ref, shortOrNone(old), shortOrNone(next), who, repo))
+		// A change request opened from a branch follows it: the push that just moved
+		// the ref moves the request's head in the same breath. It runs here, after the
+		// ref update, because the new tip is the event; pre-receive could only guess.
+		// Nothing about this may fail the push, and a sync that does not happen leaves
+		// the previous (already reviewed) head in place rather than approving new work.
+		if strings.HasPrefix(ref, "refs/heads/") && ref != metadata.Ref &&
+			next != "" && next != git.ZeroSHA && actor != "" {
+			branch := strings.TrimPrefix(ref, "refs/heads/")
+			n, err := metadata.SyncBranchHead(git.Open(cfg.RepoDir), branch, next, actor)
+			switch {
+			case err != nil:
+				fmt.Fprintf(cfg.Out, "vole: could not move requests following %s: %v\n", branch, err)
+			case n > 0:
+				auditLine(cfg.AuditPath, fmt.Sprintf("request-follow %s -> %s by %s in %s (%d request(s))",
+					ref, shortOrNone(next), actor, repo, n))
+			}
+		}
 		if cfg.SpoolDir == "" {
 			continue
 		}
