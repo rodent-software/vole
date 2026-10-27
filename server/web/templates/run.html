@@ -5,10 +5,11 @@
   <div class="page-head-main">
     <h1>Run · {{.Run.Job}}</h1>
     <p class="page-sub">
-      {{.Run.Workflow}} · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}} at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
-      · {{.Run.Status}}{{if eq .Run.Status "failed"}} (exit {{.Run.ExitCode}}){{end}}
+      <span class="status {{.Run.Status}}">{{.Run.Status}}</span>
+      · {{.Run.Workflow}}
+      · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}}
+      at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
       · attempt {{.Run.Attempts}}
-      · {{since .Run.Created.Unix}}
     </p>
   </div>
   {{if or .CanCancel .CanRerun}}
@@ -24,13 +25,90 @@
   </div>
   {{end}}
 </div>
+
+<div class="run-summary">
+  <div class="card">
+    <span class="run-summary-label">{{icon "history"}}Duration</span>
+    {{if .Run.Started.IsZero}}
+    <strong>{{duration .Wait}}</strong>
+    <span class="status-note">{{if eq .Run.Status "queued"}}waiting for a runner{{else}}queued{{end}}</span>
+    {{else}}
+    <strong>{{duration .Duration}}</strong>
+    <span class="status-note">{{if .Run.Finished.IsZero}}running now{{else}}finished {{since .Run.Finished.Unix}}{{end}}</span>
+    {{end}}
+  </div>
+  <div class="card">
+    <span class="run-summary-label">{{icon "history"}}Queue wait</span>
+    <strong>{{duration .Wait}}</strong>
+    <span class="status-note">{{if .Run.Started.IsZero}}so far{{else}}before the first runner leased it{{end}}</span>
+  </div>
+  <div class="card">
+    <span class="run-summary-label">{{icon "server"}}Environment</span>
+    {{if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
+    <span class="status-note">{{if .Run.Image}}<code>{{if .Run.ImageFile}}{{.Run.ImageFile}}{{else}}{{.Run.Image}}{{end}}</code>{{if .Run.Runtime}} via {{.Run.Runtime}}{{end}}{{else}}no image recorded{{end}}</span>
+  </div>
+  <div class="card">
+    <span class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</span>
+    <strong><a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
+    <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
+  </div>
+</div>
+
 {{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}{{if .Run.Image}} · in {{if .Run.ImageFile}}image-file <code>{{.Run.ImageFile}}</code> ({{short .Run.ImageSHA}}){{else}}<code>{{.Run.Image}}</code>{{end}} via {{.Run.Runtime}}{{end}}</p>{{end}}
 {{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong>{{if .Attestation.CommitID}} · <a href="/r/{{.Name}}/commit/{{.Attestation.CommitID}}">the commit that records it</a>{{end}} · the instance accepted this from that account's key at the push boundary, and logged it</p>{{end}}
 {{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
-{{if .HasLog}}<p><a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">log</a>{{if gt (len .Logs) 1}} · by attempt:
-{{range .Logs}}<a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{.Attempt}}</a> {{end}}{{end}}</p>{{end}}
 
-<h2>Artifacts</h2>
+<h2>{{icon "list"}}Steps</h2>
+{{if .Steps}}
+<div class="panel run-steps">
+<table>
+  <thead>
+    <tr><th>#</th><th>Step</th><th>Result</th><th>Duration</th><th>Log</th></tr>
+  </thead>
+  <tbody>
+  {{range .Steps}}
+  <tr>
+    <td class="fit muted">{{.Number}}</td>
+    <td>{{.Name}}</td>
+    <td class="fit"><span class="status {{.Status}}">{{.Label}}</span></td>
+    <td class="nowrap">{{if .Duration}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{if .LogURL}}<a href="{{.LogURL}}">open</a>{{else}}<span class="muted">—</span>{{end}}</td>
+  </tr>
+  {{if .LogURL}}
+  <tr class="run-step-log">
+    <td></td>
+    <td colspan="4">
+      <details class="run-log" hx-get="{{.LogURL}}" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent">
+        <summary>{{icon "terminal"}}Show step log</summary>
+        <pre class="run-log-text"></pre>
+      </details>
+    </td>
+  </tr>
+  {{end}}
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">This run has no steps recorded.</p>
+{{end}}
+
+<h2>{{icon "terminal"}}Logs</h2>
+{{if .HasLog}}
+<div class="run-logbar">
+  <span class="muted">{{bytes .LogBytes}} archived log{{if gt (len .Logs) 1}} · {{len .Logs}} attempts{{end}}</span>
+  <a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">Open full log</a>
+  {{if gt (len .Logs) 1}}{{range .Logs}}<a class="chip" href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}{{end}}
+</div>
+<details class="run-log" hx-get="/r/{{.Name}}/runs/{{.Run.ID}}/log" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent">
+  <summary>{{icon "terminal"}}Show the full job log</summary>
+  <pre class="run-log-text"></pre>
+</details>
+{{else}}
+<p class="muted">No log was archived for this run.</p>
+{{end}}
+
+<h2>{{icon "hard-drive"}}Artifacts</h2>
 {{if .Artifacts}}
 <table>
   <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>

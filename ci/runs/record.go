@@ -4,6 +4,7 @@ package runs
 //
 //	runs/<run id>/<attempt>/record.md           the result: what ran, what it exited
 //	runs/<run id>/<attempt>/log                 pointer to the archived log (optional)
+//	runs/<run id>/<attempt>/steps/<n>.md        one step's timing and log range (optional)
 //	runs/<run id>/<attempt>/artifacts/<name>    pointer per published file
 //
 // The commit that adds it is signed by the runner with its SSH key, and that
@@ -23,6 +24,8 @@ package runs
 // The log and artifacts are ordinary LFS pointer files, which is what makes them
 // work without new machinery: the sweep already marks them and `pre-receive` pointer
 // hygiene already fails a push whose pointer names an object the store does not have.
+// Step files are small plain metadata files, not pointers: they describe the
+// attempt's one archived log rather than standing in for another object.
 
 import (
 	"fmt"
@@ -43,8 +46,33 @@ const Dir = "runs"
 const (
 	recordFile   = "record.md"
 	logFile      = "log"
+	stepsDir     = "steps"
 	artifactsDir = "artifacts"
 )
+
+// StepResult is what one step did inside an attempt: when it ran, how long it took,
+// how it exited, and where its output starts in the attempt's log. The log is one
+// object per attempt, so a step's log is a byte range in it rather than a second
+// upload. Old records have no step files; the fields are optional for exactly that
+// reason, because a record is never rewritten.
+type StepResult struct {
+	Name     string
+	Started  time.Time
+	Finished time.Time
+	Exit     int
+	// LogOffset and LogSize locate the step's output in the attempt's log. A
+	// zero LogSize means no output was captured for this step.
+	LogOffset int64
+	LogSize   int64
+}
+
+// Duration is how long the step took, zero when the record did not capture timing.
+func (s StepResult) Duration() time.Duration {
+	if s.Started.IsZero() || s.Finished.IsZero() || s.Finished.Before(s.Started) {
+		return 0
+	}
+	return s.Finished.Sub(s.Started)
+}
 
 // Record is one finished attempt: what ran, what came of it, who says so.
 type Record struct {
@@ -87,6 +115,9 @@ type Record struct {
 	Runtime   string
 	// Log is nil when the attempt produced no log — an empty log is not uploaded.
 	Log *lfs.Pointer
+	// Steps are the steps that ran, in order. It is empty on records written
+	// before step timing was recorded.
+	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
 	// Commit is the signed commit carrying the record: the newest commit that touched
@@ -145,6 +176,20 @@ func (r Record) Files() (map[string][]byte, error) {
 	if r.Log != nil {
 		files[base+"/"+logFile] = lfs.Pointer{OID: r.Log.OID, Size: r.Log.Size}.Encode()
 	}
+	for i, step := range r.Steps {
+		doc := metadata.NewDoc()
+		doc.Text("name", step.Name)
+		doc.Word("started", step.Started.UTC().Format(time.RFC3339Nano))
+		doc.Word("finished", step.Finished.UTC().Format(time.RFC3339Nano))
+		doc.Word("exit", strconv.Itoa(step.Exit))
+		doc.Word("log_offset", strconv.FormatInt(step.LogOffset, 10))
+		doc.Word("log_size", strconv.FormatInt(step.LogSize, 10))
+		data, err := doc.Bytes("")
+		if err != nil {
+			return nil, err
+		}
+		files[base+"/"+stepsDir+"/"+strconv.Itoa(i+1)+".md"] = data
+	}
 	for _, a := range r.Artifacts {
 		files[base+"/"+artifactsDir+"/"+a.Name] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
 	}
@@ -177,6 +222,31 @@ func (r Record) Validate() error {
 	}
 	if r.Log != nil && !lfs.ValidOID(r.Log.OID) {
 		return fmt.Errorf("runs: log %q is not a sha256 object id", r.Log.OID)
+	}
+	var previousEnd int64
+	for i, step := range r.Steps {
+		where := fmt.Sprintf("step %d", i+1)
+		switch {
+		case strings.TrimSpace(step.Name) == "":
+			return fmt.Errorf("runs: %s has no name", where)
+		case metadata.ValidText(step.Name) != nil:
+			return fmt.Errorf("runs: %s name is not one line of text", where)
+		case step.Started.IsZero() || step.Finished.IsZero():
+			return fmt.Errorf("runs: %s has no start or finish time", where)
+		case step.Finished.Before(step.Started):
+			return fmt.Errorf("runs: %s finished before it started", where)
+		case step.LogOffset < 0 || step.LogSize < 0:
+			return fmt.Errorf("runs: %s has a negative log range", where)
+		case step.LogSize > 0 && r.Log == nil:
+			return fmt.Errorf("runs: %s names log bytes but the record has no log", where)
+		case step.LogSize > 0 && step.LogOffset < previousEnd:
+			return fmt.Errorf("runs: %s overlaps the step before it", where)
+		case step.LogSize > 0 && step.LogOffset+step.LogSize > r.Log.Size:
+			return fmt.Errorf("runs: %s log range is past the end of the log", where)
+		}
+		if step.LogSize > 0 {
+			previousEnd = step.LogOffset + step.LogSize
+		}
 	}
 	seen := map[string]bool{}
 	for _, a := range r.Artifacts {
@@ -211,6 +281,16 @@ func (r Record) Same(o Record) bool {
 		return false
 	case r.Log.OID != o.Log.OID || r.Log.Size != o.Log.Size:
 		return false
+	}
+	if len(r.Steps) != len(o.Steps) {
+		return false
+	}
+	for i := range r.Steps {
+		a, b := r.Steps[i], o.Steps[i]
+		if a.Name != b.Name || a.Exit != b.Exit || a.LogOffset != b.LogOffset ||
+			a.LogSize != b.LogSize || !a.Started.Equal(b.Started) || !a.Finished.Equal(b.Finished) {
+			return false
+		}
 	}
 	if len(r.Artifacts) != len(o.Artifacts) {
 		return false
@@ -455,6 +535,66 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 		}
 		rec.Log = &p
 	}
+	type indexedStep struct {
+		index int
+		sha   string
+	}
+	var stepBlobs []indexedStep
+	for rest, sha := range found.blobs {
+		name, ok := strings.CutPrefix(rest, stepsDir+"/")
+		if !ok {
+			continue
+		}
+		number, ok := strings.CutSuffix(name, ".md")
+		if !ok {
+			return nil, fmt.Errorf("%s/%s is not a step file", stepsDir, name)
+		}
+		index, err := strconv.Atoi(number)
+		if err != nil || index < 1 {
+			return nil, fmt.Errorf("%s/%s is not a step number", stepsDir, name)
+		}
+		stepBlobs = append(stepBlobs, indexedStep{index: index, sha: sha})
+	}
+	sort.Slice(stepBlobs, func(i, j int) bool { return stepBlobs[i].index < stepBlobs[j].index })
+	for i, foundStep := range stepBlobs {
+		if foundStep.index != i+1 {
+			return nil, fmt.Errorf("%s: step numbers must run from 1 without gaps", stepsDir)
+		}
+		blob, err := g.BlobBySHA(foundStep.sha)
+		if err != nil {
+			return nil, err
+		}
+		head, body, err := metadata.Split(blob)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%d.md: %w", stepsDir, foundStep.index, err)
+		}
+		if strings.TrimSpace(body) != "" {
+			return nil, fmt.Errorf("%s/%d.md: a step file has no body", stepsDir, foundStep.index)
+		}
+		var doc struct {
+			Name      string `yaml:"name"`
+			Started   string `yaml:"started"`
+			Finished  string `yaml:"finished"`
+			Exit      int    `yaml:"exit"`
+			LogOffset int64  `yaml:"log_offset"`
+			LogSize   int64  `yaml:"log_size"`
+		}
+		if err := metadata.Decode(head, &doc); err != nil {
+			return nil, fmt.Errorf("%s/%d.md: %w", stepsDir, foundStep.index, err)
+		}
+		started, err := time.Parse(time.RFC3339Nano, doc.Started)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%d.md: started: %w", stepsDir, foundStep.index, err)
+		}
+		finished, err := time.Parse(time.RFC3339Nano, doc.Finished)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%d.md: finished: %w", stepsDir, foundStep.index, err)
+		}
+		rec.Steps = append(rec.Steps, StepResult{
+			Name: doc.Name, Started: started, Finished: finished, Exit: doc.Exit,
+			LogOffset: doc.LogOffset, LogSize: doc.LogSize,
+		})
+	}
 	for rest, sha := range found.blobs {
 		name, ok := strings.CutPrefix(rest, artifactsDir+"/")
 		if !ok {
@@ -549,7 +689,7 @@ func CheckPush(g *git.Repo, old, new string) (added []Record, problems []string,
 		runID, attempt, _, ok := splitRecordPath(ch.Path)
 		if !ok {
 			problems = append(problems, fmt.Sprintf(
-				"%s: a run record lives at %s/<run id>/<attempt>/{record.md,log,artifacts/…}",
+				"%s: a run record lives at %s/<run id>/<attempt>/{record.md,log,steps/…,artifacts/…}",
 				ch.Path, Dir))
 			continue
 		}
@@ -558,6 +698,17 @@ func CheckPush(g *git.Repo, old, new string) (added []Record, problems []string,
 				"%s: a run record is never rewritten or deleted; a new result gets a new attempt",
 				ch.Path))
 			continue
+		}
+		// Adding a step file or an artifact pointer to an attempt that already has a
+		// record would change what the signed commit said without changing the commit.
+		// The record is append-only at the attempt boundary, not merely at record.md.
+		if old != "" && old != git.ZeroSHA {
+			if existing, err := RecordAt(g, old, runID, attempt); err == nil && existing != nil {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s already has a record; a run record is never rewritten or deleted",
+					ch.Path, RecordPath(runID, attempt)))
+				continue
+			}
 		}
 		k := recordKey{runID, attempt}
 		if seen[k] {

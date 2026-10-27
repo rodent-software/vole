@@ -467,14 +467,14 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		// A run queued before images were required has no environment to start.
 		// Fail it with a record rather than guessing at the host.
 		fmt.Fprintf(log, "\nthis run has no image; re-queue it from a workflow that declares image or image-file\n")
-		s.finish(remote, co, job, log, 1, nil, nil, box)
+		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
 		return
 	}
 	fail := func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, co, job, log, 1, nil, nil, box)
+		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
 	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.Runtime)
@@ -520,21 +520,34 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 	}()
 
+	steps := make([]runs.StepResult, 0, len(job.Steps))
 	for _, step := range job.Steps {
+		// The step's section of the log starts at its header, so a reader can open
+		// one step without holding the image build that ran before it.
+		logStart := int64(log.Len())
+		started := time.Now().UTC()
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
 		code, chunk, lost := s.execStep(job.ID, sandbox, step, lease)
 		log.WriteString(chunk)
+		result := runs.StepResult{
+			Name: step.Name, Started: started, Finished: time.Now().UTC(), Exit: code,
+			LogOffset: logStart, LogSize: int64(log.Len()) - logStart,
+		}
 		if lost {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
 			return // no finish: the queue already gave it to somebody else
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
+			result.LogSize = int64(log.Len()) - logStart
+			result.Finished = time.Now().UTC()
+			steps = append(steps, result)
 			sandbox.Stop()
 			sandbox = nil
-			s.finish(remote, co, job, log, code, nil, nil, box)
+			s.finish(remote, co, job, log, code, steps, nil, nil, box)
 			return
 		}
+		steps = append(steps, result)
 	}
 	// The steps are done. Stop the container before reading artifacts or deploying a
 	// site, so a process the workflow left in the background cannot change the files
@@ -558,7 +571,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, co, job, log, 0, arts, releaseArts, box)
+	s.finish(remote, co, job, log, 0, steps, arts, releaseArts, box)
 }
 
 // cacheFor returns the mount for one job's cache, or nothing when the runner has
@@ -596,10 +609,17 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record that cannot be
 // pushed is not reported at all, because there is nothing for the server to read.
-func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, arts, releaseArts []runnerArtifact, box runnerBox) {
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
 	oid, size, err := uploadLog(remote, job.Repo, log.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
+	}
+	if oid == "" {
+		// The step ranges describe bytes in a log this attempt does not have. Keep
+		// the timings, which are still true, and drop the claims about the log.
+		for i := range steps {
+			steps[i].LogOffset, steps[i].LogSize = 0, 0
+		}
 	}
 	artifacts := make([]runs.Artifact, 0, len(arts))
 	for _, a := range arts {
@@ -609,7 +629,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
-		Signer: s.name, Artifacts: artifacts,
+		Signer: s.name, Steps: steps, Artifacts: artifacts,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess
 		// and a platform quirk for a fact the binary already knows.
@@ -902,7 +922,8 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 
 // logBuffer collects a step's output. It is a sync buffer because os/exec copies
 // stdout and stderr in separate goroutines. Nothing is shipped while the step runs:
-// the whole log is uploaded once, when the attempt is over.
+// the whole attempt's log is uploaded once, when the attempt is over, and the step
+// records byte ranges into it rather than uploading a second object.
 type logBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder

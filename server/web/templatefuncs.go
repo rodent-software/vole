@@ -25,12 +25,13 @@ func (w *Web) templateFuncs() template.FuncMap {
 	return template.FuncMap{
 		// Formatting. `since` takes a Unix second so a template does not have to
 		// convert; `short` and `bytes` are the same renderings the CLI uses.
-		"since":  humanSince,
-		"short":  format.SHA,
-		"bytes":  format.Bytes,
-		"credid": identity.CredentialIDString,
-		"inc":    func(i int) int { return i + 1 },
-		"join":   strings.Join,
+		"since":    humanSince,
+		"short":    format.SHA,
+		"bytes":    format.Bytes,
+		"duration": format.Duration,
+		"credid":   identity.CredentialIDString,
+		"inc":      func(i int) int { return i + 1 },
+		"join":     strings.Join,
 
 		// Escaping. They are not interchangeable: `esc` escapes a whole value
 		// (a ref or a query value, where a "/" becomes a segment separator),

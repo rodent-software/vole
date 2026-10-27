@@ -124,6 +124,42 @@ type Run struct {
 	Runtime string
 }
 
+// Duration is the wall-clock time from the first lease to the finish. A queued run
+// has no duration yet; a running one is measured to now so a page can show that it
+// is still going rather than a stale zero.
+func (r *Run) Duration() time.Duration {
+	if r.Started.IsZero() {
+		return 0
+	}
+	end := r.Finished
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	if end.Before(r.Started) {
+		return 0
+	}
+	return end.Sub(r.Started)
+}
+
+// Wait is the time between enqueue and the first lease. A queued run is measured to
+// now, because "waiting for a runner" is the useful number while it waits.
+func (r *Run) Wait() time.Duration {
+	if r.Created.IsZero() {
+		return 0
+	}
+	end := r.Started
+	if end.IsZero() {
+		end = r.Finished
+	}
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	if end.Before(r.Created) {
+		return 0
+	}
+	return end.Sub(r.Created)
+}
+
 type Store struct {
 	db *sql.DB
 	// work is closed and replaced whenever a run may have become available, so an

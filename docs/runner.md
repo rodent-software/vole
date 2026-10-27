@@ -186,14 +186,23 @@ push identifies the runner, and `data/audit.log` records the decision.
 ## Logs
 
 The runner uploads the log before reporting the exit code. Vole does not stream
-logs: a log assembled by the server would not be the runner's own record.
+live output while a step runs: a log assembled by the server would not be the
+runner's own record. Once the attempt finishes, the archived object is served
+directly and supports range requests, so the page does not read a large log into
+memory.
+
+The record also names each step's byte range in that one log, so the run page can
+show a step's output without downloading the image build and other steps. Step
+timing is recorded beside the range.
 
 ```text
 /r/<repo>/runs/<id>/log             # latest attempt
 /r/<repo>/runs/<id>/log?attempt=N   # a particular retry
+/r/<repo>/runs/<id>/log?step=N      # one step inside that attempt
 ```
 
-If a runner is killed, its attempt has no log.
+If a runner is killed, its attempt has no log. A record written before step
+timing existed still opens; it simply has no step ranges to show.
 
 ## Scheduling and the queue
 

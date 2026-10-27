@@ -71,7 +71,8 @@ The request page has three tabs. **Conversation** holds the description,
 discussion, approvals and checks. **Files** is the review surface: a tree of the
 changed files beside the selected file's diff, with line comments and their
 composer in place. **Runs** lists the workflow results recorded for the head
-commit, with links to the run pages and logs.
+commit, with each run's duration and attempts, and links to the run page, step
+logs and full log.
 
 Together they show:
 

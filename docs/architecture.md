@@ -77,7 +77,10 @@ requests/<ulid>/request.md
 requests/<ulid>/comments/<ulid>.md
 requests/<ulid>/approvals/<account-name>.md
 releases/<tag>/<artifact>
-runs/<run-id>/<attempt>/...
+runs/<run-id>/<attempt>/record.md
+runs/<run-id>/<attempt>/log
+runs/<run-id>/<attempt>/steps/<n>.md
+runs/<run-id>/<attempt>/artifacts/<name>
 ```
 
 People write the issue and request files. Vole writes the run records. All of it

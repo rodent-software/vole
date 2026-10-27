@@ -46,7 +46,13 @@ func testRecord(t *testing.T) Record {
 		Image:       "golang:1.27@sha256:" + strings.Repeat("f", 64),
 		Runtime:     "podman",
 		Log:         &lfs.Pointer{OID: strings.Repeat("d", 64), Size: 128},
-		Artifacts:   []Artifact{{Name: "tool-linux", OID: strings.Repeat("e", 64), Size: 4096}},
+		Steps: []StepResult{{
+			Name:     "build",
+			Started:  time.Date(2026, 10, 23, 11, 55, 0, 0, time.UTC),
+			Finished: time.Date(2026, 10, 23, 11, 59, 0, 0, time.UTC),
+			Exit:     0, LogOffset: 12, LogSize: 100,
+		}},
+		Artifacts: []Artifact{{Name: "tool-linux", OID: strings.Repeat("e", 64), Size: 4096}},
 	}
 }
 
@@ -90,6 +96,7 @@ func TestRecordRoundTripsThroughItsCommit(t *testing.T) {
 	for _, want := range []string{
 		"runs/01M5MSC3V6Z0Y8Q0R0S0T0V0W0/2/record.md",
 		"runs/01M5MSC3V6Z0Y8Q0R0S0T0V0W0/2/log",
+		"runs/01M5MSC3V6Z0Y8Q0R0S0T0V0W0/2/steps/1.md",
 		"runs/01M5MSC3V6Z0Y8Q0R0S0T0V0W0/2/artifacts/tool-linux",
 	} {
 		if !names[want] {
@@ -241,6 +248,31 @@ func TestCheckPushIsAppendOnly(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(problems, " "), "never rewritten or deleted") {
 		t.Fatalf("problems = %v", problems)
+	}
+
+	// Adding a step file to an attempt that already has a record would change what
+	// the signed record says without changing the signed commit. The attempt, not
+	// just record.md, is append-only.
+	files, err = g.FlatTree(commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["runs/01M5MSC3V6Z0Y8Q0R0S0T0V0W0/2/steps/2.md"] = []byte(
+		"---\nname: \"extra\"\nstarted: 2026-10-23T11:59:00Z\nfinished: 2026-10-23T11:59:01Z\nexit: 0\nlog_offset: 100\nlog_size: 1\n---\n")
+	tree, err = git.WriteFlatTree(g, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepAdded, err := g.CommitTreeAs(tree, commit, "runs: claim another step", "keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, problems, err = CheckPush(g, commit, stepAdded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(added) != 0 || !strings.Contains(strings.Join(problems, " "), "already has a record") {
+		t.Fatalf("a step added to an existing record was accepted: added %d, problems %v", len(added), problems)
 	}
 }
 

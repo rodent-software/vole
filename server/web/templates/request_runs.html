@@ -15,7 +15,7 @@
     <div class="panel">
       <table>
         <thead>
-          <tr><th>Status</th><th>Job</th><th>Attempts</th><th>Age</th><th></th></tr>
+          <tr><th>Status</th><th>Job</th><th>Attempts</th><th>Duration</th><th>Age</th><th></th></tr>
         </thead>
         <tbody>
         {{range .Runs}}
@@ -23,6 +23,7 @@
           <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
           <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
           <td class="muted">{{.Attempts}}</td>
+          <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="muted nowrap">{{since .Created.Unix}}</td>
           <td>{{if or .LogOID .Log}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
         </tr>

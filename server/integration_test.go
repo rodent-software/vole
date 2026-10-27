@@ -2836,9 +2836,40 @@ jobs:
 	if rec.Log == nil || rec.Log.OID != done.LogOID || rec.Exit != 0 || rec.Job != done.Job {
 		t.Fatalf("the record does not describe the run: %+v", rec)
 	}
+	// The runner also records what each step did and where its output lives in the
+	// archived log. A step range is a slice of the same bytes, not a second upload.
+	if len(rec.Steps) != 1 || rec.Steps[0].Name != "say hello" {
+		t.Fatalf("the record does not describe the step: %+v", rec.Steps)
+	}
+	if rec.Steps[0].LogSize == 0 || rec.Steps[0].Duration() <= 0 {
+		t.Fatalf("the step has no timing or log range: %+v", rec.Steps[0])
+	}
+	code, stepLog := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log?step=1")
+	if code != 200 || !strings.Contains(stepLog, "hello from the runner") {
+		t.Fatalf("step log = %d, body:\n%s", code, stepLog)
+	}
+	if len(stepLog) >= len(body) {
+		t.Fatalf("step log is %d bytes, no smaller than the whole %d-byte log", len(stepLog), len(body))
+	}
+	// The archived object is served directly, so a range request works without the
+	// server reading the whole log.
+	req, err := http.NewRequest(http.MethodGet, f.http.URL+"/r/"+f.repo+"/runs/"+done.ID+"/log", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-3")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") == "" {
+		t.Fatalf("range request = %d, Content-Range %q", resp.StatusCode, resp.Header.Get("Content-Range"))
+	}
 	// Attribution is the boundary's, and the page says who it accepted the result from.
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") {
-		t.Fatalf("the run page does not say who reported the result:\n%s", page)
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
+		!strings.Contains(page, "say hello") || !strings.Contains(page, "?step=1") {
+		t.Fatalf("the run page does not show the result, the step, or its log link:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)

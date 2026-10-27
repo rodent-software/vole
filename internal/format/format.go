@@ -4,7 +4,10 @@
 // web UI and hook messages, not part of the API a developer embeds.
 package format
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Bytes renders a byte count in binary units ("1.4 MiB").
 func Bytes(n int64) string {
@@ -42,4 +45,36 @@ func ID(s string) string {
 		return s[:8]
 	}
 	return s
+}
+
+// Duration renders a non-negative duration in the compact form the web UI uses:
+// seconds for short work, minutes and hours once it matters. Sub-second work is
+// milliseconds, because a step that finished instantly should not read as "0s".
+func Duration(d time.Duration) string {
+	if d <= 0 {
+		return "0s"
+	}
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Milliseconds())
+	}
+	d = d.Round(time.Second)
+	h := d / time.Hour
+	d -= h * time.Hour
+	m := d / time.Minute
+	d -= m * time.Minute
+	s := d / time.Second
+	switch {
+	case h > 0 && m == 0 && s == 0:
+		return fmt.Sprintf("%dh", h)
+	case h > 0 && s == 0:
+		return fmt.Sprintf("%dh %dm", h, m)
+	case h > 0:
+		return fmt.Sprintf("%dh %dm %ds", h, m, s)
+	case m > 0 && s == 0:
+		return fmt.Sprintf("%dm", m)
+	case m > 0:
+		return fmt.Sprintf("%dm %ds", m, s)
+	default:
+		return fmt.Sprintf("%ds", s)
+	}
 }

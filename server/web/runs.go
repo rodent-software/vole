@@ -10,12 +10,21 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/metadata"
 )
 
 // RunLog serves GET /r/<name>/runs/<id>/log.
+//
+// The response is the runner's archived text, streamed from the object store rather
+// than read into the page. ?attempt=N opens one attempt and ?step=N opens one step's
+// byte range inside that attempt, which is what lets the page show a step log without
+// downloading the whole build. http.ServeContent adds Range support, so a huge log can
+// be resumed or partially fetched.
 func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -37,43 +46,143 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Logger("run log %s: attempts: %v", run.ID, err)
 	}
-	oid := run.LogOID
+	wantAttempt := 0
 	if v := r.URL.Query().Get("attempt"); v != "" {
-		want := 0
-		fmt.Sscanf(v, "%d", &want)
-		oid = ""
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			w.notFound(rw, r)
+			return
+		}
+		wantAttempt = n
+	}
+	oid, attempt := "", 0
+	if wantAttempt != 0 {
 		for _, l := range logs {
-			if l.Attempt == want {
-				oid = l.OID
+			if l.Attempt == wantAttempt {
+				oid, attempt = l.OID, l.Attempt
 			}
 		}
 		if oid == "" {
 			w.notFound(rw, r)
 			return
 		}
+	} else if len(logs) > 0 {
+		last := logs[len(logs)-1]
+		oid, attempt = last.OID, last.Attempt
+	} else if run.LogOID != "" {
+		// Rows written before run_logs still name a single archived object.
+		oid, attempt = run.LogOID, run.Attempts
 	}
 
-	text := run.Log
-	if oid != "" && w.LFS != nil {
-		f, _, err := w.LFS.Open(m.Name, oid)
+	var source io.ReaderAt
+	var size int64
+	if oid != "" {
+		if w.LFS == nil {
+			w.notFound(rw, r)
+			return
+		}
+		f, n, err := w.LFS.Open(m.Name, oid)
 		if err != nil {
 			w.Logger("run log %s: read object: %v", run.ID, err)
 			w.serverError(rw, r, "log object is missing from the store: "+err.Error())
 			return
 		}
 		defer f.Close()
-		b, err := io.ReadAll(io.LimitReader(f, 1<<20))
-		if err != nil {
-			w.Logger("run log %s: %v", run.ID, err)
-			w.serverError(rw, r, "cannot read the log: "+err.Error())
+		source, size = f, n
+	} else if run.Log != "" {
+		// The queue kept a copy before logs were archived as objects. It is still
+		// the runner's bytes, so serve them rather than pretending the log is gone.
+		source, size = strings.NewReader(run.Log), int64(len(run.Log))
+	} else {
+		w.notFound(rw, r)
+		return
+	}
+
+	offset, length := int64(0), size
+	if v := r.URL.Query().Get("step"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || attempt == 0 {
+			w.notFound(rw, r)
 			return
 		}
-		text = string(b)
+		rec, err := runs.RecordAt(m.Git(), metadata.Ref, run.ID, attempt)
+		if err != nil || rec == nil || n > len(rec.Steps) {
+			w.notFound(rw, r)
+			return
+		}
+		step := rec.Steps[n-1]
+		if step.LogSize <= 0 || step.LogOffset < 0 || step.LogOffset+step.LogSize > size {
+			w.notFound(rw, r)
+			return
+		}
+		offset, length = step.LogOffset, step.LogSize
 	}
 
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	io.WriteString(rw, text)
+	mod := run.Finished
+	if mod.IsZero() {
+		mod = run.Created
+	}
+	http.ServeContent(rw, r, "log", mod, io.NewSectionReader(source, offset, length))
+}
+
+// runStepView is one row of the run page's step table. A record carries the steps
+// that actually ran; the definitions pinned on the run fill in the ones that did not,
+// so a failed build still shows the rest of the plan.
+type runStepView struct {
+	Number   int
+	Name     string
+	Status   string
+	Label    string
+	Duration time.Duration
+	LogURL   string
+}
+
+func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
+	var out []runStepView
+	if rec != nil {
+		for i := range rec.Steps {
+			step := rec.Steps[i]
+			status, label := "success", "ok"
+			if step.Exit != 0 {
+				status, label = "failed", fmt.Sprintf("exit %d", step.Exit)
+			}
+			v := runStepView{
+				Number: i + 1, Name: step.Name, Status: status,
+				Label: label, Duration: step.Duration(),
+			}
+			if rec.Log != nil && step.LogSize > 0 {
+				v.LogURL = fmt.Sprintf("/r/%s/runs/%s/log?step=%d", repo, run.ID, i+1)
+			}
+			out = append(out, v)
+		}
+		for i := len(rec.Steps); i < len(run.Steps); i++ {
+			label := "not run"
+			if run.Status == runs.StatusRunning {
+				label = "pending"
+			}
+			out = append(out, runStepView{
+				Number: i + 1, Name: run.Steps[i].Name, Status: "canceled", Label: label,
+			})
+		}
+		return out
+	}
+	for i := range run.Steps {
+		status, label := "canceled", "not reported"
+		switch run.Status {
+		case runs.StatusQueued:
+			status, label = "queued", "queued"
+		case runs.StatusRunning:
+			status, label = "running", "running"
+		case runs.StatusCanceled:
+			status, label = "canceled", "not run"
+		}
+		out = append(out, runStepView{
+			Number: i + 1, Name: run.Steps[i].Name, Status: status, Label: label,
+		})
+	}
+	return out
 }
 
 // RunPage shows one run: what it ran, how it ended, its log and the files it
@@ -113,6 +222,13 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if att != nil {
 		signer = w.who(att.Signer)
 	}
+	// The record is where the step timings and per-step log ranges live. Reading it
+	// here is deliberate: a run page is one page, not a list, and the queue row does
+	// not need a second derived table just to describe an attempt.
+	rec, recErr := runs.ReadRecord(m.Git(), metadata.Ref, run.ID)
+	if recErr != nil {
+		w.Logger("run page %s: record: %v", run.ID, recErr)
+	}
 	// Whether this result counts as a check, by the same rule the gate applies. The
 	// page is where somebody asks why a green run is not gating a branch, so the
 	// answer belongs here rather than only in a refusal at push time.
@@ -136,10 +252,31 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if pr := w.principal(r); pr != nil && ac != nil {
 		canManage = ac.CanTriage(pr.account.Name)
 	}
+	// Total time is from the first lease to the runner's own finish when a record
+	// exists, rather than to the moment the server closed the lease after the push.
+	end := run.Finished
+	if rec != nil && !rec.Finished.IsZero() {
+		end = rec.Finished
+	}
+	if end.IsZero() && !run.Started.IsZero() {
+		end = time.Now().UTC()
+	}
+	var took time.Duration
+	if !run.Started.IsZero() && !end.IsZero() && end.After(run.Started) {
+		took = end.Sub(run.Started)
+	}
+	logBytes := int64(len(run.Log))
+	if len(logs) > 0 {
+		logBytes = logs[len(logs)-1].Size
+	}
 	w.render(rw, "run", struct {
 		Page
 		Name        string
 		Run         *runs.Run
+		Steps       []runStepView
+		Duration    time.Duration
+		Wait        time.Duration
+		LogBytes    int64
 		Artifacts   []runs.Artifact
 		Logs        []runs.LogRef
 		HasLog      bool
@@ -153,6 +290,10 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Page:        w.page(r, m.Name+" · run "+run.Job),
 		Name:        m.Name,
 		Run:         run,
+		Steps:       runSteps(run, rec, m.Name),
+		Duration:    took,
+		Wait:        run.Wait(),
+		LogBytes:    logBytes,
 		Artifacts:   arts,
 		Logs:        logs,
 		HasLog:      run.LogOID != "" || run.Log != "",
