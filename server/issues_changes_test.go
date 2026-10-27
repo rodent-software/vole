@@ -785,3 +785,48 @@ func TestCommentEditAndDeleteFromTheWeb(t *testing.T) {
 		t.Fatalf("deleted change root did not become a tombstone:\n%s", page)
 	}
 }
+
+// Landing is the one write that comes back with a flag on it, because the page it
+// lands on has to know the difference between "you just merged this" and "you are
+// reading this". The flag belongs to the redirect only: the request page renders
+// exactly the same with it present.
+func TestMergingRedirectsWithTheCelebrationFlag(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v2\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+reqID+"/merge", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("merge = %d, want 303:\n%s", resp.StatusCode, body)
+	}
+	want := "/r/" + f.repo + "/requests/" + reqID + "?merged=1"
+	if got := resp.Header.Get("Location"); got != want {
+		t.Fatalf("merge redirect = %q, want %q", got, want)
+	}
+
+	// The page the flag points at is the ordinary merged view, not a special case.
+	resp, page := f.browserGet(t, want, cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("landing page = %d", resp.StatusCode)
+	}
+	if !strings.Contains(page, "merged into") {
+		t.Fatalf("landing page does not show the merged state:\n%s", page)
+	}
+}

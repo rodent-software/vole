@@ -337,3 +337,33 @@ const copyText = (value, done) => {
     }
   });
 })();
+
+// Landing a change request is the end of the review loop, so the page it lands on
+// gets one burst of confetti. The library is a separate 25 KB asset and is fetched
+// only on the redirect that carries ?merged=1: no other page pays for it, and a
+// reload, bookmark or shared link is an ordinary visit because the flag is dropped
+// from the address as soon as it has been read. The library honours
+// prefers-reduced-motion itself (disableForReducedMotion), and reset() first means a
+// page restored from the back/forward cache cannot stack a second canvas.
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('merged')) return;
+  params.delete('merged');
+  const rest = params.toString();
+  window.history.replaceState(null, '',
+    window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+
+  const script = document.createElement('script');
+  script.src = '/static/confetti.browser.js';
+  script.onload = () => {
+    if (typeof window.confetti !== 'function') return;
+    window.confetti.reset();
+    window.confetti({
+      particleCount: 120,
+      spread: 70,
+      origin: { x: 0.5, y: 0.6 },
+      disableForReducedMotion: true,
+    });
+  };
+  document.head.appendChild(script);
+})();

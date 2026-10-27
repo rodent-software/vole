@@ -470,7 +470,10 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: merge left the request tree invalid: %v", problems)
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+	// The parameter is how the page knows a landing just happened rather than a
+	// reader arriving: it is what makes a one-off celebration possible without
+	// replaying it on every visit, reload or shared link.
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"?merged=1", http.StatusSeeOther)
 }
 
 // closesField splits the closes input: spaces, commas and newlines all work, because

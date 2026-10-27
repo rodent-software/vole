@@ -84,6 +84,35 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
+// The celebration library is a static asset like any other, but it is not in the
+// shell: the shell would make every page load fetch it. app.js names it, and names
+// it once, so the only request is the one a landing asks for.
+func TestConfettiIsFetchedOnlyForALanding(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	code, body := f.get("/static/confetti.browser.js")
+	if code != 200 {
+		t.Fatalf("/static/confetti.browser.js = %d", code)
+	}
+	if !strings.Contains(body, "canvas-confetti v1.9.3") {
+		t.Fatalf("the vendored script is not canvas-confetti 1.9.3:\n%s", body[:min(len(body), 200)])
+	}
+	code, app := f.get("/static/app.js")
+	if code != 200 {
+		t.Fatalf("/static/app.js = %d", code)
+	}
+	if n := strings.Count(app, "/static/confetti.browser.js"); n != 1 {
+		t.Fatalf("app.js names the confetti asset %d times, want 1", n)
+	}
+	for _, page := range []string{"/", "/r/" + f.repo + "/requests"} {
+		if code, html := f.get(page); code != 200 {
+			t.Fatalf("%s = %d", page, code)
+		} else if strings.Contains(html, "confetti") {
+			t.Fatalf("%s loads the celebration from the shell:\n%s", page, html)
+		}
+	}
+}
 func TestRunsPageListsQueuedWork(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

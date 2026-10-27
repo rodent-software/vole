@@ -21,6 +21,11 @@ package web
 //
 // Static assets are served from /static/ and never inlined into a template. The
 // passkey script is a static asset too; it runs under the same CSP as the rest.
+//
+// Two scripts are vendored beside the assets that load them. htmx.min.js is loaded
+// by the shell on every page. confetti.browser.js (canvas-confetti 1.9.3, ISC, see
+// static/canvas-confetti.LICENSE) is not: app.js fetches it only on a page that a
+// landing redirected to, so the rest of the instance never pays for it.
 
 import (
 	"embed"

@@ -290,6 +290,16 @@ time; nothing is loaded from a CDN and no template inlines CSS or JS. The passke
 script is an ordinary asset (`static/auth.js`) and runs under the same CSP as the
 rest: `script-src 'self'`.
 
+One asset is fetched on demand. Landing a change request redirects to the request
+page with `?merged=1`, and `static/app.js` answers that parameter by loading
+`static/confetti.browser.js` (canvas-confetti 1.9.3, ISC, license at
+`server/web/static/canvas-confetti.LICENSE`) and firing one burst. The parameter is
+read once and removed from the address with `replaceState`, so a reload, a bookmark
+or a shared link is an ordinary visit; the library honours
+`prefers-reduced-motion` through `disableForReducedMotion`. Every other page pays
+nothing for it, which is why the 25 KB bundle is acceptable where a
+loaded-always library would not be.
+
 The route table is `server/routes.go`, one function per surface (assets, global,
 auth, admin, repository, git). Routes are grouped by prefix rather than by
 registration order because `ServeMux` ranks by pattern specificity, and the
