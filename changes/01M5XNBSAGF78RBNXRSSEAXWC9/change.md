@@ -3,7 +3,7 @@ title: "Let an author move their change request's head from the browser"
 state: open
 author: keenan
 base: main
-head: 411f407d2f62a6dbe393b27ca0b9908304eed78b
+head: 53ff967be619894b62ca0ca69cd9a9f5f52bce01
 closes:
   - 01M5XMWZ31K4607MHTXCD2VNZE
 created: 2026-10-27T03:09:49Z
