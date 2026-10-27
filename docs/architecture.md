@@ -60,7 +60,7 @@ auditable.
 | Repositories | `data/repos/<name>.git` | It is the source |
 | Issues, requests, approvals, release pointers, CI records | The `vole` branch in each repository | It is the source |
 | Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks, page-view counters | `data/users.db` | No; back it up |
-| Web/search index | `data/index.db` | Yes, with `vole admin index rebuild` |
+| Web/search index, including the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue, run index, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record |

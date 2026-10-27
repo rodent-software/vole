@@ -178,12 +178,33 @@ func (b *Branch) Issues() ([]*metadata.Issue, error) {
 	return metadata.LoadIssues(b.Repo, metadata.Ref)
 }
 
-// ResolveIssueID turns what a human typed into a full id. `list` prints short ids,
-// so every id-taking command has to accept a prefix or the output is not usable.
+// Numbers returns the `#42` aliases of this branch. The numbering is derived from
+// history, so a clone that has the branch can answer without the server.
+func (b *Branch) Numbers() (*metadata.Numbers, error) {
+	return metadata.LoadNumbers(b.Repo, metadata.Ref)
+}
+
+// ResolveIssueID turns what a human typed into a full id. `list` prints numbers and
+// short ids, so every id-taking command has to accept a number or a prefix or the
+// output is not usable.
 func (b *Branch) ResolveIssueID(given string) (string, error) {
-	given = strings.ToUpper(strings.TrimSpace(given))
+	given = strings.ToUpper(metadata.TrimReference(given))
 	if given == "" {
 		return "", fmt.Errorf("an issue id is required")
+	}
+	if num, ok := metadata.ParseNumber(given); ok {
+		nums, err := b.Numbers()
+		if err != nil {
+			return "", err
+		}
+		found, kind, ok := nums.At(num)
+		if !ok {
+			return "", fmt.Errorf("no issue or change request is #%d", num)
+		}
+		if kind != metadata.KindIssue {
+			return "", fmt.Errorf("#%d is a change request, not an issue: %s", num, found)
+		}
+		return found, nil
 	}
 	list, err := b.Issues()
 	if err != nil {

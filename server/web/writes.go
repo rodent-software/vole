@@ -285,8 +285,12 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 	}
 	req.HeadRef = head
 	// Issues this request promises to close. They are checked when the request is
-	// written, so a typo fails here rather than at the landing.
-	req.Closes = closesField(r.PostFormValue("closes"))
+	// written, so a typo fails here rather than at the landing. A number is turned
+	// into the id here, the same way the CLI flag does, so the file holds ids.
+	if req.Closes, err = w.resolveCloses(m, closesField(r.PostFormValue("closes"))); err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := metadata.CreateRequest(m.Git(), req, ctx.Name); err != nil {
 		w.serverError(rw, r, "cannot open the change request: "+err.Error())
 		return

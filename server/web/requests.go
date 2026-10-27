@@ -83,6 +83,8 @@ func headBranches(all []string, acl *access.ACL, account string) []string {
 type requestRow struct {
 	*metadata.Request
 	Current int
+	// Number is the `#42` alias from the numbers map the page was built with.
+	Number int
 }
 
 // Requests lists a repo's change requests. They are read straight from git: the
@@ -107,6 +109,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	needle := strings.ToLower(query)
+	nums := w.entityNumbers(m)
 	rows := make([]requestRow, 0, len(list))
 	open := 0
 	for _, req := range list {
@@ -128,7 +131,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 				current++
 			}
 		}
-		rows = append(rows, requestRow{Request: req, Current: current})
+		rows = append(rows, requestRow{Request: req, Current: current, Number: nums[req.ID]})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if (rows[i].State == "open") != (rows[j].State == "open") {
@@ -153,6 +156,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		Page
 		Name         string
 		Rows         []requestRow
+		Numbers      map[string]int
 		State        string
 		Query        string
 		Open         int
@@ -167,7 +171,8 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		Pager        pager
 	}{
 		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: state,
-		Query: query, Open: open, Total: len(list), Closed: len(list) - open,
+		Numbers: nums,
+		Query:   query, Open: open, Total: len(list), Closed: len(list) - open,
 		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
 		CanOpen: form.CanOpen, Base: form.Base,
 		BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,

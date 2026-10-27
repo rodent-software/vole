@@ -223,10 +223,18 @@ func TestRepeatedMessagesBecomeParagraphs(t *testing.T) {
 
 func TestFormatIssue(t *testing.T) {
 	iss := issueForTest()
-	out := formatIssue("%(shortid) %(state) %(labels) %(title)", iss)
-	want := "01M5JR2J open bug,ui A title"
+	// The numbering is derived from history, so the formatting test supplies it the
+	// same way the command does.
+	nums := metadata.RankAdditions([][]string{{"issues/" + iss.ID + "/issue.md"}})
+	out := formatIssue("%(number) %(shortid) %(state) %(labels) %(title)", iss, nums)
+	want := "#1 01M5JR2J open bug,ui A title"
 	if out != want {
 		t.Fatalf("format = %q, want %q", out, want)
+	}
+	// A branch with no numbering must say so rather than print a number nobody
+	// assigned.
+	if out := formatIssue("%(number)", iss, nil); out != "#?" {
+		t.Fatalf("unnumbered format = %q, want %q", out, "#?")
 	}
 }
 

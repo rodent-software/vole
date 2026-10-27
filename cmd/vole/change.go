@@ -28,8 +28,10 @@ func changeUsage() string {
   merge        <id>
   close|reopen <id>
 
---no-push commits locally without pushing; -- ends option parsing. A comment is
-yours to edit or delete; an admin may repair somebody else's, audited.`
+--no-push commits locally without pushing; -- ends option parsing. An id takes a
+prefix or the #42 number: numbers are one sequence shared with issues, oldest
+first. --closes takes an issue id or its number. A comment is yours to edit or
+delete; an admin may repair somebody else's, audited.`
 }
 
 // cmdChange implements the change-request commands. A request is a promise to
@@ -146,7 +148,9 @@ func cmdChange(args []string) error {
 		// A linked issue is a promise that landing this request closes it, so the ids
 		// are checked when the request is written rather than at the merge: a typo
 		// should fail while the author is still looking at the command.
-		r.Closes = closesFlag(f.all("closes"))
+		if r.Closes, err = resolveCloses(c, f.all("closes")); err != nil {
+			return err
+		}
 		reapply := func() error { return metadata.CreateRequest(c.Repo, r, author) }
 		if err := reapply(); err != nil {
 			return err
@@ -158,8 +162,14 @@ func cmdChange(args []string) error {
 		for _, id := range r.Closes {
 			fmt.Fprintf(os.Stderr, "closes %s when merged\n", id)
 		}
+		label := ""
+		if nums, nerr := c.Numbers(); nerr == nil {
+			label = " as " + numberLabel(nums, r.ID)
+		}
 		if u := who.Page("requests", r.ID, ""); u != "" {
-			fmt.Fprintf(os.Stderr, "opened at %s\n", u)
+			fmt.Fprintf(os.Stderr, "opened%s at %s\n", label, u)
+		} else {
+			fmt.Fprintf(os.Stderr, "opened%s\n", label)
 		}
 		return nil
 
@@ -280,6 +290,10 @@ func cmdChange(args []string) error {
 			return usagef("--state must be open, closed or all")
 		}
 		format := f.one("format")
+		nums, err := c.Numbers()
+		if err != nil {
+			return err
+		}
 		n := 0
 		for _, r := range list {
 			if want != "" && want != "all" && r.State != want {
@@ -288,10 +302,10 @@ func cmdChange(args []string) error {
 			n++
 			switch format {
 			case "json":
-				fmt.Printf(`{"id":%q,"title":%q,"state":%q,"base":%q,"head":%q,"author":%q,"approvals":%d}`+"\n",
-					r.ID, r.Title, r.State, r.Base, r.Head, r.Author, len(r.Approvals))
+				fmt.Printf(`{"id":%q,"number":%d,"title":%q,"state":%q,"base":%q,"head":%q,"author":%q,"approvals":%d}`+"\n",
+					r.ID, numberOf(nums, r.ID), r.Title, r.State, r.Base, r.Head, r.Author, len(r.Approvals))
 			default:
-				fmt.Printf("%s\t%s\t%s\t%d/%d\t%s\n", r.ID, r.State, r.Base, r.CurrentApprovals(), 1, r.Title)
+				fmt.Printf("%s\t%s\t%s\t%s\t%d/%d\t%s\n", numberLabel(nums, r.ID), r.ID, r.State, r.Base, r.CurrentApprovals(), 1, r.Title)
 			}
 		}
 		if n == 0 {
@@ -307,6 +321,11 @@ func cmdChange(args []string) error {
 		if err != nil {
 			return err
 		}
+		nums, err := c.Numbers()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("number:  %s\n", numberLabel(nums, r.ID))
 		fmt.Printf("id:      %s\n", r.ID)
 		fmt.Printf("title:   %s\n", r.Title)
 		fmt.Printf("state:   %s\n", r.State)
@@ -379,7 +398,9 @@ func cmdChange(args []string) error {
 		case f.has("no-closes"):
 			closes, linksChanged = nil, len(r.Closes) > 0
 		case f.given("closes"):
-			closes = closesFlag(f.all("closes"))
+			if closes, err = resolveCloses(c, f.all("closes")); err != nil {
+				return err
+			}
 			linksChanged = !equalIDs(closes, r.Closes)
 		}
 		if !baseChanged && !headMoved && !linksChanged {
@@ -521,6 +542,44 @@ func closesFlag(values []string) []string {
 		}
 	}
 	return out
+}
+
+// resolveCloses turns `#42` and `42` into the issue's ULID before the link is
+// written. A number that names a change request is refused here rather than at the
+// merge: a request cannot close a request, and the author is still looking.
+func resolveCloses(c *client.Branch, values []string) ([]string, error) {
+	ids := closesFlag(values)
+	var nums *metadata.Numbers
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		num, ok := metadata.ParseNumber(id)
+		if !ok {
+			out = append(out, metadata.TrimReference(id))
+			continue
+		}
+		if nums == nil {
+			var err error
+			if nums, err = c.Numbers(); err != nil {
+				return nil, err
+			}
+		}
+		found, kind, ok := nums.At(num)
+		if !ok {
+			return nil, fmt.Errorf("no issue or change request is #%d", num)
+		}
+		if kind != metadata.KindIssue {
+			return nil, fmt.Errorf("#%d is a change request, not an issue: %s", num, found)
+		}
+		out = append(out, found)
+	}
+	return out, nil
+}
+
+// numberOf is the alias as a number, for the JSON form: 0 says the branch has not
+// numbered this entity, which is what a consumer can test without parsing `#?`.
+func numberOf(nums *metadata.Numbers, id string) int {
+	num, _ := nums.Of(id)
+	return num
 }
 
 // equalIDs compares two id lists as sets after normalisation, which is what deciding

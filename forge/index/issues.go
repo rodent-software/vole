@@ -8,9 +8,10 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// EnsureIssues refreshes a repo's indexed issues if the issues branch moved.
-// Called on read, so a push is visible without a hook or a full rebuild.
-func (s *Store) EnsureIssues(m *repo.Meta) error {
+// Ensure refreshes everything a repo derives from its metadata branch: the issue
+// rows, the label and assignee filters, and the `#42` numbering. Called on read,
+// so a push is visible without a hook or a full rebuild.
+func (s *Store) Ensure(m *repo.Meta) error {
 	current := ""
 	if sha, err := m.Git().RevParse(metadata.Ref); err == nil {
 		current = sha
@@ -26,9 +27,18 @@ func (s *Store) EnsureIssues(m *repo.Meta) error {
 	return s.IndexIssues(m)
 }
 
-// IndexIssues replaces a repo's issue rows from the issues branch.
+// EnsureIssues keeps the older name for the issue surfaces that read it. It is
+// Ensure, because numbers live in the same refresh as the issue rows.
+func (s *Store) EnsureIssues(m *repo.Meta) error { return s.Ensure(m) }
+
+// IndexIssues replaces a repo's issue rows and its entity numbers from the
+// metadata branch.
 func (s *Store) IndexIssues(m *repo.Meta) error {
 	list, err := metadata.LoadIssues(m.Git(), metadata.Ref)
+	if err != nil {
+		return err
+	}
+	numbers, err := metadata.LoadNumbers(m.Git(), metadata.Ref)
 	if err != nil {
 		return err
 	}
@@ -50,6 +60,20 @@ func (s *Store) IndexIssues(m *repo.Meta) error {
 	}
 	if _, err := tx.Exec(`DELETE FROM issue_assignees WHERE repo_id=?`, m.ID); err != nil {
 		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM entity_numbers WHERE repo_id=?`, m.ID); err != nil {
+		return err
+	}
+	for number := 1; number <= numbers.Len(); number++ {
+		id, kind, ok := numbers.At(number)
+		if !ok {
+			continue
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO entity_numbers(repo_id, number, kind, id) VALUES(?,?,?,?)`,
+			m.ID, number, kind, id); err != nil {
+			return err
+		}
 	}
 	for _, iss := range list {
 		if _, err := tx.Exec(
@@ -99,27 +123,30 @@ type Filter struct {
 }
 
 func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
-	q := `SELECT id, title, state, author, created, labels, assignees, comments
-	      FROM issues WHERE repo_id=?`
+	q := `SELECT i.id, i.title, i.state, i.author, i.created, i.labels, i.assignees, i.comments,
+	             COALESCE(n.number, 0)
+	      FROM issues i
+	      LEFT JOIN entity_numbers n ON n.repo_id = i.repo_id AND n.id = i.id
+	      WHERE i.repo_id=?`
 	args := []any{repoID}
 	if f.State != "" && f.State != "all" {
-		q += ` AND state=?`
+		q += ` AND i.state=?`
 		args = append(args, f.State)
 	}
 	if f.Label != "" {
-		q += ` AND id IN (SELECT issue_id FROM issue_labels WHERE repo_id=? AND label=?)`
+		q += ` AND i.id IN (SELECT issue_id FROM issue_labels WHERE repo_id=? AND label=?)`
 		args = append(args, repoID, f.Label)
 	}
 	if f.Assignee != "" {
-		q += ` AND id IN (SELECT issue_id FROM issue_assignees WHERE repo_id=? AND assignee=?)`
+		q += ` AND i.id IN (SELECT issue_id FROM issue_assignees WHERE repo_id=? AND assignee=?)`
 		args = append(args, repoID, f.Assignee)
 	}
 	if term := strings.TrimSpace(f.Query); term != "" {
-		q += ` AND (title LIKE ? OR body LIKE ?)`
+		q += ` AND (i.title LIKE ? OR i.body LIKE ?)`
 		like := "%" + term + "%"
 		args = append(args, like, like)
 	}
-	q += ` ORDER BY id DESC`
+	q += ` ORDER BY i.id DESC`
 
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
@@ -131,7 +158,7 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 		var r IssueRow
 		var created int64
 		var labels, assignees string
-		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &assignees, &r.Comments); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &assignees, &r.Comments, &r.Number); err != nil {
 			return nil, err
 		}
 		r.Created = unixTime(created)

@@ -17,7 +17,7 @@ with code `129`, just like Git.
 | `--no-push` | `issue`, `change` | Commit locally without pushing |
 | `--dir <path>` | `init`, `workflow`, `runner` | Working or checkout directory |
 | `--branch <name>` | `pages` | Site branch (default `pages`) |
-| `--format <fmt>` | `issue list`, `change list` | Output fields such as `%(id)` and `%(title)`, or `json` |
+| `--format <fmt>` | `issue list`, `change list` | Output fields such as `%(id)`, `%(number)` and `%(title)`, or `json` |
 | `-h`, `--help` | All | Print usage |
 
 Options follow Git's conventions: `--long value`, `--long=value`, `-o value`,

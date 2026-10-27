@@ -40,7 +40,7 @@
     <td class="fit"><span class="state {{.State}}">{{.State}}</span></td>
     <td>
       <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
-      <div class="row-meta"><span class="sha">#{{short .ID}}</span><span>{{len .Comments}} comment(s)</span></div>
+      <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{len .Comments}} comment(s)</span></div>
     </td>
     <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
     <td class="muted nowrap">{{who .Author}}</td>
@@ -86,7 +86,7 @@
       {{end}}{{end}}
       {{if .Request.Closes}}
       <p class="muted">Closes
-        {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">#{{short $id}}</a>{{end}}
+        {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">{{num (index $.Numbers $id)}}</a>{{end}}
         when merged.</p>
       {{end}}
       {{if .FileCount}}
@@ -197,7 +197,7 @@
     <h1>{{.Request.Title}}</h1>
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
-      · <span class="sha">#{{short .Request.ID}}</span>
+      · <span class="sha">{{num .Number}}</span>
       · by {{who .Request.Author}} {{since .Request.Created.Unix}}
       {{if eq .Request.State "merged"}}
       · merged into <code>{{.Request.Base}}</code> at <span class="sha">{{short .Request.MergedHead}}</span>

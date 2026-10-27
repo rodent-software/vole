@@ -846,15 +846,26 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if code, _ := f.get("/r/" + f.repo + "/issues/" + id); code != 200 {
 		t.Fatalf("issue page: %d", code)
 	}
+	// The page names the `#42` alias, and `/n/1` — the kind-agnostic route a `#1`
+	// in a body links to — lands on the same issue.
+	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "#1") {
+		t.Fatal("the issue page does not show its number")
+	}
+	if _, body := f.get("/r/" + f.repo + "/n/1"); !strings.Contains(body, "Filed from the CLI") {
+		t.Fatal("#1 does not resolve to the issue")
+	}
 
-	// Use the short id that `issue list` prints: a prefix has to resolve, or the
-	// CLI's own output is unusable.
+	// `issue list` prints the `#42` alias, so the alias has to resolve. The 8-character
+	// prefix still works too: it is what an older script would have parsed.
 	short := id
 	if len(short) > 8 {
 		short = short[:8]
 	}
-	if out, errs, err := run("issue", "list"); err != nil || !strings.Contains(out, short) {
-		t.Fatalf("issue list did not show a usable id: %v %q %s", err, out, errs)
+	if out, errs, err := run("issue", "list"); err != nil || !strings.Contains(out, "#1") {
+		t.Fatalf("issue list did not show the number: %v %q %s", err, out, errs)
+	}
+	if _, errs, err := run("issue", "comment", "-m", "A reply from the CLI.", "#1"); err != nil {
+		t.Fatalf("comment by number: %v\n%s", err, errs)
 	}
 	if _, errs, err := run("issue", "comment", "-m", "A reply from the CLI.", short); err != nil {
 		t.Fatalf("comment: %v\n%s", err, errs)

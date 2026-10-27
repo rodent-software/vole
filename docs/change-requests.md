@@ -93,22 +93,31 @@ moved.
 A change request names the issues it fixes in its own metadata, not in its
 description: `request.md` carries a `closes` list, the request page shows those
 issues, and landing the request closes them in the same commit that marks it
-merged. A `#<ulid>` or `Fixes #<ulid>` in the description is only prose — it does
-not link anything and closes nothing.
+merged. A `#42`, `#<ulid>` or `Fixes #42` in the description is only prose — it
+does not link anything and closes nothing.
 
 Set the list when the request is opened, or later while it is still open:
 
 ```sh
 vole change new --title "Retry on timeout" --base main --head feature \
   --closes 01M5JR2JK29KKMAA1T9MDNTPBP,01M5N1PRC4GJPZNEEG8PR8J4D6
-vole change update <id> --closes 01M5JR2JK29KKMAA1T9MDNTPBP   # replace the list
-vole change update <id> --no-closes                           # clear it
+vole change new --title "Retry on timeout" --base main --head feature \
+  --closes 42,43                                            # the same list by number
+vole change update <id> --closes 42                          # replace the list
+vole change update <id> --no-closes                          # clear it
 ```
 
-Ids are full 26-character ULIDs, and the issue has to exist when the link is
-written, so a typo fails while the author is still looking at the command. The
-browser's **Open change request** form takes the same list in its **Closes**
-field.
+The flag takes a full ULID or the `#42` number, and `42` is resolved to the ULID
+before the link is written, so the file always holds ids. The issue has to exist
+when the link is written, so a typo fails while the author is still looking at the
+command, and a number that names a change request is refused: a request cannot
+close a request. The browser's **Open change request** form takes the same list in
+its **Closes** field.
+
+A number is shared with issues, so `#42` may name either kind and the server
+resolves it when the link is rendered. `closes:` is not where that resolution
+lives: it holds ULIDs, because that is the reference that survives a rewritten
+history.
 
 Only an open request may be relinked: a merged request's list records what the
 merge did, and a closed one is not going to land. Landing is what closes an

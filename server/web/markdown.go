@@ -23,7 +23,12 @@ import (
 var (
 	markdown  = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Typographer))
 	sanitizer = bluemonday.UGCPolicy()
-	xrefRE    = regexp.MustCompile(`#([0-9A-HJKMNP-TV-Z]{26})\b`)
+	// xrefRE matches the two ways a body names another entity: the durable ULID and
+	// the short alias. The alias is deliberately only digits, so it can never be
+	// confused with a ULID prefix, and a number longer than nine digits is not a
+	// plausible issue number while a 26-character ULID that happens to be all digits
+	// is still too long to match here.
+	xrefRE = regexp.MustCompile(`#([0-9A-HJKMNP-TV-Z]{26})\b|#([0-9]{1,9})\b`)
 )
 
 // treeDoc is a document that lives at a path in a repository, which is what a
@@ -162,8 +167,13 @@ func linkCrossReferences(repoName, src string) string {
 			continue
 		}
 		out.WriteString(xrefRE.ReplaceAllStringFunc(line, func(m string) string {
-			id := strings.TrimPrefix(m, "#")
-			return "[#" + id + "](/r/" + repoName + "/issues/" + id + ")"
+			groups := xrefRE.FindStringSubmatch(m)
+			if groups[1] != "" {
+				return "[#" + groups[1] + "](/r/" + repoName + "/issues/" + groups[1] + ")"
+			}
+			// A number is kind-agnostic: it may name an issue or a change request, and
+			// only the server can say which. One route answers both.
+			return "[#" + groups[2] + "](/r/" + repoName + "/n/" + groups[2] + ")"
 		}))
 	}
 	return out.String()

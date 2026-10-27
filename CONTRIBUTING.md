@@ -35,13 +35,20 @@ GitHub, adapt it to the Vole workflow below or ask.
 Read the open work first:
 
 ```sh
-./vole issue list --state open --format '%(id) %(title)'
-./vole issue list --state open -l security --format '%(id) %(title)'
-./vole issue show <full-id>
+./vole issue list --state open --format '%(number) %(title)'
+./vole issue list --state open -l security --format '%(number) %(title)'
+./vole issue show <number>
 ```
 
-Use the **full 26-character ULID** in scripts and issue bodies. The
-8-character prefixes shown by `%(shortid)` can collide.
+Read and quote the `#42` **number**: issues and change requests share one
+sequence, and every command that takes an id takes the number, or a prefix of the
+ULID that `%(id)` prints.
+
+Use the **full 26-character ULID** when durability matters — a script, a commit
+message, a file outside this workflow. The number is derived from the creation
+order in the `vole` branch's history, so an admin redaction that rewrites that
+history renumbers what came after it. The 8-character prefixes shown by
+`%(shortid)` can also collide: they are mostly timestamp.
 
 The CLI writes the `vole` metadata branch directly, so issue and comment writes
 need `maintain` access. A contributor without that role files issues and
@@ -62,7 +69,7 @@ Conventions used in this repository:
 - Prefix priority in the title when it applies: `P0:`, `P1:`, `P2:`.
 - Use lowercase labels with `-` or `_`, never spaces.
 - Include **why**, **scope/checklist**, and **acceptance criteria**.
-- Link related work with `#<full-ulid>` in the body.
+- Link related work with `#42` in the body.
 - Assign the issue to yourself if you are going to work on it.
 - Useful labels include `security`, `p0`, `p1`, `p2`, `bug`, `availability`,
   `auth`, `authz`, `ci`, `deployment`, `web`, `testing`, and `tracking`.
@@ -98,7 +105,7 @@ Then open a Vole change request if the branch should be reviewed:
 
 ```sh
 ./vole change new --title "..." --base main --head <branch> \
-  --closes <full-ulid> -F /tmp/change-body.md
+  --closes <issue-number> -F /tmp/change-body.md
 ./vole change list --state open --format '%(id) %(title)'
 ./vole change show <full-id>
 ```
@@ -109,11 +116,11 @@ head no longer count, so the new tip needs its own approval and checks. You do n
 need to run `change update --head` after every push; use it only to repoint an
 open request at a different branch, or at a bare commit.
 
-Link the issue with `--closes <full-ulid>` (repeatable) when the branch fixes
-one. That field is what the request page shows and what landing the request
-closes; `Fixes #<ulid>` in the description is only text. A link may be added or
-replaced later with `./vole change update <full-id> --closes <full-ulid>` while
-the request is open.
+Link the issue with `--closes <issue-number>` (repeatable; a full ULID works too)
+when the branch fixes one. That field is what the request page shows and what
+landing the request closes; `Fixes #42` in the description is only text. A link may
+be added or replaced later with `./vole change update <id> --closes <number>`
+while the request is open.
 
 Important differences from a GitHub-style forge:
 

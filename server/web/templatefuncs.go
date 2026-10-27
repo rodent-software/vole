@@ -27,6 +27,7 @@ func (w *Web) templateFuncs() template.FuncMap {
 		// convert; `short` and `bytes` are the same renderings the CLI uses.
 		"since":    humanSince,
 		"short":    format.SHA,
+		"num":      numberLabel,
 		"bytes":    format.Bytes,
 		"duration": format.Duration,
 		"credid":   identity.CredentialIDString,

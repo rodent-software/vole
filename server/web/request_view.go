@@ -71,8 +71,13 @@ type requestCI struct {
 // refresh the whole sidebar without rebuilding the rest of the review.
 type requestSidebarView struct {
 	Page
-	Name       string
-	Request    *metadata.Request
+	Name    string
+	Request *metadata.Request
+	// Number is the `#42` alias, derived from creation order in history.
+	Number int
+	// Numbers is every alias in the repo, so the `closes` links and the thread can
+	// name issues they were not given directly.
+	Numbers    map[string]int
 	Approvals  []requestApproval
 	Checks     []requestCheck
 	Required   int
@@ -201,8 +206,10 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 			}
 		}
 	}
+	nums := w.entityNumbers(m)
 	return requestSidebarView{
 		Page: w.page(r, title), Name: m.Name, Request: req,
+		Number: nums[req.ID], Numbers: nums,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanRetarget: canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,

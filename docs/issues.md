@@ -36,6 +36,32 @@ Markdown body. Titles and other free text are always quoted, so characters like
 An issue id is a 26-character ULID. It uses uppercase letters and digits, but not
 `I`, `L`, `O`, or `U`. A UUID will not work.
 
+## Numbers
+
+Nobody types 26 characters, so every issue and change request also has a small
+number: `#1`, `#42`. Issues and change requests share one sequence, oldest first,
+the way one forge counts both in a single run.
+
+The number is **derived, not stored**. It is the position of the commit that
+created the entity in the metadata branch's history. Nothing is added to the file,
+no counter is kept, and there is nothing to migrate: an existing repository gets
+its numbers the first time anyone asks. Two clones of the same history produce the
+same numbers, and `vole admin index rebuild` reproduces them from git.
+
+The ULID is still the identity — it is the path, the front matter's neighbour in
+`closes:`, the thing in the commit messages — so a number is a convenience, not a
+reference you should quote in a script. The one way to make one wrong is to rewrite
+the branch history: an admin redaction force-push renumbers everything after the
+commit it rewrote.
+
+Every command that takes an id takes a number instead, with or without the `#`:
+
+```sh
+vole issue show 42
+vole issue close '#42'
+vole change show 1
+```
+
 ## Writing an issue without the CLI
 
 ```sh
@@ -81,12 +107,15 @@ vole issue assign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
 vole issue unassign 01M5JR2JK29KKMAA1T9MDNTPBP wilbur
 vole issue close 01M5JR2JK29KKMAA1T9MDNTPBP
 vole issue reopen 01M5JR2JK29KKMAA1T9MDNTPBP
-vole issue list --state open -l bug --assignee wilbur --format '%(shortid) %(title)'
+vole issue list --state open -l bug --assignee wilbur --format '%(number) %(title)'
 vole issue show 01M5JR2JK29KKMAA1T9MDNTPBP     # a prefix is enough
+vole issue show 42                             # the number is enough
 ```
 
-`--format` understands `%(id)`, `%(shortid)`, `%(state)`, `%(author)`, `%(title)`,
-`%(labels)`, `%(assignees)`, and `%(created)`.
+`--format` understands `%(number)`, `%(id)`, `%(shortid)`, `%(state)`, `%(author)`,
+`%(title)`, `%(labels)`, `%(assignees)`, and `%(created)`. `%(shortid)` is a
+prefix of the ULID, which is mostly timestamp; `%(number)` is the alias people
+read and quote.
 
 The CLI commits and pushes for you. It uses the account your SSH key belongs to,
 not the name in `git config`. If you want to commit without pushing, add
@@ -109,7 +138,10 @@ vole issue new --title "the docs page is blank" \
 - History on the `vole` branch must be linear. Merge commits are not allowed.
 - Force-pushing `vole` requires repository admin and is recorded in
   `data/audit.log`. It is meant for redaction, not normal work.
-- Writing `#<ulid>` in a body links to that issue. Commits that mention an id are
+- Writing `#42` in a body links to that entity. Because one sequence holds both
+  kinds, the link goes through `/n/42`, and the server resolves it to the issue or
+  the change request that holds the number. `#<ulid>` links by id and is the form
+  that keeps working if history is ever rewritten. Commits that mention an id are
   shown as backlinks on the issue page.
 - An assignee must be a valid account name: lowercase letters, digits, `-`, and
   `_`. The name is stored as written because account names are never reused. A

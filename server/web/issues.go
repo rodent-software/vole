@@ -140,8 +140,11 @@ func issueListURL(name, state, query, label, assignee string, page int) string {
 // rebuilding the whole page.
 type issueSidebarView struct {
 	Page
-	Name             string
-	Issue            *metadata.Issue
+	Name  string
+	Issue *metadata.Issue
+	// Number is the `#42` alias. It is a display convenience: the issue's ID is
+	// the identity, and the number is derived from the creation order in history.
+	Number           int
 	CanClose         bool
 	CanDiscuss       bool
 	CanEditLabels    bool
@@ -165,10 +168,12 @@ func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, t
 	_ = w.Index.EnsureIssues(m)
 	labels, _ := w.Index.Labels(m.ID)
 	assignable := mergeNames(w.assignableAccounts(m), iss.Assignees)
+	number, _, _ := w.Index.Number(m.ID, iss.ID)
 	return issueSidebarView{
 		Page:             w.page(r, title),
 		Name:             m.Name,
 		Issue:            iss,
+		Number:           number,
 		CanClose:         canManage,
 		CanDiscuss:       w.canDiscuss(r, acl),
 		CanEditLabels:    canManage,

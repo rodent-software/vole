@@ -15,7 +15,11 @@ This repository uses **Vole** as its forge, not GitHub. Read
 
   If `vole` is unavailable or the key is not recognized, stop and ask. Do not
   guess an author from `git config`.
-- Use the full 26-character ULID for issues. Short prefixes can collide.
+- Refer to issues and change requests by their `#42` number when reading and
+  quoting. Use the full 26-character ULID when durability matters (a script, a
+  commit message) and for `closes:`: numbers are derived from the creation order
+  in the `vole` branch history, so a rewrite renumbers what came after it, and
+  ULID short prefixes can collide.
 - Use `vole issue ...` and `vole change ...` for forge operations. Use SSH Git
   for code changes.
 - Run the relevant checks before pushing (`vole workflow check`, then

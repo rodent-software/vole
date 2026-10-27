@@ -96,6 +96,22 @@ CREATE INDEX IF NOT EXISTS issue_assignees_lookup ON issue_assignees(repo_id, as
 		db.Close()
 		return nil, err
 	}
+	// entity_numbers is the `#42` alias. It is derived from history
+	// (metadata.LoadNumbers), never written back to the metadata branch, and the
+	// primary key on the number is what makes a duplicate impossible rather than
+	// merely unlikely.
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS entity_numbers (
+  repo_id TEXT NOT NULL,
+  number  INTEGER NOT NULL,
+  kind    TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  PRIMARY KEY (repo_id, number)
+);
+CREATE INDEX IF NOT EXISTS entity_numbers_id ON entity_numbers(repo_id, id);`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -108,7 +124,7 @@ CREATE INDEX IF NOT EXISTS issue_assignees_lookup ON issue_assignees(repo_id, as
 // leaves every repo with an empty issues_sha, which makes the next read rebuild
 // that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 2
+const schemaVersion = 3
 
 func (s *Store) migrate() error {
 	var v int
@@ -122,6 +138,7 @@ func (s *Store) migrate() error {
 DELETE FROM issues;
 DELETE FROM issue_labels;
 DELETE FROM issue_assignees;
+DELETE FROM entity_numbers;
 UPDATE repos SET issues_sha = '';`); err != nil {
 		return err
 	}
@@ -140,6 +157,9 @@ type IssueRow struct {
 	Labels    []string
 	Assignees []string
 	Comments  int
+	// Number is the `#42` alias from entity_numbers, or 0 when the branch has not
+	// been indexed yet. It is a display alias; ID remains the identity.
+	Number int
 }
 
 func (s *Store) Close() error { return s.db.Close() }

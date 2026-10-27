@@ -229,7 +229,7 @@ answers rather than by layer:
 | `page.go` | `Page`, `pageSection`, `who`, `nav` — the data every page and fragment starts from |
 | `templatefuncs.go` | the template function map, with a note on escaping (`esc` vs `pathurl`) |
 | `ui.go` | relative time, avatar initials and tone, breadcrumbs, `safePath`, the `pager` |
-| `markdown.go` | the goldmark + bluemonday boundary, `#<ulid>` cross-references, and resolving a tree document's relative links against its own directory |
+| `markdown.go` | the goldmark + bluemonday boundary, `#42` / `#<ulid>` cross-references, and resolving a tree document's relative links against its own directory |
 | `auth.go`, `auth_handlers.go` | passkeys, sessions, CSRF, the middleware, the sign-in pages |
 | `templates.go`, `icons.go`, `file_icons.go` | embedding, the icon set, language classes |
 | `templates/` | one file per destination; `chrome.html`, `components.html`, `diff.html` and `role-picker.html` hold what two surfaces share |

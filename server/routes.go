@@ -126,6 +126,9 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/issues/new", w.NewIssuePage)
 	mux.HandleFunc("POST /r/{name}/issues", w.CreateIssue)
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
+	// One alias route for both kinds. `#42` in a body may name an issue or a
+	// change request, and the index is what knows which.
+	mux.HandleFunc("GET /r/{name}/n/{num}", w.NumberAlias)
 	mux.HandleFunc("POST /r/{name}/issues/{id}/comments", w.AddIssueComment)
 	mux.HandleFunc("POST /r/{name}/issues/{id}/comments/{comment}/edit", w.EditIssueComment)
 	mux.HandleFunc("POST /r/{name}/issues/{id}/comments/{comment}/delete", w.DeleteIssueComment)

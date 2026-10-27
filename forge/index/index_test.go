@@ -44,6 +44,7 @@ PRAGMA user_version = 1;`); err != nil {
 		`SELECT COUNT(*) FROM issues`,
 		`SELECT COUNT(*) FROM issue_labels`,
 		`SELECT COUNT(*) FROM issue_assignees`,
+		`SELECT COUNT(*) FROM entity_numbers`,
 	} {
 		var n int
 		if err := s2.db.QueryRow(q).Scan(&n); err != nil {

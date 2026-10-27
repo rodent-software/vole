@@ -98,3 +98,49 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 		})
 	}
 }
+
+// A body may name an entity by its durable ULID or by its `#42` alias. Both link,
+// and the alias goes to the kind-agnostic route because only the server can say
+// whether a number names an issue or a change request.
+func TestCrossReferencesLinkBothForms(t *testing.T) {
+	t.Parallel()
+	const id = "01M5JR2JK29KKMAA1T9MDNTPBP"
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "ulid",
+			in:   "fixed in #" + id + "\n",
+			want: "fixed in [#" + id + "](/r/demo/issues/" + id + ")\n",
+		},
+		{
+			name: "number",
+			in:   "see #42 for the reason\n",
+			want: "see [#42](/r/demo/n/42) for the reason\n",
+		},
+		{
+			name: "number at end of line",
+			in:   "closes #7",
+			want: "closes [#7](/r/demo/n/7)",
+		},
+		{
+			name: "inside a fence is literal",
+			in:   "```\n#42\n```\n",
+			want: "```\n#42\n```\n",
+		},
+		{
+			name: "a heading is not a reference",
+			in:   "# 42 things\n",
+			want: "# 42 things\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := linkCrossReferences("demo", tc.in); got != tc.want {
+				t.Fatalf("linkCrossReferences(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}

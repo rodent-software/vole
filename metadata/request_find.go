@@ -8,9 +8,26 @@ import (
 )
 
 // Find returns one request by id. A unique prefix is accepted, because the list
-// command prints full ids but people type the part they read.
+// command prints full ids but people type the part they read. A bare number is
+// the alias `#42` names, shared with issues, so the kind is checked rather than
+// assumed: asking for a change request by an issue's number is a mistake worth
+// naming.
 func FindRequest(g *git.Repo, id string) (*Request, error) {
-	id = strings.TrimSpace(id)
+	id = TrimReference(id)
+	if num, ok := ParseNumber(id); ok {
+		nums, err := LoadNumbers(g, Ref)
+		if err != nil {
+			return nil, err
+		}
+		found, kind, ok := nums.At(num)
+		if !ok {
+			return nil, fmt.Errorf("no change request or issue is #%d", num)
+		}
+		if kind != KindRequest {
+			return nil, fmt.Errorf("#%d is an issue, not a change request: %s", num, found)
+		}
+		id = found
+	}
 	list, err := LoadRequests(g, Ref)
 	if err != nil {
 		return nil, err

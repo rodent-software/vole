@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,9 +27,11 @@ func issueUsage() string {
    or: vole issue show <id>
 
 Multiple -l, -a and --assignee options are allowed. --format understands
-%(id), %(shortid), %(state), %(author), %(title), %(labels), %(assignees)
-and %(created). A comment id takes a prefix. Deleting a comment leaves the text
-in git; only its author (or an admin, audited) can edit or delete it.`
+%(number), %(id), %(shortid), %(state), %(author), %(title), %(labels),
+%(assignees) and %(created). A comment id takes a prefix. An issue id takes a
+prefix or the #42 number: numbers are one sequence shared with change
+requests, oldest first. Deleting a comment leaves the text in git; only its
+author (or an admin, audited) can edit or delete it.`
 }
 
 func cmdIssue(args []string) error {
@@ -134,8 +137,14 @@ func cmdIssue(args []string) error {
 			return err
 		}
 		fmt.Printf("%s\t%s\n", iss.ID, iss.Title)
+		label := ""
+		if nums, nerr := c.Numbers(); nerr == nil {
+			label = " as " + numberLabel(nums, iss.ID)
+		}
 		if u := who.Page("issues", iss.ID, ""); u != "" {
-			fmt.Fprintf(os.Stderr, "filed at %s\n", u)
+			fmt.Fprintf(os.Stderr, "filed%s at %s\n", label, u)
+		} else {
+			fmt.Fprintf(os.Stderr, "filed%s\n", label)
 		}
 		return nil
 
@@ -376,6 +385,10 @@ func cmdIssue(args []string) error {
 		labels := metadata.NormalizeLabels(f.all("label"))
 		assignees := metadata.NormalizeAssignees(f.all("assignee"))
 		formatStr := f.one("format")
+		nums, err := c.Numbers()
+		if err != nil {
+			return err
+		}
 		shown := 0
 		for _, iss := range list {
 			if state != "" && state != "all" && iss.State != state {
@@ -388,9 +401,9 @@ func cmdIssue(args []string) error {
 				continue
 			}
 			if formatStr != "" {
-				fmt.Println(formatIssue(formatStr, iss))
+				fmt.Println(formatIssue(formatStr, iss, nums))
 			} else {
-				fmt.Printf("%-8s %-6s %-14s %s\n", format.ID(iss.ID), iss.State, iss.Author, iss.Title)
+				fmt.Printf("%-8s %-6s %-14s %s\n", numberLabel(nums, iss.ID), iss.State, iss.Author, iss.Title)
 			}
 			shown++
 		}
@@ -411,11 +424,15 @@ func cmdIssue(args []string) error {
 		if err != nil {
 			return err
 		}
+		nums, err := c.Numbers()
+		if err != nil {
+			return err
+		}
 		for _, iss := range list {
 			if iss.ID != id {
 				continue
 			}
-			fmt.Printf("%s  %s\n", iss.ID, iss.Title)
+			fmt.Printf("%s  %s  %s\n", numberLabel(nums, iss.ID), iss.ID, iss.Title)
 			fmt.Printf("state: %s   author: %s   created: %s\n",
 				iss.State, iss.Author, iss.Created.Format(time.RFC3339))
 			if len(iss.Labels) > 0 {
@@ -441,8 +458,9 @@ func cmdIssue(args []string) error {
 	return usagef("unknown issue subcommand %q", sub)
 }
 
-func formatIssue(layout string, iss *metadata.Issue) string {
+func formatIssue(layout string, iss *metadata.Issue, nums *metadata.Numbers) string {
 	return strings.NewReplacer(
+		"%(number)", numberLabel(nums, iss.ID),
 		"%(id)", iss.ID,
 		"%(shortid)", format.ID(iss.ID),
 		"%(state)", iss.State,
@@ -452,4 +470,14 @@ func formatIssue(layout string, iss *metadata.Issue) string {
 		"%(assignees)", strings.Join(iss.Assignees, ","),
 		"%(created)", iss.Created.Format(time.RFC3339),
 	).Replace(layout)
+}
+
+// numberLabel is the `#42` alias shown beside an id, or `#?` when the branch does
+// not number the entity: a branch that has never been indexed and a run against a
+// repo with no history both land here, and printing `#0` would be a lie.
+func numberLabel(nums *metadata.Numbers, id string) string {
+	if num, ok := nums.Of(id); ok {
+		return "#" + strconv.Itoa(num)
+	}
+	return "#?"
 }

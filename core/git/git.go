@@ -710,6 +710,50 @@ func (r *Repo) LogPath(rev, path string, n int, follow bool) ([]Commit, error) {
 	return parseCommits(out), nil
 }
 
+// addMarker starts each commit's block in AddedPathsPerCommit's output. It is a
+// control character no path in a metadata tree can contain, so a path can never
+// be mistaken for the separator. git takes it as a %x escape because a pretty
+// format rejects a literal control byte.
+const (
+	addMarker     = "\x01"
+	addMarkerSpec = "%x01"
+)
+
+// AddedPathsPerCommit lists, oldest first, the paths each commit added, limited
+// to the given pathspecs. A commit that added nothing under them is absent from
+// the result, so a caller counting blocks is counting only commits that changed
+// the tree it asked about.
+func (r *Repo) AddedPathsPerCommit(rev string, pathspecs ...string) ([][]string, error) {
+	args := []string{"log", "--reverse", "--diff-filter=A", "--name-only", "--no-renames",
+		"--format=" + addMarkerSpec, rev, "--"}
+	args = append(args, pathspecs...)
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("log %q added paths: %w: %s", rev, err, errs)
+	}
+	var groups [][]string
+	var cur []string
+	flush := func() {
+		if len(cur) > 0 {
+			groups = append(groups, cur)
+			cur = nil
+		}
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch line {
+		case addMarker:
+			flush()
+		case "":
+			// git separates the format line and the names with blank lines.
+		default:
+			cur = append(cur, line)
+		}
+	}
+	flush()
+	return groups, nil
+}
+
 // BlameLine is one line of `git blame` output with the commit that last touched
 // it. Line is the line number in the blamed revision.
 type BlameLine struct {
