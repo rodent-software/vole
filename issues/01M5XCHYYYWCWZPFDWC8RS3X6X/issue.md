@@ -1,6 +1,6 @@
 ---
 title: "P0: Update Go toolchain and add vulnerability scanning"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:54Z
 labels:
