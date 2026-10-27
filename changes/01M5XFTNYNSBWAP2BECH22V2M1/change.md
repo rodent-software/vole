@@ -1,10 +1,13 @@
 ---
 title: "Add vole change merge, over an SSH verb"
-state: open
+state: merged
 author: keenan
 base: main
 head: b14a78191909907be833d27d82d215a0319de9e3
 created: 2026-10-27T01:33:05Z
+merged_head: b14a78191909907be833d27d82d215a0319de9e3
+merged_by: keenan
+merged_at: 2026-10-27T01:36:12Z
 ---
 Second half of #01M5XF4XWHVMMCQEYENA8X32GK. The landing operation is on `main`
 (#01M5XFEHF38KDXD21TZVJS15GS); this adds `vole change merge <id>`, which is the part
