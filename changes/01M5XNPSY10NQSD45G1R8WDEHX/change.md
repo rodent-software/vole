@@ -1,6 +1,6 @@
 ---
 title: "Show which branch a change request came from"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8e1005eb2c104934adef950c5afc090d4025ce06
@@ -8,6 +8,9 @@ head_ref: 01M5XMWZ31-head-ref
 closes:
   - 01M5XMWZ310Z7W7N43T997HAQ6
 created: 2026-10-27T03:15:50Z
+merged_head: 8e1005eb2c104934adef950c5afc090d4025ce06
+merged_by: keenan
+merged_at: 2026-10-27T03:27:47Z
 ---
 Fixes #01M5XMWZ310Z7W7N43T997HAQ6.
 

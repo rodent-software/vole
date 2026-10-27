@@ -1,6 +1,6 @@
 ---
 title: "Show the head branch on a change request"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T03:01:43Z
 labels:
