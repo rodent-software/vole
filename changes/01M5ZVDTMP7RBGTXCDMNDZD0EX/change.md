@@ -1,11 +1,15 @@
 ---
 title: "Verify the runner's host and re-check the job it is given"
-state: open
+state: merged
 author: keenan
 base: main
 head: f5456470d22fb7ca06197a8856ed0da7fc56fdd2
 head_ref: runner-trust-and-job-validation
 created: 2026-10-27T23:34:16Z
+merged_base: edf9db6e07e5fd676049abcd41e78790b0953652
+merged_head: f5456470d22fb7ca06197a8856ed0da7fc56fdd2
+merged_by: keenan
+merged_at: 2026-10-27T23:38:44Z
 ---
 Part 1 of #11 (does not close it; part 2 adds the resource caps). Closes the
 "strict SSH host-key verification" and "validate every job field" items.
