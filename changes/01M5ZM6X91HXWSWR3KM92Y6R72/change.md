@@ -1,6 +1,6 @@
 ---
 title: "Bound what an unauthenticated SSH client can spend"
-state: open
+state: merged
 author: keenan
 base: main
 head: 78cd3437a597b0155682d2e8d5129bf7cdeac85d
@@ -8,6 +8,10 @@ head_ref: ssh-availability-hardening
 closes:
   - 01M5XCJ0WHNF4HFXXYVWWMW1R2
 created: 2026-10-27T21:28:09Z
+merged_base: b1499c729a026cfda32d8a90374b3b8391ca0090
+merged_head: 78cd3437a597b0155682d2e8d5129bf7cdeac85d
+merged_by: keenan
+merged_at: 2026-10-27T21:41:19Z
 ---
 Closes #5.
 
