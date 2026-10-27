@@ -159,6 +159,42 @@ func splitAdminGlobals(args []string) (remote, config string, jsonOut bool, rest
 	return
 }
 
+// peelConfig removes the config global from the front of a resource command's
+// arguments and reports it, so `vole admin --config P account list`,
+// `vole account --config P list` and `vole admin account list --config P` all
+// mean the same thing.
+//
+// It cannot be left to the flag parser: every resource command reads its
+// subcommand from the first argument, so a prepended flag is read as the
+// subcommand. That was the reported bug — the admin namespace peels --config,
+// then hands it back ahead of the subcommand. Only leading options are peeled;
+// once the subcommand appears, the rest is the flag parser's business, and a
+// `--` stops the peel because everything after it is a positional.
+func peelConfig(args []string) (cfgPath string, rest []string, err error) {
+	rest = args
+	for len(rest) > 0 {
+		a := rest[0]
+		switch {
+		case a == "--" || a == "--end-of-options":
+			return cfgPath, rest, nil
+		case a == "--config" || a == "-c":
+			if len(rest) < 2 {
+				return "", nil, usagef("%s needs a value", a)
+			}
+			cfgPath, rest = rest[1], rest[2:]
+		case strings.HasPrefix(a, "--config="):
+			cfgPath, rest = strings.TrimPrefix(a, "--config="), rest[1:]
+		case strings.HasPrefix(a, "-c="):
+			return "", nil, usagef("option -c takes its value attached (-cPATH) or use --config=PATH")
+		case strings.HasPrefix(a, "-c") && len(a) > 2:
+			cfgPath, rest = a[2:], rest[1:]
+		default:
+			return cfgPath, rest, nil
+		}
+	}
+	return cfgPath, rest, nil
+}
+
 // prepareRemoteAdmin handles the commands whose input is a file on the client:
 // account create and account add-key read a public key here and send it on
 // stdin, because the server has no access to the caller's filesystem.

@@ -1,0 +1,174 @@
+package main
+
+// Where --config may appear. The flag convention (see flags.go) says options may
+// come before or after arguments, and `vole admin` peels the flag out of the
+// command line before dispatching. The bug this covers: the peeled value was
+// handed back *ahead* of the resource's subcommand, and each resource command
+// reads its subcommand from the first argument, so `vole admin --config P
+// account list` accused "--config" of being a subcommand.
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// newInstance initialises an instance in its own directory with one account and
+// returns its config path. Setup deliberately uses the spelling that already
+// worked (`... create <name> --key K --config P`), so a test of the broken
+// spelling cannot be the reason the fixture exists.
+func newInstance(t *testing.T, account string) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "vole")
+	if err := cmdInit([]string{"--dir", root}); err != nil {
+		t.Fatalf("init %s: %v", root, err)
+	}
+	cfg := filepath.Join(root, "vole.toml")
+	key := writePublicKey(t)
+
+	var createErr error
+	captureStdout(t, func() error {
+		createErr = cmdAccount([]string{"create", account, "--key", key, "--config", cfg})
+		return createErr
+	})
+	if createErr != nil {
+		t.Fatalf("create %s: %v", account, createErr)
+	}
+	return cfg
+}
+
+func writePublicKey(t *testing.T) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "id.pub")
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))) + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestConfigMayAppearBeforeTheSubcommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VOLE_CONFIG", "")
+	t.Chdir(t.TempDir())
+
+	// Two instances with different accounts, so a listed name proves the flag was
+	// not merely accepted but applied.
+	first := newInstance(t, "alice")
+	second := newInstance(t, "bob")
+	var repoErr error
+	captureStdout(t, func() error {
+		repoErr = cmdRepo([]string{"create", "demo", "--owner", "alice", "--config", first})
+		return repoErr
+	})
+	if repoErr != nil {
+		t.Fatalf("repo create: %v", repoErr)
+	}
+
+	cases := []struct {
+		name string
+		cmd  func([]string) error
+		args []string
+		want []string
+		not  []string
+	}{
+		{
+			name: "flag before the resource", cmd: cmdAdmin,
+			args: []string{"--config", first, "account", "list"},
+			want: []string{"alice"}, not: []string{"bob"},
+		},
+		{
+			name: "flag before the resource, other instance", cmd: cmdAdmin,
+			args: []string{"--config", second, "account", "list"},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "flag after the subcommand", cmd: cmdAdmin,
+			args: []string{"account", "list", "--config", second},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "attached long value", cmd: cmdAdmin,
+			args: []string{"--config=" + second, "account", "list"},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "short flag before the resource", cmd: cmdAdmin,
+			args: []string{"-c", second, "account", "list"},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "attached short value", cmd: cmdAdmin,
+			args: []string{"-c" + second, "account", "list"},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "legacy alias spelling", cmd: cmdAccount,
+			args: []string{"--config", second, "list"},
+			want: []string{"bob"}, not: []string{"alice"},
+		},
+		{
+			name: "repo list", cmd: cmdAdmin,
+			args: []string{"--config", first, "repo", "list"},
+			want: []string{"demo"},
+		},
+		{
+			name: "acl show", cmd: cmdAdmin,
+			args: []string{"--config", first, "acl", "show", "demo"},
+			want: []string{"alice"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var runErr error
+			out := captureStdout(t, func() error {
+				runErr = tc.cmd(tc.args)
+				return runErr
+			})
+			if runErr != nil {
+				t.Fatalf("%v: %v", tc.args, runErr)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Fatalf("%v did not print %q:\n%s", tc.args, want, out)
+				}
+			}
+			for _, unwanted := range tc.not {
+				if strings.Contains(out, unwanted) {
+					t.Fatalf("%v printed %q from the other instance:\n%s", tc.args, unwanted, out)
+				}
+			}
+		})
+	}
+
+	// The environment variable keeps working, and is what a command with no flag
+	// still reads.
+	t.Setenv("VOLE_CONFIG", second)
+	var envErr error
+	out := captureStdout(t, func() error {
+		envErr = cmdAdmin([]string{"account", "list"})
+		return envErr
+	})
+	if envErr != nil {
+		t.Fatalf("VOLE_CONFIG: %v", envErr)
+	}
+	if !strings.Contains(out, "bob") || strings.Contains(out, "alice") {
+		t.Fatalf("VOLE_CONFIG did not choose the second instance:\n%s", out)
+	}
+}

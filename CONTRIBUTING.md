@@ -156,15 +156,14 @@ Only use these when the task explicitly asks for them:
 
 ## Local administration
 
-Local admin commands read the instance config. Prefer the environment variable:
+Local admin commands read the instance config. Name a different one with the flag
+or the environment variable; they are equivalent, and the flag may sit on either
+side of the command:
 
 ```sh
+./vole admin --config /path/to/vole.toml account list
 VOLE_CONFIG=/path/to/vole.toml ./vole admin account list
 ```
-
-`vole admin --config <path> <command>` currently loses the subcommand on some
-paths; see issue `01M5XCJVEZAX8SQNQMDZZF9FRJ`. Use `VOLE_CONFIG` until that is
-fixed.
 
 Do not change instance-wide access rules, create accounts, retire accounts, or
 delete repositories unless the task explicitly asks. Those are instance-admin

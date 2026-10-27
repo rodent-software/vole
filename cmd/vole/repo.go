@@ -20,6 +20,10 @@ const repoUsage = `usage: vole admin repo <command> [options] [args]
   delete <name>`
 
 func cmdRepo(args []string) error {
+	cfgPath, args, err := peelConfig(args)
+	if err != nil {
+		return err
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, repoUsage)
 		return usageErr{msg: "no repo subcommand given"}
@@ -34,6 +38,9 @@ func cmdRepo(args []string) error {
 		flagSpec{long: "description", short: "d"})
 	if err != nil {
 		return err
+	}
+	if f.cfgPath == "" {
+		f.cfgPath = cfgPath
 	}
 	if f.help {
 		fmt.Fprintln(os.Stdout, repoUsage)

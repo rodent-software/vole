@@ -43,9 +43,15 @@ admin.
 
 ```sh
 vole admin account create alice --key ~/.ssh/id_ed25519.pub
+vole admin --config /srv/vole/vole.toml account list
 vole admin --remote origin account create bob --key bob.pub
 vole admin --remote ssh://git@forge.example.com:2222 account list
 ```
+
+`--config` names a `vole.toml` other than the one discovery finds, and may sit on
+either side of the command (`vole admin --config P account list` and `vole admin
+account list --config P` are the same). It is local only: with `--remote` the
+server's own config is the one that applies.
 
 See [Accounts and access](accounts-and-access.md#remote-administration).
 

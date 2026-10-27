@@ -62,6 +62,10 @@ func printInvite(baseURL string, inv *identity.Invite) {
 }
 
 func cmdAccount(args []string) error {
+	cfgPath, args, err := peelConfig(args)
+	if err != nil {
+		return err
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, accountUsage)
 		return usageErr{msg: "no account subcommand given"}
@@ -76,6 +80,11 @@ func cmdAccount(args []string) error {
 		flagSpec{long: "role"})
 	if err != nil {
 		return err
+	}
+	if f.cfgPath == "" {
+		// A --config that came before the subcommand was peeled; one after it is
+		// the flag parser's, and being later it wins.
+		f.cfgPath = cfgPath
 	}
 	if f.help {
 		fmt.Fprintln(os.Stdout, accountUsage)

@@ -39,6 +39,10 @@ const aclUsage = `usage: vole admin acl <command> [options] [args]
 Roles: none, read, contribute, maintain, admin.`
 
 func cmdACL(args []string) error {
+	cfgPath, args, err := peelConfig(args)
+	if err != nil {
+		return err
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, aclUsage)
 		return usageErr{msg: "no acl subcommand given"}
@@ -51,6 +55,9 @@ func cmdACL(args []string) error {
 	f, err := parseFlags(args[1:], configFlag())
 	if err != nil {
 		return err
+	}
+	if f.cfgPath == "" {
+		f.cfgPath = cfgPath
 	}
 	if f.help {
 		fmt.Fprintln(os.Stdout, aclUsage)
