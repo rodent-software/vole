@@ -1,10 +1,13 @@
 ---
 title: "Close linked issues when a change request lands"
-state: open
+state: merged
 author: keenan
 base: main
 head: 183d48e55e14b0355db4268275893274433ce8ee
 created: 2026-10-27T02:09:13Z
+merged_head: 183d48e55e14b0355db4268275893274433ce8ee
+merged_by: keenan
+merged_at: 2026-10-27T02:15:55Z
 ---
 Closes #01M5XG8WYZ1566KZFC73WQWGX3.
 
