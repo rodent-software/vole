@@ -1,0 +1,196 @@
+package server
+
+// The HTTP route table, grouped by the surface each route belongs to.
+//
+// The table is split into one function per area rather than written in one list
+// because Go's ServeMux ranks patterns by specificity, not by registration
+// order: when two patterns overlap (`/r/{name}/releases/{tag...}` and
+// `/r/{name}/releases/{tag}/archive.tar`, say) they have to be read together to
+// know which one wins. Grouping keeps a route next to the routes it competes
+// with.
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/rodent-software/vole/server/web"
+)
+
+// routes builds the forge's HTTP surface. The catch-all is registered last for
+// the benefit of the reader; the router itself does not care where it appears.
+func (s *Server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	s.assetRoutes(mux)
+	s.globalRoutes(mux)
+	s.authRoutes(mux)
+	s.adminRoutes(mux)
+	s.repoRoutes(mux)
+	s.gitRoutes(mux)
+	// Unknown paths get the same styled 404 as a missing or private repository.
+	mux.HandleFunc("/{path...}", s.Web.NotFoundPage)
+	return mux
+}
+
+// assetRoutes serves the embedded stylesheet, scripts, and favicon. Assets are
+// compiled into the binary, so there is no directory to deploy beside it.
+func (s *Server) assetRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /static/", web.Static())
+}
+
+// globalRoutes are the destinations that are not scoped to a repository:
+// the repository list, the instance feed, the admin status page, and the probes
+// a reverse proxy or a monitor calls.
+func (s *Server) globalRoutes(mux *http.ServeMux) {
+	w := s.Web
+	mux.HandleFunc("GET /{$}", w.IndexPage)
+	mux.HandleFunc("GET /activity", w.InstanceActivity)
+	mux.HandleFunc("GET /status", w.StatusPage)
+	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(rw, "ok\n")
+	})
+	// Runner presence moved to the status page's Runners tab; the old URL is
+	// linked from notes and scripts, so it redirects rather than 404s.
+	mux.HandleFunc("GET /runners", func(rw http.ResponseWriter, r *http.Request) {
+		http.Redirect(rw, r, "/status?tab=runners", http.StatusMovedPermanently)
+	})
+}
+
+// authRoutes cover the passkey ceremonies, the session, and the account page.
+// The JSON ceremony endpoints answer only POST because the browser posts the
+// credential there; the pages they belong to are GETs.
+func (s *Server) authRoutes(mux *http.ServeMux) {
+	w := s.Web
+	mux.HandleFunc("GET /login", w.LoginPage)
+	mux.HandleFunc("GET /dev/login", w.DevLogin)
+	mux.HandleFunc("GET /register", w.RegisterPage)
+	mux.HandleFunc("POST /auth/register/begin", w.RegisterBegin)
+	mux.HandleFunc("POST /auth/register/finish", w.RegisterFinish)
+	mux.HandleFunc("POST /auth/login/begin", w.LoginBegin)
+	mux.HandleFunc("POST /auth/login/finish", w.LoginFinish)
+	mux.HandleFunc("POST /logout", w.Logout)
+	mux.HandleFunc("GET /invite/{token}", w.InvitePage)
+	mux.HandleFunc("POST /auth/invite/begin", w.InviteBegin)
+	mux.HandleFunc("POST /auth/invite/finish", w.InviteFinish)
+	mux.HandleFunc("GET /account", w.AccountPage)
+	mux.HandleFunc("POST /account/keys", w.AddAccountKey)
+	mux.HandleFunc("POST /account/keys/remove", w.RemoveAccountKey)
+	mux.HandleFunc("POST /account/passkeys/begin", w.AddPasskeyBegin)
+	mux.HandleFunc("POST /account/passkeys/finish", w.AddPasskeyFinish)
+}
+
+// adminRoutes are the instance-wide pages. Every handler checks the instance
+// admin role itself; hiding a link is presentation, never authorization.
+func (s *Server) adminRoutes(mux *http.ServeMux) {
+	w := s.Web
+	mux.HandleFunc("GET /repos/new", w.AdminNewRepoPage)
+	mux.HandleFunc("POST /repos", w.CreateAdminRepo)
+	mux.HandleFunc("GET /users", w.AdminUsersPage)
+	mux.HandleFunc("POST /users", w.CreateAdminUser)
+	mux.HandleFunc("GET /users/{name}", w.AdminUserPage)
+	mux.HandleFunc("POST /users/{name}/role", w.SetAdminUserRole)
+	mux.HandleFunc("POST /users/{name}/retire", w.RetireAdminUser)
+	mux.HandleFunc("POST /users/{name}/invite", w.InviteAdminUser)
+	mux.HandleFunc("POST /users/{name}/sessions/revoke", w.RevokeAdminUserSessions)
+	mux.HandleFunc("POST /users/{name}/keys/remove", w.RemoveAdminUserKey)
+}
+
+// repoRoutes are every page and write below /r/{name}. A private repository
+// answers 404 here exactly as a missing one does; the handlers share that rule
+// through web.open.
+func (s *Server) repoRoutes(mux *http.ServeMux) {
+	w := s.Web
+
+	// Repository summary and feed.
+	mux.HandleFunc("GET /r/{name}", w.Overview)
+	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
+
+	// Code browsing: one route per view of a ref, with the path as a wildcard
+	// because a branch name may contain "/" and so may a file path.
+	mux.HandleFunc("GET /r/{name}/code", w.Code)
+	mux.HandleFunc("GET /r/{name}/search", w.CodeSearch)
+	mux.HandleFunc("GET /r/{name}/compare", w.Compare)
+	mux.HandleFunc("GET /r/{name}/compare/{range...}", w.Compare)
+	mux.HandleFunc("GET /r/{name}/tree/{ref}", w.Tree)
+	mux.HandleFunc("GET /r/{name}/tree/{ref}/{path...}", w.Tree)
+	mux.HandleFunc("GET /r/{name}/blob/{ref}/{path...}", w.Blob)
+	mux.HandleFunc("GET /r/{name}/raw/{ref}/{path...}", w.Raw)
+	mux.HandleFunc("GET /r/{name}/commits/{ref}", w.Commits)
+	mux.HandleFunc("GET /r/{name}/commits/{ref}/{path...}", w.FileHistory)
+	mux.HandleFunc("GET /r/{name}/blame/{ref}/{path...}", w.Blame)
+	mux.HandleFunc("GET /r/{name}/commit/{sha}", w.CommitView)
+
+	// Issues: the list and detail pages, then the writes that replace a section
+	// of the detail page rather than navigating.
+	mux.HandleFunc("GET /r/{name}/issues", w.Issues)
+	mux.HandleFunc("GET /r/{name}/issues/new", w.NewIssuePage)
+	mux.HandleFunc("POST /r/{name}/issues", w.CreateIssue)
+	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/comments", w.AddIssueComment)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/comments/{comment}/edit", w.EditIssueComment)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/comments/{comment}/delete", w.DeleteIssueComment)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/state", w.ChangeIssueState)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/labels", w.SetIssueLabels)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/assignees", w.SetIssueAssignees)
+
+	// Change requests: conversation, the Files tab, the Runs tab, and the
+	// approval and comment writes.
+	mux.HandleFunc("GET /r/{name}/requests", w.Requests)
+	mux.HandleFunc("GET /r/{name}/requests/new", w.NewChangePage)
+	mux.HandleFunc("POST /r/{name}/requests", w.CreateChangeRequest)
+	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/files", w.RequestFiles)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/files/{path...}", w.RequestFiles)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/runs", w.RequestRuns)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/comment-form", w.RequestCommentForm)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/approve", w.ApproveRequest)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/comments", w.AddRequestComment)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/edit", w.EditRequestComment)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/delete", w.DeleteRequestComment)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/state", w.ChangeRequestState)
+	mux.HandleFunc("POST /r/{name}/ci/allow", w.AllowContributorCI)
+
+	// Releases. A tag may contain "/", so the detail route takes the rest of the
+	// path; the archive routes are more specific and win for their suffixes.
+	mux.HandleFunc("GET /r/{name}/releases", w.Releases)
+	mux.HandleFunc("GET /r/{name}/releases/new", w.ReleaseNewPage)
+	mux.HandleFunc("POST /r/{name}/releases", w.CreateRelease)
+	mux.HandleFunc("GET /r/{name}/releases/edit", w.ReleaseEditPage)
+	mux.HandleFunc("POST /r/{name}/releases/edit", w.UpdateRelease)
+	mux.HandleFunc("GET /r/{name}/releases/{tag...}", w.ReleaseView)
+	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar", w.ReleaseTar)
+	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
+	mux.HandleFunc("GET /r/{name}/releases/{tag}/artifacts/{artifact}", w.ReleaseArtifact)
+
+	// CI: the run list, the workflow list, and one run with its log and
+	// artifacts. Cancel and rerun are the only writes.
+	mux.HandleFunc("GET /r/{name}/runs", w.RunsPage)
+	mux.HandleFunc("GET /r/{name}/workflows", w.WorkflowsPage)
+	mux.HandleFunc("GET /r/{name}/runs/{id}", w.RunPage)
+	mux.HandleFunc("POST /r/{name}/runs/{id}/cancel", w.CancelRun)
+	mux.HandleFunc("POST /r/{name}/runs/{id}/rerun", w.Rerun)
+	mux.HandleFunc("GET /r/{name}/runs/{id}/log", w.RunLog)
+	mux.HandleFunc("GET /r/{name}/runs/{id}/artifacts/{artifact}", w.RunArtifact)
+
+	// Locks and settings. Settings carries both the repository's own settings
+	// and, for an instance admin, the access rules.
+	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
+	mux.HandleFunc("GET /r/{name}/settings", w.SettingsPage)
+	mux.HandleFunc("POST /r/{name}/settings", w.SaveSettings)
+	mux.HandleFunc("POST /r/{name}/settings/access", w.SaveRepositoryAccess)
+	mux.HandleFunc("POST /r/{name}/settings/access/add", w.AddRepositoryAccess)
+	mux.HandleFunc("POST /r/{name}/settings/rename", w.RenameRepository)
+	mux.HandleFunc("POST /r/{name}/settings/delete", w.DeleteRepository)
+}
+
+// gitRoutes are the Git transports. Reads are anonymous and filtered by the same
+// visibility rule the pages use; writes never arrive here, they come over SSH.
+func (s *Server) gitRoutes(mux *http.ServeMux) {
+	// Registered without a method so git's POSTs reach the proxy.
+	mux.Handle("/git/", s.Proxy)
+	// LFS reads share the same read rule and the same URLs as clone; uploads are
+	// refused here and happen over SSH.
+	mux.HandleFunc("POST /git/{name}/info/lfs/objects/batch", s.LFSBatch)
+	mux.HandleFunc("GET /git/{name}/info/lfs/objects/{oid}", s.LFSObject)
+	mux.HandleFunc("HEAD /git/{name}/info/lfs/objects/{oid}", s.LFSObject)
+}

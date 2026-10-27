@@ -1,0 +1,82 @@
+package web
+
+import (
+	"testing"
+
+	"github.com/rodent-software/vole/metadata"
+)
+
+// The thread is derived from data a push can write, so the shapes that matter are
+// the awkward ones: a reply to a reply, a reply to a deleted comment, a reply whose
+// parent is gone, and a cycle nobody intended.
+
+func ids(views []commentView) []string {
+	out := make([]string, 0, len(views))
+	for _, v := range views {
+		out = append(out, v.ID)
+	}
+	return out
+}
+
+func TestThreadCommentsFlattensRepliesUnderTheRoot(t *testing.T) {
+	comments := []commentView{
+		{Comment: metadata.Comment{ID: "03", Author: "c", ReplyTo: "02"}},
+		{Comment: metadata.Comment{ID: "01", Author: "a"}},
+		{Comment: metadata.Comment{ID: "02", Author: "b", ReplyTo: "01"}},
+	}
+	thread := threadComments(comments)
+	if len(thread) != 1 || thread[0].ID != "01" {
+		t.Fatalf("roots = %v, want just 01", ids(thread))
+	}
+	// A reply to a reply is still shown under the root, and says what it answers.
+	if got := ids(thread[0].Replies); len(got) != 2 || got[0] != "02" || got[1] != "03" {
+		t.Fatalf("replies = %v, want [02 03]", got)
+	}
+	if thread[0].Replies[1].ReplyToName != "b" {
+		t.Fatalf("ReplyToName = %q, want b", thread[0].Replies[1].ReplyToName)
+	}
+}
+
+func TestThreadCommentsKeepsTombstones(t *testing.T) {
+	comments := []commentView{
+		{Comment: metadata.Comment{ID: "02", Author: "b", ReplyTo: "01"}},
+	}
+	thread := threadComments(comments)
+	if len(thread) != 1 || thread[0].ID != "01" || !thread[0].Deleted {
+		t.Fatalf("missing parent did not become a tombstone: %+v", thread)
+	}
+	if len(thread[0].Replies) != 1 || !thread[0].Replies[0].ReplyToDeleted {
+		t.Fatalf("reply does not know its parent was deleted: %+v", thread[0].Replies)
+	}
+}
+
+func TestThreadCommentsSurvivesCycles(t *testing.T) {
+	// Two comments answering each other have no root. Neither may vanish, and the
+	// walk must terminate.
+	comments := []commentView{
+		{Comment: metadata.Comment{ID: "01", ReplyTo: "02"}},
+		{Comment: metadata.Comment{ID: "02", ReplyTo: "01"}},
+		{Comment: metadata.Comment{ID: "03"}},
+	}
+	thread := threadComments(comments)
+	seen := map[string]bool{}
+	for _, root := range thread {
+		seen[root.ID] = true
+		for _, reply := range root.Replies {
+			seen[reply.ID] = true
+		}
+	}
+	for _, id := range []string{"01", "02", "03"} {
+		if !seen[id] {
+			t.Fatalf("comment %s disappeared from the thread: %+v", id, thread)
+		}
+	}
+}
+
+// A comment that answers itself is not a thread; it is a root.
+func TestThreadCommentsTreatsASelfReplyAsARoot(t *testing.T) {
+	thread := threadComments([]commentView{{Comment: metadata.Comment{ID: "01", ReplyTo: "01"}}})
+	if len(thread) != 1 || thread[0].ID != "01" || len(thread[0].Replies) != 0 {
+		t.Fatalf("self reply = %+v", thread)
+	}
+}

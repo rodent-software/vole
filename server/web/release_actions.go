@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -29,13 +28,14 @@ type releaseFormView struct {
 	Error   string
 }
 
+// canManageReleases is the read-side half of the release writes: the pages that
+// offer the form and the handlers that accept it ask the same capability.
 func (w *Web) canManageReleases(r *http.Request, m *repo.Meta) bool {
-	pr := w.principal(r)
-	if pr == nil {
+	acl, err := m.ACL()
+	if err != nil {
 		return false
 	}
-	acl, err := m.ACL()
-	return err == nil && acl.RoleFor(pr.account.Name).AtLeast(access.Maintain)
+	return canMaintain(acl, w.accountName(r))
 }
 
 func (w *Web) releaseFormView(r *http.Request, m *repo.Meta, editing bool, tag, target, notes, msg string) releaseFormView {
@@ -62,25 +62,13 @@ func (w *Web) ReleaseNewPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
 		return
 	}
-	pr, ok := w.requireHTMLUser(rw, r)
-	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if !w.canManageReleases(r, m) {
+	m := ctx.Repo
+	if !canMaintain(ctx.ACL, ctx.Name) {
 		w.notFound(rw, r)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	tag := strings.TrimSpace(r.PostFormValue("tag"))
@@ -120,11 +108,11 @@ func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := g.WriteAnnotatedTag(tag, commit, notes, pr.account.Name, false); err != nil {
+	if err := g.WriteAnnotatedTag(tag, commit, notes, ctx.Name, false); err != nil {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.create", pr.account.Name, m.Name+" "+tag)
+	w.audit("web.release.create", ctx.Name, m.Name+" "+tag)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(tag), http.StatusSeeOther)
 }
 
@@ -158,25 +146,13 @@ func (w *Web) ReleaseEditPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
 		return
 	}
-	pr, ok := w.requireHTMLUser(rw, r)
-	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if !w.canManageReleases(r, m) {
+	m := ctx.Repo
+	if !canMaintain(ctx.ACL, ctx.Name) {
 		w.notFound(rw, r)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	tag := strings.TrimSpace(r.PostFormValue("tag"))
@@ -207,10 +183,10 @@ func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail("Release notes are limited to 64 KiB.")
 		return
 	}
-	if err := m.Git().WriteAnnotatedTag(t.Name, t.Commit, notes, pr.account.Name, true); err != nil {
+	if err := m.Git().WriteAnnotatedTag(t.Name, t.Commit, notes, ctx.Name, true); err != nil {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.edit", pr.account.Name, m.Name+" "+t.Name)
+	w.audit("web.release.edit", ctx.Name, m.Name+" "+t.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(t.Name), http.StatusSeeOther)
 }

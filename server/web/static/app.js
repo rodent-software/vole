@@ -1,5 +1,24 @@
 // Small progressive enhancements. The pages work without this file: it adds
 // clipboard copy, select-to-submit, and a confirmation on destructive forms.
+
+// copyText puts a string on the clipboard, falling back to a hidden textarea
+// where the clipboard API is unavailable (an insecure origin, an older browser).
+// The callback runs when the copy is believed to have happened.
+const copyText = (value, done) => {
+  const finish = done || (() => {});
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(value).then(finish, () => {});
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = value;
+  document.body.appendChild(area);
+  area.select();
+  document.execCommand('copy');
+  area.remove();
+  finish();
+};
+
 (() => {
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-copy]');
@@ -7,22 +26,11 @@
     const value = button.getAttribute('data-copy');
     if (!value) return;
     event.preventDefault();
-    const done = () => {
+    copyText(value, () => {
       const original = button.textContent;
       button.textContent = 'Copied';
       setTimeout(() => { button.textContent = original; }, 1200);
-    };
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(value).then(done, () => {});
-    } else {
-      const area = document.createElement('textarea');
-      area.value = value;
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      area.remove();
-      done();
-    }
+    });
   });
 
   document.addEventListener('change', (event) => {
@@ -209,18 +217,6 @@
       if (toggle) toggle.setAttribute('aria-expanded', 'false');
     });
   };
-  const copy = (value) => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(value).catch(() => {});
-      return;
-    }
-    const area = document.createElement('textarea');
-    area.value = value;
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand('copy');
-    area.remove();
-  };
   document.addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-comment-menu-toggle]');
     if (toggle) {
@@ -248,7 +244,7 @@
         }
       } else if (item.hasAttribute('data-copy-link')) {
         const id = item.getAttribute('data-copy-link');
-        copy(window.location.href.split('#')[0] + '#c-' + id);
+        copyText(window.location.href.split('#')[0] + '#c-' + id);
       }
       if (item.type !== 'submit') closeMenus();
       return;

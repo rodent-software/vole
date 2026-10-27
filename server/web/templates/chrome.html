@@ -1,3 +1,7 @@
+{{/* Shared page chrome: the document shell, the global bar and account menu,
+     the repository header with its tabs, and the one error page every 404 and
+     500 renders through. Every page template opens with {{template "header" .}}
+     and closes with {{template "footer" .}}. */}}
 {{define "header"}}<!doctype html>
 <html lang="en">
 <head>
@@ -9,7 +13,7 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/vole.css">
 <script src="/static/htmx.min.js" defer></script>
-<script src="/auth.js" defer></script>
+<script src="/static/auth.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -88,82 +92,3 @@
 {{define "notfound"}}{{template "errorpage" .}}{{end}}
 
 {{define "servererror"}}{{template "errorpage" .}}{{end}}
-
-{{define "token_input"}}
-<div class="label-input" data-label-input data-label-item="{{.Item}}">
-  <div class="label-tokens" data-label-tokens>
-    <input type="text" class="label-entry" name="{{.Field}}" value="{{join .Selected ", "}}" data-label-entry autocomplete="off" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
-  </div>
-  <div class="label-suggest" data-label-suggest hidden>
-    {{range .All}}<button type="button" class="label-option" data-label-option="{{.}}">{{.}}</button>{{end}}
-  </div>
-</div>
-{{end}}
-
-{{define "commitlist"}}
-{{if .Commits}}
-<table class="commits">
-  <tbody>
-  {{range .Commits}}
-  <tr>
-    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
-    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
-    <td class="muted">{{.Author}}</td>
-    <td class="muted nowrap">{{since .When}}</td>
-  </tr>
-  {{end}}
-  </tbody>
-</table>
-{{else}}
-<p class="muted">No commits yet.</p>
-{{end}}
-{{end}}
-
-{{define "diff"}}
-<div class="diffsum muted">{{len .Files}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</div>
-{{range .Files}}
-{{$file := .}}
-<section class="diff">
-  <h3><span class="path">{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}} <span class="label">binary</span>{{end}}</h3>
-  {{if .Binary}}
-  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
-  {{end}}
-  {{if .Hunks}}
-  <table>
-    <colgroup><col class="comment-col"><col class="ln-col"><col class="ln-col"><col></colgroup>
-    <tbody>
-    {{range .Hunks}}
-    <tr class="hunk"><td colspan="4">{{.Header}}</td></tr>
-    {{range .Lines}}
-    {{$side := "new"}}{{$path := $file.NewPath}}
-    {{if eq .Kind "del"}}{{$side = "old"}}{{$path = $file.OldPath}}{{end}}
-    <tr class="{{.Kind}}">
-      <td class="comment-cell">
-        {{if and $.LineCommentURL $path}}<a href="{{$.LineCommentURL}}?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}#request-comment-form" hx-get="{{$.LineCommentURL}}/comment-form?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}" hx-target="closest tr" hx-swap="afterend" data-inline-comment-add title="Comment on this line" aria-label="Comment on this line">{{icon "plus"}}</a>{{end}}
-      </td>
-      <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
-      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
-      <td class="code">{{.Text}}</td>
-    </tr>
-    {{if .Comments}}
-    <tr class="note"><td colspan="4">
-      {{range .Comments}}
-      <div class="inline-note" id="inline-c-{{.ID}}">
-        <div class="inline-note-head">
-          <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
-          <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
-          <span class="muted">{{since .Created.Unix}}</span>
-        </div>
-        <div class="comment-body md">{{.Body}}</div>
-      </div>
-      {{end}}
-    </td></tr>
-    {{end}}
-    {{end}}
-    {{end}}
-    </tbody>
-  </table>
-  {{end}}
-</section>
-{{end}}
-{{end}}

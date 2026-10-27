@@ -1,0 +1,275 @@
+package web
+
+// The instance-admin half of a repository's Settings page: the access rules, the
+// review policy, and which accounts' CI results count as checks.
+//
+// It is a separate file from settings.go because it is a separate rule and a
+// separate audience. A repository admin owns the description, the default branch
+// and whether the repository is public; an instance admin owns who may do what in
+// it. Both halves render on one page because that is where an operator looks, but
+// an instance admin who is not a repository admin sees only this section, and the
+// page says so.
+
+import (
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/rodent-software/vole/forge/access"
+)
+
+type aclRow struct {
+	Name          string
+	Status        string
+	Role          string // repository-specific entry, or none when inherited
+	InstanceRole  string
+	EffectiveRole string
+	Runner        bool
+}
+
+// accessView is the access section. It is built only for an instance admin: the
+// page renders it with {{with .Access}}, so a nil view means no section.
+type accessView struct {
+	Default     string
+	Approvals   int
+	Checks      bool
+	Protected   string
+	Rows        []aclRow
+	AddAccounts []string
+	Error       string
+	Saved       bool
+	Added       bool
+}
+
+func (w *Web) accessView(r *http.Request, ctx *settingsContext) *accessView {
+	if !ctx.instanceAdmin {
+		return nil
+	}
+	v := &accessView{
+		Default:   ctx.acl.Default,
+		Approvals: ctx.acl.RequiredApprovals(),
+		Checks:    ctx.acl.RequiresChecks(),
+		Protected: strings.Join(ctx.acl.Protected, "\n"),
+		Rows:      w.aclRows(ctx.acl),
+	}
+	v.AddAccounts = w.addableAccounts(v.Rows)
+	switch r.URL.Query().Get("saved") {
+	case "access":
+		v.Saved = true
+	case "added":
+		v.Added = true
+	}
+	return v
+}
+
+// SaveRepositoryAccess applies the instance-admin half of Settings: who may do
+// what here, and what a protected branch requires before it can land.
+func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.settingsContext(rw, r)
+	if !ok {
+		return
+	}
+	if !ctx.instanceAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, acl, pr := ctx.m, ctx.acl, ctx.pr
+	if !w.readForm(rw, r, maxSmallForm) {
+		return
+	}
+
+	updated := *acl
+	updated.Entries = map[string]string{}
+	defaultRole, err := access.ParseRole(r.PostFormValue("default"))
+	if err != nil {
+		w.accessFailure(rw, r, ctx, err.Error())
+		return
+	}
+	updated.Default = defaultRole.String()
+	approvals, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("approvals")))
+	if err != nil || approvals < 0 {
+		w.accessFailure(rw, r, ctx, "approvals must be a non-negative number")
+		return
+	}
+	updated.ApprovalsRequired = &approvals
+	checks := r.PostFormValue("checks") != ""
+	updated.ChecksRequired = &checks
+	updated.Protected = splitLines(r.PostFormValue("protected"))
+
+	var runners []string
+	for _, row := range w.aclRows(acl) {
+		// A field the form did not submit keeps whatever the ACL already had,
+		// so a race with a newly added entry cannot silently delete it.
+		if raw, present := r.PostForm["role:"+row.Name]; present {
+			role, err := access.ParseRole(raw[0])
+			if err != nil {
+				w.accessFailure(rw, r, ctx, "account "+row.Name+": "+err.Error())
+				return
+			}
+			if role != access.None {
+				updated.Entries[row.Name] = role.String()
+			}
+		} else if existing, ok := acl.Entries[row.Name]; ok {
+			updated.Entries[row.Name] = existing
+		}
+		if r.PostFormValue("runner:"+row.Name) != "" {
+			runners = append(runners, row.Name)
+		}
+	}
+	updated.Runners = nil
+	updated.SetRunners(runners)
+	if err := m.SetACL(&updated, pr.account.Name); err != nil {
+		w.serverError(rw, r, "cannot save access rules: "+err.Error())
+		return
+	}
+	if w.Index != nil {
+		if err := w.Index.Upsert(m); err != nil {
+			w.serverError(rw, r, "cannot update the repository index: "+err.Error())
+			return
+		}
+	}
+	w.audit("web.admin.acl", pr.account.Name, m.Name)
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=access#access", http.StatusSeeOther)
+}
+
+// AddRepositoryAccess grants one account a repository role and saves
+// immediately. It is a separate form and endpoint from SaveRepositoryAccess so
+// the button under the accounts table cannot be mistaken for the add control.
+func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.settingsContext(rw, r)
+	if !ok {
+		return
+	}
+	if !ctx.instanceAdmin {
+		w.notFound(rw, r)
+		return
+	}
+	m, acl, pr := ctx.m, ctx.acl, ctx.pr
+	if !w.readForm(rw, r, maxSmallForm) {
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("new_account"))
+	if name == "" {
+		w.accessFailure(rw, r, ctx, "Choose an account to add.")
+		return
+	}
+	acct, err := w.Ident.Find(name)
+	if err != nil || !acct.Active() {
+		w.accessFailure(rw, r, ctx, "Choose an active account to add.")
+		return
+	}
+	role, err := access.ParseRole(r.PostFormValue("new_role"))
+	if err != nil {
+		w.accessFailure(rw, r, ctx, "New account "+acct.Name+": "+err.Error())
+		return
+	}
+	if role == access.None {
+		w.accessFailure(rw, r, ctx, "Choose a role to grant.")
+		return
+	}
+	acl.Entries[acct.Name] = role.String()
+	if err := m.SetACL(acl, pr.account.Name); err != nil {
+		w.serverError(rw, r, "cannot save access rules: "+err.Error())
+		return
+	}
+	if w.Index != nil {
+		if err := w.Index.Upsert(m); err != nil {
+			w.serverError(rw, r, "cannot update the repository index: "+err.Error())
+			return
+		}
+	}
+	w.audit("web.admin.acl.add", pr.account.Name, m.Name+" "+acct.Name+"="+role.String())
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=added#access", http.StatusSeeOther)
+}
+
+// accessFailure re-renders the access form with the page's current values and a
+// message, so a rejected role does not throw away the rest of the editor.
+func (w *Web) accessFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
+	v := w.settingsView(r, ctx)
+	if v.Access == nil {
+		v.Access = &accessView{}
+	}
+	v.Access.Error = msg
+	w.render(rw, "settings", v, http.StatusBadRequest)
+}
+
+func splitLines(raw string) []string {
+	var out []string
+	for _, line := range strings.Split(raw, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// aclRows lists only the accounts this repository actually mentions: an
+// explicit role entry or a runner allowlist entry. The roster is not enumerated
+// here, because a repository with three entries should not render every account
+// on the instance.
+func (w *Web) aclRows(a *access.ACL) []aclRow {
+	isRunner := func(id string) bool {
+		for _, runner := range a.Runners {
+			if runner == id {
+				return true
+			}
+		}
+		return false
+	}
+	role := func(id string) string {
+		if r, ok := a.Entries[id]; ok {
+			return r
+		}
+		return access.None.String()
+	}
+
+	seen := map[string]bool{}
+	var rows []aclRow
+	add := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		instance := access.None
+		instanceAdmin := false
+		if w.Ident != nil {
+			instance = w.Ident.InstanceRole(name)
+			instanceAdmin = w.Ident.IsAdmin(name)
+		}
+		rows = append(rows, aclRow{
+			Name: name, Status: w.accountStatus(name),
+			Role: role(name), Runner: isRunner(name),
+			InstanceRole:  instance.String(),
+			EffectiveRole: a.EffectiveRole(name, instanceAdmin).String(),
+		})
+	}
+	for id := range a.Entries {
+		add(id)
+	}
+	for _, id := range a.Runners {
+		add(id)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	return rows
+}
+
+// addableAccounts are active accounts with no explicit role or runner entry in
+// this repository. They are the choices for the "Add account" control.
+func (w *Web) addableAccounts(rows []aclRow) []string {
+	if w.Ident == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		seen[row.Name] = true
+	}
+	var out []string
+	for _, acct := range w.Ident.All() {
+		if acct.Active() && !seen[acct.Name] {
+			out = append(out, acct.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

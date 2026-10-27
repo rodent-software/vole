@@ -1,5 +1,41 @@
 /* Vole's web surface. One stylesheet, token-driven: a light theme is another
-   block of variables, and a real identity is a change to the top block only. */
+   block of variables, and a real identity is a change to the top block only.
+
+   Sections, in file order. Rules cascade in this order too, so a later section
+   can override an earlier one and a section cannot be moved without checking
+   what it was quietly overriding:
+
+     tokens                     custom properties, dark and light (:root)
+     chrome                     document shell, global bar, account menu
+     repository header          name, visibility, tab row
+     panels and tables          the bordered surfaces lists and pages sit on
+     controls                   buttons, inputs, selects, form layout
+     labels, flashes, empty pages
+     auth                       sign-in, registration, invite, account
+     repository home            clone button, readme, the home row layout
+     diffs and markdown         code/diff tables, hunks, comment cells, .md
+     shared responsive rules    the few rules that apply to every surface
+     repository overview        summary page: main column and sidebar
+     code tab bar and crumbs    the bar above the open file
+     code browser and file tree the persistent tree beside the pane
+     syntax highlighting        chroma classes
+     repository overview sidebar  compact commit and run rows
+     issues and changes         list pages, thread, forms, metadata sidebar
+     icons                      inline SVG sizing
+     activity feed              event rows for one repository and the instance
+     accessibility              skip link, focus rings, reduced motion
+     light theme                the second token block
+     pager                      previous/next between list pages
+     code search                per-file result blocks
+     blame                      per-line commit column
+     landing page               hero, repository grid, feed rail
+     status page                instance storage, runners, configuration
+     language colours           file-icon and language-dot palette
+
+   Note the two pairs that are easy to confuse: "repository home" is the clone
+   button and readme on /r/<name>, while "landing page" is the instance home at
+   /; "repository overview" is the summary page, while "repository overview
+   sidebar" is the small commit and run rows it uses. */
 
 :root {
   color-scheme: dark;
@@ -487,7 +523,7 @@ a.label:hover { color: var(--accent); border-color: var(--accent); text-decorati
 .auth { max-width: 34rem; margin-top: 8vh; }
 .auth h1 { margin-bottom: 6px; }
 
-/* ---------- repo home ---------- */
+/* ---------- repository home ---------- */
 
 details.clone { position: relative; }
 details.clone > summary {
@@ -526,7 +562,7 @@ details.clone[open] > summary { border-color: var(--accent); }
 
 .readme { margin: 16px 0; }
 
-/* ---------- code, diffs, markdown ---------- */
+/* ---------- diffs and markdown ---------- */
 
 code, pre, kbd {
   font-family: var(--mono);
@@ -702,7 +738,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .inline-comment-form .form-actions { margin-top: 0; }
 .diff .binary { padding: 10px 12px; color: var(--fg-muted); font-size: 12px; margin: 0; }
 
-/* ---------- responsive ---------- */
+/* ---------- shared responsive rules ---------- */
 
 @media (max-width: 720px) {
   h1 { font-size: 16px; }
@@ -711,7 +747,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .nowrap { white-space: normal; }
 }
 
-/* ---------- overview ---------- */
+/* ---------- repository overview ---------- */
 
 .overview {
   display: grid;
@@ -862,7 +898,7 @@ td.fit { width: 1%; white-space: nowrap; }
   .overview-side section:first-child { padding-top: 12px; }
 }
 
-/* ---------- code browsing ---------- */
+/* ---------- code tab bar and crumbs ---------- */
 
 /* The tab bar and the tree header share a height so their content starts on the
    same line. The bar is the file's identity, not a separate title block. */
@@ -918,7 +954,7 @@ td.fit { width: 1%; white-space: nowrap; }
   border-top-right-radius: 0;
 }
 
-/* ---------- code browser ---------- */
+/* ---------- code browser and file tree ---------- */
 
 .code-browser {
   display: grid;
@@ -1145,7 +1181,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .chroma .gi { color: var(--good); }
 .chroma .err { color: var(--bad); text-decoration: underline; }
 
-/* Compact activity rows in the overview sidebar. */
+/* ---------- repository overview sidebar ---------- */
+
+/* Compact commit and run rows beside the overview. */
 
 .side-commit,
 .side-run {
@@ -1751,8 +1789,10 @@ button.link, .link { min-height: 0; }
 }
 .label-option:hover, .label-option:focus { background: var(--bg-hover); filter: none; }
 
-/* Icons are inline SVG from Lucide. They inherit currentColor and size with
-   the text around them. */
+/* ---------- icons ---------- */
+
+/* Inline SVG from Lucide. Icons inherit currentColor and size with the text
+   around them. */
 .icon { width: 14px; height: 14px; flex: 0 0 auto; }
 .tabs a { display: inline-flex; align-items: center; gap: 5px; }
 h2 .icon { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; color: var(--fg-faint); }
@@ -1791,7 +1831,7 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 .anchor-note { margin: 0 0 8px; font-size: 12px; }
 @media (max-width: 720px) { .diff td.comment-cell a { opacity: 0.8; } }
 
-/* Repository activity feed. */
+/* ---------- activity feed ---------- */
 .activity-list {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1839,6 +1879,8 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 .state.active { color: var(--good); }
 .state.retired { color: var(--fg-faint); }
 
+/* ---------- accessibility ---------- */
+
 /* Keyboard users get out of the chrome before the tabs. */
 .skip-link {
   position: absolute;
@@ -1870,6 +1912,8 @@ textarea:focus-visible {
   .panel > table { min-width: 34rem; }
 }
 
+/* ---------- light theme ---------- */
+
 /* A light theme is the same layout with a second set of tokens. It follows the
    operating system until a real theme switch exists. */
 @media (prefers-color-scheme: light) {
@@ -1896,10 +1940,14 @@ textarea:focus-visible {
     --warn-soft: rgba(148, 98, 0, 0.12);
   }
 }
+/* ---------- pager ---------- */
+
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 .pager .button { font-size: 12px; }
 
-/* Code search results: one block per file, line numbers linked to blob anchors. */
+/* ---------- code search ---------- */
+
+/* One block per file, with line numbers linked to blob anchors. */
 .search-code input[type="search"] { width: 10rem; }
 .search-group { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); overflow: hidden; }
 .search-group h3 { margin: 0; padding: 7px 10px; background: var(--bg-raised); border-bottom: 1px solid var(--border); font-size: 12px; }
@@ -1911,7 +1959,9 @@ textarea:focus-visible {
 @media (max-width: 720px) { .search-code { display: none; } }
 .code-main tr:target { background: var(--accent-soft); }
 
-/* Blame: a commit column spans the consecutive lines it last touched. */
+/* ---------- blame ---------- */
+
+/* A commit column spans the consecutive lines it last touched. */
 .blame-panel { overflow-x: auto; }
 .blame { min-width: 40rem; }
 .blame td.blame-meta {
@@ -1926,9 +1976,11 @@ textarea:focus-visible {
 .blame td.ln { width: 6ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: 11px; }
 .blame td.code { font-family: var(--mono); font-size: 12px; white-space: pre; }
 
-/* Landing page: identity, a repository grid, and the merged feed as a rail. The
-   feed has a full page at /activity; here it is a sign the forge is alive, not
-   the subject of the page. */
+/* ---------- landing page ---------- */
+
+/* Identity, a repository grid, and the merged feed as a rail. The feed has a
+   full page at /activity; here it is a sign the forge is alive, not the subject
+   of the page. */
 .hero {
   display: flex;
   align-items: flex-end;
@@ -2057,7 +2109,9 @@ textarea:focus-visible {
   .repo-grid { grid-template-columns: 1fr; }
 }
 
-/* Status page: no rule under the header itself; the tab row keeps its rule. */
+/* ---------- status page ---------- */
+
+/* No rule under the header itself; the tab row keeps its rule. */
 .status-head { border-bottom: 0; margin-bottom: 8px; }
 .status-tabs { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin: 14px 0; }
@@ -2086,6 +2140,8 @@ textarea:focus-visible {
   padding-bottom: 7px;
 }
 .config-group:hover td { background: var(--bg-raised); }
+
+/* ---------- language colours ---------- */
 
 /* Language hints for file rows. Active tree rows still win through specificity. */
 .tree-icon.lang-go, .dirlist a.file.lang-go .icon { color: #00add8; }

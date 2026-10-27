@@ -1,0 +1,293 @@
+package web
+
+// The conversation page of a change request: the description, the discussion, and
+// the sidebar that says whether it can land. The list and the new-change form are
+// in requests.go; the Files tab is request_files.go.
+
+import (
+	"html/template"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// RequestView renders one change request: what it would land, what changed, and
+// which approvals currently apply.
+type requestApproval struct {
+	metadata.Approval
+	// Name is the approver's account name; the file itself is keyed by that name.
+	Name string
+	// Current is false when the approval names a commit or base that is no longer
+	// what the request asks for, which is the normal state after a force-push.
+	Current bool
+}
+
+type requestCheck struct {
+	ID, Workflow, Job, Status string
+	Exit                      int
+}
+
+// requestCI is the approval a contributor branch needs before its workflow may
+// run. It belongs on the request because that is where a maintainer reviews the
+// code the tip contains.
+type requestCI struct {
+	Ref      string
+	CanAllow bool
+}
+
+// requestSidebarView is the data the change sidebar fragments need. One type for
+// the full page and the HTMX replacements, so an approval or state change can
+// refresh the whole sidebar without rebuilding the rest of the review.
+type requestSidebarView struct {
+	Page
+	Name          string
+	Request       *metadata.Request
+	Approvals     []requestApproval
+	Checks        []requestCheck
+	Required      int
+	Current       int
+	CanApprove    bool
+	CanClose      bool
+	CanDiscuss    bool
+	ContributorCI *requestCI
+	Error         string
+}
+
+type requestPageView struct {
+	requestSidebarView
+	Tab            string
+	Description    template.HTML
+	CommentTarget  *commentTarget
+	LineCommentURL string
+	FileCount      int
+	Added          int
+	Removed        int
+	AlreadyMerged  bool
+	Thread         threadView
+	Conflicts      []string
+	MergeChecked   bool
+}
+
+func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+	acl, _ := m.ACL()
+	approvals := make([]requestApproval, 0, len(req.Approvals))
+	current := 0
+	for _, a := range req.Approvals {
+		c := a.Head == req.Head && a.Base == req.Base
+		if c {
+			current++
+		}
+		approvals = append(approvals, requestApproval{Approval: a, Name: w.who(a.Principal), Current: c})
+	}
+	required := 0
+	if acl != nil {
+		required = acl.RequiredApprovals()
+	}
+	var checks []requestCheck
+	if w.Runs != nil && req.Head != "" {
+		if res, err := w.Runs.ForSHA(m.Name, req.Head); err == nil {
+			for _, run := range res {
+				checks = append(checks, requestCheck{
+					ID: run.ID, Workflow: run.Workflow, Job: run.Job,
+					Status: run.Status, Exit: run.ExitCode,
+				})
+			}
+			sort.Slice(checks, func(i, j int) bool {
+				if checks[i].Workflow != checks[j].Workflow {
+					return checks[i].Workflow < checks[j].Workflow
+				}
+				return checks[i].Job < checks[j].Job
+			})
+		}
+	}
+	who := w.accountName(r)
+	approvable := req.Open() && canApproveRequest(acl, who, req.Author)
+	canClose := canTriage(acl, who, req.Author)
+	var contributorCI *requestCI
+	if req.Open() {
+		if ref := w.pendingContributorCI(m, req.Head); ref != "" {
+			contributorCI = &requestCI{
+				Ref:      strings.TrimPrefix(ref, "refs/heads/"),
+				CanAllow: canApprove(acl, who),
+			}
+		}
+	}
+	return requestSidebarView{
+		Page: w.page(r, title), Name: m.Name, Request: req,
+		Approvals: approvals, Checks: checks, Required: required, Current: current,
+		CanApprove: approvable, CanClose: canClose,
+		CanDiscuss:    w.canDiscuss(r, acl),
+		ContributorCI: contributorCI,
+		Error:         errMsg,
+	}
+}
+
+// pendingContributorCI finds the contributor branch whose tip is head and whose
+// CI still waits for a maintainer. It is keyed by the commit: a branch that has
+// moved past this request is not what is under review here.
+func (w *Web) pendingContributorCI(m *repo.Meta, head string) string {
+	if w.Runs == nil || head == "" {
+		return ""
+	}
+	refs, err := m.Git().ListRefs("refs/heads/")
+	if err != nil {
+		return ""
+	}
+	var candidates []string
+	for ref, tip := range refs {
+		if tip != head {
+			continue
+		}
+		if _, ok := access.ContributorRefName(ref); ok {
+			candidates = append(candidates, ref)
+		}
+	}
+	sort.Strings(candidates)
+	for _, ref := range candidates {
+		allowed, err := w.Runs.CIAllowed(m.Name, ref, head)
+		if err == nil && !allowed {
+			return ref
+		}
+	}
+	return ""
+}
+
+// requestDiscussionView is the comment thread fragment, separate from the
+// sidebar so posting a comment swaps only the conversation.
+// requestThread is the discussion section of a change request. It is the same
+// fragment an issue renders; the change adds a line anchor, and keeps its tab on
+// the URL after a post.
+func (w *Web) requestThread(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string) threadView {
+	return w.requestThreadFrom(r, m, req, target, errMsg, w.requestComments(m, req))
+}
+
+// requestThreadFrom is requestThread for a caller that already has the comments:
+// the page needs the same list to mark the diff lines they are anchored to.
+func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string, views []commentView) threadView {
+	return w.thread(r, m, threadView{
+		Name:        m.Name,
+		Section:     "request-discussion",
+		Composer:    "request-comment-form",
+		PostURL:     "/r/" + m.Name + "/requests/" + req.ID + "/comments",
+		PushURL:     "/r/" + m.Name + "/requests/" + req.ID,
+		BackURL:     "/r/" + m.Name + "/requests/" + req.ID,
+		Title:       "Discussion",
+		EmptyText:   "No discussion yet.",
+		Hint:        `vole change comment ` + req.ID + ` -m "..."`,
+		Topic:       req.ID,
+		Target:      target,
+		ThreadError: errMsg,
+	}, views)
+}
+
+func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+
+	files, _, alreadyMerged := w.requestDiff(m, req)
+	comments := w.requestComments(m, req)
+	attachRequestComments(files, comments)
+	added, removed := diffSummary(files)
+
+	// Would it land? A diff says what changed; it cannot say whether the branch
+	// still merges. merge-tree answers that in memory, so the reviewer sees "this
+	// needs a rebase" before anybody approves — and the answer is only claimed
+	// when the question could actually be asked (base branch present, head
+	// reachable), because a page that says "clean" when it did not check is worse
+	// than one that says nothing.
+	var conflicts []string
+	mergeChecked := false
+	if req.Open() && req.Head != "" {
+		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil && tip != "" {
+			if paths, err := m.Git().MergeConflicts(tip, req.Head); err == nil {
+				conflicts, mergeChecked = paths, true
+			}
+		}
+	}
+
+	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, "")
+	w.render(rw, "request", requestPageView{
+		requestSidebarView: sidebar,
+		Tab:                "conversation",
+		Description:        w.renderMarkdown(m.Name, req.Description),
+		CommentTarget:      commentTargetFromQuery(r),
+		LineCommentURL:     "/r/" + m.Name + "/requests/" + req.ID,
+		FileCount:          len(files),
+		Added:              added,
+		Removed:            removed,
+		AlreadyMerged:      alreadyMerged,
+		Thread:             w.requestThreadFrom(r, m, req, commentTargetFromQuery(r), "", comments),
+		Conflicts:          conflicts,
+		MergeChecked:       mergeChecked,
+	}, 0)
+}
+
+// requestDiff computes the three-dot patch for a change and answers whether it
+// is already merged. The diff is cheap for one branch and always matches what
+// the approver is being asked to approve.
+func (w *Web) requestDiff(m *repo.Meta, req *metadata.Request) (files []diffFile, truncated, alreadyMerged bool) {
+	if req.Head == "" {
+		return nil, false, false
+	}
+	if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
+		files = parseDiff(patch)
+		truncated = cut
+	}
+	// An empty diff means one of two very different things, so say which.
+	if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
+		alreadyMerged = true
+	}
+	return files, truncated, alreadyMerged
+}
+
+// reviewPathFor maps an anchor's path to the file row a review URL should open.
+// A comment on the old side of a rename names the old path, while the Files tree
+// keys the change by its new path.
+func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) string {
+	files, _, _ := w.requestDiff(m, req)
+	for _, f := range files {
+		if f.NewPath == path || f.OldPath == path {
+			return reviewFilePath(f)
+		}
+	}
+	return path
+}
+
+// attachRequestComments puts each current anchored comment beneath the line it
+// names. A comment on a deleted line belongs to the file as it stood at the
+// merge base; stale comments stay in the discussion and lose their line note.
+func attachRequestComments(files []diffFile, comments []commentView) {
+	for i := range files {
+		f := &files[i]
+		for h := range f.Hunks {
+			lines := f.Hunks[h].Lines
+			for l := range lines {
+				for _, rc := range comments {
+					if rc.Anchor == nil || rc.Deleted || !rc.Current {
+						continue
+					}
+					path, no := f.NewPath, lines[l].NewNo
+					if rc.Anchor.Side == "old" {
+						path, no = f.OldPath, lines[l].OldNo
+					}
+					if path == rc.Anchor.Path && no == rc.Anchor.Line {
+						lines[l].Comments = append(lines[l].Comments, diffComment{
+							ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
+						})
+					}
+				}
+			}
+		}
+	}
+}

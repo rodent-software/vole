@@ -1,51 +1,12 @@
 package web
 
 import (
-	"html/template"
 	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/rodent-software/vole/core/git"
 )
-
-// codeView is the data shared by the full code page and the HTMX fragment that
-// replaces its main pane. Fields under the blob section are only populated for
-// blob views; the tree and shell fields are only populated for full pages.
-type codeView struct {
-	Page
-	Name          string
-	Ref           string
-	Commit        string
-	CloneURL      string
-	SSHURL        string
-	Site          string
-	Count         int
-	Branches      []string
-	Latest        []git.Commit
-	Tree          []*treeNode
-	TreeTruncated bool
-
-	Mode    string
-	Path    string
-	Parent  string
-	Crumbs  []crumb
-	Entries []git.Entry
-
-	Readme     template.HTML
-	ReadmeName string
-
-	Content    string
-	Markdown   template.HTML
-	Binary     bool
-	Truncated  bool
-	LineCut    bool
-	Lines      []string
-	Highlight  template.HTML
-	Size       int64
-	IsMarkdown bool
-	Preview    bool
-}
 
 // maxTreeFiles bounds the server-rendered file tree. A repository larger than
 // this still browses, but the tree shows the first slice rather than turning a
@@ -68,16 +29,31 @@ type treeNode struct {
 }
 
 // treeView is the context passed to the recursive tree template. Templates
-// cannot build a struct literal, so this carries the repository and ref down
-// the recursion.
+// cannot build a struct literal, so this carries the repository, the ref and the
+// change down the recursion.
+//
+// One context serves both trees because they are the same widget: the code
+// browser writes Review empty, and a change's Files tab names the request, which
+// is all the difference between "open this blob" and "open this changed file".
 type treeView struct {
-	Name  string
-	Ref   string
-	Nodes []*treeNode
+	Name   string
+	Ref    string
+	Review string
+	Nodes  []*treeNode
 }
 
-func treeContext(name, ref string, nodes []*treeNode) treeView {
-	return treeView{Name: name, Ref: ref, Nodes: nodes}
+func treeContext(name, ref, review string, nodes []*treeNode) treeView {
+	return treeView{Name: name, Ref: ref, Review: review, Nodes: nodes}
+}
+
+// treeHref is where a row points: a blob at this ref, or the file's diff inside
+// the change whose id is Review. The tree and the pane it swaps share it so a
+// link and its hx-get can never disagree.
+func treeHref(name, ref, review, path string) string {
+	if review != "" {
+		return "/r/" + name + "/requests/" + review + "/files/" + pathURL(path)
+	}
+	return "/r/" + name + "/blob/" + url.PathEscape(ref) + "/" + pathURL(path)
 }
 
 // buildFileTree flattens the repository's blobs and folds them back into the

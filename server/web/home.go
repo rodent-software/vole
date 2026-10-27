@@ -9,6 +9,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,15 +61,6 @@ type repoCard struct {
 	Updated     time.Time
 }
 
-// pagerView is the state of one page in the instance feed. Prev and Next are 0
-// when there is no page in that direction.
-type pagerView struct {
-	Number int
-	Pages  int
-	Prev   int
-	Next   int
-}
-
 type homeData struct {
 	Page
 	Instance         instanceInfo
@@ -82,7 +74,7 @@ type instanceActivityData struct {
 	Page
 	Kind   string
 	Events []activityEvent
-	Pager  pagerView
+	Pager  pager
 }
 
 // IndexPage serves GET /{$}: the landing page, or repository search results when
@@ -129,7 +121,7 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	events, pager := paginate(w.instanceEvents(entries, kind), number, instanceEventPage)
+	events, pager := paginate(w.instanceEvents(entries, kind), kind, number, instanceEventPage)
 	w.render(rw, "instance_activity", instanceActivityData{
 		Page: w.page(r, "Activity"), Kind: kind, Events: events, Pager: pager,
 	}, 0)
@@ -229,29 +221,29 @@ func (w *Web) instanceEvents(entries []index.Entry, kind string) []activityEvent
 }
 
 // paginate slices one page out of the merged feed. A page number outside the
-// range is clamped to the nearest page, so an old link or a hand-edited URL
-// still renders something rather than an empty page.
-func paginate(events []activityEvent, number, perPage int) ([]activityEvent, pagerView) {
-	if perPage < 1 || len(events) == 0 {
-		return nil, pagerView{Number: 1}
+// range is clamped to the nearest page, so an old link or a hand-edited URL still
+// renders something rather than an empty page. The kind filter travels with the
+// page links, so paging never silently widens the feed.
+func paginate(events []activityEvent, kind string, number, perPage int) ([]activityEvent, pager) {
+	p := newPager(len(events), perPage, number, func(n int) string {
+		v := url.Values{}
+		if kind != "" {
+			v.Set("kind", kind)
+		}
+		if n > 1 {
+			v.Set("page", strconv.Itoa(n))
+		}
+		if q := v.Encode(); q != "" {
+			return "/activity?" + q
+		}
+		return "/activity"
+	})
+	p.Label = "Activity pages"
+	if len(events) == 0 {
+		return nil, p
 	}
-	pages := (len(events) + perPage - 1) / perPage
-	if number < 1 {
-		number = 1
-	}
-	if number > pages {
-		number = pages
-	}
-	start := (number - 1) * perPage
-	end := min(start+perPage, len(events))
-	p := pagerView{Number: number, Pages: pages}
-	if number > 1 {
-		p.Prev = number - 1
-	}
-	if number < pages {
-		p.Next = number + 1
-	}
-	return events[start:end], p
+	from, to := p.rows()
+	return events[from:to], p
 }
 
 // topLanguage guesses what a repository is mostly made of from the file names in

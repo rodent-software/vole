@@ -1,0 +1,299 @@
+package web
+
+// A comment is the same object on an issue and on a change request.
+//
+// metadata.Comment is one type for both surfaces — one file format, one set of
+// fields — so the web has one view of it, one thread builder, and one rule for
+// which actions a viewer gets. A change request adds an anchor and, with it, a
+// snippet of the lines the comment was written about; an issue never has one, and
+// the same template renders both.
+//
+// The thread is displayed one level deep. The metadata allows a reply to any
+// comment, so a reply to a reply is flattened under the root and says who it
+// answers; a reply to a deleted comment keeps its place as a tombstone.
+
+import (
+	"html/template"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// commentSnippet is a few lines around an anchored review comment. It comes
+// from the blob the comment names, not the current file, so a stale comment
+// still shows the code the reviewer actually saw.
+type commentSnippet struct {
+	Path     string
+	Line     int
+	Side     string
+	Lines    []commentSnippetLine
+	FilesURL string
+}
+
+// commentSnippetLine is one line of a snippet; Anchor marks the line the comment
+// was written about, so the card can show which of the surrounding lines it is.
+type commentSnippetLine struct {
+	No     int
+	Text   string
+	Anchor bool
+}
+
+// commentView is one comment with everything its card needs: the body rendered
+// through the markdown boundary, its replies, and the URLs and permissions for its
+// menu.
+type commentView struct {
+	metadata.Comment
+	Body template.HTML
+	// Source is the raw body, for the edit form and for "copy text".
+	Source string
+	// Current reports whether the file still holds the content this comment was
+	// written about. It is only meaningful on an anchored comment: a stale comment
+	// keeps its place in the thread and loses its marker on the diff.
+	Current bool
+	// Snippet is the anchored lines, when they can still be read. An issue comment
+	// has no anchor, so it has no snippet.
+	Snippet *commentSnippet
+
+	Replies []commentView
+	// ReplyToName names the account this comment answers. ReplyToDeleted marks a
+	// parent that is a tombstone, so the UI can say so instead of showing no one.
+	ReplyToName    string
+	ReplyToDeleted bool
+
+	CanReply  bool
+	CanEdit   bool
+	CanDelete bool
+	CSRF      string
+	EditURL   string
+	DeleteURL string
+	// Target is the section an edit swaps, so the form can replace the thread it
+	// came from without the template knowing which surface that is.
+	Target string
+}
+
+// commentViews renders every comment's body through the markdown boundary. It
+// does not thread them: a caller that needs to enrich a comment first (a change
+// request adds the anchor state) works on the flat list, where every comment is
+// reachable.
+func (w *Web) commentViews(m *repo.Meta, comments []metadata.Comment) []commentView {
+	out := make([]commentView, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, commentView{
+			Comment: c,
+			Body:    w.renderMarkdown(m.Name, c.Body),
+			Source:  c.Body,
+		})
+	}
+	return out
+}
+
+// threadComments puts every descendant under its top-level root, oldest root
+// first and replies in the order they were written. A reply whose parent is gone
+// becomes a root: it is still a comment somebody made.
+func threadComments(comments []commentView) []commentView {
+	nodes := make(map[string]commentView, len(comments))
+	for _, c := range comments {
+		nodes[c.ID] = c
+	}
+	for _, c := range comments {
+		if c.ReplyTo != "" {
+			if _, ok := nodes[c.ReplyTo]; !ok {
+				nodes[c.ReplyTo] = commentView{Comment: metadata.Comment{ID: c.ReplyTo, Deleted: true}}
+			}
+		}
+	}
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	children := make(map[string][]string, len(nodes))
+	var roots []string
+	for _, id := range ids {
+		c := nodes[id]
+		if c.ReplyTo == "" || c.ReplyTo == id {
+			roots = append(roots, id)
+			continue
+		}
+		if _, ok := nodes[c.ReplyTo]; ok {
+			children[c.ReplyTo] = append(children[c.ReplyTo], id)
+		} else {
+			roots = append(roots, id)
+		}
+	}
+	out := make([]commentView, 0, len(roots))
+	placed := make(map[string]bool, len(nodes))
+	emit := func(id string) {
+		root := nodes[id]
+		seen := map[string]bool{id: true}
+		var replies []string
+		var walk func(string)
+		walk = func(parent string) {
+			for _, child := range children[parent] {
+				if seen[child] {
+					continue
+				}
+				seen[child] = true
+				replies = append(replies, child)
+				walk(child)
+			}
+		}
+		walk(id)
+		sort.Strings(replies)
+		placed[id] = true
+		for _, rid := range replies {
+			reply := nodes[rid]
+			if parent, ok := nodes[reply.ReplyTo]; ok {
+				reply.ReplyToName = parent.Author
+				reply.ReplyToDeleted = parent.Deleted
+			}
+			root.Replies = append(root.Replies, reply)
+			placed[rid] = true
+		}
+		out = append(out, root)
+	}
+	for _, id := range roots {
+		emit(id)
+	}
+	// A cycle has no root: every comment in it answers another. The metadata branch
+	// is written by pushes as well as by this browser, so a hand-edited pair can
+	// arrive that way, and no comment may disappear because of it. Whatever the walk
+	// did not reach becomes a root of its own.
+	for _, id := range ids {
+		if !placed[id] {
+			emit(id)
+		}
+	}
+	return out
+}
+
+// discussion is where a thread lives: the URL its comment actions post to and the
+// section an edit replaces. The two surfaces differ only in those two strings.
+type discussion struct {
+	base   string
+	target string
+}
+
+// markCommentActions fills the menu state for a threaded list: who may reply,
+// edit or delete, and where those forms post. It recurses into replies because
+// they are rendered inside their root's card.
+func (w *Web) markCommentActions(r *http.Request, m *repo.Meta, d discussion, comments []commentView, canDiscuss bool) {
+	pr := w.principal(r)
+	acl, _ := m.ACL()
+	name := w.accountName(r)
+	csrf := ""
+	if pr != nil {
+		csrf = pr.session.CSRF
+	}
+	for i := range comments {
+		c := &comments[i]
+		c.CSRF = csrf
+		c.Target = d.target
+		c.CanReply = canDiscuss && !c.Deleted
+		c.CanEdit = !c.Deleted && canModerateComment(acl, name, c.Author)
+		c.CanDelete = c.CanEdit
+		if c.CanEdit {
+			url := d.base + "/" + c.ID
+			c.EditURL = url + "/edit"
+			c.DeleteURL = url + "/delete"
+		}
+		w.markCommentActions(r, m, d, c.Replies, canDiscuss)
+	}
+}
+
+// commentSnippet reads the anchored blob and returns the lines around the
+// comment, with the anchored line marked. The blob cache is per page, so many
+// comments on one file cost one cat-file.
+func buildCommentSnippet(g *git.Repo, a *metadata.Anchor, cache map[string][]string) *commentSnippet {
+	const contextLines = 3
+	if a == nil || a.Blob == "" || a.Line <= 0 {
+		return nil
+	}
+	lines, ok := cache[a.Blob]
+	if !ok {
+		data, err := g.BlobBySHA(a.Blob)
+		if err != nil || len(data) > 1<<20 {
+			cache[a.Blob] = nil
+			return nil
+		}
+		text := string(data)
+		if strings.IndexByte(text, 0) >= 0 {
+			cache[a.Blob] = nil
+			return nil
+		}
+		lines = strings.Split(text, "\n")
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		cache[a.Blob] = lines
+	}
+	if a.Line > len(lines) {
+		return nil
+	}
+	start := a.Line - contextLines
+	if start < 1 {
+		start = 1
+	}
+	end := a.Line + contextLines
+	if end > len(lines) {
+		end = len(lines)
+	}
+	out := &commentSnippet{Path: a.Path, Line: a.Line, Side: a.Side}
+	for no := start; no <= end; no++ {
+		out.Lines = append(out.Lines, commentSnippetLine{
+			No: no, Text: lines[no-1], Anchor: no == a.Line,
+		})
+	}
+	return out
+}
+
+// threadView is the discussion section of an issue or a change request: a
+// heading, the threaded comments, and one composer. Both surfaces render the same
+// fragment; what differs is the id of the section, the URL the composer posts to,
+// the heading word, and the command the empty state suggests.
+type threadView struct {
+	Page
+	Name string
+	// Section is the id of the element HTMX replaces, and Composer the id of the
+	// form a link can jump to. Keeping both explicit is what lets one template
+	// serve two pages without them colliding.
+	Section  string
+	Composer string
+	// PostURL is where the composer posts. PushURL is the page a change request
+	// stays on after posting; an issue has no tabs to stay on, so it is empty.
+	PostURL string
+	PushURL string
+	// BackURL is where a "cancel this anchor" link returns.
+	BackURL string
+	// Title is the heading word; EmptyText and Hint are the empty state, where Hint
+	// is the command that writes the same thing from a clone.
+	Title     string
+	EmptyText string
+	Hint      string
+	// Topic is the issue or change request id the comments belong to.
+	Topic string
+
+	CommentCount int
+	Comments     []commentView
+	CanDiscuss   bool
+	// Target is the diff line the composer was opened from, when it was opened from
+	// a line rather than from the thread.
+	Target      *commentTarget
+	ThreadError string
+}
+
+// thread fills the parts of a discussion section that are the same on both
+// surfaces: the threaded comments and the action menus on their cards.
+func (w *Web) thread(r *http.Request, m *repo.Meta, v threadView, views []commentView) threadView {
+	acl, _ := m.ACL()
+	v.Page = w.page(r, "")
+	v.CanDiscuss = w.canDiscuss(r, acl)
+	v.CommentCount = len(views)
+	v.Comments = threadComments(views)
+	w.markCommentActions(r, m, discussion{base: v.PostURL, target: "#" + v.Section}, v.Comments, v.CanDiscuss)
+	return v
+}

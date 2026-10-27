@@ -1,0 +1,33 @@
+{{/* Commit history for a ref, and one commit with its patch. The code browser
+     links here; commit.go and the Commits handler render these. */}}
+{{define "commits"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>History</h1>
+    <p class="page-sub"><a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
+  </div>
+</div>
+<div class="panel">
+{{template "commitlist" .}}
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{define "commit"}}
+{{template "header" .}}
+{{template "repohead" (nav .Name "code" .CanAdmin)}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{.Commit.Subject}}</h1>
+    <p class="page-sub">
+      <span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}
+      {{if .Parents}} · parent {{range .Parents}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}">{{short .}}</a> {{end}}{{end}}
+    </p>
+  </div>
+</div>
+{{if and .Body (ne .Body .Commit.Subject)}}<pre>{{.Body}}</pre>{{end}}
+{{template "diff" .}}
+{{template "footer" .}}
+{{end}}

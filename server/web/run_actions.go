@@ -12,34 +12,25 @@ import (
 )
 
 func (w *Web) runAction(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *runs.Run, string, bool) {
-	pr, ok := w.requireHTMLUser(rw, r)
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
-		return nil, nil, "", false
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
 		return nil, nil, "", false
 	}
 	if w.Runs == nil {
 		w.notFound(rw, r)
 		return nil, nil, "", false
 	}
-	m, ok := w.open(rw, r)
-	if !ok {
-		return nil, nil, "", false
-	}
-	acl, err := m.ACL()
-	if err != nil || !acl.CanTriage(pr.account.Name) {
-		http.Error(rw, "only a maintainer or admin may manage CI", http.StatusForbidden)
+	// Managing a run is the maintainer capability, not triage of one item.
+	if !canMaintain(ctx.ACL, ctx.Name) {
+		w.refuse(rw, r, "only a maintainer or admin may manage CI")
 		return nil, nil, "", false
 	}
 	run, err := w.Runs.Get(r.PathValue("id"))
-	if err != nil || run == nil || run.Repo != m.Name {
+	if err != nil || run == nil || run.Repo != ctx.Repo.Name {
 		w.notFound(rw, r)
 		return nil, nil, "", false
 	}
-	return m, run, pr.account.Name, true
+	return ctx.Repo, run, ctx.Name, true
 }
 
 func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {

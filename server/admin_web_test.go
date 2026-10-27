@@ -33,6 +33,11 @@ func TestRepositoryAccessSettings(t *testing.T) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
 	}
+	// The section is rendered from its own view, so the form must still name the
+	// repository it posts to rather than an empty path.
+	if action := `action="/r/` + f.repo + `/settings/access"`; !strings.Contains(body, action) {
+		t.Fatalf("access section does not post to %s:\n%s", action, body)
+	}
 
 	form := url.Values{
 		"csrf":                 {sess.CSRF},
@@ -299,6 +304,9 @@ func TestRepositoryAccessListsOnlyExplicitAccountsAndCanAddOne(t *testing.T) {
 	}
 	if !strings.Contains(body, `<option value="carol">carol</option>`) {
 		t.Fatalf("carol is not offered in Add account:\n%s", body)
+	}
+	if action := `action="/r/` + f.repo + `/settings/access/add"`; !strings.Contains(body, action) {
+		t.Fatalf("add-account form does not post to %s:\n%s", action, body)
 	}
 
 	form := url.Values{

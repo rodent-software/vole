@@ -11,7 +11,7 @@
       <span class="muted">{{.FileCount}} changed</span>
     </div>
     {{if .Tree}}
-    <div class="tree-scroll">{{template "review_tree_nodes" (reviewTreeContext .Name .Request.ID .Tree)}}</div>
+    <div class="tree-scroll">{{template "tree_nodes" (treeContext .Name "" .Request.ID .Tree)}}</div>
     {{else}}
     <p class="tree-empty muted">No changed files.</p>
     {{end}}
@@ -20,30 +20,6 @@
 </div>
 
 {{template "footer" .}}
-{{end}}
-
-{{define "review_tree_nodes"}}
-<ul class="tree-list">
-  {{range .Nodes}}
-  <li>
-    {{if eq .Type "tree"}}
-    <details class="tree-dir{{if .Active}} active{{end}}" data-path="{{.Path}}"{{if .Open}} open{{end}}>
-      <summary class="tree-row">
-        <span class="tree-chevron">{{icon "chevron-right"}}</span>
-        <span class="tree-icon">{{icon "folder"}}</span>
-        <span class="tree-name" title="{{.Path}}">{{.Name}}</span>
-      </summary>
-      <div class="tree-children">{{template "review_tree_nodes" (reviewTreeContext $.Name $.RequestID .Children)}}</div>
-    </details>
-    {{else}}
-    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="/r/{{$.Name}}/requests/{{$.RequestID}}/files/{{pathurl .Path}}" hx-get="/r/{{$.Name}}/requests/{{$.RequestID}}/files/{{pathurl .Path}}" hx-target="#review-main" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
-      <span class="review-mark" data-status="{{.Status}}">{{.Status}}</span>
-      <span class="tree-name">{{.Name}}</span>
-    </a>
-    {{end}}
-  </li>
-  {{end}}
-</ul>
 {{end}}
 
 {{define "review_main"}}

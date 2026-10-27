@@ -17,13 +17,7 @@
 
   {{if .Events}}
   {{template "activity_events" .}}
-  {{if gt .Pager.Pages 1}}
-  <nav class="pager" aria-label="Activity pages">
-    {{if .Pager.Prev}}<a class="button secondary" href="/activity?kind={{.Kind}}&amp;page={{.Pager.Prev}}">Newer</a>{{else}}<span></span>{{end}}
-    <span class="muted">Page {{.Pager.Number}} of {{.Pager.Pages}}</span>
-    {{if .Pager.Next}}<a class="button secondary" href="/activity?kind={{.Kind}}&amp;page={{.Pager.Next}}">Older</a>{{else}}<span></span>{{end}}
-  </nav>
-  {{end}}
+  {{template "pager" .Pager}}
   {{else}}
   <div class="empty-state">
     <p>No activity of this kind yet.</p>

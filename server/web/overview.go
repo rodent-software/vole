@@ -126,25 +126,6 @@ func (w *Web) readmeAt(m *repo.Meta, commit string) (template.HTML, string) {
 	return "", ""
 }
 
-// initial is the one-letter avatar label. Account names are authoritative, so the first
-// rune is enough; an empty name gets "?" rather than an empty circle.
-func initial(name string) string {
-	for _, r := range strings.TrimSpace(name) {
-		return strings.ToUpper(string(r))
-	}
-	return "?"
-}
-
-// tone picks one of the avatar colour classes deterministically, so a person
-// keeps the same colour on every page and between visits.
-func tone(name string) int {
-	var sum uint32
-	for _, r := range name {
-		sum = sum*31 + uint32(r)
-	}
-	return int(sum%7) + 1
-}
-
 // languageShares groups the current tree by file extension and returns the
 // largest groups. It is a rough map, not a linguist: the point is to show what a
 // repository is mostly made of, not to classify every generated file.

@@ -215,6 +215,86 @@ that is shown only to instance admins. Every admin write uses the existing store
 CSRF, and the audit log; the web is a second surface over the same operations,
 not a second implementation.
 
+## Where the code lives
+
+`server/web` is the whole HTML surface. It is one package, split by what a file
+answers rather than by layer:
+
+| File | Holds |
+|---|---|
+| `web.go` | the `Web` type, `New`, `render`, `open`, the error pages, `htmxRequest` |
+| `page.go` | `Page`, `pageSection`, `who`, `nav` — the data every page and fragment starts from |
+| `templatefuncs.go` | the template function map, with a note on escaping (`esc` vs `pathurl`) |
+| `ui.go` | relative time, avatar initials and tone, breadcrumbs, `safePath`, the `pager` |
+| `markdown.go` | the goldmark + bluemonday boundary and `#<ulid>` cross-references |
+| `auth.go`, `auth_handlers.go` | passkeys, sessions, CSRF, the middleware, the sign-in pages |
+| `templates.go`, `icons.go`, `file_icons.go` | embedding, the icon set, language classes |
+| `templates/` | one file per destination; `chrome.html`, `components.html`, `diff.html` and `role-picker.html` hold what two surfaces share |
+| `home.go`, `activity.go` | the landing page and the two activity feeds |
+| `overview.go`, `codebrowser.go`, `code_tree.go`, `code_search.go`, `commit.go`, `compare.go`, `diff.go`, `file_history.go`, `highlight.go` | one code-side read surface each |
+| `issues.go`, `requests.go`, `request_view.go` | the issue pages, the change-request list and new form, the change conversation page |
+| `request_files.go` | a change's Files tab and its inline review comments |
+| `releases.go`, `runs.go`, `workflows.go`, `locks.go` | release, run, workflow and lock pages |
+| `comments.go` | the comment view, the thread builder, the action menus, the snippet |
+| `comment_writes.go` | add, edit and delete a comment, for both surfaces |
+| `tokens.go`, `rolepicker.go` | the label/assignee token input and the instance/repository role control |
+| `write_context.go`, `capabilities.go`, `audit.go` | the write gate, the ACL rules a page and a handler share, the audit log |
+| `writes.go`, `release_actions.go`, `run_actions.go`, `ci.go`, `account.go` | the browser's writes, by what they change |
+| `settings.go`, `admin_access.go` | repository settings, and the instance-admin access rules on the same page |
+| `admin.go`, `admin_repos.go`, `admin_users.go`, `status.go`, `runners.go` | the instance-admin gate, accounts, repository creation, status, runners |
+
+Read handler files answer a page or an HTMX fragment; `*_actions` and `writes.go`
+answer a form POST and redirect. A handler resolves the repository through
+`w.open`, which is also what makes a private repository indistinguishable from a
+missing one, and builds its data with `w.page` so the chrome always agrees with
+the ACL.
+
+Every write starts at `beginWrite`, which establishes the session, the body bound,
+the CSRF token, the repository and its rules, and parses the form in that order —
+`beginPost` and `beginAdminPost` are the account-scoped and instance-admin
+equivalents. The handler then asks `capabilities.go` for the one rule it needs
+(`canDiscuss`, `canOpenChangeRequest`, `canTriage`, `canApprove`, `canMaintain`,
+`canModerateComment`), which is the same function the page used to decide whether
+to draw the control. A rejected write answers through `w.refuse`, a 403 that never
+re-renders; a write that fails for another reason answers through `w.fail`, which
+re-renders the section with the message for HTMX and returns the message as text
+otherwise.
+
+A comment is the same object on an issue and on a change request:
+`metadata.Comment` is one type for both, so `comments.go` has one view, one thread
+builder and one set of action rules, and `comment_writes.go` has one
+implementation each of add, edit and delete. A `commentTopic` names what the two
+surfaces do differently — which writer runs, which section re-renders, where a
+plain form post lands — and a change request adds the one thing an issue cannot
+have: a comment anchored to a line of the diff, with a snippet of the lines it was
+written about.
+
+Templates live under `server/web/templates/`, one file per destination, with a
+page's fragments in the page's own file so a fragment and the element it swaps
+are read together. Four files hold what more than one surface uses: `chrome.html`
+(shell, global bar, repository header, error page), `components.html` (token
+input, commit list, file tree, pager), `diff.html`, and `role-picker.html`. All
+templates share one namespace, so a fragment name is prefixed with its surface
+(`issue_labels`, `code_main`, `review_main`); a fragment both surfaces render
+keeps the shared name (`comment_thread`, `comment_card`).
+
+The file tree is one widget for both browsers. The code browser and a change's
+Files tab pass the same tree nodes through `treeContext`, and
+`treeHref` decides whether a row opens a blob at a ref or the file's diff in a
+change. The pager is likewise one control for issues, change requests, and the
+instance feed: the handler supplies the URLs, the label, and (for HTMX) the
+fragment to swap.
+
+Static assets are served from `/static/` and embedded in the binary at build
+time; nothing is loaded from a CDN and no template inlines CSS or JS. The passkey
+script is an ordinary asset (`static/auth.js`) and runs under the same CSP as the
+rest: `script-src 'self'`.
+
+The route table is `server/routes.go`, one function per surface (assets, global,
+auth, admin, repository, git). Routes are grouped by prefix rather than by
+registration order because `ServeMux` ranks by pattern specificity, and the
+catch-all 404 is registered last only so a reader finds it there.
+
 ## Icons
 
 Icons are Lucide 0.468.0 SVGs (ISC, license at `server/web/static/lucide.LICENSE`),
@@ -226,7 +306,20 @@ named in a template exists.
 ## Rules
 
 - Every state-changing form carries the CSRF hidden input.
+- A write handler opens with `beginWrite` (or `beginPost`/`beginAdminPost`); it
+  never reads the session, the CSRF token, the repo ACL, or the form by hand.
+- A control and the handler that accepts it ask the same function in
+  `capabilities.go`; neither restates the rule.
 - A private repository answers 404, never 403.
+- A rejected write answers through `refuse` (403) or `fail` (the section with the
+  message for HTMX, plain text otherwise). A failed write is not a place for the
+  styled error page: that page is for a 404 or a 500, where there is no form to
+  return to.
 - No inline CSS or JS in templates; assets live in `server/web/static/`.
+- One file per destination under `templates/`, with the page's fragments beside
+  it; anything two surfaces share goes in `chrome.html`, `components.html`,
+  `diff.html` or its own component file.
+- Stylesheet sections are listed in the table of contents at the top of
+  `vole.css`; add a line there when a section is added or moved.
 - Tables are for tabular data; navigation and page chrome are not tables.
 - Test the page at 1440, 1024, and 390 px wide before calling it done.

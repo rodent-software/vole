@@ -78,22 +78,13 @@ func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *iden
 // adminUserPost is the shared gate for the action endpoints: instance admin,
 // existing account, CSRF, and a parsed form.
 func (w *Web) adminUserPost(rw http.ResponseWriter, r *http.Request) (*identity.Account, *principal, bool) {
-	pr, ok := w.requireInstanceAdmin(rw, r)
+	pr, ok := w.beginAdminPost(rw, r, maxSmallForm)
 	if !ok {
 		return nil, nil, false
 	}
 	acct, err := w.Ident.Find(r.PathValue("name"))
 	if err != nil {
 		w.notFound(rw, r)
-		return nil, nil, false
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return nil, nil, false
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return nil, nil, false
 	}
 	return acct, pr, true
@@ -107,16 +98,7 @@ func (w *Web) AdminUsersPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
-	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+	if _, ok := w.beginAdminPost(rw, r, maxSmallForm); !ok {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))

@@ -72,13 +72,7 @@
   </tbody>
 </table>
 </div>
-{{if gt .Pager.Pages 1}}
-<nav class="pager" aria-label="Issue pages">
-  {{if .Pager.PrevURL}}<a class="button secondary" href="{{.Pager.PrevURL}}" hx-get="{{.Pager.PrevURL}}" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{else}}<span></span>{{end}}
-  <span class="muted">Showing {{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}} · page {{.Pager.Page}} of {{.Pager.Pages}}</span>
-  {{if .Pager.NextURL}}<a class="button secondary" href="{{.Pager.NextURL}}" hx-get="{{.Pager.NextURL}}" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">Next</a>{{else}}<span></span>{{end}}
-</nav>
-{{end}}
+{{template "pager" .Pager}}
 {{else if and (eq .State "open") .Closed}}
 <div class="empty-state">
   <p>No open issues. {{.Closed}} closed.</p>
@@ -142,80 +136,6 @@
 </section>
 {{end}}
 
-{{define "issue_comment_card"}}
-<article class="comment{{if .Deleted}} deleted{{end}}" id="c-{{.ID}}">
-  {{if .Deleted}}
-  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
-  {{else}}
-  <header class="comment-head">
-    <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
-    <span class="comment-author">{{who .Author}}</span>
-    {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
-    <span class="muted">{{since .Created.Unix}}</span>
-    {{if .Anchor}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side){{if not .Current}} · <span class="conflict">the file has changed since this comment</span>{{end}}</span>{{end}}
-    <div class="comment-menu" data-comment-menu>
-      <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
-      <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
-        {{if .CanReply}}<button type="button" role="menuitem" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}">Reply</button>{{end}}
-        <button type="button" role="menuitem" data-copy="{{.Source}}">Copy text</button>
-        <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
-        {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
-        {{if .CanDelete}}
-        <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button type="submit" role="menuitem" class="menu-danger">Delete</button>
-        </form>
-        {{end}}
-      </div>
-    </div>
-  </header>
-  <div class="comment-body md">{{.Body}}</div>
-  {{if .CanEdit}}
-  <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="#issue-thread" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <textarea name="body" required>{{.Source}}</textarea>
-    <div class="form-actions">
-      <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
-      <button type="submit">Save</button>
-    </div>
-  </form>
-  {{end}}
-  {{end}}
-</article>
-{{end}}
-
-{{define "issue_thread"}}
-<div id="issue-thread">
-  <h2>{{icon "message-square"}}Comments <span class="muted">({{len .Issue.Comments}})</span></h2>
-  {{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
-  {{range .Comments}}
-  {{template "issue_comment_card" .}}
-  {{if .Replies}}
-  <details class="thread-replies" open>
-    <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
-    <div class="comment-replies">{{range .Replies}}{{template "issue_comment_card" .}}{{end}}</div>
-  </details>
-  {{end}}
-  {{else}}
-  <p class="muted">No comments yet. From a clone of this repository:
-  <code>vole issue comment {{.Issue.ID}} -m "..."</code></p>
-  {{end}}
-
-  {{if .CanDiscuss}}
-  <form id="issue-comment-form" method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/comments" class="form-block discussion-composer" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/comments" hx-target="#issue-thread" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="reply_to" value="" data-reply-input>
-    <div class="reply-target" data-reply-target hidden>
-      <span>Replying to <strong data-reply-name></strong></span>
-      <button class="link" type="button" data-reply-clear>Cancel reply</button>
-    </div>
-    <textarea name="body" required placeholder="Leave a comment. Markdown is welcome." aria-label="Comment"></textarea>
-    <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
-  </form>
-  {{end}}
-</div>
-{{end}}
-
 {{define "issue"}}
 {{template "header" .}}
 {{template "repohead" (nav .Name "issues" .CanAdmin)}}
@@ -253,7 +173,7 @@
       </div>
     </article>
 
-    {{template "issue_thread" .}}
+    {{template "comment_thread" .Thread}}
 
     {{if .Backlinks}}
     <h2>{{icon "git-branch"}}Referenced in commits</h2>

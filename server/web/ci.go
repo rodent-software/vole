@@ -13,26 +13,15 @@ import (
 // The queue-side operation is supplied by the server (Web.AllowCI), because the
 // web package does not own workflow discovery or the job queue.
 func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
-	pr, ok := w.requireHTMLUser(rw, r)
+	ctx, ok := w.beginWrite(rw, r, maxTinyForm)
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 64<<10)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	m, ok := w.open(rw, r)
-	if !ok {
-		return
-	}
-	acl, err := m.ACL()
-	if err != nil || !acl.CanApprove(pr.account.Name) {
-		http.Error(rw, "only a maintainer or admin may allow CI", http.StatusForbidden)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+	m := ctx.Repo
+	// Allowing CI is the approval capability: a contributor must not be able to
+	// release their own branch's work to a runner.
+	if !ctx.canApproveChange() {
+		w.refuse(rw, r, "only a maintainer or admin may allow CI")
 		return
 	}
 	ref := strings.TrimSpace(r.PostFormValue("ref"))
@@ -49,11 +38,11 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "CI is not wired into this server")
 		return
 	}
-	if err := w.AllowCI(m.Name, ref, tip, pr.account.Name); err != nil {
+	if err := w.AllowCI(m.Name, ref, tip, ctx.Name); err != nil {
 		http.Error(rw, err.Error(), http.StatusConflict)
 		return
 	}
-	w.audit("web.ci.allow", pr.account.Name, m.Name+" "+ref+" "+tip)
+	w.audit("web.ci.allow", ctx.Name, m.Name+" "+ref+" "+tip)
 	// The control lives on the change request now, so return there when the form
 	// named one. A direct CLI or old-form post still lands on the run history.
 	next := "/r/" + m.Name + "/runs"

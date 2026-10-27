@@ -9,17 +9,8 @@ import (
 // instance admin. Open registration is only useful for Git contributions if the
 // account can turn its browser session into a key that pushes.
 func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
-	pr, ok := w.requireHTMLUser(rw, r)
+	pr, ok := w.beginPost(rw, r, maxTinyForm)
 	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 64<<10)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	key := strings.TrimSpace(r.PostFormValue("key"))
@@ -44,17 +35,8 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 // RemoveAccountKey detaches one of the signed-in account's own keys. It is the
 // same operation an instance admin can perform, scoped by the session account.
 func (w *Web) RemoveAccountKey(rw http.ResponseWriter, r *http.Request) {
-	pr, ok := w.requireHTMLUser(rw, r)
+	pr, ok := w.beginPost(rw, r, maxTinyForm)
 	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 16<<10)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	fp := strings.TrimSpace(r.PostFormValue("fingerprint"))

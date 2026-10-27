@@ -266,3 +266,26 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 		t.Fatalf("issue activity fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
 }
+
+// Every script is a static asset: the page references it under /static/ and
+// nothing is inlined into a template, so the CSP stays script-src 'self' and the
+// script is editable as JavaScript rather than as a Go string. The passkey
+// ceremony used to be the exception and is not one any more; its old URL is gone
+// rather than kept as a second way to reach the same bytes.
+func TestPasskeyScriptIsAStaticAsset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	code, body := f.get("/static/auth.js")
+	if code != 200 {
+		t.Fatalf("/static/auth.js = %d", code)
+	}
+	if !strings.Contains(body, "navigator.credentials") {
+		t.Fatalf("/static/auth.js is not the ceremony script:\n%s", body)
+	}
+	if code, _ := f.get("/auth.js"); code != 404 {
+		t.Fatalf("/auth.js = %d, want 404: the script has one URL", code)
+	}
+	if _, page := f.get("/login"); !strings.Contains(page, `src="/static/auth.js"`) {
+		t.Fatal("the page shell does not load the passkey script from /static/")
+	}
+}

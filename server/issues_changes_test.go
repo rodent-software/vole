@@ -508,6 +508,19 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		t.Fatalf("anchored composer is not pre-filled:\n%s", page)
 	}
 
+	// A rejected anchored comment re-renders the discussion with the anchor still
+	// chosen, so the reader keeps the line they picked instead of being sent back to
+	// the Files tab to choose it again.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {""},
+		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Commenting on") ||
+		!strings.Contains(body, `name="line" value="2"`) ||
+		!strings.Contains(body, "a comment needs a body") {
+		t.Fatalf("rejected anchored comment = %d:\n%s", resp.StatusCode, body)
+	}
+
 	// Posting it through HTMX stores the anchor and returns the discussion.
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"This line needs a second look."},

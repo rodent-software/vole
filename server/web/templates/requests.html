@@ -51,13 +51,7 @@
   </tbody>
 </table>
 </div>
-{{if gt .Pager.Pages 1}}
-<nav class="pager" aria-label="Change request pages">
-  {{if .Pager.PrevURL}}<a class="button secondary" href="{{.Pager.PrevURL}}" hx-get="{{.Pager.PrevURL}}" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{else}}<span></span>{{end}}
-  <span class="muted">Showing {{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}} · page {{.Pager.Page}} of {{.Pager.Pages}}</span>
-  {{if .Pager.NextURL}}<a class="button secondary" href="{{.Pager.NextURL}}" hx-get="{{.Pager.NextURL}}" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Next</a>{{else}}<span></span>{{end}}
-</nav>
-{{end}}
+{{template "pager" .Pager}}
 {{else if and (eq .State "open") .Closed}}
 <div class="empty-state">
   <p>No open change requests. {{.Closed}} closed.</p>
@@ -171,94 +165,6 @@
 </tr>
 {{end}}
 
-{{define "request_comment_card"}}
-<article class="comment{{if .Deleted}} deleted{{end}}" id="c-{{.ID}}">
-  {{if .Deleted}}
-  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
-  {{else}}
-  <header class="comment-head">
-    <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
-    <span class="comment-author">{{who .Author}}</span>
-    {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
-    <span class="muted">{{since .Created.Unix}}</span>
-    {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment</span>{{end}}
-    <div class="comment-menu" data-comment-menu>
-      <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
-      <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
-        {{if .CanReply}}<button type="button" role="menuitem" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}">Reply</button>{{end}}
-        <button type="button" role="menuitem" data-copy="{{.Source}}">Copy text</button>
-        <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
-        {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
-        {{if .CanDelete}}
-        <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button type="submit" role="menuitem" class="menu-danger">Delete</button>
-        </form>
-        {{end}}
-      </div>
-    </div>
-  </header>
-  <div class="comment-body md">{{.Body}}</div>
-  {{if .Snippet}}
-  <details class="comment-snippet">
-    <summary>
-      <span class="snippet-chevron">{{icon "chevron-right"}}</span>
-      <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
-      <span class="muted">({{.Snippet.Side}} side)</span>
-      {{if not .Current}}<span class="conflict">original line</span>{{end}}
-    </summary>
-    <div class="snippet-code">{{range .Snippet.Lines}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
-    <div class="snippet-actions"><a href="{{.Snippet.FilesURL}}">View in Files</a></div>
-  </details>
-  {{end}}
-  {{if .CanEdit}}
-  <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <textarea name="body" required>{{.Source}}</textarea>
-    <div class="form-actions">
-      <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
-      <button type="submit">Save</button>
-    </div>
-  </form>
-  {{end}}
-  {{end}}
-</article>
-{{end}}
-
-{{define "request_discussion"}}
-<div id="request-discussion">
-  <h2>{{icon "message-square"}}Discussion <span class="muted">({{len .Request.Comments}})</span></h2>
-  {{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
-  {{with .CommentTarget}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="/r/{{$.Name}}/requests/{{$.Request.ID}}#request-comment-form">cancel</a></p>{{end}}
-  {{range .Comments}}
-  {{template "request_comment_card" .}}
-  {{if .Replies}}
-  <details class="thread-replies" open>
-    <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
-    <div class="comment-replies">{{range .Replies}}{{template "request_comment_card" .}}{{end}}</div>
-  </details>
-  {{end}}
-  {{else}}
-  <p class="muted">No discussion yet. From a clone of this repository:
-  <code>vole change comment {{.Request.ID}} -m "..."</code></p>
-  {{end}}
-
-  {{if .CanDiscuss}}
-  <form id="request-comment-form" method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/comments" class="form-block discussion-composer" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/comments" hx-target="#request-discussion" hx-swap="outerHTML" hx-push-url="/r/{{.Name}}/requests/{{.Request.ID}}" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="reply_to" value="" data-reply-input>
-    {{with .CommentTarget}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
-    <div class="reply-target" data-reply-target hidden>
-      <span>Replying to <strong data-reply-name></strong></span>
-      <button class="link" type="button" data-reply-clear>Cancel reply</button>
-    </div>
-    <textarea name="body" required placeholder="Leave a comment. Markdown is welcome." aria-label="Comment"{{if .CommentTarget}} autofocus{{end}}></textarea>
-    <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
-  </form>
-  {{end}}
-</div>
-{{end}}
-
 {{define "request_head"}}
 <div class="page-head">
   <div class="page-head-main">
@@ -324,7 +230,7 @@
       </div>
     </article>
 
-    {{template "request_discussion" .}}
+    {{template "comment_thread" .Thread}}
   </div>
 
   <aside class="thread-side">

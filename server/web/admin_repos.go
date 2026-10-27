@@ -38,17 +38,8 @@ func (w *Web) AdminNewRepoPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
-	pr, ok := w.requireInstanceAdmin(rw, r)
+	pr, ok := w.beginAdminPost(rw, r, maxSmallForm)
 	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 1<<20)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))

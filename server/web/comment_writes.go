@@ -1,0 +1,352 @@
+package web
+
+// Comment writes: add, edit, delete.
+//
+// The operation is the same on an issue and on a change request, so there is one
+// implementation of each and a commentTopic says what the two surfaces do
+// differently: which metadata writer runs, which section is re-rendered, and
+// where a plain form post lands afterwards. Adding a surface is a new topic, not a
+// third copy of the validation.
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// commentTopic is one issue or one change request as a comment write sees it.
+// Everything here closes over the entity that was loaded for the request, so a
+// handler never passes one around.
+type commentTopic struct {
+	// id is the issue or change request the comments belong to.
+	id string
+	// view re-renders the discussion section with a message for the reader.
+	view fragmentFor
+	// reload re-reads the entity after a successful write, so the section shows
+	// the comment that was just stored rather than the state the request began in.
+	reload func() (string, any)
+	// lookup finds one comment for the moderation check.
+	lookup func(commentID string) *metadata.Comment
+	// The writers. Each one is the same metadata function the CLI uses.
+	newComment func(body, author string, now time.Time) (*metadata.Comment, error)
+	add        func(c *metadata.Comment, author string) error
+	edit       func(commentID, body, author string) error
+	remove     func(commentID, author string) error
+	// anchorFor resolves a line anchor; nil on a surface that keeps none (an issue
+	// has no diff to point into).
+	anchorFor func(path string, line int, side string) (*metadata.Anchor, error)
+	// validate re-checks the metadata branch after a write. Problems are logged,
+	// never shown to the browser.
+	validate func() []string
+	// The audit actions, one per write.
+	auditAdd, auditEdit, auditRemove string
+	// afterAdd and afterComment are where a plain form post lands. A new comment
+	// may be anchored into the Files tab, so it is not always "#c-<id>".
+	afterAdd     func(c *metadata.Comment) string
+	afterComment func(commentID string) string
+	// target is the diff line the composer was opened from, when it was opened from
+	// a line. The view renders the "Commenting on ..." note from it.
+	target *commentTarget
+}
+
+// issueTopic loads the issue named in the path and describes its discussion.
+func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool) {
+	id := r.PathValue("id")
+	iss, err := index.LoadIssue(m, id)
+	if err != nil {
+		w.notFound(rw, r)
+		return nil, false
+	}
+	return &commentTopic{
+		id:   id,
+		view: func(msg string) (string, any) { return "comment_thread", w.issueThread(r, m, iss, msg) },
+		reload: func() (string, any) {
+			updated, err := index.LoadIssue(m, id)
+			if err != nil {
+				// The comment was written; only the re-read failed. Say so in the
+				// section instead of falling back to an empty response.
+				return "comment_thread", w.issueThread(r, m, iss, "the comment was saved, but the thread could not be re-read: "+err.Error())
+			}
+			return "comment_thread", w.issueThread(r, m, updated, "")
+		},
+		lookup: func(commentID string) *metadata.Comment {
+			for i := range iss.Comments {
+				if iss.Comments[i].ID == commentID {
+					return &iss.Comments[i]
+				}
+			}
+			return nil
+		},
+		newComment: metadata.NewIssueComment,
+		add: func(c *metadata.Comment, author string) error {
+			return metadata.AddIssueComment(m.Git(), id, c, author)
+		},
+		edit: func(commentID, body, author string) error {
+			_, err := metadata.EditIssueComment(m.Git(), id, commentID, body, author)
+			return err
+		},
+		remove: func(commentID, author string) error {
+			_, err := metadata.DeleteIssueComment(m.Git(), id, commentID, author)
+			return err
+		},
+		validate:    func() []string { return metadata.ValidateIssues(m.Git(), metadata.Ref) },
+		auditAdd:    "web.issue.comment",
+		auditEdit:   "web.issue.comment.edit",
+		auditRemove: "web.issue.comment.delete",
+		afterAdd: func(c *metadata.Comment) string {
+			return "/r/" + m.Name + "/issues/" + id + "#c-" + c.ID
+		},
+		afterComment: func(commentID string) string {
+			return "/r/" + m.Name + "/issues/" + id + "#c-" + commentID
+		},
+	}, true
+}
+
+// requestTopic loads the change request named in the path and describes its
+// discussion. Unlike an issue, a comment here may be anchored to a diff line.
+func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool) {
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		w.notFound(rw, r)
+		return nil, false
+	}
+	page := "/r/" + m.Name + "/requests/" + id
+	t := &commentTopic{
+		id: id,
+		lookup: func(commentID string) *metadata.Comment {
+			for i := range req.Comments {
+				if req.Comments[i].ID == commentID {
+					return &req.Comments[i]
+				}
+			}
+			return nil
+		},
+		newComment: metadata.NewRequestComment,
+		add: func(c *metadata.Comment, author string) error {
+			return metadata.AddRequestComment(m.Git(), id, c, author)
+		},
+		edit: func(commentID, body, author string) error {
+			_, err := metadata.EditRequestComment(m.Git(), id, commentID, body, author)
+			return err
+		},
+		remove: func(commentID, author string) error {
+			_, err := metadata.DeleteRequestComment(m.Git(), id, commentID, author)
+			return err
+		},
+		anchorFor: func(path string, line int, side string) (*metadata.Anchor, error) {
+			return w.commentAnchor(m, req, path, line, side)
+		},
+		validate:    func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
+		auditAdd:    "web.request.comment",
+		auditEdit:   "web.request.comment.edit",
+		auditRemove: "web.request.comment.delete",
+		afterAdd: func(c *metadata.Comment) string {
+			// An anchored comment belongs to the Files tab, so the reader returns to
+			// the note beneath its line rather than to the conversation.
+			if c.Anchor == nil {
+				return page + "#c-" + c.ID
+			}
+			path := w.reviewPathFor(m, req, c.Anchor.Path)
+			return page + "/files/" + pathURL(path) + "#inline-c-" + c.ID
+		},
+		afterComment: func(commentID string) string { return page + "#c-" + commentID },
+	}
+	// A rejected anchored comment re-renders the note it was written from, so the
+	// reader keeps the line they chose; the success path drops it, because the
+	// comment is no longer waiting to be written.
+	t.view = func(msg string) (string, any) {
+		return "comment_thread", w.requestThread(r, m, req, t.target, msg)
+	}
+	t.reload = func() (string, any) {
+		updated, err := metadata.GetRequest(m.Git(), id)
+		if err != nil {
+			return "comment_thread", w.requestThread(r, m, req, nil,
+				"the comment was saved, but the discussion could not be re-read: "+err.Error())
+		}
+		return "comment_thread", w.requestThread(r, m, updated, nil, "")
+	}
+	return t, true
+}
+
+func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
+	w.addComment(rw, r, w.issueTopic)
+}
+
+func (w *Web) AddRequestComment(rw http.ResponseWriter, r *http.Request) {
+	w.addComment(rw, r, w.requestTopic)
+}
+
+func (w *Web) EditIssueComment(rw http.ResponseWriter, r *http.Request) {
+	w.editComment(rw, r, w.issueTopic)
+}
+
+func (w *Web) EditRequestComment(rw http.ResponseWriter, r *http.Request) {
+	w.editComment(rw, r, w.requestTopic)
+}
+
+func (w *Web) DeleteIssueComment(rw http.ResponseWriter, r *http.Request) {
+	w.deleteComment(rw, r, w.issueTopic)
+}
+
+func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
+	w.deleteComment(rw, r, w.requestTopic)
+}
+
+// topicLoader is how a handler names which surface's comments it writes.
+type topicLoader func(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool)
+
+// addComment is one implementation of "add a comment": what a comment is, where a
+// reply and an anchor point, and what the response looks like afterwards.
+func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoader) {
+	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	if !ok {
+		return
+	}
+	if !ctx.canDiscuss() {
+		w.refuse(rw, r, "you do not have permission to comment here")
+		return
+	}
+	t, ok := load(rw, r, ctx.Repo)
+	if !ok {
+		return
+	}
+	body := strings.TrimSpace(r.PostFormValue("body"))
+	replyTo := strings.TrimSpace(r.PostFormValue("reply_to"))
+	path := strings.TrimSpace(r.PostFormValue("path"))
+	line, _ := strconv.Atoi(r.PostFormValue("line"))
+	side := strings.TrimSpace(r.PostFormValue("side"))
+	if side == "" {
+		side = "new"
+	}
+	if replyTo != "" && path != "" {
+		w.fail(rw, r, http.StatusBadRequest,
+			"a reply belongs to its parent thread, not a line", t.view)
+		return
+	}
+	var anchor *metadata.Anchor
+	if t.anchorFor != nil && path != "" {
+		t.target = &commentTarget{Path: path, Line: line, Side: side}
+		var err error
+		anchor, err = t.anchorFor(path, line, side)
+		if err != nil {
+			w.fail(rw, r, http.StatusBadRequest, err.Error(), t.view)
+			return
+		}
+	}
+	if body == "" {
+		w.fail(rw, r, http.StatusBadRequest, "a comment needs a body", t.view)
+		return
+	}
+	c, err := t.newComment(body, ctx.Name, time.Now().UTC())
+	if err != nil {
+		w.fail(rw, r, http.StatusBadRequest, err.Error(), t.view)
+		return
+	}
+	c.Anchor, c.ReplyTo = anchor, replyTo
+	if err := t.add(c, ctx.Name); err != nil {
+		// Nothing was written, so the anchor the reader was shown is not where the
+		// comment went; drop it before re-rendering.
+		t.target = nil
+		w.fail(rw, r, http.StatusBadRequest, "cannot add the comment: "+err.Error(), t.view)
+		return
+	}
+	w.finishComment(rw, r, ctx, t, t.auditAdd, ctx.Repo.Name+" "+t.id+" "+c.ID, t.afterAdd(c))
+}
+
+// editComment rewrites one comment. Only its author, or an admin repairing a
+// thread, may do so.
+func (w *Web) editComment(rw http.ResponseWriter, r *http.Request, load topicLoader) {
+	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	if !ok {
+		return
+	}
+	t, ok := load(rw, r, ctx.Repo)
+	if !ok {
+		return
+	}
+	commentID := r.PathValue("comment")
+	c := t.lookup(commentID)
+	if c == nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !canModerateComment(ctx.ACL, ctx.Name, c.Author) {
+		w.refuse(rw, r, "only the author or an admin may edit this comment")
+		return
+	}
+	body := strings.TrimSpace(r.PostFormValue("body"))
+	if body == "" {
+		w.fail(rw, r, http.StatusBadRequest, "a comment needs a body", t.view)
+		return
+	}
+	if err := t.edit(commentID, body, ctx.Name); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot edit the comment: "+err.Error(), t.view)
+		return
+	}
+	w.finishComment(rw, r, ctx, t, t.auditEdit,
+		commentAuditDetail(ctx.Repo.Name, t.id, commentID, c.Author, ctx.Name),
+		t.afterComment(commentID))
+}
+
+// deleteComment replaces a comment with its tombstone, so its replies keep their
+// thread. It is the same rule as editing: the author, or an admin.
+func (w *Web) deleteComment(rw http.ResponseWriter, r *http.Request, load topicLoader) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	t, ok := load(rw, r, ctx.Repo)
+	if !ok {
+		return
+	}
+	commentID := r.PathValue("comment")
+	c := t.lookup(commentID)
+	if c == nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !canModerateComment(ctx.ACL, ctx.Name, c.Author) {
+		w.refuse(rw, r, "only the author or an admin may delete this comment")
+		return
+	}
+	if err := t.remove(commentID, ctx.Name); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot delete the comment: "+err.Error(), t.view)
+		return
+	}
+	w.finishComment(rw, r, ctx, t, t.auditRemove,
+		commentAuditDetail(ctx.Repo.Name, t.id, commentID, c.Author, ctx.Name),
+		t.afterComment(commentID))
+}
+
+// commentAuditDetail is the audit line for a comment write. An admin acting on
+// somebody else's comment is recorded as an override, which is the case a reader
+// of the log is looking for.
+func commentAuditDetail(repo, topicID, commentID, author, actor string) string {
+	detail := repo + " " + topicID + " " + commentID
+	if actor != author {
+		detail += " (author " + author + ", admin override)"
+	}
+	return detail
+}
+
+// finishComment closes a successful comment write: it records the action, checks
+// the metadata tree, and answers — the re-rendered section for HTMX, a redirect for
+// a plain form post.
+func (w *Web) finishComment(rw http.ResponseWriter, r *http.Request, ctx *writeContext, t *commentTopic, action, detail, next string) {
+	w.audit(action, ctx.Name, detail)
+	if problems := t.validate(); len(problems) > 0 {
+		w.Logger("web: comment write left the metadata tree invalid: %v", problems)
+	}
+	if !htmxRequest(r) {
+		http.Redirect(rw, r, next, http.StatusSeeOther)
+		return
+	}
+	name, data := t.reload()
+	w.render(rw, name, data, 0)
+}

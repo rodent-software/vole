@@ -1,0 +1,174 @@
+{{/* Small components shared by more than one surface: the label/assignee token
+     input, the commit list, the comment card, the file tree, and the pager. All
+     of them are rendered from a page's own data rather than by a call to a
+     handler. */}}
+{{define "token_input"}}
+<div class="label-input" data-label-input data-label-item="{{.Item}}">
+  <div class="label-tokens" data-label-tokens>
+    <input type="text" class="label-entry" name="{{.Field}}" value="{{join .Selected ", "}}" data-label-entry autocomplete="off" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+  </div>
+  <div class="label-suggest" data-label-suggest hidden>
+    {{range .All}}<button type="button" class="label-option" data-label-option="{{.}}">{{.}}</button>{{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "commitlist"}}
+{{if .Commits}}
+<table class="commits">
+  <tbody>
+  {{range .Commits}}
+  <tr>
+    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+    <td class="muted">{{.Author}}</td>
+    <td class="muted nowrap">{{since .When}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No commits yet.</p>
+{{end}}
+{{end}}
+
+{{/* One tree for both browsers. A code row opens a blob and carries the file
+     icon for its language; a review row opens the file's diff and carries the
+     A/M/D/R mark instead. The context says which is which: Review empty means
+     the code browser. This template lives here because the code browser owns
+     the tree; request_files.html renders it with a Review id. */}}
+{{define "tree_nodes"}}
+<ul class="tree-list">
+  {{range .Nodes}}
+  <li>
+    {{if eq .Type "tree"}}
+    <details class="tree-dir{{if .Active}} active{{end}}" data-path="{{.Path}}"{{if .Open}} open{{end}}>
+      <summary class="tree-row">
+        <span class="tree-chevron">{{icon "chevron-right"}}</span>
+        <span class="tree-icon">{{icon "folder"}}</span>
+        <span class="tree-name" title="{{.Path}}">{{.Name}}</span>
+      </summary>
+      <div class="tree-children">{{template "tree_nodes" (treeContext $.Name $.Ref $.Review .Children)}}</div>
+    </details>
+    {{else}}
+    {{$href := treeHref $.Name $.Ref $.Review .Path}}
+    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="{{$href}}" hx-get="{{$href}}" hx-target="{{if $.Review}}#review-main{{else}}#code-main{{end}}" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
+      {{if $.Review}}<span class="review-mark" data-status="{{.Status}}">{{.Status}}</span>{{else}}<span class="tree-icon {{fileclass .Name}}">{{icon (fileicon .Name)}}</span>{{end}}
+      <span class="tree-name">{{.Name}}</span>
+    </a>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{/* One page control for every list that can run past a screen: issues, change
+     requests, and the instance activity feed. The handler owns the URLs and the
+     words ("Issue pages"); this only draws them. */}}
+{{/* One card for a comment, on either surface. An issue comment has no anchor, so
+     it shows no snippet; a change comment anchored to a line shows the lines it
+     was written about, read from the blob as it stood then, and marks the card as
+     stale when the file has moved on. Edit swaps .Target, so the card does not
+     need to know which thread it is in. */}}
+{{define "comment_card"}}
+<article class="comment{{if .Deleted}} deleted{{end}}" id="c-{{.ID}}">
+  {{if .Deleted}}
+  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
+  {{else}}
+  <header class="comment-head">
+    <span class="avatar c{{tone .Author}}" aria-hidden="true">{{initial (who .Author)}}</span>
+    <span class="comment-author">{{who .Author}}</span>
+    {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
+    <span class="muted">{{since .Created.Unix}}</span>
+    {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment</span>{{end}}
+    {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    <div class="comment-menu" data-comment-menu>
+      <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
+      <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
+        {{if .CanReply}}<button type="button" role="menuitem" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}">Reply</button>{{end}}
+        <button type="button" role="menuitem" data-copy="{{.Source}}">Copy text</button>
+        <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
+        {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
+        {{if .CanDelete}}
+        <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button type="submit" role="menuitem" class="menu-danger">Delete</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+  </header>
+  <div class="comment-body md">{{.Body}}</div>
+  {{if .Snippet}}
+  <details class="comment-snippet">
+    <summary>
+      <span class="snippet-chevron">{{icon "chevron-right"}}</span>
+      <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
+      <span class="muted">({{.Snippet.Side}} side)</span>
+      {{if not .Current}}<span class="conflict">original line</span>{{end}}
+    </summary>
+    <div class="snippet-code">{{range .Snippet.Lines}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
+    <div class="snippet-actions"><a href="{{.Snippet.FilesURL}}">View in Files</a></div>
+  </details>
+  {{end}}
+  {{if .CanEdit}}
+  <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <textarea name="body" required>{{.Source}}</textarea>
+    <div class="form-actions">
+      <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+  {{end}}
+  {{end}}
+</article>
+{{end}}
+
+{{/* The discussion section of an issue or a change request: heading, threaded
+     comments, one composer. The two surfaces pass the same view, so the section
+     id, the composer's URL and the heading word come from the handler rather than
+     from the template. */}}
+{{define "comment_thread"}}
+<div id="{{.Section}}">
+  <h2>{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
+  {{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
+  {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
+  {{range .Comments}}
+  {{template "comment_card" .}}
+  {{if .Replies}}
+  <details class="thread-replies" open>
+    <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
+    <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
+  </details>
+  {{end}}
+  {{else}}
+  <p class="muted">{{.EmptyText}} From a clone of this repository:
+  <code>{{.Hint}}</code></p>
+  {{end}}
+
+  {{if .CanDiscuss}}
+  <form id="{{.Composer}}" method="post" action="{{.PostURL}}" class="form-block discussion-composer" hx-post="{{.PostURL}}" hx-target="#{{.Section}}" hx-swap="outerHTML"{{if .PushURL}} hx-push-url="{{.PushURL}}"{{end}} hx-disabled-elt="find button[type='submit']">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="reply_to" value="" data-reply-input>
+    {{with .Target}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
+    <div class="reply-target" data-reply-target hidden>
+      <span>Replying to <strong data-reply-name></strong></span>
+      <button class="link" type="button" data-reply-clear>Cancel reply</button>
+    </div>
+    <textarea name="body" required placeholder="Leave a comment. Markdown is welcome." aria-label="Comment"{{if .Target}} autofocus{{end}}></textarea>
+    <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
+  </form>
+  {{end}}
+</div>
+{{end}}
+
+{{define "pager"}}
+{{if gt .Pages 1}}
+<nav class="pager" aria-label="{{.Label}}">
+  {{if .PrevURL}}<a class="button secondary" href="{{.PrevURL}}"{{if .Target}} hx-get="{{.PrevURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-push-url="true"{{end}}>Previous</a>{{else}}<span></span>{{end}}
+  <span class="muted">Showing {{.From}}–{{.To}} of {{.Total}} · page {{.Page}} of {{.Pages}}</span>
+  {{if .NextURL}}<a class="button secondary" href="{{.NextURL}}"{{if .Target}} hx-get="{{.NextURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-push-url="true"{{end}}>Next</a>{{else}}<span></span>{{end}}
+</nav>
+{{end}}
+{{end}}

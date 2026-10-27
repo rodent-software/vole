@@ -1,8 +1,26 @@
 package web
 
 // Templates and static assets are embedded so an instance is still one file.
-// Page templates are split by surface under templates/; shared chrome and the
-// diff component live in layout.html.
+//
+// Page templates are split by surface under templates/, one file per destination
+// (issues.html, requests.html, code.html). A page that HTMX can replace in part
+// keeps its fragments in the same file, so a fragment and the element it swaps
+// are read together. Four files hold what more than one surface uses:
+//
+//   - chrome.html:     the document shell, global bar, repository header, error page
+//   - components.html: the label/assignee token input, the commit list, the
+//                      file tree, and the pager
+//   - diff.html:       the diff table, including its inline review comments
+//   - role-picker.html: the per-account role control the settings surfaces use
+//
+// All page templates are parsed into one namespace at startup (web.New), so a
+// template name must be unique across the whole set: prefix a fragment with the
+// surface it belongs to (issue_, request_, code_, review_) rather than naming it
+// after the element it renders. A fragment that both surfaces render keeps the
+// shared name instead (comment_thread, comment_card, tree_nodes, pager).
+//
+// Static assets are served from /static/ and never inlined into a template. The
+// passkey script is a static asset too; it runs under the same CSP as the rest.
 
 import (
 	"embed"

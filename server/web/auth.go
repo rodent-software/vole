@@ -335,13 +335,7 @@ func (w *Web) accountName(r *http.Request) string {
 }
 
 func (w *Web) canDiscuss(r *http.Request, acl *access.ACL) bool {
-	name := w.accountName(r)
-	return name != "" && acl.CanDiscuss(name)
-}
-
-func (w *Web) canApprove(r *http.Request, acl *access.ACL, author string) bool {
-	name := w.accountName(r)
-	return name != "" && name != author && acl.CanApprove(name)
+	return canDiscuss(acl, w.accountName(r))
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
@@ -626,50 +620,4 @@ func decodeJSONBody(r *http.Request, dst any) error {
 		return errors.New("invalid request body")
 	}
 	return nil
-}
-
-const authJS = `(function(){
-  const csrf = (document.querySelector('meta[name="csrf"]') || {}).content || '';
-  function b64(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
-  function enc(buf){const b=new Uint8Array(buf);let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-  function prepCreate(o){o.publicKey.challenge=b64(o.publicKey.challenge);o.publicKey.user.id=b64(o.publicKey.user.id);(o.publicKey.excludeCredentials||[]).forEach(c=>c.id=b64(c.id));return o.publicKey}
-  function prepGet(o){o.publicKey.challenge=b64(o.publicKey.challenge);(o.publicKey.allowCredentials||[]).forEach(c=>c.id=b64(c.id));return o.publicKey}
-  function resp(c){const r=c.response;const out={id:c.id,rawId:enc(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults()};if(r.attestationObject){out.response={clientDataJSON:enc(r.clientDataJSON),attestationObject:enc(r.attestationObject)};if(r.getTransports)out.response.transports=r.getTransports()}else{out.response={clientDataJSON:enc(r.clientDataJSON),authenticatorData:enc(r.authenticatorData),signature:enc(r.signature)};if(r.userHandle)out.response.userHandle=enc(r.userHandle)}if(c.authenticatorAttachment)out.authenticatorAttachment=c.authenticatorAttachment;return out}
-  async function post(url,body,withCSRF){const h={'Content-Type':'application/json'};if(withCSRF)h['X-Vole-CSRF']=csrf;const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),credentials:'same-origin'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||r.statusText);return d}
-  function fail(form,err){const e=form.querySelector('[data-auth-error]')||document.querySelector('[data-auth-error]');if(e)e.textContent=err.message||String(err);else alert(err.message||String(err))}
-  document.querySelectorAll('form[data-auth]').forEach(function(form){
-    form.addEventListener('submit',async function(ev){
-      ev.preventDefault();const btn=form.querySelector('button[type=submit]');if(btn)btn.disabled=true;
-      try{
-        if(form.dataset.auth==='login'){
-          const b=await post('/auth/login/begin',{username:form.username.value.trim()});
-          const c=await navigator.credentials.get({publicKey:prepGet(b)});
-          await post('/auth/login/finish',resp(c));
-          location.href=form.dataset.next||'/';
-        }else if(form.dataset.auth==='invite'){
-          const b=await post('/auth/invite/begin',{token:form.dataset.token});
-          const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/auth/invite/finish',resp(c));
-          location.href='/';
-        }else if(form.dataset.auth==='register'){
-          const b=await post('/auth/register/begin',{username:form.username.value.trim()});
-          const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/auth/register/finish',resp(c));
-          location.href='/';
-        }else if(form.dataset.auth==='passkey'){
-          const b=await post('/account/passkeys/begin',{label:form.label.value.trim()},true);
-          const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/account/passkeys/finish',resp(c),true);
-          location.reload();
-        }
-      }catch(err){fail(form,err);if(btn)btn.disabled=false}
-    })
-  })
-})();`
-
-// AuthJS is the only script the CSP allows: same-origin, no eval, no CDN.
-func (w *Web) AuthJS(rw http.ResponseWriter, r *http.Request) {
-	rw.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	rw.Header().Set("Cache-Control", "no-cache")
-	_, _ = rw.Write([]byte(authJS))
 }

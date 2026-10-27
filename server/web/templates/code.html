@@ -59,37 +59,13 @@
   </div>
   {{if .Tree}}
   <div class="tree-scroll">
-    {{template "tree_nodes" (treeContext .Name .Ref .Tree)}}
+    {{template "tree_nodes" (treeContext .Name .Ref "" .Tree)}}
   </div>
   {{if .TreeTruncated}}<p class="tree-note">Showing the first 4,000 files.</p>{{end}}
   {{else}}
   <p class="tree-empty muted">{{if .Commit}}No files on this branch.{{else}}Push a branch to browse it.{{end}}</p>
   {{end}}
 </aside>
-{{end}}
-
-{{define "tree_nodes"}}
-<ul class="tree-list">
-  {{range .Nodes}}
-  <li>
-    {{if eq .Type "tree"}}
-    <details class="tree-dir{{if .Active}} active{{end}}" data-path="{{.Path}}"{{if .Open}} open{{end}}>
-      <summary class="tree-row">
-        <span class="tree-chevron">{{icon "chevron-right"}}</span>
-        <span class="tree-icon">{{icon "folder"}}</span>
-        <span class="tree-name" title="{{.Path}}">{{.Name}}</span>
-      </summary>
-      <div class="tree-children">{{template "tree_nodes" (treeContext $.Name $.Ref .Children)}}</div>
-    </details>
-    {{else}}
-    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
-      <span class="tree-icon {{fileclass .Name}}">{{icon (fileicon .Name)}}</span>
-      <span class="tree-name">{{.Name}}</span>
-    </a>
-    {{end}}
-  </li>
-  {{end}}
-</ul>
 {{end}}
 
 {{define "code_main"}}
@@ -196,36 +172,4 @@ git push -u origin {{.Ref}}</pre>
 </div>
 {{end}}
 {{end}}
-{{end}}
-
-{{define "commits"}}
-{{template "header" .}}
-{{template "repohead" (nav .Name "code" .CanAdmin)}}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>History</h1>
-    <p class="page-sub"><a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
-  </div>
-</div>
-<div class="panel">
-{{template "commitlist" .}}
-</div>
-{{template "footer" .}}
-{{end}}
-
-{{define "commit"}}
-{{template "header" .}}
-{{template "repohead" (nav .Name "code" .CanAdmin)}}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>{{.Commit.Subject}}</h1>
-    <p class="page-sub">
-      <span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}
-      {{if .Parents}} · parent {{range .Parents}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}">{{short .}}</a> {{end}}{{end}}
-    </p>
-  </div>
-</div>
-{{if and .Body (ne .Body .Commit.Subject)}}<pre>{{.Body}}</pre>{{end}}
-{{template "diff" .}}
-{{template "footer" .}}
 {{end}}
