@@ -1,6 +1,6 @@
 ---
 title: "P1: Fix ACL races and approval/runner authorization durability"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:59Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Make access edits and approvals survive a concurrent change"
-state: open
+state: merged
 author: keenan
 base: main
 head: 62b59a76f9064a58a45d0997f6889d2a7f6265e7
@@ -8,6 +8,10 @@ head_ref: acl-races-and-approval-durability
 closes:
   - 01M5XCJ4396GBJCDJ67CQ6TWCC
 created: 2026-10-27T21:51:44Z
+merged_base: 78cd3437a597b0155682d2e8d5129bf7cdeac85d
+merged_head: 62b59a76f9064a58a45d0997f6889d2a7f6265e7
+merged_by: keenan
+merged_at: 2026-10-27T21:54:46Z
 ---
 Closes #10.
 
