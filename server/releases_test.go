@@ -609,7 +609,7 @@ func TestAdminCanRepairARelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the audit log: %v", err)
 	}
-	if !strings.Contains(string(audit), "release rewrite") {
+	if !strings.Contains(string(audit), "\trelease.rewrite\tkeenan\tdemo\t") {
 		t.Fatalf("the override left no audit line:\n%s", audit)
 	}
 }

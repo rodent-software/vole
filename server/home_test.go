@@ -184,7 +184,7 @@ func TestFirstRunOnboardingIsAnInstanceAdminPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.Repos.Delete(f.repo); err != nil {
+	if err := f.srv.Repos.Delete(f.repo, f.ownerID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Index.Remove(m.ID); err != nil {

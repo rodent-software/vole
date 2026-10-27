@@ -46,6 +46,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ident.AuditPath = filepath.Join(dir, "audit.log")
 	defer ident.Close()
 
 	f := &recordFixture{t: t, dir: dir, usersDB: usersDB,
@@ -69,6 +70,7 @@ func newRecordFixture(t *testing.T) *recordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(dir, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	st := repo.New(filepath.Join(dir, "repos"), "/bin/true", acls)
 	m, err := st.Create("demo", f.runnerID, "")

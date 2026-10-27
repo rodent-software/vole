@@ -42,7 +42,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusConflict)
 		return
 	}
-	w.audit("web.ci.allow", ctx.Name, m.Name+" "+ref+" "+tip)
+	w.audit("web.ci.allow", ctx.Name, m.Name, ref+" "+tip)
 	// The control lives on the change request now, so return there when the form
 	// named one. A direct CLI or old-form post still lands on the run history.
 	next := "/r/" + m.Name + "/runs"

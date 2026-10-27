@@ -21,11 +21,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
 	"os"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/rodent-software/vole/internal/audit"
 )
 
 const (
@@ -74,7 +75,9 @@ type Store struct {
 	Absolute time.Duration
 	// Now is injectable so expiry tests do not sleep.
 	Now func() time.Time
-	// AuditPath receives one line per session creation and revocation.
+	// AuditPath receives one line per session creation and revocation. A session
+	// is a credential, so a creation or revocation that cannot be recorded is
+	// refused rather than performed silently.
 	AuditPath string
 
 	db   *sql.DB
@@ -142,6 +145,12 @@ func (s *Store) Create(name string, credentialID []byte, userAgent string) (*Ses
 		Expires:      expires,
 		UserAgent:    userAgent,
 	}
+	// Recorded before the row exists: a session that cannot be recorded is not
+	// issued, because a login nobody can account for is the one thing an audit
+	// log exists to prevent.
+	if err := s.audit("session.create", name, credentialDetail(credentialID)); err != nil {
+		return nil, err
+	}
 	// INSERT ... SELECT checks the account's status in the same statement that
 	// writes the row. A retire racing this create cannot leave a usable session
 	// behind, and Lookup checks status again on every request anyway.
@@ -160,7 +169,6 @@ SELECT ?, name, ?, ?, ?, ?, ? FROM users WHERE name=? AND status='active'`,
 	// Expired rows are cheap to remove and would otherwise accumulate forever on
 	// an instance nobody logs out of.
 	_, _ = s.DeleteExpired(now)
-	s.audit("session.create", name, credentialDetail(credentialID))
 	return sess, nil
 }
 
@@ -230,40 +238,50 @@ func (s *Store) Revoke(token string) error {
 	if err != nil {
 		return fmt.Errorf("session: revoke: %w", err)
 	}
+	if err := s.audit("session.revoke", name, ""); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(token)); err != nil {
 		return fmt.Errorf("session: revoke: %w", err)
 	}
-	s.audit("session.revoke", name, "")
 	return nil
 }
 
 // RevokeAccount deletes every session for an account, for the operator command
 // and as a backstop after restoring an old database.
 func (s *Store) RevokeAccount(name string) (int64, error) {
+	var n int64
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_name=?`, name).Scan(&n)
+	if n > 0 {
+		if err := s.audit("session.revoke-account", name, fmt.Sprintf("%d session(s)", n)); err != nil {
+			return 0, err
+		}
+	}
 	res, err := s.db.Exec(`DELETE FROM sessions WHERE user_name=?`, name)
 	if err != nil {
 		return 0, fmt.Errorf("session: revoke account: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.audit("session.revoke-account", name, fmt.Sprintf("%d session(s)", n))
-	}
-	return n, nil
+	gone, _ := res.RowsAffected()
+	return gone, nil
 }
 
 // RevokeAll deletes every session on the instance. It is the recovery step after
 // restoring an old users.db, where the restored rows would otherwise still name
 // sessions whose cookies may exist.
 func (s *Store) RevokeAll() (int64, error) {
+	var n int64
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&n)
+	if n > 0 {
+		if err := s.audit("session.revoke-all", "", fmt.Sprintf("%d session(s)", n)); err != nil {
+			return 0, err
+		}
+	}
 	res, err := s.db.Exec(`DELETE FROM sessions`)
 	if err != nil {
 		return 0, fmt.Errorf("session: revoke all: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.audit("session.revoke-all", "-", fmt.Sprintf("%d session(s)", n))
-	}
-	return n, nil
+	gone, _ := res.RowsAffected()
+	return gone, nil
 }
 
 // RevokeCredential deletes the sessions created by one passkey. Removing the
@@ -274,15 +292,19 @@ func (s *Store) RevokeCredential(credentialID []byte) (int64, error) {
 	}
 	var name string
 	_ = s.db.QueryRow(`SELECT user_name FROM user_credentials WHERE credential_id=?`, credentialIDDB(credentialID)).Scan(&name)
+	var n int64
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE credential_id=?`, credentialIDDB(credentialID)).Scan(&n)
+	if n > 0 {
+		if err := s.audit("session.revoke-credential", name, credentialDetail(credentialID)); err != nil {
+			return 0, err
+		}
+	}
 	res, err := s.db.Exec(`DELETE FROM sessions WHERE credential_id=?`, credentialIDDB(credentialID))
 	if err != nil {
 		return 0, fmt.Errorf("session: revoke passkey sessions: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.audit("session.revoke-credential", name, credentialDetail(credentialID))
-	}
-	return n, nil
+	gone, _ := res.RowsAffected()
+	return gone, nil
 }
 
 // List returns an account's sessions, newest first. Expired rows are removed by
@@ -401,17 +423,10 @@ func trimToken(s string) string {
 	return s
 }
 
-func (s *Store) audit(action, account, detail string) {
-	if s.AuditPath == "" {
-		return
-	}
-	if account == "" {
-		account = "-"
-	}
-	f, err := secure.OpenAppend(s.AuditPath)
-	if err != nil {
-		return
-	}
-	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, account, detail)
-	f.Close()
+func (s *Store) audit(action, account, detail string) error {
+	return audit.Append(s.AuditPath, audit.Record{
+		Action: action,
+		Actor:  account,
+		Detail: detail,
+	})
 }

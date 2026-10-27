@@ -73,6 +73,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ident.AuditPath = filepath.Join(dir, "audit.log")
 
 	writer, writerPub := keypair(t, filepath.Join(dir, "writer"))
 	reader, readerPub := keypair(t, filepath.Join(dir, "reader"))
@@ -95,6 +96,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(dir, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	rs := repo.New(filepath.Join(dir, "repos"), binPath, acls)
 	rs.MaxInputBytes = 1 << 20

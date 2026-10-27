@@ -4,6 +4,47 @@ A forge you own should be easy to back up and recover. Vole keeps the important
 state small: an account database, a handful of files, and ordinary Git repositories.
 These are the tasks that keep an instance healthy.
 
+## Audit log
+
+`data/audit.log` records every privileged action — roster and key changes, access
+rules, forced lock releases, forced pushes, release rewrites, admin commands,
+sessions, and ordinary pushes — as one tab-separated line:
+
+```text
+timestamp	action	actor	subject	detail
+```
+
+- **One shape.** Every writer goes through the same code, so a parser can split
+  on tabs. `action` is a lower-case dotted name (`acl.update`, `push.force`,
+  `session.create`, `admin`); `actor` is the account or OS user, `-` when there
+  is none; `subject` is the repository, ref, or account the action was about.
+- **Fields are escaped and truncated.** A key comment, an LFS lock path, a
+  repository name, or an admin argument cannot add a column or a line, and a
+  field is capped at 4 KiB.
+- **Mode 0600, owner only.** The file is created that way and tightened on every
+  write, so an instance upgraded from an older version stops being world-readable
+  the first time it writes. Startup refuses a log that is a symlink, a directory,
+  a non-regular file, or owned by another account.
+- **Privileged changes fail closed.** A roster, key, access-rule, session, forced
+  lock release, or admin command that cannot be recorded is refused, and the
+  command says so: `the audit log could not be written, so nothing was changed`.
+  A push that overrides a lock, an approval, a release, or history is refused
+  unless its override can be written. There is no setting that turns this off,
+  because an override is exactly what an attacker with config access would set.
+- **Ordinary pushes and web writes are reported, not refused.** Those changes
+  are already durable in Git; a failed write appears as `audit log write failed`
+  in the server log (or on the pusher's terminal for `post-receive`) rather than
+  making a working push look rejected.
+- **A broken log stops the instance.** `vole serve` and `vole admin` refuse to
+  start when the log cannot be opened for append, which turns a silent, long-lived
+  gap into a startup failure with a path in it.
+
+Ship the file off the host — a read-only mount, a log shipper, or a periodic
+`rsync` of an append-only copy — and alert on the absence of expected lines
+as well as on the presence of unexpected ones. Local append-only storage is not
+tamper-evident: anyone who can write `data/` can edit it, so keep an off-host copy
+that the service account cannot reach.
+
 ## Back up an instance
 
 Back up the instance state:
@@ -153,7 +194,7 @@ the linked sections explain each in full.
   missing is an outage.
 - **Audited administration.** Remote administration uses the same SSH listener
   and is restricted to instance admins. Ship the audit log off the host: local
-  append-only is not tamper-evident. See
+  append-only is not tamper-evident. See [Audit log](#audit-log) and
   [Architecture § Trust model](architecture.md).
 - **Backups you have restored once.** `users.db` is not derived and not
   rebuildable; everything else either is, or can be re-pushed. Test the restore,

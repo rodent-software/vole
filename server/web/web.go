@@ -47,8 +47,9 @@ type Web struct {
 	AllowCI func(repo, ref, sha, approver string) error
 	// RenameRepo and DeleteRepo are the instance operations that also move the
 	// index, queue, LFS namespace, and locks. The web owns the form and ACL check.
+	// DeleteRepo takes the account so the deletion is recorded against it.
 	RenameRepo func(oldName, newName string) error
-	DeleteRepo func(name string) error
+	DeleteRepo func(name, actor string) error
 	Logger     func(format string, args ...any)
 
 	// Started is the process start, shown on the status page as uptime.

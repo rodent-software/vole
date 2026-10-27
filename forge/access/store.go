@@ -14,16 +14,18 @@ package access
 import (
 	"database/sql"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
-	_ "modernc.org/sqlite"
 	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/rodent-software/vole/internal/audit"
 )
 
 type Store struct {
 	db *sql.DB
-	// AuditPath receives one line per change. Empty means no audit sink, which is only
-	// acceptable for tests: an access change is the one administrative act that must
-	// leave a trace, since the old copy was a commit message.
+	// AuditPath receives one line per change. It is required in practice: an
+	// access change is the one administrative act that must leave a trace, so a
+	// change that cannot be recorded is refused rather than applied silently.
 	AuditPath string
 	// InstanceRole, when set, resolves an account's instance-wide role. The
 	// roster owns it; the store attaches it to every ACL it returns so RoleFor
@@ -91,42 +93,45 @@ func (s *Store) Set(repoID string, a *ACL, actor string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// Recorded before the write, so a rule set that cannot be audited is not
+	// applied. A failed insert leaves an extra line, which is the safe direction.
+	if err := s.audit(audit.Record{Action: "acl.update", Actor: actor, Subject: repoID}); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`INSERT INTO repo_acl (repo_id, acl, updated, updated_by) VALUES (?,?,?,?)
 		ON CONFLICT(repo_id) DO UPDATE SET acl = excluded.acl,
 		  updated = excluded.updated, updated_by = excluded.updated_by`,
 		repoID, string(raw), now.UTC().Unix(), actor); err != nil {
 		return err
 	}
-	s.audit(fmt.Sprintf("acl %s updated by %s", repoID, actorOr(actor)))
 	return nil
 }
 
-// Delete forgets a repository's rules, which is what deleting the repository does.
+// RecordDelete writes the audit line for a repository deletion and reports
+// whether it was written. Deleting a repository is a two-step operation on
+// purpose: the line is recorded, the content is removed, and only then are the
+// rules forgotten. A deletion that cannot be recorded therefore never starts,
+// and a removal that fails leaves the rules in place rather than a repository
+// nobody can administer.
+func (s *Store) RecordDelete(repoID, actor string) error {
+	var lastChangedBy string
+	_ = s.db.QueryRow(`SELECT updated_by FROM repo_acl WHERE repo_id = ?`, repoID).Scan(&lastChangedBy)
+	detail := "repository deleted"
+	if lastChangedBy != "" {
+		detail += "; last changed by " + lastChangedBy
+	}
+	return s.audit(audit.Record{Action: "acl.delete", Actor: actor, Subject: repoID, Detail: detail})
+}
+
+// Delete forgets a repository's rules, which is what deleting the repository
+// does. RecordDelete has already recorded the change.
 func (s *Store) Delete(repoID string) error {
-	var actor string
-	_ = s.db.QueryRow(`SELECT updated_by FROM repo_acl WHERE repo_id = ?`, repoID).Scan(&actor)
-	if _, err := s.db.Exec(`DELETE FROM repo_acl WHERE repo_id = ?`, repoID); err != nil {
-		return err
-	}
-	s.audit(fmt.Sprintf("acl %s deleted with the repository (last changed by %s)", repoID, actorOr(actor)))
-	return nil
+	_, err := s.db.Exec(`DELETE FROM repo_acl WHERE repo_id = ?`, repoID)
+	return err
 }
 
-// audit is best-effort: failing to write the log must not change policy.
-func (s *Store) audit(line string) {
-	if s.AuditPath == "" {
-		return
-	}
-	f, err := secure.OpenAppend(s.AuditPath)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s\t%s\n", time.Now().UTC().Format(time.RFC3339), line)
-}
-func actorOr(actor string) string {
-	if actor == "" {
-		return "unknown"
-	}
-	return actor
+// audit appends one access change. The error is returned to the caller: a rule set
+// that cannot be audited is not changed.
+func (s *Store) audit(r audit.Record) error {
+	return audit.Append(s.AuditPath, r)
 }

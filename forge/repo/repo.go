@@ -248,17 +248,23 @@ func (s *Store) Rename(oldName, newName string) error {
 	return s.InstallHooks(newDir)
 }
 
-func (s *Store) Delete(name string) error {
+func (s *Store) Delete(name, actor string) error {
 	m, err := s.Open(name)
 	if err != nil {
 		return fmt.Errorf("repo %q not found", name)
 	}
+	// The deletion is recorded before anything is removed: a repository that
+	// vanishes without a line is exactly the event the audit log exists for. The
+	// rules themselves go only after the content is gone, so a removal that fails
+	// leaves a repository that can still be administered.
+	if s.ACLs != nil {
+		if err := s.ACLs.RecordDelete(m.ID, actor); err != nil {
+			return err
+		}
+	}
 	if err := os.RemoveAll(m.Dir); err != nil {
 		return err
 	}
-	// The rules go with the repository, and only after it is gone: a row without a
-	// repository is unreachable, while a repository without its row would deny
-	// everybody until somebody noticed.
 	if s.ACLs != nil {
 		return s.ACLs.Delete(m.ID)
 	}

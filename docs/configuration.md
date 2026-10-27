@@ -300,7 +300,7 @@ connection intact.
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue, finished-run index, and contributor-branch CI approvals. Partly rebuildable; deleting it loses pending work and approvals. |
 | `data/lfs/` | Stored large files, CI logs, and build artifacts. |
-| `data/audit.log` | A record of privileged actions. |
+| `data/audit.log` | A record of privileged actions: one tab-separated line per action, `timestamp`, `action`, `actor`, `subject`, `detail`. Created and kept at mode `0600`. See [Audit log](operations.md#audit-log). |
 | `data/ssh_host_ed25519_key` | The SSH host key. It is the instance's long-term secret; browser credentials are public keys and session tokens are hashed. |
 | `data/acme/` | The ACME account key and issued TLS certificates, when automatic HTTPS is enabled. |
 

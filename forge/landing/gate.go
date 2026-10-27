@@ -37,9 +37,11 @@ type Gate struct {
 	Runs func() (*runs.Store, error)
 	// ACL holds the approvals and checks settings for the repository.
 	ACL *access.ACL
-	// Audit receives one line per landing, in the same wording the hook writes.
-	// Nil means the caller records it another way.
-	Audit func(string)
+	// Audit records one landing. It is called after the ref has moved, because the
+	// landing is the event; the four fields are the action, the account, the
+	// repository and the detail, matching internal/audit. Nil means the caller
+	// records it another way.
+	Audit func(action, actor, subject, detail string)
 	// Actor is the account landing the change, and Role is what the ACL says about
 	// it. The two are passed rather than looked up because the hook already resolved
 	// them for this push, and the name it resolved is the one the key owns.

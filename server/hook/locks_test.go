@@ -90,7 +90,32 @@ func TestAdminOverrideIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(line), "lock override") || !strings.Contains(string(line), "readme.md") {
+	if !strings.Contains(string(line), "lock.override\towner\tdemo\t") || !strings.Contains(string(line), "readme.md") {
 		t.Fatalf("the override was not audited: %q", line)
+	}
+}
+
+// An override that cannot be recorded is not an override. The push is refused,
+// because the alternative is a lock released with nothing to point at.
+func TestAdminOverrideIsRefusedWhenTheLogCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	f.lockRepo(t, "readme.md", "somebody-else")
+	blocker := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	cfg := Config{Actor: "owner", AuditPath: filepath.Join(blocker, "audit.log")}
+	cfg.RepoDir = f.m.Dir
+	cfg.UsersDB = f.usersDB
+	cfg.In = strings.NewReader(git.ZeroSHA + " " + f.head + " refs/heads/main\n")
+	cfg.Out = &out
+	if code := PreReceive(cfg); code == 0 {
+		t.Fatalf("the override was granted without a record:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "cannot record the lock override") {
+		t.Fatalf("the refusal does not say why:\n%s", out.String())
 	}
 }

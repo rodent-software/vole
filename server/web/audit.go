@@ -1,30 +1,37 @@
 package web
 
-// The audit log. Vole records every privileged action in the same tab-separated
-// shape the SSH hook and the identity store use, so one file answers "who did
-// this" whether the change arrived over SSH, from the CLI, or from a form.
+// The audit log. Vole records every privileged action in one tab-separated
+// shape, so one file answers "who did this" whether the change arrived over SSH,
+// from the CLI, or from a form. internal/audit owns the shape and the escaping;
+// this file is only the web's way in.
 //
-// A failure to write it is not reported to the browser: the action has already
-// happened, and refusing the response would not undo it. The log is an audit
-// trail, not a gate.
+// A write failure is reported to the server log at error level and nothing else:
+// the action has already happened, and refusing the response would not undo it.
+// The acts that must fail closed — account, key and ACL changes, and a repository
+// deletion — are recorded before they happen by the store they go through
+// (forge/identity, forge/access, forge/repo), so a request that could not be
+// recorded never reaches this file's callers.
 
 import (
-	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
-	"strings"
-	"time"
+	"github.com/rodent-software/vole/internal/audit"
 )
 
-// audit writes the same tab-separated shape the SSH hook and identity store use.
-func (w *Web) audit(action, accountID, detail string) {
-	if w.Cfg == nil || w.Cfg.AuditLog() == "" {
-		return
+// audit appends one record for an action that has already been taken. A failure
+// is loud, never silent, and never changes the answer the browser already earned.
+func (w *Web) audit(action, actor, subject, detail string) {
+	path := ""
+	if w.Cfg != nil {
+		path = w.Cfg.AuditLog()
 	}
-	f, err := secure.OpenAppend(w.Cfg.AuditLog())
-	if err != nil {
-		return
+	if err := audit.Append(path, audit.Record{
+		Action:  action,
+		Actor:   actor,
+		Subject: subject,
+		Detail:  detail,
+	}); err != nil {
+		if w.Logger != nil {
+			w.Logger("audit log write failed: action=%s account=%s subject=%s: %v",
+				action, actor, subject, err)
+		}
 	}
-	defer f.Close()
-	detail = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(detail)
-	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, accountID, detail)
 }

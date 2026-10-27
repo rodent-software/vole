@@ -112,7 +112,7 @@ func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.create", ctx.Name, m.Name+" "+tag)
+	w.audit("web.release.create", ctx.Name, m.Name, tag)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(tag), http.StatusSeeOther)
 }
 
@@ -187,6 +187,6 @@ func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	w.audit("web.release.edit", ctx.Name, m.Name+" "+t.Name)
+	w.audit("web.release.edit", ctx.Name, m.Name, t.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(t.Name), http.StatusSeeOther)
 }

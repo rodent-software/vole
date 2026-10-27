@@ -36,7 +36,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -48,6 +47,8 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/internal/audit"
+	"github.com/rodent-software/vole/internal/secure"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -107,7 +108,8 @@ func (s *Snapshot) Lookup(fingerprint string) (string, bool) {
 }
 
 type Store struct {
-	// AuditPath, when set, receives one line per roster change.
+	// AuditPath receives one line per roster change. A change that cannot be
+	// recorded is refused, because this file is the only history of the roster.
 	AuditPath string
 	db        *sql.DB
 	path      string
@@ -830,13 +832,18 @@ func (s *Store) mutate(action, actor, account, detail string, fn func(tx *sql.Tx
 	if err := fn(tx); err != nil {
 		return err
 	}
+	// The record is written before the commit, so a roster change that cannot be
+	// recorded does not happen either. A failed commit leaves an extra line; a
+	// line nobody could write would leave a change nobody can explain.
+	if err := s.audit(action, actor, account, detail); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("identity: %w", err)
 	}
 	if err := s.Reload(); err != nil {
 		return err
 	}
-	s.audit(action, actor, account, detail)
 	return nil
 }
 
@@ -1104,18 +1111,13 @@ func findTx(tx *sql.Tx, name string) (*Account, error) {
 }
 
 // audit appends one line describing a roster change. The database holds the
-// roster; this file is the only record of who changed it and when.
-func (s *Store) audit(action, actor, account, detail string) {
-	if s.AuditPath == "" {
-		return
-	}
-	if actor == "" {
-		actor = "unknown"
-	}
-	f, err := secure.OpenAppend(s.AuditPath)
-	if err != nil {
-		return
-	}
-	fmt.Fprintf(f, "%s\t%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, actor, account, detail)
-	f.Close()
+// roster; this file is the only record of who changed it and when, so a failure
+// to write it is returned to the caller and the change is refused.
+func (s *Store) audit(action, actor, account, detail string) error {
+	return audit.Append(s.AuditPath, audit.Record{
+		Action:  action,
+		Actor:   actor,
+		Subject: account,
+		Detail:  detail,
+	})
 }

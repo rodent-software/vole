@@ -37,6 +37,7 @@ func newReconcileHarness(t *testing.T) *reconcileHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(dir, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 
 	repos := repo.New(filepath.Join(dir, "repos"), "vole-under-test", acls)

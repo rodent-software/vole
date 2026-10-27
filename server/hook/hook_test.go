@@ -76,6 +76,7 @@ func testACLs(t *testing.T, root string) *access.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(root, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	return acls
 }
@@ -155,6 +156,7 @@ func TestInstanceRoleAppliesOnlyToPublicReposAndAdminEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ident.AuditPath = filepath.Join(filepath.Dir(f.usersDB), "audit.log")
 	defer ident.Close()
 	if _, _, err := ident.CreateWithInviteRole("invited", access.Contribute, "test", 0); err != nil {
 		t.Fatal(err)
@@ -294,14 +296,14 @@ func TestPostReceiveRecordsThePush(t *testing.T) {
 	}
 	got := string(line)
 	for _, want := range []string{
-		"push refs/heads/main none -> ", "by keenan in demo",
-		"push refs/heads/gone ", "-> none",
+		"\tpush\tkeenan\tdemo\trefs/heads/main none -> ",
+		"\tpush\tkeenan\tdemo\trefs/heads/gone ", "-> none",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("the push log is missing %q:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, "push "); n != 2 {
+	if n := strings.Count(got, "\tpush\t"); n != 2 {
 		t.Fatalf("%d push lines for two ref updates:\n%s", n, got)
 	}
 	// The CI spool is still written, and a push with no spool is still recorded.

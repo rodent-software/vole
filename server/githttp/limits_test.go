@@ -30,6 +30,7 @@ func newProxyWith(t *testing.T, tweak func(*Config)) (*Proxy, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(filepath.Dir(root), "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	makeRepo(t, root, true, acls)
 	st := repo.New(root, "/bin/true", acls)

@@ -23,6 +23,7 @@ import (
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
+	"github.com/rodent-software/vole/internal/audit"
 	"github.com/rodent-software/vole/internal/secure"
 )
 
@@ -54,6 +55,15 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		if err := secure.Mkdir(dir); err != nil {
 			return nil, fmt.Errorf("data directory %s: %w", dir, err)
 		}
+	}
+	// An instance that cannot record privileged actions must not start. Checking
+	// here, before a single store or listener is open, turns "the audit log has
+	// been silently broken since the last upgrade" into a startup failure with a
+	// path in it. The write path itself still refuses individual changes; this is
+	// the difference between one failed command and an instance that cannot serve
+	// its promise at all.
+	if err := audit.Check(cfg.AuditLog()); err != nil {
+		return nil, err
 	}
 	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
@@ -303,9 +313,10 @@ func (i *Instance) RenameRepo(old, next string) error {
 
 // DeleteRepo removes a repository and the state that would otherwise point at
 // something nobody can clone: index rows, queue rows and cursors, and locks.
-func (i *Instance) DeleteRepo(name string) error {
+// The actor is recorded with the deletion.
+func (i *Instance) DeleteRepo(name, actor string) error {
 	e, _ := i.Index.Get(name)
-	if err := i.Repos.Delete(name); err != nil {
+	if err := i.Repos.Delete(name, actor); err != nil {
 		return err
 	}
 	if e != nil {

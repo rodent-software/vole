@@ -205,7 +205,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 				detail += " visibility=private"
 			}
 		}
-		w.audit("web.repo.settings", pr.account.Name, detail)
+		w.audit("web.repo.settings", pr.account.Name, m.Name, detail)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
 }
@@ -256,7 +256,7 @@ func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot rename the repository: "+err.Error())
 		return
 	}
-	w.audit("web.repo.rename", pr.account.Name, m.Name+" -> "+next)
+	w.audit("web.repo.rename", pr.account.Name, m.Name, "-> "+next)
 	http.Redirect(rw, r, "/r/"+next+"/settings", http.StatusSeeOther)
 }
 
@@ -281,10 +281,10 @@ func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "repository deletion is not wired into this server")
 		return
 	}
-	if err := w.DeleteRepo(m.Name); err != nil {
+	if err := w.DeleteRepo(m.Name, pr.account.Name); err != nil {
 		w.serverError(rw, r, "cannot delete the repository: "+err.Error())
 		return
 	}
-	w.audit("web.repo.delete", pr.account.Name, m.Name)
+	w.audit("web.repo.delete", pr.account.Name, m.Name, "")
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }

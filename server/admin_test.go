@@ -259,3 +259,34 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 		t.Fatalf("alice's keys did not land: %+v, %v", a, err)
 	}
 }
+
+// An administrative change that cannot be recorded is not made. The log is the
+// only history of the roster, so a successful command with no line is the one
+// outcome the CLI must never report.
+func TestRemoteAdminRefusesWhenTheAuditLogIsUnwritable(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// A directory where the log should be: opening it for append fails, which is
+	// also what a read-only data filesystem looks like.
+	logPath := f.cfg.AuditLog()
+	if err := os.RemoveAll(logPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(logPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := f.adminSSH(f.keyPath, nil, "account", "create", "eve", "--no-key")
+	if err == nil {
+		t.Fatalf("an unrecorded admin change succeeded: %s%s", out, errOut)
+	}
+	if !strings.Contains(out+errOut, "audit log could not be written") {
+		t.Fatalf("the refusal did not say why:\nstdout: %s\nstderr: %s", out, errOut)
+	}
+	if a, err := f.srv.Identity.Find("eve"); err == nil && a != nil {
+		t.Fatalf("the account was created anyway: %+v", a)
+	}
+}

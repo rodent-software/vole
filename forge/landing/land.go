@@ -116,11 +116,12 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 		}
 		if g.Audit != nil {
 			if plan.Approval != nil {
-				g.Audit(fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
+				g.Audit("merge", actor, g.Name, fmt.Sprintf("%s via request %s (head %s) approved by %s",
 					g.Ref(plan.Base), plan.Approval.Request.ID,
 					format.SHA(plan.Approval.Request.Head), strings.Join(plan.Approval.Approvers, ",")))
 			} else {
-				g.Audit(fmt.Sprintf("merge %s by %s (head %s)", g.Ref(plan.Base), actor, format.SHA(plan.NewTip)))
+				g.Audit("merge", actor, g.Name,
+					fmt.Sprintf("%s (head %s)", g.Ref(plan.Base), format.SHA(plan.NewTip)))
 			}
 		}
 		closed, err := marked(g, id, plan.OldTip, plan.NewTip, plan.Head, actor, now)

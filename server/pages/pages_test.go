@@ -31,6 +31,7 @@ func newFixture(t testing.TB) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(root, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	repos := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
 	m, err := repos.Create("site", "owner", "a site")

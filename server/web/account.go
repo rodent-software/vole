@@ -28,7 +28,7 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, msg, http.StatusBadRequest)
 		return
 	}
-	w.audit("web.key.add", pr.account.Name, fp)
+	w.audit("web.key.add", pr.account.Name, "", fp)
 	http.Redirect(rw, r, "/account", http.StatusSeeOther)
 }
 
@@ -48,6 +48,6 @@ func (w *Web) RemoveAccountKey(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.audit("web.key.remove", pr.account.Name, fp)
+	w.audit("web.key.remove", pr.account.Name, "", fp)
 	http.Redirect(rw, r, "/account", http.StatusSeeOther)
 }

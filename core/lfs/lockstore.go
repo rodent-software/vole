@@ -25,12 +25,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
 	"path"
 	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/internal/audit"
 
 	_ "modernc.org/sqlite"
 )
@@ -74,7 +74,7 @@ type Lock struct {
 type LockStore struct {
 	db *sql.DB
 	// AuditPath receives one line when a lock is released by somebody other than its
-	// holder. Empty means no audit sink, which is only acceptable for tests.
+	// holder. A forced release that cannot be recorded is refused.
 	AuditPath string
 }
 
@@ -313,15 +313,22 @@ func (s *LockStore) Unlock(repoID, lockID, actor string, force bool, now time.Ti
 		}
 		overridden = true
 	}
+	if overridden {
+		if err := s.audit(audit.Record{
+			Action:  "lock.override",
+			Actor:   actor,
+			Subject: repoID,
+			Detail:  fmt.Sprintf("unlocked %s, held by %s", l.Path, l.Owner),
+		}); err != nil {
+			return Lock{}, err
+		}
+	}
 	res, err := s.db.Exec(`DELETE FROM lfs_locks WHERE repo_id = ? AND id = ?`, repoID, lockID)
 	if err != nil {
 		return Lock{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Lock{}, ErrLockNotFound
-	}
-	if overridden {
-		s.audit(fmt.Sprintf("%s unlocked %s on %s (held by %s)", actor, l.Path, repoID, l.Owner))
 	}
 	return *l, nil
 }
@@ -379,14 +386,9 @@ func (l Lock) OwnerName(name string) string {
 	return name
 }
 
-func (s *LockStore) audit(line string) {
-	if s.AuditPath == "" {
-		return
-	}
-	f, err := secure.OpenAppend(s.AuditPath)
-	if err != nil {
-		return // an audit failure must not turn into a failed release
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s locks: %s\n", time.Now().UTC().Format(time.RFC3339), line)
+// audit records a forced unlock. It is written before the lock is removed: an
+// override nobody can trace is exactly the case the log exists for, so a failure
+// is returned and the override is refused.
+func (s *LockStore) audit(r audit.Record) error {
+	return audit.Append(s.AuditPath, r)
 }

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
 	"io"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/audit"
 )
 
 const maxAdminKeyBytes = 1 << 20
@@ -59,6 +59,12 @@ func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, remote string)
 			user, remote)
 	}
 
+	// The command is recorded before it runs. An administrative change that cannot
+	// be recorded is not made: the log is the only history of the roster and the
+	// access rules, so a silent success would be a change nobody can explain.
+	if err := s.auditAdmin(user, remote, strings.Join(args, " ")); err != nil {
+		return s.adminUnavailable(ch, jsonOut, err)
+	}
 	data, render, err := s.runAdmin(args, user, ch)
 	if err != nil {
 		return s.adminError(ch, jsonOut, "failed", err, user, remote)
@@ -68,8 +74,21 @@ func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, remote string)
 	} else if render != nil {
 		render(ch, ch.Stderr())
 	}
-	s.auditAdmin(user, remote, strings.Join(args, " ")+" ok")
+	s.auditAdminOutcome(user, remote, strings.Join(args, " ")+" ok")
 	return 0
+}
+
+// adminUnavailable answers a command that was not run because it could not be
+// recorded. It does not try to record the refusal: that is the thing that failed.
+func (s *Server) adminUnavailable(ch xssh.Channel, jsonOut bool, err error) int {
+	if jsonOut {
+		_ = json.NewEncoder(ch).Encode(adminResponse{OK: false, Error: &adminError{
+			Code: "audit_unavailable", Message: "the audit log could not be written: " + err.Error()}})
+	} else {
+		fmt.Fprintf(ch.Stderr(), "vole: the audit log could not be written, so nothing was changed: %v\n", err)
+	}
+	s.cfg.Log.Error("admin command refused: audit log unwritable", "error", err)
+	return 1
 }
 
 func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err error, user, remote string) int {
@@ -82,7 +101,7 @@ func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err erro
 	} else {
 		fmt.Fprintf(ch.Stderr(), "vole: %v\n", err)
 	}
-	s.auditAdmin(user, remote, "failed: "+err.Error())
+	s.auditAdminOutcome(user, remote, "failed: "+err.Error())
 	return exitCode
 }
 
@@ -496,7 +515,7 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 		if len(args) != 1 {
 			return nil, nil, &adminUsageError{msg: "usage: vole-admin repo delete <name>"}
 		}
-		if err := s.cfg.Instance.DeleteRepo(args[0]); err != nil {
+		if err := s.cfg.Instance.DeleteRepo(args[0], actor); err != nil {
 			return nil, nil, err
 		}
 		return map[string]any{"name": args[0]}, func(out, _ io.Writer) {
@@ -878,19 +897,24 @@ func accountData(a *identity.Account) map[string]any {
 	}
 }
 
-func (s *Server) auditAdmin(user, remote, detail string) {
-	if s.cfg.AuditPath == "" {
-		return
+// auditAdmin records one admin command and reports whether it was written. The
+// caller refuses the command when it was not: field escaping is handled by
+// internal/audit, so a command argument cannot forge a column or a record.
+func (s *Server) auditAdmin(user, remote, detail string) error {
+	return audit.Append(s.cfg.AuditPath, audit.Record{
+		Action:  "admin",
+		Actor:   user,
+		Subject: remote,
+		Detail:  detail,
+	})
+}
+
+// auditAdminOutcome records how a command ended. The decision it describes has
+// already been made and applied, so this can only report its own failure.
+func (s *Server) auditAdminOutcome(user, remote, detail string) {
+	if err := s.auditAdmin(user, remote, detail); err != nil {
+		s.cfg.Log.Error("audit log write failed", "account", user, "detail", detail, "error", err)
 	}
-	// A command argument may contain a newline or tab; keep it on one audit line.
-	detail = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(detail)
-	f, err := secure.OpenAppend(s.cfg.AuditPath)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s\tadmin\t%s\t%s\t%s\n",
-		time.Now().UTC().Format(time.RFC3339), user, remote, detail)
 }
 
 // adminFlagSpec and parseAdminFlags are a small local flag parser for the

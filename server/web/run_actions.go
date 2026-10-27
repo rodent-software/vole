@@ -47,7 +47,7 @@ func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "only a queued run can be canceled", http.StatusBadRequest)
 		return
 	}
-	w.audit("web.run.cancel", accountID, m.Name+" "+run.ID)
+	w.audit("web.run.cancel", accountID, m.Name, run.ID)
 	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }
 
@@ -69,6 +69,6 @@ func (w *Web) Rerun(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "only a finished run can be rerun", http.StatusBadRequest)
 		return
 	}
-	w.audit("web.run.rerun", accountID, m.Name+" "+run.ID)
+	w.audit("web.run.rerun", accountID, m.Name, run.ID)
 	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }

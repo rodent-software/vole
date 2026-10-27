@@ -19,6 +19,7 @@ func open(t *testing.T) (*Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.AuditPath = filepath.Join(dir, "audit.log")
 	t.Cleanup(func() { s.Close() })
 	return s, dir
 }
@@ -131,7 +132,58 @@ func TestChangesAreAudited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no audit line: %v", err)
 	}
-	if !strings.Contains(string(raw), "acl repo-1 updated by keenan") {
-		t.Fatalf("audit log = %q", raw)
+	fields := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\t")
+	if len(fields) != 5 {
+		t.Fatalf("audit line has %d columns, want 5: %q", len(fields), raw)
+	}
+	if fields[1] != "acl.update" || fields[2] != "keenan" || fields[3] != "repo-1" {
+		t.Fatalf("audit line = %q, want action acl.update by keenan on repo-1", raw)
+	}
+}
+
+// An ACL change that cannot be recorded must not happen: the rule set is the
+// instance's only copy, and an unrecorded grant is a grant nobody can explain.
+func TestChangesFailWhenTheLogCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	s, dir := open(t)
+	blocker := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.AuditPath = filepath.Join(blocker, "audit.log")
+	owner := "01M5OWNER0000000000000000A"
+	if err := s.Set("repo-1", Empty(owner), "keenan", time.Now().UTC()); err == nil {
+		t.Fatal("Set succeeded with an unwritable audit log")
+	}
+	if got, err := s.Get("repo-1"); err != nil || got != nil {
+		t.Fatalf("rules were written anyway: %+v, %v", got, err)
+	}
+	// The deletion is recorded separately because the repository's content has to
+	// survive a failed audit, so it fails the same way and for the same reason.
+	if err := s.RecordDelete("repo-1", "keenan"); err == nil {
+		t.Fatal("RecordDelete succeeded with an unwritable audit log")
+	}
+}
+
+// A key comment, a repository name and an account name are user content; none may
+// add a column or a record of its own.
+func TestAuditFieldsCannotInjectColumns(t *testing.T) {
+	t.Parallel()
+	s, dir := open(t)
+	audit := filepath.Join(dir, "audit.log")
+	s.AuditPath = audit
+	evile := "a\tb\nc"
+	if err := s.Set(evile, Empty("01M5OWNER0000000000000000A"), evile, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "\n"); n != 1 {
+		t.Fatalf("injected field wrote %d lines: %q", n, raw)
+	}
+	if got := len(strings.Split(strings.TrimSuffix(string(raw), "\n"), "\t")); got != 5 {
+		t.Fatalf("injected field wrote %d columns: %q", got, raw)
 	}
 }

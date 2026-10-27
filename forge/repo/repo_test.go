@@ -23,6 +23,7 @@ func withACLs(t *testing.T) (*Store, *access.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(root, "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	return New(filepath.Join(root, "repos"), "", acls), acls
 }
@@ -128,7 +129,7 @@ func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Delete("demo"); err != nil {
+	if err := st.Delete("demo", "01M5OWNER0000000000000000A"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := acls.Get(m.ID); err != nil || got != nil {

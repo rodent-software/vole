@@ -107,7 +107,7 @@ func TestOnlyTheHolderOrForceCanRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(line), "admin unlocked art.psd") {
+	if !strings.Contains(string(line), "lock.override\tadmin\trepo\tunlocked art.psd, held by owner") {
 		t.Fatalf("the override was not audited: %q", line)
 	}
 
@@ -213,5 +213,27 @@ func TestForgettingARepositoryDropsItsLocks(t *testing.T) {
 	}
 	if paths, _ := s.Paths("other"); len(paths) != 1 {
 		t.Fatalf("another repository's locks were forgotten: %+v", paths)
+	}
+}
+
+// An override is a privilege, and a privilege that cannot be recorded is not
+// granted: the lock survives a release the log refused to accept.
+func TestForcedUnlockIsRefusedWhenTheLogCannotBeWritten(t *testing.T) {
+	s := newStore(t)
+	now := time.Now().UTC()
+	l, err := s.Create("repo", "art.psd", "", "owner", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.AuditPath = filepath.Join(blocker, "audit.log")
+	if _, err := s.Unlock("repo", l.ID, "admin", true, now); err == nil {
+		t.Fatal("a forced unlock succeeded with an unwritable audit log")
+	}
+	if got, err := s.Get("repo", l.ID); err != nil || got == nil {
+		t.Fatalf("the lock was released anyway: %v %v", got, err)
 	}
 }

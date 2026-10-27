@@ -148,7 +148,9 @@ func cmdRepo(args []string) error {
 		if len(f.rest) != 1 {
 			return usageErr{msg: "usage: vole admin repo delete <name>"}
 		}
-		if err := st.DeleteRepo(f.rest[0]); err != nil {
+		// A local admin command has no SSH identity behind it; the operator's OS
+		// account is the only name there is, and it is recorded with the deletion.
+		if err := st.DeleteRepo(f.rest[0], os.Getenv("USER")); err != nil {
 			return err
 		}
 		fmt.Println("deleted")

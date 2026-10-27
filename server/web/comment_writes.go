@@ -256,7 +256,7 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 		w.fail(rw, r, http.StatusBadRequest, "cannot add the comment: "+err.Error(), t.view)
 		return
 	}
-	w.finishComment(rw, r, ctx, t, t.auditAdd, ctx.Repo.Name+" "+t.id+" "+c.ID, t.afterAdd(c))
+	w.finishComment(rw, r, ctx, t, t.auditAdd, ctx.Repo.Name, t.id+" "+c.ID, t.afterAdd(c))
 }
 
 // editComment rewrites one comment. Only its author, or an admin repairing a
@@ -290,7 +290,7 @@ func (w *Web) editComment(rw http.ResponseWriter, r *http.Request, load topicLoa
 		return
 	}
 	w.finishComment(rw, r, ctx, t, t.auditEdit,
-		commentAuditDetail(ctx.Repo.Name, t.id, commentID, c.Author, ctx.Name),
+		ctx.Repo.Name, commentAuditDetail(t.id, commentID, c.Author, ctx.Name),
 		t.afterComment(commentID))
 }
 
@@ -320,15 +320,15 @@ func (w *Web) deleteComment(rw http.ResponseWriter, r *http.Request, load topicL
 		return
 	}
 	w.finishComment(rw, r, ctx, t, t.auditRemove,
-		commentAuditDetail(ctx.Repo.Name, t.id, commentID, c.Author, ctx.Name),
+		ctx.Repo.Name, commentAuditDetail(t.id, commentID, c.Author, ctx.Name),
 		t.afterComment(commentID))
 }
 
 // commentAuditDetail is the audit line for a comment write. An admin acting on
 // somebody else's comment is recorded as an override, which is the case a reader
 // of the log is looking for.
-func commentAuditDetail(repo, topicID, commentID, author, actor string) string {
-	detail := repo + " " + topicID + " " + commentID
+func commentAuditDetail(topicID, commentID, author, actor string) string {
+	detail := topicID + " " + commentID
 	if actor != author {
 		detail += " (author " + author + ", admin override)"
 	}
@@ -338,8 +338,8 @@ func commentAuditDetail(repo, topicID, commentID, author, actor string) string {
 // finishComment closes a successful comment write: it records the action, checks
 // the metadata tree, and answers — the re-rendered section for HTMX, a redirect for
 // a plain form post.
-func (w *Web) finishComment(rw http.ResponseWriter, r *http.Request, ctx *writeContext, t *commentTopic, action, detail, next string) {
-	w.audit(action, ctx.Name, detail)
+func (w *Web) finishComment(rw http.ResponseWriter, r *http.Request, ctx *writeContext, t *commentTopic, action, subject, detail, next string) {
+	w.audit(action, ctx.Name, subject, detail)
 	if problems := t.validate(); len(problems) > 0 {
 		w.Logger("web: comment write left the metadata tree invalid: %v", problems)
 	}

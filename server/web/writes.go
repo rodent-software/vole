@@ -56,7 +56,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot create the issue: "+err.Error())
 		return
 	}
-	w.audit("web.issue.create", ctx.Name, m.Name+" "+iss.ID)
+	w.audit("web.issue.create", ctx.Name, m.Name, iss.ID)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue %s left the metadata tree invalid: %v", iss.ID, problems)
 	}
@@ -99,7 +99,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, http.StatusBadRequest, "cannot update the labels: "+err.Error(), labelsView)
 		return
 	}
-	w.audit("web.issue.labels", ctx.Name, m.Name+" "+id+" "+strings.Join(labels, ","))
+	w.audit("web.issue.labels", ctx.Name, m.Name, id+" "+strings.Join(labels, ","))
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue labels %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -154,7 +154,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, http.StatusBadRequest, "cannot update the assignees: "+err.Error(), assigneesView)
 		return
 	}
-	w.audit("web.issue.assignees", ctx.Name, m.Name+" "+id+" "+strings.Join(assignees, ","))
+	w.audit("web.issue.assignees", ctx.Name, m.Name, id+" "+strings.Join(assignees, ","))
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue assignees %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -209,7 +209,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		w.fail(rw, r, http.StatusBadRequest, "cannot approve: "+err.Error(), sidebar)
 		return
 	}
-	w.audit("web.request.approve", ctx.Name, m.Name+" "+id+" "+req.Head)
+	w.audit("web.request.approve", ctx.Name, m.Name, id+" "+req.Head)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: approval left the request tree invalid: %v", problems)
 	}
@@ -295,7 +295,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot open the change request: "+err.Error())
 		return
 	}
-	w.audit("web.request.create", ctx.Name, m.Name+" "+req.ID+" "+headCommit)
+	w.audit("web.request.create", ctx.Name, m.Name, req.ID+" "+headCommit)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request %s left the request tree invalid: %v", req.ID, problems)
 	}
@@ -331,7 +331,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot change the issue: "+err.Error())
 		return
 	}
-	w.audit("web.issue.state", ctx.Name, m.Name+" "+id+" "+state)
+	w.audit("web.issue.state", ctx.Name, m.Name, id+" "+state)
 	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: issue state %s left the metadata tree invalid: %v", id, problems)
 	}
@@ -366,7 +366,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot change the change request: "+err.Error())
 		return
 	}
-	w.audit("web.request.state", ctx.Name, m.Name+" "+id+" "+state)
+	w.audit("web.request.state", ctx.Name, m.Name, id+" "+state)
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
 	}
@@ -450,8 +450,8 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 			w.serverError(rw, r, "cannot update the change request's target: "+err.Error())
 			return
 		}
-		w.audit("web.request.target", ctx.Name,
-			m.Name+" "+id+" "+req.Base+"<-"+req.HeadRef+" -> "+base+"<-"+headRef)
+		w.audit("web.request.target", ctx.Name, m.Name,
+			id+" "+req.Base+"<-"+req.HeadRef+" -> "+base+"<-"+headRef)
 		if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 			w.Logger("web: request target %s left the request tree invalid: %v", id, problems)
 		}
@@ -466,8 +466,8 @@ func (w *Web) landGate(m *repo.Meta, acl *access.ACL, actor string) landing.Gate
 	return landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: acl, Actor: actor, Role: acl.RoleFor(actor),
 		Runs: func() (*runs.Store, error) { return w.Runs, nil },
-		Audit: func(line string) {
-			w.audit("web.request.merge", actor, m.Name+" "+line)
+		Audit: func(action, actor, subject, detail string) {
+			w.audit("web."+action, actor, subject, detail)
 		},
 	}
 }

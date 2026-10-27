@@ -342,7 +342,7 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot create a session")
 		return
 	}
-	w.audit("web.register", acct.Name, acct.Name)
+	w.audit("web.register", acct.Name, acct.Name, "registered")
 	w.setSessionCookie(rw, sess)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
 }

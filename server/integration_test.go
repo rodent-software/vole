@@ -170,6 +170,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ident.AuditPath = cfg.AuditLog()
 	owner, err := ident.Create("keenan", pub, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -542,6 +543,9 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ident.Close()
+	// This copy is only read here, but a store without a sink would refuse a
+	// mutation silently the next time a test used it to write.
+	ident.AuditPath = f.cfg.AuditLog()
 	if _, ok := ident.Snapshot().ByName["keenan"]; !ok {
 		t.Fatal("copied roster has no users")
 	}
@@ -1758,7 +1762,7 @@ func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(audit), "comment-D "+commentPath(wilburCm)) {
+	if !strings.Contains(string(audit), "\tcomment.delete\tkeenan\tdemo\t"+commentPath(wilburCm)) {
 		t.Fatalf("the admin override was not audited:\n%s", audit)
 	}
 }
@@ -1897,7 +1901,7 @@ func TestMetadataForcePushIsAdminOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(audit), "force-push refs/heads/vole") {
+	if !strings.Contains(string(audit), "\tpush.force\tkeenan\tdemo\trefs/heads/vole") {
 		t.Fatalf("force-push not audited:\n%s", audit)
 	}
 }
@@ -2251,7 +2255,7 @@ func TestProtectedBranchRequiresApprovedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(audit), "merge refs/heads/main via request "+reqID) {
+	if !strings.Contains(string(audit), "\tmerge\twilbur\tdemo\trefs/heads/main via request "+reqID) {
 		t.Fatalf("merge not audited:\n%s", audit)
 	}
 }

@@ -63,7 +63,7 @@ auditable.
 | Web/search index, including the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue, run index, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
-| Privileged-action history | `data/audit.log` | It is the record |
+| Privileged-action history | `data/audit.log` | It is the record; a privileged change that cannot be written there is refused |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
 
 Git holds the repository history. SQLite holds the account database, the CI queue,

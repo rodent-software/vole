@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,6 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{ident: ident, store: store, now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	store.Now = func() time.Time { return f.now }
 	store.AuditPath = filepath.Join(filepath.Dir(path), "audit.log")
+	ident.AuditPath = store.AuditPath
 	return f
 }
 
@@ -320,5 +322,53 @@ func TestCreateRejectsAnotherAccountsPasskey(t *testing.T) {
 	cred := f.credential(t, alice)
 	if _, err := f.store.Create(bob.Name, cred.ID, "wrong"); !errors.Is(err, ErrCredentialMismatch) {
 		t.Fatalf("created a session for somebody else's passkey: %v", err)
+	}
+}
+
+// A session is a credential. Issuing one that cannot be recorded would create a
+// login nobody can account for, so the login fails instead.
+func TestCreateFailsWhenTheLogCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.store.AuditPath = filepath.Join(blocker, "audit.log")
+	if _, err := f.store.Create(alice.Name, nil, "agent"); err == nil {
+		t.Fatal("Create succeeded with an unwritable audit log")
+	}
+	list, err := f.store.List(alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("a session was issued anyway: %d row(s)", len(list))
+	}
+}
+
+// Revoking a compromised session is exactly the action an attacker would want to
+// keep out of the log, so it does not happen unless it is written.
+func TestRevokeFailsWhenTheLogCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	sess, err := f.store.Create(alice.Name, nil, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.store.AuditPath = filepath.Join(blocker, "audit.log")
+	if err := f.store.Revoke(sess.Token); err == nil {
+		t.Fatal("Revoke succeeded with an unwritable audit log")
+	}
+	if _, err := f.store.Lookup(sess.Token); err != nil {
+		t.Fatalf("the session was revoked anyway: %v", err)
 	}
 }

@@ -69,6 +69,6 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.repo.create", pr.account.Name, m.Name+" owner="+owner.Name)
+	w.audit("web.admin.repo.create", pr.account.Name, m.Name, "owner="+owner.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings", http.StatusSeeOther)
 }

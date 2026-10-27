@@ -696,3 +696,58 @@ func TestLastInstanceAdminCannotBeRemoved(t *testing.T) {
 		t.Fatal("retired the last instance admin after revoking the other")
 	}
 }
+
+// A key comment is whatever the person pasting the key typed. A tab or a newline
+// in it must not add a column or a second roster change to the log.
+func TestKeyCommentCannotInjectColumnsIntoTheAuditLog(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	mustCreate(t, s, "keenan")
+	before, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, _ := pubLine(t)
+	injected := line + " evil\tcomment\n2026-01-01T00:00:00Z\tidentity.create\troot\troot"
+	if _, err := s.AddKey("keenan", injected, "keenan"); err != nil {
+		t.Fatalf("AddKey: %v", err)
+	}
+	after, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := strings.TrimPrefix(string(after), string(before))
+	if added == "" || added == string(after) {
+		t.Fatalf("the add-key change was not recorded:\n%s", after)
+	}
+	if n := strings.Count(added, "\n"); n != 1 {
+		t.Fatalf("the key comment wrote %d lines:\n%s", n, added)
+	}
+	cols := strings.Split(strings.TrimSuffix(added, "\n"), "\t")
+	if len(cols) != 5 {
+		t.Fatalf("the key comment wrote %d columns:\n%s", len(cols), added)
+	}
+	if cols[1] != "identity.add-key" || cols[2] != "keenan" || cols[3] != "keenan" {
+		t.Fatalf("record = %q", added)
+	}
+}
+
+// A roster change that cannot be recorded does not happen: the roster is the
+// instance's only copy of who may authenticate, so an unrecorded grant is one
+// nobody can explain or revoke.
+func TestMutationsFailWhenTheLogCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, _ := pubLine(t)
+	blocker := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.AuditPath = filepath.Join(blocker, "audit.log")
+	if _, err := s.Create("eve", line, "test"); err == nil {
+		t.Fatal("Create succeeded with an unwritable audit log")
+	}
+	if _, err := s.Find("eve"); err == nil {
+		t.Fatal("the account was created anyway")
+	}
+}

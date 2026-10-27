@@ -129,7 +129,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.acl", pr.account.Name, m.Name)
+	w.audit("web.admin.acl", pr.account.Name, m.Name, "")
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=access#access", http.StatusSeeOther)
 }
 
@@ -179,7 +179,7 @@ func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.acl.add", pr.account.Name, m.Name+" "+acct.Name+"="+role.String())
+	w.audit("web.admin.acl.add", pr.account.Name, m.Name, acct.Name+"="+role.String())
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=added#access", http.StatusSeeOther)
 }
 

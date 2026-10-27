@@ -95,6 +95,7 @@ func newProxy(t *testing.T, public bool) *Proxy {
 	if err != nil {
 		t.Fatal(err)
 	}
+	acls.AuditPath = filepath.Join(filepath.Dir(root), "audit.log")
 	t.Cleanup(func() { acls.Close() })
 	makeRepo(t, root, public, acls)
 	st := repo.New(root, "/bin/true", acls)

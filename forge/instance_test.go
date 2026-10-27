@@ -62,7 +62,7 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 		t.Fatalf("index did not follow the rename: %v", err)
 	}
 
-	if err := inst.DeleteRepo("renamed"); err != nil {
+	if err := inst.DeleteRepo("renamed", "keenan"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, err := inst.Repos.Open("renamed"); !os.IsNotExist(err) {
@@ -70,5 +70,60 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	}
 	if _, err := inst.Index.Get("renamed"); err == nil {
 		t.Fatal("index row survived delete")
+	}
+}
+
+// An instance that cannot write its audit log refuses to start. Discovering that
+// during an incident is too late: every privileged change it served would have
+// been unrecorded.
+func TestOpenRefusesAnUnwritableAuditLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root, err := Init(dir)
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	cfg, err := config.Load(filepath.Join(root, "vole.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(cfg.AuditLog()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cfg.AuditLog(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := Open(cfg, "vole"); err == nil {
+		inst.Close()
+		t.Fatal("an instance opened with a directory in place of its audit log")
+	}
+}
+
+// A symlink lets somebody outside the service point the log at /dev/null, which
+// is the same as not having one.
+func TestOpenRefusesASymlinkedAuditLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root, err := Init(dir)
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	cfg, err := config.Load(filepath.Join(root, "vole.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(cfg.AuditLog()); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "elsewhere.log")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, cfg.AuditLog()); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := Open(cfg, "vole"); err == nil {
+		inst.Close()
+		t.Fatal("an instance opened with a symlinked audit log")
 	}
 }

@@ -5,7 +5,6 @@ package hook
 import (
 	"bufio"
 	"fmt"
-	"github.com/rodent-software/vole/internal/secure"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/audit"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -42,8 +42,9 @@ type Config struct {
 	// LFSWarnBytes flags binaries committed straight into git above this size.
 	// Zero disables the warning.
 	LFSWarnBytes int64
-	// AuditPath receives lines about privileged metadata operations. Empty means
-	// no audit sink, which is only acceptable for tests.
+	// AuditPath receives lines about privileged metadata operations. When it is
+	// empty or unwritable, an override is refused and an ordinary push is answered
+	// with a warning: the refs have already moved by the time post-receive runs.
 	AuditPath string
 	Out       io.Writer
 	In        io.Reader
@@ -194,8 +195,17 @@ func PreReceive(cfg Config) int {
 			} else if !ff {
 				switch {
 				case role.AtLeast(access.Admin):
-					auditLine(cfg.AuditPath, fmt.Sprintf("force-push %s %s -> %s by %s in %s",
-						c.ref, format.SHA(c.old), format.SHA(c.new), actor, m.Name))
+					// A rewrite is allowed, but only on the record: an override that
+					// cannot be written is refused, which is the whole value of it.
+					if err := auditLine(cfg.AuditPath, audit.Record{
+						Action:  "push.force",
+						Actor:   actor,
+						Subject: m.Name,
+						Detail:  fmt.Sprintf("%s %s -> %s", c.ref, format.SHA(c.old), format.SHA(c.new)),
+					}); err != nil {
+						problems = append(problems, fmt.Sprintf(
+							"%s: cannot record the forced push, refusing it: %v", c.ref, err))
+					}
 				case role == access.Contribute && access.IsContributorRef(actor, c.ref):
 					// The namespace is theirs: rebasing or deleting their own branch is
 					// not a rewrite of shared history.
@@ -254,8 +264,16 @@ func PreReceive(cfg Config) int {
 			} else if len(lockProblems) > 0 {
 				if role.AtLeast(access.Admin) {
 					for _, p := range lockProblems {
-						auditLine(cfg.AuditPath, fmt.Sprintf("lock override %s by %s in %s: %s",
-							c.ref, actor, m.Name, p))
+						if err := auditLine(cfg.AuditPath, audit.Record{
+							Action:  "lock.override",
+							Actor:   actor,
+							Subject: m.Name,
+							Detail:  c.ref + ": " + p,
+						}); err != nil {
+							problems = append(problems, fmt.Sprintf(
+								"%s: cannot record the lock override, refusing it: %v", c.ref, err))
+							continue
+						}
 						reject(cfg.Out, "admin override, audited: %s", p)
 					}
 				} else {
@@ -273,8 +291,16 @@ func PreReceive(cfg Config) int {
 		if relProblems := releaseFindings(g, c); len(relProblems) > 0 {
 			if role.AtLeast(access.Admin) {
 				for _, p := range relProblems {
-					auditLine(cfg.AuditPath, fmt.Sprintf("release rewrite %s by %s in %s: %s",
-						c.ref, actor, m.Name, p))
+					if err := auditLine(cfg.AuditPath, audit.Record{
+						Action:  "release.rewrite",
+						Actor:   actor,
+						Subject: m.Name,
+						Detail:  c.ref + ": " + p,
+					}); err != nil {
+						problems = append(problems, fmt.Sprintf(
+							"%s: cannot record the release rewrite, refusing it: %v", c.ref, err))
+						continue
+					}
 					reject(cfg.Out, "admin override, audited: %s", p)
 				}
 			} else {
@@ -299,8 +325,17 @@ func PreReceive(cfg Config) int {
 				continue
 			}
 			if merge != nil {
-				auditLine(cfg.AuditPath, fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
-					c.ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ",")))
+				// The landing itself is in the repository's history, so a log that
+				// cannot be written is reported rather than turned into a refusal.
+				if err := auditLine(cfg.AuditPath, audit.Record{
+					Action:  "merge",
+					Actor:   actor,
+					Subject: m.Name,
+					Detail: fmt.Sprintf("%s via request %s (head %s) approved by %s",
+						c.ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ",")),
+				}); err != nil {
+					reject(cfg.Out, "audit log write failed: %v", err)
+				}
 			}
 		}
 		// The issues branch is user-authored content, so it is validated at the
@@ -324,13 +359,13 @@ func PreReceive(cfg Config) int {
 			// name must be the actor's account name. Without this, anyone with write
 			// access could commit approvals/<someone-else>.json and approve on their
 			// behalf.
-			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath) {
+			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath, m.Name) {
 				problems = append(problems, prob)
 			}
 			// A comment is somebody's own words, so changing or deleting it is
 			// theirs too — checked against the author on the *old* blob, which is
 			// the one that was validated when it landed.
-			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out) {
+			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out, m.Name) {
 				problems = append(problems, prob)
 			}
 		}
@@ -392,7 +427,7 @@ func readChanges(r io.Reader) ([]change, error) {
 // Every write counts: added, modified, renamed, retyped. Checking only additions
 // is not enough, because a file that already exists can simply be edited to name
 // a different commit.
-func approvalOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath string) []string {
+func approvalOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath, repoName string) []string {
 	// On the first push the branch has no old commit, so every approval in the
 	// tree is new and must be checked. Skipping that would let whoever creates the
 	// branch seed approvals in other people's names.
@@ -430,8 +465,14 @@ func approvalOwnership(g *git.Repo, c change, actor string, role access.Role, au
 				problems = append(problems, fmt.Sprintf(
 					"requests: %s: %s may not delete %s's approval; only %s can withdraw it",
 					path, actor, owner, owner))
-			} else {
-				auditLine(auditPath, fmt.Sprintf("approval-removed %s by admin %s", path, actor))
+			} else if err := auditLine(auditPath, audit.Record{
+				Action:  "approval.remove",
+				Actor:   actor,
+				Subject: repoName,
+				Detail:  path,
+			}); err != nil {
+				problems = append(problems, fmt.Sprintf(
+					"requests: %s: cannot record the removal of an approval, refusing the push: %v", path, err))
 			}
 			continue
 		}
@@ -460,7 +501,7 @@ func approvalOwnership(g *git.Repo, c change, actor string, role access.Role, au
 //   - A request's own file is not covered either, for the same reason: its state,
 //     head and base are shared, and updating them is the author's normal edit.
 //   - A first push has nothing to compare against, so it is skipped.
-func commentOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath string, out io.Writer) []string {
+func commentOwnership(g *git.Repo, c change, actor string, role access.Role, auditPath string, out io.Writer, repoName string) []string {
 	if c.old == "" || c.old == git.ZeroSHA {
 		return nil
 	}
@@ -503,7 +544,20 @@ func commentOwnership(g *git.Repo, c change, actor string, role access.Role, aud
 		// cannot be fixed by them — but never silently: the override is audited,
 		// like a force-push and a release rewrite.
 		if role.AtLeast(access.Admin) {
-			auditLine(auditPath, fmt.Sprintf("comment-%s %s (author %s) by admin %s", st, path, author, actor))
+			action := "comment.change"
+			if st == "D" {
+				action = "comment.delete"
+			}
+			if err := auditLine(auditPath, audit.Record{
+				Action:  action,
+				Actor:   actor,
+				Subject: repoName,
+				Detail:  fmt.Sprintf("%s (author %s)", path, author),
+			}); err != nil {
+				problems = append(problems, fmt.Sprintf(
+					"issues: %s: cannot record the override, refusing the push: %v", path, err))
+				continue
+			}
 			reject(out, "admin override, audited: %s %s %s's comment", actor, verb, author)
 			continue
 		}
@@ -554,16 +608,11 @@ func repoNameFromDir(dir string) string {
 }
 
 // auditLine is best-effort: failing to write the log must not change policy.
-func auditLine(path, line string) {
-	if path == "" {
-		return
-	}
-	f, err := secure.OpenAppend(path)
-	if err != nil {
-		return
-	}
-	fmt.Fprintf(f, "%s\t%s\n", time.Now().UTC().Format(time.RFC3339), line)
-	f.Close()
+// auditLine appends one record. Pre-receive treats an error as a refusal, because
+// the alternative is an override that happened and cannot be found; post-receive
+// reports it on the pusher's terminal, because the refs have already moved.
+func auditLine(path string, r audit.Record) error {
+	return audit.Append(path, r)
 }
 
 func reject(w io.Writer, format string, args ...any) {
@@ -604,8 +653,17 @@ func PostReceive(cfg Config) int {
 			continue
 		}
 		old, next, ref := fields[0], fields[1], fields[2]
-		auditLine(cfg.AuditPath, fmt.Sprintf("push %s %s -> %s by %s in %s",
-			ref, shortOrNone(old), shortOrNone(next), who, repo))
+		if err := auditLine(cfg.AuditPath, audit.Record{
+			Action:  "push",
+			Actor:   who,
+			Subject: repo,
+			Detail:  fmt.Sprintf("%s %s -> %s", ref, shortOrNone(old), shortOrNone(next)),
+		}); err != nil {
+			// The update landed before this process ran, so the only honest report
+			// is on the pusher's terminal; failing the hook would make the client
+			// re-send something that already worked.
+			fmt.Fprintf(cfg.Out, "vole: audit log write failed: %v\n", err)
+		}
 		// A change request opened from a branch follows it: the push that just moved
 		// the ref moves the request's head in the same breath. It runs here, after the
 		// ref update, because the new tip is the event; pre-receive could only guess.
@@ -619,8 +677,14 @@ func PostReceive(cfg Config) int {
 			case err != nil:
 				fmt.Fprintf(cfg.Out, "vole: could not move requests following %s: %v\n", branch, err)
 			case n > 0:
-				auditLine(cfg.AuditPath, fmt.Sprintf("request-follow %s -> %s by %s in %s (%d request(s))",
-					ref, shortOrNone(next), actor, repo, n))
+				if err := auditLine(cfg.AuditPath, audit.Record{
+					Action:  "request.follow",
+					Actor:   actor,
+					Subject: repo,
+					Detail:  fmt.Sprintf("%s -> %s (%d request(s))", ref, shortOrNone(next), n),
+				}); err != nil {
+					fmt.Fprintf(cfg.Out, "vole: audit log write failed: %v\n", err)
+				}
 			}
 		}
 		if cfg.SpoolDir == "" {
