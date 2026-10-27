@@ -27,6 +27,25 @@ type requestApproval struct {
 	// Current is false when the approval names a commit or base that is no longer
 	// what the request asks for, which is the normal state after a force-push.
 	Current bool
+	// Counts is Current plus the approver still being an active account that
+	// maintains the repository. The file stays on the branch after a retirement or
+	// a demotion, so it can be current and still not count; the gate uses this same
+	// rule, which is why the page cannot promise a merge the gate refuses.
+	Counts bool
+}
+
+// currentApprovals counts the approvals the landing gate would accept: the ones
+// naming this exact base and head, written by an account that is still active and
+// still maintains the repository. It is the single place the page and the gate
+// agree on a number.
+func currentApprovals(acl *access.ACL, req *metadata.Request) int {
+	n := 0
+	for _, a := range req.Approvals {
+		if a.Head == req.Head && a.Base == req.Base && acl.EligibleApprover(a.Principal) {
+			n++
+		}
+	}
+	return n
 }
 
 type requestCheck struct {
@@ -130,10 +149,13 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	current := 0
 	for _, a := range req.Approvals {
 		c := a.Head == req.Head && a.Base == req.Base
-		if c {
+		counts := c && acl != nil && acl.EligibleApprover(a.Principal)
+		if counts {
 			current++
 		}
-		approvals = append(approvals, requestApproval{Approval: a, Name: w.who(a.Principal), Current: c})
+		approvals = append(approvals, requestApproval{
+			Approval: a, Name: w.who(a.Principal), Current: c, Counts: counts,
+		})
 	}
 	required := 0
 	if acl != nil {

@@ -103,6 +103,10 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// Instance roles are account standing, owned by the roster. Wiring the
 	// lookup here means every ACL read from this instance applies them.
 	acls.InstanceRole = ident.InstanceRole
+	// Retirement has to reach the rules too: an entry or a runners-list membership
+	// outlives the account that holds it, and a retired approver or runner must not
+	// keep satisfying a gate.
+	acls.Active = ident.Active
 
 	lk, err := lfs.OpenLocks(cfg.UsersDB())
 	if err != nil {

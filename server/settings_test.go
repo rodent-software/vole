@@ -226,3 +226,62 @@ func TestRepositoryRenameAndDelete(t *testing.T) {
 		}
 	}
 }
+
+// The repository half of Settings owns the description, the default branch and the
+// visibility. It must not write anything else back: the access half, the approval
+// policy and the runners list belong to an instance admin, and a page that was
+// loaded before their change would otherwise undo it.
+func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	writer := f.writerID
+
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 2
+	checks := false
+	if _, err := m.UpdateACL("test", func(a *access.ACL) error {
+		a.ApprovalsRequired = &n
+		a.ChecksRequired = &checks
+		a.Protected = []string{"refs/heads/main"}
+		a.SetRunners([]string{writer})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	form := url.Values{
+		"csrf":           {sess.CSRF},
+		"description":    {"changed"},
+		"default_branch": {"main"},
+		"visibility":     {"public"},
+	}
+	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form); resp.StatusCode != 303 {
+		t.Fatalf("save = %d:\n%s", resp.StatusCode, body)
+	}
+
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !acl.Can("", access.Read) {
+		t.Fatal("the visibility change did not land")
+	}
+	if acl.RequiredApprovals() != 2 || acl.RequiresChecks() {
+		t.Fatalf("the save rewrote the review policy: approvals %d checks %t",
+			acl.RequiredApprovals(), acl.RequiresChecks())
+	}
+	if len(acl.Protected) != 1 || acl.Protected[0] != "refs/heads/main" {
+		t.Fatalf("the save rewrote protection: %v", acl.Protected)
+	}
+	if len(acl.Runners) != 1 || acl.Runners[0] != writer {
+		t.Fatalf("the save rewrote the runners list: %v", acl.Runners)
+	}
+	if acl.RoleFor(writer) != access.Maintain {
+		t.Fatalf("the save rewrote an entry: %v", acl.Entries)
+	}
+}

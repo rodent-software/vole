@@ -173,12 +173,18 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 	}
 	wasPublic := acl.Can("", access.Read)
 	if view.Public != wasPublic {
+		want := access.None
 		if view.Public {
-			acl.Default = access.Read.String()
-		} else {
-			acl.Default = access.None.String()
+			want = access.Read
 		}
-		if err := m.SetACL(acl, pr.account.Name); err != nil {
+		// Visibility is the one field this half of the page owns. Writing the whole
+		// rule set back from a page that was loaded before an instance admin's change
+		// would undo it — including restoring a role that was just revoked — so the
+		// update is applied to the row as it is now.
+		if _, err := m.UpdateACL(pr.account.Name, func(cur *access.ACL) error {
+			cur.Default = want.String()
+			return nil
+		}); err != nil {
 			w.serverError(rw, r, "cannot save access rules: "+err.Error())
 			return
 		}

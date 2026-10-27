@@ -88,6 +88,9 @@ func PreReceive(cfg Config) int {
 		}
 		defer ident.Close()
 		acls.InstanceRole = ident.InstanceRole
+		// An entry or a runners-list membership outlives the account: a retired
+		// approver or runner must not keep satisfying this gate.
+		acls.Active = ident.Active
 		// The lock table shares that database, so the push path learns what is held
 		// without a second endpoint and without the client's cooperation.
 		lockTable, err = lfs.OpenLocks(cfg.UsersDB)

@@ -718,6 +718,18 @@ func (s *Store) InstanceRole(name string) access.Role {
 	return a.Role
 }
 
+// Active reports whether the account exists and has not been retired. Rules that
+// outlive an account — an ACL entry, a runners-list membership, an approval — ask
+// this before counting it.
+func (s *Store) Active(name string) bool {
+	snap := s.Snapshot()
+	if snap == nil {
+		return false
+	}
+	a, ok := snap.ByName[name]
+	return ok && a.Active()
+}
+
 // IsAdmin reports whether an active account has the instance-wide Admin role,
 // which is also the remote administration API's gate.
 func (s *Store) IsAdmin(name string) bool {

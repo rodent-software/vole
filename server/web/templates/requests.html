@@ -134,14 +134,15 @@
     <section>
       <h2>{{icon "check"}}Approvals</h2>
       <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
-      <p class="muted">Approving names the current base and head; a new base or head starts over.</p>
+      <p class="muted">Approving names the current base and head; a new base or head starts over. An
+      approval stops counting if its author is retired or no longer maintains the repository.</p>
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}
         <li>
           <span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
           <span class="cname">{{.Name}}</span>
-          <span class="muted">{{if .Current}}current{{else}}stale{{end}}</span>
+          <span class="muted">{{if .Counts}}current{{else if .Current}}no longer counts{{else}}stale{{end}}</span>
         </li>
         {{end}}
       </ul>

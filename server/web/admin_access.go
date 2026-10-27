@@ -79,47 +79,68 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated := *acl
-	updated.Entries = map[string]string{}
 	defaultRole, err := access.ParseRole(r.PostFormValue("default"))
 	if err != nil {
 		w.accessFailure(rw, r, ctx, err.Error())
 		return
 	}
-	updated.Default = defaultRole.String()
 	approvals, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("approvals")))
 	if err != nil || approvals < 0 {
 		w.accessFailure(rw, r, ctx, "approvals must be a non-negative number")
 		return
 	}
-	updated.ApprovalsRequired = &approvals
 	checks := r.PostFormValue("checks") != ""
-	updated.ChecksRequired = &checks
-	updated.Protected = splitLines(r.PostFormValue("protected"))
+	protected := splitLines(r.PostFormValue("protected"))
 
+	// The rows this page rendered, and what the form said about each one. Anything
+	// the form did not submit is not this submission's to change: an entry or a
+	// runner another admin added while this page was open must survive the save.
+	rendered := map[string]bool{}
+	type roleChange struct {
+		name string
+		role access.Role
+	}
+	var roles []roleChange
 	var runners []string
 	for _, row := range w.aclRows(acl) {
-		// A field the form did not submit keeps whatever the ACL already had,
-		// so a race with a newly added entry cannot silently delete it.
+		rendered[row.Name] = true
 		if raw, present := r.PostForm["role:"+row.Name]; present {
 			role, err := access.ParseRole(raw[0])
 			if err != nil {
 				w.accessFailure(rw, r, ctx, "account "+row.Name+": "+err.Error())
 				return
 			}
-			if role != access.None {
-				updated.Entries[row.Name] = role.String()
-			}
-		} else if existing, ok := acl.Entries[row.Name]; ok {
-			updated.Entries[row.Name] = existing
+			roles = append(roles, roleChange{name: row.Name, role: role})
 		}
 		if r.PostFormValue("runner:"+row.Name) != "" {
 			runners = append(runners, row.Name)
 		}
 	}
-	updated.Runners = nil
-	updated.SetRunners(runners)
-	if err := m.SetACL(&updated, pr.account.Name); err != nil {
+
+	if _, err := m.UpdateACL(pr.account.Name, func(cur *access.ACL) error {
+		cur.Default = defaultRole.String()
+		cur.ApprovalsRequired = &approvals
+		cur.ChecksRequired = &checks
+		cur.Protected = protected
+		for _, rc := range roles {
+			if rc.role == access.None {
+				delete(cur.Entries, rc.name)
+				continue
+			}
+			cur.Entries[rc.name] = rc.role.String()
+		}
+		// Runners for accounts this page did not render stay as they are; the
+		// rendered ones are exactly what the form said.
+		var kept []string
+		for _, existing := range cur.Runners {
+			if !rendered[existing] {
+				kept = append(kept, existing)
+			}
+		}
+		cur.Runners = nil
+		cur.SetRunners(append(kept, runners...))
+		return nil
+	}); err != nil {
 		w.serverError(rw, r, "cannot save access rules: "+err.Error())
 		return
 	}
@@ -145,7 +166,7 @@ func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	m, acl, pr := ctx.m, ctx.acl, ctx.pr
+	m, pr := ctx.m, ctx.pr
 	if !w.readForm(rw, r, maxSmallForm) {
 		return
 	}
@@ -168,8 +189,12 @@ func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		w.accessFailure(rw, r, ctx, "Choose a role to grant.")
 		return
 	}
-	acl.Entries[acct.Name] = role.String()
-	if err := m.SetACL(acl, pr.account.Name); err != nil {
+	// One entry, applied to the rules as they are now: a page loaded before another
+	// admin's change must not write that change away.
+	if _, err := m.UpdateACL(pr.account.Name, func(cur *access.ACL) error {
+		cur.Entries[acct.Name] = role.String()
+		return nil
+	}); err != nil {
 		w.serverError(rw, r, "cannot save access rules: "+err.Error())
 		return
 	}

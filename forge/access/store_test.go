@@ -4,9 +4,12 @@ package access
 // two things the file-based version gave for free: a repository with no rules denies
 // everything, and a change leaves a trace.
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -47,8 +50,16 @@ func TestRulesRoundTripAndReplace(t *testing.T) {
 		len(got.Protected) != 1 {
 		t.Fatalf("rules came back different: %+v", got)
 	}
-	// A replacement is a replacement: nothing of the old list survives.
+	// A blind replacement is refused: a rule set that was not read from the row
+	// cannot know what it is overwriting, so it could restore a role somebody just
+	// revoked.
+	if err := s.Set("repo-1", Empty("01M5OWNER0000000000000000A"), "keenan", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a blind replacement = %v, want ErrConflict", err)
+	}
+	// A replacement through the rule set that was read is allowed, and nothing of
+	// the old list survives it.
 	next := Empty("01M5OWNER0000000000000000A")
+	next.revision = got.revision
 	if err := s.Set("repo-1", next, "keenan", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -185,5 +196,180 @@ func TestAuditFieldsCannotInjectColumns(t *testing.T) {
 	}
 	if got := len(strings.Split(strings.TrimSuffix(string(raw), "\n"), "\t")); got != 5 {
 		t.Fatalf("injected field wrote %d columns: %q", got, raw)
+	}
+}
+
+// The race the settings page used to lose: a repository admin's page was loaded
+// while they were still an admin, an instance admin revokes that role, and the
+// stale save then wrote the whole rule set back and restored it. A write against a
+// rule set that was read before somebody else's change is now refused, so the
+// revocation wins.
+func TestARepoAdminSaveCannotRestoreARevokedRole(t *testing.T) {
+	t.Parallel()
+	s, _ := open(t)
+	owner := "01M5OWNER0000000000000000A"
+	if err := s.Set("repo-1", Empty(owner), "keenan", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	// Two readers load the same revision; the second is about to save a rule set
+	// that says somebody is an admin.
+	first, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.SetEntry("eve", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("repo-1", first, "keenan", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	// The revocation lands.
+	if _, err := s.Update("repo-1", "root", func(a *ACL) error {
+		return a.SetEntry("eve", "none")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The stale save cannot restore it.
+	if err := s.Set("repo-1", stale, "keenan", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a stale write = %v, want ErrConflict", err)
+	}
+	got, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RoleFor("eve") == Admin {
+		t.Fatalf("a stale write restored a revoked role: %+v", got.Entries)
+	}
+}
+
+// Update changes the row as it is now, so a change to one field cannot undo a
+// concurrent change to another.
+func TestUpdateKeepsAConcurrentChange(t *testing.T) {
+	t.Parallel()
+	s, _ := open(t)
+	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+		return a.SetEntry("owner", "admin")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Both writers loaded nothing in particular; each applies the field it owns.
+	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+		return a.SetEntry("alice", "maintain")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+		return a.SetEntry("bob", "read")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]Role{"owner": Admin, "alice": Maintain, "bob": Read} {
+		if got.RoleFor(name) != want {
+			t.Fatalf("%s = %v, want %v (entries %+v)", name, got.RoleFor(name), want, got.Entries)
+		}
+	}
+}
+
+// Concurrent field-scoped edits all survive: the store retries the compare-and-swap
+// instead of dropping the losers.
+func TestConcurrentUpdatesAllLand(t *testing.T) {
+	t.Parallel()
+	s, _ := open(t)
+	const writers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			name := fmt.Sprintf("account-%d", i)
+			_, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+				return a.SetEntry(name, "read")
+			})
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("Update: %v", err)
+	}
+	got, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < writers; i++ {
+		if name := fmt.Sprintf("account-%d", i); got.RoleFor(name) != Read {
+			t.Fatalf("%s did not land: %+v", name, got.Entries)
+		}
+	}
+}
+
+// A retired account stops counting even while its name is still in the rules: the
+// row outlives the account, so membership alone is not a grant that lasts.
+func TestRetiredAccountsStopCounting(t *testing.T) {
+	t.Parallel()
+	s, _ := open(t)
+	s.Active = func(name string) bool { return name != "retired" }
+	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+		if err := a.SetEntry("retired", "maintain"); err != nil {
+			return err
+		}
+		a.SetRunners([]string{"retired", "active-runner"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EligibleApprover("retired") {
+		t.Fatal("a retired maintainer still counts as an approver")
+	}
+	if !got.EligibleApprover("keenan") && got.RoleFor("keenan") == Admin {
+		t.Fatal("an active admin stopped counting")
+	}
+	if got.CanReport("retired") {
+		t.Fatal("a retired runner still counts as a runner")
+	}
+	if !got.CanReport("active-runner") {
+		t.Fatal("an active runner stopped counting")
+	}
+}
+
+// An approval needs current standing, not just a file on the branch: a contributor
+// who writes approvals/<their-own-name>.md cannot satisfy a review.
+func TestEligibleApproverNeedsMaintainOrAdmin(t *testing.T) {
+	t.Parallel()
+	s, _ := open(t)
+	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
+		if err := a.SetEntry("writer", "contribute"); err != nil {
+			return err
+		}
+		a.Default = "read"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get("repo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EligibleApprover("writer") {
+		t.Fatal("a contributor's approval counts")
+	}
+	if got.EligibleApprover("stranger") {
+		t.Fatal("an approval from somebody with only the default role counts")
 	}
 }

@@ -97,13 +97,53 @@ type ACL struct {
 	// pass it in. It is deliberately unexported: instance roles belong to the
 	// account, and writing one into repo_acl would freeze it at that moment.
 	instanceRole func(string) Role
+	// active is the roster's answer to "is this account still active", attached by
+	// the store beside instanceRole. An explicit entry or runners-list membership
+	// outlives retirement otherwise: the row stays after the account is retired,
+	// and a retired account that still counts as an approver or a runner is a
+	// permission nobody revoked. Nil means the caller has no roster (a test).
+	active func(string) bool
+	// revision is the version of the row this rule set was read from, attached by
+	// the store. It is what makes a write compare-and-swap: a rule set read before
+	// somebody else's change carries the old revision and is refused. Zero means a
+	// rule set built from scratch for a repository that has no row yet.
+	revision int64
+}
+
+// Active reports whether the account is still active. A rule set with no roster
+// attached treats every name as active, which is only true in a test: every
+// instance wires the lookup.
+func (a *ACL) Active(name string) bool {
+	if a == nil || a.active == nil {
+		return true
+	}
+	return a.active(name)
+}
+
+// EligibleApprover reports whether this account's approval still counts. An
+// approval says "I read this change and I am answerable for it"; that statement is
+// worth nothing if the account has been retired or no longer maintains the
+// repository. The gate and the page count approvals through this rule, so they
+// cannot disagree about how many there are.
+func (a *ACL) EligibleApprover(name string) bool {
+	if a == nil || name == "" || !a.Active(name) {
+		return false
+	}
+	return a.RoleFor(name).AtLeast(Maintain)
 }
 
 // CanReport says whether a CI result reported by this account counts as a check
 // for this repository. An empty account never counts: an unattributed result is not
-// a result anybody is answerable for.
+// a result anybody is answerable for. Neither does a retired account: the runners
+// list is edited by hand and the row stays after retirement, so membership alone
+// would let a revoked account keep vouching for builds — and keep leasing jobs,
+// which means executing repository code.
+//
+// A repository role is deliberately not required of an explicit runner. The
+// runners list answers a different question from read/write ("may this account's
+// build be believed about it"), and a machine that only builds may hold no role.
 func (a *ACL) CanReport(accountID string) bool {
-	if accountID == "" {
+	if accountID == "" || !a.Active(accountID) {
 		return false
 	}
 	if a.RoleFor(accountID).AtLeast(Admin) {

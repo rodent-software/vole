@@ -94,6 +94,9 @@ func (g Gate) Check(branch, newTip, oldTip string) (*metadata.Merge, error) {
 	}
 	m, err := metadata.FindApprovedMatch(g.Repo, reqs, metadata.ApprovalRequirement{
 		Branch: branch, NewTip: newTip, OldTip: oldTip, Required: required,
+		// The same rule the page counts with: an approval counts only while its
+		// author is an active account that still maintains the repository.
+		Eligible: g.ACL.EligibleApprover,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("cannot evaluate approvals, refusing the landing: %w", err)

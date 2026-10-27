@@ -161,6 +161,13 @@ specific accounts.
 | `maintain` | Everything the contribute role can do, plus push shared branches, triage issues, and approve change requests |
 | `admin` | Everything a maintainer can do, plus manage access, push protected branches, override locks, and repair metadata |
 
+Rules are edited with a compare-and-swap. A page or a command that read the rules
+before somebody else changed them is refused rather than allowed to write its copy
+back, so an instance admin revoking a role cannot be undone by a repository admin
+who still has the older page open. The operations that own one field — the
+visibility toggle, adding one account, one runners entry — re-read the row and
+apply only that field, so an unrelated concurrent change is kept.
+
 A new repository is private. Its default role is `none`, and its owner is an
 admin. Private repositories return `404` to anonymous visitors, so people cannot
 tell whether they exist. An instance-wide `read`, `contribute`, or `maintain`
@@ -220,7 +227,9 @@ vole admin acl runners add demo ci-runner-1
   updated; `checks disable` allows approvals alone to land it.
 - `runners` manages the accounts whose CI results this repository trusts. It uses
   the same `list`, `add`, `remove`, `set`, and `clear` verbs as `protect`.
-  Admins always count. See
+  Admins always count. A retired account stops counting even while its name is
+  still in the list: the ACL row outlives the account, so membership alone is not
+  a grant that lasts. See
   [Runners](runner.md#who-can-run-jobs-and-report-results).
 
 ## Contributors and their branches

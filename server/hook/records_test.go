@@ -303,3 +303,31 @@ func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
 		t.Fatalf("the refusal should name the attempt:\n%s", out)
 	}
 }
+
+// Retirement has to reach the runners list. The list is edited by hand and the
+// name stays in the ACL row after the account is retired, so membership alone
+// would let a revoked account keep reporting results — and keep leasing jobs,
+// which means executing repository code.
+func TestARetiredRunnerMayNotReportAResult(t *testing.T) {
+	t.Parallel()
+	f := newRecordFixture(t)
+
+	old := f.push(f.record(1, f.runnerID))
+	ident, err := identity.Open(f.usersDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ident.Close()
+	ident.AuditPath = filepath.Join(f.dir, "audit.log")
+	if _, err := ident.Retire(f.runnerID, "test"); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+
+	code, out := f.preReceive(f.runnerID, old, f.current)
+	if code == 0 {
+		t.Fatalf("a retired runner's record was accepted:\n%s", out)
+	}
+	if !strings.Contains(out, "not a runner") {
+		t.Fatalf("the refusal does not name the rule:\n%s", out)
+	}
+}

@@ -110,6 +110,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	needle := strings.ToLower(query)
 	nums := w.entityNumbers(m)
+	acl, _ := m.ACL()
 	rows := make([]requestRow, 0, len(list))
 	open := 0
 	for _, req := range list {
@@ -125,12 +126,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		current := 0
-		for _, a := range req.Approvals {
-			if a.Head == req.Head && a.Base == req.Base {
-				current++
-			}
-		}
+		current := currentApprovals(acl, req)
 		rows = append(rows, requestRow{Request: req, Current: current, Number: nums[req.ID]})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -147,7 +143,6 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	rows = rows[from:to]
 	form := w.requestForm(r, m)
 
-	acl, _ := m.ACL()
 	required := 0
 	if acl != nil {
 		required = acl.RequiredApprovals()

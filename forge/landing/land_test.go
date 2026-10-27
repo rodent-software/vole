@@ -23,6 +23,9 @@ type fixture struct {
 	g    *git.Repo
 	m    *repo.Meta
 	meta string // the metadata branch's first commit
+	// acls is the store, so a test can decide which accounts the roster still
+	// considers active.
+	acls *access.Store
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -39,6 +42,14 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every landing test approves as "reviewer", and an approval only counts from an
+	// account that currently maintains the repository, so the fixture grants it the
+	// way an operator would.
+	if _, err := m.UpdateACL("test", func(a *access.ACL) error {
+		return a.SetEntry("reviewer", access.Maintain.String())
+	}); err != nil {
+		t.Fatal(err)
+	}
 	g := m.Git()
 	// The metadata branch has to exist before a request can be written to it.
 	tree, err := g.MkTree(nil)
@@ -52,7 +63,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := g.UpdateRef(metadata.Ref, seed); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, g: g, m: m, meta: seed}
+	return &fixture{t: t, g: g, m: m, meta: seed, acls: acls}
 }
 
 // rules rewrites the repository's ACL, which is where protection and the approval
@@ -455,5 +466,56 @@ func TestLandClosesTheIssuesTheRequestNames(t *testing.T) {
 	}
 	if state[other.ID] != "open" {
 		t.Fatalf("unrelated issue = %q, want open", state[other.ID])
+	}
+}
+
+// An approval is a statement by somebody who is answerable for it now. A
+// maintainer who has been demoted cannot land yesterday's review, and the page
+// stops counting it at the same moment.
+func TestLandRefusesAnApprovalFromADemotedMaintainer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	if err := f.g.UpdateRef("refs/heads/topic", head); err != nil {
+		t.Fatal(err)
+	}
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+
+	// The demotion happens after the approval was written, which is the case the
+	// file alone cannot see.
+	if _, err := f.m.UpdateACL("root", func(a *access.ACL) error {
+		return a.SetEntry("reviewer", access.Contribute.String())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC()); err == nil {
+		t.Fatal("a demoted maintainer's approval still landed a change")
+	}
+}
+
+// Retirement is the other way standing lapses: the account is gone, the approval
+// file is still on the branch.
+func TestLandRefusesAnApprovalFromARetiredAccount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	if err := f.g.UpdateRef("refs/heads/topic", head); err != nil {
+		t.Fatal(err)
+	}
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+
+	f.acls.Active = func(name string) bool { return name != "reviewer" }
+	if _, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC()); err == nil {
+		t.Fatal("a retired account's approval still landed a change")
 	}
 }

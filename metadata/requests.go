@@ -461,6 +461,17 @@ type ApprovalRequirement struct {
 	OldTip string
 	// Required is the number of distinct approvals the ACL demands.
 	Required int
+	// Eligible, when set, filters approvals to the principals whose statement
+	// still counts — an active account that currently holds maintain or admin on
+	// the repository. Nil means every approval counts, which is only right for a
+	// caller with no roster to consult.
+	Eligible func(principal string) bool
+}
+
+// counts reports whether an approval from this principal is one the requirement
+// accepts.
+func (r ApprovalRequirement) counts(principal string) bool {
+	return r.Eligible == nil || r.Eligible(principal)
 }
 
 // Merge describes an approved outcome: the request that authorised the push and
@@ -509,9 +520,13 @@ func FindApprovedMatch(g *git.Repo, list []*Request, req ApprovalRequirement) (*
 		if !matches {
 			continue
 		}
+		// An approval is counted only while the person who wrote it still holds
+		// the standing to give it. Retirement and demotion both have to reach
+		// here: the file stays on the branch, so counting the file alone would let
+		// a revoked maintainer keep landing changes.
 		var approvers []string
 		for _, a := range r.Approvals {
-			if a.Head == r.Head && a.Base == r.Base {
+			if a.Head == r.Head && a.Base == r.Base && req.counts(a.Principal) {
 				approvers = append(approvers, a.Principal)
 			}
 		}

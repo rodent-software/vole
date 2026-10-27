@@ -290,14 +290,26 @@ func (m *Meta) ACL() (*access.ACL, error) {
 	return a, nil
 }
 
-// SetACL replaces the repo's access rules. It is one row now, so two concurrent edits
-// are ordered by SQLite instead of by a compare-and-swap retry, and the old copy's
-// commit message (who changed what) is kept in the row and the audit log.
+// SetACL replaces the repo's access rules. A rule set read from the store carries its
+// revision, so a write against a stale read is refused instead of undoing whatever the
+// other writer did; the old copy's commit message (who changed what) is kept in the row
+// and the audit log.
 func (m *Meta) SetACL(a *access.ACL, actor string) error {
 	if m.ACLs == nil {
 		return fmt.Errorf("repo %q has no access store wired, so its rules cannot be written", m.Name)
 	}
 	return m.ACLs.Set(m.ID, a, actor, time.Now().UTC())
+}
+
+// UpdateACL changes the repo's current rules by applying fn to them, and returns the
+// result. Use it for a change that owns one field — the visibility, one account's role,
+// one runners entry — so a concurrent change to another field is kept rather than
+// overwritten by a map somebody loaded a page ago.
+func (m *Meta) UpdateACL(actor string, fn func(*access.ACL) error) (*access.ACL, error) {
+	if m.ACLs == nil {
+		return nil, fmt.Errorf("repo %q has no access store wired, so its rules cannot be written", m.Name)
+	}
+	return m.ACLs.Update(m.ID, actor, fn)
 }
 
 // ImportACLs reads rules from refs/vole/acl in every repository that has them and no

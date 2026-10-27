@@ -145,6 +145,14 @@ account name in `author`; that is the only author field and it is what blocks
 self-approval. An admin can repair an
 approval, and the override is recorded in `data/audit.log`.
 
+An approval counts only while its author still has the standing to give it: the
+account must be active and must currently hold `maintain` or `admin` on the
+repository. Retiring an account or reducing its role therefore withdraws its
+approvals without editing any file — the file stays on the branch, but the gate
+stops counting it, and the page shows it as **no longer counts** rather than as a
+review the landing will accept. The page and the gate use the same rule, so a
+request page cannot promise a merge that the push then refuses.
+
 The request page has three tabs. **Conversation** holds the description,
 discussion, approvals and checks. **Files** is the review surface: a tree of the
 changed files beside the selected file's diff, with line comments and their
