@@ -45,3 +45,22 @@ func TestCacheCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("a disabled cache produced %v", mounts)
 	}
 }
+
+// Two contributors get two caches. One contributor's untrusted branch must not be
+// able to seed the cache another contributor's branch builds from, or the second
+// branch inherits whatever the first one wrote.
+func TestContributorCachesAreSeparatedByAccount(t *testing.T) {
+	t.Parallel()
+	s := &runnerSession{cacheRoot: t.TempDir()}
+	alice := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/one", Image: "alpine:3.22"})
+	bob := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/bob/one", Image: "alpine:3.22"})
+	if alice[0].Host == bob[0].Host {
+		t.Fatalf("two contributors share a cache: %s", alice[0].Host)
+	}
+	// The same contributor's second branch reuses their cache, which is the point of
+	// namespacing by account rather than by branch.
+	again := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/two", Image: "alpine:3.22"})
+	if again[0].Host != alice[0].Host {
+		t.Fatalf("one contributor's branches got different caches: %s vs %s", alice[0].Host, again[0].Host)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -461,7 +462,12 @@ func (s *runnerSession) close() {
 // run executes a leased job and reports the outcome. A lost lease ends the job
 // without reporting a result: another runner owns it now.
 func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration, box runnerBox) {
-	log := &strings.Builder{}
+	log, err := newSpool(MaxLogBytes)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: %v\n", err)
+		return
+	}
+	defer log.Close()
 	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
 		// No checkout means no branch to commit a record to, so there is nothing to
@@ -532,14 +538,13 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	for _, step := range job.Steps {
 		// The step's section of the log starts at its header, so a reader can open
 		// one step without holding the image build that ran before it.
-		logStart := int64(log.Len())
+		logStart := log.Len()
 		started := time.Now().UTC()
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
-		code, chunk, lost := s.execStep(job.ID, sandbox, step, lease)
-		log.WriteString(chunk)
+		code, lost := s.execStep(job.ID, sandbox, step, lease, log)
 		result := runs.StepResult{
 			Name: step.Name, Started: started, Finished: time.Now().UTC(), Exit: code,
-			LogOffset: logStart, LogSize: int64(log.Len()) - logStart,
+			LogOffset: logStart, LogSize: log.Len() - logStart,
 		}
 		if lost {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
@@ -547,7 +552,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
-			result.LogSize = int64(log.Len()) - logStart
+			result.LogSize = log.Len() - logStart
 			result.Finished = time.Now().UTC()
 			steps = append(steps, result)
 			sandbox.Stop()
@@ -592,9 +597,13 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 	if s.cacheRoot == "" {
 		return nil
 	}
+	// A contributor branch is untrusted code, and a cache is shared mutable state:
+	// one contributor's branch must not be able to seed another's cache or the one a
+	// protected branch builds into. Namespacing by account means a contributor's
+	// cache follows them across their branches and nobody else can write it.
 	trust := "direct"
-	if _, contributor := access.ContributorRefName(job.Ref); contributor {
-		trust = "contrib"
+	if name, contributor := access.ContributorRefName(job.Ref); contributor {
+		trust = "contrib-" + name
 	}
 	ns := jobcache.Namespace(s.cacheRoot, job.Repo, trust, jobcache.ImageKey(job.ImageSHA, job.Image))
 	if err := os.MkdirAll(ns, 0o755); err != nil {
@@ -617,8 +626,8 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record that cannot be
 // pushed is not reported at all, because there is nothing for the server to read.
-func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *strings.Builder, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
-	oid, size, err := uploadLog(remote, job.Repo, log.String())
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
+	oid, size, err := uploadLog(remote, job.Repo, log)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
 	}
@@ -682,7 +691,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 // commit, so a release cannot carry bytes whose build has no record and a run does not
 // pay a push per output. A lost race against somebody else's issue is re-applied on
 // the new tip, the same way every other metadata write is.
-func publishRecord(remote string, co checkout, job *runnerJob, rec runs.Record, rel []runnerArtifact, log *strings.Builder) error {
+func publishRecord(remote string, co checkout, job *runnerJob, rec runs.Record, rel []runnerArtifact, log io.Writer) error {
 	url, err := client.RepoURL(remote, job.Repo)
 	if err != nil {
 		return err
@@ -733,13 +742,17 @@ func checkReleaseJob(job *runnerJob) error {
 	return nil
 }
 
-// uploadLog puts the log's bytes in the instance's object store over the same SSH
-// transfer the artifacts use, and returns the id the store computed. An empty log
-// uploads nothing and reports no object, so a run with no output has no log rather
-// than an empty file.
-func uploadLog(remote, repo, text string) (oid string, size int64, err error) {
-	if text == "" {
+// uploadLog puts the attempt's log in the instance's object store over the same
+// SSH transfer the artifacts use, and returns the id the store computed. The spool
+// is already a file, so it is sent as it is: no copy through memory and no second
+// pass to hash it. An empty log uploads nothing and reports no object, so a run
+// with no output has no log rather than an empty file.
+func uploadLog(remote, repo string, log *spool) (oid string, size int64, err error) {
+	if log == nil || log.Len() == 0 {
 		return "", 0, nil
+	}
+	if err := log.seal(); err != nil {
+		return "", 0, err
 	}
 	url, err := client.RepoURL(remote, repo)
 	if err != nil {
@@ -750,21 +763,7 @@ func uploadLog(remote, repo, text string) (oid string, size int64, err error) {
 		return "", 0, err
 	}
 	defer tx.Close()
-
-	f, err := os.CreateTemp("", "vole-log-*")
-	if err != nil {
-		return "", 0, err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.WriteString(text); err != nil {
-		f.Close()
-		return "", 0, err
-	}
-	if err := f.Close(); err != nil {
-		return "", 0, err
-	}
-	ptr, err := tx.Upload(name)
+	ptr, err := tx.Upload(log.Path())
 	if err != nil {
 		return "", 0, err
 	}
@@ -776,12 +775,15 @@ func uploadLog(remote, repo, text string) (oid string, size int64, err error) {
 // in before the finish, so the server can refuse a claim it cannot serve.
 // publishArtifacts uploads every declared output and returns them twice: once as
 // the run's outputs, once as the subset that belongs to the tag's release.
-func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder) (all, release []runnerArtifact, err error) {
+func publishArtifacts(remote, work string, job *runnerJob, log io.Writer) (all, release []runnerArtifact, err error) {
 	if len(job.Artifacts) == 0 {
 		return nil, nil, nil
 	}
 	files, err := collectArtifactFiles(work, job.Artifacts)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkArtifactLimits(work, files); err != nil {
 		return nil, nil, err
 	}
 	isRelease := map[string]bool{}
@@ -821,7 +823,7 @@ func publishArtifacts(remote, work string, job *runnerJob, log *strings.Builder)
 // newer commit has landed would quietly revert the site to an older build. Refusing
 // is the honest outcome — the log says why, and the job fails instead of publishing
 // a stale tree that nobody notices for a week.
-func publishSite(remote string, co checkout, job *runnerJob, log *strings.Builder) error {
+func publishSite(remote string, co checkout, job *runnerJob, log io.Writer) error {
 	if job.Pages == nil || job.Pages.Path == "" {
 		return nil
 	}
@@ -874,6 +876,31 @@ type artifactFile struct {
 // nothing is an error rather than an empty artifact list: a build that stopped
 // producing the file is the failure a declaration is supposed to catch, and a
 // silent publish of nothing is how that goes unnoticed for a week.
+// checkArtifactLimits bounds what one run may publish. The workflow caps the number
+// of declarations; a declaration is a pattern, and a pattern can match a directory
+// tree, so the bound on what they expand to has to be here. An artifact set is
+// uploaded into the instance's object store, and a job choosing its size is a job
+// choosing the instance's disk.
+func checkArtifactLimits(work string, files []artifactFile) error {
+	if len(files) > MaxRunArtifactFiles {
+		return fmt.Errorf("this run publishes %d artifact files, limit %d; narrow the patterns",
+			len(files), MaxRunArtifactFiles)
+	}
+	var total int64
+	for _, f := range files {
+		info, err := os.Stat(filepath.Join(work, filepath.FromSlash(f.Path)))
+		if err != nil {
+			continue
+		}
+		total += info.Size()
+	}
+	if total > MaxRunArtifactBytes {
+		return fmt.Errorf("this run publishes %s of artifacts, limit %s; narrow the patterns",
+			format.Bytes(total), format.Bytes(MaxRunArtifactBytes))
+	}
+	return nil
+}
+
 func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error) {
 	matched := make([]int, len(patterns))
 	var files []artifactFile
@@ -928,30 +955,9 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 	return files, nil
 }
 
-// logBuffer collects a step's output. It is a sync buffer because os/exec copies
-// stdout and stderr in separate goroutines. Nothing is shipped while the step runs:
-// the whole attempt's log is uploaded once, when the attempt is over, and the step
-// records byte ranges into it rather than uploading a second object.
-type logBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (w *logBuffer) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.buf.Write(p)
-}
-
-func (w *logBuffer) String() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.buf.String()
-}
-
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, lease time.Duration) (int, string, bool) {
+func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, lease time.Duration, out io.Writer) (int, bool) {
 	timeout := 10 * time.Minute
 	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
 		timeout = d
@@ -960,26 +966,27 @@ func (s *runnerSession) execStep(runID string, sandbox *container.Container, ste
 	defer cancel()
 
 	cmd := sandbox.Exec(ctx, step.Run)
-	code, chunk, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.Stop)
+	code, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.Stop, out)
 	if ctx.Err() == context.DeadlineExceeded {
 		// The heartbeat will have extended the lease this far; report the timeout as
 		// a failure rather than leaving the job hanging.
-		return 1, chunk + fmt.Sprintf("\nstep timed out after %s\n", timeout), lost
+		fmt.Fprintf(out, "\nstep timed out after %s\n", timeout)
+		return 1, lost
 	}
-	return code, chunk, lost
+	return code, lost
 }
 
 // runCommand starts one host-side command and heartbeats while it runs. It is used
 // for docker exec and for building a custom image; onTimeout is what closes the
 // sandbox when the command runs out of time.
-func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func()) (int, string, bool) {
+func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func(), out io.Writer) (int, bool) {
 	// Own process group: a command that spawns children must not outlive its timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	w := &logBuffer{}
-	cmd.Stdout, cmd.Stderr = w, w
+	cmd.Stdout, cmd.Stderr = out, out
 
 	if err := cmd.Start(); err != nil {
-		return 1, fmt.Sprintf("cannot start: %v\n", err), false
+		fmt.Fprintf(out, "cannot start: %v\n", err)
+		return 1, false
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -994,15 +1001,15 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 	for {
 		select {
 		case err := <-done:
-			chunk := w.String()
 			if err == nil {
-				return 0, chunk, false
+				return 0, false
 			}
 			var ee *exec.ExitError
 			if errors.As(err, &ee) {
-				return ee.ExitCode(), chunk, false
+				return ee.ExitCode(), false
 			}
-			return 1, chunk + fmt.Sprintf("\n%v\n", err), false
+			fmt.Fprintf(out, "\n%v\n", err)
+			return 1, false
 		case <-ctx.Done():
 			if onTimeout != nil {
 				onTimeout()
@@ -1010,14 +1017,14 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
-			// Wait for the reader goroutine before returning the output.
+			// Wait for the copy goroutines before the caller closes the log.
 			<-done
-			return 1, w.String(), false
+			return 1, false
 		case <-tick.C:
 			// The lease is the only thing a heartbeat carries.
 			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
 			if err != nil || !rep.OK {
-				return 1, "", true
+				return 1, true
 			}
 		}
 	}

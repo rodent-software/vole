@@ -55,6 +55,18 @@ environment variable cannot loosen it: an explicit
 `GIT_SSH_COMMAND=... StrictHostKeyChecking=no` is overridden by the runner's own
 options, which come first.
 
+## Images and image builds
+
+An `image-file` definition is built by the configured runtime, so a rootless
+Podman runner builds rootless. The build runs with the runtime's own network
+(bridge by default), because the base image and any `run:` commands need to fetch
+packages; if builds should have no network, preload the base image and set the
+runtime's default network to none on that host. The definition is pinned by its
+digest — the runner receives the definition text and digest with the job, tags the
+built image by that digest, and reuses it — so a definition that changes after a
+job is queued is not the one that was reviewed. Pin the base image in `from:` by
+digest (`image@sha256:...`) when you need the build itself to be reproducible.
+
 ## What a job may name
 
 The server validates a workflow when it is pushed, and the runner validates the
@@ -66,6 +78,29 @@ than running it. In particular a path that climbs out of the checkout (`..`), an
 absolute path, a `:` or NUL in a value used to build a container argument, and a
 commit id that is not a commit id are all refused at the runner, not only at the
 server.
+
+## What a job may consume
+
+A job runs untrusted build code, and everything it produces is stored by the
+instance or kept on the runner, so each of those channels has a bound:
+
+- **Logs.** One attempt's log is capped at 32 MiB. Past that the runner keeps the
+  first 32 MiB and appends a line saying it was truncated, so a build that loops
+  printing cannot fill the runner's disk or the instance's object store. The log
+  is written straight to a file on the runner and uploaded once at the end; it is
+  not held in memory and nothing is streamed to the server.
+- **Artifacts.** A workflow declares at most 32 patterns, and a run may publish at
+  most 256 files totalling 4 GiB. The expanded set is checked before anything is
+  uploaded; a pattern that matches a directory tree is the usual way to hit this.
+- **Cache.** `--cache-size` (5 GiB by default) caps the cache root, enforced by
+  evicting whole namespaces. Each repository gets its own namespace, and each
+  contributor account gets its own inside a repository, so one contributor's
+  branch cannot seed the cache another contributor's branch builds from. A
+  protected branch never shares a cache with a contributor branch.
+- **Container.** `--container-memory`, `--container-cpus` and `--container-pids`
+  pass the runtime's own limits; `--container-network none` (the default) means a
+  step with no network. The runtime's storage driver, not Vole, is what bounds the
+  container's writable layer, so size it on the host.
 
 ## Images and image builds
 

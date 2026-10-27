@@ -141,6 +141,27 @@ type Spec struct {
 	Env map[string]string
 }
 
+// ValidatePaths refuses a spec whose paths cannot be passed as `--volume`
+// arguments. The separator is a colon, so a path containing one would be read as
+// an extra field; a NUL or a newline would end or split the argument the runtime
+// sees. The runner builds these paths itself, so this is the check that keeps that
+// assumption true rather than the check that discovers it.
+func ValidatePaths(s Spec) error {
+	paths := []string{s.Work}
+	for _, m := range s.Mounts {
+		paths = append(paths, m.Host, m.Path)
+	}
+	for _, p := range paths {
+		if p == "" {
+			return fmt.Errorf("container path is empty")
+		}
+		if strings.ContainsAny(p, ":\x00\r\n") {
+			return fmt.Errorf("container path %q contains a character a volume argument cannot carry", p)
+		}
+	}
+	return nil
+}
+
 // RunArgs is the argument list for `docker run`. It is pure so it can be checked
 // without a daemon.
 func RunArgs(cfg Config, s Spec) []string {
@@ -225,6 +246,9 @@ type Container struct {
 // cannot start it is reported with the runtime's own message: a pull failure and a
 // bad flag look the same from here, and the message is what tells them apart.
 func Start(cfg Config, s Spec) (*Container, error) {
+	if err := ValidatePaths(s); err != nil {
+		return nil, err
+	}
 	c := &Container{cfg: cfg, name: s.Name, work: s.Work}
 	cmd := exec.Command(cfg.Runtime, RunArgs(cfg, s)...)
 	var stderr strings.Builder

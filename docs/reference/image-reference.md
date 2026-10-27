@@ -40,7 +40,7 @@ rejected as ambiguous.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
-| `from` | string | yes | — | Base OCI image. |
+| `from` | string | yes | — | Base OCI image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
 | `env` | mapping | no | none | Environment variables set in the image. |
 | `run` | list of strings | no | none | Build commands, applied in order. |
 

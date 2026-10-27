@@ -10,10 +10,10 @@ package agent
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci"
@@ -24,7 +24,7 @@ const imageBuildTimeout = 30 * time.Minute
 
 // resolveImage returns the reference to run. A registry image is used as written;
 // an image-file definition is built locally and cached under a digest tag.
-func (s *runnerSession) resolveImage(job *runnerJob, box runnerBox, log *strings.Builder, lease time.Duration) (string, error) {
+func (s *runnerSession) resolveImage(job *runnerJob, box runnerBox, log io.Writer, lease time.Duration) (string, error) {
 	if job.ImageFile == "" {
 		if err := ci.ValidImageRef(job.Image); err != nil {
 			return "", fmt.Errorf("the job image: %w", err)
@@ -66,8 +66,7 @@ func (s *runnerSession) resolveImage(job *runnerJob, box runnerBox, log *strings
 	ctx, cancel := context.WithTimeout(context.Background(), imageBuildTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, box.Runtime, args...)
-	code, out, lost := s.runCommand(ctx, cmd, job.ID, lease, nil)
-	log.WriteString(out)
+	code, lost := s.runCommand(ctx, cmd, job.ID, lease, nil, log)
 	if lost {
 		return "", errLeaseLost
 	}

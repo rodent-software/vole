@@ -18,6 +18,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum jobs per workflow | 50 |
 | Maximum steps per job | 100 |
 | Maximum artifact declarations per job | 32 |
+| Maximum artifact files per run | 256 |
+| Maximum artifact bytes per run | 4 GiB |
+| Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
 | Maximum step command size | 64 KiB |
 | Default step timeout | 10 minutes |

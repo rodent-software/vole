@@ -59,10 +59,16 @@ func TestRunArgsAreClosed(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"--privileged",
+		"--cap-add",
+		"--device",
+		"--pid host",
+		"--ipc host",
 		"--network host",
 		"/var/run/docker.sock",
+		"/run/podman/podman.sock",
 		"SSH_AUTH_SOCK",
 		"/home/runner",
+		"/etc/",
 	} {
 		if strings.Contains(args, unwanted) {
 			t.Fatalf("container arguments contain %q:\n%s", unwanted, args)
@@ -122,5 +128,30 @@ func TestImageTagFollowsTheDigest(t *testing.T) {
 	}
 	if strings.Contains(a, "0123456789abcdef0123") {
 		t.Fatalf("tag kept the whole digest: %q", a)
+	}
+}
+
+// A host path becomes a `--volume` field, and a colon, NUL or newline in one would
+// be read as an extra field or split the argument. The runner builds these paths,
+// so the check is a guarantee rather than a discovery.
+func TestInvalidVolumePathsAreRefused(t *testing.T) {
+	t.Parallel()
+	for _, spec := range []Spec{
+		{Work: "/work/job:ro"},
+		{Work: "/work/job\x00"},
+		{Work: "/work/job\n"},
+		{Work: "/work/job", Mounts: []Mount{{Host: "/cache:x", Path: "/cache"}}},
+		{Work: "/work/job", Mounts: []Mount{{Host: "/cache", Path: "/cache\r"}}},
+		{Work: ""},
+	} {
+		if err := ValidatePaths(spec); err == nil {
+			t.Fatalf("ValidatePaths(%+v) = nil", spec)
+		}
+	}
+	if err := ValidatePaths(Spec{
+		Work:   "/work/job",
+		Mounts: []Mount{{Host: "/var/cache/vole/demo", Path: "/cache"}},
+	}); err != nil {
+		t.Fatalf("a valid spec was refused: %v", err)
 	}
 }
