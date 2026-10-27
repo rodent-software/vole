@@ -1,6 +1,6 @@
 ---
 title: "P1: Harden auth, sessions, and invite-token handling"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:59Z
 labels:

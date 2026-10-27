@@ -1,6 +1,6 @@
 ---
 title: "Harden the browser sign-in surface"
-state: open
+state: merged
 author: keenan
 base: main
 head: edf9db6e07e5fd676049abcd41e78790b0953652
@@ -8,6 +8,10 @@ head_ref: auth-session-invite-hardening
 closes:
   - 01M5XCJ3EQRS4Z6X5CPQFYD6NV
 created: 2026-10-27T22:09:05Z
+merged_base: 62b59a76f9064a58a45d0997f6889d2a7f6265e7
+merged_head: edf9db6e07e5fd676049abcd41e78790b0953652
+merged_by: keenan
+merged_at: 2026-10-27T23:20:46Z
 ---
 Closes #9.
 
