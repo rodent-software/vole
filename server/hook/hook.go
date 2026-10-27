@@ -5,6 +5,7 @@ package hook
 import (
 	"bufio"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"io"
 	"os"
 	"path/filepath"
@@ -557,7 +558,7 @@ func auditLine(path, line string) {
 	if path == "" {
 		return
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(path)
 	if err != nil {
 		return
 	}

@@ -270,6 +270,11 @@ func (w *Web) statusConfig() *statusConfigView {
 		instanceTaglineNote = "built-in tagline"
 	}
 
+	devOnly := statusSetting{Key: "dev_only", Value: yesNo(cfg.DevOnly)}
+	if cfg.DevOnly {
+		devOnly.Note = "development instance"
+		devOnly.Warn = true
+	}
 	devLogin := statusSetting{Key: "dev_login", Value: "off"}
 	if strings.TrimSpace(cfg.DevLogin) != "" {
 		devLogin.Value = cfg.DevLogin
@@ -325,6 +330,7 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("public_url", cfg.PublicURL, publicNote),
 			configSetting("open_registration", yesNo(cfg.OpenRegistration), registrationNote),
 			configSetting("open_registration_role", cfg.OpenRegistrationRole, ""),
+			devOnly,
 			devLogin,
 		}},
 		{Name: "Listeners and TLS", Settings: []statusSetting{

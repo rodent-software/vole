@@ -25,7 +25,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/rodent-software/vole/internal/secure"
 	"path"
 	"strings"
 	"time"
@@ -383,7 +383,7 @@ func (s *LockStore) audit(line string) {
 	if s.AuditPath == "" {
 		return
 	}
-	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := secure.OpenAppend(s.AuditPath)
 	if err != nil {
 		return // an audit failure must not turn into a failed release
 	}

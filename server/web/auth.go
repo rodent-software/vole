@@ -230,7 +230,8 @@ func (w *Web) withPrincipal(r *http.Request, acct *identity.Account, sess *sessi
 
 // enableDevLogin resolves the configured account once. It refuses to start when
 // the listener is not loopback: a typo must not turn a shared instance into one
-// that signs everybody in as the same person.
+// that signs everybody in as the same person. Config.Validate makes the same
+// checks; this one keeps the Web honest when it is built directly.
 func (w *Web) enableDevLogin(cfg *config.Config) error {
 	name := strings.TrimSpace(cfg.DevLogin)
 	if name == "" {
@@ -238,6 +239,12 @@ func (w *Web) enableDevLogin(cfg *config.Config) error {
 	}
 	if !loopbackListen(cfg.HTTPAddr) {
 		return fmt.Errorf("dev_login requires http_addr on a loopback address, got %q", cfg.HTTPAddr)
+	}
+	if strings.TrimSpace(cfg.HTTPSAddr) != "" {
+		return fmt.Errorf("dev_login cannot be combined with https_addr")
+	}
+	if public, err := config.ParsePublicURL(cfg.PublicURL); err == nil && public != nil && !loopbackHost(public.Hostname()) {
+		return fmt.Errorf("dev_login cannot be combined with a public_url that is not loopback (%q)", cfg.PublicURL)
 	}
 	acct, err := w.Ident.Find(name)
 	if err != nil {
@@ -251,7 +258,7 @@ func (w *Web) enableDevLogin(cfg *config.Config) error {
 }
 
 func (w *Web) devLoginRequest(r *http.Request) bool {
-	if w.devAccount == nil || !isLoopbackRequest(r) {
+	if w.devAccount == nil || !w.loopbackBrowser(r) {
 		return false
 	}
 	if c, err := r.Cookie(devOffCookieName); err == nil && c.Value != "" {
@@ -290,22 +297,47 @@ func loopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// isLoopbackRequest checks both ends. A loopback listener behind a reverse proxy
+// loopbackBrowser checks both ends. A loopback listener behind a reverse proxy
 // sees loopback as RemoteAddr, so the Host check is what stops a public request
 // from inheriting a development session.
-func isLoopbackRequest(r *http.Request) bool {
+//
+// The Host header alone is not enough: a proxy is free to rewrite it to
+// 127.0.0.1, which is exactly the request that must not sign anybody in. So the
+// host has to equal the configured listener address, and a request carrying a
+// forwarding header is refused outright — a proxy that does not set one is
+// unusual, and this check errs toward no session.
+func (w *Web) loopbackBrowser(r *http.Request) bool {
 	remote, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !loopbackHost(remote) {
 		return false
 	}
-	if r.Host == "" {
-		return true
+	if w.Cfg == nil {
+		return false // no configured address to compare against
 	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
 	}
-	return loopbackHost(host)
+	wantHost, wantPort, err := net.SplitHostPort(strings.TrimSpace(w.Cfg.HTTPAddr))
+	if err != nil || wantHost == "" {
+		return false
+	}
+	host, port := splitHostPort(r.Host)
+	if port != wantPort {
+		return false
+	}
+	// A development browser may type localhost where the config says 127.0.0.1.
+	// A proxy rewriting Host to a loopback name still has to guess the exact port,
+	// and it would also have to strip every forwarding header it normally adds.
+	return strings.EqualFold(host, wantHost) || (loopbackHost(host) && loopbackHost(wantHost))
+}
+
+func splitHostPort(addr string) (host, port string) {
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		return h, p
+	}
+	return addr, ""
 }
 
 func (w *Web) securityHeaders(rw http.ResponseWriter) {

@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"io"
 	"log/slog"
 	"net"
@@ -442,11 +443,11 @@ func loadOrCreateHostKey(path string) (xssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := secure.Mkdir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
 	blk := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := os.WriteFile(path, blk, 0o600); err != nil {
+	if err := secure.WriteFile(path, blk); err != nil {
 		return nil, err
 	}
 	return xssh.NewSignerFromKey(priv)

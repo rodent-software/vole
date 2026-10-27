@@ -107,10 +107,14 @@ type Config struct {
 	// print a link to something it just created.
 	PublicURL string `toml:"public_url"`
 	// DevLogin is a development-only escape hatch: when set to an account name,
-	// a browser request from loopback is signed in as that account. It is refused
-	// unless http_addr is itself a loopback address, and the instance logs a
-	// warning at startup. Never enable it on a shared instance.
+	// a browser request from loopback is signed in as that account. It requires
+	// dev_only, a loopback http_addr, and no public_url or https_addr, and the
+	// instance logs a warning at startup. Never enable it on a shared instance.
 	DevLogin string `toml:"dev_login"`
+	// DevOnly acknowledges that this instance is a development instance. It is what
+	// makes dev_login an explicit decision rather than a setting somebody copied
+	// from an example: without it, dev_login is refused at startup.
+	DevOnly bool `toml:"dev_only"`
 
 	// Path is the file Load was asked to read. Loaded reports whether it found a
 	// non-empty file there; false means the built-in defaults are in use, which
@@ -278,6 +282,7 @@ ssh_addr = "127.0.0.1:2222"
 
 # Development only: sign loopback browser requests in as this account. Refused
 # unless http_addr is a loopback address. Never enable this on a shared instance.
+# dev_only = true
 # dev_login = "you"
 
 # Let anyone create an account by registering a passkey. New accounts have no

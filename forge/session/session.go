@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"os"
 	"time"
 
@@ -407,7 +408,7 @@ func (s *Store) audit(action, account, detail string) {
 	if account == "" {
 		account = "-"
 	}
-	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(s.AuditPath)
 	if err != nil {
 		return
 	}

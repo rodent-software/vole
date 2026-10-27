@@ -29,6 +29,13 @@ ssh_addr = "0.0.0.0:2222"
 # print the page for something it just created. Trailing slash is ignored.
 # public_url = "https://forge.example.com"
 
+# Development only: sign loopback browser requests in as this account without a
+# passkey. dev_only acknowledges that this instance is a development instance;
+# without it dev_login is refused, as it is with https_addr or a non-loopback
+# public_url.
+# dev_only = true
+# dev_login = "you"
+
 # Let anyone create an account by registering a passkey. New accounts have no
 # repository-specific access; each repository's default role still applies.
 # Off unless you are running an instance that wants public contributions.

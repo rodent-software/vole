@@ -30,10 +30,27 @@ package's.
 The shipped config listens on `0.0.0.0:2222` for SSH and `127.0.0.1:8080` for the
 web. Open 2222 in the firewall, set `public_url` before anyone signs in with a
 passkey, and either terminate TLS in a proxy in front of 8080 or use `https_addr`
-to let Vole obtain certificates itself. For ports 80 and 443, add
-`AmbientCapabilities=CAP_NET_BIND_SERVICE` to the unit. See
+to let Vole obtain certificates itself. See
 [Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme)
 and [Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
+
+The unit is written for the packaged layout and is safe to use as shipped: it
+drops all capabilities, sets `UMask=0027`, gives the service a private `/tmp` and
+device tree, hides other processes, and makes `/var/lib/vole` the only writable
+path. If you need to bind a port below 1024 — SSH on 2222 does not, HTTP on 80 and
+HTTPS on 443 do — add the one capability with a drop-in, which must widen the
+bounding set as well:
+
+```ini
+# /etc/systemd/system/vole.service.d/bind.conf
+[Service]
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
+
+`MemoryDenyWriteExecute=true` is safe for the forge because it runs no JIT. A CI
+runner executes repository code in containers and is a separate process with its
+own unit; do not relax this unit to accommodate it.
 
 ## First steps after install
 

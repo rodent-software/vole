@@ -53,7 +53,8 @@ vole admin account list
 | `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
 | `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
 | `acme_directory_url` | Let's Encrypt production | ACME directory; use the staging URL or a private CA while testing |
-| `dev_login` | empty | Development only: sign loopback browser requests in as this account |
+| `dev_login` | empty | Development only: sign loopback browser requests in as this account; requires `dev_only` |
+| `dev_only` | `false` | Acknowledge that this instance is a development instance; without it `dev_login` is refused |
 | `open_registration` | `false` | Let anyone create an account by registering a passkey; requires `public_url` to be HTTPS |
 | `open_registration_role` | `"none"` | Instance-wide role a self-registered account gets; applies to public repositories, `admin` is refused |
 | `max_blob_bytes` | `104857600` (100 MiB) | Largest single file accepted in a push |
@@ -221,21 +222,53 @@ vole admin acl set-default-role demo read
 ## Development sign-in
 
 Browsers require HTTPS for passkeys, which makes a local `http://127.0.0.1:8080`
-preview awkward to use for write testing. `dev_login` is an explicit escape hatch:
+preview awkward to use for write testing. `dev_login` is an explicit escape hatch,
+and `dev_only` is what makes it explicit:
 
 ```toml
 http_addr = "127.0.0.1:8080"
+dev_only = true
 dev_login = "you"
 ```
 
 When set, a request from loopback is signed in as that account using a normal
-server-side session. Vole refuses to start if `http_addr` is not a loopback
-address, and logs a warning when the setting is active. The session cookie is
-deliberately not named `__Host-` so a browser will store it over plain HTTP.
-Never enable this on an instance other people can reach.
+server-side session. Vole refuses to start unless all of these hold: `dev_only`
+is set, `http_addr` is a loopback address, there is no `https_addr`, and
+`public_url` is unset or itself loopback. It logs a warning when the setting is
+active. The session cookie is deliberately not named `__Host-` so a browser will
+store it over plain HTTP. Never enable this on an instance other people can reach.
+
+The request check does not trust the `Host` header alone. A loopback listener
+behind a proxy sees loopback as the peer address, so a development request must
+also name the configured `http_addr` (same port, and either the same host or
+another loopback name), and any request carrying `Forwarded`,
+`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Real-IP` is
+refused. A proxy that rewrites `Host` to `127.0.0.1` therefore gets no session.
 
 Signing out opts the browser out of automatic dev sign-in; visit `/dev/login` to
 sign back in. Remove `dev_login` and restart to turn it off entirely.
+
+## Refused configurations
+
+`vole serve` validates the configuration before it opens anything and refuses to
+start on a combination that cannot be safe. It reports every problem at once, so
+one restart is enough to fix the file.
+
+| Refused when | Why |
+|---|---|
+| `dev_login` without `dev_only` | A credential-free session must be a decision, not a copied line |
+| `dev_login` with `https_addr` | That listener is reachable from the network |
+| `dev_login` with a non-loopback `public_url` | A published instance is not a development instance |
+| `dev_login` with a non-loopback `http_addr` | The session is only for the machine it runs on |
+| `open_registration` without an HTTPS `public_url` | WebAuthn credentials are bound to an HTTPS origin |
+| `open_registration_role` = `admin` | Self-registration cannot grant instance administration |
+| `public_url` with a user, path, query or fragment | It is an origin that links are appended to |
+| `pages_domain` that is not a bare DNS suffix | Site routing matches a visitor's `Host` against it |
+| `receive_max_bytes` below `max_blob_bytes` | No push could ever contain a permitted file |
+| `https_addr` with no `acme_domains` or `public_url` | There is no name to obtain a certificate for |
+| `acme_email` that is not one address | The certificate authority has nobody to contact |
+| `acme_directory_url` that is not HTTPS | Renewal would fail after the typo was forgotten |
+| a negative size, lease or limit | It is never what the operator meant |
 
 ## Running behind a proxy
 

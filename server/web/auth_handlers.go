@@ -489,7 +489,7 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 // loopback, the account is resolved at startup, and a normal instance has no
 // devAccount at all.
 func (w *Web) DevLogin(rw http.ResponseWriter, r *http.Request) {
-	if w.devAccount == nil || !isLoopbackRequest(r) {
+	if w.devAccount == nil || !w.loopbackBrowser(r) {
 		w.notFound(rw, r)
 		return
 	}

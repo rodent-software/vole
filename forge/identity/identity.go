@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -181,7 +182,9 @@ func openDB(path string) (*sql.DB, error) {
 // Init creates the roster database if it is missing. Running it on an existing
 // roster only re-applies the schema, which is how an upgrade adds a table.
 func Init(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	// The roster's directory is created the way the roster itself is created:
+	// reachable by the service account and nobody else.
+	if err := secure.Mkdir(filepath.Dir(path)); err != nil {
 		return err
 	}
 	db, err := openDB(path)
@@ -602,7 +605,12 @@ func (s *Store) Backup(dst string) error {
 	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
+	if _, err := s.db.Exec(`VACUUM INTO ?`, dst); err != nil {
+		return err
+	}
+	// VACUUM INTO creates the file with the process umask, and this copy holds
+	// every account, SSH key and passkey in the roster.
+	_, err := secure.HardenFile(dst)
 	return err
 }
 
@@ -1104,7 +1112,7 @@ func (s *Store) audit(action, actor, account, detail string) {
 	if actor == "" {
 		actor = "unknown"
 	}
-	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(s.AuditPath)
 	if err != nil {
 		return
 	}

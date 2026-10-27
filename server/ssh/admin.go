@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -884,7 +884,7 @@ func (s *Server) auditAdmin(user, remote, detail string) {
 	}
 	// A command argument may contain a newline or tab; keep it on one audit line.
 	detail = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(detail)
-	f, err := os.OpenFile(s.cfg.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(s.cfg.AuditPath)
 	if err != nil {
 		return
 	}

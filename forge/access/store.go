@@ -14,8 +14,8 @@ package access
 import (
 	"database/sql"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	_ "modernc.org/sqlite"
-	"os"
 	"time"
 )
 
@@ -117,7 +117,7 @@ func (s *Store) audit(line string) {
 	if s.AuditPath == "" {
 		return
 	}
-	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(s.AuditPath)
 	if err != nil {
 		return
 	}

@@ -93,6 +93,14 @@ repository's `vole` branch.
 - The SSH host key is the only long-term secret Vole stores. Keep it readable
   only by the Vole user (`0600`). Browser session and enrollment tokens are
   stored as hashes.
+- Vole creates its own secrets at `0600` and its data directory at `0700`: the
+  roster (`users.db`), the audit log, the SSH host key and the ACME account
+  directory. It also tightens an existing instance on startup, and logs the paths
+  whose mode it changed, so an upgrade from an earlier version cannot leave a
+  private key world-readable. If a mode cannot be changed, startup fails rather
+  than serving keys it cannot protect.
+  A site directory that is deliberately shared with a backup group is fine at
+  `0750`: group access is left alone, world access is not.
 - Nothing Vole writes is signed: not pushes, not approvals, not CI results. Vole
   relies on the SSH key at the connection, the checks before a push is accepted,
   and the audit log.
@@ -117,3 +125,40 @@ repository's `vole` branch.
   otherwise put it behind a proxy that terminates TLS and keeps the `Host`
   header, so site routing still works. See
   [Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme).
+
+## Production baseline
+
+A public instance is a web server, a Git server and a policy engine in one
+process. The settings below are the ones that matter on the day it is exposed;
+the linked sections explain each in full.
+
+- **Web behind TLS, on loopback.** Leave `https_addr` empty, bind
+  `http_addr = "127.0.0.1:8080"`, and put a proxy in front that terminates TLS
+  and passes the `Host` header through unchanged. Alternatively set `https_addr`
+  with `acme_email` and `acme_domains` and let Vole do it. Set `public_url` to
+  the canonical `https://` address so links and passkeys agree with it. See
+  [Configuration](configuration.md).
+- **SSH firewalled.** The SSH listener is the only write transport and the only
+  place an account is authenticated. Expose it to the people who push, not to the
+  internet at large, and leave it on a port other than 22 unless you also run
+  `sshd` elsewhere.
+- **No development shortcuts.** `dev_only` and `dev_login` are refused together
+  with a public address, and an instance that needs neither should set neither.
+  The same goes for `open_registration`, which is off by default.
+- **Conservative limits.** The defaults are chosen for a small instance:
+  `git_http_max_concurrent = 16`, `git_http_max_per_client = 8`,
+  `max_blob_bytes = 100 MiB`, `receive_max_bytes = 1 GiB`, and a 600 s budget for
+  one clone. Raise them with measurements, not with optimism; the read path is
+  anonymous, so a limit that is too low is a slow clone and a limit that is
+  missing is an outage.
+- **Audited administration.** Remote administration uses the same SSH listener
+  and is restricted to instance admins. Ship the audit log off the host: local
+  append-only is not tamper-evident. See
+  [Architecture § Trust model](architecture.md).
+- **Backups you have restored once.** `users.db` is not derived and not
+  rebuildable; everything else either is, or can be re-pushed. Test the restore,
+  not the backup. See [Back up an instance](#back-up-an-instance).
+- **The service unit.** The packaged unit drops all capabilities, sets
+  `UMask=0027`, and hides other processes and devices. If you serve HTTPS or SSH
+  on a port below 1024, grant `CAP_NET_BIND_SERVICE` with a drop-in rather than
+  running the service as root. See [Packaging](packaging.md).

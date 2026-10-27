@@ -52,9 +52,24 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if log == nil {
 		log = slog.Default()
 	}
+	// Refuse an unsafe configuration before anything is opened: a listener that
+	// must not be reachable, a development login next to a public URL, a size that
+	// cannot be satisfied. A warning here would be read by nobody.
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	inst, err := forge.Open(cfg, binPath)
 	if err != nil {
 		return nil, err
+	}
+	// A secret that is group- or world-readable is a secret already disclosed.
+	// Tighten what an older install left, say so, and refuse to run when the mode
+	// cannot be changed: an instance that cannot protect its keys must not serve.
+	if tightened, err := forge.TightenSecrets(cfg); err != nil {
+		inst.Close()
+		return nil, err
+	} else if len(tightened) > 0 {
+		log.Warn("tightened permissions on secret files", "paths", strings.Join(tightened, ", "))
 	}
 	if inst.ImportedACLs > 0 {
 		log.Info("access rules imported", "repos", inst.ImportedACLs)

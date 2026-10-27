@@ -13,8 +13,11 @@ import (
 
 func TestDevLoginSignsInALoopbackBrowser(t *testing.T) {
 	t.Parallel()
-	f := newFixtureWith(t, func(c *config.Config) { c.DevLogin = "keenan" })
+	f := newFixtureWith(t, func(c *config.Config) { c.DevOnly = true; c.DevLogin = "keenan" })
 	f.publish(f.repo)
+	// The development listener is the address the browser actually reached; in a
+	// real deployment that is what http_addr names.
+	f.cfg.HTTPAddr = f.http.Listener.Addr().String()
 
 	resp, body := f.browserGet(t, "/r/"+f.repo+"/issues", "")
 	if resp.StatusCode != http.StatusOK {

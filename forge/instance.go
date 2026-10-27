@@ -23,6 +23,7 @@ import (
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
+	"github.com/rodent-software/vole/internal/secure"
 )
 
 // Instance is the state a running or administered Vole instance owns.
@@ -46,8 +47,13 @@ type Instance struct {
 // Open opens every store an instance needs, in the order their dependencies
 // require, and releases what it opened if one of them fails.
 func Open(cfg *config.Config, binPath string) (*Instance, error) {
-	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
-		return nil, err
+	// Directories that hold secrets are created at 0700. The repositories tree is
+	// content, not secrets, but it lives inside the data directory and there is no
+	// reason for it to be wider than the directory that contains it.
+	for _, dir := range []string{cfg.DataDir, cfg.ReposDir(), cfg.SpoolDir(), cfg.LFSDir()} {
+		if err := secure.Mkdir(dir); err != nil {
+			return nil, fmt.Errorf("data directory %s: %w", dir, err)
+		}
 	}
 	ident, err := identity.Open(cfg.UsersDB())
 	if err != nil {
@@ -137,6 +143,39 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	}, nil
 }
 
+// TightenSecrets brings the modes of everything that holds a credential to what
+// they must be: the account database and its write-ahead files, the SSH host key,
+// the ACME account directory and the audit log. It runs after the stores are open
+// because opening a store may create its file, and it reports what it changed so
+// the caller can say so — an upgraded instance silently changing modes is better
+// than one that leaves a private key readable, but it should not be silent.
+//
+// A path that cannot be tightened is an error: the instance is about to serve
+// credentials it cannot protect.
+func TightenSecrets(cfg *config.Config) ([]string, error) {
+	paths := []string{
+		cfg.DataDir,
+		cfg.ReposDir(),
+		cfg.SpoolDir(),
+		cfg.LFSDir(),
+		cfg.UsersDB(), cfg.UsersDB() + "-wal", cfg.UsersDB() + "-shm",
+		cfg.IndexDB(), cfg.IndexDB() + "-wal", cfg.IndexDB() + "-shm",
+		cfg.RunsDB(), cfg.RunsDB() + "-wal", cfg.RunsDB() + "-shm",
+		cfg.AuditLog(),
+		cfg.SSHHostKey(),
+		cfg.ACMECachePath(),
+	}
+	results, err := secure.Harden(paths...)
+	var changed []string
+	for _, r := range results {
+		changed = append(changed, r.Path)
+	}
+	if err != nil {
+		return changed, err
+	}
+	return changed, nil
+}
+
 // OpenPath loads the configuration at cfgPath and opens the instance it names.
 func OpenPath(cfgPath string) (*Instance, error) {
 	cfg, err := config.Load(config.ResolvePath(cfgPath))
@@ -221,10 +260,18 @@ func InitAt(cfgPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
+	if err := secure.Mkdir(cfg.DataDir); err != nil {
+		return "", err
+	}
+	if err := secure.Mkdir(cfg.ReposDir()); err != nil {
 		return "", err
 	}
 	if err := identity.Init(cfg.UsersDB()); err != nil {
+		return "", err
+	}
+	// A roster created by an older install keeps whatever mode it was created
+	// with; init is also an upgrade path, so tighten it here too.
+	if _, err := secure.HardenFileIfExists(cfg.UsersDB()); err != nil {
 		return "", err
 	}
 	return abs, nil

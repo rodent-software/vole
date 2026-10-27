@@ -5,10 +5,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/rodent-software/vole/internal/secure"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 
@@ -84,7 +84,7 @@ func newACME(cfg *config.Config, sitePublic func(string) bool) (*acmeSetup, erro
 	// The cache holds the ACME account key. Create it up front so a permissions
 	// mistake is a startup error, not a failed handshake the first time somebody
 	// visits.
-	if err := os.MkdirAll(cachePath, 0o700); err != nil {
+	if err := secure.Mkdir(cachePath); err != nil {
 		return nil, fmt.Errorf("acme cache %s: %w", cachePath, err)
 	}
 	a.manager = &autocert.Manager{

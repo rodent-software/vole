@@ -10,7 +10,7 @@ package web
 
 import (
 	"fmt"
-	"os"
+	"github.com/rodent-software/vole/internal/secure"
 	"strings"
 	"time"
 )
@@ -20,7 +20,7 @@ func (w *Web) audit(action, accountID, detail string) {
 	if w.Cfg == nil || w.Cfg.AuditLog() == "" {
 		return
 	}
-	f, err := os.OpenFile(w.Cfg.AuditLog(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := secure.OpenAppend(w.Cfg.AuditLog())
 	if err != nil {
 		return
 	}
