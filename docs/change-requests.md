@@ -7,7 +7,7 @@ so if the branch changes after approval, the approval no longer applies.
 ## Files behind a request
 
 ```text
-requests/<ulid>/request.md                 # title, state, author, base, head
+requests/<ulid>/request.md                 # title, state, author, base, head, closes
 requests/<ulid>/comments/<ulid>.md         # discussion
 requests/<ulid>/approvals/<account-name>.md # one approval per account
 ```
@@ -26,9 +26,10 @@ repository page.
 Maintainers can still use the CLI:
 
 ```sh
-# The author pushes a branch and opens a request.
+# The author pushes a branch and opens a request for the issue it fixes.
 git push origin feature:refs/heads/feature
-vole change new --title "Retry on timeout" --base main --head feature -m "Rationale."
+vole change new --title "Retry on timeout" --base main --head feature \
+  --closes 01M5JR2JK29KKMAA1T9MDNTPBP -m "Rationale."
 
 # An approver reviews that commit and approves it.
 vole change approve <id> --as <your-name>
@@ -42,7 +43,7 @@ Other commands:
 ```sh
 vole change list [--state open|closed]
 vole change show <id>
-vole change update <id> --head <rev>
+vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change close <id>
 vole change reopen <id>
 ```
@@ -50,6 +51,33 @@ vole change reopen <id>
 `vole change show <id>` also tells you whether the branch still merges, when the
 needed commits are available locally. If they are not, it says so rather than
 guessing.
+
+## Linking the issues it closes
+
+A change request names the issues it fixes in its own metadata, not in its
+description: `request.md` carries a `closes` list, the request page shows those
+issues, and landing the request closes them in the same commit that marks it
+merged. A `#<ulid>` or `Fixes #<ulid>` in the description is only prose — it does
+not link anything and closes nothing.
+
+Set the list when the request is opened, or later while it is still open:
+
+```sh
+vole change new --title "Retry on timeout" --base main --head feature \
+  --closes 01M5JR2JK29KKMAA1T9MDNTPBP,01M5N1PRC4GJPZNEEG8PR8J4D6
+vole change update <id> --closes 01M5JR2JK29KKMAA1T9MDNTPBP   # replace the list
+vole change update <id> --no-closes                           # clear it
+```
+
+Ids are full 26-character ULIDs, and the issue has to exist when the link is
+written, so a typo fails while the author is still looking at the command. The
+browser's **Open change request** form takes the same list in its **Closes**
+field.
+
+Only an open request may be relinked: a merged request's list records what the
+merge did, and a closed one is not going to land. Landing is what closes an
+issue; linking one does not, and a request that is closed without landing leaves
+its issues open.
 
 ## How approvals work
 
