@@ -1,6 +1,6 @@
 ---
 title: "Show run durations and per-step logs"
-state: open
+state: merged
 author: keenan
 base: main
 head: c765ae2e18691b3f98d93b00b4eb418ce781e3f1
@@ -8,6 +8,9 @@ closes:
   - 01M5XEE6D6TVA60VVT58N0DDZ0
   - 01M5XEG4P2TZ2BGF6JTN8RY66Y
 created: 2026-10-27T02:32:04Z
+merged_head: c765ae2e18691b3f98d93b00b4eb418ce781e3f1
+merged_by: keenan
+merged_at: 2026-10-27T02:36:49Z
 ---
 ## Why
 

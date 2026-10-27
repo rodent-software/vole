@@ -1,6 +1,6 @@
 ---
 title: "Workflow runs metadata UI"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T01:08:48Z
 labels:
