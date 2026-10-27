@@ -1,6 +1,6 @@
 ---
 title: "Bound and stream the anonymous read path"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4581690d1ae9d87c272428d101a0fbe3538d7f44
@@ -8,6 +8,10 @@ head_ref: 01M5XCHZKYQR89HYGEQASRN36C-read-path-bounds
 closes:
   - 01M5XCHZKYQR89HYGEQASRN36C
 created: 2026-10-27T17:33:07Z
+merged_base: e05f1c48d4ee55635cd7b77889f0545137198106
+merged_head: 4581690d1ae9d87c272428d101a0fbe3538d7f44
+merged_by: keenan
+merged_at: 2026-10-27T19:43:12Z
 ---
 Closes #3.
 

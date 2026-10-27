@@ -1,6 +1,6 @@
 ---
 title: "P0: Bound and stream untrusted read-path objects"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:55Z
 labels:
