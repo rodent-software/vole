@@ -3,7 +3,7 @@ title: "Make change requests follow branches and allow base retargeting"
 state: open
 author: keenan
 base: main
-head: e050e14a64f6f19c1b1478c4c073d690ef3d3129
+head: 41d1fee900568b1bff5c7cff3b4c52942f47fabd
 head_ref: change-request-follows-branch
 created: 2026-10-27T16:14:59Z
 ---
