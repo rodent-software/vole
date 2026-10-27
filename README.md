@@ -109,13 +109,13 @@ for module downloads, which is why the runner that takes it is started with
 Vole is also usable as a Go library. See
 [Architecture § Using Vole as a library](docs/architecture.md#using-vole-as-a-library).
 
-## Working with coding agents
+## Contributing and coding agents
 
-This repository uses Vole for its own work. If you are using a coding agent,
-start with [AGENTS.md](AGENTS.md). It covers the Vole CLI, how issues and change
-requests are written, the repository's branch and approval rules, and the checks
-to run before pushing. `CLAUDE.md` points to the same guide for tools that look
-for that filename.
+This repository uses Vole for its own work. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md) for the forge workflow, issue and
+change-request rules, and the checks to run before pushing. Coding agents should
+also read [AGENTS.md](AGENTS.md), the short operational layer over the same
+workflow.
 
 ## License
 
