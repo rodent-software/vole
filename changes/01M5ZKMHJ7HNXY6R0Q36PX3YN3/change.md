@@ -1,6 +1,6 @@
 ---
 title: "Make the audit log one shape that a privileged change cannot skip"
-state: open
+state: merged
 author: keenan
 base: main
 head: b1499c729a026cfda32d8a90374b3b8391ca0090
@@ -8,6 +8,10 @@ head_ref: audit-log-trustworthy
 closes:
   - 01M5XCJ1H17WTDAXPBRZGP03R0
 created: 2026-10-27T21:18:07Z
+merged_base: d74d4de8ed80ffe5f89f5fb8236eed3e660b129b
+merged_head: b1499c729a026cfda32d8a90374b3b8391ca0090
+merged_by: keenan
+merged_at: 2026-10-27T21:21:57Z
 ---
 Closes #6.
 

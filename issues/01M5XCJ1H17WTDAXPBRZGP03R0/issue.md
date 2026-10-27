@@ -1,6 +1,6 @@
 ---
 title: "P0: Make the audit log trustworthy"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:57Z
 labels:
