@@ -296,7 +296,9 @@ rest: `script-src 'self'`.
 One asset is fetched on demand. Landing a change request redirects to the request
 page with `?merged=1`, and `static/app.js` answers that parameter by loading
 `static/confetti.browser.js` (canvas-confetti 1.9.3, ISC, license at
-`server/web/static/canvas-confetti.LICENSE`) and firing one burst. The parameter is
+`server/web/static/canvas-confetti.LICENSE`) and firing the library's own
+"realistic look" burst followed by a one-second version of its "fireworks" volley.
+The parameter is
 read once and removed from the address with `replaceState`, so a reload, a bookmark
 or a shared link is an ordinary visit; the library honours
 `prefers-reduced-motion` through `disableForReducedMotion`. Every other page pays

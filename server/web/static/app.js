@@ -350,7 +350,15 @@ const copyText = (value, done) => {
 // worker — but the library hands its canvas to the worker anyway, transferring it
 // with transferControlToOffscreen, and then draws nothing: the canvas is present
 // and permanently empty, with no error to see. An instance that draws on the main
-// thread costs 120 particles for ~2s, which is nothing, and needs no CSP change.
+// thread costs a few hundred particles for a few seconds, which is nothing, and
+// needs no CSP change.
+//
+// The numbers are two of the library's own examples. The opening burst is the
+// "realistic look" preset: more particles, a wider spread, a longer life, lower
+// gravity and scalar > 1, which is what stops it reading as a small puff. The
+// volley that follows is the "fireworks" preset from both edges, cut from fifteen
+// seconds to just over one, because the page this lands on is one you are about to
+// read. Together they are under a thousand particles.
 (() => {
   const params = new URLSearchParams(window.location.search);
   if (!params.has('merged')) return;
@@ -364,12 +372,30 @@ const copyText = (value, done) => {
   script.onload = () => {
     if (typeof window.confetti !== 'function') return;
     const burst = window.confetti.create(null, { resize: true, useWorker: false });
-    burst({
-      particleCount: 120,
-      spread: 70,
-      origin: { x: 0.5, y: 0.6 },
+    const look = {
+      startVelocity: 30,
+      spread: 180,
+      ticks: 400,
+      gravity: 0.5,
+      decay: 0.92,
+      scalar: 1.2,
       disableForReducedMotion: true,
-    });
+    };
+
+    // The "realistic look" burst.
+    burst({ ...look, particleCount: 500, origin: { x: 0.5, y: 0.6 } });
+
+    // The "fireworks" volley, from both edges, tapering as the clock runs out.
+    const volleyMs = 1200;
+    const end = Date.now() + volleyMs;
+    (function frame() {
+      const left = end - Date.now();
+      if (left <= 0) return;
+      const particleCount = 30 * (left / volleyMs);
+      burst({ ...look, particleCount, angle: 60, spread: 55, origin: { x: 0 } });
+      burst({ ...look, particleCount, angle: 120, spread: 55, origin: { x: 1 } });
+      setTimeout(frame, 250);
+    })();
   };
   document.head.appendChild(script);
 })();
