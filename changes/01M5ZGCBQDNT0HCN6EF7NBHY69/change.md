@@ -3,7 +3,7 @@ title: "Use the rat emblem as the logo and the favicon"
 state: open
 author: keenan
 base: main
-head: ed0bf52cc896af6f292b1853f8ecb8c656b6daab
+head: 74f05a70d93f6de6c9322b99e4205ab794ba4198
 head_ref: logo-rat-emblem
 created: 2026-10-27T20:21:14Z
 ---
