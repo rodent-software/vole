@@ -1,11 +1,15 @@
 ---
 title: "Add a Projects link to the global bar"
-state: open
+state: merged
 author: keenan
 base: main
 head: cd71b776a0d2446a3b432e88289f683ad2c17fbd
 head_ref: projects-nav-link
 created: 2026-10-27T20:54:19Z
+merged_base: ca0fcb5a07fd74039e03083b959c09bd6eb2c49c
+merged_head: d74d4de8ed80ffe5f89f5fb8236eed3e660b129b
+merged_by: keenan
+merged_at: 2026-10-27T20:58:10Z
 ---
 The global bar offered **Activity** (and **Accounts** to an instance admin) and
 nothing that said "the repository list". The landing page was reachable only
