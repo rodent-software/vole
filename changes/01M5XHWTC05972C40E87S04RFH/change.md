@@ -3,7 +3,7 @@ title: "Close linked issues when a change request lands"
 state: open
 author: keenan
 base: main
-head: 7b6dbe286419c901630ed7beb13c1b301be9d4ad
+head: 183d48e55e14b0355db4268275893274433ce8ee
 created: 2026-10-27T02:09:13Z
 ---
 Closes #01M5XG8WYZ1566KZFC73WQWGX3.
