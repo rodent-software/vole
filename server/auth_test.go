@@ -425,11 +425,11 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	}
 }
 
-// TestContributorMovesTheirOwnRequestHead: a request opened from a branch follows
-// it, so a fixup push moves the head without the contributor writing metadata. The
-// browser's head control is how a request is repointed at another branch, under the
+// TestContributorRepointsRequestTarget: a request opened from a branch follows it,
+// so a fixup push moves the head without the contributor writing metadata. The
+// browser's single target control changes the base and head together, under the
 // same namespace rule the create form uses, and only while the request is open.
-func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
+func TestContributorRepointsRequestTarget(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 
@@ -502,15 +502,15 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("request page: status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/head"`) || !strings.Contains(body, headRef) {
-		t.Fatalf("the request page does not offer to move the head:\n%s", body)
+	if !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/target"`) || !strings.Contains(body, headRef) {
+		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
-		"csrf": {sess.CSRF}, "head": {headRef},
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("move head: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("repoint target: status=%d body=%s", resp.StatusCode, body)
 	}
 	got, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
@@ -522,8 +522,8 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 
 	// The namespace rule is the one the create form applies: a contributor cannot
 	// point their request at a branch they could not have pushed.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
-		"csrf": {sess.CSRF}, "head": {"main"},
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("contributor moved the head to main: status=%d", resp.StatusCode)
@@ -535,31 +535,31 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	// A maintainer may move any open request, including a contributor's.
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
 	mainTip, _ := m.Git().RevParse("refs/heads/main")
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", ownerCookie, url.Values{
-		"csrf": {ownerSess.CSRF}, "head": {"main"},
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", ownerCookie, url.Values{
+		"csrf": {ownerSess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("maintainer move head: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("maintainer repoint: status=%d body=%s", resp.StatusCode, body)
 	}
 	if got, _ := metadata.GetRequest(m.Git(), id); got.Head != mainTip || got.HeadRef != "main" {
 		t.Fatalf("head = %s on %q, want the maintainer's choice %s on main", got.Head, got.HeadRef, mainTip)
 	}
 
 	// A stacked request can be retargeted at the branch it should land on now. The
-	// page offers the base control, and the change moves the diff and starts
+	// same control carries the base change, and the change moves the diff and starts
 	// approvals over.
 	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/parent"); err != nil {
 		t.Fatalf("parent push: %v\n%s", err, errs)
 	}
 	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/base"`) {
-		t.Fatalf("the request page does not offer to change the base:\n%s", body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/target"`) {
+		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/base", cookie, url.Values{
-		"csrf": {sess.CSRF}, "base": {"parent"},
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"parent"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("change base: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("retarget: status=%d body=%s", resp.StatusCode, body)
 	}
 	if got, _ := metadata.GetRequest(m.Git(), id); got.Base != "parent" {
 		t.Fatalf("base = %s, want parent", got.Base)
@@ -572,17 +572,11 @@ func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
-		"csrf": {sess.CSRF}, "head": {headRef},
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("a closed request moved its head: status=%d", resp.StatusCode)
-	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/base", cookie, url.Values{
-		"csrf": {sess.CSRF}, "base": {"main"},
-	})
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("a closed request changed its base: status=%d", resp.StatusCode)
+		t.Fatalf("a closed request changed its target: status=%d", resp.StatusCode)
 	}
 }
 

@@ -51,10 +51,9 @@ refuses if a push or a retarget moved either one in between.
 A request opened from a bare commit id records no branch and stays pinned to that
 commit. `vole change update <id> --head <branch>` makes an open request follow a
 branch (or a different one); `--head <commit>` pins it to one commit. The request
-page's **Repoint request** control does the same for a branch. Neither is needed
-after a normal push: the request already follows the branch it was opened from. A
-branch that is deleted leaves the last tip it saw in `head:` and the page says the
-branch is gone.
+page's base/head picker does the same. Neither is needed after a normal push: the
+request already follows the branch it was opened from. A branch that is deleted
+leaves the last tip it saw in `head:` and the page says the branch is gone.
 
 Other commands:
 
@@ -83,10 +82,11 @@ When the lower request lands, retarget the upper one:
 vole change update <id> --base main
 ```
 
-The request page's **Change base** control does the same. A new base changes the
-diff, and every approval named the old base, so the upper request needs a fresh
+The request page's target picker changes the base the same way. A new base changes
+the diff, and every approval named the old base, so the upper request needs a fresh
 review against the new base. Changing the base does not change the branch the
-request follows; pass `--head` as well only if the upper branch itself moved.
+request follows; pick a different head branch too only if the upper branch itself
+moved.
 
 ## Linking the issues it closes
 

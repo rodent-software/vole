@@ -596,6 +596,60 @@ func TestSetRequestBaseRetargetsAStackedRequest(t *testing.T) {
 	}
 }
 
+// The request page posts base and head together, so the writer moves both in one
+// metadata commit. Either field changing makes approvals stale; setting both to what
+// they already are is not a commit.
+func TestSetRequestTargetMovesBaseAndFollowedHead(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Stacked", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.HeadRef = "feature"
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", headSHA, now, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := SetRequestTarget(g, r.ID, "next", sideSHA, "other", "keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Base != "next" || got.Head != sideSHA || got.HeadRef != "other" {
+		t.Fatalf("target = %s <- %s at %s", got.Base, got.Head, got.HeadRef)
+	}
+	if got.CurrentApprovals() != 0 {
+		t.Fatalf("an approval of the old target still counts: %+v", got.Approvals)
+	}
+
+	// Repeating the same target is not an edit, so the metadata branch does not move.
+	before, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestTarget(g, r.ID, "next", sideSHA, "other", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("a no-op target move changed %s: %s -> %s", Ref, before, after)
+	}
+
+	if _, err := SetRequestState(g, r.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestTarget(g, r.ID, "main", headSHA, "feature", "keenan"); err == nil {
+		t.Fatal("a closed request's target moved")
+	}
+}
+
 // A request opened from a branch follows it: a push moves the head to the new tip,
 // the approval of the old tip stops counting, and a pinned or closed request is left
 // alone. A sync that changes nothing does not grow the metadata log.

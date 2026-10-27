@@ -104,48 +104,37 @@
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     <section>
       <h2>{{icon "git-branch"}}Review</h2>
-      <dl class="meta-list">
-        <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
-        <dt>Head</dt><dd>{{with .Request.HeadRef}}<code title="the branch this request follows">{{.}}</code>{{if $.HeadRefNote}} <span class="muted">({{$.HeadRefNote}})</span>{{end}} {{end}}<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
-      </dl>
-      {{if .CanChangeBase}}
-      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/base" class="base-move">
+      {{if .CanRetarget}}
+      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label>Change base
-          <select name="base" required>
-            <option value="" selected disabled>Choose a branch</option>
-            {{range .BaseBranches}}<option value="{{.}}">{{.}}</option>{{end}}
+        <div class="target-row">
+          <select name="base" aria-label="Base branch">
+            {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
           </select>
-        </label>
-        <button class="secondary" type="submit"{{if not .BaseBranches}} disabled{{end}}>{{icon "rotate-ccw"}}Update</button>
-      </form>
-      <p class="muted">A new base changes the diff and starts approvals over. Retarget a stacked request after the branch below it lands.</p>
-      {{if not .BaseBranches}}<p class="muted">Push a branch first.</p>{{end}}
-      {{end}}
-      {{if .CanMoveHead}}
-      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/head" class="head-move">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label>Repoint request
-          <select name="head" required>
-            <option value="" selected disabled>Choose a branch</option>
-            {{range .HeadBranches}}<option value="{{.}}">{{.}}</option>{{end}}
+          <span class="muted" aria-hidden="true">←</span>
+          <select name="head" aria-label="Head branch">
+            {{if not .Request.HeadRef}}<option value="" selected>commit {{short .Request.Head}} (pinned)</option>{{end}}
+            {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
           </select>
-        </label>
-        <button class="secondary" type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "rotate-ccw"}}Update</button>
+          <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}</button>
+        </div>
+        <p class="muted">{{if .HeadRefNote}}{{.HeadRefNote}}. {{end}}Pushes move the head (<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>); changing base or head starts approvals over.</p>
       </form>
-      {{if .Request.HeadRef}}
-      <p class="muted">Pushes to <code>{{.Request.HeadRef}}</code> move this request automatically. Repoint only to follow a different branch.</p>
       {{else}}
-      <p class="muted">This request is pinned to a commit. Choose a branch to make it follow pushes.</p>
-      {{end}}
-      {{if not .HeadBranches}}<p class="muted">Push a branch first.</p>{{end}}
+      <p class="target-summary">
+        <code>{{.Request.Base}}</code>
+        <span class="muted" aria-hidden="true">←</span>
+        {{with .Request.HeadRef}}<code>{{.}}</code> {{end}}
+        <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>
+      </p>
+      {{if .HeadRefNote}}<p class="muted">{{.HeadRefNote}}.</p>{{end}}
       {{end}}
     </section>
 
     <section>
       <h2>{{icon "check"}}Approvals</h2>
       <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
-      <p class="muted">Approving names the current head; a new head starts over.</p>
+      <p class="muted">Approving names the current base and head; a new base or head starts over.</p>
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}

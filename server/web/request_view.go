@@ -34,6 +34,30 @@ type requestCheck struct {
 	Exit                      int
 }
 
+// branchOption is one choice in the request target picker. The selected flag is
+// built here so the template does not have to compare strings, and so a branch that
+// has gone missing can stay visible as the current value instead of silently
+// selecting a different branch.
+type branchOption struct {
+	Name     string
+	Selected bool
+}
+
+func branchOptions(names []string, selected string) []branchOption {
+	out := make([]branchOption, 0, len(names)+1)
+	found := false
+	for _, name := range names {
+		if name == selected {
+			found = true
+		}
+		out = append(out, branchOption{Name: name, Selected: name == selected})
+	}
+	if selected != "" && !found {
+		out = append([]branchOption{{Name: selected, Selected: true}}, out...)
+	}
+	return out
+}
+
 // requestCI is the approval a contributor branch needs before its workflow may
 // run. It belongs on the request because that is where a maintainer reviews the
 // code the tip contains.
@@ -60,21 +84,15 @@ type requestSidebarView struct {
 	// the head with the branch, so "branch moved" means that sync did not happen and
 	// the approval control is withheld until the request catches up.
 	HeadRefNote string
-	// CanMoveHead is the control that repoints an open request at another branch.
-	// A request opened from a branch follows it automatically, so this is only for
-	// changing which branch it follows (or attaching a request opened from a commit).
-	// It is offered to the author and to maintainers, and only while the request is
-	// open: a merged request's head is the record of what landed.
-	CanMoveHead bool
-	// HeadBranches are the branches that control may name: every normal branch for
-	// a maintainer, the viewer's own namespace for a contributor.
-	HeadBranches []string
-	// CanChangeBase is the control that retargets a stacked request at another base.
-	// A new base changes the diff, so the approvals that named the old base stop
-	// counting.
-	CanChangeBase bool
-	// BaseBranches are the branches that control may name: every normal branch.
-	BaseBranches []string
+	// CanRetarget is the combined base/head control. It is offered to the author and
+	// to maintainers, and only while the request is open: a merged request's target is
+	// the record of what landed. A request opened from a branch follows it already;
+	// this is for changing which branch, or attaching a request opened from a commit.
+	CanRetarget bool
+	// BaseOptions and HeadOptions are the branches the picker may name. HeadOptions
+	// is narrowed to the viewer's own namespace for a contributor.
+	BaseOptions []branchOption
+	HeadOptions []branchOption
 	// CanMerge is the merge control: true only when the gate would accept the
 	// landing now, so the button never offers something the handler would refuse.
 	CanMerge bool
@@ -148,15 +166,12 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	// approve it while the followed branch is known to be ahead: the page is showing
 	// an older tip than the branch, and the head control is the way to catch up.
 	approvable := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
-	canMoveHead := req.Open() && canTriage(acl, who, req.Author)
-	var headChoices []string
-	if canMoveHead {
-		headChoices = headBranches(branchNames(m), acl, who)
-	}
-	canChangeBase := req.Open() && canTriage(acl, who, req.Author)
-	var baseChoices []string
-	if canChangeBase {
-		baseChoices = branchNames(m)
+	canRetarget := req.Open() && canTriage(acl, who, req.Author)
+	var baseOptions, headOptions []branchOption
+	if canRetarget {
+		branches := branchNames(m)
+		baseOptions = branchOptions(branches, req.Base)
+		headOptions = branchOptions(headBranches(branches, acl, who), req.HeadRef)
 	}
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
@@ -190,8 +205,7 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		Page: w.page(r, title), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
-		CanMoveHead: canMoveHead, HeadBranches: headChoices,
-		CanChangeBase: canChangeBase, BaseBranches: baseChoices,
+		CanRetarget: canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
 		CanMerge: mergeable, MergeBlocked: mergeBlocked,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,

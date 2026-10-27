@@ -1672,6 +1672,39 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .meta-list dt { color: var(--fg-faint); }
 .meta-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* The request target is one row: base, head, update. The selects carry the
+   current values, so the sidebar needs no separate labels above them. */
+.request-target { margin: 2px 0 0; }
+.request-target .target-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.request-target select {
+  min-width: 0;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.request-target button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 7px;
+}
+.request-target p { margin: 6px 0 0; font-size: 11.5px; }
+.target-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+}
 .label-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .label-row .label { margin-left: 0; }
 

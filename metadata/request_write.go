@@ -236,6 +236,50 @@ func SetRequestBase(g *git.Repo, id, newBase, actor string) (*Request, error) {
 	return out, err
 }
 
+// SetRequestTarget moves an open request's base and the branch it follows in one
+// metadata commit. It is the writer behind the request page's single target control:
+// changing both together avoids a request that briefly points at a base it was never
+// reviewed against. Approvals name the old base and commit, so either change makes
+// them stale.
+func SetRequestTarget(g *git.Repo, id, newBase, newHead, newHeadRef, actor string) (*Request, error) {
+	var out *Request
+	dir := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	target := newHeadRef
+	if target == "" {
+		target = format.SHA(newHead)
+	}
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so its target cannot move", id, r.State)
+		}
+		if r.Base == newBase && r.Head == newHead && r.HeadRef == newHeadRef {
+			out = r
+			return ErrNoChange
+		}
+		r.Base = newBase
+		r.Head = newHead
+		r.HeadRef = newHeadRef
+		if err := validateRequestForWrite(r); err != nil {
+			return err
+		}
+		raw, err := renderRequest(r)
+		if err != nil {
+			return err
+		}
+		files[dir+requestName] = raw
+		out = r
+		return nil
+	}, fmt.Sprintf("request: %s target %s <- %s", id, newBase, target), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	return out, err
+}
+
 // SyncBranchHead moves every open request that follows branch to head. It is the
 // server-side half of following a branch: post-receive calls it after the ref has
 // moved, so the request names the tip a reviewer will see. It changes only head;
