@@ -1,6 +1,6 @@
 ---
 title: "Take --config anywhere in a resource command, not just after it"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0f8054ad50c69af9474d730b76ef74681d89fc4e
@@ -8,6 +8,10 @@ head_ref: 01M5XCJVEZAX8SQNQMDZZF9FRJ-admin-config
 closes:
   - 01M5XCJVEZAX8SQNQMDZZF9FRJ
 created: 2026-10-27T15:30:07Z
+merged_base: 43597e5bbd6457fe184f24508aefdea2fdb33b8c
+merged_head: 0f8054ad50c69af9474d730b76ef74681d89fc4e
+merged_by: keenan
+merged_at: 2026-10-27T15:32:02Z
 ---
 `vole admin --config P account list` exits 129 with `unknown account subcommand
 "--config"`. The admin namespace peels `--config` out of the command line — it
