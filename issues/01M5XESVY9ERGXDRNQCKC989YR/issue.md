@@ -1,6 +1,6 @@
 ---
 title: "Hide approvals info when set to zero"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T01:15:10Z
 labels:
