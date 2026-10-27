@@ -1,10 +1,13 @@
 ---
 title: "Draw the merge control from the landing plan"
-state: open
+state: merged
 author: keenan
 base: main
 head: 097b21105b70f57fbf1c119c87ae7a75b3a44ca6
 created: 2026-10-27T01:40:45Z
+merged_head: 097b21105b70f57fbf1c119c87ae7a75b3a44ca6
+merged_by: keenan
+merged_at: 2026-10-27T02:04:32Z
 ---
 Follow-up to #01M5XF4XWHVMMCQEYENA8X32GK (the merged halves are #01M5XFEHF38KDXD21TZVJS15GS
 and #01M5XFTNYNSBWAP2BECH22V2M1). This fixes a hole in the first one.
