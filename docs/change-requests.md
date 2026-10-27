@@ -85,6 +85,11 @@ Vole checks the last item with Git itself, without touching a working copy. It i
 shown for information, not enforced. Vole leaves it out when it cannot answer — for
 example, if the base branch no longer exists.
 
+A merged request keeps showing the change it landed. The mark records
+`merged_base`, the tip the base pointed at before it moved, because afterwards the
+head is in the base and a diff of the two is empty. That is what the Files tab
+diffs when the request is already merged.
+
 ## Review comments
 
 ```sh

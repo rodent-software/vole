@@ -166,6 +166,11 @@ func TestLandFastForwardsAnApprovedRequest(t *testing.T) {
 		t.Fatalf("merged record = %q by %q at %v, want head %s by reviewer",
 			got.MergedHead, got.MergedBy, got.MergedAt, head)
 	}
+	// The base tip before the landing is the "before" side of what the merge
+	// changed: once the head is in main, it is the only record of the starting point.
+	if got.MergedBase != base {
+		t.Fatalf("merged_base = %s, want the base tip %s", got.MergedBase, base)
+	}
 }
 
 func TestLandRefusesWithoutAnApproval(t *testing.T) {
@@ -230,6 +235,9 @@ func TestLandWritesAMergeCommitWhenTheBaseMoved(t *testing.T) {
 	if got.MergedHead != res.NewTip {
 		t.Fatalf("merged_head = %s, want the merge commit %s", got.MergedHead, res.NewTip)
 	}
+	if got.MergedBase != moved {
+		t.Fatalf("merged_base = %s, want the base tip %s the merge started from", got.MergedBase, moved)
+	}
 }
 
 func TestLandRefusesAConflict(t *testing.T) {
@@ -283,6 +291,11 @@ func TestLandTwiceMarksOnceAndKeepsTheHead(t *testing.T) {
 	got, _ := metadata.GetRequest(f.g, id)
 	if got.State != "merged" || got.MergedHead != head {
 		t.Fatalf("record = %q/%q, want merged at %s", got.State, got.MergedHead, head)
+	}
+	// A retry has no base tip of its own to name, so it keeps the one the first
+	// landing recorded instead of overwriting it with the moved tip.
+	if got.MergedBase != base {
+		t.Fatalf("merged_base = %s, want the retained %s", got.MergedBase, base)
 	}
 }
 

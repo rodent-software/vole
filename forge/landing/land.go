@@ -96,7 +96,10 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 			if plan.Request.State == "merged" && plan.Request.MergedHead != "" {
 				return plan, nil
 			}
-			closed, err := marked(g, id, plan.Head, actor, now)
+			// The base already contains the head, so there is no "before" left to
+			// name: plan.OldTip is the moved tip, not the one the landing started
+			// from. Marking without a base keeps the record honest.
+			closed, err := marked(g, id, "", plan.Head, actor, now)
 			if err != nil {
 				return plan, &ErrLandedUnmarked{NewTip: plan.OldTip, Err: err}
 			}
@@ -120,7 +123,7 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 				g.Audit(fmt.Sprintf("merge %s by %s (head %s)", g.Ref(plan.Base), actor, format.SHA(plan.NewTip)))
 			}
 		}
-		closed, err := marked(g, id, plan.NewTip, actor, now)
+		closed, err := marked(g, id, plan.OldTip, plan.NewTip, actor, now)
 		if err != nil {
 			return plan, &ErrLandedUnmarked{NewTip: plan.NewTip, Err: err}
 		}
@@ -212,9 +215,11 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 }
 
 // marked writes the merged state and turns a validation problem into an error, so a
-// landing never leaves a request file the metadata reader would refuse.
-func marked(g Gate, id, head, actor string, now time.Time) ([]string, error) {
-	_, closed, err := metadata.MarkMerged(g.Repo, id, head, actor, now)
+// landing never leaves a request file the metadata reader would refuse. The base tip
+// is what the branch pointed at before it moved: it is the only record of what the
+// merge changed once the head is in the base.
+func marked(g Gate, id, baseTip, head, actor string, now time.Time) ([]string, error) {
+	_, closed, err := metadata.MarkMerged(g.Repo, id, baseTip, head, actor, now)
 	if err != nil {
 		return nil, err
 	}

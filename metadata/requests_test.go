@@ -207,12 +207,25 @@ func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
 		return m
 	}
 
-	if _, err := ParseRequests(merged("merged_head: " + sideSHA + "\nmerged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n")); err != nil {
+	verified := "merged_head: " + sideSHA + "\nmerged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n"
+	if _, err := ParseRequests(merged(verified)); err != nil {
 		t.Fatalf("a merged request with a commit was refused: %v", err)
+	}
+	// merged_base records what the base pointed at before the landing, which is what
+	// a merged request is diffed against. It is optional on read so records written
+	// before it existed still load, but the value has to be a commit.
+	withBase := merged(verified + "merged_base: " + headSHA + "\n")
+	list, err := ParseRequests(withBase)
+	if err != nil {
+		t.Fatalf("a merged request naming its base was refused: %v", err)
+	}
+	if list[0].MergedBase != headSHA {
+		t.Fatalf("merged_base = %q, want %q", list[0].MergedBase, headSHA)
 	}
 	for name, extra := range map[string]string{
 		"no merged_head":      "merged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n",
 		"short merged_head":   "merged_head: " + headSHA[:12] + "\nmerged_by: wilbur\nmerged_at: 2026-10-23T09:00:00Z\n",
+		"short merged_base":   verified + "merged_base: " + headSHA[:12] + "\n",
 		"no merged_by":        "merged_head: " + sideSHA + "\nmerged_at: 2026-10-23T09:00:00Z\n",
 		"no merged_at":        "merged_head: " + sideSHA + "\nmerged_by: wilbur\n",
 		"merged_at is not TS": "merged_head: " + sideSHA + "\nmerged_by: wilbur\nmerged_at: yesterday\n",
@@ -222,19 +235,24 @@ func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
 		}
 	}
 	// A request that is not merged may not carry the record either.
-	pending := map[string]string{
-		RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
-			`title: "Land the retry"` + "\n" +
-			"state: open\n" +
-			"author: keenan\n" +
-			"base: main\n" +
-			"head: " + headSHA + "\n" +
-			"created: 2026-10-22T22:00:00Z\n" +
-			"merged_head: " + sideSHA + "\n" +
-			"---\n",
-	}
-	if _, err := ParseRequests(pending); err == nil {
-		t.Error("an open request with a merged_head was accepted")
+	for field, line := range map[string]string{
+		"merged_head": "merged_head: " + sideSHA + "\n",
+		"merged_base": "merged_base: " + sideSHA + "\n",
+	} {
+		pending := map[string]string{
+			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+				`title: "Land the retry"` + "\n" +
+				"state: open\n" +
+				"author: keenan\n" +
+				"base: main\n" +
+				"head: " + headSHA + "\n" +
+				"created: 2026-10-22T22:00:00Z\n" +
+				line +
+				"---\n",
+		}
+		if _, err := ParseRequests(pending); err == nil {
+			t.Errorf("an open request with a %s was accepted", field)
+		}
 	}
 }
 
@@ -340,12 +358,12 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 		t.Fatal("a request closing a non-existent issue was written")
 	}
 
-	got, closed, err := MarkMerged(g, req.ID, headSHA, "reviewer", now)
+	got, closed, err := MarkMerged(g, req.ID, sideSHA, headSHA, "reviewer", now)
 	if err != nil {
 		t.Fatalf("mark: %v", err)
 	}
-	if got.State != "merged" || got.MergedHead != headSHA {
-		t.Fatalf("request = %q/%q", got.State, got.MergedHead)
+	if got.State != "merged" || got.MergedHead != headSHA || got.MergedBase != sideSHA {
+		t.Fatalf("request = %q/%q/%q", got.State, got.MergedBase, got.MergedHead)
 	}
 	if len(closed) != 1 || closed[0] != linked.ID {
 		t.Fatalf("closed = %v, want [%s] — the already-closed issue is not rewritten", closed, linked.ID)
@@ -360,8 +378,14 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 		}
 	}
 	// Marking again is a no-op, so a retried landing does not re-close anything.
-	if _, again, err := MarkMerged(g, req.ID, headSHA, "reviewer", now); err != nil || len(again) != 0 {
+	// A retry that cannot name the base keeps the one the record already has.
+	if _, again, err := MarkMerged(g, req.ID, "", headSHA, "reviewer", now); err != nil || len(again) != 0 {
 		t.Fatalf("second mark = %v, %v", again, err)
+	}
+	if again, err := GetRequest(g, req.ID); err != nil {
+		t.Fatal(err)
+	} else if again.MergedBase != sideSHA {
+		t.Fatalf("a retry without a base dropped it: merged_base = %q, want %q", again.MergedBase, sideSHA)
 	}
 }
 
@@ -415,7 +439,7 @@ func TestSetRequestClosesEditsAnOpenRequest(t *testing.T) {
 		}
 	}
 	// Once merged, the list is a record of what happened, not a setting.
-	if _, _, err := MarkMerged(g, req.ID, headSHA, "reviewer", now); err != nil {
+	if _, _, err := MarkMerged(g, req.ID, sideSHA, headSHA, "reviewer", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SetRequestCloses(g, req.ID, nil, "keenan"); err == nil {

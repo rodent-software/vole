@@ -89,10 +89,10 @@
         {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">#{{short $id}}</a>{{end}}
         when merged.</p>
       {{end}}
-      {{if .AlreadyMerged}}
+      {{if .FileCount}}
+      <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}} · <a href="/r/{{.Name}}/requests/{{.Request.ID}}/files">Review files</a>{{if .AlreadyMerged}} · merged into {{.Request.Base}}{{end}}</p>
+      {{else if .AlreadyMerged}}
       <p class="muted">Already merged into {{.Request.Base}}.</p>
-      {{else if .FileCount}}
-      <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}} · <a href="/r/{{.Name}}/requests/{{.Request.ID}}/files">Review files</a></p>
       {{else}}
       <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
       {{end}}

@@ -53,6 +53,9 @@ func validateRequestForWrite(r *Request) error {
 	if r.Head != "" && !shaRE.MatchString(r.Head) {
 		return fmt.Errorf("requests: head %q is not a full commit id", r.Head)
 	}
+	if r.MergedBase != "" && !shaRE.MatchString(r.MergedBase) {
+		return fmt.Errorf("requests: merged base %q is not a full commit id", r.MergedBase)
+	}
 	if _, problems := parseCloses(r.Closes, "request"); len(problems) > 0 {
 		return fmt.Errorf("%s", strings.Join(problems, "; "))
 	}
@@ -71,6 +74,9 @@ func renderRequest(r *Request) ([]byte, error) {
 	d.List("closes", r.Closes)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
 	if r.State == "merged" {
+		if r.MergedBase != "" {
+			d.Word("merged_base", r.MergedBase)
+		}
 		d.Word("merged_head", r.MergedHead)
 		d.Word("merged_by", r.MergedBy)
 		d.Word("merged_at", r.MergedAt.UTC().Format(time.RFC3339))
@@ -229,14 +235,24 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 }
 
 // MarkMerged records a landing: the state becomes merged and the request names the
-// commit that landed, who landed it, and when. The commit is written in the same
-// commit as the state, so the file cannot say "merged" and mean nothing.
+// commit that landed, the base tip it landed on, who landed it, and when. The mark is
+// written in the same commit as the state, so the file cannot say "merged" and mean
+// nothing.
+//
+// landedBase is what the base branch pointed at before the landing. It is what the
+// Files tab diffs a merged request against, because the head is in the base
+// afterwards and a diff against the base as it is now says nothing. A caller that
+// does not know it — a retry that finds the head already landed has no base tip of
+// its own to name — passes "", which leaves whatever the record already says.
 //
 // A request that is already merged with the same commit is left alone and returned
 // unchanged, which makes a retry after a half-finished landing harmless.
-func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Request, []string, error) {
+func MarkMerged(g *git.Repo, id, landedBase, landedHead, actor string, at time.Time) (*Request, []string, error) {
 	if !shaRE.MatchString(landedHead) {
 		return nil, nil, fmt.Errorf("requests: merged head must be a full commit id, got %q", landedHead)
+	}
+	if landedBase != "" && !shaRE.MatchString(landedBase) {
+		return nil, nil, fmt.Errorf("requests: merged base must be a full commit id, got %q", landedBase)
 	}
 	var (
 		out    *Request
@@ -248,11 +264,15 @@ func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Reque
 		if err != nil {
 			return err
 		}
-		if r.State == "merged" && r.MergedHead == landedHead {
+		if landedBase == "" {
+			landedBase = r.MergedBase // a retry that cannot name the base keeps the one it has
+		}
+		if r.State == "merged" && r.MergedHead == landedHead && r.MergedBase == landedBase {
 			out = r
 			return ErrNoChange
 		}
 		r.State = "merged"
+		r.MergedBase = landedBase
 		r.MergedHead = landedHead
 		r.MergedBy = actor
 		r.MergedAt = at.UTC()

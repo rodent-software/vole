@@ -54,6 +54,12 @@ type Request struct {
 	State       string // open | merged | closed
 	Created     time.Time
 	Description string
+	// MergedBase is what Base pointed at before the landing. It is the "before" side
+	// of a merged request: once the head is in the base, a diff against the base as
+	// it is now is empty, so the record has to name where the branch started from.
+	// It is empty on a record written before this field existed and on a landing that
+	// found the head already in the base, which had no base tip of its own to name.
+	MergedBase string
 	// MergedHead is the commit that landed on Base, which is the head itself for a
 	// fast-forward and a merge commit otherwise. It is empty unless State is
 	// "merged": a request that claims a landing has to name one, so the file can
@@ -106,6 +112,7 @@ type requestMeta struct {
 	State      string   `yaml:"state"`
 	Closes     []string `yaml:"closes"`
 	Created    string   `yaml:"created"`
+	MergedBase string   `yaml:"merged_base"`
 	MergedHead string   `yaml:"merged_head"`
 	MergedBy   string   `yaml:"merged_by"`
 	MergedAt   string   `yaml:"merged_at"`
@@ -271,13 +278,23 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 	closes, closeProblems := parseCloses(m.Closes, path)
 	*problems = append(*problems, closeProblems...)
 	req.Closes = closes
-	// The merged fields are the record of a landing, so they are all-or-nothing and
-	// only exist on a merged request. A file that says "merged" without naming a
-	// commit is refused rather than shown as landed, and a stale merged_head left on
-	// a reopened request is refused too: the next landing writes a new one.
+	// The merged fields are the record of a landing, so they only exist on a merged
+	// request. A file that says "merged" without naming a commit is refused rather
+	// than shown as landed, and a stale merged_head left on a reopened request is
+	// refused too: the next landing writes a new one. merged_base is the one optional
+	// member: it was added after the first landings and a landing that found the head
+	// already in the base has no base tip of its own to name.
+	req.MergedBase = strings.TrimSpace(m.MergedBase)
 	req.MergedHead = strings.TrimSpace(m.MergedHead)
 	req.MergedBy = strings.TrimSpace(m.MergedBy)
 	if req.State == "merged" {
+		// merged_base is optional because it was added after the first landings, so a
+		// file without one is an older record, not a broken one. A file that names one
+		// has to name a commit.
+		if req.MergedBase != "" && !shaRE.MatchString(req.MergedBase) {
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: merged_base must be the full commit id the base pointed at before the landing", path))
+		}
 		if !shaRE.MatchString(req.MergedHead) {
 			*problems = append(*problems, fmt.Sprintf(
 				"%s: state is merged, so merged_head must be the full commit id that landed", path))
@@ -294,9 +311,9 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 		} else {
 			req.MergedAt = t.UTC()
 		}
-	} else if req.MergedHead != "" || req.MergedBy != "" || strings.TrimSpace(m.MergedAt) != "" {
+	} else if req.MergedBase != "" || req.MergedHead != "" || req.MergedBy != "" || strings.TrimSpace(m.MergedAt) != "" {
 		*problems = append(*problems, fmt.Sprintf(
-			"%s: merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
+			"%s: merged_base, merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
 	}
 	req.Description = body
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
@@ -269,22 +270,59 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	}, status)
 }
 
-// requestDiff computes the three-dot patch for a change and answers whether it
-// is already merged. The diff is cheap for one branch and always matches what
-// the approver is being asked to approve.
+// requestDiff computes the diff a change request is reviewed as and answers whether
+// it is already merged. The diff is cheap for one branch and always matches what the
+// approver is being asked to approve.
+//
+// While the request is open that is the three-dot diff against the branch it targets.
+// Once the head is in the base, though, that diff is empty by definition — the merge
+// base of the two is the head itself — so the landing record is used instead:
+// merged_base is the tip the request landed on, which is the "before" side of the
+// change that landed.
 func (w *Web) requestDiff(m *repo.Meta, req *metadata.Request) (files []diffFile, truncated, alreadyMerged bool) {
 	if req.Head == "" {
 		return nil, false, false
 	}
-	if patch, cut, err := m.Git().Diff(req.Base+"..."+req.Head, "", diffCap); err == nil {
+	from, to := req.Base+"..."+req.Head, ""
+	landed := req.State == "merged"
+	if !landed {
+		landed, _ = m.Git().IsAncestor(req.Head, req.Base)
+	}
+	if landed {
+		alreadyMerged = true
+		from, to = mergedDiffRange(m.Git(), req)
+	}
+	if from == "" {
+		return nil, false, alreadyMerged
+	}
+	if patch, cut, err := m.Git().Diff(from, to, diffCap); err == nil {
 		files = parseDiff(patch)
 		truncated = cut
 	}
-	// An empty diff means one of two very different things, so say which.
-	if in, err := m.Git().IsAncestor(req.Head, req.Base); err == nil && in {
-		alreadyMerged = true
-	}
 	return files, truncated, alreadyMerged
+}
+
+// mergedDiffRange is the "before" and "after" of a landing, or two empty strings
+// when the record cannot say. merged_base is exactly the old side of the change. A
+// request merged before that field existed names no base, but a landing that was a
+// merge commit still has one in its first parent; a fast-forward landing's head is
+// the branch's own commit, so its first parent is the branch history and not the
+// base.
+func mergedDiffRange(g *git.Repo, req *metadata.Request) (from, to string) {
+	landing := req.Head
+	if req.MergedHead != "" {
+		landing = req.MergedHead
+	}
+	if req.MergedBase != "" {
+		return req.MergedBase, landing
+	}
+	if landing == req.Head {
+		return "", ""
+	}
+	if parents, err := g.CommitParents(landing); err == nil && len(parents) > 1 {
+		return parents[0], landing
+	}
+	return "", ""
 }
 
 // reviewPathFor maps an anchor's path to the file row a review URL should open.

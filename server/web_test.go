@@ -107,6 +107,75 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	}
 }
 
+// TestMergedRequestStillShowsWhatLanded: landing moves the base to include the head,
+// so the three-dot review of an open request becomes empty — the merge base of the
+// base and the head is the head itself. The record of the base tip is what keeps the
+// change readable afterwards, on both the request page and the Files tab.
+func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	baseTip, _, err := runGit(t, base, "rev-parse", "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature line\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "why this change\n"),
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+	if _, errs, err := f.cli(feature, "change", "merge", reqID); err != nil {
+		t.Fatalf("merge: %v\n%s", err, errs)
+	}
+
+	// The landing names where the branch started from, in the same commit that says
+	// it landed.
+	record, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"show", "refs/heads/vole:requests/"+reqID+"/request.md")
+	if err != nil {
+		t.Fatalf("read the record: %v", err)
+	}
+	for _, want := range []string{"state: merged", "merged_base: " + strings.TrimSpace(baseTip)} {
+		if !strings.Contains(record, want) {
+			t.Fatalf("the merged record is missing %q:\n%s", want, record)
+		}
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	if code != 200 {
+		t.Fatalf("merged request page = %d", code)
+	}
+	for _, want := range []string{"1 file(s) changed", "Review files", "merged into main"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("merged request page does not show %q:\n%s", want, body)
+		}
+	}
+	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files")
+	if code != 200 {
+		t.Fatalf("merged request files page = %d", code)
+	}
+	for _, want := range []string{"readme.md", "feature line", `class="add"`, `id="review-tree"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("merged request files page does not show %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "No changes, or the head is not reachable") ||
+		strings.Contains(body, "Already merged into main.") {
+		t.Fatalf("a merged request with a recorded base hid its change:\n%s", body)
+	}
+}
+
 // TestCommitPageEscapesFileContent matters because the web renders other people's
 // commits: a diff that executes a tag is an XSS, not a syntax error.
 func TestCommitPageEscapesFileContent(t *testing.T) {
