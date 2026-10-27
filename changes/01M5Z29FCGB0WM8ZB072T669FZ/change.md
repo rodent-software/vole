@@ -1,11 +1,15 @@
 ---
 title: "Make change requests follow branches and allow base retargeting"
-state: open
+state: merged
 author: keenan
 base: main
 head: 41d1fee900568b1bff5c7cff3b4c52942f47fabd
 head_ref: change-request-follows-branch
 created: 2026-10-27T16:14:59Z
+merged_base: 5946444571d7784252b131623cd15679adabe18f
+merged_head: 41d1fee900568b1bff5c7cff3b4c52942f47fabd
+merged_by: keenan
+merged_at: 2026-10-27T16:42:41Z
 ---
 ## Why
 
