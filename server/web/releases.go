@@ -19,10 +19,11 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// archiveConc bounds concurrent compressed archives. Plain tar streams at
-// ~1 GiB/s and needs no bound; gzip is single-threaded per stream, and eight
-// concurrent gzipped archives of a 100 MiB tree cost 13 s of CPU. Queueing a
-// request is better than making every request late.
+// archiveConc bounds concurrent archives. Plain tar streams at ~1 GiB/s while gzip
+// is single-threaded per stream, and eight concurrent gzipped archives of a 100 MiB
+// tree cost 13 s of CPU. Both spawn git and stream for as long as the client reads,
+// so both take a slot: plain tar is cheaper, not free. Queueing a request is better
+// than making every request late.
 const archiveConc = 4
 
 // maxReleaseCommits bounds the "since the previous release" list. A release a
@@ -222,6 +223,14 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 		return
 	}
 
+	// Both formats spawn git and stream for as long as the client reads, so both take
+	// a slot from the same pool. Plain tar is cheaper than gzip but not free, and an
+	// unbounded number of either is the thing the bound exists for.
+	if w.sem != nil {
+		w.sem <- struct{}{}
+		defer func() { <-w.sem }()
+	}
+
 	contentType, ext := "application/x-tar", ".tar"
 	if format == "tar.gz" {
 		contentType, ext = "application/gzip", ".tar.gz"
@@ -244,11 +253,6 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 	}
 	if r.Method == http.MethodHead {
 		return
-	}
-
-	if format == "tar.gz" {
-		w.sem <- struct{}{}
-		defer func() { <-w.sem }()
 	}
 
 	prefix := releaseSafe(m.Name) + "-" + releaseSafe(t.Name) + "/"

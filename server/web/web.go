@@ -56,8 +56,12 @@ type Web struct {
 	// Started is the process start, shown on the status page as uptime.
 	Started time.Time
 
-	// sem bounds compressed archive streams; see releases.go.
+	// sem bounds archive streams; see releases.go.
 	sem chan struct{}
+	// gitSem bounds the pages that shell out to git, and gitWait is how long a page
+	// waits for a slot; see gitbounds.go.
+	gitSem  chan struct{}
+	gitWait time.Duration
 
 	// Development login, configured by dev_login. It is resolved once at startup
 	// and only ever used for loopback requests; the session is created lazily.
@@ -79,7 +83,8 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	}
 	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg,
 		Auth: auth, Ceremonies: newCeremonyStore(), Started: time.Now().UTC(),
-		sem: make(chan struct{}, archiveConc), limits: newAuthLimits()}
+		sem: make(chan struct{}, archiveConc), gitSem: make(chan struct{}, webGitConcurrent),
+		gitWait: webGitWait, limits: newAuthLimits()}
 	// The templates are parsed after the Web exists because two of the functions
 	// they call (who, nav) read the roster through the Web: metadata files carry
 	// account names, and a page should show the account name for either.

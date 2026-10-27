@@ -899,3 +899,40 @@ func TestAccountPageIsNotCached(t *testing.T) {
 		t.Fatalf("account page Referrer-Policy = %q", got)
 	}
 }
+
+// A cross-origin form post is refused even with a valid CSRF token: the token is
+// the first lock, and the browser's own statement about where the request came
+// from is the second. A same-origin post is unaffected.
+func TestCrossOriginPostIsRefused(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	post := func(origin string) *http.Response {
+		body := strings.NewReader(url.Values{"csrf": {sess.CSRF}}.Encode())
+		req, err := http.NewRequest("POST", f.http.URL+"/logout", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Cookie", cookie)
+		req.Header.Set("Origin", origin)
+		resp, err := noRedirectAuth.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+
+	if resp := post("https://evil.example"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin logout = %d, want 403", resp.StatusCode)
+	}
+	if _, err := f.srv.Sessions.Lookup(sess.Token); err != nil {
+		t.Fatal("a refused cross-origin request revoked the session")
+	}
+	// public_url is the instance's origin, which is what the browser says.
+	if resp := post("https://forge.test"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("same-origin logout = %d, want 303", resp.StatusCode)
+	}
+}

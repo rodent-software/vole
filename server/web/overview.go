@@ -83,10 +83,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	readme, readmeName := w.readmeAt(m, ref, commit)
-	site := ""
-	if w.Cfg.PagesDomain != "" {
-		site = "http://" + m.Name + "." + w.Cfg.PagesDomain
-	}
+	site := w.siteURL(r, m.Name)
 
 	w.render(rw, "overview", struct {
 		Page
@@ -108,7 +105,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		Name:         m.Name,
 		Ref:          ref,
 		Commit:       commit,
-		CloneURL:     cloneURL(r, m.Name),
+		CloneURL:     w.cloneURL(r, m.Name),
 		SSHURL:       sshURL(w.Cfg.SSHAddr, m.Name),
 		Site:         site,
 		Readme:       readme,

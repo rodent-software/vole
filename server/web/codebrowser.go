@@ -110,12 +110,10 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 		Name:     m.Name,
 		Ref:      ref,
 		Commit:   commit,
-		CloneURL: cloneURL(r, m.Name),
+		CloneURL: w.cloneURL(r, m.Name),
 		SSHURL:   sshURL(w.Cfg.SSHAddr, m.Name),
 	}
-	if w.Cfg.PagesDomain != "" {
-		v.Site = "http://" + m.Name + "." + w.Cfg.PagesDomain
-	}
+	v.Site = w.siteURL(r, m.Name)
 	if !full {
 		return v
 	}
@@ -279,7 +277,13 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := r.PathValue("ref")
-	g := m.Git()
+	release, ok := w.gitSlot(rw, r)
+	if !ok {
+		return
+	}
+	defer release()
+	g, cancel := gitRepo(r, m)
+	defer cancel()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
 		w.notFound(rw, r)
@@ -298,22 +302,69 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 	}{w.page(r, m.Name+" · history"), m.Name, ref, commits}, 0)
 }
 
-// cloneBase is the read-only HTTP transport root for this instance, as the
-// browser reached it. It is what the landing page shows an anonymous visitor
-// who wants to clone without an account.
-func cloneBase(r *http.Request) string {
+// cloneBase is the read-only HTTP transport root this instance advertises. It is
+// what a visitor who wants to clone without an account is shown.
+//
+// The configured public_url wins whenever it is set: a download or clone URL that
+// follows the request's Host header is a URL an attacker can choose, and the
+// browser is not the only consumer — a copied clone URL ends up in somebody's
+// terminal. Without a public_url the origin the browser used is the only
+// information available, and forwarded headers are honoured only when the instance
+// declares a trusted proxy.
+func (w *Web) cloneBase(r *http.Request) string {
+	return w.canonicalBase(r) + "/git/"
+}
+
+func (w *Web) cloneURL(r *http.Request, name string) string {
+	return w.cloneBase(r) + name + ".git"
+}
+
+// canonicalBase is the origin generated links use, without a trailing slash.
+func (w *Web) canonicalBase(r *http.Request) string {
+	if w.Cfg != nil {
+		if base := w.Cfg.BaseURL(); base != "" {
+			return base
+		}
+	}
+	return requestOrigin(r, w.trustsProxy())
+}
+
+// requestOrigin reconstructs the origin a request reached, using the forwarding
+// header only when the operator has declared a trusted proxy. A proxy that does not
+// set it is not evidence for anything, and a client that sets it must not be
+// believed.
+func requestOrigin(r *http.Request, trustForwarded bool) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
-		scheme = p
+	if trustForwarded {
+		if p := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); p == "https" || p == "http" {
+			scheme = p
+		}
 	}
-	return fmt.Sprintf("%s://%s/git/", scheme, r.Host)
+	return scheme + "://" + r.Host
 }
 
-func cloneURL(r *http.Request, name string) string {
-	return cloneBase(r) + name + ".git"
+// trustsProxy reports whether the instance is configured to believe forwarded
+// headers. The client-address header is the instance's statement that something in
+// front of it rewrites them.
+func (w *Web) trustsProxy() bool {
+	return w.Cfg != nil && strings.TrimSpace(w.Cfg.GitHTTPClientIPHeader) != ""
+}
+
+// siteURL is where a repository's site is served. A forge that is reached over
+// HTTPS links to its sites over HTTPS: a link that downgrades the scheme is a
+// mixed-content warning at best and a broken site at worst.
+func (w *Web) siteURL(r *http.Request, name string) string {
+	if w.Cfg == nil || w.Cfg.PagesDomain == "" {
+		return ""
+	}
+	scheme := "http"
+	if base := w.canonicalBase(r); strings.HasPrefix(base, "https://") {
+		scheme = "https"
+	}
+	return scheme + "://" + name + "." + w.Cfg.PagesDomain
 }
 
 func sshURL(addr, name string) string {

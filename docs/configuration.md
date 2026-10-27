@@ -71,7 +71,7 @@ vole admin account list
 | `git_http_timeout_seconds` | `600` | How long one clone may run, Git process included |
 | `lease_seconds` | `60` | How long a runner may hold a job without checking in before it is given to someone else |
 | `max_jobs_per_repo` | `0` | How many jobs one repository may run at once; `0` means no limit |
-| `pages_domain` | empty | Domain suffix for websites, as in `<repo>.<pages_domain>`; empty disables sites |
+| `pages_domain` | empty | Domain suffix for websites, as in `<repo>.<pages_domain>`; empty disables sites. Use a different registrable domain from the forge when sites are untrusted — see [Sites](sites.md#same-site-risk) |
 | `pages_ref` | `"pages"` | Branch served as a website |
 | `pages_procs` | `4` | Number of Git reader processes per active site |
 | `pages_cache_bytes` | `33554432` (32 MiB) | Memory used to cache site files |
@@ -145,6 +145,18 @@ The CLI uses this to print a link to an issue, comment, or release it just
 created. It is also the WebAuthn relying-party origin: browser sign-in is enabled
 only when `public_url` is an `https://` URL. Vole does not change how it routes
 requests based on this setting.
+
+It is also where generated clone and LFS download links point. That is a security
+property, not a convenience: without it those links follow the request's `Host`
+header, which is a value the browser's request carries and an attacker can choose.
+Copying a clone URL out of a page and into a terminal is normal use, so the URL a
+page shows should be the instance's, not the caller's. Set `public_url` on any
+instance other than a loopback preview.
+
+Forwarded headers (`X-Forwarded-Proto`, `X-Forwarded-For`) are believed only when
+`git_http_client_ip_header` is set, because that is the instance's statement that
+a proxy it trusts is rewriting them. Without it, a client that sets a forwarding
+header is describing itself, and Vole ignores it.
 
 ## Automatic HTTPS with ACME
 

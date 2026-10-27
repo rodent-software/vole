@@ -225,6 +225,15 @@ func TestJSONEndpointsRequireTheCSRFHeader(t *testing.T) {
 	if w.checkCSRF(r) {
 		t.Fatal("the JSON CSRF check accepted a form field")
 	}
+	// The origin check applies to the JSON endpoints too: the same token from a
+	// cross-origin page is refused.
+	r = httptest.NewRequest("POST", "https://forge.example.com/account/passkeys/begin",
+		strings.NewReader(`{"label":"x"}`))
+	r.Header.Set("Origin", "https://evil.example")
+	r.Header.Set("X-Vole-CSRF", "token")
+	if w.checkCSRF(r) {
+		t.Fatal("the JSON CSRF check ignored a foreign origin")
+	}
 }
 
 // TestClientAddressUsesTheTrustedHeader: the address budget keys on the address

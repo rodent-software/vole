@@ -344,8 +344,18 @@ func (w *Web) securityHeaders(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	rw.Header().Set("X-Frame-Options", "DENY")
 	rw.Header().Set("Referrer-Policy", "same-origin")
+	// There is no inline style in any template and none is generated, so the
+	// stylesheet is the only style source. object-src is closed because nothing here
+	// embeds a plugin, and a page that never loads one cannot be made to.
 	rw.Header().Set("Content-Security-Policy",
-		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+	// Nothing on this page needs a device, a payment API or an interest cohort, and
+	// the site runs beside its own pages on a pages subdomain: COOP/CORP keep a
+	// document from being opened or read as somebody else's resource.
+	rw.Header().Set("Permissions-Policy",
+		"accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), interest-cohort=()")
+	rw.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	rw.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	// HSTS belongs to the transport, not to passkeys: an instance behind a TLS
 	// proxy with no browser sign-in is just as much an HTTPS instance, and a
 	// browser that learns that here cannot be downgraded later.
@@ -474,17 +484,51 @@ func (w *Web) clearCookieFor(rw http.ResponseWriter, name string, secure bool) {
 // X-Vole-CSRF header. It never parses the body, so a handler that has not bounded
 // the request cannot be made to parse one here.
 func (w *Web) checkCSRF(r *http.Request) bool {
+	if !w.sameOriginRequest(r) {
+		return false
+	}
 	return w.csrfToken(r, r.Header.Get("X-Vole-CSRF"))
 }
 
 // csrfOK is the form endpoints' check: the header, or the csrf field of a body
 // that readForm has already bounded and parsed.
 func (w *Web) csrfOK(r *http.Request) bool {
+	if !w.sameOriginRequest(r) {
+		return false
+	}
 	got := r.Header.Get("X-Vole-CSRF")
 	if got == "" {
 		got = r.PostFormValue("csrf")
 	}
 	return w.csrfToken(r, got)
+}
+
+// sameOriginRequest is the second lock on the same door as the CSRF token: when the
+// browser says where a request came from, that answer has to be this instance. A
+// missing Origin and Referer is not evidence against a request — some clients and
+// privacy settings send neither — so this can only refuse a request that named
+// somewhere else.
+func (w *Web) sameOriginRequest(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		origin = strings.TrimSpace(r.Header.Get("Referer"))
+	}
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	have := u.Scheme + "://" + u.Host
+	want := w.canonicalBase(r)
+	if have == want {
+		return true
+	}
+	// Behind a proxy the browser's origin is the public one while the request's own
+	// origin is the internal one; public_url is then the only correct comparison,
+	// which canonicalBase already used when it is set.
+	return w.Cfg != nil && w.Cfg.BaseURL() != "" && strings.EqualFold(have, want)
 }
 
 func (w *Web) csrfToken(r *http.Request, got string) bool {

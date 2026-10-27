@@ -147,16 +147,27 @@ func (s *Server) LFSObject(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// lfsObjectBase is where download hrefs point. It is derived from the request
-// rather than configured, so a clone through a proxy hands back a URL on the
-// same host the client already uses.
+// lfsObjectBase is where download hrefs point. The configured public_url wins when
+// there is one: these hrefs are followed by git-lfs, so a Host header an attacker
+// chose would send the client to a host the attacker chose. Without a public_url
+// the origin the client used is the only thing there is, and the forwarding header
+// is believed only when the instance declares a trusted proxy.
 func (s *Server) lfsObjectBase(r *http.Request, name string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
+	base := ""
+	if s.Cfg != nil {
+		base = s.Cfg.BaseURL()
 	}
-	if p := r.Header.Get("X-Forwarded-Proto"); p == "https" || p == "http" {
-		scheme = p
+	if base == "" {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		if s.Cfg != nil && strings.TrimSpace(s.Cfg.GitHTTPClientIPHeader) != "" {
+			if p := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); p == "https" || p == "http" {
+				scheme = p
+			}
+		}
+		base = scheme + "://" + r.Host
 	}
-	return scheme + "://" + r.Host + "/git/" + name + ".git" + objectShard + "objects"
+	return base + "/git/" + name + ".git" + objectShard + "objects"
 }

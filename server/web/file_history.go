@@ -19,7 +19,13 @@ func (w *Web) FileHistory(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	g := m.Git()
+	release, ok := w.gitSlot(rw, r)
+	if !ok {
+		return
+	}
+	defer release()
+	g, cancel := gitRepo(r, m)
+	defer cancel()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
 		w.notFound(rw, r)
@@ -66,7 +72,13 @@ func (w *Web) Blame(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	g := m.Git()
+	release, ok := w.gitSlot(rw, r)
+	if !ok {
+		return
+	}
+	defer release()
+	g, cancel := gitRepo(r, m)
+	defer cancel()
 	commit, _ := g.RevParse(ref)
 	if commit == "" {
 		w.notFound(rw, r)

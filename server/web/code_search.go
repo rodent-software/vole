@@ -65,7 +65,13 @@ func (w *Web) CodeSearch(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g := m.Git()
+	release, ok := w.gitSlot(rw, r)
+	if !ok {
+		return
+	}
+	defer release()
+	g, cancel := gitRepo(r, m)
+	defer cancel()
 	needle := strings.ToLower(query)
 	if entries, err := g.LsTreeR(commit); err == nil {
 		for _, e := range entries {

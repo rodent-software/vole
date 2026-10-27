@@ -6,6 +6,7 @@ package git
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -33,9 +34,22 @@ type Repo struct {
 	// inspecting the very repository being pushed, whose new objects are only
 	// visible through GIT_QUARANTINE_PATH.
 	ExtraEnv []string
+	// ctx, when set, bounds every git invocation this handle starts. A web page
+	// that shells out to git needs one: a repository can be slow, and the process
+	// is the thing that has to stop.
+	ctx context.Context
 }
 
 func Open(dir string) *Repo { return &Repo{Dir: dir} }
+
+// WithContext returns a handle whose git invocations are killed when ctx ends. It
+// is a copy, so a caller cannot change the deadline of a handle somebody else
+// holds.
+func (r *Repo) WithContext(ctx context.Context) *Repo {
+	cp := *r
+	cp.ctx = ctx
+	return &cp
+}
 
 func (r *Repo) run(stdin []byte, args ...string) ([]byte, string, error) {
 	return r.runEnv(nil, stdin, args...)
@@ -68,7 +82,12 @@ func (r *Repo) Run(stdin []byte, args ...string) ([]byte, error) {
 
 // command builds a git invocation with the environment every call shares.
 func (r *Repo) command(args ...string) *exec.Cmd {
-	cmd := exec.Command("git", args...)
+	var cmd *exec.Cmd
+	if r.ctx != nil {
+		cmd = exec.CommandContext(r.ctx, "git", args...)
+	} else {
+		cmd = exec.Command("git", args...)
+	}
 	cmd.Env = append(scrubbedEnv(),
 		"GIT_DIR="+r.Dir,
 		"GIT_TERMINAL_PROMPT=0",

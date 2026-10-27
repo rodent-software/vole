@@ -72,3 +72,23 @@ and [Configuration § Running behind a proxy](configuration.md#running-behind-a-
 
 A workflow can publish the site as its last step. See
 [Workflows § Publish a website](workflows.md#publish-a-website).
+
+## Same-site risk
+
+A site is content somebody else wrote, served from a hostname you control. If
+`pages_domain` shares a registrable domain with the forge — `forge.example.com`
+and `*.pages.example.com`, say — then every site is *same-site* with the forge,
+and a malicious site can:
+
+- make the browser send the forge's `SameSite=Lax` cookies on a top-level
+  navigation (Vole's writes still need a CSRF token, so this does not authorize
+  anything on its own, but it is the assumption a weaker application would rely on);
+- open the forge in a window or frame and interact with it as a same-site
+  document, which is why `Cross-Origin-Opener-Policy` and the CSP frame rules are
+  set on every page;
+- share a cookie domain if you ever set one wider than a host.
+
+Use a separate registrable domain for sites when the repositories publishing them
+are not all trusted: `pages.example.net` for a forge at `forge.example.com`. The
+two then cannot be same-site. If the sites are as trusted as the forge itself, a
+subdomain is fine and keeps certificate management to one domain.

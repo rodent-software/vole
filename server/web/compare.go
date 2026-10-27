@@ -38,7 +38,13 @@ func (w *Web) Compare(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g := m.Git()
+	release, ok := w.gitSlot(rw, r)
+	if !ok {
+		return
+	}
+	defer release()
+	g, cancel := gitRepo(r, m)
+	defer cancel()
 	base, head := r.URL.Query().Get("base"), r.URL.Query().Get("head")
 	twoDot := false
 	if span := r.PathValue("range"); span != "" {
