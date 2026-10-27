@@ -1,6 +1,6 @@
 ---
 title: "Make the celebration look like the library's realistic-look and fireworks examples"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T15:45:12Z
 labels:

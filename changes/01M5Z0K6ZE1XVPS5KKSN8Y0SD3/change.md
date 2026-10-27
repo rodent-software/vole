@@ -1,6 +1,6 @@
 ---
 title: "Use the library's realistic-look and fireworks examples for the celebration"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5946444571d7784252b131623cd15679adabe18f
@@ -8,6 +8,10 @@ head_ref: 01M5Z0R6T6-confetti-look
 closes:
   - 01M5Z0JYRKH8EV3Y85VDCRMGNS
 created: 2026-10-27T15:45:21Z
+merged_base: 6b7d6a1897dca7a8f42669a02c3f6981192ccd22
+merged_head: 5946444571d7784252b131623cd15679adabe18f
+merged_by: keenan
+merged_at: 2026-10-27T15:46:20Z
 ---
 Follow-up to #01M5Z00VJ6215NFZ8F3KJ48FXA, whose fix is in `main`. That change made
 the burst draw at all; this one makes it look like a celebration.
