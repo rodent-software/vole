@@ -1,6 +1,6 @@
 ---
 title: "Land a change request on the server instead of by pushing"
-state: closed
+state: open
 author: keenan
 base: main
 head: 38b3025145d8cee8479733fd4d3b0df443c72607
