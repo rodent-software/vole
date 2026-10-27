@@ -1,6 +1,6 @@
 ---
 title: "Build and scan with the Go 1.27.3 toolchain"
-state: open
+state: closed
 author: keenan
 base: main
 head: 536f08b97b043993cce9a1c78ba5a606815b19d9
