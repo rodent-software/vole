@@ -60,6 +60,11 @@ vole admin account list
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
 | `lfs_object_max_bytes` | `2147483648` (2 GiB) | Largest single LFS object |
 | `lfs_warn_bytes` | `5242880` (5 MiB) | Warn when a large binary is committed outside LFS; `0` turns the warning off |
+| `git_http` | `true` | Serve anonymous clone, fetch and LFS downloads over smart HTTP; off leaves SSH as the only transport |
+| `git_http_max_concurrent` | `16` | Simultaneous anonymous reads on that transport; past it a clone is refused with `503` and `Retry-After` |
+| `git_http_max_per_client` | `8` | Simultaneous reads from one address; `0` leaves only the concurrency bound |
+| `git_http_client_ip_header` | empty | Header a trusted proxy sets with the client address, e.g. `"X-Forwarded-For"` |
+| `git_http_timeout_seconds` | `600` | How long one clone may run, Git process included |
 | `lease_seconds` | `60` | How long a runner may hold a job without checking in before it is given to someone else |
 | `max_jobs_per_repo` | `0` | How many jobs one repository may run at once; `0` means no limit |
 | `pages_domain` | empty | Domain suffix for websites, as in `<repo>.<pages_domain>`; empty disables sites |
@@ -70,6 +75,45 @@ vole admin account list
 The two push limits work at different levels. `max_blob_bytes` checks each file in
 a push. `receive_max_bytes` caps the size of the whole push and is enforced by Git
 while it receives the data, before any branch is updated.
+
+## Anonymous read limits
+
+Smart HTTP is the transport an unauthenticated visitor uses: `git clone`,
+fetch, and the LFS downloads that share the same URLs. Pushes never arrive there;
+they are SSH only. Because the reader has no account, the transport is bounded in
+every dimension that costs the instance something.
+
+```toml
+git_http = true
+git_http_max_concurrent = 16
+git_http_max_per_client = 8
+git_http_client_ip_header = "X-Forwarded-For"
+git_http_timeout_seconds = 600
+```
+
+`git_http_max_concurrent` bounds simultaneous reads, and a clone past it is
+refused with `503` and `Retry-After` rather than queued: a waiting queue is
+another thing that grows with load. `git_http_max_per_client` keeps one address
+from taking every slot, and `0` turns that rule off.
+
+Behind a proxy every connection appears to come from the proxy, so the
+per-client rule needs the address the proxy saw. Name the header it sets:
+
+```toml
+git_http_client_ip_header = "X-Forwarded-For"
+```
+
+Vole takes the last entry of that header, which is the one the nearest proxy
+appended. Leave it empty when nothing sits in front of Vole: the connection's own
+address cannot be forged, and a header no proxy sets can.
+
+`git_http = false` removes the endpoints entirely, which is the setting for an
+instance whose repositories are all internal and none of which are cloned
+anonymously. SSH pushes are unaffected. LFS downloads share the HTTP URLs, so they
+go with it; `git lfs` will report a missing object rather than fetch from SSH.
+
+A release archive is served under the same limit: `git_http_timeout_seconds`
+does not apply to the release page's tarball, which has its own concurrency bound.
 
 ## Instance name and tagline
 
