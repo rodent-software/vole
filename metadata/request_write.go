@@ -53,6 +53,9 @@ func validateRequestForWrite(r *Request) error {
 	if r.Head != "" && !shaRE.MatchString(r.Head) {
 		return fmt.Errorf("requests: head %q is not a full commit id", r.Head)
 	}
+	if _, problems := parseCloses(r.Closes, "request"); len(problems) > 0 {
+		return fmt.Errorf("%s", strings.Join(problems, "; "))
+	}
 	return nil
 }
 
@@ -65,6 +68,7 @@ func renderRequest(r *Request) ([]byte, error) {
 	d.Word("author", r.Author)
 	d.Word("base", r.Base)
 	d.Word("head", r.Head)
+	d.List("closes", r.Closes)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
 	if r.State == "merged" {
 		d.Word("merged_head", r.MergedHead)
@@ -87,6 +91,24 @@ func renderApproval(a Approval) ([]byte, error) {
 func CreateRequest(g *git.Repo, r *Request, actor string) error {
 	if err := validateRequestForWrite(r); err != nil {
 		return err
+	}
+	// A link is a promise that a merge closes the issue, so it has to name one. Doing
+	// this here rather than at the merge means a typo is refused while the author is
+	// still looking at it, instead of at the landing of a request they waited on.
+	if len(r.Closes) > 0 {
+		issues, err := LoadIssues(g, Ref)
+		if err != nil {
+			return err
+		}
+		known := make(map[string]bool, len(issues))
+		for _, iss := range issues {
+			known[iss.ID] = true
+		}
+		for _, id := range r.Closes {
+			if !known[id] {
+				return fmt.Errorf("requests: closes %s, and there is no such issue", id)
+			}
+		}
 	}
 	raw, err := renderRequest(r)
 	if err != nil {
@@ -212,13 +234,13 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 //
 // A request that is already merged with the same commit is left alone and returned
 // unchanged, which makes a retry after a half-finished landing harmless.
-func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Request, bool, error) {
+func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Request, []string, error) {
 	if !shaRE.MatchString(landedHead) {
-		return nil, false, fmt.Errorf("requests: merged head must be a full commit id, got %q", landedHead)
+		return nil, nil, fmt.Errorf("requests: merged head must be a full commit id, got %q", landedHead)
 	}
 	var (
-		out     *Request
-		changed bool
+		out    *Request
+		closed []string
 	)
 	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
@@ -239,17 +261,64 @@ func MarkMerged(g *git.Repo, id, landedHead, actor string, at time.Time) (*Reque
 			return err
 		}
 		files[base+requestName] = raw
+		// The issues this request promised to close are closed in the same commit as
+		// the mark, so the merge and the closure cannot be separated by a crash. An
+		// issue that is already closed, or that is no longer there, is left alone: the
+		// promise is about what the merge did, not about overriding a later decision.
+		ids, err := closeIssues(files, r.Closes)
+		if err != nil {
+			return err
+		}
+		closed = ids
 		out = r
-		changed = true
 		return nil
 	}, fmt.Sprintf("request: %s merged %s", id, landedHead), actor)
 	if errors.Is(err, ErrNoChange) {
-		return out, false, nil
+		return out, nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	return out, changed, nil
+	return out, closed, nil
+}
+
+// closeIssues rewrites the named issues as closed inside an open metadata commit,
+// and returns the ones it actually changed. Unknown and already-closed issues are
+// skipped: a request may outlive the issue it was filed against, and a merge must not
+// reopen-and-close something somebody closed on purpose.
+func closeIssues(files map[string][]byte, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	contents := make(map[string]string, len(files))
+	for path, raw := range files {
+		if strings.HasPrefix(path, IssuesDir+"/") {
+			contents[path] = string(raw)
+		}
+	}
+	issues, err := ParseIssues(contents)
+	if err != nil {
+		return nil, fmt.Errorf("requests: cannot read the issues this request closes: %w", err)
+	}
+	byID := make(map[string]*Issue, len(issues))
+	for _, iss := range issues {
+		byID[iss.ID] = iss
+	}
+	var closed []string
+	for _, id := range ids {
+		iss, ok := byID[id]
+		if !ok || iss.State == "closed" {
+			continue
+		}
+		iss.State = "closed"
+		raw, err := renderIssue(iss)
+		if err != nil {
+			return nil, err
+		}
+		files[fmt.Sprintf("%s/%s/%s", IssuesDir, id, issueName)] = raw
+		closed = append(closed, id)
+	}
+	return closed, nil
 }
 
 // NewComment builds a comment on a request with a fresh id.

@@ -14,9 +14,11 @@
 // afterwards. If the head changes, the approvals no longer match and the gate
 // closes again.
 //
-// Merging is a push. The pre-receive hook permits a push to a protected branch
-// when it carries an approved request, so there is no merge button and no
-// authenticated write surface to build.
+// Landing is either a push the pre-receive hook accepts — it permits a protected
+// branch when the push carries an approved request — or the server's own merge
+// (forge/landing), which asks the same gate before it moves the ref. A request names
+// the issues it closes, and landing closes them in the same commit that records the
+// merge, so a merged request and a closed issue cannot disagree.
 package metadata
 
 import (
@@ -27,6 +29,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/git"
+	voleid "github.com/rodent-software/vole/core/id"
 )
 
 const (
@@ -58,8 +61,13 @@ type Request struct {
 	MergedHead string
 	MergedBy   string // account that ran the merge
 	MergedAt   time.Time
-	Approvals  []Approval
-	Comments   []Comment
+	// Closes are the issues this request is a promise to close. Landing writes
+	// closed onto each of them in the same commit that marks the request merged, so
+	// a request cannot be merged with its issues still open, and an issue cannot be
+	// closed by a merge that did not happen.
+	Closes    []string
+	Approvals []Approval
+	Comments  []Comment
 }
 
 // Comment is a remark on a request. It is the same file shape as a comment on an
@@ -91,15 +99,16 @@ func (r *Request) ApprovedBy(principal string) bool {
 // meta is the frontmatter head of request.md. Field names are part of the
 // public format. There is no updated field: the commit carries the time.
 type requestMeta struct {
-	Title      string `yaml:"title"`
-	Author     string `yaml:"author"`
-	Base       string `yaml:"base"`
-	Head       string `yaml:"head"`
-	State      string `yaml:"state"`
-	Created    string `yaml:"created"`
-	MergedHead string `yaml:"merged_head"`
-	MergedBy   string `yaml:"merged_by"`
-	MergedAt   string `yaml:"merged_at"`
+	Title      string   `yaml:"title"`
+	Author     string   `yaml:"author"`
+	Base       string   `yaml:"base"`
+	Head       string   `yaml:"head"`
+	State      string   `yaml:"state"`
+	Closes     []string `yaml:"closes"`
+	Created    string   `yaml:"created"`
+	MergedHead string   `yaml:"merged_head"`
+	MergedBy   string   `yaml:"merged_by"`
+	MergedAt   string   `yaml:"merged_at"`
 }
 
 // Load reads and validates every request on the metadata branch.
@@ -256,6 +265,12 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 	} else {
 		req.Created = t.UTC()
 	}
+	// A link to an issue is a promise that a merge closes it, so the id has to be
+	// one this instance could have issued. Existence is checked by the writer, which
+	// has the issues tree; the format is all a reader of one file can know.
+	closes, closeProblems := parseCloses(m.Closes, path)
+	*problems = append(*problems, closeProblems...)
+	req.Closes = closes
 	// The merged fields are the record of a landing, so they are all-or-nothing and
 	// only exist on a merged request. A file that says "merged" without naming a
 	// commit is refused rather than shown as landed, and a stale merged_head left on
@@ -284,6 +299,32 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 			"%s: merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
 	}
 	req.Description = body
+}
+
+// parseCloses validates and normalises the issues a request closes: full ids, no
+// duplicates, sorted, so two writers that link the same issues render the same file.
+func parseCloses(raw []string, path string) ([]string, []string) {
+	var problems []string
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, id := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if !voleid.Valid(id) {
+			problems = append(problems, fmt.Sprintf(
+				"%s: closes %q is not a full 26-character issue id", path, id))
+			continue
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out, problems
 }
 
 func parseApproval(principal, raw, path string) (Approval, string) {

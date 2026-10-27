@@ -266,6 +266,9 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Issues this request promises to close. They are checked when the request is
+	// written, so a typo fails here rather than at the landing.
+	req.Closes = closesField(r.PostFormValue("closes"))
 	if err := metadata.CreateRequest(m.Git(), req, ctx.Name); err != nil {
 		w.serverError(rw, r, "cannot open the change request: "+err.Error())
 		return
@@ -402,4 +405,12 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: merge left the request tree invalid: %v", problems)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
+// closesField splits the closes input: spaces, commas and newlines all work, because
+// the field is one line somebody pasted issue ids into.
+func closesField(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
 }

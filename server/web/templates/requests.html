@@ -84,6 +84,11 @@
       {{else}}
       <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
       {{end}}{{end}}
+      {{if .Request.Closes}}
+      <p class="muted">Closes
+        {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">#{{short $id}}</a>{{end}}
+        when merged.</p>
+      {{end}}
       {{if .AlreadyMerged}}
       <p class="muted">Already merged into {{.Request.Base}}.</p>
       {{else if .FileCount}}

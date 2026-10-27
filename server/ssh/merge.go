@@ -72,7 +72,10 @@ func (s *Server) serveChangeMerge(ch xssh.Channel, argv []string, user, remote s
 		fmt.Fprintf(ch, "merged %s into %s at %s (merge commit %s)\n",
 			id, res.Base, format.SHA(res.NewTip), format.SHA(res.Request.Head))
 	}
+	for _, issue := range res.ClosedIssues {
+		fmt.Fprintf(ch, "closed issue %s\n", issue)
+	}
 	s.cfg.Log.Info("ssh: merged a change request", "user", user, "repo", name,
-		"request", id, "base", res.Base, "tip", res.NewTip)
+		"request", id, "base", res.Base, "tip", res.NewTip, "closed", res.ClosedIssues)
 	return 0
 }

@@ -45,6 +45,9 @@ type Plan struct {
 	// Approval is the request and approvers that authorise the landing, nil when the
 	// branch needs no approval (unprotected, or the actor is an admin).
 	Approval *metadata.Merge
+	// ClosedIssues is filled in by Land: the issues the request linked were closed in
+	// the same commit that marked it merged.
+	ClosedIssues []string
 }
 
 // ErrLandedUnmarked is returned when the branch moved but the request could not be
@@ -93,9 +96,11 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 			if plan.Request.State == "merged" && plan.Request.MergedHead != "" {
 				return plan, nil
 			}
-			if err := marked(g, id, plan.Head, actor, now); err != nil {
+			closed, err := marked(g, id, plan.Head, actor, now)
+			if err != nil {
 				return plan, &ErrLandedUnmarked{NewTip: plan.OldTip, Err: err}
 			}
+			plan.ClosedIssues = closed
 			return plan, nil
 		}
 		ok, err := g.Repo.UpdateRefCAS(g.Ref(plan.Base), plan.NewTip, plan.OldTip)
@@ -115,9 +120,11 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 				g.Audit(fmt.Sprintf("merge %s by %s (head %s)", g.Ref(plan.Base), actor, format.SHA(plan.NewTip)))
 			}
 		}
-		if err := marked(g, id, plan.NewTip, actor, now); err != nil {
+		closed, err := marked(g, id, plan.NewTip, actor, now)
+		if err != nil {
 			return plan, &ErrLandedUnmarked{NewTip: plan.NewTip, Err: err}
 		}
+		plan.ClosedIssues = closed
 		return plan, nil
 	}
 	return nil, lastRace
@@ -206,12 +213,16 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 
 // marked writes the merged state and turns a validation problem into an error, so a
 // landing never leaves a request file the metadata reader would refuse.
-func marked(g Gate, id, head, actor string, now time.Time) error {
-	if _, _, err := metadata.MarkMerged(g.Repo, id, head, actor, now); err != nil {
-		return err
+func marked(g Gate, id, head, actor string, now time.Time) ([]string, error) {
+	_, closed, err := metadata.MarkMerged(g.Repo, id, head, actor, now)
+	if err != nil {
+		return nil, err
 	}
 	if problems := metadata.ValidateRequests(g.Repo, metadata.Ref); len(problems) > 0 {
-		return fmt.Errorf("the request tree is invalid after marking it merged: %s", strings.Join(problems, "; "))
+		return nil, fmt.Errorf("the request tree is invalid after marking it merged: %s", strings.Join(problems, "; "))
 	}
-	return nil
+	if problems := metadata.ValidateIssues(g.Repo, metadata.Ref); len(problems) > 0 {
+		return nil, fmt.Errorf("the issue tree is invalid after closing the linked issues: %s", strings.Join(problems, "; "))
+	}
+	return closed, nil
 }

@@ -89,11 +89,17 @@ func (f *fixture) commit(parent, name, content, msg string) string {
 // review opens a request for head against main and has reviewer approve it.
 func (f *fixture) review(author, head, reviewer string) string {
 	f.t.Helper()
+	return f.reviewWith(author, head, reviewer, nil)
+}
+
+func (f *fixture) reviewWith(author, head, reviewer string, closes []string) string {
+	f.t.Helper()
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	req, err := metadata.NewRequest("Land it", "why", author, "main", head, now)
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	req.Closes = closes
 	if err := metadata.CreateRequest(f.g, req, author); err != nil {
 		f.t.Fatal(err)
 	}
@@ -373,5 +379,57 @@ func TestPrepareDescribesAMergeCommit(t *testing.T) {
 	}
 	if res.NewTip != plan.NewTip {
 		t.Fatalf("landed %s but the plan said %s", res.NewTip, plan.NewTip)
+	}
+}
+
+// Landing a request closes the issues it says it closes, in the same commit that
+// marks it merged. The point of the link is that nobody has to remember.
+func TestLandClosesTheIssuesTheRequestNames(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	closing, err := metadata.NewIssue("Blocked by the workflow", "why", "keenan", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(f.g, closing, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := metadata.NewIssue("Unrelated", "why", "keenan", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(f.g, other, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	f.protectMain(1)
+	id := f.reviewWith("keenan", head, "reviewer", []string{closing.ID})
+
+	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	if len(res.ClosedIssues) != 1 || res.ClosedIssues[0] != closing.ID {
+		t.Fatalf("closed = %v, want [%s]", res.ClosedIssues, closing.ID)
+	}
+	issues, err := metadata.LoadIssues(f.g, metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]string{}
+	for _, iss := range issues {
+		state[iss.ID] = iss.State
+	}
+	if state[closing.ID] != "closed" {
+		t.Fatalf("linked issue = %q, want closed", state[closing.ID])
+	}
+	if state[other.ID] != "open" {
+		t.Fatalf("unrelated issue = %q, want open", state[other.ID])
 	}
 }

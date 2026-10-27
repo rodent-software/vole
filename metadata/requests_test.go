@@ -247,3 +247,120 @@ func TestMergedIsNotAGenericState(t *testing.T) {
 		t.Fatal("SetRequestState accepted merged")
 	}
 }
+
+// A request may name the issues it closes. The file is the record, so the ids have to
+// be full ones — a prefix that collides is exactly the mistake this format refuses.
+func TestClosesIsAFullIdList(t *testing.T) {
+	t.Parallel()
+	body := func(closes string) map[string]string {
+		return map[string]string{
+			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+				`title: "Land the retry"` + "\n" +
+				"state: open\n" +
+				"author: keenan\n" +
+				"base: main\n" +
+				"head: " + headSHA + "\n" +
+				closes +
+				"created: 2026-10-22T22:00:00Z\n" +
+				"---\n",
+		}
+	}
+	const issueA = "01M5JR2JK29KKMAA1T9MDNTRB5"
+	const issueB = "01M5JR2JK29KKMAA1T9MDNTRB6"
+
+	list, err := ParseRequests(body("closes:\n  - " + issueB + "\n  - " + issueA + "\n  - " + issueA + "\n"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Sorted and deduplicated, so two writers that link the same issues render the
+	// same file.
+	if got := strings.Join(list[0].Closes, ","); got != issueA+","+issueB {
+		t.Fatalf("closes = %s, want %s,%s", got, issueA, issueB)
+	}
+	for _, bad := range []string{"  - 01M5JR2\n", "  - not-an-id\n"} {
+		if _, err := ParseRequests(body("closes:\n" + bad)); err == nil {
+			t.Fatalf("closes entry %q was accepted", strings.TrimSpace(bad))
+		}
+	}
+}
+
+// The mark and the closures are one commit: a merge that cannot write both writes
+// neither, and an issue somebody else already closed is left alone.
+func TestMarkMergedClosesLinkedIssues(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := git.InitBare(root, "main"); err != nil {
+		t.Fatal(err)
+	}
+	g := git.Open(root)
+	tree, err := g.MkTree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := g.CommitTree(tree, "", "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(Ref, seed); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	linked, err := NewIssue("Linked", "", "keenan", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateIssue(g, linked, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	shut, err := NewIssue("Already closed", "", "keenan", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateIssue(g, shut, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetIssueState(g, shut.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	req, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Closes = []string{linked.ID, shut.ID}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	// A link to an issue that does not exist is refused when the request is written.
+	typo, err := NewRequest("Typo", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typo.Closes = []string{"01M5JR2JK29KKMAA1T9MDNTRBZ"}
+	if err := CreateRequest(g, typo, "keenan"); err == nil {
+		t.Fatal("a request closing a non-existent issue was written")
+	}
+
+	got, closed, err := MarkMerged(g, req.ID, headSHA, "reviewer", now)
+	if err != nil {
+		t.Fatalf("mark: %v", err)
+	}
+	if got.State != "merged" || got.MergedHead != headSHA {
+		t.Fatalf("request = %q/%q", got.State, got.MergedHead)
+	}
+	if len(closed) != 1 || closed[0] != linked.ID {
+		t.Fatalf("closed = %v, want [%s] — the already-closed issue is not rewritten", closed, linked.ID)
+	}
+	issues, err := LoadIssues(g, Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iss := range issues {
+		if iss.ID == linked.ID && iss.State != "closed" {
+			t.Fatalf("linked issue = %q, want closed", iss.State)
+		}
+	}
+	// Marking again is a no-op, so a retried landing does not re-close anything.
+	if _, again, err := MarkMerged(g, req.ID, headSHA, "reviewer", now); err != nil || len(again) != 0 {
+		t.Fatalf("second mark = %v, %v", again, err)
+	}
+}

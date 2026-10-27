@@ -15,7 +15,7 @@ import (
 func changeUsage() string {
 	return `usage: vole change <command> [options] [args]
 
-  new          --title <text> --base <branch> [--head <rev>] [-m <text> | -F <file>]
+  new          --title <text> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]
   list         [--state open|closed|all] [--format <fmt>]
   show         <id>
   comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
@@ -46,6 +46,7 @@ func cmdChange(args []string) error {
 		{long: "title", short: "t"},
 		{long: "base", short: "b"},
 		{long: "head", short: "H"},
+		{long: "closes"},
 		{long: "message", short: "m"},
 		{long: "file", short: "F"},
 		{long: "as"},
@@ -67,7 +68,7 @@ func cmdChange(args []string) error {
 		return nil
 	}
 	changeFlags := map[string][]string{
-		"new":          {"title", "base", "head", "message", "file", "remote", "no-push"},
+		"new":          {"title", "base", "head", "closes", "message", "file", "remote", "no-push"},
 		"comment":      {"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"},
 		"edit-comment": {"message", "file", "remote", "no-push"},
 		"rm-comment":   {"remote", "no-push"},
@@ -136,6 +137,10 @@ func cmdChange(args []string) error {
 		if err != nil {
 			return err
 		}
+		// A linked issue is a promise that landing this request closes it, so the ids
+		// are checked when the request is written rather than at the merge: a typo
+		// should fail while the author is still looking at the command.
+		r.Closes = closesFlag(f.all("closes"))
 		reapply := func() error { return metadata.CreateRequest(c.Repo, r, author) }
 		if err := reapply(); err != nil {
 			return err
@@ -144,6 +149,9 @@ func cmdChange(args []string) error {
 			return err
 		}
 		fmt.Printf("%s\t%s\t%s\t%s\n", r.ID, r.Base, format.ID(r.Head), r.Title)
+		for _, id := range r.Closes {
+			fmt.Fprintf(os.Stderr, "closes %s when merged\n", id)
+		}
 		if u := who.Page("requests", r.ID, ""); u != "" {
 			fmt.Fprintf(os.Stderr, "opened at %s\n", u)
 		}
@@ -426,4 +434,18 @@ func cmdChange(args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, changeUsage())
 	return usagef("unknown change subcommand %q", sub)
+}
+
+// closesFlag normalises --closes, which is repeatable and may also carry a
+// comma-separated list: both habits are common and neither is worth a second flag.
+func closesFlag(values []string) []string {
+	var out []string
+	for _, v := range values {
+		for _, id := range strings.Split(v, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
