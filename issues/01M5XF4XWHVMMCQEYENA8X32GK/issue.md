@@ -1,6 +1,6 @@
 ---
 title: "Add `vole change merge` and a web merge action that lands a request and marks it merged"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T01:21:13Z
 labels:
