@@ -127,22 +127,22 @@ img { max-width: 100%; }
   backdrop-filter: blur(8px);
 }
 
+/* The brand is the emblem alone. The link keeps an accessible name, so a mark with
+   no text beside it is still "Vole home" to a screen reader. */
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   color: var(--fg);
-  font-weight: 650;
-  letter-spacing: -0.01em;
 }
 .brand:hover { text-decoration: none; }
-/* The rodent emblem: a dark tile with a white face, so the mark reads the same
-   on the light and the dark theme without a second set of assets. */
+/* A dark tile with a white face, so the mark reads the same on the light and the
+   dark theme without a second set of assets. It sits inside the 46px bar with
+   room to breathe and stays within the 128px source at 4x. */
 .brand .mark {
   display: block;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
 }
 
 .topnav { display: flex; gap: 2px; }
