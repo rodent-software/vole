@@ -385,16 +385,21 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "this change request is not open", http.StatusBadRequest)
 		return
 	}
-	res, err := landing.Land(w.landGate(m, ctx.ACL, ctx.Name), id, ctx.Name, time.Now().UTC())
+	_, err = landing.Land(w.landGate(m, ctx.ACL, ctx.Name), id, ctx.Name, time.Now().UTC())
 	if err != nil {
-		// The gate's refusal is the answer, so it is shown as written: it names the
-		// missing approval, the failing check, or the conflicting path.
-		http.Error(rw, err.Error(), http.StatusConflict)
+		// The refusal is the answer, so it is shown as written: it names the missing
+		// approval, the failing check, or the conflicting path. It is shown *on the
+		// page* rather than as bare text, so the reader keeps the conflict block and
+		// the diff that explain it.
+		if htmxRequest(r) {
+			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			return
+		}
+		w.renderRequestPage(rw, r, err.Error(), http.StatusConflict)
 		return
 	}
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: merge left the request tree invalid: %v", problems)
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
-	_ = res
 }

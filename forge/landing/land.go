@@ -10,29 +10,41 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// Result describes one landing.
-type Result struct {
+// Plan is what a landing would do, worked out without moving anything.
+//
+// It exists so that the code which draws a merge control and the code which performs
+// a merge cannot disagree: a page that offers "Merge" for a change that conflicts is
+// the same bug as a button that hides a landing that would have worked, and both come
+// from asking a different question in each place. Plan is the answer to the one
+// question, and Land is the act of carrying it out.
+//
+// It is not entirely free of side effects: a non-fast-forward landing needs a merge
+// commit before the gate can be asked (the approval matches a commit whose parents
+// are the base tip and the approved head), so Plan writes one unreferenced commit
+// object. Nothing visible changes, and an object nobody points at is collected.
+type Plan struct {
 	Request *metadata.Request
-	// Base is the branch written, NewTip is the commit now on it and OldTip is what
-	// it replaced. They differ from the request's head when the landing needed a
-	// merge commit.
+	// Base is the branch that would move, OldTip what it is now, and Head the commit
+	// under review.
 	Base   string
 	OldTip string
-	NewTip string
-	// Approval is the request and approvers that authorised the landing. It is nil
-	// when the landing needed no approval (an unprotected branch, or an admin).
-	Approval *metadata.Merge
-	// FastForward is true when NewTip is the reviewed head itself, which is the
-	// usual case: nothing new was written, so the commit that passed CI is the
-	// commit that landed.
+	Head   string
+	// NewTip is the commit that would land: Head for a fast-forward, a merge commit
+	// otherwise. Empty when the plan cannot land.
+	NewTip      string
 	FastForward bool
-	// MergeCommit is true when a two-parent commit of the base tip and the reviewed
-	// head was written, which is the only other shape the gate accepts.
 	MergeCommit bool
-	// AlreadyLanded is true when the head was already in the base branch: a retry of
-	// a landing whose metadata write failed, or a request that was landed by pushing
-	// the branch before this command existed.
+	// AlreadyLanded is true when Head is already in OldTip: there is no ref to move,
+	// only the record to write. It is what a retry finds after a landing whose
+	// metadata write failed, and what a request landed by a push looks like.
 	AlreadyLanded bool
+	// Conflicts names the paths that conflict. A non-empty slice means the plan cannot
+	// land, and NewTip is empty. It is a reported outcome rather than an error so a
+	// page can style the paths instead of printing a sentence.
+	Conflicts []string
+	// Approval is the request and approvers that authorise the landing, nil when the
+	// branch needs no approval (unprotected, or the actor is an admin).
+	Approval *metadata.Merge
 }
 
 // ErrLandedUnmarked is returned when the branch moved but the request could not be
@@ -56,140 +68,140 @@ func (e *ErrLandedUnmarked) Unwrap() error { return e.Err }
 const attempts = 3
 
 // Land merges an open change request into its base branch and records that it
-// happened.
+// happened: Plan, then the ref move, then the mark.
 //
-// It moves the ref itself, so it does not run the pre-receive hook; g.Check is the
-// same gate the hook would have applied, asked in the same terms and answered in the
-// same words. A landing that the hook would refuse is refused here.
+// It moves the ref itself, so it does not run the pre-receive hook; Plan is the same
+// gate the hook would have applied, asked in the same terms and answered in the same
+// words. A landing the hook would refuse is refused here.
 //
-// The ref moves before the request is marked merged. If the process dies between
-// the two, the branch is correct and the request still looks open; running the same
+// The ref moves before the request is marked merged. If the process dies between the
+// two, the branch is correct and the request still looks open; running the same
 // command again finds the head already in the base and only writes the mark.
-func Land(g Gate, id, actor string, now time.Time) (*Result, error) {
+func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	var lastRace error
 	for attempt := 0; attempt < attempts; attempt++ {
-		res, done, err := landOnce(g, id, actor, now)
+		plan, err := Prepare(g, id, actor, now)
 		if err != nil {
-			return res, err
+			return plan, err
 		}
-		if done {
-			return res, nil
+		if len(plan.Conflicts) > 0 {
+			return plan, fmt.Errorf(
+				"%s does not merge into %s: %s conflict. Resolve it on the branch and push again",
+				format.SHA(plan.Head), plan.Base, strings.Join(plan.Conflicts, ", "))
 		}
-		lastRace = fmt.Errorf("%s moved while this landing was being prepared; try again", res.Base)
+		if plan.AlreadyLanded {
+			if plan.Request.State == "merged" && plan.Request.MergedHead != "" {
+				return plan, nil
+			}
+			if err := marked(g, id, plan.Head, actor, now); err != nil {
+				return plan, &ErrLandedUnmarked{NewTip: plan.OldTip, Err: err}
+			}
+			return plan, nil
+		}
+		ok, err := g.Repo.UpdateRefCAS(g.Ref(plan.Base), plan.NewTip, plan.OldTip)
+		if err != nil {
+			return plan, err
+		}
+		if !ok {
+			lastRace = fmt.Errorf("%s moved while this landing was being prepared; try again", plan.Base)
+			continue // another writer won; recompute against the new tip
+		}
+		if g.Audit != nil {
+			if plan.Approval != nil {
+				g.Audit(fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
+					g.Ref(plan.Base), plan.Approval.Request.ID,
+					format.SHA(plan.Approval.Request.Head), strings.Join(plan.Approval.Approvers, ",")))
+			} else {
+				g.Audit(fmt.Sprintf("merge %s by %s (head %s)", g.Ref(plan.Base), actor, format.SHA(plan.NewTip)))
+			}
+		}
+		if err := marked(g, id, plan.NewTip, actor, now); err != nil {
+			return plan, &ErrLandedUnmarked{NewTip: plan.NewTip, Err: err}
+		}
+		return plan, nil
 	}
 	return nil, lastRace
 }
 
-// landOnce is one attempt. done is false only when the compare-and-swap lost a race
-// with another writer.
-func landOnce(g Gate, id, actor string, now time.Time) (*Result, bool, error) {
+// Prepare works out what landing this request would do, and refuses the same things
+// Land refuses. It is what a page asks before it offers a merge control, and what Land
+// asks before it moves anything, so the two cannot disagree.
+func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	if g.Repo == nil {
-		return nil, false, errors.New("no repository to land in")
+		return nil, errors.New("no repository to land in")
 	}
 	req, err := metadata.GetRequest(g.Repo, id)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	branch := req.Base
-	ref := g.Ref(branch)
-	oldTip, err := g.Repo.RevParse(ref)
+	oldTip, err := g.Repo.RevParse(g.Ref(branch))
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if oldTip == "" {
-		return nil, false, fmt.Errorf("%s does not exist, so there is nothing to land into", ref)
+		return nil, fmt.Errorf("%s does not exist, so there is nothing to land into", g.Ref(branch))
 	}
 	if req.Head == "" {
-		return nil, false, fmt.Errorf("change request %s names no head commit", id)
+		return nil, fmt.Errorf("change request %s names no head commit", id)
 	}
 	head, err := g.Repo.RevParse(req.Head)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if head == "" {
-		return nil, false, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"change request %s names head %s, which is not in this repository; push the branch again",
 			id, format.SHA(req.Head))
 	}
-	res := &Result{Request: req, Base: branch, OldTip: oldTip, NewTip: head}
+	plan := &Plan{Request: req, Base: branch, OldTip: oldTip, Head: head, NewTip: head}
 	if req.State == "closed" {
-		return res, false, fmt.Errorf("change request %s is closed; reopen it before merging", id)
+		return plan, fmt.Errorf("change request %s is closed; reopen it before merging", id)
 	}
 
-	// Already in the base branch: nothing to merge, only the record to write. This is
-	// the retry path after the branch moved and the mark did not, and the path for a
-	// request whose branch was landed by a push.
+	// Already in the base branch: nothing to merge, only the record to write.
 	if landed, err := g.Repo.IsAncestor(head, oldTip); err != nil {
-		return res, false, err
+		return plan, err
 	} else if landed {
-		res.AlreadyLanded = true
-		res.NewTip = oldTip
-		if req.State == "merged" && req.MergedHead != "" {
-			return res, true, nil
-		}
-		if err := marked(g, id, head, actor, now); err != nil {
-			return res, false, &ErrLandedUnmarked{NewTip: oldTip, Err: err}
-		}
-		return res, true, nil
+		plan.AlreadyLanded = true
+		plan.NewTip = oldTip
+		return plan, nil
 	}
 
-	// Fast-forward when the base is an ancestor of the reviewed head: the commit that
-	// passed CI is then exactly the commit that lands, which is the property worth
-	// keeping. Otherwise a two-parent merge commit, the only other shape the gate
-	// accepts, so the reviewed head is still one of its parents.
 	ff, err := g.Repo.IsAncestor(oldTip, head)
 	if err != nil {
-		return res, false, err
+		return plan, err
 	}
-	newTip := head
 	if ff {
-		res.FastForward = true
+		// The commit that passed CI is the commit that lands.
+		plan.FastForward = true
 	} else {
 		tree, conflicts, err := g.Repo.MergeTree(oldTip, head)
 		if err != nil {
-			return res, false, err
+			return plan, err
 		}
 		if len(conflicts) > 0 {
-			return res, false, fmt.Errorf(
-				"%s does not merge into %s: %s conflict. Resolve it on the branch and push again",
-				format.SHA(head), branch, strings.Join(conflicts, ", "))
+			plan.Conflicts = conflicts
+			plan.NewTip = ""
+			return plan, nil
 		}
 		commit, err := g.Repo.CommitMergeTree(tree, []string{oldTip, head},
 			fmt.Sprintf("Merge change request %s: %s", req.ID, req.Title), actor)
 		if err != nil {
-			return res, false, err
+			return plan, err
 		}
-		newTip = commit
-		res.MergeCommit = true
+		plan.MergeCommit = true
+		plan.NewTip = commit
 	}
-	res.NewTip = newTip
 
 	// The same question the hook would have asked of a push of this commit.
-	merge, err := g.Check(branch, newTip, oldTip)
+	merge, err := g.Check(branch, plan.NewTip, oldTip)
 	if err != nil {
-		return res, false, err
+		plan.NewTip = ""
+		return plan, err
 	}
-	res.Approval = merge
-
-	ok, err := g.Repo.UpdateRefCAS(ref, newTip, oldTip)
-	if err != nil {
-		return res, false, err
-	}
-	if !ok {
-		return res, false, nil // another writer won; the caller retries
-	}
-	if g.Audit != nil {
-		if merge != nil {
-			g.Audit(fmt.Sprintf("merge %s via request %s (head %s) approved by %s",
-				ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ",")))
-		} else {
-			g.Audit(fmt.Sprintf("merge %s by %s (head %s)", ref, actor, format.SHA(newTip)))
-		}
-	}
-	if err := marked(g, id, newTip, actor, now); err != nil {
-		return res, false, &ErrLandedUnmarked{NewTip: newTip, Err: err}
-	}
-	return res, true, nil
+	plan.Approval = merge
+	return plan, nil
 }
 
 // marked writes the merged state and turns a validation problem into an error, so a

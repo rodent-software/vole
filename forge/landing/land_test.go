@@ -297,3 +297,81 @@ func TestLandRefusesAClosedRequest(t *testing.T) {
 		t.Fatal("landed a closed request")
 	}
 }
+
+// Prepare is what the page asks before drawing a merge control, so it has to report a
+// conflict rather than only refusing one: the control is drawn from the plan, and the
+// paths are what the "What would land" section shows.
+func TestPrepareReportsConflictsWithoutMovingAnything(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "branch\n", "branch edit")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	moved := f.commit(base, "readme.md", "base edit\n", "base edit")
+	if err := f.g.UpdateRef("refs/heads/main", moved); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := Prepare(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if len(plan.Conflicts) == 0 || plan.Conflicts[0] != "readme.md" {
+		t.Fatalf("conflicts = %v, want [readme.md]", plan.Conflicts)
+	}
+	if plan.NewTip != "" {
+		t.Fatalf("NewTip = %s, want empty when the plan cannot land", plan.NewTip)
+	}
+	if tip, _ := f.g.RevParse("refs/heads/main"); tip != moved {
+		t.Fatalf("main = %s, want the untouched %s", tip, moved)
+	}
+}
+
+// A clean non-fast-forward lands with a merge commit, and the plan says so before
+// anything moves — the same answer the write then carries out.
+func TestPrepareDescribesAMergeCommit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "topic.md", "topic\n", "branch")
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	moved := f.commit(base, "other.md", "other\n", "landed first")
+	if err := f.g.UpdateRef("refs/heads/main", moved); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := Prepare(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if !plan.MergeCommit || len(plan.Conflicts) > 0 || plan.NewTip == "" {
+		t.Fatalf("plan = merge %t conflicts %v tip %q, want a merge commit", plan.MergeCommit, plan.Conflicts, plan.NewTip)
+	}
+	parents, err := f.g.CommitParents(plan.NewTip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parents) != 2 || parents[0] != moved || parents[1] != head {
+		t.Fatalf("parents = %v, want [%s %s]", parents, moved, head)
+	}
+	// Preparing wrote an unreferenced commit and moved nothing.
+	if tip, _ := f.g.RevParse("refs/heads/main"); tip != moved {
+		t.Fatalf("main = %s, want the untouched %s", tip, moved)
+	}
+	// The plan the write carries out is the same one: same tip, same shape.
+	res, err := Land(f.gate("reviewer", access.Maintain), id, "reviewer", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	if res.NewTip != plan.NewTip {
+		t.Fatalf("landed %s but the plan said %s", res.NewTip, plan.NewTip)
+	}
+}

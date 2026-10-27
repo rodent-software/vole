@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -119,12 +121,16 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	var mergeable bool
 	var mergeBlocked string
 	if req.Open() && canMerge(acl, who) {
-		gate := w.landGate(m, acl, who)
-		if tip, _ := m.Git().RevParse("refs/heads/" + req.Base); tip == "" {
-			mergeBlocked = "The base branch " + req.Base + " does not exist."
-		} else if _, err := gate.Check(req.Base, req.Head, tip); err != nil {
+		// Prepare is what Land runs, so the control and the write agree about
+		// approvals, checks and conflicts. A conflict is already called out with its
+		// paths by the "What would land" block, so it does not repeat a sentence here.
+		plan, err := landing.Prepare(w.landGate(m, acl, who), req.ID, who, time.Now().UTC())
+		switch {
+		case err != nil:
 			mergeBlocked = err.Error()
-		} else {
+		case len(plan.Conflicts) > 0:
+			mergeBlocked = "" // the "What would land" block already names the paths
+		default:
 			mergeable = true
 		}
 	}
@@ -207,6 +213,14 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 }
 
 func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
+	w.renderRequestPage(rw, r, "", http.StatusOK)
+}
+
+// renderRequestPage is the request page, optionally with a message at the top and a
+// status of its own. A write that is refused for a reason the page can explain
+// re-renders here rather than answering with bare text: the reader keeps the review,
+// the conflict block and the controls, and the message sits beside them.
+func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg string, status int) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return
@@ -238,7 +252,7 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, "")
+	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg)
 	w.render(rw, "request", requestPageView{
 		requestSidebarView: sidebar,
 		Tab:                "conversation",
@@ -252,7 +266,7 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 		Thread:             w.requestThreadFrom(r, m, req, commentTargetFromQuery(r), "", comments),
 		Conflicts:          conflicts,
 		MergeChecked:       mergeChecked,
-	}, 0)
+	}, status)
 }
 
 // requestDiff computes the three-dot patch for a change and answers whether it
