@@ -478,3 +478,72 @@ func loadFrom(files map[string][]byte, id string) (*Request, error) {
 	}
 	return nil, fmt.Errorf("requests: no request %s", id)
 }
+
+// SetRequestCloses replaces the issues a request promises to close. An open request is
+// the only thing that can land, so it is the only thing whose links are worth
+// changing: a merged request's list is a record of what the merge did, and a closed
+// one is not going to run.
+//
+// The ids are checked against the issues tree here as well as at creation, because a
+// request may be linked long after it was opened, and a typo at that point would
+// otherwise surface as an issue that quietly never closes.
+func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*Request, error) {
+	closes, problems := parseCloses(closes, "request")
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
+	}
+	if len(closes) > 0 {
+		issues, err := LoadIssues(g, Ref)
+		if err != nil {
+			return nil, err
+		}
+		known := make(map[string]bool, len(issues))
+		for _, iss := range issues {
+			known[iss.ID] = true
+		}
+		for _, want := range closes {
+			if !known[want] {
+				return nil, fmt.Errorf("requests: closes %s, and there is no such issue", want)
+			}
+		}
+	}
+	var out *Request
+	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so its links cannot change", id, r.State)
+		}
+		if equalStrings(r.Closes, closes) {
+			out = r
+			return ErrNoChange
+		}
+		r.Closes = closes
+		raw, err := renderRequest(r)
+		if err != nil {
+			return err
+		}
+		files[base+requestName] = raw
+		out = r
+		return nil
+	}, fmt.Sprintf("request: %s closes %d issue(s)", id, len(closes)), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	return out, err
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

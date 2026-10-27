@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ func changeUsage() string {
   comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
   edit-comment <id> <comment-id> [-m <text> | -F <file>]
   rm-comment   <id> <comment-id>
-  update       <id> [--head <rev>]
+  update       <id> [--head <rev>] [--closes <issue>]... [--no-closes]
   approve      <id> [--as <account>]
   merge        <id>
   close|reopen <id>
@@ -58,6 +59,7 @@ func cmdChange(args []string) error {
 		{long: "remote"},
 		{long: "format"},
 		{long: "no-push", boolean: true},
+		{long: "no-closes", boolean: true},
 	}
 	f, err := parseFlags(args[1:], specs...)
 	if err != nil {
@@ -74,7 +76,7 @@ func cmdChange(args []string) error {
 		"rm-comment":   {"remote", "no-push"},
 		"list":         {"state", "format", "remote"},
 		"show":         {"remote"},
-		"update":       {"head", "remote", "no-push"},
+		"update":       {"head", "closes", "no-closes", "remote", "no-push"},
 		"approve":      {"as", "remote", "no-push"},
 		"merge":        {"remote"},
 		"close":        {"remote", "no-push"},
@@ -335,33 +337,61 @@ func cmdChange(args []string) error {
 
 	case "update":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole change update <id> [--head <rev>]")
+			return usagef("usage: vole change update <id> [--head <rev>] [--closes <issue>]... [--no-closes]")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
 		head := r.Head
+		headMoved := false
 		if v := f.one("head"); v != "" {
 			head, err = client.ResolveHead(c, v)
 			if err != nil {
 				return err
 			}
+			headMoved = head != r.Head
 		}
-		if head == r.Head {
-			return usagef("nothing to update: pass --head <rev>")
+		// A link can be added or corrected long after a request was opened, which is
+		// the case that made prose references useless: the issue is discovered later.
+		linksChanged := false
+		closes := r.Closes
+		switch {
+		case f.has("no-closes") && f.given("closes"):
+			return usagef("--closes and --no-closes say different things")
+		case f.has("no-closes"):
+			closes, linksChanged = nil, len(r.Closes) > 0
+		case f.given("closes"):
+			closes = closesFlag(f.all("closes"))
+			linksChanged = !equalIDs(closes, r.Closes)
+		}
+		if !headMoved && !linksChanged {
+			return usagef("nothing to update: pass --head <rev> or --closes <issue>")
 		}
 		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
-			out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, author)
+			out = r
+			if linksChanged {
+				if out, uerr = metadata.SetRequestCloses(c.Repo, r.ID, closes, author); uerr != nil {
+					return uerr
+				}
+			}
+			if headMoved {
+				out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, author)
+			}
 			return uerr
 		}
 		if err := reapply(); err != nil {
 			return err
 		}
 		fmt.Printf("%s\t%s\t%s\n", out.ID, format.ID(out.Head), out.Title)
-		fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
+		for _, id := range out.Closes {
+			fmt.Fprintf(os.Stderr, "closes %s when merged\n", id)
+		}
+		if headMoved {
+			fmt.Fprintf(os.Stderr, "note: existing approvals named the old head and no longer apply\n")
+		}
 		return c.CommitAndPush(noPush, reapply)
 
 	case "merge":
@@ -448,4 +478,22 @@ func closesFlag(values []string) []string {
 		}
 	}
 	return out
+}
+
+// equalIDs compares two id lists as sets after normalisation, which is what deciding
+// "did the links change" needs: order and duplicates are not edits.
+func equalIDs(a, b []string) bool {
+	norm := func(in []string) string {
+		seen := map[string]bool{}
+		out := make([]string, 0, len(in))
+		for _, v := range in {
+			if v = strings.TrimSpace(v); v != "" && !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+		sort.Strings(out)
+		return strings.Join(out, ",")
+	}
+	return norm(a) == norm(b)
 }

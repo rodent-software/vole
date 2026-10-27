@@ -364,3 +364,70 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 		t.Fatalf("second mark = %v, %v", again, err)
 	}
 }
+
+// A link is often discovered after a request is opened, so it can be set later. The
+// same rules apply: a full id, an issue that exists, and only while the request can
+// still land.
+func TestSetRequestClosesEditsAnOpenRequest(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := git.InitBare(root, "main"); err != nil {
+		t.Fatal(err)
+	}
+	g := git.Open(root)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	seed, err := g.CommitTree(mustTree(t, g), "", "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(Ref, seed); err != nil {
+		t.Fatal(err)
+	}
+	iss, err := NewIssue("Later", "", "keenan", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateIssue(g, iss, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	req, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := SetRequestCloses(g, req.ID, []string{iss.ID}, "keenan")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if len(got.Closes) != 1 || got.Closes[0] != iss.ID {
+		t.Fatalf("closes = %v, want [%s]", got.Closes, iss.ID)
+	}
+	// A second call with the same set is not an edit, so the branch does not move.
+	if _, err := SetRequestCloses(g, req.ID, []string{iss.ID}, "keenan"); err != nil {
+		t.Fatalf("re-link: %v", err)
+	}
+	for _, bad := range [][]string{{"01M5JR2JK29KKMAA1T9MDNTRBZ"}, {"short"}} {
+		if _, err := SetRequestCloses(g, req.ID, bad, "keenan"); err == nil {
+			t.Fatalf("closes %v was accepted", bad)
+		}
+	}
+	// Once merged, the list is a record of what happened, not a setting.
+	if _, _, err := MarkMerged(g, req.ID, headSHA, "reviewer", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestCloses(g, req.ID, nil, "keenan"); err == nil {
+		t.Fatal("a merged request's links were changed")
+	}
+}
+
+func mustTree(t *testing.T, g *git.Repo) string {
+	t.Helper()
+	tree, err := g.MkTree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
