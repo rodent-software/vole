@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -39,6 +40,14 @@ const (
 	LastSeenEvery = 5 * time.Minute
 
 	tokenBytes = 32
+	// maxTokenBytes bounds a submitted cookie value. A token is exactly 43 base64
+	// characters; the margin is for a future longer token, not for a client, and
+	// anything past it is refused before it is hashed or looked up.
+	maxTokenBytes = 64
+	// maxUserAgentBytes bounds the stored User-Agent. It is client-supplied and
+	// shown to an operator on the account page, so it is a display field with a
+	// length an attacker chooses unless it is cut.
+	maxUserAgentBytes = 256
 )
 
 var (
@@ -133,6 +142,7 @@ func (s *Store) Create(name string, credentialID []byte, userAgent string) (*Ses
 	if err != nil {
 		return nil, err
 	}
+	userAgent = truncateBytes(userAgent, maxUserAgentBytes)
 	now := s.now()
 	expires := now.Add(s.absolute())
 	sess := &Session{
@@ -177,7 +187,7 @@ SELECT ?, name, ?, ?, ?, ?, ? FROM users WHERE name=? AND status='active'`,
 // per LastSeenEvery.
 func (s *Store) Lookup(token string) (*Session, error) {
 	token = trimToken(token)
-	if token == "" {
+	if !validToken(token) {
 		return nil, ErrNoSession
 	}
 	now := s.now()
@@ -227,7 +237,7 @@ WHERE s.token_hash = ?`, hashToken(token)).
 // error, and an unknown token reveals nothing.
 func (s *Store) Revoke(token string) error {
 	token = trimToken(token)
-	if token == "" {
+	if !validToken(token) {
 		return nil
 	}
 	var name string
@@ -412,6 +422,37 @@ func credentialDetail(id []byte) string {
 		return ""
 	}
 	return credentialIDDB(id)
+}
+
+// validToken reports whether a cookie value could be a session token at all. The
+// length check is the point: a value that is not the shape this store issues is
+// rejected before it is hashed or queried, so an oversized cookie cannot make the
+// server work for it.
+func validToken(token string) bool {
+	if token == "" || len(token) > maxTokenBytes {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// truncateBytes cuts s to at most n bytes without splitting a rune.
+func truncateBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func trimToken(s string) string {

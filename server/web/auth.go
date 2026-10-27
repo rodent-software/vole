@@ -135,7 +135,7 @@ func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 // cleared rather than left to be retried on every page.
 func (w *Web) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		w.securityHeaders(rw)
+		w.securityHeaders(rw, r)
 		if w.Sessions != nil {
 			sess, cookieName := w.sessionFromCookie(r)
 			if sess != nil {
@@ -165,7 +165,7 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			if w.Logger != nil {
-				w.Logger("panic %s %s: %v", r.Method, r.URL.Path, v)
+				w.Logger("panic %s %s: %v", r.Method, loggablePath(r.URL.Path), v)
 			}
 			if sw.wroteHeader {
 				// The reply is already partial; let net/http close the connection
@@ -340,15 +340,44 @@ func splitHostPort(addr string) (host, port string) {
 	return addr, ""
 }
 
-func (w *Web) securityHeaders(rw http.ResponseWriter) {
+func (w *Web) securityHeaders(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	rw.Header().Set("X-Frame-Options", "DENY")
 	rw.Header().Set("Referrer-Policy", "same-origin")
 	rw.Header().Set("Content-Security-Policy",
 		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	if w.Auth != nil && w.Auth.Enabled() {
+	// HSTS belongs to the transport, not to passkeys: an instance behind a TLS
+	// proxy with no browser sign-in is just as much an HTTPS instance, and a
+	// browser that learns that here cannot be downgraded later.
+	if w.servesHTTPS(r) {
 		rw.Header().Set("Strict-Transport-Security", "max-age=31536000")
 	}
+}
+
+// servesHTTPS reports whether browsers reach this instance over TLS: either this
+// request arrived over it, or the canonical URL says a proxy terminates it. The
+// configured https_addr is deliberately not enough on its own, because the same
+// process may be answering ACME challenges on plain HTTP.
+func (w *Web) servesHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if w.Cfg == nil {
+		return false
+	}
+	if u, err := config.ParsePublicURL(w.Cfg.PublicURL); err == nil && u != nil {
+		return u.Scheme == "https"
+	}
+	return false
+}
+
+// noStore marks a page that must not be kept anywhere: an enrollment link, a
+// sign-in form, an account page. The referrer is dropped as well, because the
+// page's URL may itself be a secret a click would carry to somebody else.
+func (w *Web) noStore(rw http.ResponseWriter) {
+	rw.Header().Set("Cache-Control", "no-store")
+	rw.Header().Set("Pragma", "no-cache")
+	rw.Header().Set("Referrer-Policy", "no-referrer")
 }
 
 func (w *Web) enabled() bool { return w.Auth != nil && w.Auth.Enabled() }
@@ -441,15 +470,27 @@ func (w *Web) clearCookieFor(rw http.ResponseWriter, name string, secure bool) {
 	})
 }
 
+// checkCSRF is the JSON endpoints' check: the token must arrive in the
+// X-Vole-CSRF header. It never parses the body, so a handler that has not bounded
+// the request cannot be made to parse one here.
 func (w *Web) checkCSRF(r *http.Request) bool {
-	pr := w.principal(r)
-	if pr == nil || pr.session == nil || pr.session.CSRF == "" {
-		return false
-	}
+	return w.csrfToken(r, r.Header.Get("X-Vole-CSRF"))
+}
+
+// csrfOK is the form endpoints' check: the header, or the csrf field of a body
+// that readForm has already bounded and parsed.
+func (w *Web) csrfOK(r *http.Request) bool {
 	got := r.Header.Get("X-Vole-CSRF")
 	if got == "" {
-		_ = r.ParseForm()
 		got = r.PostFormValue("csrf")
+	}
+	return w.csrfToken(r, got)
+}
+
+func (w *Web) csrfToken(r *http.Request, got string) bool {
+	pr := w.principal(r)
+	if pr == nil || pr.session == nil || pr.session.CSRF == "" || got == "" {
+		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(got), []byte(pr.session.CSRF)) == 1
 }
@@ -494,6 +535,13 @@ type ceremony struct {
 	Expires     time.Time
 }
 
+// maxCeremonies bounds the in-flight ceremony map. Without a bound the map is
+// memory an anonymous client can grow: each begin is a few hundred bytes, and a
+// client that never finishes one never releases it. Five minutes of TTL and a cap
+// mean the store is a fixed-size window, and a begin past the cap is refused
+// rather than accepted into an unbounded table.
+const maxCeremonies = 4096
+
 type ceremonyStore struct {
 	mu sync.Mutex
 	m  map[string]ceremony
@@ -508,12 +556,18 @@ func (s *ceremonyStore) put(c ceremony) (string, error) {
 	}
 	key := base64.RawURLEncoding.EncodeToString(id)
 	c.Expires = time.Now().UTC().Add(ceremonyTTL)
+	now := time.Now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Sweep on every put: expired ceremonies are dropped the moment they are no
+	// longer usable, so a slow client cannot keep the table full.
 	for k, v := range s.m {
-		if time.Now().UTC().After(v.Expires) {
+		if now.After(v.Expires) {
 			delete(s.m, k)
 		}
+	}
+	if len(s.m) >= maxCeremonies {
+		return "", fmt.Errorf("too many sign-in attempts in progress; try again in a few minutes")
 	}
 	s.m[key] = c
 	return key, nil

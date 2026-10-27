@@ -65,7 +65,10 @@ func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string)
 }
 
 func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *identity.Invite) adminInviteView {
-	link := "/invite/" + inv.Token
+	// The token is in the fragment, so it is not sent to the server, not written to
+	// an access log in front of it, and not carried in a Referer when the page
+	// links anywhere.
+	link := "/invite#" + inv.Token
 	if base := w.Cfg.BaseURL(); base != "" {
 		link = base + link
 	}
@@ -112,7 +115,7 @@ func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
 		return
 	}
-	rw.Header().Set("Cache-Control", "no-store")
+	w.noStore(rw)
 	w.render(rw, "admin_invite", w.adminInviteView(r, acct, inv), 0)
 }
 
@@ -171,7 +174,7 @@ func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	rw.Header().Set("Cache-Control", "no-store")
+	w.noStore(rw)
 	w.render(rw, "admin_invite", w.adminInviteView(r, acct, inv), 0)
 }
 

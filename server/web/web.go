@@ -15,6 +15,7 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,6 +67,9 @@ type Web struct {
 
 	// statusCache holds the last filesystem walk shown on the status page.
 	statusCache statusCache
+
+	// limits bounds the authentication ceremonies; see ratelimit.go.
+	limits authLimits
 }
 
 func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Store, cfg *config.Config) (*Web, error) {
@@ -75,7 +79,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	}
 	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg,
 		Auth: auth, Ceremonies: newCeremonyStore(), Started: time.Now().UTC(),
-		sem: make(chan struct{}, archiveConc)}
+		sem: make(chan struct{}, archiveConc), limits: newAuthLimits()}
 	// The templates are parsed after the Web exists because two of the functions
 	// they call (who, nav) read the roster through the Web: metadata files carry
 	// account names, and a page should show the account name for either.
@@ -123,11 +127,22 @@ func (w *Web) notFound(rw http.ResponseWriter, r *http.Request) {
 // NotFoundPage is the catch-all route. It uses the same view as every other 404.
 func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) { w.notFound(rw, r) }
 
+// loggablePath is a request path with any secret in it removed. An enrollment
+// link used to carry its token as a path segment, and a log is read by far more
+// people than a link is sent to; a client following an old link must not be able
+// to put that secret in the log by making the page fail.
+func loggablePath(p string) string {
+	if strings.HasPrefix(p, "/invite/") {
+		return "/invite/[redacted]"
+	}
+	return p
+}
+
 // serverError is the styled 500. The detail goes to the log rather than the
 // page: a store path or a stack trace is not something a browser should learn.
 func (w *Web) serverError(rw http.ResponseWriter, r *http.Request, detail string) {
 	if detail != "" && w.Logger != nil {
-		w.Logger("server error %s %s: %s", r.Method, r.URL.Path, detail)
+		w.Logger("server error %s %s: %s", r.Method, loggablePath(r.URL.Path), detail)
 	}
 	w.render(rw, "servererror", struct {
 		Page

@@ -37,14 +37,17 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("enrollment page cache header = %q", resp.Header.Get("Cache-Control"))
 	}
-	idx := strings.Index(body, "/invite/")
+	idx := strings.Index(body, "/invite#")
 	if idx < 0 {
 		t.Fatalf("enrollment page has no link:\n%s", body)
 	}
-	rest := body[idx+len("/invite/"):]
+	rest := body[idx+len("/invite#"):]
 	token := rest[:strings.IndexAny(rest, "<\" ")]
-	if resp, page := f.browserGet(t, "/invite/"+token, ""); resp.StatusCode != 200 || !strings.Contains(page, "newbie") {
-		t.Fatalf("enrollment link = %d:\n%s", resp.StatusCode, page)
+	if token == "" {
+		t.Fatal("enrollment link carries no token")
+	}
+	if resp, page := f.browserGet(t, "/invite", ""); resp.StatusCode != 200 || !strings.Contains(page, "Create a passkey") {
+		t.Fatalf("enrollment page = %d:\n%s", resp.StatusCode, page)
 	}
 
 	acct, err := f.srv.Identity.Find("newbie")

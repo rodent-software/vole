@@ -93,13 +93,15 @@ func (w *Web) beginAdminPost(rw http.ResponseWriter, r *http.Request, maxBody in
 // readForm applies the two checks every write makes on its own body and parses
 // it. It runs after the caller has established who is posting.
 func (w *Web) readForm(rw http.ResponseWriter, r *http.Request, maxBody int64) bool {
+	// The bound comes before the parse, so the CSRF check below can read the form
+	// value without a client deciding how much of it there is.
 	r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return false
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(rw, "cannot read the form", http.StatusBadRequest)
+		return false
+	}
+	if !w.csrfOK(r) {
+		http.Error(rw, "bad request", http.StatusForbidden)
 		return false
 	}
 	return true

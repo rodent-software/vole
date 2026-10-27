@@ -54,7 +54,7 @@ func stdinIsTerminal() bool {
 
 func printInvite(baseURL string, inv *identity.Invite) {
 	if baseURL != "" {
-		fmt.Printf("enrollment: %s/invite/%s\n", baseURL, inv.Token)
+		fmt.Printf("enrollment: %s/invite#%s\n", baseURL, inv.Token)
 	} else {
 		fmt.Printf("enrollment token: %s (set public_url in vole.toml to print a link)\n", inv.Token)
 	}

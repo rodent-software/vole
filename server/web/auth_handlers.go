@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 // LoginPage renders the passkey form. When public_url is not HTTPS the page
 // explains the missing configuration instead of pretending login works.
 func (w *Web) LoginPage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	next := safeNext(r.URL.Query().Get("next"))
 	w.render(rw, "login", struct {
 		Page
@@ -34,39 +36,33 @@ func (w *Web) LoginPage(rw http.ResponseWriter, r *http.Request) {
 	}, 0)
 }
 
-// InvitePage shows whose account an enrollment link belongs to. The link is
-// validated here but not consumed; consuming happens only after the authenticator
-// has produced a credential.
+// InvitePage is the enrollment page. The token is in the URL fragment, which the
+// browser never sends anywhere: it is read by the page's script and posted to
+// InviteBegin, so the link itself does not put a one-time credential into this
+// instance's logs, a proxy's access log, or the Referer of anything the page
+// loads. The page therefore renders the same thing whether or not the token is
+// valid; the answer comes from InviteBegin, which is where the ceremony starts.
 func (w *Web) InvitePage(rw http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	acct, err := w.Ident.InviteAccount(token)
-	if err != nil {
-		w.render(rw, "invite", struct {
-			Page
-			Token   string
-			Account *identity.Account
-			Enabled bool
-			Reason  string
-		}{
-			Page:    w.page(r, "Enrollment link"),
-			Enabled: w.enabled(),
-			Reason:  authReason(w.Auth),
-		}, http.StatusNotFound)
-		return
-	}
+	w.noStore(rw)
 	w.render(rw, "invite", struct {
 		Page
-		Token   string
-		Account *identity.Account
 		Enabled bool
 		Reason  string
 	}{
-		Page:    w.page(r, "Join "+acct.Name),
-		Token:   token,
-		Account: acct,
+		Page:    w.page(r, "Enrollment link"),
 		Enabled: w.enabled(),
 		Reason:  authReason(w.Auth),
 	}, 0)
+}
+
+// LegacyInvitePage moves a link in the old /invite/<token> shape into the fragment
+// and sends the browser to the page. The token in the request path is the reason
+// the shape changed; this keeps links that were already sent working, and the
+// instance's own logs redact the path either way.
+func (w *Web) LegacyInvitePage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	token := r.PathValue("token")
+	http.Redirect(rw, r, "/invite#"+url.PathEscape(token), http.StatusSeeOther)
 }
 
 func authReason(a *Auth) string {
@@ -88,8 +84,12 @@ func safeNext(next string) string {
 }
 
 func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	if !w.enabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.beginAddress, "login:"+w.clientAddress(r)) {
 		return
 	}
 	var body struct {
@@ -99,29 +99,61 @@ func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}
-	acct, err := w.Ident.Find(strings.TrimSpace(body.Username))
+	name := strings.TrimSpace(body.Username)
+	if !w.limit(rw, r, w.limits.beginAccount, "login:"+name) {
+		return
+	}
+	acct, err := w.Ident.Find(name)
 	if err != nil || !acct.Active() {
-		writeJSONError(rw, http.StatusUnauthorized, "no passkey is available for that account")
+		w.beginDecoyLogin(rw, name)
 		return
 	}
 	user, err := w.waUser(acct)
 	if err != nil || len(user.creds) == 0 {
-		writeJSONError(rw, http.StatusUnauthorized, "no passkey is available for that account")
+		w.beginDecoyLogin(rw, name)
 		return
 	}
+	w.beginLoginCeremony(rw, user, acct.Name)
+}
+
+// beginDecoyLogin answers a sign-in for an account that does not exist, is
+// retired, or has no passkey with the same shape a real one gets: an ordinary
+// assertion request naming one credential that will not be found. WebAuthn itself
+// cannot tell "no such account" from "no matching credential", and neither may
+// this endpoint, or it becomes a way to ask whether somebody has an account here.
+func (w *Web) beginDecoyLogin(rw http.ResponseWriter, name string) {
+	decoy := make([]byte, 32)
+	if _, err := rand.Read(decoy); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot begin sign-in")
+		return
+	}
+	user := &waUser{
+		account: &identity.Account{Name: name, Status: "active"},
+		creds:   []webauthn.Credential{{ID: decoy}},
+	}
+	w.beginLoginCeremony(rw, user, name)
+}
+
+func (w *Web) beginLoginCeremony(rw http.ResponseWriter, user *waUser, name string) {
 	assertion, data, err := w.Auth.WA.BeginLogin(user)
 	if err != nil {
-		writeJSONError(rw, http.StatusBadRequest, "cannot begin login: "+err.Error())
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin sign-in")
 		return
 	}
-	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data, Name: acct.Name}, assertion); err != nil {
-		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
+	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data, Name: name}, assertion); err != nil {
+		w.Logger("auth: cannot store a login ceremony: %v", err)
+		writeJSONError(rw, http.StatusServiceUnavailable,
+			"too many sign-in attempts in progress; try again in a few minutes")
 	}
 }
 
 func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	if !w.enabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.finish, "login:"+w.clientAddress(r)) {
 		return
 	}
 	c, ok := w.takeCeremony(rw, r)
@@ -147,6 +179,18 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
 		return
 	}
+	// A passkey's signature counter only goes up. If it did not, two copies of the
+	// key exist and one of them may not be the account holder's, so the sign-in is
+	// refused rather than answered with a session either copy could have asked for.
+	// The ceremony has already proved possession, which is why this is an audited
+	// event rather than a silent 401.
+	if cred.Authenticator.CloneWarning {
+		w.audit("auth.clone-warning", acct.Name, acct.Name,
+			"the passkey's signature counter did not advance; sign-in refused")
+		writeJSONError(rw, http.StatusUnauthorized,
+			"this passkey looks copied: its signature counter did not advance. Ask an instance admin to review it.")
+		return
+	}
 	if err := w.Ident.UpdateCredential(cred.ID, cred.Authenticator.SignCount, time.Now().UTC()); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot update the passkey")
 		return
@@ -161,8 +205,12 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	if !w.enabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.beginAddress, "invite:"+w.clientAddress(r)) {
 		return
 	}
 	var body struct {
@@ -198,8 +246,12 @@ func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	if !w.enabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.finish, "invite:"+w.clientAddress(r)) {
 		return
 	}
 	c, ok := w.takeCeremony(rw, r)
@@ -243,6 +295,7 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 // registration. There is no half-open state where a page loads but the POST is
 // refused for a different reason.
 func (w *Web) RegisterPage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	if !w.registrationEnabled() {
 		w.notFound(rw, r)
 		return
@@ -268,6 +321,10 @@ func (w *Web) registrationRole() (access.Role, error) {
 }
 
 func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	if !w.limit(rw, r, w.limits.register, "register:"+w.clientAddress(r)) {
+		return
+	}
 	if !w.registrationEnabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, "open registration is disabled")
 		return
@@ -309,6 +366,10 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	if !w.limit(rw, r, w.limits.register, "register:"+w.clientAddress(r)) {
+		return
+	}
 	if !w.registrationEnabled() {
 		writeJSONError(rw, http.StatusServiceUnavailable, "open registration is disabled")
 		return
@@ -348,9 +409,19 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
-	if !w.checkCSRF(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
-		return
+	// Signing out carries only a CSRF field, so the body is bounded before
+	// anything parses it. A client with no session has nothing to sign out of and
+	// gets the same answer as a successful one.
+	if pr := w.principal(r); pr != nil {
+		r.Body = http.MaxBytesReader(rw, r.Body, maxTinyForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(rw, "cannot read the form", http.StatusBadRequest)
+			return
+		}
+		if !w.csrfOK(r) {
+			http.Error(rw, "bad request", http.StatusForbidden)
+			return
+		}
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" && w.Sessions != nil {
 		_ = w.Sessions.Revoke(c.Value)
@@ -372,6 +443,7 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
 	pr, ok := w.requireHTMLUser(rw, r)
 	if !ok {
 		return
@@ -403,6 +475,10 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	if !w.limit(rw, r, w.limits.finish, "passkey:"+w.clientAddress(r)) {
+		return
+	}
 	pr, ok := w.requireAPIUser(rw, r)
 	if !ok {
 		return
@@ -443,6 +519,10 @@ func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	if !w.limit(rw, r, w.limits.finish, "passkey:"+w.clientAddress(r)) {
+		return
+	}
 	pr, ok := w.requireAPIUser(rw, r)
 	if !ok {
 		return

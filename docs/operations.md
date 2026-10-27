@@ -177,7 +177,9 @@ the linked sections explain each in full.
   `http_addr = "127.0.0.1:8080"`, and put a proxy in front that terminates TLS
   and passes the `Host` header through unchanged. Alternatively set `https_addr`
   with `acme_email` and `acme_domains` and let Vole do it. Set `public_url` to
-  the canonical `https://` address so links and passkeys agree with it. See
+  the canonical `https://` address so links and passkeys agree with it. When the
+  request arrives over TLS, or `public_url` is `https://`, Vole sends HSTS on
+  every response, not only on the pages that use passkeys. See
   [Configuration](configuration.md).
 - **SSH firewalled.** The SSH listener is the only write transport and the only
   place an account is authenticated. Expose it to the people who push, not to the
@@ -193,6 +195,15 @@ the linked sections explain each in full.
   `receive_max_bytes = 1 GiB`, and a 600 s budget for one clone. Raise them with
   measurements, not with optimism; the read path is anonymous, so a limit that is
   too low is a slow clone and a limit that is missing is an outage.
+- **Bounded sign-in.** The passkey ceremonies are the only anonymous endpoints
+  that cost the instance work, so they are rate-limited per client address
+  (`20` begins a minute), per account name (`10`), and for registrations (`5`),
+  and the in-flight ceremony map is capped at `4096` entries with a five-minute
+  expiry. A refused client gets `429` with `Retry-After`. Behind a proxy, set
+  `git_http_client_ip_header` so the budgets follow the real address. Invite
+  tokens live in the URL fragment, so they never reach an access log; links in
+  the old `/invite/<token>` shape are redirected into it. See
+  [Accounts § Browser sign-in](accounts-and-access.md#browser-sign-in).
 - **Bounded before authentication.** The SSH listener refuses connections past
   `ssh_max_connections` before the handshake and drops a connection that has not
   finished its handshake in `ssh_handshake_timeout_seconds`, so an anonymous

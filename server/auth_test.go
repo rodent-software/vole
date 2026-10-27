@@ -117,17 +117,27 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 		t.Fatalf("login page lost the next path: %s", body)
 	}
 
-	acct, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
+	_, inv, err := f.srv.Identity.CreateWithInvite("newbie", "test", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserGet(t, "/invite/"+inv.Token, "")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, acct.Name) || !strings.Contains(body, "Create a passkey") {
+	// The token is in the fragment, so the server sees only /invite: the page is
+	// identical for a valid link and a stale one, and nothing about the token
+	// reaches a log. InviteBegin is what answers whether it is still good.
+	resp, body = f.browserGet(t, "/invite", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create a passkey") {
 		t.Fatalf("invite page: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserGet(t, "/invite/not-a-token", "")
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("invalid invite status = %d, want 404", resp.StatusCode)
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("invite page cache header = %q", got)
+	}
+	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Fatalf("invite page referrer policy = %q", got)
+	}
+	// A link in the old shape still works: it is redirected into the fragment.
+	resp, _ = f.browserGet(t, "/invite/"+inv.Token, "")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/invite#"+inv.Token {
+		t.Fatalf("legacy invite link = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
 
@@ -138,9 +148,9 @@ func TestLoginIsDisabledWithoutHTTPS(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "public_url") {
 		t.Fatalf("disabled login page: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserGet(t, "/invite/anything", "")
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("disabled invite status = %d, want 404", resp.StatusCode)
+	resp, body = f.browserGet(t, "/invite", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "public_url") {
+		t.Fatalf("disabled invite page: status=%d body=%s", resp.StatusCode, body)
 	}
 }
 
@@ -813,5 +823,79 @@ func TestDisplayNameRouteIsGone(t *testing.T) {
 	resp, _ := f.browserPost(t, "/account/display", cookie, url.Values{"display": {"Keenan O'Brien"}})
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("display route status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// The body of a sign-out is bounded before it is parsed. A request that carries
+// more than a CSRF field is refused rather than read.
+func TestLogoutRefusesAnOversizedBody(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	req, err := http.NewRequest("POST", f.http.URL+"/logout",
+		strings.NewReader("csrf="+sess.CSRF+"&padding="+strings.Repeat("a", 128<<10)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Cookie", cookie)
+	resp, err := noRedirectAuth.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("oversized logout body = %d, want 400", resp.StatusCode)
+	}
+	if _, err := f.srv.Sessions.Lookup(sess.Token); err != nil {
+		t.Fatal("a refused logout revoked the session")
+	}
+}
+
+// The begin endpoint answers with the same shape whether or not the account
+// exists, and stops answering at all once an address has spent its budget.
+func TestLoginBeginIsRateLimited(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	var sawOK, sawLimited bool
+	for i := 0; i < 100; i++ {
+		resp, _ := f.browserJSON(t, "/auth/login/begin", "", "", map[string]string{"username": "nobody"})
+		switch resp.StatusCode {
+		case http.StatusOK:
+			if sawLimited {
+				t.Fatal("a limited address was served again without waiting")
+			}
+			sawOK = true
+		case http.StatusTooManyRequests:
+			sawLimited = true
+			if resp.Header.Get("Retry-After") == "" {
+				t.Fatal("the rate limit response has no Retry-After")
+			}
+		default:
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		if sawLimited {
+			break
+		}
+	}
+	if !sawOK || !sawLimited {
+		t.Fatalf("ok=%v limited=%v; the login endpoint is not rate limited", sawOK, sawLimited)
+	}
+}
+
+// An account page carries the session and the passkeys on it; neither is
+// something a cache or a referrer should keep.
+func TestAccountPageIsNotCached(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, _ := f.browserGet(t, "/account", cookie)
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("account page Cache-Control = %q", got)
+	}
+	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Fatalf("account page Referrer-Policy = %q", got)
 	}
 }

@@ -25,7 +25,11 @@
           await post('/auth/login/finish',resp(c));
           location.href=form.dataset.next||'/';
         }else if(form.dataset.auth==='invite'){
-          const b=await post('/auth/invite/begin',{token:form.dataset.token});
+          // The token is in the fragment, which the browser never sends to the
+          // server in a request line or a Referer. It is read here and posted.
+          const token=location.hash.replace(/^#/,'');
+          if(!token)throw new Error('This enrollment link is incomplete. Ask an instance admin for a new one.');
+          const b=await post('/auth/invite/begin',{token:token});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/auth/invite/finish',resp(c));
           location.href='/';

@@ -869,14 +869,14 @@ func readAdminKey(r io.Reader) (string, error) {
 func (s *Server) inviteData(inv *identity.Invite) map[string]any {
 	url := ""
 	if base := strings.TrimRight(s.cfg.PublicURL, "/"); base != "" {
-		url = base + "/invite/" + inv.Token
+		url = base + "/invite#" + inv.Token
 	}
 	return map[string]any{"token": inv.Token, "url": url, "expires": inv.Expires}
 }
 
 func (s *Server) renderInvite(inv *identity.Invite, out io.Writer) {
 	if base := strings.TrimRight(s.cfg.PublicURL, "/"); base != "" {
-		fmt.Fprintf(out, "enrollment: %s/invite/%s\n", base, inv.Token)
+		fmt.Fprintf(out, "enrollment: %s/invite#%s\n", base, inv.Token)
 	} else {
 		fmt.Fprintf(out, "enrollment token: %s (set public_url to print a link)\n", inv.Token)
 	}

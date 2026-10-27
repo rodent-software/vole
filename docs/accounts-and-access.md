@@ -64,6 +64,32 @@ one. If the person loses every passkey, an instance admin issues a new link; the
 is no password reset to phish. Retiring an account deletes its sessions
 immediately, and removing a passkey deletes the sessions that passkey created.
 
+The link carries its token in the URL fragment — `https://forge.example.com/invite#<token>`
+— so the browser never sends it to the server, a proxy's access log, or the
+referrer of anything the page loads. Links issued in the older `/invite/<token>`
+shape still work: Vole redirects them into the fragment, and its own logs redact
+the old path.
+
+Sign-in, registration, enrollment and passkey-adding are rate-limited per client
+address (and per account name for sign-in), and the ceremony store is bounded and
+expires after five minutes. A client that exceeds a budget gets `429` with
+`Retry-After` rather than a slower answer. Behind a proxy, set
+`git_http_client_ip_header` so those budgets follow the real client instead of
+the proxy.
+
+An account name is not proof of anything: asking to sign in as an account that
+does not exist, is retired, or has no passkey gets the same assertion request as
+a real one. The difference only appears when the ceremony is finished, and the
+failure is generic.
+
+A passkey's signature counter must advance. If an assertion arrives with a
+counter that did not move, two copies of the key probably exist, so the sign-in
+is refused and the event is recorded in the audit log as
+`auth.clone-warning`. This can lock out an authenticator with a broken counter
+until an admin removes the passkey; that is the deliberate trade. Synced
+passkeys that always report zero are handled by WebAuthn's own rule and do not
+trigger the refusal.
+
 With `open_registration = true`, `/register` creates a new account and its first
 passkey without an instance admin. Set `open_registration_role` to the
 instance-wide role those accounts should have; `contribute` is the usual choice

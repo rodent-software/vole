@@ -48,11 +48,12 @@
 
 {{define "invite"}}
 {{template "header" .}}
-{{if and .Account .Enabled .Token}}
-<form class="auth" data-auth="invite" data-token="{{.Token}}">
+{{if .Enabled}}
+<form class="auth" data-auth="invite">
   <div class="card form-card">
-    <h1>Join {{.Account.Name}}</h1>
-    <p class="muted">Register this device as a passkey for <strong>{{.Account.Name}}</strong>. The link works once.</p>
+    <h1>Enrollment link</h1>
+    <p class="muted">Register this device as a passkey for the account this link belongs to.
+    The link works once. The account name appears once the passkey is created.</p>
     <p class="error" data-auth-error></p>
   </div>
   <div class="form-actions"><button type="submit">Create a passkey</button></div>
@@ -60,17 +61,8 @@
 {{else}}
 <div class="auth">
   <div class="card">
-    {{if .Account}}
-    <h1>Join {{.Account.Name}}</h1>
-    {{if not .Enabled}}
-    <p class="muted">{{.Reason}}</p>
-    {{else}}
-    <p class="error">This enrollment link is no longer valid.</p>
-    {{end}}
-    {{else}}
     <h1>Enrollment link</h1>
-    <p class="error">This enrollment link is invalid or has expired. Ask an instance admin for a new one.</p>
-    {{end}}
+    <p class="muted">{{.Reason}}</p>
   </div>
 </div>
 {{end}}

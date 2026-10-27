@@ -372,3 +372,52 @@ func TestRevokeFailsWhenTheLogCannotBeWritten(t *testing.T) {
 		t.Fatalf("the session was revoked anyway: %v", err)
 	}
 }
+
+// A cookie is client-supplied. A value that is not the shape this store issues is
+// refused before it is hashed or queried, so an oversized or malformed cookie
+// cannot make the server work for it.
+func TestLookupRefusesOversizedAndMalformedTokens(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	sess, err := f.store.Create(alice.Name, nil, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Repeat("a", maxTokenBytes+1),
+		strings.Repeat("a", 4096),
+		"has spaces in it",
+		"has/slash",
+		"has\ttab",
+	} {
+		if _, err := f.store.Lookup(bad); !errors.Is(err, ErrNoSession) {
+			t.Fatalf("Lookup(%d bytes) = %v, want ErrNoSession", len(bad), err)
+		}
+	}
+	// The real token still works, so the check is a shape test and not a guess.
+	if _, err := f.store.Lookup(sess.Token); err != nil {
+		t.Fatalf("a valid token was refused: %v", err)
+	}
+}
+
+// The User-Agent is stored and shown to an operator. It is client-supplied, so it
+// is cut to a display length rather than kept as whatever the client sent.
+func TestUserAgentIsTruncated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	if _, err := f.store.Create(alice.Name, nil, strings.Repeat("A", 5000)); err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.store.List(alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("sessions = %d", len(list))
+	}
+	if got := len(list[0].UserAgent); got != maxUserAgentBytes {
+		t.Fatalf("stored User-Agent is %d bytes, want %d", got, maxUserAgentBytes)
+	}
+}

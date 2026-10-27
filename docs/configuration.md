@@ -67,7 +67,7 @@ vole admin account list
 | `git_http` | `true` | Serve anonymous clone, fetch and LFS downloads over smart HTTP; off leaves SSH as the only transport |
 | `git_http_max_concurrent` | `16` | Simultaneous anonymous reads on that transport; past it a clone is refused with `503` and `Retry-After` |
 | `git_http_max_per_client` | `8` | Simultaneous reads from one address; `0` leaves only the concurrency bound |
-| `git_http_client_ip_header` | empty | Header a trusted proxy sets with the client address, e.g. `"X-Forwarded-For"` |
+| `git_http_client_ip_header` | empty | Header a trusted proxy sets with the client address, e.g. `"X-Forwarded-For"`. The same header is what the sign-in rate limits key on |
 | `git_http_timeout_seconds` | `600` | How long one clone may run, Git process included |
 | `lease_seconds` | `60` | How long a runner may hold a job without checking in before it is given to someone else |
 | `max_jobs_per_repo` | `0` | How many jobs one repository may run at once; `0` means no limit |

@@ -69,7 +69,10 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/login/begin", w.LoginBegin)
 	mux.HandleFunc("POST /auth/login/finish", w.LoginFinish)
 	mux.HandleFunc("POST /logout", w.Logout)
-	mux.HandleFunc("GET /invite/{token}", w.InvitePage)
+	mux.HandleFunc("GET /invite", w.InvitePage)
+	// Enrollment links used to carry the token in the path. They still work, but the
+	// token is moved into the fragment on the way, where no log can see it.
+	mux.HandleFunc("GET /invite/{token}", w.LegacyInvitePage)
 	mux.HandleFunc("POST /auth/invite/begin", w.InviteBegin)
 	mux.HandleFunc("POST /auth/invite/finish", w.InviteFinish)
 	mux.HandleFunc("GET /account", w.AccountPage)
