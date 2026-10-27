@@ -191,6 +191,12 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 // gitRoutes are the Git transports. Reads are anonymous and filtered by the same
 // visibility rule the pages use; writes never arrive here, they come over SSH.
 func (s *Server) gitRoutes(mux *http.ServeMux) {
+	// An instance that only serves internal repositories can turn the anonymous
+	// transport off entirely: the endpoints then do not exist, so there is no
+	// behaviour to reason about rather than a handler that refuses.
+	if !s.Cfg.GitHTTP {
+		return
+	}
 	// Registered without a method so git's POSTs reach the proxy.
 	mux.Handle("/git/", s.Proxy)
 	// LFS reads share the same read rule and the same URLs as clone; uploads are

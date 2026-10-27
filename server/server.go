@@ -76,9 +76,13 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		}
 	}
 	proxy := githttp.New(githttp.Config{
-		Root: cfg.ReposDir(),
-		Open: inst.Repos.Open,
-		Log:  log,
+		Root:           cfg.ReposDir(),
+		Open:           inst.Repos.Open,
+		Log:            log,
+		MaxConcurrent:  cfg.GitHTTPMaxConcurrent,
+		MaxPerClient:   cfg.GitHTTPMaxPerClient,
+		ClientIPHeader: cfg.GitHTTPClientIPHeader,
+		RequestTimeout: time.Duration(cfg.GitHTTPTimeoutSeconds) * time.Second,
 	})
 	ssh, err := ssh.New(ssh.Config{
 		Identity:       inst.Identity,
@@ -190,7 +194,17 @@ func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		// ReadTimeout bounds the request, body included. The only bodies on the
+		// HTTP surface are a login form, a comment and a fetch negotiation, all of
+		// which are small and arrive long before this.
+		ReadTimeout: 60 * time.Second,
+		// WriteTimeout is deliberately unset: a clone, a release tarball, an LFS
+		// object and a site file are streamed, and a wall-clock limit on writing the
+		// response would truncate a legitimate large download. Those streams are
+		// bounded where they are produced instead — the git transport by its own
+		// request deadline, archives by a concurrency bound, downloads by a size cap.
+		MaxHeaderBytes: 64 << 10,
+		IdleTimeout:    120 * time.Second,
 	}
 	var httpsLn net.Listener
 	var httpsSrv *http.Server
@@ -206,6 +220,8 @@ func (s *Server) Run(ctx context.Context) error {
 			Handler:           s.Handler(),
 			TLSConfig:         s.acme.tlsConfig(),
 			ReadHeaderTimeout: 15 * time.Second,
+			ReadTimeout:       60 * time.Second,
+			MaxHeaderBytes:    64 << 10,
 			IdleTimeout:       120 * time.Second,
 		}
 	}

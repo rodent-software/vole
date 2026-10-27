@@ -305,6 +305,18 @@ func (w *Web) statusConfig() *statusConfigView {
 	if cfg.LFSWarnBytes == 0 {
 		lfsWarnNote = "warning disabled"
 	}
+	gitHTTPNote := ""
+	if !cfg.GitHTTP {
+		gitHTTPNote = "SSH only"
+	}
+	clientIPNote := "connection address"
+	if cfg.GitHTTPClientIPHeader != "" {
+		clientIPNote = "from " + cfg.GitHTTPClientIPHeader
+	}
+	perClientNote := "unlimited"
+	if cfg.GitHTTPMaxPerClient > 0 {
+		perClientNote = ""
+	}
 
 	v.Groups = []statusSettingGroup{
 		{Name: "Instance and access", Settings: []statusSetting{
@@ -330,6 +342,13 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("receive_max_bytes", byteSetting(cfg.ReceiveMaxBytes), ""),
 			configSetting("lfs_object_max_bytes", byteSetting(cfg.LFSObjectMaxBytes), ""),
 			configSetting("lfs_warn_bytes", byteSetting(cfg.LFSWarnBytes), lfsWarnNote),
+		}},
+		{Name: "Anonymous read limits", Settings: []statusSetting{
+			configSetting("git_http", yesNo(cfg.GitHTTP), gitHTTPNote),
+			configSetting("git_http_max_concurrent", fmt.Sprintf("%d", cfg.GitHTTPMaxConcurrent), ""),
+			configSetting("git_http_max_per_client", fmt.Sprintf("%d", cfg.GitHTTPMaxPerClient), perClientNote),
+			configSetting("git_http_client_ip_header", cfg.GitHTTPClientIPHeader, clientIPNote),
+			configSetting("git_http_timeout_seconds", fmt.Sprintf("%d seconds", cfg.GitHTTPTimeoutSeconds), ""),
 		}},
 		{Name: "CI", Settings: []statusSetting{
 			configSetting("lease_seconds", fmt.Sprintf("%d seconds", int(cfg.Lease().Seconds())), leaseNote),

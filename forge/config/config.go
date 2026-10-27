@@ -33,6 +33,27 @@ type Config struct {
 	SSHAddr string `toml:"ssh_addr"`
 	// MaxBlobBytes rejects individual objects in pre-receive.
 	MaxBlobBytes int64 `toml:"max_blob_bytes"`
+	// GitHTTP enables the anonymous smart-HTTP read transport: clone, fetch and
+	// the LFS downloads that share its URLs. It is on by default because reading a
+	// public repository without an account is the point of a public repository.
+	// An instance whose repositories are all internal can switch it off and get a
+	// smaller anonymous surface; pushes are on SSH either way.
+	GitHTTP bool `toml:"git_http"`
+	// GitHTTPMaxConcurrent bounds simultaneous reads on that transport. Past it a
+	// clone is refused with 503 and Retry-After rather than queued, because a
+	// queue is another unbounded thing to hold.
+	GitHTTPMaxConcurrent int `toml:"git_http_max_concurrent"`
+	// GitHTTPMaxPerClient bounds simultaneous reads from one address. Zero
+	// disables the per-client rule and leaves only the concurrency bound.
+	GitHTTPMaxPerClient int `toml:"git_http_max_per_client"`
+	// GitHTTPClientIPHeader names the request header a trusted proxy sets with the
+	// client address, e.g. "X-Forwarded-For". Empty means the connection address is
+	// the client, which is right when nothing is in front of Vole. Behind a proxy
+	// without this, every visitor shares one identity and one per-client budget.
+	GitHTTPClientIPHeader string `toml:"git_http_client_ip_header"`
+	// GitHTTPTimeoutSeconds bounds one read, including the git process behind it.
+	// A big clone over a slow link is minutes; a stalled one is hours.
+	GitHTTPTimeoutSeconds int `toml:"git_http_timeout_seconds"`
 	// ReceiveMaxBytes caps a whole push, enforced by git's own
 	// receive.maxInputSize in each repo rather than by buffering in the proxy.
 	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
@@ -105,6 +126,11 @@ func defaults() *Config {
 		SSHAddr:         "127.0.0.1:2222",
 		MaxBlobBytes:    100 << 20, // 100 MiB per blob
 		ReceiveMaxBytes: 1 << 30,   // 1 GiB per push
+
+		GitHTTP:               true,
+		GitHTTPMaxConcurrent:  16,
+		GitHTTPMaxPerClient:   8,
+		GitHTTPTimeoutSeconds: 600,
 
 		LFSObjectMaxBytes: 2 << 30, // 2 GiB per LFS object
 		LFSWarnBytes:      5 << 20, // flag binaries over 5 MiB that are not in LFS
