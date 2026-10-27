@@ -6,6 +6,7 @@ package web
 // with the repository, and no stored tarball that can disagree with the tag.
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"mime"
@@ -261,13 +262,15 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 // usesLFS reports whether the tree tracks anything through Git LFS. It reads the
 // root .gitattributes, which is where `git lfs track` writes its patterns; a
 // pattern declared in a subdirectory is not detected, and the notice is worded so
-// that the omission cannot make it false.
+// that the omission cannot make it false. Only the head of the file is read: a
+// pattern lives on one line, and the file's length is not evidence of anything.
 func usesLFS(g *git.Repo, commit string) bool {
-	data, err := g.BlobAt(commit, ".gitattributes")
+	const maxGitattributesBytes = 64 << 10
+	data, _, err := g.BlobPrefixAt(commit, ".gitattributes", maxGitattributesBytes)
 	if err != nil {
 		return false
 	}
-	return strings.Contains(string(data), "filter=lfs")
+	return bytes.Contains(data, []byte("filter=lfs"))
 }
 
 // releaseSafe reduces a repository or tag name to characters that are safe in a

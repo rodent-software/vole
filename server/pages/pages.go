@@ -29,6 +29,7 @@ import (
 
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/format"
 )
 
 const (
@@ -40,7 +41,18 @@ const (
 	// repositories should not keep four hundred processes because somebody once
 	// looked at a site.
 	poolIdle = 2 * time.Minute
+	// maxPageBytes is the largest file a site will serve. A site is a website:
+	// a blob past this size is repository content being used as a file host, and
+	// answering 413 costs one file's worth of nothing.
+	maxPageBytes = 25 << 20
+	// maxStructureBytes bounds the commit and tree objects read to resolve a
+	// path. A tree big enough to hit this names more files than a site can have.
+	maxStructureBytes = 64 << 20
 )
+
+// errObjectTooLarge is returned instead of an allocation when an object the site
+// asked for is past its cap.
+var errObjectTooLarge = errors.New("pages: object too large")
 
 type Config struct {
 	// Domain is the suffix a site is served under: <repo>.<domain>.
@@ -193,6 +205,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	page, err := s.file(m, commit, rel, ent.sha, mod)
 	if err != nil {
+		if errors.Is(err, errObjectTooLarge) {
+			// Say why: a site reader whose asset is bigger than the limit needs to
+			// know it was the size and not a broken link.
+			http.Error(w, fmt.Sprintf("vole: this file is larger than the %s a site serves", format.Bytes(maxPageBytes)), http.StatusRequestEntityTooLarge)
+			return
+		}
 		s.cfg.Log.Error("pages: read blob", "repo", m.Name, "path", rel, "err", err)
 		http.Error(w, "vole: cannot read that file", http.StatusInternalServerError)
 		return
@@ -259,7 +277,7 @@ func (s *Server) file(m *repo.Meta, commit, rel, sha string, mod int64) (*page, 
 	if err != nil {
 		return nil, err
 	}
-	obj, err := pool.read(sha)
+	obj, err := pool.read(sha, maxPageBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +392,7 @@ func (s *Server) lookup(m *repo.Meta, commit, rel string) (treeEntry, error) {
 	if err != nil {
 		return treeEntry{}, err
 	}
-	obj, err := pool.read(commit)
+	obj, err := pool.read(commit, maxStructureBytes)
 	if err != nil {
 		return treeEntry{}, err
 	}
@@ -394,7 +412,7 @@ func (s *Server) lookup(m *repo.Meta, commit, rel string) (treeEntry, error) {
 		if cur.typ != "tree" {
 			return treeEntry{}, errMissing
 		}
-		obj, err := pool.read(cur.sha)
+		obj, err := pool.read(cur.sha, maxStructureBytes)
 		if err != nil {
 			return treeEntry{}, err
 		}
@@ -491,7 +509,7 @@ func (s *Server) tip(m *repo.Meta) (string, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	obj, err := pool.read("refs/heads/" + s.cfg.Ref)
+	obj, err := pool.read("refs/heads/"+s.cfg.Ref, maxStructureBytes)
 	if err != nil {
 		return "", 0, err
 	}

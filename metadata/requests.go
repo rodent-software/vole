@@ -134,20 +134,9 @@ func LoadRequests(g *git.Repo, ref string) ([]*Request, error) {
 	if commit == "" {
 		return nil, nil
 	}
-	blobs, err := g.LsTreeR(commit)
+	contents, err := readMetadata(g, commit, RequestsDir)
 	if err != nil {
 		return nil, err
-	}
-	contents := map[string]string{}
-	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, RequestsDir+"/") {
-			continue
-		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return nil, err
-		}
-		contents[e.Name] = string(data)
 	}
 	return ParseRequests(contents)
 }
@@ -336,6 +325,7 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 			"%s: merged_base, merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
 	}
 	req.Description = body
+	*problems = append(*problems, bodyProblems(path, body)...)
 }
 
 // validBranchName is the file-format check for base and head_ref: one line, no
@@ -439,16 +429,17 @@ func ValidateRequests(g *git.Repo, commit string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("cannot read the requests tree: %v", err)}
 	}
+	paths, shas := metadataPaths(blobs, RequestsDir)
+	if problems := metadataSizeProblems(paths, shas, g); len(problems) > 0 {
+		return problems
+	}
 	contents := map[string]string{}
-	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, RequestsDir+"/") {
-			continue
-		}
-		data, err := g.BlobBySHA(e.SHA)
+	for i, path := range paths {
+		data, err := g.BlobBySHA(shas[i])
 		if err != nil {
-			return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			return []string{fmt.Sprintf("cannot read %s: %v", path, err)}
 		}
-		contents[e.Name] = string(data)
+		contents[path] = string(data)
 	}
 	if _, err := ParseRequests(contents); err != nil {
 		if ve, ok := err.(*ValidationError); ok {

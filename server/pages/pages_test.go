@@ -400,3 +400,30 @@ func BenchmarkPageCold(b *testing.B) {
 		}
 	}
 }
+
+// TestOversizedPageIsRefused covers the size cap on a site blob. A site is
+// served to anyone who can reach the hostname, so one pushed file must not be
+// able to make every request for it allocate: the answer is a 413 that names the
+// limit, and the pool keeps working afterwards.
+func TestOversizedPageIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(map[string][]byte{
+		"index.html": []byte("<!doctype html><title>home</title>\n"),
+		"huge.bin":   make([]byte, maxPageBytes+1),
+	})
+
+	rec := f.get("site."+domain, "/huge.bin")
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized page = %d, want 413", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "larger than") {
+		t.Fatalf("413 did not explain itself: %q", rec.Body.String())
+	}
+
+	// The refused object left a cat-file process killed mid-stream; the next read
+	// must start a fresh one rather than see a half-consumed stream.
+	if rec := f.get("site."+domain, "/"); rec.Code != http.StatusOK {
+		t.Fatalf("page after a refused one = %d", rec.Code)
+	}
+}

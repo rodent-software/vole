@@ -10,8 +10,10 @@ package web
 import (
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -193,23 +195,34 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		w.notFound(rw, r)
 		return
 	}
-	data, err := g.BlobAt(commit, p)
+	stream, err := g.OpenBlobAt(commit, p)
 	if err != nil {
 		w.notFound(rw, r)
 		return
 	}
+	defer stream.Close()
 	if raw {
-		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		rw.Write(data)
+		// The download is the one place that should carry every byte, so it is
+		// streamed rather than read and written: a 100 MiB asset costs one copy
+		// buffer per request, not 100 MiB of heap.
+		h := rw.Header()
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+		h.Set("Content-Length", strconv.FormatInt(stream.Size, 10))
+		if _, err := io.Copy(rw, stream); err != nil {
+			// The client hung up mid-download; headers are already out.
+			w.Logger("raw %s %s: %v", m.Name, p, err)
+		}
+		return
+	}
+	// Everything the page shows is a preview: the tree, the line numbers and the
+	// highlighter are all bounded, so there is no reason to hold the whole file.
+	data, truncated, err := stream.ReadPrefix(maxInlineBytes)
+	if err != nil {
+		w.serverError(rw, r, "cannot read "+p+": "+err.Error())
 		return
 	}
 	content := string(data)
 	binary := !utf8.Valid(data)
-	truncated := false
-	if len(data) > maxInlineBytes {
-		content = string(data[:maxInlineBytes])
-		truncated = true
-	}
 	// A table row per line is pleasant to read and cheap for a source file, but a
 	// million blank lines would be neither. Past the cap the page falls back to a
 	// preformatted block.
@@ -249,7 +262,7 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	view.LineCut = lineCut
 	view.Lines = lines
 	view.Highlight = highlighted
-	view.Size = int64(len(data))
+	view.Size = stream.Size
 	view.IsMarkdown = markdown
 	view.Preview = preview
 	if !full {

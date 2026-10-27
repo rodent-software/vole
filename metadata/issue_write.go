@@ -41,6 +41,9 @@ func NewIssueComment(body, author string, now time.Time) (*Comment, error) {
 	if err != nil {
 		return nil, err
 	}
+	if problems := bodyProblems("comment", body); len(problems) > 0 {
+		return nil, fmt.Errorf("issues: %s", problems[0])
+	}
 	return &Comment{ID: id, Author: strings.TrimSpace(author), Created: now.UTC(), Body: body}, nil
 }
 
@@ -188,6 +191,9 @@ func EditIssueComment(g *git.Repo, issueID, commentID, body, actor string) (*Com
 	if strings.TrimSpace(body) == "" {
 		return nil, fmt.Errorf("issues: a comment needs a body")
 	}
+	if problems := bodyProblems("comment", body); len(problems) > 0 {
+		return nil, fmt.Errorf("issues: %s", problems[0])
+	}
 	c.Body = body
 	raw, err := RenderComment(c)
 	if err != nil {
@@ -309,6 +315,7 @@ func validateIssueForWrite(iss *Issue) error {
 	if len(iss.Title) > maxIssueTitleLen {
 		problems = append(problems, fmt.Sprintf("title is %d bytes, limit %d", len(iss.Title), maxIssueTitleLen))
 	}
+	problems = append(problems, bodyProblems("body", iss.Description)...)
 	if iss.State != "open" && iss.State != "closed" {
 		problems = append(problems, fmt.Sprintf("state must be open or closed, got %q", iss.State))
 	}

@@ -4,6 +4,7 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -404,6 +405,193 @@ func (r *Repo) BlobAt(commit, path string) ([]byte, error) {
 		return nil, fmt.Errorf("cat-file %s:%s: %w: %s", commit, path, err, errs)
 	}
 	return out, nil
+}
+
+// BlobSize returns the length of the object at rev without reading it. It is
+// what lets a reader decide to stream a 100 MiB file or to render only its first
+// page, instead of allocating the whole thing and measuring it afterwards.
+func (r *Repo) BlobSize(rev string) (int64, error) {
+	out, errs, err := r.run(nil, "cat-file", "-s", rev)
+	if err != nil {
+		return 0, fmt.Errorf("cat-file -s %s: %w: %s", rev, err, errs)
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("cat-file -s %s: bad size %q", rev, out)
+	}
+	return n, nil
+}
+
+// BlobSizes returns the size of every named blob in one git call. A loader that
+// is about to read a whole tree of files uses it to refuse the oversized ones
+// before any of them becomes a []byte.
+func (r *Repo) BlobSizes(shas []string) (map[string]int64, error) {
+	for _, sha := range shas {
+		if strings.ContainsAny(sha, "\n\r\x00\t ") {
+			return nil, fmt.Errorf("cat-file: malformed object id %q", sha)
+		}
+	}
+	return r.blobSizes(shas)
+}
+
+// ErrObjectTooLarge reports that a caller asked for an object that exceeds the
+// cap it named. It is a policy answer, not a broken repository.
+var ErrObjectTooLarge = errors.New("git: object exceeds size limit")
+
+// BlobStream is one object read from git as a stream, with its header already
+// parsed. It exists so a download can be copied to the wire without the object
+// first becoming a []byte: serving a 100 MiB blob costs one 64 KiB buffer no
+// matter how many readers ask for it at once.
+//
+// A stream holds a git process open, so every one of them must be closed. Close
+// on a partly read stream kills the process instead of draining the rest: the
+// caller stopped caring about the bytes.
+type BlobStream struct {
+	SHA  string
+	Type string
+	Size int64
+
+	br     *bufio.Reader
+	cmd    *exec.Cmd
+	in     io.WriteCloser
+	left   int64
+	done   bool
+	closed bool
+}
+
+// OpenBlob resolves rev (a revision, a commit:path pair, or an object id) and
+// returns its header with the reader positioned at the first payload byte.
+func (r *Repo) OpenBlob(rev string) (*BlobStream, error) {
+	if rev == "" || strings.ContainsAny(rev, "\n\r\x00") {
+		return nil, fmt.Errorf("cat-file: malformed revision %q", rev)
+	}
+	cmd := r.command("cat-file", "--batch")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		in.Close()
+		return nil, err
+	}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		in.Close()
+		return nil, err
+	}
+	kill := func() {
+		in.Close()
+		cmd.Process.Kill()
+		cmd.Wait()
+	}
+	if _, err := io.WriteString(in, rev+"\n"); err != nil {
+		kill()
+		return nil, fmt.Errorf("cat-file %s: %w", rev, err)
+	}
+	br := bufio.NewReaderSize(out, 64<<10)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		kill()
+		return nil, fmt.Errorf("cat-file %s: %w", rev, err)
+	}
+	fields := strings.Fields(strings.TrimRight(line, "\n"))
+	if len(fields) == 2 && fields[1] == "missing" {
+		kill()
+		return nil, fmt.Errorf("cat-file %s: object not found", rev)
+	}
+	if len(fields) != 3 {
+		kill()
+		return nil, fmt.Errorf("cat-file %s: unexpected header %q", rev, line)
+	}
+	size, err := strconv.ParseInt(fields[2], 10, 64)
+	if err != nil || size < 0 {
+		kill()
+		return nil, fmt.Errorf("cat-file %s: bad size in %q", rev, line)
+	}
+	return &BlobStream{SHA: fields[0], Type: fields[1], Size: size, br: br, cmd: cmd, in: in, left: size}, nil
+}
+
+// OpenBlobAt is OpenBlob for commit:path.
+func (r *Repo) OpenBlobAt(commit, path string) (*BlobStream, error) {
+	return r.OpenBlob(commit + ":" + path)
+}
+
+// Read implements io.Reader over the object's payload. It stops at the object's
+// own length; the trailing newline git writes after each object is eaten by the
+// last read.
+func (b *BlobStream) Read(p []byte) (int, error) {
+	if b.closed || b.left <= 0 {
+		return 0, io.EOF
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.br.Read(p)
+	b.left -= int64(n)
+	if b.left == 0 {
+		b.finish()
+	}
+	return n, err
+}
+
+// finish eats the object's trailing newline and reaps the process. A failure
+// here is not the reader's business: the payload is already delivered.
+func (b *BlobStream) finish() {
+	if b.done {
+		return
+	}
+	b.done = true
+	b.br.Discard(1)
+	b.in.Close()
+	b.cmd.Wait()
+}
+
+// Close releases the process. It is safe to call more than once and after a
+// full read.
+func (b *BlobStream) Close() error {
+	if b.closed {
+		return nil
+	}
+	b.closed = true
+	if !b.done {
+		b.done = true
+		b.in.Close()
+		if b.cmd.Process != nil {
+			b.cmd.Process.Kill()
+		}
+		b.cmd.Wait()
+	}
+	return nil
+}
+
+// ReadPrefix returns at most max bytes of the stream and reports whether more
+// bytes were left behind. The rest is not read: the process is stopped.
+func (b *BlobStream) ReadPrefix(max int64) ([]byte, bool, error) {
+	if max < 0 {
+		max = 0
+	}
+	take := b.left
+	if take > max {
+		take = max
+	}
+	buf := make([]byte, take)
+	if _, err := io.ReadFull(b, buf); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, false, err
+	}
+	return buf, b.left > 0, nil
+}
+
+// BlobPrefixAt returns at most max bytes of the blob at commit:path and whether
+// there were more. It is the read for anything that renders a file inline: a
+// caller that wants a preview never needs more than the preview.
+func (r *Repo) BlobPrefixAt(commit, path string, max int64) ([]byte, bool, error) {
+	stream, err := r.OpenBlobAt(commit, path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer stream.Close()
+	return stream.ReadPrefix(max)
 }
 
 func (r *Repo) ObjectType(rev string) (string, error) {

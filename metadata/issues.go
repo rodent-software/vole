@@ -144,24 +144,9 @@ func LoadIssues(g *git.Repo, ref string) ([]*Issue, error) {
 	if commit == "" {
 		return nil, nil
 	}
-	blobs, err := g.LsTreeR(commit)
+	contents, err := readMetadata(g, commit, IssuesDir)
 	if err != nil {
 		return nil, err
-	}
-	if len(blobs) > maxIssuesScan {
-		return nil, fmt.Errorf("issues: refusing to scan %d objects", len(blobs))
-	}
-
-	contents := map[string]string{}
-	for _, e := range blobs {
-		if !strings.HasPrefix(e.Name, IssuesDir+"/") {
-			continue // unrelated files on the issues branch are ignored
-		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return nil, err
-		}
-		contents[e.Name] = string(data)
 	}
 	return ParseIssues(contents)
 }
@@ -288,6 +273,7 @@ func applyIssue(iss *Issue, raw, path string, problems *[]string) {
 		iss.Assignees = append(iss.Assignees, a)
 	}
 	iss.Description = body
+	*problems = append(*problems, bodyProblems(path, body)...)
 	sort.Strings(iss.Labels)
 	sort.Strings(iss.Assignees)
 }
@@ -332,6 +318,9 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	}
 	c.Deleted = m.Deleted
 	c.Body = strings.TrimLeft(body, "\n")
+	if problems := bodyProblems(path, c.Body); len(problems) > 0 {
+		return c, problems[0]
+	}
 	if c.Deleted && strings.TrimSpace(c.Body) != "" {
 		return c, fmt.Sprintf("%s: a deleted comment keeps no body", path)
 	}
@@ -446,8 +435,17 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("cannot read the metadata tree: %v", err)}
 	}
-	contents := map[string]string{}
+	// Refuse an oversized tree before reading any of it: a rejected push should
+	// cost the receiver nothing either.
 	var problems []string
+	for _, prefix := range []string{IssuesDir, RequestsDir} {
+		paths, shas := metadataPaths(blobs, prefix)
+		problems = append(problems, metadataSizeProblems(paths, shas, g)...)
+	}
+	if len(problems) > 0 {
+		return problems
+	}
+	contents := map[string]string{}
 	for _, e := range blobs {
 		switch {
 		case strings.HasPrefix(e.Name, IssuesDir+"/"):

@@ -5,7 +5,9 @@ package web
 // happened lately" from git and the queue, with no stored counters to go stale.
 
 import (
+	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"path"
 	"sort"
@@ -14,7 +16,14 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/format"
 )
+
+// maxReadmeBytes is the largest README rendered on the overview. A file past it
+// is not a README but a payload, and the page says so instead of rendering it:
+// the markdown renderer and the DOM both scale with the input, and neither is
+// worth spending on a file nobody reads.
+const maxReadmeBytes = 1 << 20
 
 type languageShare struct {
 	Name    string
@@ -121,10 +130,28 @@ func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string)
 		return "", ""
 	}
 	for _, name := range []string{"README.md", "readme.md", "Readme.md", "README.markdown"} {
-		if data, err := m.Git().BlobAt(commit, name); err == nil {
-			doc := treeDoc{Repo: m.Name, Ref: ref, Path: name}
-			return w.renderTreeMarkdown(doc, string(data)), name
+		stream, err := m.Git().OpenBlobAt(commit, name)
+		if err != nil {
+			continue
 		}
+		size := stream.Size
+		if size > maxReadmeBytes {
+			stream.Close()
+			// Name the file and the size: a README block that is silently absent
+			// looks like a bug in the forge rather than a decision about the file.
+			return template.HTML(fmt.Sprintf(
+				`<p class="muted">%s is %s, past the %s this page renders. <a href="/r/%s/blob/%s/%s">View the source</a>.</p>`,
+				template.HTMLEscapeString(name), format.Bytes(size), format.Bytes(maxReadmeBytes),
+				template.HTMLEscapeString(m.Name), template.HTMLEscapeString(ref),
+				template.HTMLEscapeString(name))), name
+		}
+		data, err := io.ReadAll(io.LimitReader(stream, maxReadmeBytes))
+		stream.Close()
+		if err != nil {
+			continue
+		}
+		doc := treeDoc{Repo: m.Name, Ref: ref, Path: name}
+		return w.renderTreeMarkdown(doc, string(data)), name
 	}
 	return "", ""
 }

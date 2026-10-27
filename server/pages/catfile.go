@@ -56,9 +56,12 @@ type object struct {
 	Data []byte
 }
 
-// read resolves rev and returns its content. rev may be a ref name, which is how
-// the pool answers "what commit is this branch on" without a second subprocess.
-func (p *objectPool) read(rev string) (object, error) {
+// read resolves rev and returns its content, refusing anything past max bytes.
+// rev may be a ref name, which is how the pool answers "what commit is this
+// branch on" without a second subprocess. A refused object is never allocated:
+// its size is in the batch header, so the answer costs one header line and the
+// process is dropped rather than drained.
+func (p *objectPool) read(rev string, max int64) (object, error) {
 	if strings.ContainsAny(rev, "\n\r") {
 		return object{}, fmt.Errorf("pages: malformed revision %q", rev)
 	}
@@ -66,7 +69,7 @@ func (p *objectPool) read(rev string) (object, error) {
 	proc := p.procs[p.next%len(p.procs)]
 	p.next++
 	p.mu.Unlock()
-	return proc.read(rev)
+	return proc.read(rev, max)
 }
 
 func (p *objectPool) Close() {
@@ -75,7 +78,7 @@ func (p *objectPool) Close() {
 	}
 }
 
-func (proc *catFileProc) read(rev string) (object, error) {
+func (proc *catFileProc) read(rev string, max int64) (object, error) {
 	proc.mu.Lock()
 	defer proc.mu.Unlock()
 	if proc.dead || proc.cmd == nil {
@@ -104,6 +107,13 @@ func (proc *catFileProc) read(rev string) (object, error) {
 	if err != nil || size < 0 {
 		proc.dead = true
 		return object{}, fmt.Errorf("pages: bad object size in %q", line)
+	}
+	if max > 0 && size > max {
+		// The object is still pending on the stream. Killing the process is
+		// cheaper and safer than reading a blob we are not going to keep: the next
+		// read starts a fresh one.
+		proc.stop()
+		return object{}, fmt.Errorf("%w: %s is %d bytes, limit %d", errObjectTooLarge, rev, size, max)
 	}
 	data := make([]byte, size)
 	if _, err := io.ReadFull(proc.out, data); err != nil {
@@ -141,11 +151,22 @@ func (proc *catFileProc) start() error {
 func (proc *catFileProc) close() {
 	proc.mu.Lock()
 	defer proc.mu.Unlock()
+	proc.stop()
+}
+
+// stop kills the process behind the stream, leaving it to restart lazily. The
+// caller holds proc.mu.
+func (proc *catFileProc) stop() {
 	if proc.cmd == nil {
+		proc.dead = true
 		return
 	}
-	proc.in.Close()
-	proc.cmd.Process.Kill()
+	if proc.in != nil {
+		proc.in.Close()
+	}
+	if proc.cmd.Process != nil {
+		proc.cmd.Process.Kill()
+	}
 	proc.cmd.Wait()
 	proc.cmd, proc.in, proc.out, proc.dead = nil, nil, nil, true
 }

@@ -44,6 +44,9 @@ func validateRequestForWrite(r *Request) error {
 	if r.Author == "" {
 		return fmt.Errorf("requests: author is required")
 	}
+	if problems := bodyProblems("body", r.Description); len(problems) > 0 {
+		return fmt.Errorf("requests: %s", problems[0])
+	}
 	if !assigneeRE.MatchString(r.Author) {
 		return fmt.Errorf("requests: author %q is not an account name", r.Author)
 	}
@@ -552,6 +555,9 @@ func NewRequestComment(body, author string, now time.Time) (*Comment, error) {
 func validateComment(c *Comment) error {
 	if strings.TrimSpace(c.Body) == "" {
 		return fmt.Errorf("requests: a comment needs a body")
+	}
+	if problems := bodyProblems("comment", c.Body); len(problems) > 0 {
+		return fmt.Errorf("requests: %s", problems[0])
 	}
 	if strings.TrimSpace(c.Author) == "" {
 		return fmt.Errorf("requests: a comment needs an author")
