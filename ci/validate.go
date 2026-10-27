@@ -1,0 +1,130 @@
+package ci
+
+// Validation shared by the push-time workflow checks and the runner.
+//
+// The server validates a workflow when it is pushed, and then sends the runner a
+// job. The runner is the party that acts on that job, and the channel is the trust
+// boundary, so it re-checks the fields it is about to build from rather than
+// trusting that the two sides agree. Sharing the checks is what stops the two
+// copies from drifting apart.
+
+import (
+	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// ValidObjectID reports whether s is a git object id: 40 hexadecimal characters in
+// a SHA-1 repository, 64 in a SHA-256 one.
+func ValidObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidRef reports whether ref is a full branch or tag name. The runner only ever
+// checks out these two namespaces, and every component is a plain path segment:
+// no empty or dot components, no characters git refuses, no control characters.
+func ValidRef(ref string) bool {
+	var name string
+	switch {
+	case strings.HasPrefix(ref, "refs/heads/"):
+		name = strings.TrimPrefix(ref, "refs/heads/")
+	case strings.HasPrefix(ref, "refs/tags/"):
+		name = strings.TrimPrefix(ref, "refs/tags/")
+	default:
+		return false
+	}
+	return ValidRefName(name)
+}
+
+// ValidRefName reports whether name is a valid branch or tag name without the
+// namespace prefix. It is deliberately stricter than "git will take it": a name
+// that a workflow, a lease and a record can all agree on is short and plain.
+func ValidRefName(name string) bool {
+	if name == "" || len(name) > 255 {
+		return false
+	}
+	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") ||
+		strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "//") ||
+		strings.Contains(name, "@{") || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, r := range name {
+		switch r {
+		case ' ', '~', '^', ':', '?', '*', '[', '\x7f':
+			return false
+		}
+		if r < 0x20 {
+			return false
+		}
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidEnvName reports whether name is a variable name an environment entry may
+// use. Values, not names, are what an image or a workflow spends; the name has to
+// be one a shell and a container runtime both accept.
+func ValidEnvName(name string) bool { return envNameRE.MatchString(name) }
+
+// ValidateArtifactPath reports why p is not a usable artifact pattern. A pattern is
+// relative to the checkout, names files rather than a directory, and cannot climb
+// out of the tree; the runner expands it, so this is the check that decides what it
+// is allowed to expand.
+func ValidateArtifactPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("path is required (a glob relative to the checkout, e.g. dist/*)")
+	case len(p) > MaxArtifactPathBytes:
+		return fmt.Errorf("path is %d bytes, limit %d", len(p), MaxArtifactPathBytes)
+	case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
+		return fmt.Errorf("%q must be relative to the checkout", p)
+	case strings.Contains("/"+p+"/", "/../") || p == "..":
+		return fmt.Errorf("%q climbs out of the checkout", p)
+	case strings.HasSuffix(p, "/"):
+		return fmt.Errorf("%q names a directory; declare the files, e.g. %s*", p, p)
+	case strings.Contains(p, "**"):
+		return fmt.Errorf("%q uses **, which does not mean what it does elsewhere; use %s*",
+			p, strings.SplitN(p, "**", 2)[0])
+	}
+	if _, err := path.Match(p, "probe"); err != nil {
+		return fmt.Errorf("%q is not a glob", p)
+	}
+	return nil
+}
+
+// ValidatePagesPath reports why p is not a usable site directory. A site is one
+// directory inside the checkout: no glob, no absolute path, no climb out.
+func ValidatePagesPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("a directory is required, e.g. site/ or dist")
+	case len(p) > MaxArtifactPathBytes:
+		return fmt.Errorf("path is %d bytes, limit %d", len(p), MaxArtifactPathBytes)
+	case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
+		return fmt.Errorf("%q must be relative to the checkout", p)
+	case strings.Contains("/"+p+"/", "/../") || p == "..":
+		return fmt.Errorf("%q climbs out of the checkout", p)
+	case strings.ContainsAny(p, "*?["):
+		return fmt.Errorf("%q is a glob; a site is one directory, not a set of them", p)
+	case strings.ContainsAny(p, "\x00\r\n:"):
+		return fmt.Errorf("%q contains a character the runtime cannot take", p)
+	}
+	return nil
+}

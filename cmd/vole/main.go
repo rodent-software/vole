@@ -9,6 +9,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/rodent-software/vole/client"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=..." so a
@@ -16,6 +18,14 @@ import (
 var version = "0.2.0"
 
 func main() {
+	// Every command that talks to an instance verifies its host key, including the
+	// git children it starts. VOLE_KNOWN_HOSTS points at a known_hosts file;
+	// VOLE_INSECURE_HOST_KEY is the explicit override for tests and throwaway
+	// instances. A command with its own flag (vole runner) replaces this before it
+	// connects.
+	client.SetHostKeys(client.HostKeysFromEnv())
+	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
+
 	err := run(os.Args[1:])
 	if err == nil {
 		return

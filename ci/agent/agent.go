@@ -303,6 +303,14 @@ func Run(ctx context.Context, opts Options) error {
 			}
 			continue
 		}
+		// The job came over the channel, and the runner is the party that acts on
+		// it: every field it builds a path or a command from is checked before the
+		// checkout, the container or the cache sees it. A refusal stops the runner
+		// rather than looping on the same lease, because a job that is malformed in
+		// the payload will not become well-formed by asking again.
+		if err := validateJob(rep.Run); err != nil {
+			return err
+		}
 		lease := time.Duration(rep.Lease) * time.Second
 		if lease <= 0 {
 			lease = 60 * time.Second

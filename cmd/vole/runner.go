@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/rodent-software/vole/ci/agent"
 	jobcache "github.com/rodent-software/vole/ci/cache"
+	"github.com/rodent-software/vole/client"
 )
 
 func runnerUsage() string {
@@ -18,6 +20,7 @@ func runnerUsage() string {
                      [--container-user uid:gid] [--container-userns mode]
                      [--container-memory size] [--container-cpus n] [--container-pids n]
                      [--cache-size size] [--no-cache]
+                     [--known-hosts path | --insecure-host-key]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
 you would push with, so there is no token to configure. A runner may only run jobs
@@ -39,6 +42,16 @@ push authenticates with the same key, and pre-receive checks the allowlist.
            for a machine with runs-on, and a job is only given to a runner carrying
            every label it asks for. Without labels a runner only takes jobs that ask
            for nothing, which is what every job did before runs-on existed.
+
+Host key:
+  A runner executes repository code, so the instance it trusts is a security
+  boundary. The SSH host key is verified against your known_hosts, and an unknown
+  or changed host is refused. Populate the file with:
+      ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts
+
+  --known-hosts       a known_hosts file to check against instead of the default
+  --insecure-host-key turn verification off. For tests and throwaway instances
+                      only: it accepts any host that answers.
 
 Container execution:
   A runner always needs an OCI runtime. Each job names its image in the workflow,
@@ -81,7 +94,8 @@ func cmdRunner(args []string) error {
 		flagSpec{long: "container-memory"},
 		flagSpec{long: "container-cpus"}, flagSpec{long: "container-pids"},
 		flagSpec{long: "cache-size"}, flagSpec{long: "no-cache", boolean: true},
-		flagSpec{long: "once", boolean: true})
+		flagSpec{long: "once", boolean: true},
+		flagSpec{long: "known-hosts"}, flagSpec{long: "insecure-host-key", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -106,6 +120,21 @@ func cmdRunner(args []string) error {
 			return usagef("--cache-size %v", err)
 		}
 	}
+	// Host-key policy for this runner and every git child it starts. The explicit
+	// flag replaces what the environment asked for, so a test can be explicit and an
+	// operator can point at a file.
+	keys := client.HostKeysFromEnv()
+	if p := strings.TrimSpace(f.one("known-hosts")); p != "" {
+		keys.KnownHosts = p
+		keys.Insecure = false
+	}
+	if f.has("insecure-host-key") {
+		keys.Insecure = true
+		fmt.Fprintln(os.Stderr, "vole runner: WARNING: --insecure-host-key accepts any SSH host key; use it only for tests")
+	}
+	client.SetHostKeys(keys)
+	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
+
 	return agent.Run(context.Background(), agent.Options{
 		Remote:           f.one("remote"),
 		Dir:              f.one("dir"),

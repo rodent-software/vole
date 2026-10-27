@@ -9,9 +9,75 @@ import (
 	"strings"
 )
 
+// HostKeys is how this process verifies the SSH host key of the instance it talks
+// to. The zero value is strict: ssh checks the key against the caller's known_hosts
+// and refuses a host it has not been told to trust. A loose known_hosts, or a
+// command line that disables the check, is what lets a man in the middle feed a
+// runner jobs — the runner executes repository code, so the host it trusts is a
+// security boundary, not a convenience.
+type HostKeys struct {
+	// KnownHosts is a known_hosts file to check against. Empty uses ssh's own
+	// defaults (~/.ssh/known_hosts and the system file).
+	KnownHosts string
+	// Insecure turns verification off. It exists for tests and for a disposable
+	// development instance, and a caller that sets it is saying out loud that it
+	// does not care which host answers.
+	Insecure bool
+}
+
+var hostKeys HostKeys
+
+// SetHostKeys replaces the host-key policy for this process. It is expected to be
+// called once, before any command that talks to an instance.
+func SetHostKeys(h HostKeys) { hostKeys = h }
+
+// HostKeysFromEnv reads VOLE_KNOWN_HOSTS and VOLE_INSECURE_HOST_KEY, which are how
+// a command that has no flag of its own opts into a policy.
+func HostKeysFromEnv() HostKeys {
+	h := HostKeys{KnownHosts: strings.TrimSpace(os.Getenv("VOLE_KNOWN_HOSTS"))}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("VOLE_INSECURE_HOST_KEY"))) {
+	case "1", "true", "yes":
+		h.Insecure = true
+	}
+	return h
+}
+
+// HostKeyArgs are the ssh options that apply the current policy.
+func HostKeyArgs() []string {
+	if hostKeys.Insecure {
+		return []string{"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"}
+	}
+	args := []string{"-o", "StrictHostKeyChecking=yes"}
+	if hostKeys.KnownHosts != "" {
+		args = append(args, "-o", "UserKnownHostsFile="+hostKeys.KnownHosts)
+	}
+	return args
+}
+
+// GitSSHCommand is the GIT_SSH_COMMAND that gives git's own ssh calls the same
+// policy, keeping whatever program and key options the operator configured. A
+// command sets it for its children, which is how a checkout, a push and an
+// ssh-keyscan in a workflow all verify the same host.
+func GitSSHCommand() string {
+	base := []string{"ssh"}
+	if v := strings.TrimSpace(os.Getenv("GIT_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
+	} else if v := strings.TrimSpace(os.Getenv("VOLE_SSH_COMMAND")); v != "" {
+		base = strings.Fields(v)
+	}
+	parts := append([]string{base[0]}, HostKeyArgs()...)
+	parts = append(parts, base[1:]...)
+	return strings.Join(parts, " ")
+}
+
 // SSHCommand builds an ssh invocation for host, honouring GIT_SSH_COMMAND (which
 // git itself uses, and which a runner therefore already sets) and then
 // VOLE_SSH_COMMAND. The returned command's stderr is left for the caller.
+//
+// The host-key options go in before the configured ones: ssh takes the first value
+// it is given for an option, so an environment variable cannot loosen the check by
+// adding StrictHostKeyChecking=no after it. The explicit HostKeys policy is the only
+// way to do that.
 func SSHCommand(host, port string, args ...string) *exec.Cmd {
 	base := []string{"ssh"}
 	if v := strings.TrimSpace(os.Getenv("GIT_SSH_COMMAND")); v != "" {
@@ -19,7 +85,8 @@ func SSHCommand(host, port string, args ...string) *exec.Cmd {
 	} else if v := strings.TrimSpace(os.Getenv("VOLE_SSH_COMMAND")); v != "" {
 		base = strings.Fields(v)
 	}
-	argv := append([]string{}, base[1:]...)
+	argv := append([]string{}, HostKeyArgs()...)
+	argv = append(argv, base[1:]...)
 	argv = append(argv, "-T", "-o", "BatchMode=yes")
 	if port != "" {
 		argv = append(argv, "-p", port)

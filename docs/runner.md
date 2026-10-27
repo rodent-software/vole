@@ -30,6 +30,43 @@ vole runner --remote ssh://git@host:2222 --repos demo --repos docs
 - `--once` leases one job and exits, which is useful for a runner that is
   scheduled per job.
 
+## Host key verification
+
+A runner executes repository code, so the instance it trusts is a security
+boundary: a host that can answer in its place can send it any job. The SSH host
+key is verified against your known_hosts, and an unknown or changed host is
+refused. Populate the file once, out of band:
+
+```sh
+ssh-keyscan -p 2222 git@host >> ~/.ssh/known_hosts
+vole runner --remote ssh://git@host:2222 --known-hosts ~/.ssh/vole_known_hosts
+```
+
+- `--known-hosts <path>` checks against that file instead of the default
+  `~/.ssh/known_hosts`.
+- `--insecure-host-key` turns verification off and accepts any host that answers.
+  It exists for tests and throwaway instances; a real runner should not use it.
+- `VOLE_KNOWN_HOSTS` and `VOLE_INSECURE_HOST_KEY` do the same for every command,
+  including `vole attach`, `vole admin --remote`, and the CLI verbs.
+
+The policy covers git's own ssh calls as well as the runner's control channel, so
+a clone, a fetch, a record push and the job stream all verify the same host. An
+environment variable cannot loosen it: an explicit
+`GIT_SSH_COMMAND=... StrictHostKeyChecking=no` is overridden by the runner's own
+options, which come first.
+
+## What a job may name
+
+The server validates a workflow when it is pushed, and the runner validates the
+job again before it acts on it, because the runner is the party that turns the
+payload into paths, container arguments and scripts. A job whose repository,
+commit, ref, branch, tag, pages path, artifact pattern, step or environment does
+not have the shape the instance documents is refused, and the runner stops rather
+than running it. In particular a path that climbs out of the checkout (`..`), an
+absolute path, a `:` or NUL in a value used to build a container argument, and a
+commit id that is not a commit id are all refused at the runner, not only at the
+server.
+
 ## Images and image builds
 
 Every job names its image in the workflow. A registry reference is used as

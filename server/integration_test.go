@@ -127,6 +127,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Every fixture talks to a throwaway instance on a random port whose host key
+	// nobody has pinned. Host-key verification is on by default — the runner's
+	// control channel is a security boundary — so the test package uses the explicit
+	// override rather than teaching the tests to trust everything implicitly.
+	os.Setenv("VOLE_INSECURE_HOST_KEY", "1")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

@@ -410,29 +410,8 @@ func Parse(file string, content string) (*Workflow, []string) {
 		for i, ar := range jr.Artifacts {
 			where := fmt.Sprintf("jobs.%s.artifacts[%d]", id, i)
 			p := strings.TrimSpace(ar.Path)
-			switch {
-			case p == "":
-				bad("%s: path is required (a glob relative to the checkout, e.g. dist/*)", where)
-				continue
-			case len(p) > MaxArtifactPathBytes:
-				bad("%s: path is %d bytes, limit %d", where, len(p), MaxArtifactPathBytes)
-				continue
-			case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
-				bad("%s: %q must be relative to the checkout", where, p)
-				continue
-			case strings.Contains("/"+p+"/", "/../") || p == "..":
-				bad("%s: %q climbs out of the checkout", where, p)
-				continue
-			case strings.HasSuffix(p, "/"):
-				bad("%s: %q names a directory; declare the files, e.g. %s*", where, p, p)
-				continue
-			case strings.Contains(p, "**"):
-				bad("%s: %q uses **, which does not mean what it does elsewhere; use %s*",
-					where, p, strings.SplitN(p, "**", 2)[0])
-				continue
-			}
-			if _, err := path.Match(p, "probe"); err != nil {
-				bad("%s: %q is not a glob", where, p)
+			if err := ValidateArtifactPath(p); err != nil {
+				bad("%s: %v", where, err)
 				continue
 			}
 			if ar.Release && len(wf.Tags) == 0 {
@@ -478,18 +457,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 		if jr.Pages != nil {
 			where := fmt.Sprintf("jobs.%s.pages.path", id)
 			p := strings.TrimSpace(jr.Pages.Path)
-			switch {
-			case p == "":
-				bad("%s: a directory is required, e.g. site/ or dist", where)
-			case len(p) > MaxArtifactPathBytes:
-				bad("%s: path is %d bytes, limit %d", where, len(p), MaxArtifactPathBytes)
-			case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
-				bad("%s: %q must be relative to the checkout", where, p)
-			case strings.Contains("/"+p+"/", "/../") || p == "..":
-				bad("%s: %q climbs out of the checkout", where, p)
-			case strings.ContainsAny(p, "*?["):
-				bad("%s: %q is a glob; a site is one directory, not a set of them", where, p)
-			default:
+			if err := ValidatePagesPath(p); err != nil {
+				bad("%s: %v", where, err)
+			} else {
 				job.Pages = &Pages{Path: strings.TrimSuffix(p, "/")}
 				if pagesJobs++; pagesJobs > 1 {
 					bad("jobs.%s: only one job per workflow may publish the site; two jobs would "+
