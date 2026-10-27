@@ -1,10 +1,13 @@
 ---
 title: "Document how a change request links the issues it closes"
-state: open
+state: merged
 author: keenan
 base: main
 head: a0a7c73a67594f772ad9796dc570d81a68e5ab63
 created: 2026-10-27T02:51:10Z
+merged_head: b7ac1a00e6bb56335af4d053b770f19a1eddb70f
+merged_by: keenan
+merged_at: 2026-10-27T03:05:27Z
 ---
 Yes — the flag exists but none of the guides mentioned it.
 
