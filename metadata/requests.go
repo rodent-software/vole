@@ -46,11 +46,17 @@ var (
 )
 
 type Request struct {
-	ID          string
-	Title       string
-	Author      string // account name: what the approval gate compares against
-	Base        string // branch name, e.g. "main"
-	Head        string // commit sha under review
+	ID     string
+	Title  string
+	Author string // account name: what the approval gate compares against
+	Base   string // branch name, e.g. "main"
+	Head   string // commit sha under review
+	// HeadRef is the branch the head was taken from when the request was opened,
+	// e.g. "contrib/alice/fix". It is a display hint, not part of the review: the
+	// commit in Head is what approvals, checks, the diff and the landing gate name.
+	// It is empty for requests opened from a bare commit, for older records, and it
+	// may no longer point at Head if the branch has moved or been deleted.
+	HeadRef     string
 	State       string // open | merged | closed
 	Created     time.Time
 	Description string
@@ -109,6 +115,7 @@ type requestMeta struct {
 	Author     string   `yaml:"author"`
 	Base       string   `yaml:"base"`
 	Head       string   `yaml:"head"`
+	HeadRef    string   `yaml:"head_ref"`
 	State      string   `yaml:"state"`
 	Closes     []string `yaml:"closes"`
 	Created    string   `yaml:"created"`
@@ -256,6 +263,19 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 	if req.Head != "" && !shaRE.MatchString(req.Head) {
 		*problems = append(*problems, fmt.Sprintf("%s: head must be a full 40-character commit id, got %q", path, req.Head))
 	}
+	// The branch is a display hint, and a branch with no commit behind it says
+	// nothing: the commit is what the request is about.
+	req.HeadRef = strings.TrimSpace(m.HeadRef)
+	if req.HeadRef != "" {
+		switch {
+		case !validHeadRef(req.HeadRef):
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: head_ref must be a branch name, got %q", path, req.HeadRef))
+		case req.Head == "":
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: head_ref names a branch, so head must name the commit it pointed at", path))
+		}
+	}
 	if m.State == "" {
 		m.State = "open"
 	}
@@ -316,6 +336,18 @@ func applyRequest(req *Request, raw, path string, problems *[]string) {
 			"%s: merged_base, merged_head, merged_by and merged_at only belong on a merged request (state is %q)", path, req.State))
 	}
 	req.Description = body
+}
+
+// validHeadRef is the file-format check for head_ref: one line, no spaces, and not a
+// full ref. It is deliberately looser than git's ref rules because the branch the
+// request names may not exist yet on the reader's side, and because git is the
+// authority where the branch does exist (Repo.ValidBranch at the writer). A reader
+// that refused a name git accepts would reject a request that was written correctly.
+func validHeadRef(name string) bool {
+	if name == "" || strings.HasPrefix(name, "refs/") || strings.ContainsAny(name, " \t") {
+		return false
+	}
+	return ValidText(name) == nil
 }
 
 // parseCloses validates and normalises the issues a request closes: full ids, no

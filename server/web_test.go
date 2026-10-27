@@ -196,6 +196,109 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 	}
 }
 
+// TestRequestRecordsTheBranchItCameFrom: a request names the exact commit under
+// review, and the page shows the commit. The branch it was opened from is worth
+// showing too — it is how people find and fetch the change — as long as the page
+// says so when the branch has moved past that commit. A request opened from a bare
+// commit records no branch, and one written before the field existed still loads.
+func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature line\n"}, "feature")
+	// The clone works on the default branch; name the pushed branch locally too, so
+	// --head can name a branch the way a contributor would.
+	if _, errs, err := runGit(t, feature, "branch", "feature"); err != nil {
+		t.Fatalf("branch: %s", errs)
+	}
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	out, errs, err := f.cli(feature, "change", "new", "--title", "Land the feature",
+		"--base", "main", "--head", "feature", "-m", "why this change")
+	if err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+	id := strings.Fields(out)[0]
+	recordPath := "refs/heads/vole:requests/" + id + "/request.md"
+	record, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "show", recordPath)
+	if err != nil {
+		t.Fatalf("read the request: %v", err)
+	}
+	for _, want := range []string{"head: " + head, "head_ref: feature"} {
+		if !strings.Contains(record, want) {
+			t.Fatalf("the request is missing %q:\n%s", want, record)
+		}
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests/" + id)
+	if code != 200 {
+		t.Fatalf("request page = %d", code)
+	}
+	if !strings.Contains(body, ">feature</code>") {
+		t.Fatalf("the request page does not name the branch it came from:\n%s", body)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests")
+	if !strings.Contains(body, ">feature</code>") {
+		t.Fatalf("the request list does not name the branch it came from:\n%s", body)
+	}
+	out, _, err = f.cli(feature, "change", "show", id)
+	if err != nil {
+		t.Fatalf("change show: %v", err)
+	}
+	if !strings.Contains(out, "branch:  feature") {
+		t.Fatalf("change show does not name the branch:\n%s", out)
+	}
+
+	// A branch that moves past the reviewed commit is still the branch the request
+	// came from, but the page must not present it as what is being reviewed.
+	if err := os.WriteFile(filepath.Join(feature, "readme.md"), []byte("v1\nfeature line\nand more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, feature, "commit", "-qam", "fixup"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("fixup push: %s", errs)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + id)
+	if !strings.Contains(body, "branch moved") || !strings.Contains(body, "/commit/"+head) {
+		t.Fatalf("a moved branch is not labelled, or the reviewed commit is gone:\n%s", body)
+	}
+
+	// A branch that is gone is still the branch the request came from, and the page
+	// says so instead of dropping the name or pretending it can check it.
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), ":refs/heads/feature"); err != nil {
+		t.Fatalf("delete branch: %s", errs)
+	}
+	_, body = f.get("/r/" + f.repo + "/requests/" + id)
+	if !strings.Contains(body, "branch deleted") || !strings.Contains(body, ">feature</code>") {
+		t.Fatalf("a deleted branch is not labelled, or its name is gone:\n%s", body)
+	}
+
+	// A raw commit is a head with no branch behind it.
+	out, errs, err = f.cli(feature, "change", "new", "--title", "From a commit",
+		"--base", "main", "--head", head, "-m", "why this change")
+	if err != nil {
+		t.Fatalf("change new from a commit: %v\n%s", err, errs)
+	}
+	commitID := strings.Fields(out)[0]
+	record, _, err = runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+		"show", "refs/heads/vole:requests/"+commitID+"/request.md")
+	if err != nil {
+		t.Fatalf("read the commit request: %v", err)
+	}
+	if strings.Contains(record, "head_ref:") {
+		t.Fatalf("a request opened from a bare commit recorded a branch:\n%s", record)
+	}
+}
+
 // TestCommitPageEscapesFileContent matters because the web renders other people's
 // commits: a diff that executes a tag is an XSS, not a syntax error.
 func TestCommitPageEscapesFileContent(t *testing.T) {

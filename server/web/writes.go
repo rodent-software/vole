@@ -242,6 +242,13 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "choose a base and a head branch", http.StatusBadRequest)
 		return
 	}
+	// The head is a commit; the branch it came from is recorded as a display hint.
+	// It has to be a real branch name, or a hand-edited form could store something
+	// the metadata reader would refuse.
+	if !m.Git().ValidBranch(head) {
+		http.Error(rw, "that head branch does not exist yet; push it first", http.StatusBadRequest)
+		return
+	}
 	headRef := "refs/heads/" + head
 	if contributorOnly(ctx.ACL, ctx.Name) {
 		// A contributor's head must be a branch the hook would let them push. The
@@ -266,6 +273,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
+	req.HeadRef = head
 	// Issues this request promises to close. They are checked when the request is
 	// written, so a typo fails here rather than at the landing.
 	req.Closes = closesField(r.PostFormValue("closes"))

@@ -38,6 +38,13 @@ vole change approve <id> --as <your-name>
 git push origin feature:refs/heads/main
 ```
 
+The request records the commit under review in `head:` and the branch it was opened
+from in `head_ref:`, and the request page, the request list and `vole change show`
+show both. The branch is a display hint, not part of the review: approvals, checks,
+the diff and the landing gate all name the commit, and when the branch moves past it
+the page says so instead of presenting the new tip as reviewed. A request opened
+from a bare commit id records no branch.
+
 Other commands:
 
 ```sh

@@ -256,6 +256,98 @@ func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
 	}
 }
 
+// A request may record the branch its head came from. It is provenance, not
+// authorisation: the commit is what the gate matches, so a branch that has moved on
+// must not carry the request's approval to the new tip. The field is optional so
+// records written before it existed still load, and it must be a branch name with a
+// commit behind it.
+func TestHeadRefIsAHeadingNotAnApproval(t *testing.T) {
+	t.Parallel()
+	body := func(extra string) map[string]string {
+		return map[string]string{
+			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+				`title: "Land the retry"` + "\n" +
+				"state: open\n" +
+				"author: keenan\n" +
+				"base: main\n" +
+				"head: " + headSHA + "\n" +
+				extra +
+				"created: 2026-10-22T22:00:00Z\n" +
+				"---\n",
+		}
+	}
+	list, err := ParseRequests(body("head_ref: contrib/keenan/fix\n"))
+	if err != nil {
+		t.Fatalf("a request naming its branch was refused: %v", err)
+	}
+	if list[0].HeadRef != "contrib/keenan/fix" {
+		t.Fatalf("head_ref = %q, want contrib/keenan/fix", list[0].HeadRef)
+	}
+	for name, extra := range map[string]string{
+		"a full ref": "head_ref: refs/heads/main\n",
+		"a space":    "head_ref: two words\n",
+	} {
+		if _, err := ParseRequests(body(extra)); err == nil {
+			t.Errorf("head_ref with %s was accepted", name)
+		}
+	}
+	noHead := map[string]string{
+		RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+			`title: "Land the retry"` + "\n" +
+			"state: open\n" +
+			"author: keenan\n" +
+			"base: main\n" +
+			"head_ref: main\n" +
+			"created: 2026-10-22T22:00:00Z\n" +
+			"---\n",
+	}
+	if _, err := ParseRequests(noHead); err == nil {
+		t.Error("a branch with no head commit was accepted")
+	}
+
+	// The writer round-trips the field, and refuses what the reader would refuse.
+	now := time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "contrib/keenan/fix"
+	raw, err := renderRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := ParseRequests(map[string]string{RequestsDir + "/" + req.ID + "/request.md": string(raw)})
+	if err != nil {
+		t.Fatalf("the writer produced a request the reader refuses: %v", err)
+	}
+	if again[0].HeadRef != req.HeadRef {
+		t.Fatalf("round trip head_ref = %q, want %q", again[0].HeadRef, req.HeadRef)
+	}
+	bad, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad.HeadRef = "refs/heads/main"
+	if err := validateRequestForWrite(bad); err == nil {
+		t.Error("the writer accepted a head_ref that is not a branch name")
+	}
+
+	// The gate matches the commit. A branch name on the request authorises nothing.
+	reqs := []*Request{{
+		ID: reqIDA, Title: "Land it", Author: "keenan", Base: "main",
+		Head: headSHA, HeadRef: "contrib/keenan/fix", State: "open",
+		Approvals: []Approval{{Principal: "wilbur", Base: "main", Head: headSHA}},
+	}}
+	m, err := FindApprovedMatch(nil, reqs, ApprovalRequirement{Branch: "main", NewTip: headSHA, Required: 1})
+	if err != nil || m == nil {
+		t.Fatalf("the approved head did not match: %v, %v", m, err)
+	}
+	m, err = FindApprovedMatch(nil, reqs, ApprovalRequirement{Branch: "main", NewTip: sideSHA, Required: 1})
+	if err != nil || m != nil {
+		t.Fatalf("a branch name authorised %s: %v, %v", sideSHA, m, err)
+	}
+}
+
 // "merged" is not settable through the generic state writer: it has to travel with
 // the commit, so MarkMerged is the only way in.
 func TestMergedIsNotAGenericState(t *testing.T) {

@@ -55,6 +55,10 @@ type requestSidebarView struct {
 	Current    int
 	CanApprove bool
 	CanClose   bool
+	// HeadRefNote says when the branch the request names no longer points at the
+	// commit under review ("branch moved", "branch deleted"), so the name is read as
+	// provenance rather than as a claim about what is being reviewed.
+	HeadRefNote string
 	// CanMerge is the merge control: true only when the gate would accept the
 	// landing now, so the button never offers something the handler would refuse.
 	CanMerge bool
@@ -116,6 +120,15 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	who := w.accountName(r)
 	approvable := req.Open() && canApproveRequest(acl, who, req.Author)
 	canClose := canTriage(acl, who, req.Author)
+	headRefNote := ""
+	if req.HeadRef != "" {
+		switch tip, err := m.Git().RevParse("refs/heads/" + req.HeadRef); {
+		case err != nil || tip == "":
+			headRefNote = "branch deleted"
+		case tip != req.Head:
+			headRefNote = "branch moved"
+		}
+	}
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
 	// approvals, checks and conflicts.
@@ -147,7 +160,7 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	return requestSidebarView{
 		Page: w.page(r, title), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
-		CanApprove: approvable, CanClose: canClose,
+		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanMerge: mergeable, MergeBlocked: mergeBlocked,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,

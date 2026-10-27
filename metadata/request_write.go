@@ -53,6 +53,14 @@ func validateRequestForWrite(r *Request) error {
 	if r.Head != "" && !shaRE.MatchString(r.Head) {
 		return fmt.Errorf("requests: head %q is not a full commit id", r.Head)
 	}
+	if r.HeadRef != "" {
+		if !validHeadRef(r.HeadRef) {
+			return fmt.Errorf("requests: head_ref %q is not a branch name", r.HeadRef)
+		}
+		if r.Head == "" {
+			return fmt.Errorf("requests: head_ref names a branch, so head must name the commit it pointed at")
+		}
+	}
 	if r.MergedBase != "" && !shaRE.MatchString(r.MergedBase) {
 		return fmt.Errorf("requests: merged base %q is not a full commit id", r.MergedBase)
 	}
@@ -71,6 +79,9 @@ func renderRequest(r *Request) ([]byte, error) {
 	d.Word("author", r.Author)
 	d.Word("base", r.Base)
 	d.Word("head", r.Head)
+	if r.HeadRef != "" {
+		d.Word("head_ref", r.HeadRef)
+	}
 	d.List("closes", r.Closes)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
 	if r.State == "merged" {

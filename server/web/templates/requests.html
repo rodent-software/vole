@@ -42,7 +42,7 @@
       <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
       <div class="row-meta"><span class="sha">#{{short .ID}}</span><span>{{len .Comments}} comment(s)</span></div>
     </td>
-    <td><code>{{.Base}}</code> <span class="muted">←</span> <span class="sha">{{short .Head}}</span></td>
+    <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch the request was opened from">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
     <td class="muted nowrap">{{who .Author}}</td>
     <td class="muted">{{.Current}}/{{$.Required}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
@@ -106,7 +106,7 @@
       <h2>{{icon "git-branch"}}Review</h2>
       <dl class="meta-list">
         <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
-        <dt>Head</dt><dd><a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
+        <dt>Head</dt><dd>{{with .Request.HeadRef}}<code title="the branch the request was opened from">{{.}}</code>{{if $.HeadRefNote}} <span class="muted">({{$.HeadRefNote}})</span>{{end}} {{end}}<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
       </dl>
     </section>
 

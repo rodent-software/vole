@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/client"
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -139,6 +140,7 @@ func cmdChange(args []string) error {
 		if err != nil {
 			return err
 		}
+		r.HeadRef = headBranch(c.Repo, f.one("head"), head)
 		// A linked issue is a promise that landing this request closes it, so the ids
 		// are checked when the request is written rather than at the merge: a typo
 		// should fail while the author is still looking at the command.
@@ -309,6 +311,9 @@ func cmdChange(args []string) error {
 		fmt.Printf("author:  %s\n", r.Author)
 		fmt.Printf("base:    %s\n", r.Base)
 		fmt.Printf("head:    %s\n", r.Head)
+		if r.HeadRef != "" {
+			fmt.Printf("branch:  %s\n", r.HeadRef)
+		}
 		if line := client.MergeLine(c, r); line != "" {
 			fmt.Printf("merge:   %s\n", line)
 		}
@@ -464,6 +469,20 @@ func cmdChange(args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, changeUsage())
 	return usagef("unknown change subcommand %q", sub)
+}
+
+// headBranch names the branch a --head revision was resolved from, when it is one.
+// The request records the commit it reviews; the branch is a display hint, so a raw
+// commit id, a tag, or HEAD records nothing.
+func headBranch(g *git.Repo, rev, head string) string {
+	name := strings.TrimPrefix(strings.TrimSpace(rev), "refs/heads/")
+	if name == "" || !g.ValidBranch(name) {
+		return ""
+	}
+	if tip, err := g.RevParse("refs/heads/" + name); err != nil || tip != head {
+		return ""
+	}
+	return name
 }
 
 // closesFlag normalises --closes, which is repeatable and may also carry a
