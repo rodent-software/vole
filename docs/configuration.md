@@ -46,6 +46,9 @@ vole admin account list
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone; with `https_addr`, the ACME challenge and redirect address |
 | `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
+| `ssh_max_connections` | `64` | Simultaneous connections on that listener; past it a connection is closed before the handshake rather than queued |
+| `ssh_max_git_processes` | `16` | Git processes across every SSH connection; past it a command waits a short while, then is told to retry |
+| `ssh_handshake_timeout_seconds` | `20` | How long a connection may take to finish the SSH handshake before it is dropped |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey sign-in |
 | `instance_name` | `"Vole"` | Name the landing page shows for this forge |
 | `instance_tagline` | `"Code, issues, change requests, and CI, hosted here."` | One line under the name on the landing page |

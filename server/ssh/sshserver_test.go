@@ -62,7 +62,12 @@ type harness struct {
 	writerID string      // the account id the writer's key belongs to
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { return newHarnessWith(t, nil) }
+
+// newHarnessWith lets a test set the server's resource bounds before it starts,
+// which is how the handshake, connection and process caps get exercised at a
+// size a test can reach.
+func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	usersDB := filepath.Join(dir, "users.db")
@@ -125,14 +130,18 @@ func newHarness(t *testing.T) *harness {
 	objects := lfs.New(filepath.Join(dir, "objects"), 1<<20)
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := New(Config{
+	cfg := Config{
 		Identity:    ident,
 		Repos:       rs,
 		Runs:        queue,
 		LFS:         objects,
 		Log:         log,
 		HostKeyPath: filepath.Join(dir, "host_key"),
-	})
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

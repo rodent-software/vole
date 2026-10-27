@@ -31,6 +31,19 @@ type Config struct {
 	ACMEDirectoryURL string `toml:"acme_directory_url"`
 	// SSHAddr is the only write githttp.
 	SSHAddr string `toml:"ssh_addr"`
+	// SSHMaxConnections bounds simultaneous connections on the SSH listener. Past
+	// it a connection is closed before the handshake rather than queued, because a
+	// queue is the unbounded thing the cap exists to avoid. Zero means 64: enough
+	// for a team, small enough that a flood cannot take every file descriptor.
+	SSHMaxConnections int `toml:"ssh_max_connections"`
+	// SSHMaxGitProcesses bounds git processes across every SSH connection, so a
+	// burst of sessions cannot turn into a burst of processes. Zero means 16, the
+	// same order as git_http_max_concurrent.
+	SSHMaxGitProcesses int `toml:"ssh_max_git_processes"`
+	// SSHHandshakeTimeoutSeconds bounds how long a connection may take to finish the
+	// SSH handshake, so a client that opens a socket and says nothing cannot hold a
+	// connection slot indefinitely. Zero means 20.
+	SSHHandshakeTimeoutSeconds int `toml:"ssh_handshake_timeout_seconds"`
 	// MaxBlobBytes rejects individual objects in pre-receive.
 	MaxBlobBytes int64 `toml:"max_blob_bytes"`
 	// GitHTTP enables the anonymous smart-HTTP read transport: clone, fetch and
@@ -125,11 +138,14 @@ type Config struct {
 
 func defaults() *Config {
 	return &Config{
-		DataDir:         "./data",
-		HTTPAddr:        "127.0.0.1:8080",
-		SSHAddr:         "127.0.0.1:2222",
-		MaxBlobBytes:    100 << 20, // 100 MiB per blob
-		ReceiveMaxBytes: 1 << 30,   // 1 GiB per push
+		DataDir:                    "./data",
+		HTTPAddr:                   "127.0.0.1:8080",
+		SSHAddr:                    "127.0.0.1:2222",
+		SSHMaxConnections:          64,
+		SSHMaxGitProcesses:         16,
+		SSHHandshakeTimeoutSeconds: 20,
+		MaxBlobBytes:               100 << 20, // 100 MiB per blob
+		ReceiveMaxBytes:            1 << 30,   // 1 GiB per push
 
 		GitHTTP:               true,
 		GitHTTPMaxConcurrent:  16,

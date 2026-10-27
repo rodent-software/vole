@@ -142,6 +142,15 @@ func (c *Config) Validate() error {
 	if c.PagesProcs < 0 || c.PagesProcs > 64 {
 		add("pages_procs must be between 0 and 64, got %d", c.PagesProcs)
 	}
+	if c.SSHMaxConnections < 0 {
+		add("ssh_max_connections must not be negative, got %d", c.SSHMaxConnections)
+	}
+	if c.SSHMaxGitProcesses < 0 {
+		add("ssh_max_git_processes must not be negative, got %d", c.SSHMaxGitProcesses)
+	}
+	if c.SSHHandshakeTimeoutSeconds < 0 || c.SSHHandshakeTimeoutSeconds > 300 {
+		add("ssh_handshake_timeout_seconds must be between 0 and 300, got %d", c.SSHHandshakeTimeoutSeconds)
+	}
 	if c.GitHTTPMaxConcurrent < 0 {
 		add("git_http_max_concurrent must not be negative, got %d", c.GitHTTPMaxConcurrent)
 	}

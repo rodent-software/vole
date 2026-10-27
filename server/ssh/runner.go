@@ -2,7 +2,9 @@ package ssh
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
@@ -42,7 +44,40 @@ const (
 	// maxLeaseWait caps what a runner may ask for. The wait is a hint — the lease
 	// remains the database's decision — so all a long wait holds is one SSH channel.
 	maxLeaseWait = 60 * time.Second
+	// maxRunnerRequestBytes bounds one request line. A runner request is a few
+	// hundred bytes of JSON; the field a hostile client would grow is --repos, and
+	// each name in it is looked up against the instance's repositories. The bound
+	// is per line, so a long-lived runner is not limited in total.
+	maxRunnerRequestBytes = 1 << 20
 )
+
+// errRequestTooLarge ends a runner session whose request line outgrew the bound.
+var errRequestTooLarge = errors.New("runner request line is too large")
+
+// lineLimitReader fails once a single newline-terminated line passes limit bytes.
+// It counts bytes as they cross the reader, so json.Decoder's internal buffering
+// cannot hide a large request, and it resets at every newline so one oversized
+// line is the only thing it refuses.
+type lineLimitReader struct {
+	r     io.Reader
+	limit int64
+	line  int64
+}
+
+func (l *lineLimitReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	for _, b := range p[:n] {
+		if b == '\n' {
+			l.line = 0
+			continue
+		}
+		l.line++
+		if l.line > l.limit {
+			return 0, errRequestTooLarge
+		}
+	}
+	return n, err
+}
 
 type runnerRequest struct {
 	Op  string `json:"op"`
@@ -141,7 +176,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 		_ = json.NewEncoder(ch).Encode(runnerReply{Op: "error", Error: "the run queue is not configured on this server"})
 		return
 	}
-	dec := json.NewDecoder(ch)
+	dec := json.NewDecoder(&lineLimitReader{r: ch, limit: maxRunnerRequestBytes})
 	enc := json.NewEncoder(ch)
 	owner := user
 	// Presence is one row per channel: a pool of three runners on one account is
@@ -167,7 +202,12 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 	for {
 		var req runnerRequest
 		if err := dec.Decode(&req); err != nil {
-			return // disconnected
+			if errors.Is(err, errRequestTooLarge) {
+				_ = enc.Encode(runnerReply{Op: "error", Error: fmt.Sprintf(
+					"a runner request must fit in %d bytes", maxRunnerRequestBytes)})
+				cfg.Log.Warn("runner: refused an oversized request", "user", user)
+			}
+			return // disconnected, or refused
 		}
 		switch req.Op {
 		case "lease":

@@ -37,6 +37,27 @@ import (
 
 const serverVersion = "SSH-2.0-vole"
 
+const (
+	// defaultHandshakeTimeout bounds one connection's handshake. A client that opens
+	// a socket and says nothing would otherwise hold a connection slot, a goroutine
+	// and a file descriptor for as long as it liked. The handshake is a few round
+	// trips, so this is generous for a real client and fatal for a slowloris.
+	defaultHandshakeTimeout = 20 * time.Second
+	// maxChannelsPerConnection bounds the session channels one connection may have
+	// open at once. Each accepted channel starts a goroutine and may start a
+	// process, so the count is the client's leverage on the instance. Git opens one
+	// or two; a session pool opens one per runner.
+	maxChannelsPerConnection = 8
+	// maxCommandBytes bounds the exec request line. The longest legitimate command
+	// is a git verb with a repository path, so anything near this is a client
+	// sending a payload it expects the server to parse.
+	maxCommandBytes = 4 << 10
+	// gitProcessWait is how long a git command waits for a process slot when the
+	// instance is at its cap. A short wait absorbs a burst; past it the client is
+	// told to come back rather than parked forever.
+	gitProcessWait = 30 * time.Second
+)
+
 type Config struct {
 	Identity     *identity.Store
 	Repos        *repo.Store
@@ -70,6 +91,15 @@ type Config struct {
 	// PublicURL is where a browser reads this instance, handed to `vole-whoami` so
 	// the CLI can print a link to what it just created. Empty is fine.
 	PublicURL string
+	// MaxConnections bounds simultaneous connections on the listener. Zero uses a
+	// default; see server/ssh's maxConnections.
+	MaxConnections int
+	// MaxGitProcesses bounds git processes across all connections. Zero uses a
+	// default; see server/ssh's maxGitProcesses.
+	MaxGitProcesses int
+	// HandshakeTimeout bounds how long a connection may take to complete the SSH
+	// handshake. Zero uses the default.
+	HandshakeTimeout time.Duration
 }
 
 type Server struct {
@@ -77,6 +107,41 @@ type Server struct {
 	sshCfg *xssh.ServerConfig
 	mu     sync.Mutex
 	ln     net.Listener
+
+	// conns holds one token per open connection, and gitSlots one per running git
+	// process. Both are channels rather than counters because taking a token is
+	// also the wait.
+	conns    chan struct{}
+	gitSlots chan struct{}
+
+	// refused throttles the "listener is full" warning. A flood is exactly when the
+	// log must not become the next unbounded resource.
+	refusedMu sync.Mutex
+	refusedAt time.Time
+}
+
+// maxConnections is the configured listener cap, or the default when unset.
+func (c Config) maxConnections() int {
+	if c.MaxConnections > 0 {
+		return c.MaxConnections
+	}
+	return 64
+}
+
+// handshakeTimeout is the configured handshake bound, or the default when unset.
+func (c Config) handshakeTimeout() time.Duration {
+	if c.HandshakeTimeout > 0 {
+		return c.HandshakeTimeout
+	}
+	return defaultHandshakeTimeout
+}
+
+// maxGitProcesses is the configured process cap, or the default when unset.
+func (c Config) maxGitProcesses() int {
+	if c.MaxGitProcesses > 0 {
+		return c.MaxGitProcesses
+	}
+	return 16
 }
 
 // New loads or creates the host key and prepares the SSH config.
@@ -84,11 +149,15 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	signer, err := loadOrCreateHostKey(cfg.HostKeyPath)
+	signer, err := loadOrCreateHostKey(cfg.HostKeyPath, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg}
+	s := &Server{
+		cfg:      cfg,
+		conns:    make(chan struct{}, cfg.maxConnections()),
+		gitSlots: make(chan struct{}, cfg.maxGitProcesses()),
+	}
 	s.sshCfg = &xssh.ServerConfig{
 		ServerVersion: serverVersion,
 		MaxAuthTries:  6,
@@ -130,7 +199,57 @@ func (s *Server) Serve(ln net.Listener) error {
 			}
 			return err
 		}
-		go s.handleConn(conn)
+		// Past the cap the connection is refused here, before a handshake, a
+		// goroutine or a git process can be spent on it. The accept loop keeps
+		// running, so the listener is never wedged behind a flood either.
+		select {
+		case s.conns <- struct{}{}:
+		default:
+			s.logRefused(conn)
+			conn.Close()
+			continue
+		}
+		go func(c net.Conn) {
+			defer func() { <-s.conns }()
+			s.handleConn(c)
+		}(conn)
+	}
+}
+
+// logRefused reports a connection the listener had no room for, at most once every
+// ten seconds so a flood cannot fill the disk with the news.
+func (s *Server) logRefused(conn net.Conn) {
+	s.refusedMu.Lock()
+	now := time.Now()
+	silent := now.Sub(s.refusedAt) < 10*time.Second
+	if !silent {
+		s.refusedAt = now
+	}
+	s.refusedMu.Unlock()
+	if silent {
+		return
+	}
+	s.cfg.Log.Warn("ssh: connection refused, listener is at its cap",
+		"remote", conn.RemoteAddr().String(), "max", cap(s.conns))
+}
+
+// acquireGitProcess takes one of the instance's git process slots. It waits a
+// bounded time so a burst queues briefly instead of failing instantly, and reports
+// whether it got one; the returned function releases it.
+func (s *Server) acquireGitProcess(wait time.Duration) (func(), bool) {
+	release := func() { <-s.gitSlots }
+	select {
+	case s.gitSlots <- struct{}{}:
+		return release, true
+	default:
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case s.gitSlots <- struct{}{}:
+		return release, true
+	case <-t.C:
+		return nil, false
 	}
 }
 
@@ -144,9 +263,19 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) handleConn(c net.Conn) {
+	// The handshake is the one part of a connection with a deadline: a clone copies
+	// a repository and a push receives a pack, and both are legitimately slow.
+	if err := c.SetDeadline(time.Now().Add(s.cfg.handshakeTimeout())); err != nil {
+		c.Close()
+		return
+	}
 	sconn, chans, reqs, err := xssh.NewServerConn(c, s.sshCfg)
 	if err != nil {
 		c.Close()
+		return
+	}
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		sconn.Close()
 		return
 	}
 	defer sconn.Close()
@@ -158,16 +287,30 @@ func (s *Server) handleConn(c net.Conn) {
 	fp := sconn.Permissions.Extensions["fingerprint"]
 	s.cfg.Log.Info("ssh connect", "user", user, "remote", sconn.RemoteAddr().String())
 
+	// One token per open session channel. A flood is rejected at the channel layer
+	// rather than spawning a goroutine per request.
+	slots := make(chan struct{}, maxChannelsPerConnection)
 	for newCh := range chans {
 		if newCh.ChannelType() != "session" {
 			newCh.Reject(xssh.UnknownChannelType, "only session channels are supported")
 			continue
 		}
-		ch, chReqs, err := newCh.Accept()
-		if err != nil {
+		select {
+		case slots <- struct{}{}:
+		default:
+			newCh.Reject(xssh.Prohibited, fmt.Sprintf(
+				"at most %d open channels per connection", maxChannelsPerConnection))
 			continue
 		}
-		go s.handleSession(ch, chReqs, user, fp, sconn.RemoteAddr().String())
+		ch, chReqs, err := newCh.Accept()
+		if err != nil {
+			<-slots
+			continue
+		}
+		go func(ch xssh.Channel, reqs <-chan *xssh.Request) {
+			defer func() { <-slots }()
+			s.handleSession(ch, reqs, user, fp, sconn.RemoteAddr().String())
+		}(ch, chReqs)
 	}
 }
 
@@ -205,6 +348,15 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, 1)
 	}
 
+	// The exec line is the only client-supplied payload on this path. Refuse an
+	// oversized one before parsing it: the longest legitimate command is a git verb
+	// and a repository path.
+	if len(command) > maxCommandBytes {
+		s.cfg.Log.Warn("ssh: refused oversized command", "user", user, "bytes", len(command))
+		refuse("command line is longer than %d bytes", maxCommandBytes)
+		return
+	}
+
 	argv, err := splitCommand(command)
 	if err != nil {
 		refuse("malformed command")
@@ -223,6 +375,13 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	// and the run results it needs live here, not in the caller's clone; the verb
 	// takes a repository name and a request id and answers one line.
 	if len(argv) >= 1 && argv[0] == "vole-change-merge" {
+		release, ok := s.acquireGitProcess(gitProcessWait)
+		if !ok {
+			s.cfg.Log.Warn("ssh: no git process slot for a merge", "user", user)
+			refuse("the server is busy running other git commands; try again shortly")
+			return
+		}
+		defer release()
 		req.Reply(true, nil)
 		exit(ch, s.serveChangeMerge(ch, argv, user, remote))
 		return
@@ -308,6 +467,17 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 			return
 		}
 	}
+	// One process slot per git command, instance-wide. The connection and channel
+	// caps bound how many sessions can ask; this bounds what they cost together.
+	release, ok := s.acquireGitProcess(gitProcessWait)
+	if !ok {
+		s.cfg.Log.Warn("ssh: no git process slot", "user", user, "repo", name,
+			"max", cap(s.gitSlots), "wait", gitProcessWait.String())
+		refuse("the server is busy running other git commands; try again shortly")
+		return
+	}
+	defer release()
+
 	if err := req.Reply(true, nil); err != nil {
 		return
 	}
@@ -420,7 +590,16 @@ func exit(ch xssh.Channel, code int) {
 	ch.SendRequest("exit-status", false, xssh.Marshal(struct{ Status uint32 }{uint32(code)}))
 }
 
-func loadOrCreateHostKey(path string) (xssh.Signer, error) {
+func loadOrCreateHostKey(path string, log *slog.Logger) (xssh.Signer, error) {
+	// The host key is the instance's long-term secret. A copy another account can
+	// read is already disclosed, so a loose mode is corrected before the key is
+	// used, and a mode that cannot be corrected fails startup: an instance that
+	// cannot protect its key must not serve it.
+	if changed, err := secure.HardenFileIfExists(path); err != nil {
+		return nil, err
+	} else if changed {
+		log.Warn("tightened the SSH host key permissions", "path", path)
+	}
 	if data, err := os.ReadFile(path); err == nil {
 		blk, _ := pem.Decode(data)
 		if blk == nil {

@@ -322,6 +322,16 @@ func (w *Web) statusConfig() *statusConfigView {
 	if cfg.GitHTTPMaxPerClient > 0 {
 		perClientNote = ""
 	}
+	sshConnNote, sshProcNote, sshHandshakeNote := "", "", ""
+	if cfg.SSHMaxConnections == 0 {
+		sshConnNote = "default: 64"
+	}
+	if cfg.SSHMaxGitProcesses == 0 {
+		sshProcNote = "default: 16"
+	}
+	if cfg.SSHHandshakeTimeoutSeconds == 0 {
+		sshHandshakeNote = "default: 20"
+	}
 
 	v.Groups = []statusSettingGroup{
 		{Name: "Instance and access", Settings: []statusSetting{
@@ -337,6 +347,9 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("http_addr", cfg.HTTPAddr, ""),
 			configSetting("https_addr", cfg.HTTPSAddr, httpsNote),
 			configSetting("ssh_addr", cfg.SSHAddr, ""),
+			configSetting("ssh_max_connections", fmt.Sprintf("%d", cfg.SSHMaxConnections), sshConnNote),
+			configSetting("ssh_max_git_processes", fmt.Sprintf("%d", cfg.SSHMaxGitProcesses), sshProcNote),
+			configSetting("ssh_handshake_timeout_seconds", fmt.Sprintf("%d seconds", cfg.SSHHandshakeTimeoutSeconds), sshHandshakeNote),
 			configSetting("acme_email", cfg.ACMEEmail, ""),
 			configSetting("acme_domains", strings.Join(cfg.ACMEDomains, ", "), acmeDomainsNote),
 			configSetting("acme_cache_dir", cfg.ACMECachePath(), acmeCacheNote),

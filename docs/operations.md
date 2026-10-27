@@ -188,10 +188,20 @@ the linked sections explain each in full.
   The same goes for `open_registration`, which is off by default.
 - **Conservative limits.** The defaults are chosen for a small instance:
   `git_http_max_concurrent = 16`, `git_http_max_per_client = 8`,
-  `max_blob_bytes = 100 MiB`, `receive_max_bytes = 1 GiB`, and a 600 s budget for
-  one clone. Raise them with measurements, not with optimism; the read path is
-  anonymous, so a limit that is too low is a slow clone and a limit that is
-  missing is an outage.
+  `ssh_max_connections = 64`, `ssh_max_git_processes = 16`,
+  `ssh_handshake_timeout_seconds = 20`, `max_blob_bytes = 100 MiB`,
+  `receive_max_bytes = 1 GiB`, and a 600 s budget for one clone. Raise them with
+  measurements, not with optimism; the read path is anonymous, so a limit that is
+  too low is a slow clone and a limit that is missing is an outage.
+- **Bounded before authentication.** The SSH listener refuses connections past
+  `ssh_max_connections` before the handshake and drops a connection that has not
+  finished its handshake in `ssh_handshake_timeout_seconds`, so an anonymous
+  client cannot hold a file descriptor by opening a socket and saying nothing.
+  After the handshake one connection may hold eight session channels, and the
+  git commands they run share `ssh_max_git_processes`; an exec line longer than
+  4 KiB and a runner request line longer than 1 MiB are refused. Address-based
+  backoff for repeated bad keys is a quota concern, not a transport bound, so it
+  belongs with the abuse controls rather than here.
 - **Audited administration.** Remote administration uses the same SSH listener
   and is restricted to instance admins. Ship the audit log off the host: local
   append-only is not tamper-evident. See [Audit log](#audit-log) and
