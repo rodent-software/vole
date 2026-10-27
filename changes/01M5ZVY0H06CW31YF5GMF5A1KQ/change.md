@@ -1,6 +1,6 @@
 ---
 title: "Bound what a CI job can consume"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6bfc42949be4d40b3b74de8cc17c6d903cfe531e
@@ -8,6 +8,10 @@ head_ref: runner-resource-bounds
 closes:
   - 01M5XCJ4VYKJXTBJXC387WE922
 created: 2026-10-27T23:43:06Z
+merged_base: f5456470d22fb7ca06197a8856ed0da7fc56fdd2
+merged_head: 6bfc42949be4d40b3b74de8cc17c6d903cfe531e
+merged_by: keenan
+merged_at: 2026-10-27T23:46:39Z
 ---
 Part 2 of #11, on top of the merged #56. Closes #11 with it.
 

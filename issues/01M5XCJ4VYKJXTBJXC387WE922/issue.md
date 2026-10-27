@@ -1,6 +1,6 @@
 ---
 title: "P1: Harden the CI runner trust boundary"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:36:00Z
 labels:
