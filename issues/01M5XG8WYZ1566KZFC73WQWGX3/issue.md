@@ -1,6 +1,6 @@
 ---
 title: "Issues cannot be linked to change requests"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T01:40:51Z
 labels:

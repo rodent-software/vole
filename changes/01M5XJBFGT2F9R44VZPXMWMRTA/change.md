@@ -1,12 +1,15 @@
 ---
 title: "Let a change request gain its issue links after it is opened"
-state: open
+state: merged
 author: keenan
 base: main
 head: bdf6a0de1ad493c9c4650a27c926767b06621a70
 closes:
   - 01M5XG8WYZ1566KZFC73WQWGX3
 created: 2026-10-27T02:17:13Z
+merged_head: bdf6a0de1ad493c9c4650a27c926767b06621a70
+merged_by: keenan
+merged_at: 2026-10-27T02:19:54Z
 ---
 Follow-up to #01M5XG8WYZ1566KZFC73WQWGX3, noted as a gap when the link was added.
 
