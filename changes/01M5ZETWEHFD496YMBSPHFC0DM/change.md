@@ -1,6 +1,6 @@
 ---
 title: "Validate the configuration and harden what a deployment creates"
-state: open
+state: merged
 author: keenan
 base: main
 head: ed1812123cd9e9df0f34fdaf0d2511a340c2aaa6
@@ -9,6 +9,10 @@ closes:
   - 01M5XCJ24VDF68TWNBGWPM7M3R
   - 01M5XCJ2RT47K3Y4CB0VVADDCQ
 created: 2026-10-27T19:54:12Z
+merged_base: 13cff33f76887775ede5358a47a704c8c8ec2542
+merged_head: ed1812123cd9e9df0f34fdaf0d2511a340c2aaa6
+merged_by: keenan
+merged_at: 2026-10-27T20:10:50Z
 ---
 Closes #7. Closes #8.
 

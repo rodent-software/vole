@@ -1,6 +1,6 @@
 ---
 title: "P0: Harden deployment file modes and service unit"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:58Z
 labels:
