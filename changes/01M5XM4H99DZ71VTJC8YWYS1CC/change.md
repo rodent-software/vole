@@ -4,6 +4,8 @@ state: open
 author: keenan
 base: main
 head: 2841d922c15ce32fb600d992f9f5dc2d22c48f90
+closes:
+  - 01M5XFSJTVQ8ZY5WWC1GMTPNFZ
 created: 2026-10-27T02:48:23Z
 ---
 Fixes #01M5XFSJTVQ8ZY5WWC1GMTPNFZ.
