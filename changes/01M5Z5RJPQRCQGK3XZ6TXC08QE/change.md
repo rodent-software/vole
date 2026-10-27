@@ -1,6 +1,6 @@
 ---
 title: "Number issues and change requests for human references"
-state: open
+state: merged
 author: keenan
 base: main
 head: e05f1c48d4ee55635cd7b77889f0545137198106
@@ -8,6 +8,10 @@ head_ref: 01M5Z58NQARS4QCR9K4EWFNKNC-numbers
 closes:
   - 01M5Z58NQARS4QCR9K4EWFNKNC
 created: 2026-10-27T17:15:40Z
+merged_base: 41d1fee900568b1bff5c7cff3b4c52942f47fabd
+merged_head: e05f1c48d4ee55635cd7b77889f0545137198106
+merged_by: keenan
+merged_at: 2026-10-27T17:19:05Z
 ---
 ## What
 

@@ -1,6 +1,6 @@
 ---
 title: "Number issues and change requests so people can refer to #42"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T17:06:58Z
 labels:
