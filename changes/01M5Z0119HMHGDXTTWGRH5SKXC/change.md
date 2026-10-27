@@ -1,6 +1,6 @@
 ---
 title: "Draw the celebration on the main thread, not in a blocked worker"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6b7d6a1897dca7a8f42669a02c3f6981192ccd22
@@ -8,6 +8,10 @@ head_ref: 01M5Z0R6T6-confetti-worker
 closes:
   - 01M5Z00VJ6215NFZ8F3KJ48FXA
 created: 2026-10-27T15:35:25Z
+merged_base: 0f8054ad50c69af9474d730b76ef74681d89fc4e
+merged_head: 6b7d6a1897dca7a8f42669a02c3f6981192ccd22
+merged_by: keenan
+merged_at: 2026-10-27T15:37:06Z
 ---
 The burst from #01M5XZDTV4R3EE44RA8P9BGRG4 never drew. The redirect carried
 `?merged=1`, `app.js` fired, the address bar was stripped, the bundle was fetched

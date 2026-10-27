@@ -1,6 +1,6 @@
 ---
 title: "The celebration never draws: the library offloads to a worker that the CSP blocks"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T15:35:19Z
 labels:
