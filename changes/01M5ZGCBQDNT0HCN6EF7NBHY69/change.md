@@ -1,11 +1,15 @@
 ---
 title: "Use the rat emblem as the logo and the favicon"
-state: open
+state: merged
 author: keenan
 base: main
 head: b0fd812cc167a3ef09a30d00f4e517a3822a72f4
 head_ref: logo-rat-emblem
 created: 2026-10-27T20:21:14Z
+merged_base: ed1812123cd9e9df0f34fdaf0d2511a340c2aaa6
+merged_head: ca0fcb5a07fd74039e03083b959c09bd6eb2c49c
+merged_by: keenan
+merged_at: 2026-10-27T20:57:57Z
 ---
 The header carried a letter (`v`) in an accent chip and the favicon was a separate
 `v` glyph, so the forge had two marks that could drift apart. Both are now the
