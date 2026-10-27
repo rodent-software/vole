@@ -359,6 +359,64 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }
 
+// UpdateRequestHead points an open change request at the tip of a branch. A request
+// names a commit, not a branch, so a fixup pushed after it was opened is invisible
+// until the head moves. The CLI can do that, but only by writing the metadata
+// branch, which a contributor cannot push; this is the same move on the surface a
+// contributor can already write to.
+//
+// The head must be a branch tip, and a contributor may only name a branch in their
+// own namespace — the same rule the browser applies when opening a request, so the
+// control offers nothing the gate would refuse.
+func (w *Web) UpdateRequestHead(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !ctx.canTriage(req.Author) {
+		w.refuse(rw, r, "you do not have permission to move this change request's head")
+		return
+	}
+	if !req.Open() {
+		w.refuse(rw, r, "only an open change request can move its head")
+		return
+	}
+	branch := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("head")), "refs/heads/")
+	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	if branch == "" || branch == metadataBranch || !m.Git().ValidBranch(branch) {
+		http.Error(rw, "choose the branch whose tip should be reviewed", http.StatusBadRequest)
+		return
+	}
+	headRef := "refs/heads/" + branch
+	if contributorOnly(ctx.ACL, ctx.Name) && !access.IsContributorRef(ctx.Name, headRef) {
+		w.refuse(rw, r, "contributors may only propose a branch in their own namespace")
+		return
+	}
+	tip, err := m.Git().RevParse(headRef)
+	if err != nil || tip == "" {
+		http.Error(rw, "that branch does not exist; push it first", http.StatusBadRequest)
+		return
+	}
+	if tip != req.Head {
+		if _, err := metadata.SetRequestHead(m.Git(), id, tip, ctx.Name); err != nil {
+			w.serverError(rw, r, "cannot move the change request's head: "+err.Error())
+			return
+		}
+		w.audit("web.request.head", ctx.Name, m.Name+" "+id+" "+req.Head+"->"+tip)
+		if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+			w.Logger("web: request head %s left the request tree invalid: %v", id, problems)
+		}
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
 // landGate is the landing gate wired to the stores this process already holds. The
 // run queue is the web's own open handle, not a path: the server is long-lived and
 // the gate must not close it.

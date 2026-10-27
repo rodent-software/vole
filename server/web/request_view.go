@@ -59,6 +59,13 @@ type requestSidebarView struct {
 	// commit under review ("branch moved", "branch deleted"), so the name is read as
 	// provenance rather than as a claim about what is being reviewed.
 	HeadRefNote string
+	// CanMoveHead is the control that points an open request at a newer commit. It
+	// is offered to the author and to maintainers, and only while the request is
+	// open: a merged request's head is the record of what landed.
+	CanMoveHead bool
+	// HeadBranches are the branches that control may name: every normal branch for
+	// a maintainer, the viewer's own namespace for a contributor.
+	HeadBranches []string
 	// CanMerge is the merge control: true only when the gate would accept the
 	// landing now, so the button never offers something the handler would refuse.
 	CanMerge bool
@@ -129,6 +136,11 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 			headRefNote = "branch moved"
 		}
 	}
+	canMoveHead := req.Open() && canTriage(acl, who, req.Author)
+	var headChoices []string
+	if canMoveHead {
+		headChoices = headBranches(branchNames(m), acl, who)
+	}
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
 	// approvals, checks and conflicts.
@@ -161,6 +173,7 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		Page: w.page(r, title), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
+		CanMoveHead: canMoveHead, HeadBranches: headChoices,
 		CanMerge: mergeable, MergeBlocked: mergeBlocked,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,

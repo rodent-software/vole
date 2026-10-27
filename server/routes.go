@@ -149,6 +149,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/edit", w.EditRequestComment)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/delete", w.DeleteRequestComment)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/state", w.ChangeRequestState)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/head", w.UpdateRequestHead)
 	mux.HandleFunc("POST /r/{name}/ci/allow", w.AllowContributorCI)
 
 	// Releases. A tag may contain "/", so the detail route takes the rest of the

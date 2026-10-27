@@ -158,6 +158,10 @@ func GetRequest(g *git.Repo, id string) (*Request, error) {
 
 // SetHead repoints a request at a new commit. The approvals stay in the tree but
 // stop matching, because they name the commit they reviewed.
+//
+// Only an open request may move: a merged request's head is the record of what
+// landed, and a closed one is not going to land at all. Refusing here rather than
+// in each caller is what keeps the CLI and the browser on the same rule.
 func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
@@ -165,6 +169,9 @@ func SetRequestHead(g *git.Repo, id, head, actor string) (*Request, error) {
 		r, err := loadFrom(files, id)
 		if err != nil {
 			return err
+		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so its head cannot move", id, r.State)
 		}
 		r.Head = head
 		if err := validateRequestForWrite(r); err != nil {

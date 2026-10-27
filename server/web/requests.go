@@ -33,36 +33,51 @@ type requestFormData struct {
 }
 
 func (w *Web) requestForm(r *http.Request, m *repo.Meta) requestFormData {
-	var branches []string
+	branches := branchNames(m)
+	accountID := w.accountName(r)
+	acl, _ := m.ACL()
+	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
+	return requestFormData{
+		Base: m.DefaultBranch, BaseBranches: branches,
+		HeadBranches: headBranches(branches, acl, accountID), CanOpen: canOpen,
+	}
+}
+
+// branchNames lists the repository's normal branches, without the metadata branch.
+// The new-request form and the control that moves a request's head draw their
+// choices from the same list, so a branch is offered in both or in neither.
+func branchNames(m *repo.Meta) []string {
 	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	var out []string
 	if refs, err := m.Git().ListRefs("refs/heads/"); err == nil {
 		for ref := range refs {
 			name := strings.TrimPrefix(ref, "refs/heads/")
 			if name == "" || name == metadataBranch {
 				continue
 			}
-			branches = append(branches, name)
+			out = append(out, name)
 		}
-		sort.Strings(branches)
+		sort.Strings(out)
 	}
-	baseBranches := branches
-	headBranches := branches
-	accountID := w.accountName(r)
-	acl, _ := m.ACL()
-	canOpen := acl != nil && accountID != "" && acl.CanOpenRequest(accountID)
-	if acl != nil && acl.RoleFor(accountID) == access.Contribute {
-		name := accountID
-		headBranches = nil
-		for _, branch := range branches {
-			if access.IsContributorRef(name, "refs/heads/"+branch) {
-				headBranches = append(headBranches, branch)
-			}
+	return out
+}
+
+// headBranches narrows the choices to the branches an account may propose as a
+// change request's head: any normal branch for a maintainer, only its own
+// contrib/ namespace for a contributor. That is the same rule the pre-receive hook
+// applies to the account's pushes, so a control cannot offer a branch the hook
+// would refuse.
+func headBranches(all []string, acl *access.ACL, account string) []string {
+	if acl == nil || account == "" || acl.RoleFor(account) != access.Contribute {
+		return all
+	}
+	out := make([]string, 0, len(all))
+	for _, branch := range all {
+		if access.IsContributorRef(account, "refs/heads/"+branch) {
+			out = append(out, branch)
 		}
 	}
-	return requestFormData{
-		Base: m.DefaultBranch, BaseBranches: baseBranches,
-		HeadBranches: headBranches, CanOpen: canOpen,
-	}
+	return out
 }
 
 type requestRow struct {

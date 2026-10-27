@@ -481,6 +481,58 @@ func TestMarkMergedClosesLinkedIssues(t *testing.T) {
 	}
 }
 
+// A request's head is what the review and the approvals name, so it may only move
+// while the request is open: a merged request's head is the record of what landed,
+// and a closed one is not going to land at all. The refusal lives in the writer so
+// the CLI and the browser cannot disagree about it.
+func TestSetRequestHeadMovesOnlyAnOpenRequest(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := git.InitBare(root, "main"); err != nil {
+		t.Fatal(err)
+	}
+	g := git.Open(root)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	seed, err := g.CommitTree(mustTree(t, g), "", "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(Ref, seed); err != nil {
+		t.Fatal(err)
+	}
+	req, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := SetRequestHead(g, req.ID, sideSHA, "keenan")
+	if err != nil || got.Head != sideSHA {
+		t.Fatalf("open head move = %v, %v", got.Head, err)
+	}
+
+	// Closed: the head is history, not a setting.
+	if _, err := SetRequestState(g, req.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestHead(g, req.ID, headSHA, "keenan"); err == nil {
+		t.Fatal("a closed request's head moved")
+	}
+
+	// Merged: the head names what landed, so it is settled.
+	if _, err := SetRequestState(g, req.ID, "open", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := MarkMerged(g, req.ID, "", sideSHA, "reviewer", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestHead(g, req.ID, headSHA, "keenan"); err == nil {
+		t.Fatal("a merged request's head moved")
+	}
+}
+
 // A link is often discovered after a request is opened, so it can be set later. The
 // same rules apply: a full id, an issue that exists, and only while the request can
 // still land.

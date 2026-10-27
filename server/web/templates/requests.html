@@ -108,6 +108,19 @@
         <dt>Base</dt><dd><code>{{.Request.Base}}</code></dd>
         <dt>Head</dt><dd>{{with .Request.HeadRef}}<code title="the branch the request was opened from">{{.}}</code>{{if $.HeadRefNote}} <span class="muted">({{$.HeadRefNote}})</span>{{end}} {{end}}<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></dd>
       </dl>
+      {{if .CanMoveHead}}
+      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/head" class="head-move">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Move head to
+          <select name="head" required>
+            <option value="" selected disabled>Choose a branch</option>
+            {{range .HeadBranches}}<option value="{{.}}">{{.}}</option>{{end}}
+          </select>
+        </label>
+        <button class="secondary" type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "rotate-ccw"}}Update</button>
+      </form>
+      {{if not .HeadBranches}}<p class="muted">Push a branch first.</p>{{end}}
+      {{end}}
     </section>
 
     <section>

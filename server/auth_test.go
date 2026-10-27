@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -370,6 +371,135 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("contributor opened a request from main: status=%d", resp.StatusCode)
+	}
+}
+
+// TestContributorMovesTheirOwnRequestHead: a request names a commit, not a branch,
+// so a fixup pushed after it was opened is invisible until the head moves. The CLI
+// can move it, but only by writing the metadata branch a contributor cannot push,
+// so the browser has to offer the same move — under the same namespace rule the
+// create form uses, and only while the request is open.
+func TestContributorMovesTheirOwnRequestHead(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib_head"))
+	contrib, err := f.srv.Identity.Create("contrib", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry(contrib.Name, "contribute"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	base := workRepo(t, map[string]string{"readme.md": "base\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("owner push: %v\n%s", err, errs)
+	}
+	work := workRepo(t, map[string]string{"readme.md": "contribution\n"})
+	headRef := "contrib/" + contrib.Name + "/fix"
+	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "main:refs/heads/"+headRef); err != nil {
+		t.Fatalf("contributor push: %v\n%s", err, errs)
+	}
+
+	sess, cookie := f.browserSession(t, contrib.Name)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "base": {"main"}, "head": {headRef},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("open: status=%d body=%s", resp.StatusCode, body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("requests = %v, %v", list, err)
+	}
+	id := list[0].ID
+	first := list[0].Head
+
+	// A fixup lands on the contributor's branch; the request still names the old
+	// commit until somebody moves it.
+	if err := os.WriteFile(filepath.Join(work, "readme.md"), []byte("contribution v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qam", "fixup"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.gitWithKey(priv, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/"+headRef); err != nil {
+		t.Fatalf("contributor push 2: %v\n%s", err, errs)
+	}
+	second, err := m.Git().RevParse("refs/heads/" + headRef)
+	if err != nil || second == first {
+		t.Fatalf("second tip = %q, %v (first %s)", second, err, first)
+	}
+
+	// The control is offered, with the contributor's own branch as a choice.
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("request page: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/head"`) || !strings.Contains(body, headRef) {
+		t.Fatalf("the request page does not offer to move the head:\n%s", body)
+	}
+
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
+		"csrf": {sess.CSRF}, "head": {headRef},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("move head: status=%d body=%s", resp.StatusCode, body)
+	}
+	got, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != second {
+		t.Fatalf("head = %s, want the branch tip %s", got.Head, second)
+	}
+
+	// The namespace rule is the one the create form applies: a contributor cannot
+	// point their request at a branch they could not have pushed.
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
+		"csrf": {sess.CSRF}, "head": {"main"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("contributor moved the head to main: status=%d", resp.StatusCode)
+	}
+	if after, _ := metadata.GetRequest(m.Git(), id); after.Head != second {
+		t.Fatalf("head moved to %s despite the refusal", after.Head)
+	}
+
+	// A maintainer may move any open request, including a contributor's.
+	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
+	mainTip, _ := m.Git().RevParse("refs/heads/main")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", ownerCookie, url.Values{
+		"csrf": {ownerSess.CSRF}, "head": {"main"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("maintainer move head: status=%d body=%s", resp.StatusCode, body)
+	}
+	if got, _ := metadata.GetRequest(m.Git(), id); got.Head != mainTip {
+		t.Fatalf("head = %s, want the maintainer's choice %s", got.Head, mainTip)
+	}
+
+	// Closed requests are settled: the head is history, not a setting.
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+		"csrf": {sess.CSRF}, "state": {"closed"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("close: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/head", cookie, url.Values{
+		"csrf": {sess.CSRF}, "head": {headRef},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a closed request moved its head: status=%d", resp.StatusCode)
 	}
 }
 
