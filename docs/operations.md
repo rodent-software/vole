@@ -188,6 +188,17 @@ the linked sections explain each in full.
 - **No development shortcuts.** `dev_only` and `dev_login` are refused together
   with a public address, and an instance that needs neither should set neither.
   The same goes for `open_registration`, which is off by default.
+- **Quotas.** Every repository is bounded, so one contributor or maintainer cannot
+  make every page slow or fill the disk: `repo_max_refs` (500), `repo_max_metadata_entries`
+  (2000) and `repo_max_metadata_bytes` (32 MiB) of documents on the metadata branch
+  (issues, requests, comments, approvals, run and release records),
+  `repo_max_bytes` (5 GiB) of Git objects, and `repo_max_lfs_bytes` (10 GiB) of
+  LFS objects, logs and artifacts. The checks run in pre-receive, so a refused push
+  moves no refs, and the object bound is enforced on upload. When one bites, the
+  message names it: raise it in `vole.toml`, delete the branches or metadata that
+  are not wanted, or run `vole admin gc` to drop unreachable objects. Per-account
+  browser writes are budgeted too (`account_writes_per_hour`, 300); a person
+  discussing never reaches it.
 - **Conservative limits.** The defaults are chosen for a small instance:
   `git_http_max_concurrent = 16`, `git_http_max_per_client = 8`,
   `ssh_max_connections = 64`, `ssh_max_git_processes = 16`,

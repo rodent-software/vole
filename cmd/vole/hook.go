@@ -41,16 +41,22 @@ func cmdHook(args []string) error {
 		}
 	}
 	code := hook.PreReceive(hook.Config{
-		RepoDir:      dir,
-		Actor:        os.Getenv("VOLE_ACTOR"),
-		MaxBlobBytes: maxBlob,
-		LFS:          lfsFromEnv(),
-		LFSWarnBytes: envInt("VOLE_LFS_WARN"),
-		AuditPath:    os.Getenv("VOLE_AUDIT"),
-		UsersDB:      os.Getenv("VOLE_USERS_DB"),
-		RunsDB:       os.Getenv("VOLE_RUNS_DB"),
-		In:           os.Stdin,
-		Out:          os.Stderr,
+		RepoDir:            dir,
+		Actor:              os.Getenv("VOLE_ACTOR"),
+		MaxBlobBytes:       maxBlob,
+		MaxRefs:            int(envInt("VOLE_MAX_REFS")),
+		MaxMetadataEntries: int(envInt("VOLE_MAX_METADATA_ENTRIES")),
+		MaxMetadataBytes:   envInt("VOLE_MAX_METADATA_BYTES"),
+		MaxRepoBytes:       envInt("VOLE_MAX_REPO_BYTES"),
+		MaxLFSBytes:        envInt("VOLE_MAX_LFS_BYTES"),
+		RepoID:             os.Getenv("VOLE_REPO_ID"),
+		LFS:                lfsFromEnv(),
+		LFSWarnBytes:       envInt("VOLE_LFS_WARN"),
+		AuditPath:          os.Getenv("VOLE_AUDIT"),
+		UsersDB:            os.Getenv("VOLE_USERS_DB"),
+		RunsDB:             os.Getenv("VOLE_RUNS_DB"),
+		In:                 os.Stdin,
+		Out:                os.Stderr,
 	})
 	if code != 0 {
 		os.Exit(code)

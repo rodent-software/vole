@@ -34,7 +34,7 @@ const tagFormat = "%(refname:short)%1f%(objectname)%1f%(objecttype)%1f%(*objectn
 // creation date is its commit date, so mixed histories still sort sensibly.
 func (r *Repo) Tags() ([]Tag, error) {
 	out, errs, err := r.run(nil, "for-each-ref", "--sort=-creatordate",
-		"--format="+tagFormat, "refs/tags")
+		"--count="+strconv.Itoa(MaxRefsListed), "--format="+tagFormat, "refs/tags")
 	if err != nil {
 		return nil, fmt.Errorf("for-each-ref refs/tags: %w: %s", err, errs)
 	}

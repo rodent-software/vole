@@ -399,8 +399,15 @@ func (r *Repo) DeleteRef(ref string) error {
 	return err
 }
 
+// MaxRefsListed bounds what a listing returns. A page that lists refs walks every
+// one of them, and a repository's ref count is something its contributors choose;
+// the *quota* check uses RefCount, which must see all of them, but nothing a
+// browser renders needs more than this.
+const MaxRefsListed = 500
+
 func (r *Repo) ListRefs(prefix string) (map[string]string, error) {
-	out, err := r.Run(nil, "for-each-ref", "--format=%(refname)%1f%(objectname)", prefix)
+	out, err := r.Run(nil, "for-each-ref", "--count="+strconv.Itoa(MaxRefsListed),
+		"--format=%(refname)%1f%(objectname)", prefix)
 	if err != nil {
 		return nil, err
 	}

@@ -318,6 +318,12 @@ func (w *Web) statusConfig() *statusConfigView {
 	if cfg.GitHTTPClientIPHeader != "" {
 		clientIPNote = "from " + cfg.GitHTTPClientIPHeader
 	}
+	quotaNote := func(limit int64) string {
+		if limit == 0 {
+			return "unlimited"
+		}
+		return ""
+	}
 	perClientNote := "unlimited"
 	if cfg.GitHTTPMaxPerClient > 0 {
 		perClientNote = ""
@@ -361,6 +367,12 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("receive_max_bytes", byteSetting(cfg.ReceiveMaxBytes), ""),
 			configSetting("lfs_object_max_bytes", byteSetting(cfg.LFSObjectMaxBytes), ""),
 			configSetting("lfs_warn_bytes", byteSetting(cfg.LFSWarnBytes), lfsWarnNote),
+			configSetting("repo_max_refs", fmt.Sprintf("%d", cfg.RepoMaxRefs), quotaNote(int64(cfg.RepoMaxRefs))),
+			configSetting("repo_max_metadata_entries", fmt.Sprintf("%d", cfg.RepoMaxMetadataEntries), quotaNote(int64(cfg.RepoMaxMetadataEntries))),
+			configSetting("repo_max_metadata_bytes", byteSetting(cfg.RepoMaxMetadataBytes), quotaNote(cfg.RepoMaxMetadataBytes)),
+			configSetting("repo_max_bytes", byteSetting(cfg.RepoMaxBytes), quotaNote(cfg.RepoMaxBytes)),
+			configSetting("repo_max_lfs_bytes", byteSetting(cfg.RepoMaxLFSBytes), quotaNote(cfg.RepoMaxLFSBytes)),
+			configSetting("account_writes_per_hour", fmt.Sprintf("%d", cfg.AccountWritesPerHour), quotaNote(int64(cfg.AccountWritesPerHour))),
 		}},
 		{Name: "Anonymous read limits", Settings: []statusSetting{
 			configSetting("git_http", yesNo(cfg.GitHTTP), gitHTTPNote),

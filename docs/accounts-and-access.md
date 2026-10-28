@@ -102,10 +102,13 @@ open_registration_role = "contribute"
 
 That role applies to every **public** repository, so a new contributor can read,
 discuss, and push to `refs/heads/contrib/<name>/` without being added to each
-repository. It does not open private repositories. `admin` is refused here; grant
-instance admin explicitly. A registered account can add its own SSH key from
-**Account**, which is what lets it push. Open registration has no email
-verification, so leave it off on a private instance unless you want that policy.
+repository. It does not open private repositories. Only `none`, `read` and
+`contribute` are accepted: a stranger who typed a name must not be able to move a
+shared branch, approve a review or administer the instance, so `maintain` and
+`admin` are refused and have to be granted explicitly. A registered account can
+add its own SSH key from **Account**, which is what lets it push. Open
+registration has no email verification and is rate-limited per address, so leave
+it off on a private instance unless you want that policy.
 
 Admins can inspect and revoke sessions:
 

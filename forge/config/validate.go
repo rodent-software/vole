@@ -105,10 +105,14 @@ func (c *Config) Validate() error {
 	}
 	if role := strings.TrimSpace(c.OpenRegistrationRole); role != "" {
 		r, err := access.ParseRole(role)
-		if err != nil {
+		switch {
+		case err != nil:
 			add("open_registration_role: %v", err)
-		} else if r.AtLeast(access.Admin) {
-			add("open_registration_role must not be %q: self-registration cannot grant instance administration", role)
+		case r.AtLeast(access.Maintain):
+			// Anyone may sign up on an instance that opened registration; moving
+			// shared branches and approving reviews is not something a stranger
+			// should be able to do by typing a name.
+			add("open_registration_role must be none, read or contribute, got %q: self-registration cannot grant review or branch rights", role)
 		}
 	}
 
@@ -124,6 +128,9 @@ func (c *Config) Validate() error {
 		{"lfs_object_max_bytes", c.LFSObjectMaxBytes},
 		{"lfs_warn_bytes", c.LFSWarnBytes},
 		{"pages_cache_bytes", c.PagesCacheBytes},
+		{"repo_max_metadata_bytes", c.RepoMaxMetadataBytes},
+		{"repo_max_bytes", c.RepoMaxBytes},
+		{"repo_max_lfs_bytes", c.RepoMaxLFSBytes},
 	} {
 		if s.v < 0 {
 			add("%s must not be negative, got %d", s.name, s.v)
@@ -138,6 +145,15 @@ func (c *Config) Validate() error {
 	}
 	if c.MaxJobsPerRepo < 0 {
 		add("max_jobs_per_repo must not be negative, got %d", c.MaxJobsPerRepo)
+	}
+	if c.RepoMaxRefs < 0 {
+		add("repo_max_refs must not be negative, got %d", c.RepoMaxRefs)
+	}
+	if c.RepoMaxMetadataEntries < 0 {
+		add("repo_max_metadata_entries must not be negative, got %d", c.RepoMaxMetadataEntries)
+	}
+	if c.AccountWritesPerHour < 0 {
+		add("account_writes_per_hour must not be negative, got %d", c.AccountWritesPerHour)
 	}
 	if c.PagesProcs < 0 || c.PagesProcs > 64 {
 		add("pages_procs must be between 0 and 64, got %d", c.PagesProcs)

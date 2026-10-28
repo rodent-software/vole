@@ -70,6 +70,28 @@ type Config struct {
 	// ReceiveMaxBytes caps a whole push, enforced by git's own
 	// receive.maxInputSize in each repo rather than by buffering in the proxy.
 	ReceiveMaxBytes int64 `toml:"receive_max_bytes"`
+	// RepoMaxRefs bounds the branches and tags in one repository. A contributor
+	// can create refs in their own namespace and a maintainer can create tags, so
+	// without a bound a repository's ref list is a number somebody else chooses —
+	// and every listing, comparison and activity read walks it.
+	RepoMaxRefs int `toml:"repo_max_refs"`
+	// RepoMaxMetadataEntries bounds the files on the metadata branch: issues,
+	// requests, comments and approvals. Every page load parses them, so this is the
+	// bound on how slow one repository can make its own pages.
+	RepoMaxMetadataEntries int `toml:"repo_max_metadata_entries"`
+	// RepoMaxMetadataBytes bounds the total size of those files.
+	RepoMaxMetadataBytes int64 `toml:"repo_max_metadata_bytes"`
+	// RepoMaxBytes bounds a repository's on-disk objects. A push that would leave
+	// the repository over this is refused, so the growth of a repository is bounded
+	// by the cap plus one permitted push.
+	RepoMaxBytes int64 `toml:"repo_max_bytes"`
+	// RepoMaxLFSBytes bounds one repository's LFS objects, CI logs and run
+	// artifacts. It is enforced where the bytes arrive, on the upload.
+	RepoMaxLFSBytes int64 `toml:"repo_max_lfs_bytes"`
+	// AccountWritesPerHour bounds how many repository writes one account may make
+	// from the browser: issues, comments, requests, labels, state changes. A person
+	// writing discussion never comes near it; a script posting in a loop does.
+	AccountWritesPerHour int `toml:"account_writes_per_hour"`
 	// LFSObjectMaxBytes caps a single LFS object.
 	LFSObjectMaxBytes int64 `toml:"lfs_object_max_bytes"`
 	// LFSWarnBytes makes a push that commits a binary larger than this carry a

@@ -61,6 +61,12 @@ func (w *Web) beginWrite(rw http.ResponseWriter, r *http.Request, maxBody int64)
 		w.serverError(rw, r, "cannot read the access rules: "+err.Error())
 		return nil, false
 	}
+	// The account is what a write is attributed to, and a repository's pages parse
+	// every issue and comment anybody wrote: a script posting in a loop is the case
+	// this bounds, not a person.
+	if !w.limitForm(rw, r, w.limits.write, "write:"+pr.account.Name) {
+		return nil, false
+	}
 	return &writeContext{Repo: m, ACL: acl, Name: pr.account.Name}, true
 }
 

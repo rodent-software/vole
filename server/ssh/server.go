@@ -65,6 +65,12 @@ type Config struct {
 	Log          *slog.Logger
 	HostKeyPath  string
 	MaxBlobBytes int64
+	// Quotas for one repository, handed to pre-receive. Zero disables a check.
+	MaxRefs            int
+	MaxMetadataEntries int
+	MaxMetadataBytes   int64
+	MaxRepoBytes       int64
+	MaxLFSBytes        int64
 	// AuditPath is handed to hooks so privileged operations can be recorded.
 	AuditPath string
 	// SpoolDir is where post-receive drops accepted push events.
@@ -489,6 +495,12 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
+		"VOLE_REPO_ID="+m.ID,
+		"VOLE_MAX_REFS="+strconv.Itoa(s.cfg.MaxRefs),
+		"VOLE_MAX_METADATA_ENTRIES="+strconv.Itoa(s.cfg.MaxMetadataEntries),
+		"VOLE_MAX_METADATA_BYTES="+strconv.FormatInt(s.cfg.MaxMetadataBytes, 10),
+		"VOLE_MAX_REPO_BYTES="+strconv.FormatInt(s.cfg.MaxRepoBytes, 10),
+		"VOLE_MAX_LFS_BYTES="+strconv.FormatInt(s.cfg.MaxLFSBytes, 10),
 		"VOLE_LFS_DIR="+lfsRoot(s.cfg.LFS),
 		"VOLE_LFS_MAX="+strconv.FormatInt(lfsMax(s.cfg.LFS), 10),
 		"VOLE_LFS_WARN="+strconv.FormatInt(s.cfg.LFSWarnBytes, 10),

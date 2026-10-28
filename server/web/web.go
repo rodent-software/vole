@@ -84,7 +84,7 @@ func New(repos *repo.Store, ix *index.Store, ident *identity.Store, rs *runs.Sto
 	w := &Web{Repos: repos, Index: ix, Ident: ident, Runs: rs, Cfg: cfg,
 		Auth: auth, Ceremonies: newCeremonyStore(), Started: time.Now().UTC(),
 		sem: make(chan struct{}, archiveConc), gitSem: make(chan struct{}, webGitConcurrent),
-		gitWait: webGitWait, limits: newAuthLimits()}
+		gitWait: webGitWait, limits: newAuthLimits(cfg.AccountWritesPerHour)}
 	// The templates are parsed after the Web exists because two of the functions
 	// they call (who, nav) read the roster through the Web: metadata files carry
 	// account names, and a page should show the account name for either.

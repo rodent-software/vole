@@ -42,6 +42,16 @@ type Config struct {
 	// LFSWarnBytes flags binaries committed straight into git above this size.
 	// Zero disables the warning.
 	LFSWarnBytes int64
+	// Quota bounds for this repository. Zero disables the check, which is what a
+	// test or an offline command wants; the instance always sets them.
+	MaxRefs            int
+	MaxMetadataEntries int
+	MaxMetadataBytes   int64
+	MaxRepoBytes       int64
+	MaxLFSBytes        int64
+	// RepoID is the repository's stable id, which is how the LFS store keys its
+	// links. Empty disables the LFS quota.
+	RepoID string
 	// AuditPath receives lines about privileged metadata operations. When it is
 	// empty or unwritable, an override is refused and an ordinary push is answered
 	// with a warning: the refs have already moved by the time post-receive runs.
@@ -154,7 +164,10 @@ func PreReceive(cfg Config) int {
 			}
 		}
 	}
-	var problems []string
+	// Quotas are checked once, against the repository this push would leave, and
+	// before any per-ref work: a push that cannot be accepted should say so in one
+	// line rather than after a page of review findings.
+	problems := quotaProblems(cfg, g, changes)
 	for _, c := range changes {
 		// Only branches and tags are writable. The namespace beside them used to hold
 		// the ACL; nothing lives there now (see the access package), so it needs no rule

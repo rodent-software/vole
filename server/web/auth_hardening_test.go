@@ -278,3 +278,35 @@ func TestInviteTokensAreRedactedFromLogs(t *testing.T) {
 		t.Fatalf("the log line does not show where the request went: %q", joined)
 	}
 }
+
+// TestAccountWritesAreBudgeted: one account's browser writes are budgeted per hour,
+// and the budget comes from the instance config. A person discussing never reaches
+// it; a script posting in a loop does.
+func TestAccountWritesAreBudgeted(t *testing.T) {
+	t.Parallel()
+	limits := newAuthLimits(2)
+	if limits.write.limit != 2 {
+		t.Fatalf("write limit = %d, want 2", limits.write.limit)
+	}
+	if got := newAuthLimits(0).write.limit; got != defaultWritesPerHour {
+		t.Fatalf("default write limit = %d, want %d", got, defaultWritesPerHour)
+	}
+	w := &Web{limits: limits}
+	req := httptest.NewRequest("POST", "/r/demo/issues", nil)
+	for i := 0; i < 2; i++ {
+		if !w.limitForm(httptest.NewRecorder(), req, w.limits.write, "write:alice") {
+			t.Fatalf("write %d was refused inside the budget", i+1)
+		}
+	}
+	rw := httptest.NewRecorder()
+	if w.limitForm(rw, req, w.limits.write, "write:alice") {
+		t.Fatal("a write past the budget was accepted")
+	}
+	if rw.Code != http.StatusTooManyRequests || rw.Header().Get("Retry-After") == "" {
+		t.Fatalf("refusal = %d, Retry-After %q", rw.Code, rw.Header().Get("Retry-After"))
+	}
+	// Another account has its own budget.
+	if !w.limitForm(httptest.NewRecorder(), req, w.limits.write, "write:bob") {
+		t.Fatal("one account's budget limited another")
+	}
+}

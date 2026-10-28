@@ -77,7 +77,11 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user 
 		// follows: the alternative is a lock nobody can clear once its holder leaves.
 		IsAdmin: role.AtLeast(access.Admin),
 		Locks:   s.cfg.Locks,
-		Log:     s.cfg.Log,
+		// The same per-repository object bound pre-receive uses for metadata:
+		// artifacts and logs arrive through this transfer, so it is where their
+		// bytes can be refused rather than counted after the fact.
+		RepoMaxBytes: s.cfg.MaxLFSBytes,
+		Log:          s.cfg.Log,
 	}
 	serveErr := t.Serve(op, ch, ch)
 	code := 0

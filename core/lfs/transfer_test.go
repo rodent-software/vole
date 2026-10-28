@@ -317,3 +317,44 @@ func TestTransferBatchReportsNoopForObjectsItAlreadyHas(t *testing.T) {
 		t.Fatalf("batch answered %d %v; want a noop for an object already stored", code, lines)
 	}
 }
+
+// A repository's objects, logs and artifacts are bounded together, and the bound is
+// enforced where the bytes arrive: an upload that would cross it is refused with
+// 413 before the object is written.
+func TestTransferRefusesAnUploadOverTheRepoQuota(t *testing.T) {
+	t.Parallel()
+	store := New(t.TempDir(), 1<<20)
+	first := []byte("the first object")
+	sum := sha256.Sum256(first)
+	firstOID := hex.EncodeToString(sum[:])
+	if _, _, err := store.Put("demo", firstOID, int64(len(first)), bytes.NewReader(first)); err != nil {
+		t.Fatal(err)
+	}
+
+	second := []byte("an object that would cross the cap")
+	sum = sha256.Sum256(second)
+	secondOID := hex.EncodeToString(sum[:])
+	up := &Transfer{
+		Store: store, Repo: "demo", CanWrite: true,
+		RepoMaxBytes: int64(len(first) + len(second) - 1),
+	}
+	c, done := session(t, up, "upload")
+	c.sendBatch(nil, []string{secondOID + " " + strconv.Itoa(len(second))})
+	if code, _, lines := c.status(); code != 200 {
+		t.Fatalf("batch answered %d %v", code, lines)
+	}
+	c.pw.pkt("put-object " + secondOID)
+	c.pw.pkt("size=" + strconv.Itoa(len(second)))
+	c.pw.delim()
+	c.pw.Write(second)
+	c.pw.flush()
+	code, _, lines := c.status()
+	if code != 413 {
+		t.Fatalf("put-object answered %d (%v), want 413", code, lines)
+	}
+	if store.Has("demo", secondOID) {
+		t.Fatal("an object over the repository quota was stored")
+	}
+	c.send("quit")
+	done()
+}

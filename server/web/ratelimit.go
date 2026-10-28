@@ -41,6 +41,10 @@ const (
 	registrationsPerAddress = 5
 	// authLimitWindow is the window every budget above is counted in.
 	authLimitWindow = time.Minute
+	// defaultWritesPerHour bounds one account's browser writes (issues, comments,
+	// requests, labels, state changes). A person discussing never comes near it; a
+	// script posting in a loop does.
+	defaultWritesPerHour = 300
 	// maxLimitKeys bounds the table. Keys are addresses and account names; the
 	// sweep drops the ones whose window has passed, and a table past this size is
 	// cleared rather than grown, because the alternative is memory an anonymous
@@ -110,15 +114,43 @@ type authLimits struct {
 	beginAccount *rateLimiter
 	finish       *rateLimiter
 	register     *rateLimiter
+	// write bounds one account's repository writes for an hour. It is keyed by the
+	// account rather than the address, because the account is what a write is
+	// attributed to and because one person may use two browsers.
+	write *rateLimiter
 }
 
-func newAuthLimits() authLimits {
+func newAuthLimits(writesPerHour int) authLimits {
+	if writesPerHour <= 0 {
+		writesPerHour = defaultWritesPerHour
+	}
 	return authLimits{
 		beginAddress: newRateLimiter(authBeginsPerAddress, authLimitWindow),
 		beginAccount: newRateLimiter(authBeginsPerAccount, authLimitWindow),
 		finish:       newRateLimiter(authFinishesPerAddress, authLimitWindow),
 		register:     newRateLimiter(registrationsPerAddress, authLimitWindow),
+		write:        newRateLimiter(writesPerHour, time.Hour),
 	}
+}
+
+// limitForm is limit for a form post: the refusal is a plain-text answer a browser
+// form can display, not a JSON error.
+func (w *Web) limitForm(rw http.ResponseWriter, r *http.Request, l *rateLimiter, key string) bool {
+	ok, wait := l.allow(key)
+	if ok {
+		return true
+	}
+	seconds := int(wait.Seconds() + 0.5)
+	if seconds < 1 {
+		seconds = 1
+	}
+	rw.Header().Set("Retry-After", strconv.Itoa(seconds))
+	if w.Logger != nil {
+		w.Logger("write limit: %s %s by %s", r.Method, loggablePath(r.URL.Path), key)
+	}
+	http.Error(rw, fmt.Sprintf("you are writing too quickly; try again in %d second(s)", seconds),
+		http.StatusTooManyRequests)
+	return false
 }
 
 // clientAddress is the key the address budgets count under. Behind a trusted proxy

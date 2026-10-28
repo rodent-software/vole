@@ -52,7 +52,12 @@ type Transfer struct {
 	// Locks is the lock table. Nil means this server offers none, and the `locking`
 	// capability is not advertised.
 	Locks *LockStore
-	Log   *slog.Logger
+	// RepoMaxBytes caps the objects, logs and artifacts one repository may hold.
+	// It is checked on each upload, against what the repository already holds, so
+	// the bytes are refused where they arrive rather than after a push names them.
+	// Zero disables the cap.
+	RepoMaxBytes int64
+	Log          *slog.Logger
 }
 
 // Serve runs the session until the client quits or the connection ends. op is
@@ -211,6 +216,23 @@ func (t *Transfer) put(op, oid string, pr *pktReader, pw *pktWriter) error {
 			size, _ = strconv.ParseInt(v, 10, 64)
 		}
 	}
+	if t.RepoMaxBytes > 0 && size > 0 {
+		used, err := t.repoBytes()
+		if err != nil {
+			if _, derr := io.Copy(io.Discard, data); derr != nil && err == nil {
+				err = derr
+			}
+			return pw.statusLines(500, nil, []string{"cannot measure the repository's object usage: " + err.Error()})
+		}
+		if used+size > t.RepoMaxBytes {
+			if _, derr := io.Copy(io.Discard, data); derr != nil && err == nil {
+				err = derr
+			}
+			return pw.statusLines(413, nil, []string{fmt.Sprintf(
+				"this repository's objects, logs and artifacts take %d bytes; a %d-byte object would exceed the limit of %d",
+				used, size, t.RepoMaxBytes)})
+		}
+	}
 	n, created, err := t.Store.Put(t.Repo, oid, size, data)
 	// Drain whatever the client still has queued so the session stays in sync.
 	if _, derr := io.Copy(io.Discard, data); derr != nil && err == nil {
@@ -231,6 +253,18 @@ func (t *Transfer) put(op, oid string, pr *pktReader, pw *pktWriter) error {
 		t.Log.Info("lfs upload", "repo", t.Repo, "oid", oid, "bytes", n, "created", created, "user", t.User)
 	}
 	return pw.statusLines(200, nil, nil)
+}
+
+// repoBytes is what this repository's objects, logs and artifacts already take. It
+// is a walk of the repository's links, so it is done once per upload: an upload is
+// a large object by definition, and the count is what the cap is measured against.
+func (t *Transfer) repoBytes() (int64, error) {
+	var total int64
+	err := t.Store.RepoWalk(t.Repo, func(_ string, size int64) error {
+		total += size
+		return nil
+	})
+	return total, err
 }
 
 // get sends one object. `size=` is mandatory on a successful response; the
