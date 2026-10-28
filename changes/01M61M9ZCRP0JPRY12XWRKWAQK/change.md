@@ -2,7 +2,7 @@
 title: "Highlight with Prism in a worker, and gzip text responses"
 state: open
 author: keenan
-base: quotas-and-abuse-controls
+base: main
 head: 306f36fcef89c145abcd0c5331453d0b179f37ce
 head_ref: contrib/keenan/prism-and-compression
 created: 2026-10-28T16:08:19Z
