@@ -21,6 +21,7 @@ import (
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/session"
+	"github.com/rodent-software/vole/internal/compress"
 	"github.com/rodent-software/vole/server/githttp"
 	"github.com/rodent-software/vole/server/pages"
 	"github.com/rodent-software/vole/server/ssh"
@@ -185,14 +186,21 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 
 // Handler returns the HTTP surface. Site hosts are dispatched first: a request
 // for <repo>.<pages_domain> is a page, and everything else is the forge UI.
+//
+// Sites are compressed here rather than inside the pages package because the
+// dispatcher is the last point both surfaces pass through, and a site is a static
+// file server: HTML, CSS and JavaScript, which is exactly what gzip is for. The
+// forge UI does its own, inside its middleware, because the compressor has to sit
+// under the status recorder there.
 func (s *Server) Handler() http.Handler {
 	forge := s.Web.Middleware(s.mux)
 	if s.Pages == nil {
 		return forge
 	}
+	sites := compress.Handler(s.Pages)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.Pages.Host(r.Host); ok {
-			s.Pages.ServeHTTP(w, r)
+			sites.ServeHTTP(w, r)
 			return
 		}
 		forge.ServeHTTP(w, r)

@@ -1,4 +1,4 @@
-package web
+package compress
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 func serveWithCompression(t *testing.T, r *http.Request, handler http.HandlerFunc) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	c := newCompressor(rec, r)
+	c := New(rec, r)
 	handler(c, r)
 	c.Close()
 	return rec
@@ -144,7 +144,7 @@ func TestCompressionFlushes(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Accept-Encoding", "gzip")
 	rec := httptest.NewRecorder()
-	c := newCompressor(rec, r)
+	c := New(rec, r)
 	handler := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(rw, "first\n")
@@ -169,14 +169,16 @@ func TestCompressionFlushes(t *testing.T) {
 	}
 }
 
-// TestCompressorUnwraps: http.ResponseController reaches the real writer
+// TestWriterUnwraps: http.ResponseController reaches the real writer
 // through Unwrap, so nothing in the chain needs its own accessor.
-func TestCompressorUnwraps(t *testing.T) {
+func TestWriterUnwraps(t *testing.T) {
 	t.Parallel()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
-	inner := &statusWriter{ResponseWriter: rec}
-	c := newCompressor(inner, r)
+	// One transparent wrapper, as the forge UI puts a status recorder between the
+	// handler and the compressor.
+	inner := wrapped{rec}
+	c := New(inner, r)
 	if got := c.Unwrap(); got != http.ResponseWriter(inner) {
 		t.Fatalf("Unwrap = %T, want the wrapped writer", got)
 	}
@@ -185,3 +187,7 @@ func TestCompressorUnwraps(t *testing.T) {
 		t.Fatalf("ResponseController.Flush through the compressor: %v", err)
 	}
 }
+
+// wrapped is the shape of every writer between a handler and the compressor:
+// a ResponseWriter that forwards Header, Write and WriteHeader.
+type wrapped struct{ http.ResponseWriter }

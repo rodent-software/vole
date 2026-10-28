@@ -28,6 +28,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/session"
+	"github.com/rodent-software/vole/internal/compress"
 )
 
 const (
@@ -159,7 +160,9 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		sw := &statusWriter{ResponseWriter: rw}
-		gw := newCompressor(sw, r)
+		// gzip is per request: the status recorder under it is what records the
+		// status and the page-view metric, and the compressor only shapes bytes.
+		gw := compress.New(sw, r)
 		defer func() {
 			v := recover()
 			if v == nil {

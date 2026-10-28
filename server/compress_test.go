@@ -1,9 +1,11 @@
 package server_test
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,10 +61,16 @@ func TestPagesAreCompressedWhenTheClientAsks(t *testing.T) {
 	if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "Accept-Encoding") {
 		t.Fatalf("Vary does not name Accept-Encoding: %v", resp.Header.Values("Vary"))
 	}
-	if got := resp.Header.Get("Content-Length"); got != "" {
-		t.Fatalf("compressed page announced Content-Length %q", got)
+	compressed, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if page := gunzip(t, resp.Body); !strings.Contains(page, `id="file-tree"`) {
+	// net/http may add a length for a small buffered response; if it does, it is
+	// the length of the gzipped bytes, never of the page the handler wrote.
+	if got := resp.Header.Get("Content-Length"); got != "" && got != strconv.Itoa(len(compressed)) {
+		t.Fatalf("Content-Length = %q on a %d-byte compressed body", got, len(compressed))
+	}
+	if page := gunzip(t, bytes.NewReader(compressed)); !strings.Contains(page, `id="file-tree"`) {
 		t.Fatalf("decompressed page is not the code browser:\n%s", page[:min(len(page), 300)])
 	}
 }
@@ -151,5 +159,58 @@ func TestStaticServesOnlyTheEmbeddedSet(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("%s = %d, want 404", path, resp.StatusCode)
 		}
+	}
+}
+
+// TestSiteResponsesAreCompressed: a hosted site is a static file server, the best
+// case gzip has, and it reaches HTTP by a different path than the forge UI (a Host
+// match in server.Handler rather than Web.Middleware). Compressing only the forge
+// would have left every site sending raw HTML and CSS.
+func TestSiteResponsesAreCompressed(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	f.pushPages(t, map[string]string{
+		"index.html":       "<!doctype html><h1>hello site</h1>\n" + strings.Repeat("<p>a paragraph</p>\n", 60),
+		"assets/style.css": "body { color: #123 }\n",
+	})
+	host := f.repo + "." + pagesDomain
+
+	code, body, hdr := f.siteGet(host, "/", [2]string{"Accept-Encoding", "gzip"})
+	if code != http.StatusOK {
+		t.Fatalf("site page = %d", code)
+	}
+	if got := hdr.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	// A length here is the gzipped length, not the site file's.
+	if got := hdr.Get("Content-Length"); got != "" && got != strconv.Itoa(len(body)) {
+		t.Fatalf("Content-Length = %q on a %d-byte compressed body", got, len(body))
+	}
+	if !strings.Contains(strings.Join(hdr.Values("Vary"), ","), "Accept-Encoding") {
+		t.Fatalf("Vary does not name Accept-Encoding: %v", hdr.Values("Vary"))
+	}
+	// The site's own validators survive: a push still invalidates an exact blob sha.
+	if hdr.Get("ETag") == "" || hdr.Get("Last-Modified") == "" {
+		t.Fatalf("missing validators: ETag=%q Last-Modified=%q", hdr.Get("ETag"), hdr.Get("Last-Modified"))
+	}
+	if page := gunzip(t, strings.NewReader(body)); !strings.Contains(page, "hello site") {
+		t.Fatalf("decompressed site page is not the page:\n%s", page[:min(len(page), 200)])
+	}
+
+	// A client that does not ask keeps the byte-for-byte body and its length.
+	code, plain, hdr := f.siteGet(host, "/", [2]string{"Accept-Encoding", "identity"})
+	if code != http.StatusOK || hdr.Get("Content-Encoding") != "" {
+		t.Fatalf("identity site page = %d %q", code, hdr.Get("Content-Encoding"))
+	}
+	if got, want := hdr.Get("Content-Length"), strconv.Itoa(len(plain)); got != want {
+		t.Fatalf("identity Content-Length = %q, want %q", got, want)
+	}
+	etag := hdr.Get("ETag")
+
+	// Revalidation is unaffected by the encoding: the 304 has no body to compress.
+	code, _, hdr = f.siteGet(host, "/", [2]string{"Accept-Encoding", "gzip"}, [2]string{"If-None-Match", etag})
+	if code != http.StatusNotModified || hdr.Get("Content-Encoding") != "" {
+		t.Fatalf("site revalidation = %d %q", code, hdr.Get("Content-Encoding"))
 	}
 }

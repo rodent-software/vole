@@ -1,6 +1,12 @@
-package web
+package compress
 
-// gzip response compression.
+// Package compress gzips text responses.
+//
+// It is shared by the two HTTP surfaces that serve bytes: the forge UI (wrapped
+// into its middleware, because it needs the writer inside its own panic and
+// page-view bookkeeping) and hosted sites (wrapped once around the site
+// dispatcher). One implementation so both answer the same negotiation and the
+// same header rules.
 //
 // The web surface sends HTML, CSS, JavaScript and source blobs, all of which
 // compress to a fraction of their size: the vendored Prism bundle alone is
@@ -33,9 +39,9 @@ import (
 // trailer. Below it the compressed form is usually larger than the source.
 const compressMinBytes = 256
 
-// compressor decides per response whether to gzip, and lazily starts the stream
-// on the first write so a header-only response never opens one.
-type compressor struct {
+// Writer decides per response whether to gzip, and lazily starts the stream on
+// the first write so a header-only response never opens one.
+type Writer struct {
 	rw          http.ResponseWriter
 	r           *http.Request
 	gz          *gzip.Writer
@@ -44,13 +50,25 @@ type compressor struct {
 	gzipping    bool
 }
 
-func newCompressor(rw http.ResponseWriter, r *http.Request) *compressor {
-	return &compressor{rw: rw, r: r}
+// New wraps rw for one request. The caller must Close it when the handler has
+// returned; Handler does that for a whole handler tree.
+func New(rw http.ResponseWriter, r *http.Request) *Writer {
+	return &Writer{rw: rw, r: r}
 }
 
-func (c *compressor) Header() http.Header { return c.rw.Header() }
+// Handler wraps next so every response it writes is compressed by the rules in
+// New. It is the whole of the site surface's compression support.
+func Handler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w := New(rw, r)
+		next.ServeHTTP(w, r)
+		w.Close()
+	})
+}
 
-func (c *compressor) WriteHeader(status int) {
+func (c *Writer) Header() http.Header { return c.rw.Header() }
+
+func (c *Writer) WriteHeader(status int) {
 	if c.wroteHeader {
 		return
 	}
@@ -66,7 +84,7 @@ func (c *compressor) WriteHeader(status int) {
 	c.rw.WriteHeader(status)
 }
 
-func (c *compressor) Write(b []byte) (int, error) {
+func (c *Writer) Write(b []byte) (int, error) {
 	if !c.wroteHeader {
 		c.WriteHeader(http.StatusOK)
 	}
@@ -81,7 +99,7 @@ func (c *compressor) Write(b []byte) (int, error) {
 
 // Flush keeps streaming handlers working: the header is settled, the gzip
 // buffer is emptied, and the underlying writer is flushed if it can be.
-func (c *compressor) Flush() {
+func (c *Writer) Flush() {
 	if !c.wroteHeader {
 		c.WriteHeader(http.StatusOK)
 	}
@@ -96,18 +114,18 @@ func (c *compressor) Flush() {
 // Close finishes the gzip stream. It is called once by the middleware after the
 // handler returns, never by a handler, but it is idempotent enough for the
 // panic path that may have written nothing at all.
-func (c *compressor) Close() {
+func (c *Writer) Close() {
 	if c.gz != nil {
 		_ = c.gz.Close()
 		c.gz = nil
 	}
 }
 
-func (c *compressor) Unwrap() http.ResponseWriter { return c.rw }
+func (c *Writer) Unwrap() http.ResponseWriter { return c.rw }
 
 // acceptsGzip reports whether the client asked for gzip and would accept it:
 // `gzip` with a q-value of zero is a refusal, not a request.
-func (c *compressor) acceptsGzip() bool {
+func (c *Writer) acceptsGzip() bool {
 	if c.r.Method == http.MethodHead {
 		return false
 	}
