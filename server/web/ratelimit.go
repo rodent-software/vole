@@ -41,10 +41,11 @@ const (
 	registrationsPerAddress = 5
 	// authLimitWindow is the window every budget above is counted in.
 	authLimitWindow = time.Minute
-	// defaultWritesPerHour bounds one account's browser writes (issues, comments,
-	// requests, labels, state changes). A person discussing never comes near it; a
-	// script posting in a loop does.
-	defaultWritesPerHour = 300
+	// defaultContributorWritesPerHour bounds an untrusted account's browser writes
+	// (issues, comments, requests, labels, state changes). A person discussing never
+	// comes near it; a script posting in a loop does. Trusted roles are not
+	// budgeted at all; see writeBudgeted.
+	defaultContributorWritesPerHour = 300
 	// maxLimitKeys bounds the table. Keys are addresses and account names; the
 	// sweep drops the ones whose window has passed, and a table past this size is
 	// cleared rather than grown, because the alternative is memory an anonymous
@@ -114,15 +115,15 @@ type authLimits struct {
 	beginAccount *rateLimiter
 	finish       *rateLimiter
 	register     *rateLimiter
-	// write bounds one account's repository writes for an hour. It is keyed by the
-	// account rather than the address, because the account is what a write is
-	// attributed to and because one person may use two browsers.
+	// write bounds an untrusted account's repository writes for an hour. It is
+	// keyed by the account rather than the address, because the account is what a
+	// write is attributed to and because one person may use two browsers.
 	write *rateLimiter
 }
 
 func newAuthLimits(writesPerHour int) authLimits {
 	if writesPerHour <= 0 {
-		writesPerHour = defaultWritesPerHour
+		writesPerHour = defaultContributorWritesPerHour
 	}
 	return authLimits{
 		beginAddress: newRateLimiter(authBeginsPerAddress, authLimitWindow),

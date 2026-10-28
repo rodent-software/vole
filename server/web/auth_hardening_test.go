@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 )
@@ -279,17 +280,16 @@ func TestInviteTokensAreRedactedFromLogs(t *testing.T) {
 	}
 }
 
-// TestAccountWritesAreBudgeted: one account's browser writes are budgeted per hour,
-// and the budget comes from the instance config. A person discussing never reaches
-// it; a script posting in a loop does.
-func TestAccountWritesAreBudgeted(t *testing.T) {
+// TestContributorWritesAreBudgeted: an untrusted account's browser writes are
+// budgeted per hour, and the budget comes from the instance config.
+func TestContributorWritesAreBudgeted(t *testing.T) {
 	t.Parallel()
 	limits := newAuthLimits(2)
 	if limits.write.limit != 2 {
 		t.Fatalf("write limit = %d, want 2", limits.write.limit)
 	}
-	if got := newAuthLimits(0).write.limit; got != defaultWritesPerHour {
-		t.Fatalf("default write limit = %d, want %d", got, defaultWritesPerHour)
+	if got := newAuthLimits(0).write.limit; got != defaultContributorWritesPerHour {
+		t.Fatalf("default write limit = %d, want %d", got, defaultContributorWritesPerHour)
 	}
 	w := &Web{limits: limits}
 	req := httptest.NewRequest("POST", "/r/demo/issues", nil)
@@ -308,5 +308,23 @@ func TestAccountWritesAreBudgeted(t *testing.T) {
 	// Another account has its own budget.
 	if !w.limitForm(httptest.NewRecorder(), req, w.limits.write, "write:bob") {
 		t.Fatal("one account's budget limited another")
+	}
+}
+
+// TestOnlyUntrustedWritesAreBudgeted: maintainers and admins are trusted roles in
+// the instance's threat model — they can change rules, push shared branches and run
+// the instance — so the contributor budget does not apply to them.
+func TestOnlyUntrustedWritesAreBudgeted(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[access.Role]bool{
+		access.None:       true,
+		access.Read:       true,
+		access.Contribute: true,
+		access.Maintain:   false,
+		access.Admin:      false,
+	} {
+		if got := writeBudgeted(role); got != want {
+			t.Fatalf("writeBudgeted(%s) = %v, want %v", role, got, want)
+		}
 	}
 }

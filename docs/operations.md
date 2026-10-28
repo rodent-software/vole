@@ -197,8 +197,9 @@ the linked sections explain each in full.
   moves no refs, and the object bound is enforced on upload. When one bites, the
   message names it: raise it in `vole.toml`, delete the branches or metadata that
   are not wanted, or run `vole admin gc` to drop unreachable objects. Per-account
-  browser writes are budgeted too (`account_writes_per_hour`, 300); a person
-  discussing never reaches it.
+  browser writes are budgeted for the untrusted (`contribute`) role too
+  (`contributor_writes_per_hour`, 300); a person discussing never reaches it, and
+  maintainers and admins are trusted roles that are not budgeted at all.
 - **Conservative limits.** The defaults are chosen for a small instance:
   `git_http_max_concurrent = 16`, `git_http_max_per_client = 8`,
   `ssh_max_connections = 64`, `ssh_max_git_processes = 16`,

@@ -61,13 +61,25 @@ func (w *Web) beginWrite(rw http.ResponseWriter, r *http.Request, maxBody int64)
 		w.serverError(rw, r, "cannot read the access rules: "+err.Error())
 		return nil, false
 	}
-	// The account is what a write is attributed to, and a repository's pages parse
-	// every issue and comment anybody wrote: a script posting in a loop is the case
-	// this bounds, not a person.
-	if !w.limitForm(rw, r, w.limits.write, "write:"+pr.account.Name) {
+	// Only the untrusted role is budgeted. A repository's pages parse every issue
+	// and comment anybody wrote, so a contributor posting in a loop is the case this
+	// bounds; a maintainer or admin can already change these rules, push shared
+	// branches and run the instance, and slowing their work would bound nobody who
+	// could not do worse.
+	if writeBudgeted(acl.RoleFor(pr.account.Name)) &&
+		!w.limitForm(rw, r, w.limits.write, "write:"+pr.account.Name) {
 		return nil, false
 	}
 	return &writeContext{Repo: m, ACL: acl, Name: pr.account.Name}, true
+}
+
+// writeBudgeted reports whether this account's browser writes are counted against
+// the contributor budget. Maintainers and admins are trusted roles: the instance's
+// threat model treats them as able to write metadata and approve changes already,
+// so a write budget would only get in their way. The contribute role is the
+// untrusted one, and read-only accounts below it cannot write at all.
+func writeBudgeted(role access.Role) bool {
+	return !role.AtLeast(access.Maintain)
 }
 
 // beginPost resolves a write that is scoped to the account rather than to a

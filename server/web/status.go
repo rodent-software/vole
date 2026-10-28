@@ -372,7 +372,7 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("repo_max_metadata_bytes", byteSetting(cfg.RepoMaxMetadataBytes), quotaNote(cfg.RepoMaxMetadataBytes)),
 			configSetting("repo_max_bytes", byteSetting(cfg.RepoMaxBytes), quotaNote(cfg.RepoMaxBytes)),
 			configSetting("repo_max_lfs_bytes", byteSetting(cfg.RepoMaxLFSBytes), quotaNote(cfg.RepoMaxLFSBytes)),
-			configSetting("account_writes_per_hour", fmt.Sprintf("%d", cfg.AccountWritesPerHour), quotaNote(int64(cfg.AccountWritesPerHour))),
+			configSetting("contributor_writes_per_hour", fmt.Sprintf("%d", cfg.ContributorWritesPerHour), quotaNote(int64(cfg.ContributorWritesPerHour))),
 		}},
 		{Name: "Anonymous read limits", Settings: []statusSetting{
 			configSetting("git_http", yesNo(cfg.GitHTTP), gitHTTPNote),

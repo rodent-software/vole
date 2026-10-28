@@ -69,7 +69,7 @@ vole admin account list
 | `repo_max_metadata_bytes` | `33554432` (32 MiB) | Total size of those files |
 | `repo_max_bytes` | `5368709120` (5 GiB) | Git objects in one repository; a repository already over it refuses further pushes |
 | `repo_max_lfs_bytes` | `10737418240` (10 GiB) | LFS objects, CI logs and run artifacts in one repository, checked on upload |
-| `account_writes_per_hour` | `300` | Browser writes one account may make in an hour: issues, comments, requests, labels, state changes |
+| `contributor_writes_per_hour` | `300` | Browser writes an untrusted (`contribute`) account may make in an hour: issues, comments, requests, labels, state changes. Maintainers and admins are trusted and are not budgeted |
 | `git_http` | `true` | Serve anonymous clone, fetch and LFS downloads over smart HTTP; off leaves SSH as the only transport |
 | `git_http_max_concurrent` | `16` | Simultaneous anonymous reads on that transport; past it a clone is refused with `503` and `Retry-After` |
 | `git_http_max_per_client` | `8` | Simultaneous reads from one address; `0` leaves only the concurrency bound |

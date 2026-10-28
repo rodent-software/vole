@@ -88,10 +88,13 @@ type Config struct {
 	// RepoMaxLFSBytes bounds one repository's LFS objects, CI logs and run
 	// artifacts. It is enforced where the bytes arrive, on the upload.
 	RepoMaxLFSBytes int64 `toml:"repo_max_lfs_bytes"`
-	// AccountWritesPerHour bounds how many repository writes one account may make
-	// from the browser: issues, comments, requests, labels, state changes. A person
-	// writing discussion never comes near it; a script posting in a loop does.
-	AccountWritesPerHour int `toml:"account_writes_per_hour"`
+	// ContributorWritesPerHour bounds how many repository writes an untrusted
+	// account may make from the browser in an hour: issues, comments, requests,
+	// labels, state changes. It is deliberately not a per-account budget for
+	// everybody — maintainers and admins are trusted roles that can already change
+	// these rules, push shared branches and run the instance, so budgeting them
+	// would slow their work without bounding anybody who could not do worse.
+	ContributorWritesPerHour int `toml:"contributor_writes_per_hour"`
 	// LFSObjectMaxBytes caps a single LFS object.
 	LFSObjectMaxBytes int64 `toml:"lfs_object_max_bytes"`
 	// LFSWarnBytes makes a push that commits a binary larger than this carry a

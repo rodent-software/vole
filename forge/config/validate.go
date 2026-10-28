@@ -152,8 +152,8 @@ func (c *Config) Validate() error {
 	if c.RepoMaxMetadataEntries < 0 {
 		add("repo_max_metadata_entries must not be negative, got %d", c.RepoMaxMetadataEntries)
 	}
-	if c.AccountWritesPerHour < 0 {
-		add("account_writes_per_hour must not be negative, got %d", c.AccountWritesPerHour)
+	if c.ContributorWritesPerHour < 0 {
+		add("contributor_writes_per_hour must not be negative, got %d", c.ContributorWritesPerHour)
 	}
 	if c.PagesProcs < 0 || c.PagesProcs > 64 {
 		add("pages_procs must be between 0 and 64, got %d", c.PagesProcs)
