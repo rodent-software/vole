@@ -3,7 +3,7 @@ title: "Highlight syntax in diff views"
 state: open
 author: keenan
 base: main
-head: dd440279b9ab2e4d42b03e8316f4f624190ffc36
+head: cfd43dcd840ed39144d96fbd7a0d4ecd7fe50879
 head_ref: diff-syntax-highlighting
 created: 2026-10-28T16:41:17Z
 ---
