@@ -86,6 +86,24 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
+// Prism uses "comment" for a syntax token, so an unscoped .comment rule paints
+// the discussion card's background and border behind every comment-coloured line
+// in a blob or diff. The card is always an <article>, and its base rule names it.
+func TestCommentCardStyleDoesNotMatchPrismTokens(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	code, css := f.get("/static/vole.css")
+	if code != 200 {
+		t.Fatalf("stylesheet = %d", code)
+	}
+	if !strings.Contains(css, "article.comment {") {
+		t.Fatal("the comment card's base rule is not scoped to article.comment")
+	}
+	if strings.Contains(css, "\n.comment {") {
+		t.Fatal("an unscoped .comment rule also matches Prism's comment token")
+	}
+}
+
 // HTMX adds its indicator styles with a <style> element unless told not to.
 // style-src 'self' blocks that injection, so the shell must carry the config
 // that turns it off and the stylesheet must carry the rules it would have added.

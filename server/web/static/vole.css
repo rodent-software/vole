@@ -1432,7 +1432,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .thread-side form { margin: 8px 0 0; }
 .thread-side .meta-list { margin-bottom: 0; }
 
-.comment {
+/* Scope the card to the article that renders it. Prism calls a syntax token
+   "comment" too, and an unscoped .comment rule put a rounded panel behind every
+   comment-coloured line in a blob or diff. */
+article.comment {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1440,11 +1443,11 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   overflow: visible;
   scroll-margin-top: 72px;
 }
-.comment:target {
+article.comment:target {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
-.comment:target .comment-head { background: var(--accent-soft); }
+article.comment:target .comment-head { background: var(--accent-soft); }
 .comment-head {
   display: flex;
   flex-wrap: wrap;
@@ -1466,7 +1469,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 
-.comment.deleted {
+article.comment.deleted {
   border-style: dashed;
   background: transparent;
 }
@@ -1491,7 +1494,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding-left: 12px;
   border-left: 2px solid var(--border);
 }
-.comment-replies .comment {
+.comment-replies article.comment {
   margin: 0;
   background: var(--bg-raised);
 }
@@ -1545,8 +1548,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-edit-form[hidden] { display: none; }
 .comment-edit-form textarea { min-height: 6rem; max-width: none; }
 .comment-edit-form .form-actions { margin-top: 8px; }
-.comment.editing > .comment-body,
-.comment.editing > .comment-snippet { display: none; }
+article.comment.editing > .comment-body,
+article.comment.editing > .comment-snippet { display: none; }
 
 /* A thread keeps its root visible and lets the replies fold away. */
 .thread-replies { margin: 0 0 10px 26px; }
