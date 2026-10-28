@@ -1,6 +1,6 @@
 ---
 title: "P1: Add quotas and abuse controls"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:36:02Z
 labels:

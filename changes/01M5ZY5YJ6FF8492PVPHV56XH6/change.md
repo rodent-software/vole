@@ -1,6 +1,6 @@
 ---
 title: "Bound what one repository and one account can cost"
-state: open
+state: merged
 author: keenan
 base: main
 head: e5542ac6b64fa3ebaf62af4831e55996dba45e7e
@@ -8,6 +8,10 @@ head_ref: quotas-and-abuse-controls
 closes:
   - 01M5XCJ6BHZVZ8FK626V4V9J73
 created: 2026-10-28T00:22:24Z
+merged_base: 701232cf37157ff392e3b35a3279735d72e585d4
+merged_head: e5542ac6b64fa3ebaf62af4831e55996dba45e7e
+merged_by: keenan
+merged_at: 2026-10-28T00:34:31Z
 ---
 Closes #13.
 
