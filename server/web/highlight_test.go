@@ -44,6 +44,21 @@ func TestPrismLanguageNamesKnownFiles(t *testing.T) {
 	}
 }
 
+// The worker installs its own message handler and posts structured objects. Prism
+// installs one too when it finds a WorkerGlobalScope, and that one expects a JSON
+// string, so leaving it on throws JSON.parse on every job before the worker's
+// handler runs.
+func TestPrismWorkerDisablesPrismOwnMessageHandler(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("static/prism-worker.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "disableWorkerMessageHandler: true") {
+		t.Fatal("prism-worker.js lets Prism parse the worker's structured messages as JSON")
+	}
+}
+
 // TestPrismLanguagesAreVendored holds the server's table to the worker's bundle.
 // A name here with no grammar there colours nothing, and nothing fails at build
 // time; the blob just quietly stays plain.
