@@ -1,9 +1,8 @@
 package web
 
-// The two token inputs: labels and assignees. Both are a set of names stored in
-// a form field, with a text fallback for a browser without JavaScript and a chip
-// UI (static/app.js) when it has one, so the parsing and normalising of that set
-// lives here rather than beside either issue page.
+// The two token inputs: labels and assignees. Both are a set of names the chip UI
+// (static/app.js) writes into hidden form fields, so the parsing and normalising
+// of that set lives here rather than beside either issue page.
 
 import (
 	"sort"
@@ -14,18 +13,17 @@ import (
 )
 
 // tokenPickerData is the small view model behind the token input. It is used for
-// labels and assignees: Selected is the current set, All is what to suggest, and
-// Field/Item name the form values the browser and the no-JS fallback submit.
+// labels and assignees: Selected seeds the current set, All is what to suggest,
+// and Item names the hidden form field the chip UI writes.
 type tokenPickerData struct {
 	Selected    []string
 	All         []string
-	Field       string
 	Item        string
 	Placeholder string
 }
 
-func tokenPicker(selected, all []string, field, item, placeholder string) tokenPickerData {
-	return tokenPickerData{Selected: selected, All: all, Field: field, Item: item, Placeholder: placeholder}
+func tokenPicker(selected, all []string, item, placeholder string) tokenPickerData {
+	return tokenPickerData{Selected: selected, All: all, Item: item, Placeholder: placeholder}
 }
 
 // assignableAccounts lists active accounts that can see this repository. A

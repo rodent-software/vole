@@ -11,5 +11,9 @@ It includes the following third-party components:
   Lucide icons (server/web/static/lucide.LICENSE)
   ISC License. See server/web/static/lucide.LICENSE.
 
+  Prism syntax highlighting (server/web/static/prism.min.js,
+  server/web/static/prism-languages.min.js)
+  MIT License. See server/web/static/prism.LICENSE.
+
 Other third-party Go modules are listed in go.mod and go.sum. Their licenses
 apply to those modules.

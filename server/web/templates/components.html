@@ -5,7 +5,7 @@
 {{define "token_input"}}
 <div class="label-input" data-label-input data-label-item="{{.Item}}">
   <div class="label-tokens" data-label-tokens>
-    <input type="text" class="label-entry" name="{{.Field}}" value="{{join .Selected ", "}}" data-label-entry autocomplete="off" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+    <input type="text" class="label-entry" value="{{join .Selected ", "}}" data-label-entry autocomplete="off" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
   </div>
   <div class="label-suggest" data-label-suggest hidden>
     {{range .All}}<button type="button" class="label-option" data-label-option="{{.}}">{{.}}</button>{{end}}

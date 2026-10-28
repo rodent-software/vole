@@ -18,7 +18,7 @@
      repository overview        summary page: main column and sidebar
      code tab bar and crumbs    the bar above the open file
      code browser and file tree the persistent tree beside the pane
-     syntax highlighting        chroma classes
+     syntax highlighting        prism token classes
      repository overview sidebar  compact commit and run rows
      run detail                 summary cards, step timing and lazy logs
      issues and changes         list pages, thread, forms, metadata sidebar
@@ -943,7 +943,6 @@ td.fit { width: 1%; white-space: nowrap; }
 .code-tab-actions a.active { color: var(--accent); }
 .code-tab-actions .muted { font-size: 11.5px; }
 .code-tabbar + .panel,
-.code-tabbar + .highlight,
 .code-tabbar + .filebody,
 .code-tabbar + .card,
 .code-tabbar + .readme {
@@ -1062,7 +1061,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .code-main .filebody { max-width: none; }
 .code-main .readme > *,
 .code-main .filebody > * { max-width: none; }
-.code-main .highlight,
 .code-main .blob { max-height: calc(100vh - 240px); }
 .empty-code { margin-top: 0; }
 
@@ -1078,7 +1076,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 @media (max-width: 760px) {
   .code-browser { grid-template-columns: 1fr; }
   .file-tree { position: static; max-height: 260px; }
-  .code-main .highlight,
   .code-main .blob { max-height: none; }
 }
 
@@ -1127,58 +1124,45 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- syntax highlighting ---------- */
 
-.highlight {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-  overflow: auto;
-  max-height: 76vh;
-  margin: 12px 0 20px;
-}
-.highlight pre.chroma {
-  margin: 0;
-  padding: 12px 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 19px;
-  overflow: visible;
-}
-.chroma .line { display: block; }
-.chroma .ln {
-  display: inline-block;
-  width: 3.5rem;
-  padding-right: 8px;
-  margin-right: 12px;
-  text-align: right;
-  color: var(--fg-faint);
-  user-select: none;
-  border-right: 1px solid var(--border);
-}
-.chroma .cl { white-space: pre; }
-.chroma .w { color: inherit; }
+/* static/prism-worker.js writes Prism token classes into the cells after the
+   page paints. The palette is the same one the rest of the surface uses, so a
+   token is a colour, never a font switch except for comments and italics. */
 
-.chroma .c, .chroma .ch, .chroma .cm, .chroma .c1, .chroma .cs,
-.chroma .cp, .chroma .cpf { color: #6f7682; font-style: italic; }
-.chroma .k, .chroma .kc, .chroma .kd, .chroma .kn, .chroma .kp,
-.chroma .kr, .chroma .kt { color: #c792ea; }
-.chroma .s, .chroma .sa, .chroma .sb, .chroma .sc, .chroma .dl,
-.chroma .sd, .chroma .s2, .chroma .se, .chroma .sh, .chroma .si,
-.chroma .sx, .chroma .sr, .chroma .s1, .chroma .ss { color: #a8d98a; }
-.chroma .m, .chroma .mb, .chroma .mf, .chroma .mh, .chroma .mi,
-.chroma .il, .chroma .mo { color: #f2a06b; }
-.chroma .nf, .chroma .fm { color: #83aaff; }
-.chroma .nc, .chroma .nn, .chroma .ne, .chroma .nd { color: #f0c674; }
-.chroma .nb, .chroma .bp { color: #7fd3e8; }
-.chroma .o, .chroma .ow { color: #7fd3e8; }
-.chroma .p, .chroma .pi { color: #a6accd; }
-.chroma .nt { color: #c792ea; }
-.chroma .na { color: #f0c674; }
-.chroma .nv, .chroma .vc, .chroma .vg, .chroma .vi, .chroma .vm { color: #e7e8ea; }
-.chroma .gd { color: var(--bad); }
-.chroma .gi { color: var(--good); }
-.chroma .err { color: var(--bad); text-decoration: underline; }
+.blob .token.comment,
+.blob .token.prolog,
+.blob .token.doctype,
+.blob .token.cdata { color: #6f7682; font-style: italic; }
+.blob .token.punctuation { color: #a6accd; }
+.blob .token.namespace { color: #a6accd; }
+.blob .token.operator,
+.blob .token.entity,
+.blob .token.url { color: #7fd3e8; }
+.blob .token.boolean,
+.blob .token.number,
+.blob .token.constant,
+.blob .token.symbol { color: #f2a06b; }
+.blob .token.string,
+.blob .token.char,
+.blob .token.attr-value,
+.blob .token.regex { color: #a8d98a; }
+.blob .token.atrule,
+.blob .token.keyword,
+.blob .token.tag,
+.blob .token.selector { color: #c792ea; }
+.blob .token.function,
+.blob .token.function-name,
+.blob .token.method { color: #83aaff; }
+.blob .token.class-name,
+.blob .token.builtin,
+.blob .token.attr-name,
+.blob .token.property,
+.blob .token.title { color: #f0c674; }
+.blob .token.variable { color: #e7e8ea; }
+.blob .token.deleted { color: var(--bad); }
+.blob .token.inserted { color: var(--good); }
+.blob .token.important,
+.blob .token.bold { font-weight: 600; }
+.blob .token.italic { font-style: italic; }
 
 /* ---------- repository overview sidebar ---------- */
 
@@ -1613,7 +1597,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .reply-target strong { color: var(--fg); }
 
 /* An anchored comment can show the lines it was written about. The details
-   element keeps the conversation compact; nothing here needs JavaScript. */
+   element keeps the conversation compact. */
 .comment-snippet {
   margin: 0 14px 12px;
   border: 1px solid var(--border);

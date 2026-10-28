@@ -22,15 +22,23 @@ package web
 // Static assets are served from /static/ and never inlined into a template. The
 // passkey script is a static asset too; it runs under the same CSP as the rest.
 //
-// Two scripts are vendored beside the assets that load them. htmx.min.js is loaded
-// by the shell on every page. confetti.browser.js (canvas-confetti 1.9.3, ISC, see
-// static/canvas-confetti.LICENSE) is not: app.js fetches it only on a page that a
-// landing redirected to, so the rest of the instance never pays for it.
+// Scripts vendored beside the assets that load them: htmx.min.js is loaded by the
+// shell on every page; prism.min.js and prism-languages.min.js (every language
+// Prism ships) are loaded by prism-worker.js, which app.js starts only on a page
+// with a blob to colour; confetti.browser.js (canvas-confetti 1.9.3, ISC, see
+// static/canvas-confetti.LICENSE) is fetched by app.js only on a page a landing
+// redirected to, so the rest of the instance never pays for it.
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
+	"path"
+	"strings"
+	"time"
 )
 
 //go:embed templates/*.html
@@ -39,12 +47,53 @@ var templateFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
-// Static serves the embedded stylesheet, favicon, and small scripts. Assets are
+// Static serves the embedded stylesheet, favicon, and scripts. Assets are
 // compiled into the binary, so there is no directory to deploy beside it.
+//
+// Each file carries a strong ETag derived from its bytes. An embedded file has
+// no modification time, so without a validator a browser re-downloads the
+// stylesheet and the Prism bundle on every code page; with one it revalidates
+// for a 304. Cache-Control is no-cache rather than immutable because a URL does
+// not change when the binary is upgraded.
 func Static() http.Handler {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)
 	}
-	return http.StripPrefix("/static/", http.FileServerFS(sub))
+	files := map[string]staticFile{}
+	err = fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := fs.ReadFile(sub, p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(body)
+		files[p] = staticFile{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		f, ok := files[strings.TrimPrefix(r.URL.Path, "/static/")]
+		if !ok {
+			// No directory listing and no path traversal: the embedded set is the
+			// whole surface, and a miss is a 404.
+			http.NotFound(rw, r)
+			return
+		}
+		rw.Header().Set("ETag", f.etag)
+		rw.Header().Set("Cache-Control", "no-cache")
+		// ServeContent answers If-None-Match from the ETag above and picks the
+		// content type from the name.
+		http.ServeContent(rw, r, path.Base(r.URL.Path), time.Time{}, bytes.NewReader(f.body))
+	})
+}
+
+// staticFile is one embedded asset and the validator that names its bytes.
+type staticFile struct {
+	body []byte
+	etag string
 }

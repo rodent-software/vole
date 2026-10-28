@@ -175,7 +175,7 @@ func TestIssueLabelsCanBeSetAndEditedInTheBrowser(t *testing.T) {
 
 	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Labels from the browser"}, "body": {"body\n"},
-		"label": {"bug", "web"}, "labels": {"perf, docs"},
+		"label": {"bug", "web", "perf", "docs"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
@@ -206,7 +206,7 @@ func TestIssueLabelsCanBeSetAndEditedInTheBrowser(t *testing.T) {
 	}
 
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+id+"/labels", cookie, url.Values{
-		"csrf": {sess.CSRF}, "label": {"bug"}, "labels": {"ux"},
+		"csrf": {sess.CSRF}, "label": {"bug", "ux"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("edit labels: %d\n%s", resp.StatusCode, body)
@@ -233,7 +233,7 @@ func TestIssueAssigneesCanBeSetAndEditedInTheBrowser(t *testing.T) {
 
 	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Assignees from the browser"}, "body": {"body\n"},
-		"assignee": {"wilbur"}, "assignees": {"keenan"},
+		"assignee": {"wilbur", "keenan"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
@@ -323,7 +323,7 @@ func TestIssueSidebarFragmentsUpdateWithHtmx(t *testing.T) {
 
 	// Labels: the response is the fragment, not a page and not a redirect.
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+id+"/labels", cookie, url.Values{
-		"csrf": {sess.CSRF}, "label": {"bug"}, "labels": {"ux"},
+		"csrf": {sess.CSRF}, "label": {"bug", "ux"},
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("htmx labels: %d\n%s", resp.StatusCode, body)
@@ -334,7 +334,7 @@ func TestIssueSidebarFragmentsUpdateWithHtmx(t *testing.T) {
 	}
 
 	// Assignees: the replacement fragment seeds the token input and keeps the
-	// save control.
+	// token-change trigger.
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+id+"/assignees", cookie, url.Values{
 		"csrf": {sess.CSRF}, "assignee": {"wilbur"},
 	})

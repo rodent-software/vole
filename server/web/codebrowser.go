@@ -55,7 +55,7 @@ type codeView struct {
 	Truncated  bool
 	LineCut    bool
 	Lines      []string
-	Highlight  template.HTML
+	Language   string
 	Size       int64
 	IsMarkdown bool
 	Preview    bool
@@ -206,14 +206,17 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		h := rw.Header()
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		h.Set("Content-Length", strconv.FormatInt(stream.Size, 10))
+		// The announced length is part of the contract, so a text blob must not be
+		// re-encoded on the way out; a compressed body has no such length.
+		h.Set("Cache-Control", "no-transform")
 		if _, err := io.Copy(rw, stream); err != nil {
 			// The client hung up mid-download; headers are already out.
 			w.Logger("raw %s %s: %v", m.Name, p, err)
 		}
 		return
 	}
-	// Everything the page shows is a preview: the tree, the line numbers and the
-	// highlighter are all bounded, so there is no reason to hold the whole file.
+	// Everything the page shows is a preview: the tree and the line numbers are
+	// bounded, so there is no reason to hold the whole file.
 	data, truncated, err := stream.ReadPrefix(maxInlineBytes)
 	if err != nil {
 		w.serverError(rw, r, "cannot read "+p+": "+err.Error())
@@ -231,11 +234,12 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		lines = lines[:maxNumberedLines]
 		lineCut = true
 	}
-	// Highlight the same bytes the table would show. A language we cannot name
-	// stays plain, which is better than guessing wrong about its grammar.
-	var highlighted template.HTML
+	// The browser colours the same bytes the table shows. All the server does is
+	// name the language, and a language it cannot name stays plain, which is
+	// better than guessing wrong about its grammar.
+	language := ""
 	if !binary {
-		highlighted = highlightCode(p, strings.Join(lines, "\n"))
+		language = prismLanguage(p)
 	}
 	markdown := !binary && isMarkdown(p)
 	// A markdown file opens as source like any other file. Rendering it is an
@@ -259,7 +263,7 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	view.Truncated = truncated
 	view.LineCut = lineCut
 	view.Lines = lines
-	view.Highlight = highlighted
+	view.Language = language
 	view.Size = stream.Size
 	view.IsMarkdown = markdown
 	view.Preview = preview

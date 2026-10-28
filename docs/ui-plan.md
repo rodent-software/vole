@@ -13,11 +13,12 @@ deliberately rather than by drift.
   A light theme is a second block of variables, not a rewrite; it currently
   follows the operating system's `prefers-color-scheme`.
 - **Server rendered.** Go `html/template` produces the page. HTMX is the default
-  dynamic layer, vendored into the binary; JavaScript remains for passkeys,
-  clipboard copy, and rich widgets such as the label/assignee token input.
-  No SPA, no client-side router, no npm build.
-- **Progressive enhancement.** Forms keep a normal `method`/`action` fallback.
-  Handlers answer a fragment when `HX-Request: true` and a redirect otherwise.
+  dynamic layer, vendored into the binary; JavaScript is required — passkeys,
+  clipboard copy, and rich widgets such as the label/assignee token input all
+  need it. No SPA, no client-side router, no npm build.
+- **JavaScript required.** There is no no-script fallback: a browser without
+  JavaScript gets a page it cannot operate. Forms post through HTMX, and handlers
+  answer a fragment when `HX-Request: true` and a redirect otherwise.
 - **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
   type, radius, and spacing in tokens so a real identity is a token swap.
 - **Single tenant.** No organisation/workspace switcher. The global bar has one
@@ -56,6 +57,12 @@ through HTMX. Markdown opens as source; a Source/Preview toggle renders it at fu
 pane width. The branch crumb returns to the Code overview rather than opening a
 second directory listing. Settings appears for the viewer when the repository
 ACL gives them the admin role.
+
+A blob is served as escaped lines with their numbers and `id="L<n>"` anchors, and
+the browser colours it: `static/prism-worker.js` holds Prism and every language it
+ships, so the server names the language (an extension table, not a detector) and
+does no lexing. The worker starts only on a page with a blob; a file the table
+does not claim is served plain.
 
 ## Surfaces
 

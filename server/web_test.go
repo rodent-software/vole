@@ -377,17 +377,18 @@ func TestReadmeIsTheProjectOverview(t *testing.T) {
 	// Markdown opens as source like any other file; rendering is an explicit
 	// preview choice, not the default.
 	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 ||
-		!strings.Contains(body, `class="chroma"`) || strings.Contains(body, "<h1>Demo project</h1>") {
+		!strings.Contains(body, `data-highlight="markdown"`) || strings.Contains(body, "<h1>Demo project</h1>") {
 		t.Fatalf("markdown source blob = %d:\n%s", code, body)
 	}
 	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md?preview=1"); code != 200 ||
 		!strings.Contains(body, "<h1>Demo project</h1>") {
 		t.Fatalf("markdown preview blob = %d:\n%s", code, body)
 	}
-	// Source is highlighted, so "package main" arrives as token spans rather than
-	// one contiguous string; what matters is that it is code, not rendered markdown.
+	// The blob names its language and the browser colours it, so the server sends
+	// no token spans; what matters is that it is code, not rendered markdown.
 	if code, body := f.get("/r/" + f.repo + "/blob/main/main.go"); code != 200 ||
-		!strings.Contains(body, `class="chroma"`) || !strings.Contains(body, `>package</span>`) {
+		!strings.Contains(body, `data-highlight="go"`) || !strings.Contains(body, "package main") ||
+		strings.Contains(body, `class="token`) {
 		t.Fatalf("source blob = %d", code)
 	}
 }

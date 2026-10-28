@@ -1,5 +1,5 @@
-// Small progressive enhancements. The pages work without this file: it adds
-// clipboard copy, select-to-submit, and a confirmation on destructive forms.
+// Page behaviour the server does not render: clipboard copy, select-to-submit,
+// and a confirmation on destructive forms. The pages need this file.
 
 // copyText puts a string on the clipboard, falling back to a hidden textarea
 // where the clipboard API is unavailable (an insecure origin, an older browser).
@@ -42,6 +42,72 @@ const copyText = (value, done) => {
     const message = event.target.getAttribute('data-confirm');
     if (message && !window.confirm(message)) event.preventDefault();
   });
+})();
+
+// Syntax highlighting. The server sends each blob as plain lines with their
+// numbers and anchors, so the page is complete and scrollable before this runs;
+// the tokens come from a worker (static/prism-worker.js) so a large file never
+// blocks the main thread. A blob whose language has no grammar keeps the text it
+// was served with.
+(() => {
+  let worker = null;
+  let nextId = 0;
+  const pending = new Map();
+
+  // start creates the worker on first use: a page without a blob never pays for it.
+  const start = () => {
+    if (worker) return worker;
+    if (typeof Worker === 'undefined') return null;
+    try {
+      worker = new Worker('/static/prism-worker.js');
+    } catch (err) {
+      return null;
+    }
+    worker.addEventListener('message', (event) => {
+      const job = pending.get(event.data.id);
+      if (!job) return;
+      pending.delete(event.data.id);
+      const lines = event.data.lines;
+      // A grammar that answered nothing, or a line count that does not match the
+      // table, leaves the server's text alone rather than mangling it.
+      if (!lines || lines.length !== job.cells.length) return;
+      for (let i = 0; i < lines.length; i++) job.cells[i].innerHTML = lines[i];
+      job.block.dataset.highlighted = 'applied';
+    });
+    worker.addEventListener('error', () => {
+      worker.terminate();
+      worker = null;
+      // Let a later init try again with a fresh worker rather than leaving these
+      // blocks marked as queued forever.
+      for (const job of pending.values()) delete job.block.dataset.highlighted;
+      pending.clear();
+    });
+    return worker;
+  };
+
+  const queue = (block) => {
+    if (block.dataset.highlighted) return;
+    const lang = block.getAttribute('data-highlight');
+    const cells = Array.from(block.querySelectorAll('td.code'));
+    if (!lang || !cells.length) return;
+    const w = start();
+    if (!w) return;
+    block.dataset.highlighted = 'queued';
+    const id = ++nextId;
+    pending.set(id, { block, cells });
+    w.postMessage({ id, lang, code: cells.map((cell) => cell.textContent).join('\n') });
+  };
+
+  const init = (scope = document) => {
+    if (scope instanceof Element && scope.matches('[data-highlight]')) queue(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-highlight]').forEach(queue);
+    }
+  };
+
+  init();
+  // The code browser swaps the open file into the pane; a new blob is a new job.
+  document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
 
 // One discussion composer per page. Reply buttons only select their target; the
@@ -96,9 +162,9 @@ const copyText = (value, done) => {
   });
 })();
 
-// Label token input. Without JavaScript the text field still submits labels as a
-// comma-separated value; with it, labels become removable chips and existing
-// labels are offered as suggestions.
+// Label token input: labels become removable chips and existing labels are
+// offered as suggestions. The chips are hidden inputs, so this is what submits
+// the set.
 (() => {
   const setup = (root) => {
     const tokens = root.querySelector('[data-label-tokens]');

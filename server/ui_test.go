@@ -254,7 +254,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 		!strings.Contains(fragment, `data-mode="blob"`) ||
 		strings.Contains(fragment, "<!doctype html>") ||
 		strings.Contains(fragment, `id="file-tree"`) ||
-		!strings.Contains(fragment, `class="chroma"`) {
+		!strings.Contains(fragment, `data-highlight="go"`) {
 		t.Fatalf("blob fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
 
@@ -293,7 +293,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 	}
 }
 
-func TestSourceBlobIsHighlightedAndEscaped(t *testing.T) {
+func TestSourceBlobNamesItsLanguageAndEscapes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -307,8 +307,8 @@ func TestSourceBlobIsHighlightedAndEscaped(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("blob = %d", code)
 	}
-	if !strings.Contains(body, `class="chroma"`) {
-		t.Fatalf("source was not highlighted:\n%s", body[:min(len(body), 500)])
+	if !strings.Contains(body, `data-highlight="go"`) {
+		t.Fatalf("source did not name its language:\n%s", body[:min(len(body), 500)])
 	}
 	if strings.Contains(body, "<script>alert(1)</script>") {
 		t.Fatalf("source blob executed a tag:\n%s", body)

@@ -103,8 +103,7 @@
   {{if .CanEditLabels}}
   <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/labels" class="label-form" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/labels" hx-target="#issue-labels" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{template "token_input" (tokenPicker .Issue.Labels .AllLabels "labels" "label" "Add labels…")}}
-    <noscript><div class="form-actions"><button class="secondary" type="submit">{{icon "check"}}Save labels</button></div></noscript>
+    {{template "token_input" (tokenPicker .Issue.Labels .AllLabels "label" "Add labels…")}}
   </form>
   {{else}}
   {{if .Issue.Labels}}
@@ -123,8 +122,7 @@
   {{if .CanEditAssignees}}
   <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/assignees" class="label-form" hx-post="/r/{{.Name}}/issues/{{.Issue.ID}}/assignees" hx-target="#issue-assignees" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{template "token_input" (tokenPicker .Issue.Assignees .Assignable "assignees" "assignee" "Add assignees…")}}
-    <noscript><div class="form-actions"><button class="secondary" type="submit">{{icon "check"}}Save assignees</button></div></noscript>
+    {{template "token_input" (tokenPicker .Issue.Assignees .Assignable "assignee" "Add assignees…")}}
   </form>
   {{else}}
   {{if .Issue.Assignees}}

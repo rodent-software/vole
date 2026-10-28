@@ -17,7 +17,6 @@
       <select name="ref" data-autosubmit aria-label="Branch">
         {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
       </select>
-      <noscript><button class="secondary" type="submit">Go</button></noscript>
     </form>
     <details class="clone">
       <summary>{{icon "copy"}}Clone</summary>
@@ -159,9 +158,8 @@ git push -u origin {{.Ref}}</pre>
 {{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}
 {{if .LineCut}}<p class="muted">Showing the first 5,000 lines.</p>{{end}}
 {{if .Markdown}}<div class="md filebody">{{.Markdown}}</div>
-{{else if .Highlight}}<div class="highlight">{{.Highlight}}</div>
 {{else}}
-<div class="panel blob">
+<div class="panel blob"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
 <table class="code">
   <tbody>
   {{range $i, $line := .Lines}}

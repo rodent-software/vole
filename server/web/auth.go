@@ -159,6 +159,7 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		sw := &statusWriter{ResponseWriter: rw}
+		gw := newCompressor(sw, r)
 		defer func() {
 			v := recover()
 			if v == nil {
@@ -174,7 +175,8 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			}
 			w.serverError(sw, r, "")
 		}()
-		next.ServeHTTP(sw, r)
+		next.ServeHTTP(gw, r)
+		gw.Close()
 		w.recordPageView(r, sw)
 	})
 }
@@ -346,9 +348,10 @@ func (w *Web) securityHeaders(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Referrer-Policy", "same-origin")
 	// There is no inline style in any template and none is generated, so the
 	// stylesheet is the only style source. object-src is closed because nothing here
-	// embeds a plugin, and a page that never loads one cannot be made to.
+	// embeds a plugin, and a page that never loads one cannot be made to. The
+	// syntax highlighter runs in a worker of its own, hence worker-src.
 	rw.Header().Set("Content-Security-Policy",
-		"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+		"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	// Nothing on this page needs a device, a payment API or an interest cohort, and
 	// the site runs beside its own pages on a pages subdomain: COOP/CORP keep a
 	// document from being opened or read as somebody else's resource.

@@ -40,8 +40,8 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "an issue needs a title", http.StatusBadRequest)
 		return
 	}
-	labels := normalizeLabelSet(append([]string{r.PostFormValue("labels")}, r.PostForm["label"]...))
-	assignees := metadata.NormalizeAssignees(append([]string{r.PostFormValue("assignees")}, r.PostForm["assignee"]...))
+	labels := normalizeLabelSet(r.PostForm["label"])
+	assignees := metadata.NormalizeAssignees(r.PostForm["assignee"])
 	if bad := unknownNames(assignees, w.assignableAccounts(m)); len(bad) > 0 {
 		http.Error(rw, "unknown or unavailable assignee: "+strings.Join(bad, ", "), http.StatusBadRequest)
 		return
@@ -65,7 +65,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 
 // SetIssueLabels replaces an issue's labels. Labels are shared state, but the
 // author may label their own issue; a maintainer may label any issue as triage.
-// The form sends existing labels as checkboxes and new ones as free text.
+// The form sends labels as hidden inputs written by the chip UI.
 func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
@@ -87,7 +87,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 	labelsView := func(msg string) (string, any) {
 		return "issue_labels", w.issueSidebar(r, m, iss, "", msg)
 	}
-	labels := normalizeLabelSet(append([]string{r.PostFormValue("labels")}, r.PostForm["label"]...))
+	labels := normalizeLabelSet(r.PostForm["label"])
 	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
 		if sameStrings(metadata.NormalizeLabels(iss.Labels), labels) {
 			return metadata.ErrNoChange
@@ -134,7 +134,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 	assigneesView := func(msg string) (string, any) {
 		return "issue_assignees", w.issueSidebar(r, m, iss, "", msg)
 	}
-	assignees := metadata.NormalizeAssignees(append([]string{r.PostFormValue("assignees")}, r.PostForm["assignee"]...))
+	assignees := metadata.NormalizeAssignees(r.PostForm["assignee"])
 	// A current assignee may have lost access since being assigned. Keep them in
 	// the allowed set so an edit can remove the others without silently dropping
 	// that name.

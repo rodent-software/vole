@@ -91,8 +91,8 @@ const listPageSize = 25
 type pager struct {
 	// Label names the nav for a screen reader ("Issue pages").
 	Label string
-	// Target is the HTMX selector a page link replaces. Empty navigates
-	// normally, which is the no-JavaScript behaviour and the fallback.
+	// Target is the HTMX selector a page link replaces. Empty navigates the
+	// whole page instead.
 	Target  string
 	Page    int
 	Pages   int
