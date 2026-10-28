@@ -2,7 +2,7 @@
 title: "Compress hosted site responses too"
 state: open
 author: keenan
-base: contrib/keenan/prism-and-compression
+base: main
 head: a76b2f38cb6692f7fe88c83e4552205d398f30df
 head_ref: site-compression
 created: 2026-10-28T16:21:48Z
