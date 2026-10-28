@@ -1,11 +1,15 @@
 ---
 title: "Highlight with Prism in a worker, and gzip text responses"
-state: open
+state: merged
 author: keenan
 base: main
 head: 306f36fcef89c145abcd0c5331453d0b179f37ce
 head_ref: contrib/keenan/prism-and-compression
 created: 2026-10-28T16:08:19Z
+merged_base: e5542ac6b64fa3ebaf62af4831e55996dba45e7e
+merged_head: 306f36fcef89c145abcd0c5331453d0b179f37ce
+merged_by: keenan
+merged_at: 2026-10-28T16:15:19Z
 ---
 ## Summary
 
