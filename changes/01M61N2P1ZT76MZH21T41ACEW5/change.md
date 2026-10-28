@@ -1,11 +1,15 @@
 ---
 title: "Compress hosted site responses too"
-state: open
+state: merged
 author: keenan
 base: main
 head: a76b2f38cb6692f7fe88c83e4552205d398f30df
 head_ref: site-compression
 created: 2026-10-28T16:21:48Z
+merged_base: 306f36fcef89c145abcd0c5331453d0b179f37ce
+merged_head: a76b2f38cb6692f7fe88c83e4552205d398f30df
+merged_by: keenan
+merged_at: 2026-10-28T16:27:16Z
 ---
 ## Summary
 
