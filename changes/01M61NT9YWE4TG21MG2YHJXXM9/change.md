@@ -1,11 +1,15 @@
 ---
 title: "Fix HTMX inline-style CSP and Prism worker parsing"
-state: open
+state: merged
 author: keenan
 base: main
 head: ac00929fcb2269e874a0b7c0e6868885f57723ce
 head_ref: fix-prism-htmx-csp
 created: 2026-10-28T16:34:42Z
+merged_base: a76b2f38cb6692f7fe88c83e4552205d398f30df
+merged_head: ac00929fcb2269e874a0b7c0e6868885f57723ce
+merged_by: keenan
+merged_at: 2026-10-28T16:36:42Z
 ---
 ## Why
 
