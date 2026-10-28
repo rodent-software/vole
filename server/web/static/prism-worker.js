@@ -6,10 +6,11 @@
  * swaps in the contents of each line cell, so line numbers and anchors are
  * present before this file runs and stay put afterwards.
  *
- * Prism's core detects a WorkerGlobalScope, but `manual` keeps it from also
- * trying to walk a document that does not exist. */
+ * Prism's core detects a WorkerGlobalScope, but `manual` keeps it from trying to
+ * walk a document that does not exist and `disableWorkerMessageHandler` keeps it
+ * from installing its own JSON-string listener on top of ours. */
 
-self.Prism = { manual: true };
+self.Prism = { manual: true, disableWorkerMessageHandler: true };
 importScripts('prism.min.js', 'prism-languages.min.js');
 
 // splitLines closes the spans that are open at a newline and reopens them on the

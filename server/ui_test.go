@@ -86,6 +86,29 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
+// HTMX adds its indicator styles with a <style> element unless told not to.
+// style-src 'self' blocks that injection, so the shell must carry the config
+// that turns it off and the stylesheet must carry the rules it would have added.
+func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	code, shell := f.get("/")
+	if code != 200 {
+		t.Fatalf("landing page = %d", code)
+	}
+	if !strings.Contains(shell, `name="htmx-config"`) ||
+		!strings.Contains(shell, `"includeIndicatorStyles":false`) {
+		t.Fatal("the shell does not turn off HTMX's inline indicator styles")
+	}
+	code, css := f.get("/static/vole.css")
+	if code != 200 {
+		t.Fatalf("stylesheet = %d", code)
+	}
+	if !strings.Contains(css, ".htmx-indicator") || !strings.Contains(css, ".htmx-request .htmx-indicator") {
+		t.Fatal("the stylesheet does not carry HTMX's indicator rules")
+	}
+}
+
 // TestTheEmblemShipsAndTheShellNamesIt: the mark and the favicon are one file,
 // so a page that points at a name nobody ships is a broken tab icon on every
 // page. This is the test that would have caught the rename.

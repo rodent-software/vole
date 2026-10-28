@@ -1905,6 +1905,16 @@ h2 .icon { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; c
    while its request is in flight. */
 form.htmx-request .label-tokens { opacity: 0.6; }
 
+/* HTMX's indicator rules live here rather than in the <style> element it would
+   inject, because the CSP allows style-src 'self' only. Keep them in step with
+   the config in chrome.html that turns that injection off. */
+.htmx-indicator { opacity: 0; visibility: hidden; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 200ms ease-in;
+}
+
 /* Line-anchored review comments: a small button on each line opens the composer. */
 .diff td.comment-cell {
   padding: 0 3px;
