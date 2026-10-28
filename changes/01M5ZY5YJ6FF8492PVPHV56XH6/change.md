@@ -3,7 +3,7 @@ title: "Bound what one repository and one account can cost"
 state: open
 author: keenan
 base: main
-head: 9e8cc1553e7b4479e0d9a3d7afd044a0755423ba
+head: e5542ac6b64fa3ebaf62af4831e55996dba45e7e
 head_ref: quotas-and-abuse-controls
 closes:
   - 01M5XCJ6BHZVZ8FK626V4V9J73
