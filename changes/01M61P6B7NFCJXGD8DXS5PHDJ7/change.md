@@ -1,11 +1,15 @@
 ---
 title: "Highlight syntax in diff views"
-state: open
+state: merged
 author: keenan
 base: main
 head: cfd43dcd840ed39144d96fbd7a0d4ecd7fe50879
 head_ref: diff-syntax-highlighting
 created: 2026-10-28T16:41:17Z
+merged_base: ac00929fcb2269e874a0b7c0e6868885f57723ce
+merged_head: cfd43dcd840ed39144d96fbd7a0d4ecd7fe50879
+merged_by: keenan
+merged_at: 2026-10-28T16:57:36Z
 ---
 ## Why
 
