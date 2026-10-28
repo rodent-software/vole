@@ -44,11 +44,10 @@ const copyText = (value, done) => {
   });
 })();
 
-// Syntax highlighting. The server sends each blob as plain lines with their
-// numbers and anchors, so the page is complete and scrollable before this runs;
-// the tokens come from a worker (static/prism-worker.js) so a large file never
-// blocks the main thread. A blob whose language has no grammar keeps the text it
-// was served with.
+// Syntax highlighting. The server sends each blob and each diff side as plain
+// lines, so the page is complete and scrollable before this runs; the tokens come
+// from a worker (static/prism-worker.js) so a large file never blocks the main
+// thread. A file whose language has no grammar keeps the text it was served with.
 (() => {
   let worker = null;
   let nextId = 0;
@@ -70,8 +69,15 @@ const copyText = (value, done) => {
       const lines = event.data.lines;
       // A grammar that answered nothing, or a line count that does not match the
       // table, leaves the server's text alone rather than mangling it.
-      if (!lines || lines.length !== job.cells.length) return;
-      for (let i = 0; i < lines.length; i++) job.cells[i].innerHTML = lines[i];
+      if (lines && lines.length === job.cells.length) {
+        for (let i = 0; i < lines.length; i++) job.cells[i].innerHTML = lines[i];
+      }
+      // A diff file is queued once per side, so the block is finished only when
+      // the last side has answered (or declined).
+      if (job.state) {
+        job.state.pending -= 1;
+        if (job.state.pending > 0) return;
+      }
       job.block.dataset.highlighted = 'applied';
     });
     worker.addEventListener('error', () => {
@@ -90,12 +96,24 @@ const copyText = (value, done) => {
     const lang = block.getAttribute('data-highlight');
     const cells = Array.from(block.querySelectorAll('td.code'));
     if (!lang || !cells.length) return;
+    // A diff interleaves the old and new sides. Highlighting them as one stream
+    // lets a multiline comment or string started on one side colour lines from
+    // the other, so each side is its own job. A blob has no side and is one job.
+    const groups = new Map();
+    for (const cell of cells) {
+      const side = cell.getAttribute('data-highlight-side') || '';
+      if (!groups.has(side)) groups.set(side, []);
+      groups.get(side).push(cell);
+    }
     const w = start();
     if (!w) return;
     block.dataset.highlighted = 'queued';
-    const id = ++nextId;
-    pending.set(id, { block, cells });
-    w.postMessage({ id, lang, code: cells.map((cell) => cell.textContent).join('\n') });
+    const state = { pending: groups.size };
+    for (const group of groups.values()) {
+      const id = ++nextId;
+      pending.set(id, { block, cells: group, state });
+      w.postMessage({ id, lang, code: group.map((cell) => cell.textContent).join('\n') });
+    }
   };
 
   const init = (scope = document) => {

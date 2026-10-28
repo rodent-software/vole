@@ -5,7 +5,7 @@
 <div class="diffsum muted">{{len .Files}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</div>
 {{range .Files}}
 {{$file := .}}
-<section class="diff">
+<section class="diff"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
   <h3><span class="path">{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}} <span class="label">binary</span>{{end}}</h3>
   {{if .Binary}}
   <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
@@ -25,7 +25,7 @@
       </td>
       <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
       <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
-      <td class="code">{{.Text}}</td>
+      <td class="code" data-highlight-side="{{$side}}">{{.Text}}</td>
     </tr>
     {{if .Comments}}
     <tr class="note"><td colspan="4">
