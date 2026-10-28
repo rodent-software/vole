@@ -1,6 +1,6 @@
 ---
 title: "Harden the web transport and bound the pages that run git"
-state: open
+state: merged
 author: keenan
 base: main
 head: 701232cf37157ff392e3b35a3279735d72e585d4
@@ -8,6 +8,10 @@ head_ref: web-transport-and-bounds
 closes:
   - 01M5XCJ5M5H7XGPZKYXFVDSD1F
 created: 2026-10-27T23:54:08Z
+merged_base: 6bfc42949be4d40b3b74de8cc17c6d903cfe531e
+merged_head: 701232cf37157ff392e3b35a3279735d72e585d4
+merged_by: keenan
+merged_at: 2026-10-28T00:10:30Z
 ---
 Closes #12.
 

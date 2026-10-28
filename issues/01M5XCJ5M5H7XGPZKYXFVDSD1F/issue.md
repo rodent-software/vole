@@ -1,6 +1,6 @@
 ---
 title: "P1: Harden web transport, URL generation, and CSP"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:36:01Z
 labels:
