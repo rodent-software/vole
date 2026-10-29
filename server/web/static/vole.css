@@ -67,6 +67,10 @@
   --bad-soft: rgba(235, 87, 87, 0.12);
   --warn: #f2c94c;
   --warn-soft: rgba(242, 201, 76, 0.14);
+  /* Status buttons are filled, so their label uses the page ground colour. It is
+     dark in the dark themes and light in the light ones, which keeps it legible
+     against every theme's good/bad/warn hue. */
+  --status-fg: var(--bg);
 
   /* shape and type */
   --radius: 6px;
@@ -473,26 +477,24 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .button.secondary:hover { background: var(--bg-hover); }
 
-/* Action colours are outlined rather than filled: the border and label carry
-   the meaning, and hover adds only a soft tint. */
+/* Action colours use the same filled shape as the primary control: the
+   background carries the meaning, and hover brightens it like every other
+   button. */
 .button.success, button.success {
-  background: transparent;
-  color: var(--good);
-  border-color: var(--good);
+  background: var(--good);
+  color: var(--status-fg);
+  border-color: transparent;
 }
-.button.success:hover, button.success:hover { background: var(--good-soft); }
 .button.warn, button.warn {
-  background: transparent;
-  color: var(--warn);
-  border-color: var(--warn);
+  background: var(--warn);
+  color: var(--status-fg);
+  border-color: transparent;
 }
-.button.warn:hover, button.warn:hover { background: var(--warn-soft); }
 .button.danger, button.danger {
-  background: transparent;
-  color: var(--bad);
-  border-color: var(--bad);
+  background: var(--bad);
+  color: var(--status-fg);
+  border-color: transparent;
 }
-.button.danger:hover, button.danger:hover { background: var(--bad-soft); }
 
 button.link, .link {
   background: none;
