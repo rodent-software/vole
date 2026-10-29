@@ -103,7 +103,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — instance admin: repository creation and access rules, accounts,
   enrollment links, admin grants, keys, and sessions
 - done — instance-admin status page at `/status` with storage and filesystem
-  usage, LFS/log/artifact breakdowns, page-view and unique-user counts, runner
+  usage, LFS/artifact breakdowns, page-view and unique-user counts, runner
   presence and queue depth, and an effective configuration summary. The page is
   split into Overview, Storage, Runners, and Configuration tabs; `/healthz` stays
   the plain-text probe and old `/runners` links redirect to the Runners tab.

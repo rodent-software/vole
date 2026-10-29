@@ -104,6 +104,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Identity:           inst.Identity,
 		Repos:              inst.Repos,
 		Instance:           inst,
+		Logs:               inst.Logs,
 		LFS:                inst.LFS,
 		LFSWarnBytes:       cfg.LFSWarnBytes,
 		Log:                log,
@@ -155,6 +156,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
+	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
 	wp.EnsureCandidate = s.ensureCandidateForWeb
 	wp.RenameRepo = inst.RenameRepo

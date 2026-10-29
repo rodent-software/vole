@@ -4,9 +4,9 @@
 // with, leases one job at a time, and gives the job a disposable checkout. Steps
 // run in a container built from the image the workflow names, or from a pinned
 // .vole/images definition; the runner's key and trusted Git cache stay outside.
-// When the job ends the runner uploads the log and artifacts, sends the attempt to
-// the server with its finish message, and attaches any release pointers. This
-// package is the agent; argument parsing and the CLI's messages stay in cmd/vole.
+// The runner streams the log while the job runs, uploads artifacts, and sends the
+// attempt to the server with its finish message. This package is the agent;
+// argument parsing and the CLI's messages stay in cmd/vole.
 package agent
 
 import (
@@ -33,7 +33,6 @@ import (
 	"github.com/rodent-software/vole/ci/container"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
@@ -102,6 +101,14 @@ type runnerArtifact struct {
 	Size int64  `json:"size"`
 }
 
+// runnerLogChunk is one piece of an attempt's log. Offset is where it starts in
+// the attempt's file, so the server can refuse a gap or a duplicate.
+type runnerLogChunk struct {
+	Attempt int    `json:"attempt"`
+	Offset  int64  `json:"offset"`
+	Data    []byte `json:"data"`
+}
+
 // runnerRequest is the wire. A finish carries the attempt's record: the runner
 // no longer publishes it to Git, and this channel is what the server checks and
 // stores.
@@ -110,6 +117,8 @@ type runnerRequest struct {
 	Run string `json:"run"`
 	// Record is the attempt's result, sent with finish.
 	Record *runs.Record `json:"record,omitempty"`
+	// Log is one chunk of the attempt's log, sent while the job runs.
+	Log *runnerLogChunk `json:"log,omitempty"`
 	// Repos is the --repos filter, sent with every lease. The server intersects it
 	// with what the account's allowlists grant, so it can only narrow.
 	Repos []string `json:"repos,omitempty"`
@@ -135,6 +144,8 @@ type runnerReply struct {
 	// "ping" with these so a --repos filter can be checked against them at startup:
 	// a filter that matches nothing would otherwise look exactly like a quiet instance.
 	Repos []string `json:"repos,omitempty"`
+	// LogSize is how much of the log the server has after a log chunk.
+	LogSize int64 `json:"log_size,omitempty"`
 }
 
 // Options configure one runner process.
@@ -334,6 +345,8 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
+	// stream is the log streamer for the job this session is running.
+	stream *logStream
 	// name is the account the server resolved from the connection. A record
 	// names it, and the gate refuses a record whose signer is not the pusher.
 	name string
@@ -470,6 +483,11 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	defer log.Close()
+	s.stream = s.startLogStream(job, log)
+	defer func() {
+		s.stream.stop()
+		s.stream = nil
+	}()
 	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
 		// No checkout means no branch to commit a record to, so there is nothing to
@@ -625,13 +643,14 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 // and the failure is reported on stderr rather than swallowed. A record the server
 // does not accept is not reported at all.
 func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
-	oid, size, err := uploadLog(remote, job.Repo, log)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "vole runner: could not upload the log for %s: %v\n", job.ID, err)
+	if err := log.seal(); err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: could not seal the log for %s: %v\n", job.ID, err)
 	}
-	if oid == "" {
-		// The step ranges describe bytes in a log this attempt does not have. Keep
-		// the timings, which are still true, and drop the claims about the log.
+	streamErr := s.stream.drain()
+	if streamErr != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: log stream for %s failed: %v\n", job.ID, streamErr)
+		// The step ranges describe bytes the server does not have. Keep the timings,
+		// which are still true, and drop the claims about the log.
 		for i := range steps {
 			steps[i].LogOffset, steps[i].LogSize = 0, 0
 		}
@@ -652,8 +671,8 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
 	rec.Runtime = box.Runtime
-	if oid != "" {
-		rec.Log = &lfs.Pointer{OID: oid, Size: size}
+	if streamErr == nil {
+		rec.LogSize = log.Len()
 	}
 
 	// Keep the lease through the report: the record is checked against it, and a
@@ -744,34 +763,6 @@ func checkReleaseJob(job *runnerJob) error {
 			"(git tag -a %s -F notes.md)", job.Tag, job.Tag)
 	}
 	return nil
-}
-
-// uploadLog puts the attempt's log in the instance's object store over the same
-// SSH transfer the artifacts use, and returns the id the store computed. The spool
-// is already a file, so it is sent as it is: no copy through memory and no second
-// pass to hash it. An empty log uploads nothing and reports no object, so a run
-// with no output has no log rather than an empty file.
-func uploadLog(remote, repo string, log *spool) (oid string, size int64, err error) {
-	if log == nil || log.Len() == 0 {
-		return "", 0, nil
-	}
-	if err := log.seal(); err != nil {
-		return "", 0, err
-	}
-	url, err := client.RepoURL(remote, repo)
-	if err != nil {
-		return "", 0, err
-	}
-	tx, err := client.DialTransfer(url, "upload")
-	if err != nil {
-		return "", 0, err
-	}
-	defer tx.Close()
-	ptr, err := tx.Upload(log.Path())
-	if err != nil {
-		return "", 0, err
-	}
-	return ptr.OID, ptr.Size, nil
 }
 
 // publishArtifacts expands the job's declared patterns in the checkout and uploads

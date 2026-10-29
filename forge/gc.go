@@ -43,9 +43,10 @@ type GCRepo struct {
 type GCOptions struct {
 	Repos []GCRepo
 	Store *lfs.Store
-	// RunOIDs are objects named by the run queue, per repository: archived logs and
-	// published run artifacts. Neither is reachable from a git ref, so a sweep that only
-	// marked git would delete every finished log and every build output a run published.
+	// RunOIDs are objects named by the run queue, per repository: published run
+	// artifacts. They are not reachable from a git ref, so a sweep that only marked
+	// git would delete every build output a run published. Logs are files under the
+	// instance's log directory and are not part of this pool.
 	RunOIDs map[string][]string
 	// Grace protects recent objects that a concurrent upload has not made reachable yet.
 	Grace  time.Duration

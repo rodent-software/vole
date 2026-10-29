@@ -37,16 +37,11 @@ func (s *Server) scopeLFSStore() {
 		for _, m := range repos {
 			scan = append(scan, forge.GCRepo{Name: m.Name, Dir: m.Dir})
 		}
-		// Run logs and artifacts are roots too, and they belong to the repository whose
-		// run produced them.
+		// Run artifacts are roots too, and they belong to the repository whose run
+		// produced them.
 		runOIDs := map[string][]string{}
 		if _, err := os.Stat(s.Cfg.RunsDB()); err == nil {
 			if rn, err := runs.Open(s.Cfg.RunsDB()); err == nil {
-				if logs, err := rn.LogOIDs(); err == nil {
-					for repo, oids := range logs {
-						runOIDs[repo] = append(runOIDs[repo], oids...)
-					}
-				}
 				if arts, err := rn.ArtifactOIDs(); err == nil {
 					for repo, oids := range arts {
 						runOIDs[repo] = append(runOIDs[repo], oids...)

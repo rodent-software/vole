@@ -211,7 +211,7 @@ run starts each job from a clean checkout.
 
 Use `artifacts:` to list files that a build should publish. Vole expands the
 patterns in the checkout after the steps pass, then uploads the files to the same
-storage used by LFS and CI logs.
+storage used by LFS and CI artifacts.
 
 ```yaml
 artifacts:

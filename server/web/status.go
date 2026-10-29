@@ -35,7 +35,6 @@ type statusStorageView struct {
 
 type statusLFSView struct {
 	Total     statusObjectCount
-	Logs      statusObjectCount
 	Artifacts statusObjectCount
 	Other     statusObjectCount
 	Err       string
@@ -197,15 +196,9 @@ func (w *Web) lfsUsage() statusLFSView {
 		v.Disabled = true
 		return v
 	}
-	logs, artifacts := map[string]bool{}, map[string]bool{}
+	artifacts := map[string]bool{}
 	var problems []string
 	if w.Runs != nil {
-		logOIDs, err := w.Runs.LogOIDs()
-		if err != nil {
-			problems = append(problems, "run logs: "+err.Error())
-		} else {
-			logs = objectSet(logOIDs)
-		}
 		artifactOIDs, err := w.Runs.ArtifactOIDs()
 		if err != nil {
 			problems = append(problems, "run artifacts: "+err.Error())
@@ -217,9 +210,6 @@ func (w *Web) lfsUsage() statusLFSView {
 		v.Total.Objects++
 		v.Total.Bytes += size
 		switch {
-		case logs[oid]:
-			v.Logs.Objects++
-			v.Logs.Bytes += size
 		case artifacts[oid]:
 			v.Artifacts.Objects++
 			v.Artifacts.Bytes += size

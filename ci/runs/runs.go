@@ -28,8 +28,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rodent-software/vole/core/lfs"
-
 	_ "modernc.org/sqlite"
 )
 
@@ -102,15 +100,6 @@ type Run struct {
 	Started    time.Time
 	Finished   time.Time
 	ExitCode   int
-	// Log is a log held as text in the queue row. Nothing writes it any more: a
-	// log is uploaded to the object store by the runner that wrote it, because the
-	// account that produced the bytes is the one that can attest to them. The
-	// column survives so runs recorded before that change stay readable.
-	Log string
-	// LogOID is the object id of the newest attempt's log. It is read from
-	// run_logs (see logOIDExpr) and falls back to the column of the same name,
-	// which only old rows have.
-	LogOID string
 	// OS and Arch are the machine that ran the newest attempt, mirrored from its
 	// record so a page needs no tree walk. Empty for runs recorded before the
 	// machine was recorded.
@@ -202,7 +191,6 @@ CREATE TABLE IF NOT EXISTS runs (
   started      INTEGER NOT NULL DEFAULT 0,
   finished     INTEGER NOT NULL DEFAULT 0,
   exit_code    INTEGER NOT NULL DEFAULT -1,
-  log          TEXT NOT NULL DEFAULT '',
   os           TEXT NOT NULL DEFAULT '',
   arch         TEXT NOT NULL DEFAULT '',
   image            TEXT NOT NULL DEFAULT '',
@@ -243,9 +231,9 @@ CREATE TABLE IF NOT EXISTS run_attestations (
 CREATE TABLE IF NOT EXISTS run_logs (
   run_id  TEXT NOT NULL,
   attempt INTEGER NOT NULL,
-  oid     TEXT NOT NULL,
   size    INTEGER NOT NULL,
   created INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, attempt)
 );
 -- run_attempts is the durable record of a finished attempt. A row is inserted once
@@ -270,7 +258,6 @@ CREATE TABLE IF NOT EXISTS run_attempts (
   image_file   TEXT NOT NULL DEFAULT '',
   image_sha    TEXT NOT NULL DEFAULT '',
   runtime      TEXT NOT NULL DEFAULT '',
-  log_oid      TEXT NOT NULL DEFAULT '',
   log_size     INTEGER NOT NULL DEFAULT 0,
   digest       TEXT NOT NULL,
   created      INTEGER NOT NULL,
@@ -352,7 +339,6 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 	// Adding columns here keeps the queue usable without a migration step an
 	// operator has to remember.
 	for _, alter := range []string{
-		`ALTER TABLE runs ADD COLUMN log_oid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN pages_path TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
@@ -525,7 +511,7 @@ func (s *Store) CancelQueued(id, repo string, now time.Time) (bool, error) {
 // attestations. Attempts is left alone so the cap still applies.
 func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
-		exit_code = -1, log = '', lease_owner = '', lease_until = 0
+		exit_code = -1, lease_owner = '', lease_until = 0
 		WHERE id = ? AND repo = ? AND status IN (?, ?, ?)`,
 		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled)
 	if err != nil {
@@ -1039,19 +1025,15 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	}
 
 	if !already {
-		logOID, logSize := "", int64(0)
-		if rec.Log != nil {
-			logOID, logSize = rec.Log.OID, rec.Log.Size
-		}
 		if _, err := tx.Exec(`INSERT INTO run_attempts
 			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-			 log_oid, log_size, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 log_size, digest, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
 			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
 			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
-			logOID, logSize, digest, now.Unix()); err != nil {
+			rec.LogSize, digest, now.Unix()); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(`DELETE FROM run_steps WHERE run_id = ? AND attempt = ?`,
@@ -1078,13 +1060,16 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 				return false, err
 			}
 		}
-		if rec.Log != nil {
-			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
+		if rec.LogSize > 0 {
+			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, size, created, updated)
 				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
-				oid = excluded.oid, size = excluded.size`,
-				id, rec.Attempt, rec.Log.OID, rec.Log.Size, now.Unix()); err != nil {
+				size = excluded.size, updated = excluded.updated`,
+				id, rec.Attempt, rec.LogSize, now.Unix(), now.Unix()); err != nil {
 				return false, err
 			}
+		} else if _, err := tx.Exec(`DELETE FROM run_logs WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
 		}
 		if _, err := tx.Exec(`INSERT INTO run_attestations
 			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
@@ -1106,16 +1091,12 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 			return false, err
 		}
 	}
-	logOID := ""
-	if rec.Log != nil {
-		logOID = rec.Log.OID
-	}
 	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
 		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
-		runtime = ?, log = '', log_oid = ?
+		runtime = ?
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
 		StatusOf(rec.Exit), rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
-		rec.ImageFile, rec.ImageSHA, rec.Runtime, logOID, id, owner, StatusRunning)
+		rec.ImageFile, rec.ImageSHA, rec.Runtime, id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -1174,14 +1155,12 @@ func recordDigest(rec Record) string {
 func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	var rec Record
 	var finished int64
-	var logOID string
-	var logSize int64
 	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 		exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-		log_oid, log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
+		log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
 		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
 		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
-		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &logOID, &logSize)
+		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &rec.LogSize)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1191,9 +1170,6 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	rec.RunID = id
 	rec.Attempt = attempt
 	rec.Finished = time.Unix(finished, 0).UTC()
-	if logOID != "" {
-		rec.Log = &lfs.Pointer{OID: logOID, Size: logSize}
-	}
 	rows, err := s.db.Query(`SELECT name, started, finished, exit, log_offset, log_size
 		FROM run_steps WHERE run_id = ? AND attempt = ? ORDER BY number`, id, attempt)
 	if err != nil {
@@ -1254,24 +1230,22 @@ func (s *Store) NewestAttempt(id string) (*Record, error) {
 	return s.Attempt(id, int(attempt.Int64))
 }
 
-// LogRef is one attempt's log, as a pointer: the bytes live in the object store
-// under the id the runner computed.
+// LogRef is one attempt's log: a file under the instance's log directory.
 type LogRef struct {
 	Attempt int
-	OID     string
 	Size    int64
 	Created time.Time
 }
 
-// RecordLog names the object a runner uploaded for the attempt it is finishing.
-// The row is written only while this runner still holds the lease, which is the
-// same rule artifacts follow: a log from a runner that has been overtaken is not
-// recorded, because another attempt already owns the run.
-func (s *Store) RecordLog(id, owner, oid string, size int64, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
-		SELECT id, attempts, ?, ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
-		ON CONFLICT(run_id, attempt) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
-		oid, size, now.Unix(), id, owner, StatusRunning)
+// RecordLogSize records how many bytes the streamed log holds. The row is written
+// only while this runner still holds the lease, so a runner that was overtaken
+// cannot leave a log behind.
+func (s *Store) RecordLogSize(id, owner string, attempt int, size int64, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO run_logs(run_id, attempt, size, created, updated)
+		SELECT id, attempts, ?, ?, ? FROM runs
+		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status = ?
+		ON CONFLICT(run_id, attempt) DO UPDATE SET size = excluded.size, updated = excluded.updated`,
+		size, now.Unix(), now.Unix(), id, attempt, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -1319,7 +1293,7 @@ func (s *Store) Attestation(id string) (*Attestation, error) {
 // runners has three logs, and the one that matters is usually the attempt that
 // died.
 func (s *Store) AttemptLogs(id string) ([]LogRef, error) {
-	rows, err := s.db.Query(`SELECT attempt, oid, size, created FROM run_logs
+	rows, err := s.db.Query(`SELECT attempt, size, created FROM run_logs
 		WHERE run_id = ? ORDER BY attempt`, id)
 	if err != nil {
 		return nil, err
@@ -1329,7 +1303,7 @@ func (s *Store) AttemptLogs(id string) ([]LogRef, error) {
 	for rows.Next() {
 		var l LogRef
 		var created int64
-		if err := rows.Scan(&l.Attempt, &l.OID, &l.Size, &created); err != nil {
+		if err := rows.Scan(&l.Attempt, &l.Size, &created); err != nil {
 			return nil, err
 		}
 		l.Created = unix(created)
@@ -1455,15 +1429,10 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 	return int(back), int(n), nil
 }
 
-// logOIDExpr is the log a reader should show: the newest attempt's object, or the
-// single column value written by builds from before logs became per-attempt. The
-// query aliases the table as `runs`, so the subquery can be correlated.
-const logOIDExpr = `COALESCE((SELECT oid FROM run_logs WHERE run_id = runs.id ORDER BY attempt DESC LIMIT 1), log_oid)`
-
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
 	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
@@ -1472,7 +1441,7 @@ func (s *Store) Get(id string) (*Run, error) {
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE repo = ? AND sha = ? AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%') ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
@@ -1568,7 +1537,7 @@ func (s *Store) HasPending(repo, sha string) (bool, error) {
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
+		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
 		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
@@ -1586,33 +1555,6 @@ func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 }
 
 type scannable interface{ Scan(...any) error }
-
-// LogOIDs lists archived logs: garbage collection treats them as roots for rows
-// written before logs were named by a record on the metadata branch. A record's
-// log pointer is marked by the sweep's ordinary walk over the refs, so this is
-// here for the rows that predate record-keeping, not for new work.
-func (s *Store) LogOIDs() (map[string][]string, error) {
-	// Both shapes: every attempt's log in run_logs, and the single column an older
-	// build wrote. Sweeping either would delete a log somebody can still open. The
-	// repository comes along because a log is only fetchable through the repository
-	// whose run produced it.
-	rows, err := s.db.Query(`SELECT r.repo, l.oid FROM run_logs l JOIN runs r ON r.id = l.run_id
-		UNION
-		SELECT repo, log_oid FROM runs WHERE log_oid != ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string][]string{}
-	for rows.Next() {
-		var repo, oid string
-		if err := rows.Scan(&repo, &oid); err != nil {
-			return nil, err
-		}
-		out[repo] = append(out[repo], oid)
-	}
-	return out, rows.Err()
-}
 
 // Held reports whether owner still has the lease for id. A finish from a runner
 // that was overtaken must not reach the branch: another attempt owns the run now.
@@ -1632,7 +1574,7 @@ func scanRun(row scannable) (*Run, error) {
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
-		&created, &started, &finished, &r.ExitCode, &r.Log, &r.LogOID, &r.OS, &r.Arch,
+		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env); err != nil {
 		return nil, err
 	}

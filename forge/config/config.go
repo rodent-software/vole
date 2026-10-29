@@ -264,6 +264,10 @@ func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "s
 // every repository: the same artifact pushed twice costs one copy.
 func (c *Config) LFSDir() string { return filepath.Join(c.DataDir, "lfs") }
 
+// LogsDir holds one file per CI attempt. Logs are not content-addressed and are
+// not shared, so they live outside the LFS pool.
+func (c *Config) LogsDir() string { return filepath.Join(c.DataDir, "logs") }
+
 // Lease returns how long a runner may hold a job without a heartbeat.
 func (c *Config) Lease() time.Duration {
 	if c.LeaseSeconds <= 0 {

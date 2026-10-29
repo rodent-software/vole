@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -2827,21 +2826,19 @@ jobs:
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
 	}
-	// The log is the runner's own object, not something the queue collected: the id
-	// in the run is the hash of the bytes the runner uploaded, the queue holds no
-	// text at all, and the page serves those bytes verbatim.
-	if done.LogOID == "" {
-		t.Fatalf("finished run has no archived log: %+v", done)
-	}
-	if done.Log != "" {
-		t.Fatalf("the queue kept a copy of the log: %q", done.Log)
+	// The log is a file under the instance's log directory, streamed while the job
+	// ran rather than uploaded as one object at the end. The page serves those bytes.
+	logPath := filepath.Join(f.cfg.LogsDir(), f.repo, done.ID, fmt.Sprintf("%d.log", done.Attempts))
+	stored, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("finished run has no log file: %v", err)
 	}
 	code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
 	if code != 200 || !strings.Contains(body, "hello from the runner") {
 		t.Fatalf("run log page = %d, body:\n%s", code, body)
 	}
-	if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(body))); sum != done.LogOID {
-		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
+	if body != string(stored) {
+		t.Fatalf("the served log differs from %s", logPath)
 	}
 
 	// The result is stored in the database, not on the branch: the record names this
@@ -2858,7 +2855,7 @@ jobs:
 	if err != nil || rec == nil {
 		t.Fatalf("no stored attempt: %v", err)
 	}
-	if rec.Log == nil || rec.Log.OID != done.LogOID || rec.Exit != 0 || rec.Job != done.Job {
+	if rec.LogSize != int64(len(stored)) || rec.Exit != 0 || rec.Job != done.Job {
 		t.Fatalf("the record does not describe the run: %+v", rec)
 	}
 	// The runner also records what each step did and where its output lives in the
@@ -3096,11 +3093,9 @@ jobs:
 		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
 	})
 	if done.Status != runs.StatusSuccess {
-		// The log is an object the finished attempt uploaded; the attempt that was
-		// killed never uploaded one, which is the cost of not streaming.
 		_, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
-		t.Fatalf("the retried run did not succeed: %s (exit %d, log object %q)\n%s",
-			done.Status, done.ExitCode, done.LogOID, body)
+		t.Fatalf("the retried run did not succeed: %s (exit %d)\n%s",
+			done.Status, done.ExitCode, body)
 	}
 	if done.Attempts < 2 {
 		t.Fatalf("attempts = %d; the job was not actually handed to a second runner", done.Attempts)

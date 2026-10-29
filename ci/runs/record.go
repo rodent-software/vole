@@ -69,8 +69,8 @@ type Record struct {
 	ImageFile string
 	ImageSHA  string
 	Runtime   string
-	// Log is nil when the attempt produced no log — an empty log is not uploaded.
-	Log *lfs.Pointer
+	// LogSize is how many bytes the attempt's log holds. Zero means no log.
+	LogSize int64
 	// Steps are the steps that ran, in order.
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
@@ -100,9 +100,6 @@ func (r Record) Validate() error {
 	case r.ImageFile != "" && r.Image == "":
 		return fmt.Errorf("runs: a custom image must name its image")
 	}
-	if r.Log != nil && !lfs.ValidOID(r.Log.OID) {
-		return fmt.Errorf("runs: log %q is not a sha256 object id", r.Log.OID)
-	}
 	var previousEnd int64
 	for i, step := range r.Steps {
 		where := fmt.Sprintf("step %d", i+1)
@@ -117,11 +114,11 @@ func (r Record) Validate() error {
 			return fmt.Errorf("runs: %s finished before it started", where)
 		case step.LogOffset < 0 || step.LogSize < 0:
 			return fmt.Errorf("runs: %s has a negative log range", where)
-		case step.LogSize > 0 && r.Log == nil:
+		case step.LogSize > 0 && r.LogSize == 0:
 			return fmt.Errorf("runs: %s names log bytes but the record has no log", where)
 		case step.LogSize > 0 && step.LogOffset < previousEnd:
 			return fmt.Errorf("runs: %s overlaps the step before it", where)
-		case step.LogSize > 0 && step.LogOffset+step.LogSize > r.Log.Size:
+		case step.LogSize > 0 && step.LogOffset+step.LogSize > r.LogSize:
 			return fmt.Errorf("runs: %s log range is past the end of the log", where)
 		}
 		if step.LogSize > 0 {

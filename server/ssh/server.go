@@ -27,6 +27,7 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
+	"github.com/rodent-software/vole/ci/logs"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge"
@@ -81,6 +82,8 @@ type Config struct {
 	Runs *runs.Store
 	// LFS is the object store behind git-lfs-transfer.
 	LFS *lfs.Store
+	// Logs holds one file per CI attempt, streamed from the runner.
+	Logs *logs.Store
 	// LFSWarnBytes is handed to pre-receive as the threshold for suggesting LFS.
 	LFSWarnBytes int64
 	// Locks is the Git LFS lock table, keyed by account name. Nil means this server

@@ -68,7 +68,7 @@ vole admin account list
 | `repo_max_metadata_entries` | `2000` | Documents on the metadata branch in one repository: issues, requests, comments, approvals, and release records |
 | `repo_max_metadata_bytes` | `33554432` (32 MiB) | Total size of those files |
 | `repo_max_bytes` | `5368709120` (5 GiB) | Git objects in one repository; a repository already over it refuses further pushes |
-| `repo_max_lfs_bytes` | `10737418240` (10 GiB) | LFS objects, CI logs and run artifacts in one repository, checked on upload |
+| `repo_max_lfs_bytes` | `10737418240` (10 GiB) | LFS objects and run artifacts in one repository, checked on upload |
 | `contributor_writes_per_hour` | `300` | Browser writes an untrusted (`contribute`) account may make in an hour: issues, comments, requests, labels, state changes. Maintainers and admins are trusted and are not budgeted |
 | `git_http` | `true` | Serve anonymous clone, fetch and LFS downloads over smart HTTP; off leaves SSH as the only transport |
 | `git_http_max_concurrent` | `16` | Simultaneous anonymous reads on that transport; past it a clone is refused with `503` and `Retry-After` |
@@ -320,7 +320,8 @@ connection intact.
 | `data/repos/` | Your Git repositories. |
 | `data/index.db` | A rebuildable search index. |
 | `data/runs.db` | The CI queue, finished-run records and steps, artifact pointers, and contributor-branch CI approvals. It is a source of truth: back it up. Deleting it loses CI history and pending work. |
-| `data/lfs/` | Stored large files, CI logs, and build artifacts. |
+| `data/lfs/` | Stored large files and build artifacts. |
+| `data/logs/` | One file per CI attempt, streamed from the runner while the job runs. |
 | `data/audit.log` | A record of privileged actions: one tab-separated line per action, `timestamp`, `action`, `actor`, `subject`, `detail`. Created and kept at mode `0600`. See [Audit log](operations.md#audit-log). |
 | `data/ssh_host_ed25519_key` | The SSH host key. It is the instance's long-term secret; browser credentials are public keys and session tokens are hashed. |
 | `data/acme/` | The ACME account key and issued TLS certificates, when automatic HTTPS is enabled. |

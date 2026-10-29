@@ -5,18 +5,15 @@ package agent
 // It used to be a strings.Builder: the whole attempt in memory, then written to a
 // temp file, then read twice by the LFS transfer (once to hash, once to send). A
 // job that prints for an hour cost its runner an hour of RAM. The log is now a
-// bounded file on disk from the first byte: the step's output goes straight in,
-// the file is what gets uploaded, and the cap is where it is written rather than
-// where it is remembered.
-//
-// The log is still uploaded once, at the end, as an ordinary LFS object. Nothing
-// is streamed to the server: the content-addressed id cannot be known until the
-// last byte, so the only thing streaming would buy is a second protocol.
-
+// bounded file on disk from the first byte: the step's output goes straight in, the
+// streamer reads the file as it grows, and the cap is where it is written rather
+// than where it is remembered.
 import (
 	"fmt"
 	"os"
 	"sync"
+
+	"github.com/rodent-software/vole/ci/logs"
 )
 
 const (
@@ -24,7 +21,7 @@ const (
 	// hour of verbose build output is a few megabytes, and a job that prints more
 	// than this is either looping or trying to fill the runner's disk. The cap is
 	// large enough to hold the useful part of a very noisy build.
-	MaxLogBytes int64 = 32 << 20
+	MaxLogBytes = logs.MaxBytes
 	// truncationNote is appended to a capped log so a reader is told why it ends
 	// without the tool's summary line.
 	truncationNote = "\n[log truncated: the attempt produced more than %s of output]\n"
@@ -97,7 +94,8 @@ func (s *spool) Len() int64 {
 	return s.n
 }
 
-// Path is the file to upload. seal must have run first.
+// Path is the file the streamer reads and Close removes. It is valid from the
+// moment newSpool created it.
 func (s *spool) Path() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

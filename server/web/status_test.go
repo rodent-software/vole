@@ -58,7 +58,7 @@ func TestLFSUsageReadsTheObjectPool(t *testing.T) {
 	if view.Total.Objects != 1 || view.Total.Bytes != int64(len(data)) {
 		t.Fatalf("total = %+v", view.Total)
 	}
-	if view.Other.Objects != 1 || view.Logs.Objects != 0 || view.Artifacts.Objects != 0 {
+	if view.Other.Objects != 1 || view.Artifacts.Objects != 0 {
 		t.Fatalf("classification = %+v", view)
 	}
 }

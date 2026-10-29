@@ -295,7 +295,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if ok, err := s.Finish("1", "runner-b", 0, now); err != nil || ok {
 		t.Fatalf("a stranger finished the run: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.RecordLog("1", "runner-b", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+	if ok, err := s.RecordLogSize("1", "runner-b", 1, 12, now); err != nil || ok {
 		t.Fatalf("a stranger recorded a log: ok=%v err=%v", ok, err)
 	}
 	if ok, err := s.Heartbeat("1", "runner-a", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
@@ -308,12 +308,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if got.Status != StatusFailed || got.ExitCode != 3 {
 		t.Fatalf("finished run = %+v", got)
 	}
-	// Nothing writes log text into the queue any more: the bytes belong to the
-	// runner that uploaded them.
-	if got.Log != "" || got.LogOID != "" {
-		t.Fatalf("a finished run carries log text or an oid nobody recorded: %+v", got)
-	}
-	if ok, err := s.RecordLog("1", "runner-a", strings.Repeat("ab", 32), 12, now); err != nil || ok {
+	if ok, err := s.RecordLogSize("1", "runner-a", 1, 12, now); err != nil || ok {
 		t.Fatalf("a finished run accepted a log: ok=%v err=%v", ok, err)
 	}
 }
@@ -374,11 +369,10 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
 		t.Fatal(err)
 	}
-	first := strings.Repeat("a1", 32)
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.RecordLog("1", "runner-a", first, 100, now); err != nil || !ok {
+	if ok, err := s.RecordLogSize("1", "runner-a", 1, 100, now); err != nil || !ok {
 		t.Fatalf("recording attempt 1: %v %v", ok, err)
 	}
 	// The runner dies; the job goes back and a second attempt runs.
@@ -388,8 +382,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	second := strings.Repeat("b2", 32)
-	if ok, err := s.RecordLog("1", "runner-b", second, 200, now.Add(2*time.Minute)); err != nil || !ok {
+	if ok, err := s.RecordLogSize("1", "runner-b", 2, 200, now.Add(2*time.Minute)); err != nil || !ok {
 		t.Fatalf("recording attempt 2: %v %v", ok, err)
 	}
 	if _, err := s.Finish("1", "runner-b", 0, now.Add(3*time.Minute)); err != nil {
@@ -400,20 +393,10 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if err != nil || len(logs) != 2 {
 		t.Fatalf("logs = %+v, %v", logs, err)
 	}
-	if logs[0].Attempt != 1 || logs[0].OID != first || logs[1].Attempt != 2 || logs[1].OID != second {
+	if logs[0].Attempt != 1 || logs[0].Size != 100 || logs[1].Attempt != 2 || logs[1].Size != 200 {
 		t.Fatalf("logs are not per attempt, oldest first: %+v", logs)
 	}
-	// A reader wants the newest, and the sweep must keep both.
-	got, err := s.Get("1")
-	if err != nil || got.LogOID != second {
-		t.Fatalf("LogOID = %q, want the newest attempt", got.LogOID)
-	}
-	logsByRepo, err := s.LogOIDs()
-	if err != nil || len(logsByRepo["demo"]) != 2 {
-		t.Fatalf("sweep roots = %v, %v", logsByRepo, err)
-	}
-	// Recording the same attempt twice replaces the pointer rather than failing.
-	if ok, err := s.RecordLog("1", "runner-b", first, 100, now.Add(3*time.Minute)); err != nil || ok {
+	if ok, err := s.RecordLogSize("1", "runner-b", 2, 100, now.Add(3*time.Minute)); err != nil || ok {
 		t.Fatalf("a finished run accepted a re-record: %v %v", ok, err)
 	}
 }

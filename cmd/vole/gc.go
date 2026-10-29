@@ -68,10 +68,10 @@ func cmdGC(args []string) error {
 		scan = append(scan, forge.GCRepo{Name: m.Name, Dir: m.Dir})
 	}
 
-	// Archived logs are roots too. The queue is opened only if it exists, so gc
-	// works on an instance whose CI has never run.
-	// Run objects are attributed to their repository: an object is served through the
-	// repository that owns it, so a flat list would keep the bytes and lose the link.
+	// Run artifacts are roots too. The queue is opened only if it exists, so gc
+	// works on an instance whose CI has never run. Run objects are attributed to
+	// their repository: an object is served through the repository that owns it, so
+	// a flat list would keep the bytes and lose the link.
 	runOIDs := map[string][]string{}
 	if _, err := os.Stat(cfg.RunsDB()); err == nil {
 		rs, err := runs.Open(cfg.RunsDB())
@@ -79,16 +79,9 @@ func cmdGC(args []string) error {
 			return fmt.Errorf("open run queue: %w", err)
 		}
 		defer rs.Close()
-		logs, err := rs.LogOIDs()
-		if err != nil {
-			return fmt.Errorf("list archived logs: %w", err)
-		}
 		arts, err := rs.ArtifactOIDs()
 		if err != nil {
 			return fmt.Errorf("list run artifacts: %w", err)
-		}
-		for repo, oids := range logs {
-			runOIDs[repo] = append(runOIDs[repo], oids...)
 		}
 		for repo, oids := range arts {
 			runOIDs[repo] = append(runOIDs[repo], oids...)

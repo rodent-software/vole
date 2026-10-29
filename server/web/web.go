@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rodent-software/vole/ci/logs"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
@@ -36,6 +37,7 @@ type Web struct {
 	Ident      *identity.Store
 	Sessions   *session.Store
 	Runs       *runs.Store
+	Logs       *logs.Store
 	LFS        *lfs.Store
 	Locks      *lfs.LockStore
 	PageViews  *pageview.Store

@@ -63,7 +63,8 @@ auditable.
 | Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks, page-view counters | `data/users.db` | No; back it up |
 | Web/search index, including the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue, in-progress runs, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
-| LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
+| CI logs | `data/logs/` | No; one file per attempt, back it up |
+| LFS files, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record; a privileged change that cannot be written there is refused |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
 

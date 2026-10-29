@@ -86,9 +86,9 @@ instance or kept on the runner, so each of those channels has a bound:
 
 - **Logs.** One attempt's log is capped at 32 MiB. Past that the runner keeps the
   first 32 MiB and appends a line saying it was truncated, so a build that loops
-  printing cannot fill the runner's disk or the instance's object store. The log
-  is written straight to a file on the runner and uploaded once at the end; it is
-  not held in memory and nothing is streamed to the server.
+  printing cannot fill the runner's disk or the instance's log directory. The log
+  is written straight to a file on the runner and streamed to the server in chunks
+  while the job runs; it is not held in memory.
 - **Artifacts.** A workflow declares at most 32 patterns, and a run may publish at
   most 256 files totalling 4 GiB. The expanded set is checked before anything is
   uploaded; a pattern that matches a directory tree is the usual way to hit this.
@@ -247,24 +247,25 @@ Admins always count. For everyone else, a maintainer running CI on their laptop 
 not turn a required check green. The result is still recorded, and the run page
 says whether it counts.
 
-When a job finishes, the runner uploads its log and sends the attempt's record with
-its finish message on the same SSH channel that leased the job. Vole checks that the
-record names the account holding the lease, that it describes the job the queue
-handed out, and that every log and artifact pointer exists in the store. It then
-stores the attempt and the run's result in `data/runs.db` in one transaction. A
-tagged build that publishes release artifacts also pushes those pointers to the
-`vole` branch after the record is stored.
+While a job runs, the runner streams its log to the server in chunks over the same
+SSH channel that leased it. The server writes one file under `data/logs/` and the
+run page can open it before the job finishes. When the job ends, the runner sends
+the attempt's record with its finish message; Vole checks that the record names the
+account holding the lease, that it describes the job the queue handed out, and that
+every artifact pointer exists in the store. It then stores the attempt and the run's
+result in `data/runs.db` in one transaction. A tagged build that publishes release
+artifacts also pushes those pointers to the `vole` branch after the record is
+stored.
 
 The runner did the work, so the runner reports the result. The SSH connection
 identifies the runner, and `data/audit.log` records the decision.
 
 ## Logs
 
-The runner uploads the log before reporting the exit code. Vole does not stream
-live output while a step runs: a log assembled by the server would not be the
-runner's own record. Once the attempt finishes, the archived object is served
-directly and supports range requests, so the page does not read a large log into
-memory.
+The runner streams the log while the steps run. The server appends each chunk to
+the attempt's file, and the run page serves that file directly with range requests,
+so it does not read a large log into memory. The file is complete when the attempt's
+record is stored.
 
 The stored attempt also names each step's byte range in that one log, so the run
 page can show a step's output without downloading the image build and other steps.

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rodent-software/vole/ci/logs"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
@@ -38,6 +39,7 @@ type Instance struct {
 	ACLs      *access.Store
 	Locks     *lfs.LockStore
 	LFS       *lfs.Store
+	Logs      *logs.Store
 	PageViews *pageview.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
@@ -51,7 +53,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// Directories that hold secrets are created at 0700. The repositories tree is
 	// content, not secrets, but it lives inside the data directory and there is no
 	// reason for it to be wider than the directory that contains it.
-	for _, dir := range []string{cfg.DataDir, cfg.ReposDir(), cfg.SpoolDir(), cfg.LFSDir()} {
+	for _, dir := range []string{cfg.DataDir, cfg.ReposDir(), cfg.SpoolDir(), cfg.LFSDir(), cfg.LogsDir()} {
 		if err := secure.Mkdir(dir); err != nil {
 			return nil, fmt.Errorf("data directory %s: %w", dir, err)
 		}
@@ -152,6 +154,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ACLs:         acls,
 		Locks:        lk,
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
+		Logs:         logs.New(cfg.LogsDir()),
 		PageViews:    views,
 		ImportedACLs: imported,
 	}, nil
@@ -172,6 +175,7 @@ func TightenSecrets(cfg *config.Config) ([]string, error) {
 		cfg.ReposDir(),
 		cfg.SpoolDir(),
 		cfg.LFSDir(),
+		cfg.LogsDir(),
 		cfg.UsersDB(), cfg.UsersDB() + "-wal", cfg.UsersDB() + "-shm",
 		cfg.IndexDB(), cfg.IndexDB() + "-wal", cfg.IndexDB() + "-shm",
 		cfg.RunsDB(), cfg.RunsDB() + "-wal", cfg.RunsDB() + "-shm",

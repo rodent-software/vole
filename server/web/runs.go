@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
@@ -29,7 +29,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if w.Runs == nil {
+	if w.Runs == nil || w.Logs == nil {
 		w.notFound(rw, r)
 		return
 	}
@@ -40,67 +40,42 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// ?attempt=N opens one attempt; the default is the newest, which is the one a
-	// reader wants unless the job was killed partway through.
+	// reader wants unless the job was killed partway through. A running attempt
+	// already has a row once its first chunk arrived, so the page can open the log
+	// before the job finishes.
 	logs, err := w.Runs.AttemptLogs(run.ID)
 	if err != nil {
 		w.Logger("run log %s: attempts: %v", run.ID, err)
 	}
-	wantAttempt := 0
+	attempt := run.Attempts
 	if v := r.URL.Query().Get("attempt"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			w.notFound(rw, r)
 			return
 		}
-		wantAttempt = n
-	}
-	oid, attempt := "", 0
-	if wantAttempt != 0 {
-		for _, l := range logs {
-			if l.Attempt == wantAttempt {
-				oid, attempt = l.OID, l.Attempt
-			}
-		}
-		if oid == "" {
-			w.notFound(rw, r)
-			return
-		}
+		attempt = n
 	} else if len(logs) > 0 {
-		last := logs[len(logs)-1]
-		oid, attempt = last.OID, last.Attempt
-	} else if run.LogOID != "" {
-		// Rows written before run_logs still name a single archived object.
-		oid, attempt = run.LogOID, run.Attempts
+		attempt = logs[len(logs)-1].Attempt
 	}
 
-	var source io.ReaderAt
-	var size int64
-	if oid != "" {
-		if w.LFS == nil {
+	f, info, err := w.Logs.Open(m.Name, run.ID, attempt)
+	if err != nil {
+		if os.IsNotExist(err) {
 			w.notFound(rw, r)
 			return
 		}
-		f, n, err := w.LFS.Open(m.Name, oid)
-		if err != nil {
-			w.Logger("run log %s: read object: %v", run.ID, err)
-			w.serverError(rw, r, "log object is missing from the store: "+err.Error())
-			return
-		}
-		defer f.Close()
-		source, size = f, n
-	} else if run.Log != "" {
-		// The queue kept a copy before logs were archived as objects. It is still
-		// the runner's bytes, so serve them rather than pretending the log is gone.
-		source, size = strings.NewReader(run.Log), int64(len(run.Log))
-	} else {
-		w.notFound(rw, r)
+		w.Logger("run log %s: open: %v", run.ID, err)
+		w.serverError(rw, r, "cannot open the log: "+err.Error())
 		return
 	}
+	defer f.Close()
+	size := info.Size()
 
 	offset, length := int64(0), size
 	if v := r.URL.Query().Get("step"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || attempt == 0 {
+		if err != nil || n < 1 {
 			w.notFound(rw, r)
 			return
 		}
@@ -119,11 +94,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	mod := run.Finished
-	if mod.IsZero() {
-		mod = run.Created
-	}
-	http.ServeContent(rw, r, "log", mod, io.NewSectionReader(source, offset, length))
+	http.ServeContent(rw, r, "log", info.ModTime(), io.NewSectionReader(f, offset, length))
 }
 
 // runStepView is one row of the run page's step table. A record carries the steps
@@ -151,7 +122,7 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 				Number: i + 1, Name: step.Name, Status: status,
 				Label: label, Duration: step.Duration(),
 			}
-			if rec.Log != nil && step.LogSize > 0 {
+			if step.LogSize > 0 {
 				v.LogURL = fmt.Sprintf("/r/%s/runs/%s/log?step=%d", repo, run.ID, i+1)
 			}
 			out = append(out, v)
@@ -263,7 +234,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if !run.Started.IsZero() && !end.IsZero() && end.After(run.Started) {
 		took = end.Sub(run.Started)
 	}
-	logBytes := int64(len(run.Log))
+	logBytes := int64(0)
 	if len(logs) > 0 {
 		logBytes = logs[len(logs)-1].Size
 	}
@@ -294,7 +265,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		LogBytes:    logBytes,
 		Artifacts:   arts,
 		Logs:        logs,
-		HasLog:      run.LogOID != "" || run.Log != "",
+		HasLog:      len(logs) > 0,
 		Attestation: att,
 		Signer:      signer,
 		Counts:      counts,

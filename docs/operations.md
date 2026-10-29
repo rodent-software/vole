@@ -52,6 +52,7 @@ Back up the instance state:
 ```sh
 vole admin account backup backup/users.db       # accounts, keys, sessions, rules, locks, views
 sqlite3 data/runs.db ".backup 'backup/runs.db'" # CI history, queue, and approvals
+cp -a data/logs backup/                        # CI attempt logs
 cp data/ssh_host_ed25519_key backup/           # the SSH host key
 cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
@@ -74,11 +75,11 @@ must be backed up with it.
 
 ## Restore an instance
 
-1. Restore `data/users.db`, `data/runs.db`, `data/ssh_host_ed25519_key`,
-   `data/audit.log`, and `data/acme/` if the instance obtains its own TLS
-   certificates.
+1. Restore `data/users.db`, `data/runs.db`, `data/logs/`,
+   `data/ssh_host_ed25519_key`, `data/audit.log`, and `data/acme/` if the instance
+   obtains its own TLS certificates.
 2. Restore the repositories under `data/repos/` and the object store under
-   `data/lfs/` if you keep CI logs and artifacts.
+   `data/lfs/` if you keep CI artifacts.
 3. Run `vole admin index rebuild`.
 4. Run `vole admin account revoke-sessions --all` so sessions from the restored copy
    cannot outlive their cookies.
@@ -99,9 +100,10 @@ fetched, but only a maintainer can push them; existing change requests still nam
 the same head commit. A contributor who wants to keep working pushes the same
 commit under their new folder and opens a request from it.
 
-Large files, CI logs, and build artifacts live in `data/lfs/`. Back that directory
-up too if you need those files. `vole admin gc` treats files reachable from a
-repository, an archived CI log, or a published artifact as things to keep.
+Large files and build artifacts live in `data/lfs/`; CI logs live in `data/logs/`.
+Back both directories up too if you need those files. `vole admin gc` treats files
+reachable from a repository or a published artifact as things to keep; logs are
+ordinary files and are not swept.
 
 ## Clean up stored files
 
@@ -111,7 +113,8 @@ vole admin gc                    # remove unused files
 vole admin gc --grace 24h        # keep unused files for a day
 ```
 
-`vole admin gc` cleans the shared storage used by LFS, CI logs, and build artifacts. It
+`vole admin gc` cleans the shared storage used by LFS and build artifacts. CI logs are
+ordinary files under `data/logs/` and are not part of the sweep. It
 also repairs each repository's links into that storage, so it helps when files
 are missing or links are broken.
 
@@ -205,7 +208,7 @@ the linked sections explain each in full.
   (2000) and `repo_max_metadata_bytes` (32 MiB) of documents on the metadata branch
   (issues, requests, comments, approvals, and release records),
   `repo_max_bytes` (5 GiB) of Git objects, and `repo_max_lfs_bytes` (10 GiB) of
-  LFS objects, logs and artifacts. The checks run in pre-receive, so a refused push
+  LFS objects and artifacts. The checks run in pre-receive, so a refused push
   moves no refs, and the object bound is enforced on upload. When one bites, the
   message names it: raise it in `vole.toml`, delete the branches or metadata that
   are not wanted, or run `vole admin gc` to drop unreachable objects. Per-account

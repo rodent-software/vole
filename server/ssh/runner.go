@@ -105,6 +105,16 @@ type runnerRequest struct {
 	// publishes it to Git: this channel is where the server receives it, checks it
 	// against the lease, and stores it.
 	Record *runs.Record `json:"record,omitempty"`
+	// Log is one chunk of the attempt's log, sent while the job runs.
+	Log *runnerLogChunk `json:"log,omitempty"`
+}
+
+// runnerLogChunk is one piece of an attempt's log. Offset is where it starts in
+// the attempt's file, so the server can refuse a gap or a duplicate.
+type runnerLogChunk struct {
+	Attempt int    `json:"attempt"`
+	Offset  int64  `json:"offset"`
+	Data    []byte `json:"data"`
 }
 
 type runnerStep struct {
@@ -174,6 +184,8 @@ type runnerReply struct {
 	// nothing — a typo it would otherwise discover as a permanently idle runner —
 	// instead of after the first build that never arrived.
 	Repos []string `json:"repos,omitempty"`
+	// LogSize is how much of the log the server has after a log chunk.
+	LogSize int64 `json:"log_size,omitempty"`
 }
 
 // serveRunner answers one runner session until it disconnects.
@@ -298,6 +310,53 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			_ = cfg.Runs.SessionWorking(sessionID, run.Repo, run.ID, time.Now().UTC())
 			_ = enc.Encode(runnerReply{Op: "lease", OK: true, Run: job, Lease: int(cfg.Lease.Seconds())})
 
+		case "log":
+			if req.Log == nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: "a log request carries no chunk"})
+				continue
+			}
+			run, err := cfg.Runs.Get(req.Run)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: err.Error()})
+				continue
+			}
+			if run == nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: fmt.Sprintf("no run %s", req.Run)})
+				continue
+			}
+			if req.Log.Attempt != run.Attempts {
+				_ = enc.Encode(runnerReply{Op: "log", Error: fmt.Sprintf(
+					"%s: the log is attempt %d but this runner holds attempt %d",
+					req.Run, req.Log.Attempt, run.Attempts)})
+				continue
+			}
+			held, err := cfg.Runs.Held(run.ID, owner)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: err.Error()})
+				continue
+			}
+			if !held {
+				_ = enc.Encode(runnerReply{Op: "log", OK: false})
+				continue
+			}
+			if cfg.Logs == nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: "this instance has no log directory"})
+				continue
+			}
+			size, err := cfg.Logs.Append(run.Repo, run.ID, req.Log.Attempt, req.Log.Offset, req.Log.Data)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: err.Error()})
+				continue
+			}
+			if ok, err := cfg.Runs.RecordLogSize(run.ID, owner, req.Log.Attempt, size, time.Now().UTC()); err != nil {
+				_ = enc.Encode(runnerReply{Op: "log", Error: err.Error()})
+				continue
+			} else if !ok {
+				_ = enc.Encode(runnerReply{Op: "log", OK: false})
+				continue
+			}
+			_ = enc.Encode(runnerReply{Op: "log", OK: true, LogSize: size})
+
 		case "heartbeat":
 			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
 			// here too, so a long build does not make its runner look gone.
@@ -344,6 +403,36 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			}
+			if req.Record.LogSize == 0 {
+				// A failed stream leaves a partial file, and an attempt that produced
+				// no output leaves none. Either way the result names no log.
+				if cfg.Logs != nil {
+					if err := cfg.Logs.Remove(run.Repo, run.ID, req.Record.Attempt); err != nil {
+						_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+						continue
+					}
+				}
+			} else {
+				if cfg.Logs == nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: "this instance has no log directory"})
+					continue
+				}
+				size, err := cfg.Logs.Size(run.Repo, run.ID, req.Record.Attempt)
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
+				}
+				if size != req.Record.LogSize {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf(
+						"%s: the log is %d bytes but the record says %d",
+						req.Run, size, req.Record.LogSize)})
+					continue
+				}
+				if err := cfg.Logs.Sync(run.Repo, run.ID, req.Record.Attempt); err != nil {
+					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
+					continue
+				}
+			}
 			ok, err := cfg.Runs.RecordAttempt(run.ID, owner, *req.Record, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
@@ -374,11 +463,6 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 // the object store. A push used to be checked for pointer hygiene at the boundary;
 // the finish channel is the boundary now.
 func checkRecordPointers(objects *lfs.Store, repoName string, rec runs.Record) error {
-	if rec.Log != nil {
-		if err := checkPointer(objects, repoName, *rec.Log); err != nil {
-			return fmt.Errorf("log: %w", err)
-		}
-	}
 	for _, a := range rec.Artifacts {
 		if err := checkPointer(objects, repoName, lfs.Pointer{OID: a.OID, Size: a.Size}); err != nil {
 			return fmt.Errorf("artifact %s: %w", a.Name, err)
