@@ -15,5 +15,14 @@ It includes the following third-party components:
   server/web/static/prism-languages.min.js)
   MIT License. See server/web/static/prism.LICENSE.
 
+  Everforest color palette (server/web/static/everforest.css)
+  MIT License. See server/web/static/everforest.LICENSE.
+
+  Lexend font (server/web/static/fonts/lexend-*.woff2)
+  SIL Open Font License 1.1. See server/web/static/fonts/OFL-Lexend.txt.
+
+  JetBrains Mono font (server/web/static/fonts/jetbrains-mono-*.woff2)
+  SIL Open Font License 1.1. See server/web/static/fonts/OFL-JetBrainsMono.txt.
+
 Other third-party Go modules are listed in go.mod and go.sum. Their licenses
 apply to those modules.

@@ -7,49 +7,81 @@
   </div>
 </div>
 
+<h2>Appearance</h2>
+<div class="card form-card">
+  <label>Theme
+    <select data-theme-select aria-label="Theme">
+      <option value="system" selected>System</option>
+      <option value="everforest-dark-hard">Everforest Dark · Hard</option>
+      <option value="everforest-dark-medium">Everforest Dark · Medium</option>
+      <option value="everforest-dark-soft">Everforest Dark · Soft</option>
+      <option value="everforest-light-hard">Everforest Light · Hard</option>
+      <option value="everforest-light-medium">Everforest Light · Medium</option>
+      <option value="everforest-light-soft">Everforest Light · Soft</option>
+    </select>
+  </label>
+  <label>Text size
+    <select data-font-scale-select aria-label="Text size">
+      <option value="small">Small · 90%</option>
+      <option value="medium" selected>Medium · 100%</option>
+      <option value="large">Large · 110%</option>
+    </select>
+  </label>
+  <p class="muted">Both are stored in this browser, not on your account. System follows your operating system and uses the medium contrast. Text size scales labels, prose, and code.</p>
+</div>
+
 <h2>SSH keys</h2>
 {{if .Account.Keys}}
-<table>
-  <tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr>
-  {{range .Account.Keys}}
-  <tr>
-    <td class="sha">{{.Fingerprint}}</td>
-    <td class="muted">{{.Type}}</td>
-    <td class="muted">{{.Comment}}</td>
-    <td>
-      <form method="post" action="/account/keys/remove">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
-        <button class="link" type="submit">remove</button>
-      </form>
-    </td>
-  </tr>
-  {{end}}
-</table>
+<div class="panel">
+  <table>
+    <thead><tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr></thead>
+    <tbody>
+    {{range .Account.Keys}}
+    <tr>
+      <td class="sha">{{.Fingerprint}}</td>
+      <td class="muted">{{.Type}}</td>
+      <td class="muted">{{.Comment}}</td>
+      <td>
+        <form method="post" action="/account/keys/remove">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <button class="link" type="submit">remove</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
 {{else}}
 <p class="muted">No SSH keys yet.</p>
 {{end}}
 <form method="post" action="/account/keys" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="card form-card">
-    <label>Public key <textarea name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea></label>
+  <label for="public-key">Add public key</label>
+  <div class="card form-card key-card">
+    <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea>
   </div>
   <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
 </form>
 
 <h2>Passkeys</h2>
 {{if .Credentials}}
-<table>
-  <tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th></tr>
-  {{range .Credentials}}
-  <tr>
-    <td class="sha">{{credid .ID}}</td>
-    <td>{{if .Label}}{{.Label}}{{else}}passkey{{end}}</td>
-    <td class="muted">{{since .Created.Unix}}</td>
-    <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
-  </tr>
-  {{end}}
-</table>
+<div class="panel">
+  <table>
+    <thead><tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th></tr></thead>
+    <tbody>
+    {{range .Credentials}}
+    <tr>
+      <td class="sha">{{credid .ID}}</td>
+      <td>{{if .Label}}{{.Label}}{{else}}passkey{{end}}</td>
+      <td class="muted">{{since .Created.Unix}}</td>
+      <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
 {{else}}
 <p class="muted">No passkeys yet.</p>
 {{end}}
@@ -69,17 +101,21 @@
 
 <h2>Sessions</h2>
 {{if .Sessions}}
-<table>
-  <tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr>
-  {{range .Sessions}}
-  <tr>
-    <td class="muted">{{since .Created.Unix}}</td>
-    <td class="muted">{{since .LastSeen.Unix}}</td>
-    <td class="muted">{{.Expires.Format "2006-01-02 15:04"}}</td>
-    <td class="muted">{{.UserAgent}}</td>
-  </tr>
-  {{end}}
-</table>
+<div class="panel">
+  <table>
+    <thead><tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr></thead>
+    <tbody>
+    {{range .Sessions}}
+    <tr>
+      <td class="muted">{{since .Created.Unix}}</td>
+      <td class="muted">{{since .LastSeen.Unix}}</td>
+      <td class="muted">{{.Expires.Format "2006-01-02 15:04"}}</td>
+      <td class="muted">{{.UserAgent}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
 {{else}}
 <p class="muted">No sessions.</p>
 {{end}}

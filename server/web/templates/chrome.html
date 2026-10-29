@@ -3,7 +3,7 @@
      500 renders through. Every page template opens with {{template "header" .}}
      and closes with {{template "footer" .}}. */}}
 {{define "header"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="everforest-dark-medium" data-font-scale="medium">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -11,18 +11,23 @@
 <meta name="color-scheme" content="dark light">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
 <title>{{.Title}} · Vole</title>
-<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg" sizes="any">
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vole.css">
+<link rel="stylesheet" href="/static/everforest.css">
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/auth.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/" aria-label="Vole home"><img class="mark" src="/static/logo.png" alt="" width="28" height="28" aria-hidden="true"></a>
+  <a class="brand" href="/" aria-label="Vole home"><span class="mark" aria-hidden="true"></span></a>
   <nav class="topnav" aria-label="Global">
-    <a class="{{if eq .Section "repos"}}active{{end}}" href="/"{{if eq .Section "repos"}} aria-current="page"{{end}}>{{icon "grid-2x2"}}Projects</a>
+    <a class="{{if eq .Section "repos"}}active{{end}}" href="/"{{if eq .Section "repos"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Accounts</a>{{end}}
   </nav>

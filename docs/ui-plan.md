@@ -9,9 +9,20 @@ deliberately rather than by drift.
   Avoid GitHub's whitespace-heavy chrome; avoid Sourcehut's bareness. A row of
   data should be readable at a glance, and a page should fit on one screen when
   it can.
-- **Dark by default.** Every colour comes from a custom property on `:root`.
-  A light theme is a second block of variables, not a rewrite; it currently
-  follows the operating system's `prefers-color-scheme`.
+- **Everforest is the theme.** Every colour comes from a custom property on
+  `:root`; `static/everforest.css` supplies six variants over the same layout:
+  dark and light, each in hard, medium, and soft contrast. The picker lives on
+  the Account page, and `static/theme.js` applies the saved variant before the
+  first paint. Its `System` default follows the operating system's dark or
+  light preference and uses the medium contrast; the base sheet's tokens remain
+  the fallback.
+- **Readability first.** Lexend is the UI face and JetBrains Mono is the code
+  face; both are self-hosted WOFF2 under `static/fonts/` under the SIL Open Font
+  License 1.1, with the system stacks as fallback. The medium (100%) base is
+  15.4px with a 1.55 line height and subpixel-friendly smoothing. Every explicit
+  font size is multiplied by `--font-scale`; the Account page's Text size presets
+  are 90%, 100%, and 110%, stored in this browser and applied before first paint.
+  Medium is the default and matches the former Large size.
 - **Server rendered.** Go `html/template` produces the page. HTMX is the default
   dynamic layer, vendored into the binary; JavaScript is required — passkeys,
   clipboard copy, and rich widgets such as the label/assignee token input all
@@ -21,16 +32,17 @@ deliberately rather than by drift.
   answer a fragment when `HX-Request: true` and a redirect otherwise.
 - **Identity later.** Keep the `vole` wordmark as a placeholder and keep colour,
   type, radius, and spacing in tokens so a real identity is a token swap.
-- **Single tenant.** No organisation/workspace switcher. The global bar has one
-  public destination, plus the account menu; the repository owns its own
-  horizontal tabs.
+- **Single tenant.** No organisation/workspace switcher. The global bar is
+  limited to Home, Activity, search, and the account menu; the repository owns
+  its own horizontal tabs.
 
 ## Navigation model
 
-Global bar (slim): `vole` · `Activity` · search · account menu. The wordmark is
-home, so there is no separate Repositories link. The account menu carries
-Account, Status for instance admins, and Sign out; the current destination is
-marked. Search is a field on wide screens and takes its own row on narrow ones.
+Global bar (slim): `vole` · `Home` · `Activity` · search · account menu. The
+wordmark links home too, but the text destination keeps the mark from being the
+only label. The account menu carries Account, Status for instance admins, and
+Sign out; the current destination is marked. Search is a field on wide screens
+and takes its own row on narrow ones.
 
 Repository header: the repository name and its short description sit above the
 tabs at the home-page header scale, with a lock for a private repository or a
@@ -40,8 +52,8 @@ the tabs, not the page, are the navigation. The tabs are:
 `Overview` · `Activity` · `Code` · `Issues` · `Change requests` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
-destinations; here the repository has several and the global bar has one, and
-they fit on one row at desktop widths. On narrow screens the tab row scrolls
+destinations; here the repository has several and the global bar is separate,
+and they fit on one row at desktop widths. On narrow screens the tab row scrolls
 horizontally rather than collapsing into a menu.
 
 Every tab opens with the same page header: a title and one-line summary on the
@@ -72,7 +84,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 
 - done — repository list (`/`)
 - done — sign-in, registration, enrollment link
-- done — account (name, keys, passkeys, sessions)
+- done — account (name, theme, text size, keys, passkeys, sessions)
 - done — styled 404 page everywhere, including missing detail resources and
   download paths
 - done — styled 500 page everywhere; a handler panic before the first byte is
@@ -332,6 +344,21 @@ stored as path data in `server/web/icons.go` and rendered inline with
 `currentColor` and size with the surrounding text. A test checks that every icon
 named in a template exists.
 
+The header emblem is `static/vole-head.png` used as a CSS mask and tinted with the
+theme's ink, so it follows the selected Everforest variant. The favicon is a
+separate transparent mark: `favicon.svg` and the light/dark PNG fallbacks switch
+between black and white from `prefers-color-scheme` (the browser window's mode),
+not from the in-app theme choice. That keeps the tab icon legible against the
+browser's own tab colour.
+
+## Fonts
+
+Lexend (UI) and JetBrains Mono (code) are self-hosted variable WOFF2 subsets under
+`server/web/static/fonts/`, split into Latin and Latin-ext. Their OFL 1.1 license
+texts sit beside them, and the system stacks in `--font`/`--mono` cover scripts
+outside those ranges and the pre-load state. No CDN and no runtime font request
+outside `/static/`.
+
 ## Rules
 
 - Every state-changing form carries the CSRF hidden input.
@@ -349,6 +376,8 @@ named in a template exists.
   it; anything two surfaces share goes in `chrome.html`, `components.html`,
   `diff.html` or its own component file.
 - Stylesheet sections are listed in the table of contents at the top of
-  `vole.css`; add a line there when a section is added or moved.
+  `vole.css`; add a line there when a section is added or moved. The base sheet
+  stays the authority; every Everforest rule in `everforest.css` must stay
+  scoped to `[data-theme^="everforest-"]`.
 - Tables are for tabular data; navigation and page chrome are not tables.
 - Test the page at 1440, 1024, and 390 px wide before calling it done.

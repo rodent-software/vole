@@ -110,17 +110,19 @@
 
 <h2>{{icon "hard-drive"}}Artifacts</h2>
 {{if .Artifacts}}
-<table>
-  <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
-  {{range .Artifacts}}
-  <tr>
-    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
-    <td class="muted">{{bytes .Size}}</td>
-    <td class="muted"><code>{{short .OID}}</code></td>
-    <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
-  </tr>
-  {{end}}
-</table>
+<div class="panel">
+  <table>
+    <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+    {{range .Artifacts}}
+    <tr>
+      <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+      <td class="muted">{{bytes .Size}}</td>
+      <td class="muted"><code>{{short .OID}}</code></td>
+      <td><a href="/r/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
+    </tr>
+    {{end}}
+  </table>
+</div>
 <p class="muted">Built from {{short .Run.SHA}} by this run. The bytes live once in the
 instance's content-addressed store, and are swept only when nothing names them.</p>
 {{else}}

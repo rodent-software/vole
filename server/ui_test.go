@@ -86,6 +86,130 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
+// Everforest is the permanent theme: the shell starts on dark/medium, the
+// account page owns the picker, and every variant is scoped to the attribute
+// theme.js sets. If the shell stops naming either file the picker does nothing.
+func TestEverforestThemesAndAccountPicker(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	code, shell := f.get("/")
+	if code != 200 {
+		t.Fatalf("landing page = %d", code)
+	}
+	for _, want := range []string{
+		`src="/static/theme.js"`,
+		`href="/static/everforest.css"`,
+		`data-theme="everforest-dark-medium"`,
+		`data-font-scale="medium"`,
+	} {
+		if !strings.Contains(shell, want) {
+			t.Errorf("the shell does not carry %s", want)
+		}
+	}
+	if strings.Contains(shell, "data-theme-select") {
+		t.Error("the theme picker belongs on the account page, not in the global bar")
+	}
+	if script, sheet := strings.Index(shell, "/static/theme.js"), strings.Index(shell, "/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
+		t.Error("theme.js must run before the stylesheet so a stored choice does not flash")
+	}
+
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, account := f.browserGet(t, "/account", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("/account = %d", resp.StatusCode)
+	}
+	if !strings.Contains(account, "data-theme-select") || !strings.Contains(account, `value="system"`) {
+		t.Fatal("the account page does not carry the theme picker")
+	}
+	if !strings.Contains(account, "data-font-scale-select") {
+		t.Fatal("the account page does not carry the text-size picker")
+	}
+	for _, size := range []string{"small", "medium", "large"} {
+		if !strings.Contains(account, `value="`+size+`"`) {
+			t.Errorf("the text-size picker does not offer %s", size)
+		}
+	}
+	for _, variant := range []string{
+		"everforest-dark-hard",
+		"everforest-dark-medium",
+		"everforest-dark-soft",
+		"everforest-light-hard",
+		"everforest-light-medium",
+		"everforest-light-soft",
+	} {
+		if !strings.Contains(account, `value="`+variant+`"`) {
+			t.Errorf("the theme picker does not offer %s", variant)
+		}
+	}
+
+	code, css := f.get("/static/everforest.css")
+	if code != 200 {
+		t.Fatalf("/static/everforest.css = %d", code)
+	}
+	for _, variant := range []string{
+		"everforest-dark-hard",
+		"everforest-dark-medium",
+		"everforest-dark-soft",
+		"everforest-light-hard",
+		"everforest-light-medium",
+		"everforest-light-soft",
+	} {
+		if !strings.Contains(css, `data-theme="`+variant+`"`) {
+			t.Errorf("the Everforest sheet does not define %s", variant)
+		}
+	}
+	if !strings.Contains(css, `--ef-green: #a7c080`) {
+		t.Fatal("the Everforest sheet does not carry the dark palette")
+	}
+	if strings.Contains(css, "\nbody {") {
+		t.Fatal("the Everforest sheet has an unscoped body rule and would restyle the fallback")
+	}
+
+	code, base := f.get("/static/vole.css")
+	if code != 200 {
+		t.Fatalf("/static/vole.css = %d", code)
+	}
+	for _, want := range []string{`--font-scale: 0.9`, `--font-scale: 1.1`, `font-size: calc(13.2px * var(--font-scale))`} {
+		if !strings.Contains(base, want) {
+			t.Errorf("the base sheet does not carry the text-size scaling %s", want)
+		}
+	}
+
+	code, script := f.get("/static/theme.js")
+	if code != 200 {
+		t.Fatalf("/static/theme.js = %d", code)
+	}
+	for _, want := range []string{"localStorage", "dataset.theme", "prefers-color-scheme", "everforest-light-medium", "dataset.fontScale", "vole-font-scale"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the theme script does not carry %s", want)
+		}
+	}
+}
+
+// The account page used to render its tables bare, so they had no border or
+// rounded corners. Every data table on a page surface belongs in a panel.
+func TestAccountTablesUseThePanelSurface(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/account", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("/account = %d", resp.StatusCode)
+	}
+	for _, heading := range []string{"SSH keys", "Sessions"} {
+		at := strings.Index(body, "<h2>"+heading+"</h2>")
+		if at < 0 {
+			t.Fatalf("account page has no %s section", heading)
+		}
+		section := body[at:]
+		panel, table := strings.Index(section, `<div class="panel">`), strings.Index(section, "<table")
+		if panel < 0 || table < 0 || panel > table {
+			t.Errorf("%s table is not inside a panel", heading)
+		}
+	}
+}
+
 // HTMX adds its indicator styles with a <style> element unless told not to.
 // style-src 'self' blocks that injection, so the shell must carry the config
 // that turns it off and the stylesheet must carry the rules it would have added.
@@ -109,14 +233,14 @@ func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
 	}
 }
 
-// TestTheEmblemShipsAndTheShellNamesIt: the mark and the favicon are one file,
-// so a page that points at a name nobody ships is a broken tab icon on every
-// page. This is the test that would have caught the rename.
+// TestTheEmblemShipsAndTheShellNamesIt: the header mask and the favicon are
+// separate assets now, so a page that points at a name nobody ships is still a
+// broken mark or tab icon. This is the test that would have caught the rename.
 func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	for _, name := range []string{"logo.png", "favicon-32.png", "favicon-16.png"} {
+	for _, name := range []string{"logo.png", "vole-head.png", "favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
 		resp, err := http.Get(f.http.URL + "/static/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -144,15 +268,95 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("landing page = %d", code)
 	}
-	if !strings.Contains(shell, `href="/static/favicon-32.png"`) {
-		t.Error("the shell does not name the emblem as its icon")
+	if !strings.Contains(shell, `href="/static/favicon-32.png"`) ||
+		!strings.Contains(shell, `href="/static/favicon-32-dark.png"`) ||
+		!strings.Contains(shell, `href="/static/favicon.svg"`) ||
+		!strings.Contains(shell, `media="(prefers-color-scheme: dark)"`) {
+		t.Error("the shell does not name the light/dark fallback and SVG favicons")
 	}
-	if !strings.Contains(shell, `src="/static/logo.png"`) {
-		t.Error("the header does not use the emblem")
+	if !strings.Contains(shell, `<span class="mark"`) {
+		t.Error("the header does not use the head mark")
 	}
-	for _, gone := range []string{"logo.svg", "favicon.svg"} {
-		if strings.Contains(shell, gone) {
-			t.Errorf("the shell still points at the removed %s", gone)
+	code, css := f.get("/static/vole.css")
+	if code != http.StatusOK {
+		t.Fatalf("stylesheet = %d", code)
+	}
+	if !strings.Contains(css, `url("/static/vole-head.png")`) || !strings.Contains(css, "background-color: currentColor") {
+		t.Error("the head mark is not a theme-coloured mask")
+	}
+
+	code, svg := f.get("/static/favicon.svg")
+	if code != http.StatusOK || !strings.Contains(svg, "<svg") {
+		t.Fatalf("/static/favicon.svg = %d and does not look like an SVG", code)
+	}
+	if !strings.Contains(svg, "prefers-color-scheme") || !strings.Contains(svg, "#000") || !strings.Contains(svg, "#fff") {
+		t.Error("the SVG favicon does not switch between black and white with the browser preference")
+	}
+	if _, script := f.get("/static/theme.js"); strings.Contains(script, "favicon") {
+		t.Error("the app theme must not choose the favicon; the browser window preference does")
+	}
+	if strings.Contains(shell, "logo.svg") {
+		t.Error("the shell still points at the removed logo.svg")
+	}
+}
+
+// Lexend and JetBrains Mono are embedded, not fetched from a CDN. The WOFF2
+// magic and the OFL files beside them are the two things a deployer cannot
+// discover from the page shell alone.
+func TestSelfHostedFontsAreEmbedded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	for _, name := range []string{
+		"lexend-latin.woff2",
+		"lexend-latin-ext.woff2",
+		"jetbrains-mono-latin.woff2",
+		"jetbrains-mono-latin-ext.woff2",
+		"jetbrains-mono-italic-latin.woff2",
+		"jetbrains-mono-italic-latin-ext.woff2",
+	} {
+		resp, err := http.Get(f.http.URL + "/static/fonts/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			t.Fatalf("/static/fonts/%s = %d", name, resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "font/woff2") {
+			resp.Body.Close()
+			t.Fatalf("%s Content-Type = %q", name, ct)
+		}
+		head := make([]byte, 4)
+		if _, err := io.ReadFull(resp.Body, head); err != nil {
+			resp.Body.Close()
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if string(head) != "wOF2" {
+			t.Errorf("%s is not a WOFF2 file: %x", name, head)
+		}
+	}
+
+	code, css := f.get("/static/vole.css")
+	if code != http.StatusOK {
+		t.Fatalf("/static/vole.css = %d", code)
+	}
+	for _, want := range []string{
+		`@font-face`,
+		`font-family: "Lexend"`,
+		`font-family: "JetBrains Mono"`,
+		`/static/fonts/lexend-latin.woff2`,
+		`/static/fonts/jetbrains-mono-latin.woff2`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("the stylesheet does not carry %s", want)
+		}
+	}
+	for _, name := range []string{"OFL-Lexend.txt", "OFL-JetBrainsMono.txt"} {
+		code, body := f.get("/static/fonts/" + name)
+		if code != http.StatusOK || !strings.Contains(body, "SIL OPEN FONT LICENSE") {
+			t.Errorf("/static/fonts/%s is missing or does not look like the OFL text", name)
 		}
 	}
 }

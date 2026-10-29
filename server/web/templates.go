@@ -21,6 +21,9 @@ package web
 //
 // Static assets are served from /static/ and never inlined into a template. The
 // passkey script is a static asset too; it runs under the same CSP as the rest.
+// theme.js is loaded before the stylesheet on purpose: it applies the saved
+// Everforest variant, or the system light/dark medium default, to <html> before
+// the first paint. The account page owns the picker.
 //
 // Scripts vendored beside the assets that load them: htmx.min.js is loaded by the
 // shell on every page; prism.min.js and prism-languages.min.js (every language
@@ -47,8 +50,9 @@ var templateFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
-// Static serves the embedded stylesheet, favicon, and scripts. Assets are
+// Static serves the embedded stylesheet, favicon, fonts, and scripts. Assets are
 // compiled into the binary, so there is no directory to deploy beside it.
+// Lexend and JetBrains Mono live under static/fonts with their OFL licenses.
 //
 // Each file carries a strong ETag derived from its bytes. An embedded file has
 // no modification time, so without a validator a browser re-downloads the
