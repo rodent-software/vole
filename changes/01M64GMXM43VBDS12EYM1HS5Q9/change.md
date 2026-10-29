@@ -3,7 +3,7 @@ title: "Test the merge result before landing a change"
 state: open
 author: keenan
 base: main
-head: 633520b41a6db8a8e94b40f34b725bdc89421ad2
+head: e5478085e5b53a2892d0649d6f07c6f0a5653378
 head_ref: combined-result-testing
 closes:
   - 01M61QQ56TESQ1HTMB1Z5C3733
