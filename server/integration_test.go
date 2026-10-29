@@ -27,7 +27,6 @@ import (
 
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
@@ -523,68 +522,6 @@ func TestRebuildIndexAfterDelete(t *testing.T) {
 	}
 	if len(after) != len(before) || after[0].Name != before[0].Name || after[0].ID != before[0].ID {
 		t.Fatalf("rebuild mismatch: %+v vs %+v", before, after)
-	}
-}
-
-// TestIndexRebuildImportsLegacyRunRecords is the upgrade path: records written
-// before CI history moved into the database are still on the branch, and a rebuild
-// imports them into runs.db instead of rebuilding the queue from Git forever.
-func TestIndexRebuildImportsLegacyRunRecords(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.publish(f.repo)
-
-	now := time.Now().UTC()
-	runID, err := id.New(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := f.srv.Repos.Open(f.repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := runs.Record{
-		RunID: runID, Attempt: 1, Repo: f.repo, Ref: "refs/heads/main",
-		SHA: strings.Repeat("ab", 20), Workflow: ".vole/workflows/ci.yaml",
-		WorkflowSHA: strings.Repeat("cd", 20), Job: "build", StepsSHA: "steps-digest",
-		Exit: 0, Finished: now, Signer: "keenan",
-		Steps: []runs.StepResult{{
-			Name: "build", Started: now.Add(-time.Second), Finished: now,
-		}},
-	}
-	if _, err := runs.WriteRecord(m.Git(), metadata.Ref, rec, "keenan", nil); err != nil {
-		t.Fatalf("writing the legacy record: %v", err)
-	}
-
-	// A fresh database, as after restoring the repositories but not runs.db.
-	f.srv.SSH.Close()
-	f.http.Close()
-	f.srv.Close()
-	for _, p := range []string{f.cfg.RunsDB(), f.cfg.RunsDB() + "-wal", f.cfg.RunsDB() + "-shm"} {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command(binPath, "index", "rebuild", "--config", f.cfgFile(t))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("rebuild: %v\n%s", err, out)
-	}
-
-	store, err := runs.Open(f.cfg.RunsDB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	got, err := store.Get(runID)
-	if err != nil || got == nil {
-		t.Fatalf("the legacy run was not imported: %v", err)
-	}
-	if got.Status != runs.StatusSuccess || got.Attempts != 1 {
-		t.Fatalf("imported run = %+v", got)
-	}
-	stored, err := store.Attempt(runID, 1)
-	if err != nil || stored == nil || stored.Signer != "keenan" || len(stored.Steps) != 1 {
-		t.Fatalf("imported attempt = %+v, %v", stored, err)
 	}
 }
 
@@ -3086,12 +3023,18 @@ jobs:
 	if err != nil {
 		t.Fatal(err)
 	}
-	onBranch, err := runs.ReadRecord(m.Git(), metadata.Ref, done.ID)
-	if err != nil {
-		t.Fatalf("reading the branch: %v", err)
-	}
-	if onBranch != nil {
-		t.Fatalf("the run record is still on %s: %+v", metadata.Ref, onBranch)
+	if tip, err := m.Git().RevParseRaw(metadata.Ref); err != nil {
+		t.Fatal(err)
+	} else if tip != "" {
+		entries, err := m.Git().LsTreeR(tip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name, "runs/") {
+				t.Fatalf("the run record is still on %s: %s", metadata.Ref, e.Name)
+			}
+		}
 	}
 
 	// The page reads the attempt, not a tree walk.

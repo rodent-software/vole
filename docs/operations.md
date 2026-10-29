@@ -99,12 +99,6 @@ fetched, but only a maintainer can push them; existing change requests still nam
 the same head commit. A contributor who wants to keep working pushes the same
 commit under their new folder and opens a request from it.
 
-CI records moved from the `vole` branch to `data/runs.db`. Upgrade the server and
-its runners together: an older runner's finish message carries no record and is
-refused. Run `vole admin index rebuild` once after upgrading to import any records
-still on a repository's branch, and start backing up `runs.db`. A job that was
-running during the upgrade may need to be rerun.
-
 Large files, CI logs, and build artifacts live in `data/lfs/`. Back that directory
 up too if you need those files. `vole admin gc` treats files reachable from a
 repository, an archived CI log, or a published artifact as things to keep.
@@ -138,11 +132,8 @@ vole admin index rebuild
 `data/runs.db` holds the CI queue, finished-run records, and contributor-branch CI
 approvals. It is a source of truth, not a rebuildable index: deleting it loses CI
 history as well as attempts that were in progress. Back it up with the rest of the
-instance.
-
-`vole admin index rebuild` imports run records that are still on an older
-repository's `vole` branch. It cannot restore records written after CI history moved
-into the database; only a `runs.db` backup can do that.
+instance. `vole admin index rebuild` rebuilds only the repository and issue index;
+it cannot restore CI history.
 
 ## Security notes
 

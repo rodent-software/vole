@@ -20,15 +20,13 @@ import (
 	"time"
 )
 
-// Attestation is who reported a run and, for a record imported from an old branch,
-// the commit that carried it. In the current shape the attempt row is the record:
-// CommitID is empty for anything stored since the move and is kept for legacy data.
+// Attestation is who reported a run. The attempt row is the record; this row exists
+// so a page or a gate can name the reporter without reading the whole attempt.
 type Attestation struct {
-	RunID    string
-	Attempt  int
-	Signer   string
-	CommitID string
-	Created  time.Time
+	RunID   string
+	Attempt int
+	Signer  string
+	Created time.Time
 }
 
 // StepDigest is the hash of a run's pinned steps. It is computed once, when the

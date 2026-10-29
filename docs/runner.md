@@ -301,5 +301,4 @@ How the queue behaves:
   instead of cycling forever.
 - Deleting `data/runs.db` loses CI history and attempts that were in flight. Current
   branch and tag tips are queued again from Git, but only a backup can restore the
-  finished runs. `vole admin index rebuild` imports records still on an older
-  repository's `vole` branch; it is the upgrade path, not a backup.
+  finished runs.

@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/repo"
 
 	_ "modernc.org/sqlite"
 )
@@ -249,10 +248,9 @@ CREATE TABLE IF NOT EXISTS run_logs (
   created INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, attempt)
 );
--- run_attempts is the durable record of a finished attempt. It replaces the files
--- that used to live under runs/ on the metadata branch. A row is inserted once and
--- never rewritten; digest makes a retried finish idempotent without trusting the
--- bytes to be in the same order.
+-- run_attempts is the durable record of a finished attempt. A row is inserted once
+-- and never rewritten; digest makes a retried finish idempotent without trusting
+-- the bytes to be in the same order.
 CREATE TABLE IF NOT EXISTS run_attempts (
   run_id       TEXT NOT NULL,
   attempt      INTEGER NOT NULL,
@@ -947,7 +945,6 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	if err := rec.Validate(); err != nil {
 		return false, err
 	}
-	rec.Commit = ""
 	digest := recordDigest(rec)
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -1254,32 +1251,14 @@ func (s *Store) RecordEnvironment(id, owner, osName, arch, image, imageFile, ima
 	return n > 0, err
 }
 
-// RecordAttestation mirrors who reported an attempt. It is the older, separate
-// mirror; RecordAttempt now writes the attestation in the same transaction as the
-// result. The payload, signature and fingerprint columns belong to an earlier shape
-// of this table and are written empty.
-func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
-		SELECT id, attempts, ?, '', '', '', ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
-		ON CONFLICT(run_id, attempt) DO UPDATE SET signer = excluded.signer,
-		  fingerprint = excluded.fingerprint, commit_id = excluded.commit_id`,
-		a.Signer, a.CommitID, now.Unix(), id, owner, StatusRunning)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
 // Attestation returns the newest attempt's attestation, or nil when the run was
-// finished without one. CommitID is set only for a record imported from an old
-// branch; a record stored in the database is the row itself.
+// finished without one.
 func (s *Store) Attestation(id string) (*Attestation, error) {
 	var a Attestation
 	var created int64
-	err := s.db.QueryRow(`SELECT run_id, attempt, signer, commit_id, created
+	err := s.db.QueryRow(`SELECT run_id, attempt, signer, created
 		FROM run_attestations WHERE run_id = ? ORDER BY attempt DESC LIMIT 1`, id).
-		Scan(&a.RunID, &a.Attempt, &a.Signer, &a.CommitID, &created)
+		Scan(&a.RunID, &a.Attempt, &a.Signer, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1524,154 +1503,6 @@ func (s *Store) Held(id, owner string) (bool, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs WHERE id = ? AND lease_owner = ? AND status = ?`,
 		id, owner, StatusRunning).Scan(&n)
 	return n > 0, err
-}
-
-// ImportLegacyRecords reads the run records still on the metadata branch and adds
-// any attempt the database does not already have. Records written since CI history
-// moved into the database are not on the branch, so this is idempotent and never
-// deletes or overwrites a newer result. `vole admin index rebuild` calls it so an
-// instance upgrading from the branch-based shape keeps its history.
-func (s *Store) ImportLegacyRecords(repos []*repo.Meta, ref string) (int, error) {
-	type found struct {
-		rec Record
-		m   *repo.Meta
-	}
-	var all []found
-	for _, m := range repos {
-		recs, err := Records(m.Git(), ref)
-		if err != nil {
-			return 0, fmt.Errorf("%s: %w", m.Name, err)
-		}
-		for _, rec := range recs {
-			if rec.Repo != "" && rec.Repo != m.Name {
-				return 0, fmt.Errorf("%s: the record for run %s says it ran in %q",
-					m.Name, rec.RunID, rec.Repo)
-			}
-			all = append(all, found{rec: rec, m: m})
-		}
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	imported := 0
-	for _, f := range all {
-		rec := f.rec
-		rec.Commit = ""
-		digest := recordDigest(rec)
-		logOID, logSize := "", int64(0)
-		if rec.Log != nil {
-			logOID, logSize = rec.Log.OID, rec.Log.Size
-		}
-		res, err := tx.Exec(`INSERT INTO run_attempts
-			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
-			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-			 log_oid, log_size, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT(run_id, attempt) DO NOTHING`,
-			rec.RunID, rec.Attempt, f.m.Name, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
-			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
-			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
-			logOID, logSize, digest, rec.Finished.Unix())
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		if n == 0 {
-			continue // the database already has this attempt
-		}
-		imported++
-		for i, step := range rec.Steps {
-			if _, err := tx.Exec(`INSERT INTO run_steps
-				(run_id, attempt, number, name, started, finished, exit, log_offset, log_size)
-				VALUES (?,?,?,?,?,?,?,?,?)`,
-				rec.RunID, rec.Attempt, i+1, step.Name, step.Started.UnixNano(),
-				step.Finished.UnixNano(), step.Exit, step.LogOffset, step.LogSize); err != nil {
-				return 0, err
-			}
-		}
-		for _, a := range rec.Artifacts {
-			if _, err := tx.Exec(`INSERT INTO run_attempt_artifacts
-				(run_id, attempt, name, oid, size) VALUES (?,?,?,?,?)`,
-				rec.RunID, rec.Attempt, a.Name, a.OID, a.Size); err != nil {
-				return 0, err
-			}
-		}
-		if rec.Log != nil {
-			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
-				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO NOTHING`,
-				rec.RunID, rec.Attempt, rec.Log.OID, rec.Log.Size, rec.Finished.Unix()); err != nil {
-				return 0, err
-			}
-		}
-		if _, err := tx.Exec(`INSERT INTO run_attestations
-			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
-			VALUES (?,?,?,'','','','',?) ON CONFLICT(run_id, attempt) DO NOTHING`,
-			rec.RunID, rec.Attempt, rec.Signer, rec.Finished.Unix()); err != nil {
-			return 0, err
-		}
-	}
-
-	// A fresh box restored from Git still needs a queue row for every run, so the
-	// page and the gate can find it. A run the database already knows is left
-	// alone: it may have a newer attempt than the legacy tree does.
-	newest := map[string]found{}
-	for _, f := range all {
-		if cur, ok := newest[f.rec.RunID]; !ok || f.rec.Attempt > cur.rec.Attempt {
-			newest[f.rec.RunID] = f
-		}
-	}
-	for _, f := range newest {
-		rec := f.rec
-		branch, tag := "", ""
-		annotated := 0
-		switch {
-		case strings.HasPrefix(rec.Ref, "refs/heads/"):
-			branch = strings.TrimPrefix(rec.Ref, "refs/heads/")
-		case strings.HasPrefix(rec.Ref, "refs/tags/"):
-			tag = strings.TrimPrefix(rec.Ref, "refs/tags/")
-		}
-		logOID := ""
-		if rec.Log != nil {
-			logOID = rec.Log.OID
-		}
-		res, err := tx.Exec(`INSERT INTO runs
-			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
-			 artifacts, release_artifacts, pages_path, status, attempts, lease_owner, lease_until,
-			 created, started, finished, exit_code, log, log_oid, os, arch,
-			 image, image_file, image_definition, image_sha, runtime, env)
-			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?,'{}')
-			ON CONFLICT(id) DO NOTHING`,
-			rec.RunID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
-			rec.WorkflowSHA, rec.Job, rec.StepsSHA, StatusOf(rec.Exit), rec.Attempt,
-			rec.Finished.Unix(), rec.Finished.Unix(), rec.Exit, logOID, rec.OS, rec.Arch,
-			rec.Image, rec.ImageFile, "", rec.ImageSHA, rec.Runtime)
-		if err != nil {
-			return 0, err
-		}
-		inserted, err := res.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		if inserted == 0 {
-			continue
-		}
-		for _, a := range rec.Artifacts {
-			if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size)
-				VALUES (?,?,?,?) ON CONFLICT(run_id, name) DO UPDATE SET
-				oid = excluded.oid, size = excluded.size`,
-				rec.RunID, a.Name, a.OID, a.Size); err != nil {
-				return 0, err
-			}
-		}
-	}
-	return imported, tx.Commit()
 }
 
 func scanRun(row scannable) (*Run, error) {

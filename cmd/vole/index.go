@@ -29,14 +29,10 @@ func cmdIndex(args []string) error {
 		return err
 	}
 	defer st.Close()
-	repos, imported, err := st.RebuildIndex()
+	repos, err := st.RebuildIndex()
 	if err != nil {
 		return err
 	}
 	fmt.Printf("index rebuilt: %d repo(s)\n", repos)
-	// Run records written before CI history moved into the database are still on
-	// the metadata branch. Import them; records written since are already in
-	// runs.db and are never deleted by a rebuild.
-	fmt.Printf("legacy run records imported: %d (current records are already in runs.db)\n", imported)
 	return nil
 }

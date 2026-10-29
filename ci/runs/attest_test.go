@@ -1,9 +1,8 @@
 package runs
 
-// The attestation is stored with the attempt, so there is no claim byte form to pin
-// any more: record_test.go pins the legacy files and the round trip. What is worth
-// pinning here is the steps digest — it is what makes a record cover the steps and
-// not merely the workflow file they came from.
+// The attestation is stored with the attempt, so there is no claim byte form to pin.
+// What is worth pinning here is the steps digest — it is what makes a record cover
+// the steps and not merely the workflow file they came from.
 
 import "testing"
 

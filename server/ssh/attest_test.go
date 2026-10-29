@@ -183,7 +183,7 @@ func TestAFinishStoresTheRecord(t *testing.T) {
 	if err != nil || att == nil {
 		t.Fatalf("no attestation: %v", err)
 	}
-	if att.Signer != h.writerID || att.CommitID != "" {
+	if att.Signer != h.writerID {
 		t.Fatalf("attestation = %+v", att)
 	}
 	stored, err := h.runs.Attempt(run.ID, job.Attempt)

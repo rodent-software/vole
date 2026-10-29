@@ -88,12 +88,9 @@ validates the request tree before committing it. A tagged build that publishes
 release artifacts writes those pointers the same way. Everything that is pushed is
 checked at the boundary.
 
-Run records are not on the branch. A runner sends its result over the authenticated
-SSH channel that leased the job, and the server stores it in `data/runs.db`; a clone
-or backup of a repository does not carry CI history. An instance upgraded from an
-older build may still have historical `runs/` files in its `vole` branch history;
-`vole admin index rebuild` imports them into the database, and new results never go
-there.
+Run records are not in Git. A runner sends its result over the authenticated SSH
+channel that leased the job, and the server stores it in `data/runs.db`; a clone or
+backup of a repository does not carry CI history.
 
 ## Why these choices
 
