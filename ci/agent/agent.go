@@ -4,9 +4,9 @@
 // with, leases one job at a time, and gives the job a disposable checkout. Steps
 // run in a container built from the image the workflow names, or from a pinned
 // .vole/images definition; the runner's key and trusted Git cache stay outside.
-// When the job ends the runner uploads the log and artifacts and publishes the
-// attempt as a signed commit. This package is the agent; argument parsing and the
-// CLI's messages stay in cmd/vole.
+// When the job ends the runner uploads the log and artifacts, sends the attempt to
+// the server with its finish message, and attaches any release pointers. This
+// package is the agent; argument parsing and the CLI's messages stay in cmd/vole.
 package agent
 
 import (
@@ -102,12 +102,14 @@ type runnerArtifact struct {
 	Size int64  `json:"size"`
 }
 
-// runnerRequest is the wire. A finish carries nothing but the run id: the result
-// went up as a git push before this was sent, because the record is the runner's
-// statement and the push is what the gate checks. This channel only closes the lease.
+// runnerRequest is the wire. A finish carries the attempt's record: the runner
+// no longer publishes it to Git, and this channel is what the server checks and
+// stores.
 type runnerRequest struct {
 	Op  string `json:"op"`
 	Run string `json:"run"`
+	// Record is the attempt's result, sent with finish.
+	Record *runs.Record `json:"record,omitempty"`
 	// Repos is the --repos filter, sent with every lease. The server intersects it
 	// with what the account's allowlists grant, so it can only narrow.
 	Repos []string `json:"repos,omitempty"`
@@ -613,19 +615,18 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 	return []container.Mount{{Host: ns, Path: jobcache.Mount}}
 }
 
-// finish uploads this attempt's log, commits its record and pushes it, and only then
-// tells the server it is done.
+// finish uploads this attempt's log, sends its record to the server with the
+// finish message, and then attaches any release pointers the build published.
 //
 // The bytes go in first, the same rule artifacts follow: a record is a set of
-// pointers, and a pointer to an object the store does not have would fail the push
-// that carries it. Then one signed commit carries the whole run — the record and any
-// release pointers the build published — and one push lands it. The server creates
-// nothing here: `pre-receive` checks the signature and the runner allowlist, and the
-// finish message only closes the lease.
+// pointers, and the server refuses one whose log or artifact is not in the store.
+// The record is not a commit; the server stores it with the run's result in one
+// transaction. A tagged build's release pointers are product metadata and are pushed
+// afterwards, so a release cannot exist without the build that produced it.
 //
 // A log that cannot be stored does not lose the result: the record then names no log
-// and the failure is reported on stderr rather than swallowed. A record that cannot be
-// pushed is not reported at all, because there is nothing for the server to read.
+// and the failure is reported on stderr rather than swallowed. A record the server
+// does not accept is not reported at all.
 func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
 	oid, size, err := uploadLog(remote, job.Repo, log)
 	if err != nil {
@@ -658,8 +659,8 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		rec.Log = &lfs.Pointer{OID: oid, Size: size}
 	}
 
-	// Keep the lease through the push: the record is checked against it, and a slow
-	// upload must not turn a finished job into one that expired mid-report.
+	// Keep the lease through the report: the record is checked against it, and a
+	// slow upload must not turn a finished job into one that expired mid-report.
 	if rep, err := s.call(runnerRequest{Op: "heartbeat", Run: job.ID}); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: lost the connection while finishing %s: %v\n", job.ID, err)
 		return
@@ -668,49 +669,60 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		return
 	}
 
-	if err := publishRecord(remote, co, job, rec, releaseArts, log); err != nil {
-		fmt.Fprintf(os.Stderr, "vole runner: could not publish the record for %s: %v\n", job.ID, err)
+	// The record goes to the server on the same channel that holds the lease. If
+	// this call is lost after the server stored the record, the retry sends the
+	// same bytes and the server answers ok again; a run record is append-only.
+	rep, err := s.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	switch {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "vole runner: connection lost while reporting %s; the result was not stored\n", job.ID)
+		return
+	case rep.Error != "":
+		fmt.Fprintf(os.Stderr, "vole runner: %s\n", rep.Error)
+		return
+	case !rep.OK:
+		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s moved; the result was not stored\n", job.ID)
 		return
 	}
 
-	rep, err := s.call(runnerRequest{Op: "finish", Run: job.ID})
-	switch {
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "vole runner: connection lost after publishing %s; it is on the branch\n", job.ID)
-	case rep.Error != "":
-		fmt.Fprintf(os.Stderr, "vole runner: %s\n", rep.Error)
-	case !rep.OK:
-		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s moved; the record is on the branch but the queue did not take it\n", job.ID)
+	// The result is stored. A tagged build's release pointers are product metadata
+	// and still live on the branch; attach them only after the record, so a release
+	// cannot exist without the build that produced it.
+	if len(releaseArts) > 0 {
+		if err := publishReleases(remote, co, job, releaseArts, log); err != nil {
+			fmt.Fprintf(os.Stderr, "vole runner: could not attach %d artifact(s) to %s: %v\n",
+				len(releaseArts), job.Tag, err)
+			fmt.Fprintf(log, "\nrelease: could not attach %d artifact(s) to %s: %v\n",
+				len(releaseArts), job.Tag, err)
+		}
 	}
 }
 
-// publishRecord commits the attempt's record, with the release pointers the build
-// published beside it, and pushes once.
+// publishReleases attaches a tagged build's release pointers to the metadata
+// branch. The run record is already in the database, so a failure here loses the
+// release attachment, not the result; the operator can attach it again with
+// `vole release attach`.
 //
-// One push per run is the point: the result and the artifacts it produced are one
-// commit, so a release cannot carry bytes whose build has no record and a run does not
-// pay a push per output. A lost race against somebody else's issue is re-applied on
-// the new tip, the same way every other metadata write is.
-func publishRecord(remote string, co checkout, job *runnerJob, rec runs.Record, rel []runnerArtifact, log io.Writer) error {
+// The branch is pushed once, and a lost race against somebody else's issue is
+// re-applied on the new tip the same way every other metadata write is. The
+// runner's trusted cache is used, never the job tree: the workflow may have edited
+// the job tree's .git, and a push from there could run a hook the workflow wrote.
+func publishReleases(remote string, co checkout, job *runnerJob, rel []runnerArtifact, log io.Writer) error {
 	url, err := client.RepoURL(remote, job.Repo)
 	if err != nil {
 		return err
 	}
-	// Use the trusted cache, never the job tree: the workflow may have edited the
-	// job tree's .git, and a push from there could run a hook the workflow wrote.
 	c, err := client.OpenBranch(co.GitDir, url, strings.TrimPrefix(metadata.Ref, "refs/heads/"), "vole-runner")
 	if err != nil {
 		return err
 	}
-	add := func(files map[string][]byte) error {
-		for _, a := range rel {
-			files[metadata.ReleasePath(job.Tag, a.Name)] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
-		}
-		return nil
+	arts := make([]metadata.Artifact, 0, len(rel))
+	for _, a := range rel {
+		arts = append(arts, metadata.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
 	}
+	message := fmt.Sprintf("release: attach %d artifact(s) to %s from run %s", len(arts), job.Tag, job.ID)
 	write := func() error {
-		_, err := runs.WriteRecord(c.Repo, metadata.Ref, rec, c.Author, add)
-		return err
+		return metadata.WriteReleasePointers(c.Repo, metadata.Ref, job.Tag, arts, message, c.Author)
 	}
 	if err := write(); err != nil {
 		return err
@@ -718,12 +730,7 @@ func publishRecord(remote string, co checkout, job *runnerJob, rec runs.Record, 
 	if err := c.CommitAndPush(false, write); err != nil {
 		return err
 	}
-	if rec.Attempt > 0 {
-		fmt.Fprintf(log, "\nrecord: pushed %s\n", runs.RecordPath(rec.RunID, rec.Attempt))
-	}
-	if len(rel) > 0 {
-		fmt.Fprintf(log, "\nrelease: attached %d artifact(s) to %s\n", len(rel), job.Tag)
-	}
+	fmt.Fprintf(log, "\nrelease: attached %d artifact(s) to %s\n", len(arts), job.Tag)
 	return nil
 }
 

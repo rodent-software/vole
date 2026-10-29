@@ -361,8 +361,7 @@ func PreReceive(cfg Config) int {
 		// the runner that ran the job, and the gate's question about them is who was
 		// allowed to. See records.go.
 		if c.ref == metadata.Ref {
-			problems = append(problems, recordFindings(g, c, a, actor,
-				m.Name, cfg.UsersDB, cfg.RunsDB)...)
+			problems = append(problems, recordFindings(g, c)...)
 		}
 		if c.ref == metadata.Ref && c.new != git.ZeroSHA {
 			for _, prob := range metadata.ValidateIssues(g, c.new) {

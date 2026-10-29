@@ -2,31 +2,16 @@ package runs
 
 // A finished attempt's record.
 //
-//	runs/<run id>/<attempt>/record.md           the result: what ran, what it exited
-//	runs/<run id>/<attempt>/log                 pointer to the archived log (optional)
-//	runs/<run id>/<attempt>/steps/<n>.md        one step's timing and log range (optional)
-//	runs/<run id>/<attempt>/artifacts/<name>    pointer per published file
+// The Record value is the wire format the runner sends with finish, and the shape
+// data/runs.db stores in run_attempts. The runs/<id>/<attempt>/ files below are the
+// legacy import format: a record written before CI history moved into the database.
+// New results never become a commit. `Records` reads the old files so an upgrade can
+// import the history still on an old branch.
 //
-// The commit that adds it is signed by the runner with its SSH key, and that
-// signature is the attestation. One signature covers the tree — every field in
-// record.md and every pointer beside it — the parents and the message, so there is no
-// second statement to sign, no claim format to keep in step with the files, and
-// nothing for the instance to sign or create on the runner's behalf. A reader with
-// the commit has the whole proof; `pre-receive` is where it is checked, against the
-// account the SSH channel authenticated as.
-//
-// The record lives on the metadata branch so a plain `git clone` carries every
-// result the forge recorded, the same reason issues and change requests live there.
-// It rides the run's last push together with any release pointers the build
-// published, so a release cannot carry bytes whose build has no record and a run
-// costs one push rather than one per output.
-//
-// The log and artifacts are ordinary LFS pointer files, which is what makes them
-// work without new machinery: the sweep already marks them and `pre-receive` pointer
-// hygiene already fails a push whose pointer names an object the store does not have.
-// Step files are small plain metadata files, not pointers: they describe the
-// attempt's one archived log rather than standing in for another object.
-
+// Attribution is established at the SSH boundary: the account that opened the
+// channel is the one whose result it is, and the finish handler checks that the
+// record names that account. There is no signature to carry, and a clone no longer
+// carries a record either.
 import (
 	"fmt"
 	"sort"
@@ -40,7 +25,7 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// Dir is the top level of the run records on the metadata branch.
+// Dir is the top level of the legacy run records on the metadata branch.
 const Dir = "runs"
 
 const (
@@ -120,10 +105,8 @@ type Record struct {
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
-	// Commit is the signed commit carrying the record: the newest commit that touched
-	// it, so a later edit cannot leave the bytes with somebody else's signature. It is
-	// filled in when a record is read back from git; a record about to be written has
-	// none yet.
+	// Commit is the commit that carried the record in the legacy import. It is empty
+	// for a record stored in the database.
 	Commit string
 }
 
@@ -312,8 +295,8 @@ func StatusOf(exit int) string {
 	return StatusFailed
 }
 
-// WriteRecord commits one attempt's record, plus whatever else the same push carries
-// (a tag's release pointers), and moves the ref.
+// WriteRecord commits one attempt's record to the metadata branch. It is the legacy
+// import and test helper; the live path is Store.RecordAttempt after finish.
 //
 // It is append-only, and idempotent in the one harmless direction: applying the same
 // record for an attempt that already has it changes nothing and reports no commit, so
@@ -349,8 +332,9 @@ func WriteRecord(g *git.Repo, ref string, r Record, author string, add func(map[
 	}, msg, author)
 }
 
-// ReadRecord returns a run's newest recorded attempt, or nil when the run has not
-// finished — a queued or running job has no record, because it has not happened yet.
+// ReadRecord returns a run's newest attempt from the legacy branch, or nil when the
+// run has not finished. The database is the live source; this is for the import and
+// for tests that check a record did not go back to Git.
 func ReadRecord(g *git.Repo, ref, runID string) (*Record, error) {
 	paths, err := recordPaths(g, ref)
 	if err != nil {
@@ -368,7 +352,7 @@ func ReadRecord(g *git.Repo, ref, runID string) (*Record, error) {
 	return RecordAt(g, ref, runID, newest)
 }
 
-// RecordAt reads one attempt's record out of a tree or ref, or returns nil.
+// RecordAt reads one attempt's legacy record out of a tree or ref, or returns nil.
 func RecordAt(g *git.Repo, treeish, runID string, attempt int) (*Record, error) {
 	paths, err := recordPaths(g, treeish)
 	if err != nil {
@@ -426,7 +410,7 @@ type recordFiles struct {
 
 // recordPaths groups every record path under Dir by (run id, attempt), and names the
 // commit that added each one. A path that is not shaped like a record is left out
-// here and reported by CheckPush, which is the only caller that sees a push's own
+// here and reported by the import check, which is the only caller that sees a push's own
 // paths.
 func recordPaths(g *git.Repo, treeish string) (map[recordKey]recordFiles, error) {
 	tip, err := g.RevParseRaw(treeish)
@@ -618,7 +602,7 @@ func readRecord(g *git.Repo, runID string, attempt int, found recordFiles) (*Rec
 }
 
 // splitRecordPath takes "runs/<id>/<attempt>/<rest>" apart. Anything else under
-// runs/ is not a record path and is left for CheckPush to complain about.
+// runs/ is not a record path and is left for the import check to complain about.
 func splitRecordPath(name string) (runID string, attempt int, rest string, ok bool) {
 	trimmed := strings.TrimPrefix(name, Dir+"/")
 	parts := strings.SplitN(trimmed, "/", 3)
@@ -674,11 +658,9 @@ func RecordChanges(g *git.Repo, old, new string) ([]PathChange, error) {
 	return out, nil
 }
 
-// CheckPush reports what is wrong with a push that touches the records, and returns
-// the records it adds so the caller can check who may have written them. A record is
-// append-only: an addition must be well formed, and a change or a deletion is a
-// rewrite of evidence. Permission and signature checks stay with the caller, which
-// has the roster, the ACL and the queue.
+// CheckPush reports what is wrong with a legacy push that adds records. The live
+// gate no longer accepts one at all (see server/hook/records.go); this remains for
+// the import tests and for reading an old branch.
 func CheckPush(g *git.Repo, old, new string) (added []Record, problems []string, err error) {
 	changes, err := RecordChanges(g, old, new)
 	if err != nil {
@@ -700,7 +682,7 @@ func CheckPush(g *git.Repo, old, new string) (added []Record, problems []string,
 			continue
 		}
 		// Adding a step file or an artifact pointer to an attempt that already has a
-		// record would change what the signed commit said without changing the commit.
+		// record would change what the record said without changing the record.
 		// The record is append-only at the attempt boundary, not merely at record.md.
 		if old != "" && old != git.ZeroSHA {
 			if existing, err := RecordAt(g, old, runID, attempt); err == nil && existing != nil {

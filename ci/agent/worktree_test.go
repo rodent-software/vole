@@ -9,7 +9,7 @@ import (
 )
 
 // prepareWorktree has two jobs that must not be confused: keep a trusted cache for
-// the runner's record push, and give the workflow a disposable tree with its own
+// the runner's release push, and give the workflow a disposable tree with its own
 // .git. The test plays the SSH transport with a script so the whole path runs
 // without a server, including a commit that is not reachable from any branch.
 func TestPrepareWorktreeSeparatesTrustedCacheFromJobTree(t *testing.T) {

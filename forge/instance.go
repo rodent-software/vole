@@ -333,8 +333,9 @@ func (i *Instance) DeleteRepo(name, actor string) error {
 	return nil
 }
 
-// RebuildIndex reconstructs the derived repository and issue rows, then the
-// finished half of the run queue from the records on the metadata branch.
+// RebuildIndex reconstructs the derived repository and issue rows, then imports
+// any run records still on the metadata branch. Records written since CI history
+// moved into the database are already there and are never deleted.
 func (i *Instance) RebuildIndex() (repos int, runRecords int, err error) {
 	repos, err = i.Index.Rebuild(i.Repos)
 	if err != nil {
@@ -344,6 +345,6 @@ func (i *Instance) RebuildIndex() (repos int, runRecords int, err error) {
 	if err != nil {
 		return repos, 0, err
 	}
-	runRecords, err = i.Runs.RestoreFinished(list, "refs/heads/vole")
+	runRecords, err = i.Runs.ImportLegacyRecords(list, "refs/heads/vole")
 	return repos, runRecords, err
 }

@@ -1,13 +1,16 @@
-// Package runs is the CI job queue.
+// Package runs is the CI job queue and the durable record of finished attempts.
 //
-// The database holds the queue and nothing that cannot be rebuilt. A run that is
-// waiting, leased or running exists only here, because it has not happened yet;
-// the moment one finishes, the durable copy is the record the server commits to
-// the metadata branch (see record.go), and the row here becomes a derived read
-// model that RestoreFinished can rebuild from git. Pending work is derived too,
-// from the refs: ref_cursors records the tip each ref had when its work was queued,
-// and the server queues whatever a ref names that the queue has not seen — so the
-// push spool is the fast path and the refs are the reconciliation.
+// A run that is waiting, leased or running exists only here, because it has not
+// happened yet. When one finishes, the runner sends its record over the same SSH
+// channel that leased the job, and RecordAttempt stores the attempt, its steps and
+// artifacts, and the run's result in one transaction. The metadata branch is no
+// longer involved: CI history is instance-local, so data/runs.db is a source that
+// must be backed up rather than a read model that can be rebuilt from Git.
+//
+// Pending work is derived from the refs: ref_cursors records the tip each ref had
+// when its work was queued, and the server queues whatever a ref names that the
+// queue has not seen — so the push spool is the fast path and the refs are the
+// reconciliation.
 //
 // Delivery is at-least-once. A runner takes a lease, heartbeats while it works,
 // and finishes; a lease that expires means the runner died, and the job goes back
@@ -15,7 +18,9 @@
 package runs
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/repo"
 
 	_ "modernc.org/sqlite"
@@ -242,6 +248,55 @@ CREATE TABLE IF NOT EXISTS run_logs (
   size    INTEGER NOT NULL,
   created INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, attempt)
+);
+-- run_attempts is the durable record of a finished attempt. It replaces the files
+-- that used to live under runs/ on the metadata branch. A row is inserted once and
+-- never rewritten; digest makes a retried finish idempotent without trusting the
+-- bytes to be in the same order.
+CREATE TABLE IF NOT EXISTS run_attempts (
+  run_id       TEXT NOT NULL,
+  attempt      INTEGER NOT NULL,
+  repo         TEXT NOT NULL,
+  ref          TEXT NOT NULL,
+  sha          TEXT NOT NULL,
+  workflow     TEXT NOT NULL,
+  workflow_sha TEXT NOT NULL,
+  job          TEXT NOT NULL,
+  steps_sha    TEXT NOT NULL,
+  exit         INTEGER NOT NULL,
+  finished     INTEGER NOT NULL,
+  signer       TEXT NOT NULL,
+  os           TEXT NOT NULL DEFAULT '',
+  arch         TEXT NOT NULL DEFAULT '',
+  image        TEXT NOT NULL DEFAULT '',
+  image_file   TEXT NOT NULL DEFAULT '',
+  image_sha    TEXT NOT NULL DEFAULT '',
+  runtime      TEXT NOT NULL DEFAULT '',
+  log_oid      TEXT NOT NULL DEFAULT '',
+  log_size     INTEGER NOT NULL DEFAULT 0,
+  digest       TEXT NOT NULL,
+  created      INTEGER NOT NULL,
+  PRIMARY KEY (run_id, attempt)
+);
+CREATE TABLE IF NOT EXISTS run_steps (
+  run_id     TEXT NOT NULL,
+  attempt    INTEGER NOT NULL,
+  number     INTEGER NOT NULL,
+  name       TEXT NOT NULL,
+  started    INTEGER NOT NULL,
+  finished   INTEGER NOT NULL,
+  exit       INTEGER NOT NULL,
+  log_offset INTEGER NOT NULL,
+  log_size   INTEGER NOT NULL,
+  PRIMARY KEY (run_id, attempt, number)
+);
+CREATE TABLE IF NOT EXISTS run_attempt_artifacts (
+  run_id  TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  name    TEXT NOT NULL,
+  oid     TEXT NOT NULL,
+  size    INTEGER NOT NULL,
+  PRIMARY KEY (run_id, attempt, name)
 );
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
 CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);
@@ -882,6 +937,280 @@ func (s *Store) Finish(id, owner string, exit int, now time.Time) (bool, error) 
 	return n > 0, nil
 }
 
+// RecordAttempt stores one finished attempt and moves the run to its result in one
+// transaction. It is the durable record: the metadata branch no longer carries one.
+//
+// A retry after a lost reply finds the attempt already stored. The same bytes are
+// success; different bytes for an attempt that already has a record are refused,
+// because a run record is evidence, not a mutable row.
+func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool, error) {
+	if err := rec.Validate(); err != nil {
+		return false, err
+	}
+	rec.Commit = ""
+	digest := recordDigest(rec)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA string
+	var image, imageFile, imageSHA, status, leaseOwner string
+	var attempts int
+	err = tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+		image, image_file, image_sha, status, lease_owner, attempts
+		FROM runs WHERE id = ?`, id).
+		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA,
+			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("runs: no run %s", id)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	var stored string
+	storedErr := tx.QueryRow(`SELECT digest FROM run_attempts WHERE run_id = ? AND attempt = ?`,
+		id, rec.Attempt).Scan(&stored)
+	if storedErr != nil && !errors.Is(storedErr, sql.ErrNoRows) {
+		return false, storedErr
+	}
+	already := storedErr == nil && stored == digest
+
+	// A retry after the result was stored is a success even though the lease is
+	// already closed. A different result for the same attempt is not.
+	if status != StatusRunning || leaseOwner != owner || attempts != rec.Attempt {
+		if already {
+			return true, tx.Commit()
+		}
+		return false, nil
+	}
+	if err := checkRecord(rec, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
+		image, imageFile, imageSHA, owner); err != nil {
+		return false, err
+	}
+	if storedErr == nil && !already {
+		return false, fmt.Errorf("runs: %s attempt %d already has a different record",
+			id, rec.Attempt)
+	}
+
+	if !already {
+		logOID, logSize := "", int64(0)
+		if rec.Log != nil {
+			logOID, logSize = rec.Log.OID, rec.Log.Size
+		}
+		if _, err := tx.Exec(`INSERT INTO run_attempts
+			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
+			 log_oid, log_size, digest, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
+			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
+			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
+			logOID, logSize, digest, now.Unix()); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM run_steps WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
+		}
+		for i, step := range rec.Steps {
+			if _, err := tx.Exec(`INSERT INTO run_steps
+				(run_id, attempt, number, name, started, finished, exit, log_offset, log_size)
+				VALUES (?,?,?,?,?,?,?,?,?)`,
+				id, rec.Attempt, i+1, step.Name, step.Started.UnixNano(), step.Finished.UnixNano(),
+				step.Exit, step.LogOffset, step.LogSize); err != nil {
+				return false, err
+			}
+		}
+		if _, err := tx.Exec(`DELETE FROM run_attempt_artifacts WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
+		}
+		for _, a := range rec.Artifacts {
+			if _, err := tx.Exec(`INSERT INTO run_attempt_artifacts
+				(run_id, attempt, name, oid, size) VALUES (?,?,?,?,?)`,
+				id, rec.Attempt, a.Name, a.OID, a.Size); err != nil {
+				return false, err
+			}
+		}
+		if rec.Log != nil {
+			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
+				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
+				oid = excluded.oid, size = excluded.size`,
+				id, rec.Attempt, rec.Log.OID, rec.Log.Size, now.Unix()); err != nil {
+				return false, err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO run_attestations
+			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
+			VALUES (?,?,?,'','','','',?) ON CONFLICT(run_id, attempt) DO UPDATE SET
+			signer = excluded.signer, commit_id = excluded.commit_id, created = excluded.created`,
+			id, rec.Attempt, rec.Signer, now.Unix()); err != nil {
+			return false, err
+		}
+	}
+
+	// The newest attempt is what the run page, artifact downloads and the sweep
+	// read. History stays in run_attempt_artifacts.
+	if _, err := tx.Exec(`DELETE FROM run_artifacts WHERE run_id = ?`, id); err != nil {
+		return false, err
+	}
+	for _, a := range rec.Artifacts {
+		if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size) VALUES (?,?,?,?)`,
+			id, a.Name, a.OID, a.Size); err != nil {
+			return false, err
+		}
+	}
+	logOID := ""
+	if rec.Log != nil {
+		logOID = rec.Log.OID
+	}
+	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
+		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
+		runtime = ?, log = '', log_oid = ?
+		WHERE id = ? AND lease_owner = ? AND status = ?`,
+		StatusOf(rec.Exit), rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
+		rec.ImageFile, rec.ImageSHA, rec.Runtime, logOID, id, owner, StatusRunning)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n == 0 {
+		if already {
+			return true, tx.Commit()
+		}
+		return false, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	s.notify()
+	return true, nil
+}
+
+// checkRecord keeps an attempt from describing a different job than the one the
+// queue handed out, or a different account than the one holding the lease.
+func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
+	image, imageFile, imageSHA, owner string) error {
+	switch {
+	case rec.Repo != repoName:
+		return fmt.Errorf("runs: the record says it ran in %q, not %s", rec.Repo, repoName)
+	case rec.Ref != ref:
+		return fmt.Errorf("runs: the record says ref %q, not %s", rec.Ref, ref)
+	case rec.SHA != sha:
+		return fmt.Errorf("runs: the record says commit %s, not %s", rec.SHA, sha)
+	case rec.Workflow != workflow:
+		return fmt.Errorf("runs: the record says workflow %q, not %s", rec.Workflow, workflow)
+	case rec.WorkflowSHA != workflowSHA:
+		return fmt.Errorf("runs: the record has a different workflow digest")
+	case rec.Job != job:
+		return fmt.Errorf("runs: the record says job %q, not %s", rec.Job, job)
+	case rec.StepsSHA != stepsSHA:
+		return fmt.Errorf("runs: the record has a different steps digest")
+	case rec.Signer != owner:
+		return fmt.Errorf("runs: the record names %s as the reporter, but %s reported it",
+			rec.Signer, owner)
+	case image != "" && (rec.Image != image || rec.ImageFile != imageFile || rec.ImageSHA != imageSHA):
+		return fmt.Errorf("runs: the record describes a different image than the one queued")
+	}
+	return nil
+}
+
+func recordDigest(rec Record) string {
+	data, _ := json.Marshal(rec)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Attempt reads one stored attempt, or nil when the database has no record for it.
+func (s *Store) Attempt(id string, attempt int) (*Record, error) {
+	var rec Record
+	var finished int64
+	var logOID string
+	var logSize int64
+	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+		exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
+		log_oid, log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
+		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
+		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
+		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &logOID, &logSize)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rec.RunID = id
+	rec.Attempt = attempt
+	rec.Finished = time.Unix(finished, 0).UTC()
+	if logOID != "" {
+		rec.Log = &lfs.Pointer{OID: logOID, Size: logSize}
+	}
+	rows, err := s.db.Query(`SELECT name, started, finished, exit, log_offset, log_size
+		FROM run_steps WHERE run_id = ? AND attempt = ? ORDER BY number`, id, attempt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var step StepResult
+		var started, stepFinished int64
+		if err := rows.Scan(&step.Name, &started, &stepFinished, &step.Exit,
+			&step.LogOffset, &step.LogSize); err != nil {
+			return nil, err
+		}
+		step.Started = time.Unix(0, started).UTC()
+		step.Finished = time.Unix(0, stepFinished).UTC()
+		rec.Steps = append(rec.Steps, step)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	arts, err := s.attemptArtifacts(id, attempt)
+	if err != nil {
+		return nil, err
+	}
+	rec.Artifacts = arts
+	return &rec, nil
+}
+
+// AttemptArtifacts lists one attempt's published files, oldest name first.
+func (s *Store) attemptArtifacts(id string, attempt int) ([]Artifact, error) {
+	rows, err := s.db.Query(`SELECT name, oid, size FROM run_attempt_artifacts
+		WHERE run_id = ? AND attempt = ? ORDER BY name`, id, attempt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Artifact
+	for rows.Next() {
+		var a Artifact
+		if err := rows.Scan(&a.Name, &a.OID, &a.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// NewestAttempt reads the newest stored attempt, or nil when the run has none.
+func (s *Store) NewestAttempt(id string) (*Record, error) {
+	var attempt sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MAX(attempt) FROM run_attempts WHERE run_id = ?`,
+		id).Scan(&attempt); err != nil {
+		return nil, err
+	}
+	if !attempt.Valid {
+		return nil, nil
+	}
+	return s.Attempt(id, int(attempt.Int64))
+}
+
 // LogRef is one attempt's log, as a pointer: the bytes live in the object store
 // under the id the runner computed.
 type LogRef struct {
@@ -925,12 +1254,10 @@ func (s *Store) RecordEnvironment(id, owner, osName, arch, image, imageFile, ima
 	return n > 0, err
 }
 
-// RecordAttestation mirrors who reported the attempt and in which commit, only
-// while this runner still holds the lease — the same rule logs and artifacts follow,
-// so an overtaken runner cannot leave a result behind. `pre-receive` has already
-// refused a record that names anybody but the pusher; this row only saves a reader the
-// walk to the branch. The payload, signature and fingerprint columns belong to an
-// earlier shape of this table and are written empty.
+// RecordAttestation mirrors who reported an attempt. It is the older, separate
+// mirror; RecordAttempt now writes the attestation in the same transaction as the
+// result. The payload, signature and fingerprint columns belong to an earlier shape
+// of this table and are written empty.
 func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`INSERT INTO run_attestations(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
 		SELECT id, attempts, ?, '', '', '', ?, ? FROM runs WHERE id = ? AND lease_owner = ? AND status = ?
@@ -945,8 +1272,8 @@ func (s *Store) RecordAttestation(id, owner string, a Attestation, now time.Time
 }
 
 // Attestation returns the newest attempt's attestation, or nil when the run was
-// finished without one. CommitID names the signed commit that carries the record:
-// that commit is the proof, and this row is what saves a reader walking to it.
+// finished without one. CommitID is set only for a record imported from an old
+// branch; a record stored in the database is the row itself.
 func (s *Store) Attestation(id string) (*Attestation, error) {
 	var a Attestation
 	var created int64
@@ -1199,15 +1526,12 @@ func (s *Store) Held(id, owner string) (bool, error) {
 	return n > 0, err
 }
 
-// RestoreFinished discards every finished run and rebuilds it from the records on
-// the metadata branch, which is what proves the finished half of this database is
-// derived rather than authoritative. Queued and leased runs are left alone: they
-// have no record because they have not happened, and that state is the queue's.
-//
-// A run recorded before records existed has no record and is dropped by the
-// rebuild. That is the same promise the issue index makes: git is the copy that
-// matters, and a row nothing can rebuild was never the durable one.
-func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
+// ImportLegacyRecords reads the run records still on the metadata branch and adds
+// any attempt the database does not already have. Records written since CI history
+// moved into the database are not on the branch, so this is idempotent and never
+// deletes or overwrites a newer result. `vole admin index rebuild` calls it so an
+// instance upgrading from the branch-based shape keeps its history.
+func (s *Store) ImportLegacyRecords(repos []*repo.Meta, ref string) (int, error) {
 	type found struct {
 		rec Record
 		m   *repo.Meta
@@ -1233,68 +1557,77 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 	}
 	defer tx.Rollback()
 
-	// In-flight runs are the queue's own state, not history: never clobber one.
-	inFlight := map[string]bool{}
-	rows, err := tx.Query(`SELECT id FROM runs WHERE status IN (?, ?)`, StatusQueued, StatusRunning)
-	if err != nil {
-		return 0, err
-	}
-	for rows.Next() {
-		var runID string
-		if err := rows.Scan(&runID); err != nil {
-			rows.Close()
+	imported := 0
+	for _, f := range all {
+		rec := f.rec
+		rec.Commit = ""
+		digest := recordDigest(rec)
+		logOID, logSize := "", int64(0)
+		if rec.Log != nil {
+			logOID, logSize = rec.Log.OID, rec.Log.Size
+		}
+		res, err := tx.Exec(`INSERT INTO run_attempts
+			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
+			 log_oid, log_size, digest, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			ON CONFLICT(run_id, attempt) DO NOTHING`,
+			rec.RunID, rec.Attempt, f.m.Name, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
+			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
+			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
+			logOID, logSize, digest, rec.Finished.Unix())
+		if err != nil {
 			return 0, err
 		}
-		inFlight[runID] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-
-	for _, stmt := range []string{
-		`DELETE FROM run_attestations WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
-		`DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
-		`DELETE FROM run_artifacts WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
-		`DELETE FROM run_labels WHERE run_id IN (SELECT id FROM runs WHERE status NOT IN ('queued','running'))`,
-		`DELETE FROM runs WHERE status NOT IN ('queued','running')`,
-	} {
-		if _, err := tx.Exec(stmt); err != nil {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			continue // the database already has this attempt
+		}
+		imported++
+		for i, step := range rec.Steps {
+			if _, err := tx.Exec(`INSERT INTO run_steps
+				(run_id, attempt, number, name, started, finished, exit, log_offset, log_size)
+				VALUES (?,?,?,?,?,?,?,?,?)`,
+				rec.RunID, rec.Attempt, i+1, step.Name, step.Started.UnixNano(),
+				step.Finished.UnixNano(), step.Exit, step.LogOffset, step.LogSize); err != nil {
+				return 0, err
+			}
+		}
+		for _, a := range rec.Artifacts {
+			if _, err := tx.Exec(`INSERT INTO run_attempt_artifacts
+				(run_id, attempt, name, oid, size) VALUES (?,?,?,?,?)`,
+				rec.RunID, rec.Attempt, a.Name, a.OID, a.Size); err != nil {
+				return 0, err
+			}
+		}
+		if rec.Log != nil {
+			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
+				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO NOTHING`,
+				rec.RunID, rec.Attempt, rec.Log.OID, rec.Log.Size, rec.Finished.Unix()); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO run_attestations
+			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
+			VALUES (?,?,?,'','','','',?) ON CONFLICT(run_id, attempt) DO NOTHING`,
+			rec.RunID, rec.Attempt, rec.Signer, rec.Finished.Unix()); err != nil {
 			return 0, err
 		}
 	}
 
+	// A fresh box restored from Git still needs a queue row for every run, so the
+	// page and the gate can find it. A run the database already knows is left
+	// alone: it may have a newer attempt than the legacy tree does.
 	newest := map[string]found{}
 	for _, f := range all {
-		if inFlight[f.rec.RunID] {
-			continue
-		}
 		if cur, ok := newest[f.rec.RunID]; !ok || f.rec.Attempt > cur.rec.Attempt {
 			newest[f.rec.RunID] = f
 		}
 	}
-	for _, f := range all {
-		if inFlight[f.rec.RunID] {
-			continue
-		}
-		if _, err := tx.Exec(`INSERT INTO run_attestations
-			(run_id, attempt, signer, fingerprint, payload, signature, commit_id, created)
-			VALUES (?,?,?,'','','',?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
-			signer = excluded.signer, commit_id = excluded.commit_id, created = excluded.created`,
-			f.rec.RunID, f.rec.Attempt, f.rec.Signer,
-			f.rec.Commit, f.rec.Finished.Unix()); err != nil {
-			return 0, err
-		}
-		if f.rec.Log != nil {
-			if _, err := tx.Exec(`INSERT INTO run_logs(run_id, attempt, oid, size, created)
-				VALUES (?,?,?,?,?) ON CONFLICT(run_id, attempt) DO UPDATE SET
-				oid = excluded.oid, size = excluded.size`,
-				f.rec.RunID, f.rec.Attempt, f.rec.Log.OID, f.rec.Log.Size, f.rec.Finished.Unix()); err != nil {
-				return 0, err
-			}
-		}
-	}
-	for runID, f := range newest {
+	for _, f := range newest {
 		rec := f.rec
 		branch, tag := "", ""
 		annotated := 0
@@ -1304,32 +1637,41 @@ func (s *Store) RestoreFinished(repos []*repo.Meta, ref string) (int, error) {
 		case strings.HasPrefix(rec.Ref, "refs/tags/"):
 			tag = strings.TrimPrefix(rec.Ref, "refs/tags/")
 		}
-		finished := rec.Finished.Unix()
 		logOID := ""
 		if rec.Log != nil {
 			logOID = rec.Log.OID
 		}
-		if _, err := tx.Exec(`INSERT INTO runs
+		res, err := tx.Exec(`INSERT INTO runs
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
 			 artifacts, release_artifacts, pages_path, status, attempts, lease_owner, lease_until,
 			 created, started, finished, exit_code, log, log_oid, os, arch,
 			 image, image_file, image_definition, image_sha, runtime, env)
-			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?,'{}')`,
-			runID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
+			VALUES (?,?,?,?,?,?,?,?,?,?,'[]',?,'[]','[]','',?,?,'',0,?,0,?,?,'',?,?,?,?,?,?,?,?,'{}')
+			ON CONFLICT(id) DO NOTHING`,
+			rec.RunID, f.m.Name, rec.Ref, branch, tag, annotated, rec.SHA, rec.Workflow,
 			rec.WorkflowSHA, rec.Job, rec.StepsSHA, StatusOf(rec.Exit), rec.Attempt,
-			finished, finished, rec.Exit, logOID, rec.OS, rec.Arch,
-			rec.Image, rec.ImageFile, "", rec.ImageSHA, rec.Runtime); err != nil {
+			rec.Finished.Unix(), rec.Finished.Unix(), rec.Exit, logOID, rec.OS, rec.Arch,
+			rec.Image, rec.ImageFile, "", rec.ImageSHA, rec.Runtime)
+		if err != nil {
 			return 0, err
 		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if inserted == 0 {
+			continue
+		}
 		for _, a := range rec.Artifacts {
-			if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size) VALUES (?,?,?,?)
-				ON CONFLICT(run_id, name) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
-				runID, a.Name, a.OID, a.Size); err != nil {
+			if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size)
+				VALUES (?,?,?,?) ON CONFLICT(run_id, name) DO UPDATE SET
+				oid = excluded.oid, size = excluded.size`,
+				rec.RunID, a.Name, a.OID, a.Size); err != nil {
 				return 0, err
 			}
 		}
 	}
-	return len(newest), tx.Commit()
+	return imported, tx.Commit()
 }
 
 func scanRun(row scannable) (*Run, error) {

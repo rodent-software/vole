@@ -44,7 +44,9 @@ const (
 	IssuesDir = "issues"
 	// RequestsDir is the change-request subtree.
 	RequestsDir = "requests"
-	// RunsDir is the machine-written run-record subtree.
+	// RunsDir is the legacy run-record subtree. New results live in data/runs.db;
+	// this directory stays accepted on an old branch so a clone or a cleanup push
+	// still validates.
 	RunsDir = "runs"
 	// ReleasesDir is the release-artifact subtree.
 	ReleasesDir = "releases"

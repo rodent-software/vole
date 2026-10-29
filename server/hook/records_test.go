@@ -21,7 +21,7 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// recordFixture is everything a record push needs: a repository, a roster, an ACL naming
+// recordFixture is everything a legacy record push needs: a repository, a roster, an ACL naming
 // one allowed runner, and a queue with a leased job to report on.
 type recordFixture struct {
 	t        *testing.T
@@ -178,156 +178,16 @@ func (f *recordFixture) preReceive(actor, old, new string) (int, string) {
 	return code, out.String()
 }
 
-func TestOnlyAnAllowedRunnerMayReportAResult(t *testing.T) {
-	t.Parallel()
+func TestRunRecordPushIsRefused(t *testing.T) {
 	f := newRecordFixture(t)
+	rec := f.record(f.run.Attempts, f.runnerID)
+	f.push(rec)
 
-	// The allowed runner reports its attempt: accepted, because it names the account
-	// that pushed it and describes the job it was leased.
-	old := f.push(f.record(1, f.runnerID))
-	if code, out := f.preReceive(f.runnerID, old, f.current); code != 0 {
-		t.Fatalf("an allowed runner's record was refused:\n%s", out)
-	}
-
-	// A writer who is not on the runners list cannot report at all, even with a record
-	// of its own making: whose build the host believes is the allowlist's question.
-	other := f.record(2, f.otherID)
-	old = f.push(other)
-	code, out := f.preReceive(f.otherID, old, f.current)
+	code, out := f.preReceive(f.runnerID, "", f.current)
 	if code == 0 {
-		t.Fatalf("a non-runner's record was accepted:\n%s", out)
+		t.Fatal("a run-record push was accepted; records belong in the database now")
 	}
-	if !strings.Contains(out, "not a runner") || !strings.Contains(out, "acl runners") {
-		t.Fatalf("the refusal should say who may report and how to allow them:\n%s", out)
-	}
-}
-
-// The record has to name the account that pushed it. That is the whole attribution rule
-// now — the same one an issue's author and an approval's owner follow — so a record
-// re-attributing itself to somebody else is refused at the boundary, and there is no
-// second mechanism to disagree with it later.
-func TestARecordCannotBeAttributedToAnotherAccount(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-
-	rec := f.record(1, f.otherID)
-	old := f.push(rec)
-	code, out := f.preReceive(f.runnerID, old, f.current)
-	if code == 0 {
-		t.Fatalf("a record naming another account was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "pushed it") {
-		t.Fatalf("the refusal should say who pushed it:\n%s", out)
-	}
-}
-
-// An unsigned record is now simply a record: attribution is the boundary's, and there is
-// no signature anywhere else in the system for it to be inconsistent with.
-func TestARecordNeedsNoSignature(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-	g := f.repo.Git()
-	files, err := f.record(1, f.runnerID).Files()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := git.WriteFlatTree(g, files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	commit, err := g.CommitTreeAs(tree, "", "runs: run "+f.run.ID+" attempt 1: success", "runner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.UpdateRef(metadata.Ref, commit); err != nil {
-		t.Fatal(err)
-	}
-	if code, out := f.preReceive(f.runnerID, "", commit); code != 0 {
-		t.Fatalf("an unsigned record was refused:\n%s", out)
-	}
-}
-
-func TestARecordIsAppendOnlyAtTheGate(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-	g := f.repo.Git()
-	f.push(f.record(1, f.runnerID))
-	oldTip := f.current
-
-	// Editing the record of an attempt is a rewrite of evidence.
-	files, err := g.FlatTree(f.current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := runs.RecordPath(f.run.ID, 1) + "/record.md"
-	// The edit has to change the blob: a record that says the same thing in the same
-	// bytes would be an empty commit, which git would refuse to make anyway.
-	files[path] = []byte(strings.Replace(string(files[path]), "exit: 0", "exit: 0\nnote: edited", 1))
-	tree, err := git.WriteFlatTree(g, files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited, err := g.CommitTreeAs(tree, f.current, "runs: an edit", "runner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, out := f.preReceive(f.runnerID, oldTip, edited)
-	if code == 0 {
-		t.Fatalf("an edited record was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "never rewritten or deleted") {
-		t.Fatalf("the refusal should say records are append-only:\n%s", out)
-	}
-}
-
-// The record has to describe the job the queue handed *that* account. Without this an
-// allowed runner could invent attempt 99 for a run that already finished and have the
-// next rebuild believe it.
-func TestARecordMustDescribeTheLeasedJob(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-	g := f.repo.Git()
-	rec := f.record(99, f.runnerID)
-	commit, err := runs.WriteRecord(g, metadata.Ref, rec, "runner", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.UpdateRef(metadata.Ref, commit); err != nil {
-		t.Fatal(err)
-	}
-	code, out := f.preReceive(f.runnerID, "", commit)
-	if code == 0 {
-		t.Fatalf("a record for another attempt was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "attempt") {
-		t.Fatalf("the refusal should name the attempt:\n%s", out)
-	}
-}
-
-// Retirement has to reach the runners list. The list is edited by hand and the
-// name stays in the ACL row after the account is retired, so membership alone
-// would let a revoked account keep reporting results — and keep leasing jobs,
-// which means executing repository code.
-func TestARetiredRunnerMayNotReportAResult(t *testing.T) {
-	t.Parallel()
-	f := newRecordFixture(t)
-
-	old := f.push(f.record(1, f.runnerID))
-	ident, err := identity.Open(f.usersDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ident.Close()
-	ident.AuditPath = filepath.Join(f.dir, "audit.log")
-	if _, err := ident.Retire(f.runnerID, "test"); err != nil {
-		t.Fatalf("retire: %v", err)
-	}
-
-	code, out := f.preReceive(f.runnerID, old, f.current)
-	if code == 0 {
-		t.Fatalf("a retired runner's record was accepted:\n%s", out)
-	}
-	if !strings.Contains(out, "not a runner") {
-		t.Fatalf("the refusal does not name the rule:\n%s", out)
+	if !strings.Contains(out, "stored in the instance database") {
+		t.Fatalf("the refusal does not name the new home:\n%s", out)
 	}
 }

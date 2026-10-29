@@ -9,7 +9,7 @@ import (
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/metadata"
+	"github.com/rodent-software/vole/core/lfs"
 	xssh "golang.org/x/crypto/ssh"
 )
 
@@ -22,19 +22,23 @@ import (
 //
 //	{"op":"lease"}                       -> {"run":{...}} or {}
 //	{"op":"heartbeat","run":"<id>"}      -> {"ok":true|false}
-//	{"op":"finish","run":"<id>"}         -> {"ok":true|false}
+//	{"op":"finish","run":"<id>","record":{...}} -> {"ok":true|false}
 //
-// A finish carries no result: the result is on the branch already. The runner
-// uploads its log and artifacts, commits the attempt's record under
-// `runs/<run id>/<attempt>/` together with any release pointers the build published,
-// pushes that once, and only then says it is done. `pre-receive` is what accepts or
-// refuses it, which is where the runner allowlist and the signature are checked; this
-// channel can only close the lease and mirror what the push already established.
-// Nothing here writes a result, so there is nothing here for the instance to vouch
-// for.
+// A finish carries the attempt's record: the runner uploads its log and artifacts,
+// then sends the record on this channel. The server checks that it names the
+// account that holds the lease, that it describes the job the queue handed out, and
+// that every log and artifact pointer exists in the object store. It then stores the
+// attempt and the run's result in one transaction. The record is not a git commit;
+// CI history is instance-local.
+//
+// A tagged build that publishes release artifacts still pushes the release pointers
+// to the metadata branch after the record is stored. Releases are product metadata,
+// not CI history.
 //
 // "ok":false means the lease is gone — another runner has the job — and the runner
-// must stop rather than report a result nobody will record.
+// must stop rather than report a result nobody will record. A retry of the same
+// record after a lost reply is answered "ok":true, because the bytes are already
+// stored and the attempt is append-only.
 
 const (
 	// eligibleFor is how long a session reuses its repository list. Access rules live
@@ -44,11 +48,11 @@ const (
 	// maxLeaseWait caps what a runner may ask for. The wait is a hint — the lease
 	// remains the database's decision — so all a long wait holds is one SSH channel.
 	maxLeaseWait = 60 * time.Second
-	// maxRunnerRequestBytes bounds one request line. A runner request is a few
-	// hundred bytes of JSON; the field a hostile client would grow is --repos, and
-	// each name in it is looked up against the instance's repositories. The bound
-	// is per line, so a long-lived runner is not limited in total.
-	maxRunnerRequestBytes = 1 << 20
+	// maxRunnerRequestBytes bounds one request line. A lease is small, but a finish
+	// carries the attempt's steps and artifact names, so the bound has room for a
+	// run at the artifact cap. It is per line, so a long-lived runner is not limited
+	// in total.
+	maxRunnerRequestBytes = 4 << 20
 )
 
 // errRequestTooLarge ends a runner session whose request line outgrew the bound.
@@ -97,6 +101,10 @@ type runnerRequest struct {
 	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
 	// run the job it was started for, not to wait for the next one.
 	Wait int `json:"wait,omitempty"`
+	// Record is the attempt's result, sent with finish. The runner no longer
+	// publishes it to Git: this channel is where the server receives it, checks it
+	// against the lease, and stores it.
+	Record *runs.Record `json:"record,omitempty"`
 }
 
 type runnerStep struct {
@@ -302,12 +310,9 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
 
 		case "finish":
-			// Nothing is created here. The runner's record is already on the branch,
-			// checked by `pre-receive`; this closes the lease and mirrors the record
-			// into the queue so a page or a gate needs no tree walk.
-			//
-			// The session goes idle either way: whether the finish is accepted or the
-			// lease was already taken away, this runner is no longer building anything.
+			// The result arrives here, not on the metadata branch. The record is
+			// checked against the lease and the job it claims to describe, then
+			// stored with the run's status in one transaction.
 			_ = cfg.Runs.SessionIdle(sessionID, time.Now().UTC())
 			run, err := cfg.Runs.Get(req.Run)
 			if err != nil {
@@ -318,98 +323,34 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf("no run %s", req.Run)})
 				continue
 			}
-			now := time.Now().UTC()
-			// The queue may already have given this job away: a runner whose lease was
-			// taken over is finishing an attempt somebody else owns.
-			held, err := cfg.Runs.Held(run.ID, owner)
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-				continue
-			}
-			if !held {
-				_ = enc.Encode(runnerReply{Op: "finish", OK: false})
-				continue
-			}
-			m, err := cfg.Repos.Open(run.Repo)
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf("cannot open %s: %v", run.Repo, err)})
-				continue
-			}
-			rec, err := runs.ReadRecord(m.Git(), metadata.Ref, run.ID)
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf("cannot read the record for %s: %v", run.ID, err)})
-				continue
-			}
-			switch {
-			case rec == nil:
+			if req.Record == nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf(
-					"no record for run %s on %s: a runner reports a result by pushing %s, and nothing is recorded without one",
-					run.ID, metadata.Ref, runs.RecordPath(run.ID, run.Attempts))})
+					"%s: this runner did not send a record; upgrade the runner and the server together", req.Run)})
 				continue
-			case rec.Attempt != run.Attempts:
+			}
+			if req.Record.Attempt != run.Attempts {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf(
-					"the record for %s is attempt %d but this runner holds attempt %d",
-					run.ID, rec.Attempt, run.Attempts)})
+					"%s: the record is attempt %d but this runner holds attempt %d",
+					req.Run, req.Record.Attempt, run.Attempts)})
 				continue
-			case rec.Signer != user:
+			}
+			if req.Record.Signer != owner {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: fmt.Sprintf(
-					"the record for %s was reported by another account; %s cannot finish it",
-					run.ID, user)})
+					"%s: the record names %s as the reporter, but %s reported it",
+					req.Run, req.Record.Signer, owner)})
 				continue
 			}
-			if len(rec.Artifacts) > 0 {
-				ok, err := cfg.Runs.RecordArtifacts(run.ID, owner, rec.Artifacts)
-				if err != nil {
-					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-					continue
-				}
-				if !ok {
-					_ = enc.Encode(runnerReply{Op: "finish", OK: false})
-					continue
-				}
-			}
-			if rec.Log != nil {
-				recorded, err := cfg.Runs.RecordLog(run.ID, owner, rec.Log.OID, rec.Log.Size, now)
-				if err != nil {
-					_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-					continue
-				}
-				if !recorded {
-					_ = enc.Encode(runnerReply{Op: "finish", OK: false})
-					continue
-				}
-			}
-			// The machine and container environment are claims from the record, mirrored
-			// under the same rule as the log and the artifacts: written only while this
-			// runner still holds the lease, so a runner that was overtaken leaves no claim
-			// behind.
-			if mirrored, err := cfg.Runs.RecordEnvironment(run.ID, owner, rec.OS, rec.Arch,
-				rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime); err != nil {
+			if err := checkRecordPointers(cfg.LFS, run.Repo, *req.Record); err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
-			} else if !mirrored {
-				_ = enc.Encode(runnerReply{Op: "finish", OK: false})
-				continue
 			}
-			attested, err := cfg.Runs.RecordAttestation(run.ID, owner, runs.Attestation{
-				Signer:   rec.Signer,
-				CommitID: rec.Commit,
-			}, now)
+			ok, err := cfg.Runs.RecordAttempt(run.ID, owner, *req.Record, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			}
-			if !attested {
-				_ = enc.Encode(runnerReply{Op: "finish", OK: false})
-				continue
-			}
-			ok, err := cfg.Runs.Finish(run.ID, owner, rec.Exit, now)
-			if err != nil {
-				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
-				continue
-			}
-			cfg.Log.Info("run finished", "user", user, "run", run.ID, "exit", rec.Exit,
-				"signer", rec.Signer, "commit", rec.Commit, "recorded", ok)
+			cfg.Log.Info("run finished", "user", user, "run", run.ID, "exit", req.Record.Exit,
+				"signer", req.Record.Signer, "recorded", ok)
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":
@@ -427,6 +368,37 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			_ = enc.Encode(runnerReply{Op: req.Op, Error: "unknown op"})
 		}
 	}
+}
+
+// checkRecordPointers refuses a record whose log or artifacts are not actually in
+// the object store. A push used to be checked for pointer hygiene at the boundary;
+// the finish channel is the boundary now.
+func checkRecordPointers(objects *lfs.Store, repoName string, rec runs.Record) error {
+	if rec.Log != nil {
+		if err := checkPointer(objects, repoName, *rec.Log); err != nil {
+			return fmt.Errorf("log: %w", err)
+		}
+	}
+	for _, a := range rec.Artifacts {
+		if err := checkPointer(objects, repoName, lfs.Pointer{OID: a.OID, Size: a.Size}); err != nil {
+			return fmt.Errorf("artifact %s: %w", a.Name, err)
+		}
+	}
+	return nil
+}
+
+func checkPointer(objects *lfs.Store, repoName string, p lfs.Pointer) error {
+	if objects == nil {
+		return fmt.Errorf("this instance has no object store for run outputs")
+	}
+	size, err := objects.Stat(repoName, p.OID)
+	if err != nil {
+		return fmt.Errorf("object %s is missing: %w", p.OID, err)
+	}
+	if size != p.Size {
+		return fmt.Errorf("object %s is %d bytes, pointer says %d", p.OID, size, p.Size)
+	}
+	return nil
 }
 
 // runnableRepos lists the repositories this account may execute jobs for.

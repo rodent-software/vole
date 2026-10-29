@@ -251,8 +251,8 @@ func TestCheckPushIsAppendOnly(t *testing.T) {
 	}
 
 	// Adding a step file to an attempt that already has a record would change what
-	// the signed record says without changing the signed commit. The attempt, not
-	// just record.md, is append-only.
+	// the record says without changing the record. The attempt, not just record.md,
+	// is append-only in the legacy format.
 	files, err = g.FlatTree(commit)
 	if err != nil {
 		t.Fatal(err)

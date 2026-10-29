@@ -20,9 +20,9 @@ import (
 	"time"
 )
 
-// Attestation is who reported a run and in which commit. It is the queue's mirror of
-// the record on the branch, not evidence in its own right: it exists so a page or a
-// gate needs no tree walk, and it can be rebuilt from the branch at any time.
+// Attestation is who reported a run and, for a record imported from an old branch,
+// the commit that carried it. In the current shape the attempt row is the record:
+// CommitID is empty for anything stored since the move and is kept for legacy data.
 type Attestation struct {
 	RunID    string
 	Attempt  int

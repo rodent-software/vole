@@ -58,17 +58,18 @@ auditable.
 | Data | Where it lives | Rebuildable? |
 |---|---|---|
 | Repositories | `data/repos/<name>.git` | It is the source |
-| Issues, requests, approvals, release pointers, CI records | The `vole` branch in each repository | It is the source |
+| Issues, requests, approvals, release pointers | The `vole` branch in each repository | It is the source |
+| CI records: finished attempts, steps, artifact pointers, and who reported them | `data/runs.db` | It is the source; back it up |
 | Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks, page-view counters | `data/users.db` | No; back it up |
 | Web/search index, including the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
-| CI queue, run index, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
+| CI queue, in-progress runs, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | LFS files, CI logs, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record; a privileged change that cannot be written there is refused |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
 
-Git holds the repository history. SQLite holds the account database, the CI queue,
-and generated indexes. Anything that can be rebuilt comes from Git or stored files.
-Anything that cannot be rebuilt is small and easy to back up.
+Git holds the repository history. SQLite holds the account database, the CI queue
+and records, and generated indexes. Anything that can be rebuilt comes from Git or
+stored files. Anything that cannot be rebuilt is small and easy to back up.
 
 The `vole` branch contains:
 
@@ -79,16 +80,20 @@ requests/<ulid>/request.md
 requests/<ulid>/comments/<ulid>.md
 requests/<ulid>/approvals/<account-name>.md
 releases/<tag>/<artifact>
-runs/<run-id>/<attempt>/record.md
-runs/<run-id>/<attempt>/log
-runs/<run-id>/<attempt>/steps/<n>.md
-runs/<run-id>/<attempt>/artifacts/<name>
 ```
 
-People write the issue and request files. Vole writes the run records and moves
-the head of a change request that follows a branch: post-receive derives the new
-head from the accepted ref and validates the request tree before committing it.
-Everything that is pushed is checked at the boundary.
+People write the issue and request files. Vole moves the head of a change request
+that follows a branch: post-receive derives the new head from the accepted ref and
+validates the request tree before committing it. A tagged build that publishes
+release artifacts writes those pointers the same way. Everything that is pushed is
+checked at the boundary.
+
+Run records are not on the branch. A runner sends its result over the authenticated
+SSH channel that leased the job, and the server stores it in `data/runs.db`; a clone
+or backup of a repository does not carry CI history. An instance upgraded from an
+older build may still have historical `runs/` files in its `vole` branch history;
+`vole admin index rebuild` imports them into the database, and new results never go
+there.
 
 ## Why these choices
 
