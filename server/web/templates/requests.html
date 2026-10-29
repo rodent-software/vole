@@ -101,7 +101,7 @@
 
 {{define "request_changes"}}
     <section>
-      <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="button secondary" href="/r/{{.Name}}/requests/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
+      <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="more" href="/r/{{.Name}}/requests/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
       {{if .FileCount}}
       <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .AlreadyMerged}} · merged into {{.Request.Base}}{{end}}</p>
       {{else if .AlreadyMerged}}
