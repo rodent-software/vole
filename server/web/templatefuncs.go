@@ -60,8 +60,8 @@ func (w *Web) templateFuncs() template.FuncMap {
 
 		// The file tree is recursive, so its context is built by a function:
 		// a template cannot construct the struct it passes back into itself.
-		"treeContext": treeContext,
-		"treeHref":    treeHref,
-		"pathjoin":    joinPath,
+		"treeContext":       treeContext,
+		"commitTreeContext": commitTreeContext,
+		"pathjoin":          joinPath,
 	}
 }

@@ -472,7 +472,7 @@ func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) st
 	files, _, _ := w.requestDiff(m, req)
 	for _, f := range files {
 		if f.NewPath == path || f.OldPath == path {
-			return reviewFilePath(f)
+			return diffFilePath(f)
 		}
 	}
 	return path

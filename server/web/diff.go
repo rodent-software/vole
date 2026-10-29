@@ -33,6 +33,19 @@ func (f diffFile) Label() string {
 	return f.OldPath
 }
 
+// pathspec is what git has to be told to print this file's patch. A rename needs
+// both of its paths: filtered to the destination alone, git reports what is left
+// as a new file and the rename is lost.
+func (f diffFile) pathspec() []string {
+	if f.OldPath != "" && f.OldPath != f.NewPath {
+		return []string{f.OldPath, f.NewPath}
+	}
+	if f.NewPath != "" {
+		return []string{f.NewPath}
+	}
+	return []string{f.OldPath}
+}
+
 type diffHunk struct {
 	Header string
 	Lines  []diffLine

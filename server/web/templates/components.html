@@ -32,11 +32,12 @@
 {{end}}
 {{end}}
 
-{{/* One tree for both browsers. A code row opens a blob and carries the file
-     icon for its language; a review row opens the file's diff and carries the
-     A/M/D/R mark instead. The context says which is which: Review empty means
-     the code browser. This template lives here because the code browser owns
-     the tree; request_files.html renders it with a Review id. */}}
+{{/* One tree for every browser. A code row opens a blob and carries the file
+     icon for its language; a changed-file row opens the file's diff and carries
+     the A/M/D/R mark instead. The context says which is which: with Review and
+     Commit both empty this is the code browser. This template lives here
+     because the code browser owns the tree; request_files.html and commit.html
+     render it with a change or a commit. */}}
 {{define "tree_nodes"}}
 <ul class="tree-list">
   {{range .Nodes}}
@@ -48,12 +49,12 @@
         <span class="tree-icon">{{icon "folder"}}</span>
         <span class="tree-name" title="{{.Path}}">{{.Name}}</span>
       </summary>
-      <div class="tree-children">{{template "tree_nodes" (treeContext $.Name $.Ref $.Review .Children)}}</div>
+      <div class="tree-children">{{template "tree_nodes" ($.Branch .Children)}}</div>
     </details>
     {{else}}
-    {{$href := treeHref $.Name $.Ref $.Review .Path}}
-    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="{{$href}}" hx-get="{{$href}}" hx-target="{{if $.Review}}#review-main{{else}}#code-main{{end}}" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
-      {{if $.Review}}<span class="review-mark" data-status="{{.Status}}">{{.Status}}</span>{{else}}<span class="tree-icon {{fileclass .Name}}">{{icon (fileicon .Name)}}</span>{{end}}
+    {{$href := $.Href .Path}}
+    <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="{{$href}}" hx-get="{{$href}}" hx-target="{{if $.Diff}}#review-main{{else}}#code-main{{end}}" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
+      {{if $.Diff}}<span class="review-mark" data-status="{{.Status}}">{{.Status}}</span>{{else}}<span class="tree-icon {{fileclass .Name}}">{{icon (fileicon .Name)}}</span>{{end}}
       <span class="tree-name">{{.Name}}</span>
     </a>
     {{end}}

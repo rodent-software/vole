@@ -1,12 +1,18 @@
 {{/* The diff component, used by the commit view, the compare view and the change
      request Files tab. Go computes the parse and the summary (diff.go); this is
-     only the table, including the inline review-comment row and its notes. */}}
+     only the table, including the inline review-comment row and its notes. Each
+     file's header carries the file's own counts, so a pane that shows one file
+     needs no separate summary line above it; the total line is for the multi-file
+     diff a compare renders. */}}
 {{define "diff"}}
-<div class="diffsum muted">{{len .Files}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</div>
+{{if ne (len .Files) 1}}<div class="diffsum muted">{{len .Files}} file{{if ne (len .Files) 1}}s{{end}} changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .Truncated}} · showing the first 512 KiB{{end}}</div>{{end}}
 {{range .Files}}
 {{$file := .}}
 <section class="diff"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
-  <h3><span class="path">{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}} <span class="label">binary</span>{{end}}</h3>
+  <h3>
+    <span class="path">{{if and .OldPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
+    <span class="diffstat">{{if and $.Truncated (eq (len $.Files) 1)}}<span class="muted">showing the first 512 KiB</span>{{end}}{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
+  </h3>
   {{if .Binary}}
   <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
   {{end}}

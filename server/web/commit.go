@@ -1,8 +1,10 @@
 package web
 
-// Commit pages: metadata plus the patch the commit introduced. This is the view
-// a reviewer needs before approving anything, and it is read-only like the rest
-// of the web — the review itself is a git artifact, not a web session.
+// Commit pages: a commit's metadata above a tree of the files it touched, and
+// the diff of the one file that is open. A broad commit is reviewed file by
+// file, because rendering every patch at once turns one page load into every
+// blob the commit touched. This is read-only like the rest of the web — the
+// review itself is a git artifact, not a web session.
 
 import (
 	"net/http"
@@ -10,11 +12,40 @@ import (
 	"github.com/rodent-software/vole/core/git"
 )
 
-// diffCap bounds what a single view renders. A patch is parsed in memory and
+// diffCap bounds what one file's view renders. A patch is parsed in memory and
 // shown in full; a generated 50 MiB diff is not a review, so it is cut and
 // labelled as cut.
 const diffCap = 512 << 10
 
+// commitView is the commit page: the metadata, the changed-file tree, and the
+// pane the selected file's diff renders in.
+type commitView struct {
+	Page
+	Name           string
+	Commit         git.Commit
+	Body           string
+	Parents        []string
+	FileCount      int
+	FilesTruncated bool
+	Tree           []*treeNode
+	Main           commitMainView
+}
+
+// commitMainView is the diff pane, both as the page's main column and as the
+// HTMX fragment a tree click swaps in.
+type commitMainView struct {
+	Path      string
+	Files     []diffFile
+	Added     int
+	Removed   int
+	Truncated bool
+	// A commit page is read-only, so a diff line has nowhere to attach a review
+	// comment; the diff component reads this and draws no comment control.
+	LineCommentURL string
+}
+
+// CommitView renders one commit, opening the first file it touched. A path
+// deep-links one file, and tree clicks fetch only the diff pane over HTMX.
 func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -31,39 +62,95 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	patch, truncated, err := g.ShowPatch(sha, diffCap)
+	// The tree is built from the names alone: reading every file's hunks to find
+	// out which files the commit touched is what makes a commit page expensive.
+	changes, err := g.ShowNameStatus(sha)
 	if err != nil {
 		w.serverError(rw, r, "cannot read that commit: "+err.Error())
 		return
 	}
-	body, _ := g.CommitBody(sha)
-	files := parseDiff(patch)
-	added, removed := diffSummary(files)
-	parents, _ := g.CommitParents(sha)
+	files := changedFiles(changes)
+	truncated := false
+	if len(files) > maxTreeFiles {
+		files = files[:maxTreeFiles]
+		truncated = true
+	}
 
-	w.render(rw, "commit", struct {
-		Page
-		Name           string
-		Commit         git.Commit
-		Body           string
-		Files          []diffFile
-		Added          int
-		Removed        int
-		Truncated      bool
-		Parents        []string
-		LineCommentURL string
-	}{
-		Page:    w.page(r, m.Name+" · "+log[0].Subject),
-		Name:    m.Name,
-		Commit:  log[0],
-		Body:    body,
-		Files:   files,
-		Added:   added,
-		Removed: removed,
-		// A cut patch and a patch with nothing in it look the same to a parser;
-		// the flag is what tells the reader which one they have.
-		Truncated:      truncated,
+	selected := r.PathValue("path")
+	if selected == "" && len(files) > 0 {
+		selected = diffFilePath(files[0])
+	}
+	chosen := -1
+	for i := range files {
+		if diffFilePath(files[i]) == selected {
+			chosen = i
+			break
+		}
+	}
+	if selected != "" && chosen < 0 {
+		w.notFound(rw, r)
+		return
+	}
+	main, err := commitDiff(g, sha, selected, files, chosen)
+	if err != nil {
+		w.serverError(rw, r, "cannot read that commit: "+err.Error())
+		return
+	}
+	if htmxRequest(r) {
+		w.render(rw, "commit_main", main, 0)
+		return
+	}
+	body, _ := g.CommitBody(sha)
+	parents, _ := g.CommitParents(sha)
+	w.render(rw, "commit", commitView{
+		Page:           w.page(r, m.Name+" · "+log[0].Subject),
+		Name:           m.Name,
+		Commit:         log[0],
+		Body:           body,
 		Parents:        parents,
-		LineCommentURL: "",
+		FileCount:      len(files),
+		FilesTruncated: truncated,
+		Tree:           buildReviewTree(files, selected),
+		Main:           main,
 	}, 0)
+}
+
+// commitDiff reads the patch of the one file being shown, and only that file's.
+func commitDiff(g *git.Repo, sha, selected string, files []diffFile, chosen int) (commitMainView, error) {
+	main := commitMainView{Path: selected}
+	if chosen < 0 {
+		return main, nil
+	}
+	f := files[chosen]
+	patch, truncated, err := g.ShowPatchPath(sha, f.pathspec(), diffCap)
+	if err != nil {
+		return main, err
+	}
+	main.Truncated = truncated
+	for _, p := range parseDiff(patch) {
+		if diffFilePath(p) == selected {
+			main.Files = []diffFile{p}
+			break
+		}
+	}
+	if main.Files == nil {
+		// A patch git printed nothing for (a mode change, or a cut that stopped
+		// before this file) still belongs in the pane: the tree lists it, so the
+		// pane can never pretend it is not there.
+		f.Language = prismLanguage(f.Label())
+		main.Files = []diffFile{f}
+	}
+	main.Added, main.Removed = diffSummary(main.Files)
+	return main, nil
+}
+
+// changedFiles turns a commit's name-status lines into the rows the tree and the
+// pane need: the same shape a parsed diff produces, so the status mark and the
+// file's label are derived the same way whichever read built them.
+func changedFiles(changes []git.PathChange) []diffFile {
+	files := make([]diffFile, 0, len(changes))
+	for _, c := range changes {
+		files = append(files, diffFile{OldPath: c.Old, NewPath: c.New})
+	}
+	return files
 }

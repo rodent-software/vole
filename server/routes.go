@@ -122,6 +122,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/commits/{ref}/{path...}", w.FileHistory)
 	mux.HandleFunc("GET /r/{name}/blame/{ref}/{path...}", w.Blame)
 	mux.HandleFunc("GET /r/{name}/commit/{sha}", w.CommitView)
+	mux.HandleFunc("GET /r/{name}/commit/{sha}/{path...}", w.CommitView)
 
 	// Issues: the list and detail pages, then the writes that replace a section
 	// of the detail page rather than navigating.

@@ -19,9 +19,9 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// reviewFilePath is the path a changed file is known by in the review tree.
+// diffFilePath is the path a changed file is known by in a changed-file tree.
 // Deleted files only have their old path; everything else uses the new one.
-func reviewFilePath(f diffFile) string {
+func diffFilePath(f diffFile) string {
 	if f.NewPath != "" {
 		return f.NewPath
 	}
@@ -53,7 +53,7 @@ func reviewFileStatus(f diffFile) string {
 func buildReviewTree(files []diffFile, active string) []*treeNode {
 	root := &treeNode{Type: "tree"}
 	for _, f := range files {
-		path := reviewFilePath(f)
+		path := diffFilePath(f)
 		if path == "" {
 			continue
 		}
@@ -128,11 +128,11 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 
 	selected := r.PathValue("path")
 	if selected == "" && len(files) > 0 {
-		selected = reviewFilePath(files[0])
+		selected = diffFilePath(files[0])
 	}
 	var chosen *diffFile
 	for i := range files {
-		if reviewFilePath(files[i]) == selected {
+		if diffFilePath(files[i]) == selected {
 			chosen = &files[i]
 			break
 		}
@@ -144,7 +144,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 
 	active := ""
 	if chosen != nil {
-		active = reviewFilePath(*chosen)
+		active = diffFilePath(*chosen)
 	}
 	main := reviewMainView{
 		Name:           m.Name,

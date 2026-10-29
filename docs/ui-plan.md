@@ -115,7 +115,8 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — a README's relative links and images resolve against the document's own
   directory and open on the code surface, so the same README works from the
   overview and from the code browser
-- done — commit history, commit view, parent links, diff
+- done — commit history, commit view, parent links, and a diff per changed file
+  in the same file-tree-and-pane layout as a change's Files tab
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
 - done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen
 - done — releases list/detail, artifacts, archives
@@ -300,15 +301,18 @@ are read together. Four files hold what more than one surface uses: `chrome.html
 (shell, global bar, repository header, error page), `components.html` (token
 input, commit list, file tree, pager), `diff.html`, and `role-picker.html`. All
 templates share one namespace, so a fragment name is prefixed with its surface
-(`issue_labels`, `code_main`, `review_main`); a fragment both surfaces render
-keeps the shared name (`comment_thread`, `comment_card`).
+(`issue_labels`, `code_main`, `review_main`, `commit_main`); a fragment both
+surfaces render keeps the shared name (`comment_thread`, `comment_card`).
 
-The file tree is one widget for both browsers. The code browser and a change's
-Files tab pass the same tree nodes through `treeContext`, and
-`treeHref` decides whether a row opens a blob at a ref or the file's diff in a
-change. The pager is likewise one control for issues, change requests, and the
-instance feed: the handler supplies the URLs, the label, and (for HTMX) the
-fragment to swap.
+The file tree is one widget for all three browsers. The code browser, a change's
+Files tab and a commit page pass the same tree nodes through `treeContext` or
+`commitTreeContext`, and `treeView.Href` decides whether a row opens a blob at a
+ref, the file's diff in a change, or the file's diff in a commit. A commit is the
+same shape as the Files tab because it answers the same question one file at a
+time: the tree is built from `git show --name-status`, a single row's patch is
+read on demand, and only the pane is swapped when a row is opened. The pager is
+likewise one control for issues, change requests, and the instance feed: the
+handler supplies the URLs, the label, and (for HTMX) the fragment to swap.
 
 Static assets are served from `/static/` and embedded in the binary at build
 time; nothing is loaded from a CDN and no template inlines CSS or JS. The passkey

@@ -1,5 +1,7 @@
-{{/* Commit history for a ref, and one commit with its patch. The code browser
-     links here; commit.go and the Commits handler render these. */}}
+{{/* Commit history for a ref, and one commit with the files it touched. The code
+     browser links here; commit.go and the Commits handler render these. A commit
+     opens one file's diff at a time, in the same tree-and-pane shape as a
+     change's Files tab, so a broad commit does not render every patch at once. */}}
 {{define "commits"}}
 {{template "header" .}}
 {{template "repohead" (nav .Name "code" .CanAdmin .CloneURL .SSHURL .Site)}}
@@ -28,6 +30,30 @@
   </div>
 </div>
 {{if and .Body (ne .Body .Commit.Subject)}}<pre>{{.Body}}</pre>{{end}}
-{{template "diff" .}}
+<div class="code-browser review-browser">
+  <aside class="file-tree review-tree" id="review-tree" aria-label="Changed files">
+    <div class="tree-head">
+      <span>{{icon "file"}}Changes</span>
+      <span class="muted">{{.FileCount}} changed</span>
+    </div>
+    {{if .Tree}}
+    <div class="tree-scroll">{{template "tree_nodes" (commitTreeContext .Name .Commit.SHA .Tree)}}</div>
+    {{if .FilesTruncated}}<p class="tree-note">Showing the first 4,000 files.</p>{{end}}
+    {{else}}
+    <p class="tree-empty muted">This commit changed no files.</p>
+    {{end}}
+  </aside>
+  {{template "commit_main" .Main}}
+</div>
 {{template "footer" .}}
+{{end}}
+
+{{define "commit_main"}}
+<section id="review-main" class="review-main" data-path="{{.Path}}">
+  {{if .Files}}
+  {{template "diff" .}}
+  {{else}}
+  <p class="muted">This commit changed no files against its parent.</p>
+  {{end}}
+</section>
 {{end}}

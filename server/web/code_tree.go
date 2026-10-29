@@ -32,13 +32,15 @@ type treeNode struct {
 // cannot build a struct literal, so this carries the repository, the ref and the
 // change down the recursion.
 //
-// One context serves both trees because they are the same widget: the code
-// browser writes Review empty, and a change's Files tab names the request, which
-// is all the difference between "open this blob" and "open this changed file".
+// One context serves every tree because they are the same widget: the code
+// browser leaves Review and Commit empty, a change's Files tab names the request,
+// and a commit page names the commit. That field is all the difference between
+// "open this blob" and "open this changed file".
 type treeView struct {
 	Name   string
 	Ref    string
 	Review string
+	Commit string
 	Nodes  []*treeNode
 }
 
@@ -46,14 +48,35 @@ func treeContext(name, ref, review string, nodes []*treeNode) treeView {
 	return treeView{Name: name, Ref: ref, Review: review, Nodes: nodes}
 }
 
-// treeHref is where a row points: a blob at this ref, or the file's diff inside
-// the change whose id is Review. The tree and the pane it swaps share it so a
-// link and its hx-get can never disagree.
-func treeHref(name, ref, review, path string) string {
-	if review != "" {
-		return "/r/" + name + "/requests/" + review + "/files/" + pathURL(path)
+// commitTreeContext is the tree of the files one commit touched. A row opens that
+// file's diff in the commit's own pane rather than a blob at the commit.
+func commitTreeContext(name, commit string, nodes []*treeNode) treeView {
+	return treeView{Name: name, Commit: commit, Nodes: nodes}
+}
+
+// Branch re-roots the same tree one level down. The recursive template passes its
+// own context back so a child row keeps the repository and the change it belongs
+// to instead of rebuilding them from a subset of the fields.
+func (t treeView) Branch(nodes []*treeNode) treeView {
+	t.Nodes = nodes
+	return t
+}
+
+// Diff reports whether the rows are changed files rather than repository blobs: a
+// review or a commit opens a diff pane and marks each row with its change status.
+func (t treeView) Diff() bool { return t.Review != "" || t.Commit != "" }
+
+// Href is where a row points: a blob at this ref, the file's diff inside the
+// change whose id is Review, or the file's diff inside a commit. The tree and the
+// pane it swaps share it so a link and its hx-get can never disagree.
+func (t treeView) Href(path string) string {
+	switch {
+	case t.Review != "":
+		return "/r/" + t.Name + "/requests/" + t.Review + "/files/" + pathURL(path)
+	case t.Commit != "":
+		return "/r/" + t.Name + "/commit/" + t.Commit + "/" + pathURL(path)
 	}
-	return "/r/" + name + "/blob/" + url.PathEscape(ref) + "/" + pathURL(path)
+	return "/r/" + t.Name + "/blob/" + url.PathEscape(t.Ref) + "/" + pathURL(path)
 }
 
 // buildFileTree flattens the repository's blobs and folds them back into the

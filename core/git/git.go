@@ -1139,16 +1139,81 @@ func (r *Repo) Diff(rangeOrFrom, to string, maxBytes int) (string, bool, error) 
 	return string(out), len(out) == maxBytes, nil
 }
 
-// ShowPatch is the patch of one commit against its parent (or the empty tree for
-// a root commit). `git show` gets that case right, which is why it is used here
-// instead of assembling a range by hand.
-func (r *Repo) ShowPatch(rev string, maxBytes int) (string, bool, error) {
-	out, errs, err := r.runHead(maxBytes,
-		"show", "--format=", "--patch", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3", rev)
+// ShowPatchPath is a commit's patch against its parent (or the empty tree for a
+// root commit), limited to the paths given. `git show` gets the root case right,
+// which is why it is used here instead of assembling a range by hand.
+//
+// It is what a per-file commit view reads, so opening a broad commit costs the
+// hunks of one file rather than the whole diff. A rename needs both of its paths
+// named: filtered to the destination alone, git reports what is left as a new
+// file, and the view would lose the rename.
+func (r *Repo) ShowPatchPath(rev string, paths []string, maxBytes int) (string, bool, error) {
+	args := []string{"show", "--format=", "--patch", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3", rev, "--"}
+	args = append(args, paths...)
+	out, errs, err := r.runHead(maxBytes, args...)
 	if err != nil {
-		return "", false, fmt.Errorf("show %s: %w: %s", rev, err, errs)
+		return "", false, fmt.Errorf("show %s (%s): %w: %s", rev, strings.Join(paths, " "), err, errs)
 	}
 	return string(out), len(out) == maxBytes, nil
+}
+
+// PathChange is one path a commit touched, as git's name-status reports it. Old
+// is the path before the commit and New is the path after it, so Old is empty for
+// a file the commit added and New is empty for a deletion. They differ only for a
+// rename or a copy, and the patch for such a path is complete only when git is
+// told both.
+//
+// Status is git's single letter: A added, M modified, D deleted, R renamed,
+// C copied, T type changed.
+type PathChange struct {
+	Status string
+	Old    string
+	New    string
+}
+
+// ShowNameStatus lists the paths one commit touched without generating its
+// patch. It is the cheap index a per-file viewer renders first, so the cost of
+// opening a commit grows with the number of files it touched, not with the size
+// of their diffs.
+//
+// The output is read NUL-separated because git otherwise quotes a path holding a
+// quote, a tab or a non-ASCII byte, and these paths are what the view builds
+// links and pathspecs from.
+func (r *Repo) ShowNameStatus(rev string) ([]PathChange, error) {
+	out, errs, err := r.run(nil, "show", "--format=", "--name-status", "--no-color", "--find-renames", "-z", rev)
+	if err != nil {
+		return nil, fmt.Errorf("show --name-status %s: %w: %s", rev, err, errs)
+	}
+	fields := strings.Split(string(out), "\x00")
+	changes := make([]PathChange, 0, len(fields)/2)
+	for i := 0; i < len(fields); {
+		status := strings.TrimSpace(fields[i])
+		i++
+		if status == "" {
+			continue
+		}
+		if i >= len(fields) {
+			break
+		}
+		first := fields[i]
+		i++
+		c := PathChange{Status: status[:1], Old: first, New: first}
+		if c.Status == "R" || c.Status == "C" {
+			if i >= len(fields) {
+				break
+			}
+			c.New = fields[i]
+			i++
+		}
+		switch c.Status {
+		case "A":
+			c.Old = ""
+		case "D":
+			c.New = ""
+		}
+		changes = append(changes, c)
+	}
+	return changes, nil
 }
 
 // CommitBody is a commit's full message, for the commit page.
