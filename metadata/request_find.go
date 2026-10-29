@@ -42,10 +42,15 @@ func FindRequest(g *git.Repo, id string) (*Request, error) {
 
 // CurrentApprovals counts the approvals that still name the request's current
 // head and base. An approval of an older head is history, not a vote.
-func (r *Request) CurrentApprovals() int {
+func (r *Request) CurrentApprovals() int { return r.CurrentApprovalsBy(nil) }
+
+// CurrentApprovalsBy is CurrentApprovals with the eligibility rule the gate and the
+// page use: an approval counts only while its author is still an active account
+// that maintains the repository.
+func (r *Request) CurrentApprovalsBy(eligible func(string) bool) int {
 	n := 0
 	for _, a := range r.Approvals {
-		if a.Head == r.Head && a.Base == r.Base {
+		if a.Head == r.Head && a.Base == r.Base && (eligible == nil || eligible(a.Principal)) {
 			n++
 		}
 	}

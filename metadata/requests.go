@@ -31,6 +31,7 @@ import (
 
 	"github.com/rodent-software/vole/core/git"
 	voleid "github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/internal/format"
 )
 
 const (
@@ -481,6 +482,33 @@ type Merge struct {
 	Approvers []string
 }
 
+// TreeMismatchError is a pushed merge commit whose parents name a request but whose
+// tree carries something else. It is separate from "no match" because the refusal
+// has to say what is wrong: the commit has the shape of a landing without being one.
+type TreeMismatchError struct {
+	Request   *Request
+	NewTip    string
+	Expected  string
+	Actual    string
+	Conflicts []string
+}
+
+func (e *TreeMismatchError) Error() string {
+	if len(e.Conflicts) > 0 {
+		return fmt.Sprintf(
+			"the merge commit %s resolves conflicts between %s and change request %s (head %s) that "+
+				"nobody reviewed. Push the branch, resolve the conflicts there, and get the new head "+
+				"approved and tested",
+			format.SHA(e.NewTip), e.Request.Base, e.Request.ID, format.SHA(e.Request.Head))
+	}
+	return fmt.Sprintf(
+		"the merge commit %s does not carry the result of merging %s into this branch: "+
+			"its tree is %s, but the merge of change request %s (head %s) is %s. "+
+			"A merge may not add content nobody approved; push the branch and merge it with Vole instead",
+		format.SHA(e.NewTip), e.Request.Base, format.SHA(e.Actual), e.Request.ID,
+		format.SHA(e.Request.Head), format.SHA(e.Expected))
+}
+
 // FindApprovedMatch reports whether a push to a protected branch is authorised by
 // an approved request.
 //
@@ -506,7 +534,7 @@ func FindApprovedMatch(g *git.Repo, list []*Request, req ApprovalRequirement) (*
 		switch {
 		case r.Head == req.NewTip:
 			matches = true
-		case req.OldTip != "" && req.OldTip != git.ZeroSHA:
+		case req.OldTip != "" && req.OldTip != git.ZeroSHA && g != nil:
 			parents, err := g.CommitParents(req.NewTip)
 			if err != nil {
 				nearest = err
@@ -515,6 +543,36 @@ func FindApprovedMatch(g *git.Repo, list []*Request, req ApprovalRequirement) (*
 			if len(parents) == 2 {
 				matches = (parents[0] == req.OldTip && parents[1] == r.Head) ||
 					(parents[1] == req.OldTip && parents[0] == r.Head)
+			}
+			if matches {
+				// Parents alone are not enough: "merge, then push" could carry a tree
+				// nobody approved. A landing merge must be exactly the merge of the
+				// reviewed head and the branch tip.
+				expected, conflicts, err := g.MergeTree(req.OldTip, r.Head)
+				if err != nil {
+					nearest = err
+					continue
+				}
+				if len(conflicts) > 0 {
+					// A conflict has no clean merge to compare against. Refuse it and
+					// let the author push a new head rather than accepting a resolution
+					// the server did not review.
+					nearest = &TreeMismatchError{
+						Request: r, NewTip: req.NewTip, Conflicts: conflicts,
+					}
+					continue
+				}
+				actual, err := g.TreeOf(req.NewTip)
+				if err != nil {
+					nearest = err
+					continue
+				}
+				if actual != expected {
+					nearest = &TreeMismatchError{
+						Request: r, NewTip: req.NewTip, Expected: expected, Actual: actual,
+					}
+					continue
+				}
 			}
 		}
 		if !matches {

@@ -281,7 +281,17 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);`); err != nil {
+CREATE INDEX IF NOT EXISTS runner_sessions_seen ON runner_sessions(last_seen);
+-- auto_merges is a merger's request to land a change as soon as it is ready. It is
+-- not history: losing the row costs one click, and every landing still runs the
+-- full gate, so a stale row can never land something the rules no longer allow.
+CREATE TABLE IF NOT EXISTS auto_merges (
+  repo    TEXT NOT NULL,
+  request TEXT NOT NULL,
+  actor   TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (repo, request)
+);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -430,6 +440,7 @@ func (s *Store) RenameRepo(oldName, newName string) error {
 		`UPDATE ref_cursors SET repo = ? WHERE repo = ?`,
 		`UPDATE runner_sessions SET repo = ? WHERE repo = ?`,
 		`UPDATE ci_approvals SET repo = ? WHERE repo = ?`,
+		`UPDATE auto_merges SET repo = ? WHERE repo = ?`,
 	} {
 		if _, err := tx.Exec(stmt, newName, oldName); err != nil {
 			return err
@@ -713,6 +724,38 @@ func (s *Store) CIAllowed(repo, ref, sha string) (bool, error) {
 	return true, nil
 }
 
+// CIAllowedAny reports whether any maintainer allowed this exact commit, on any
+// ref. A pinned head can outlive the contributor branch it was pushed from; the
+// allow record is the durable statement that this code was approved to run.
+func (s *Store) CIAllowedAny(repo, sha string) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM ci_approvals WHERE repo=? AND sha=? LIMIT 1`,
+		repo, sha).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("runs: read ci approval: %w", err)
+	}
+	return true, nil
+}
+
+// CIApprover returns the account that allowed this exact ref and commit, when one
+// did. The combined result derived from a contributor tip reuses that decision, and
+// the audit record names both sides.
+func (s *Store) CIApprover(repo, ref, sha string) (string, bool, error) {
+	var approver string
+	err := s.db.QueryRow(`SELECT approver FROM ci_approvals WHERE repo=? AND ref=? AND sha=?`,
+		repo, ref, sha).Scan(&approver)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("runs: read ci approval: %w", err)
+	}
+	return approver, true, nil
+}
+
 // ForgetRepo drops everything a deleted repository left in the queue: its ref
 // cursors, and the runs that were queued or leased for it. Those can never be
 // leased again (the repository is not in any runner's list) and have no record,
@@ -733,6 +776,9 @@ func (s *Store) ForgetRepo(repo string) error {
 		return err
 	}
 	if _, err := s.db.Exec(`DELETE FROM ci_approvals WHERE repo = ?`, repo); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM auto_merges WHERE repo = ?`, repo); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM ref_cursors WHERE repo = ?`, repo)
@@ -1121,7 +1167,7 @@ func (s *Store) Get(id string) (*Run, error) {
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
 		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, log, `+logOIDExpr+`, os, arch, image, image_file, image_definition, image_sha, runtime, env
-		FROM runs WHERE repo = ? AND sha = ? AND ref LIKE 'refs/heads/%' ORDER BY created`, repo, sha)
+		FROM runs WHERE repo = ? AND sha = ? AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%') ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
 	}
@@ -1140,6 +1186,78 @@ func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
 
 // Key identifies a run within a commit.
 func Key(workflow, job string) string { return workflow + "\x00" + job }
+
+// AutoMerge is one merger's request to land a change as soon as its combined result
+// is green. It records who asked, because that account is the one the landing runs
+// as and whose permission is rechecked when the branch finally moves.
+type AutoMerge struct {
+	Repo    string
+	Request string
+	Actor   string
+	Created time.Time
+}
+
+// ArmAutoMerge records that actor wants request landed when it is ready. Arming
+// twice keeps the first intent: the actor is the person who asked first, and the
+// page shows the same state either way.
+func (s *Store) ArmAutoMerge(repo, request, actor string, now time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO auto_merges(repo, request, actor, created) VALUES (?,?,?,?)
+		ON CONFLICT(repo, request) DO NOTHING`, repo, request, actor, now.Unix())
+	return err
+}
+
+// DisarmAutoMerge forgets one intent. It is a no-op when there was none.
+func (s *Store) DisarmAutoMerge(repo, request string) error {
+	_, err := s.db.Exec(`DELETE FROM auto_merges WHERE repo = ? AND request = ?`, repo, request)
+	return err
+}
+
+// AutoMerges lists every armed request. The worker rechecks each one against the
+// current repository and approvals, so a row is a hint to look, not an authorisation.
+func (s *Store) AutoMerges() ([]AutoMerge, error) {
+	rows, err := s.db.Query(`SELECT repo, request, actor, created FROM auto_merges ORDER BY created, repo, request`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AutoMerge
+	for rows.Next() {
+		var a AutoMerge
+		var created int64
+		if err := rows.Scan(&a.Repo, &a.Request, &a.Actor, &created); err != nil {
+			return nil, err
+		}
+		a.Created = time.Unix(created, 0).UTC()
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AutoMerge returns one armed intent, or nil when the request is not armed.
+func (s *Store) AutoMerge(repo, request string) (*AutoMerge, error) {
+	var a AutoMerge
+	var created int64
+	err := s.db.QueryRow(`SELECT repo, request, actor, created FROM auto_merges
+		WHERE repo = ? AND request = ?`, repo, request).Scan(&a.Repo, &a.Request, &a.Actor, &created)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.Created = time.Unix(created, 0).UTC()
+	return &a, nil
+}
+
+// HasPending reports whether a commit still has a queued or running job. Candidate
+// refs are deleted only after this is false: the runner fetches the commit by id,
+// and a ref removed underneath a queued job turns it into a failure.
+func (s *Store) HasPending(repo, sha string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs WHERE repo = ? AND sha = ? AND status IN (?, ?)`,
+		repo, sha, StatusQueued, StatusRunning).Scan(&n)
+	return n > 0, err
+}
 
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {

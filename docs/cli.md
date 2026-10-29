@@ -178,6 +178,7 @@ vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
 vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change approve <id> [--as <account>]
+vole change merge <id>
 vole change close <id>
 vole change reopen <id>
 ```
@@ -192,6 +193,11 @@ pins the request to that commit instead. `--base <branch>` on `update` retargets
 open request, which is how a stacked request moves onto `main` after the branch
 below it lands; approvals named the old base and stop counting. See
 [Change requests](change-requests.md).
+
+`change merge` lands the request. When the combined result is still building it
+prints that the request will merge when the result passes, which is the same
+"merge when ready" a click on the page arms. `change show` prints the combined
+result and whether the landing is ready.
 
 ## Releases
 

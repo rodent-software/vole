@@ -275,3 +275,25 @@ func TestParseRejectsBadRoles(t *testing.T) {
 		t.Fatal("expected error for unknown entry role")
 	}
 }
+
+// A combined result derived from a contributor head is still untrusted code. The
+// runner's cache namespace has to treat it as the contributor's, or that build could
+// seed the cache a protected branch uses.
+func TestTrustNamespaceFollowsAContributorCandidate(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"refs/heads/main":                                     "direct",
+		"refs/heads/feature":                                  "direct",
+		"refs/tags/v1.0.0":                                    "direct",
+		"refs/heads/contrib/alice/fix":                        "contrib-alice",
+		"refs/vole/candidates/REQ/main-abc":                   "direct",
+		"refs/vole/candidates/contrib/alice/REQ/main-abc-def": "contrib-alice",
+		"refs/vole/candidates/contrib/alice":                  "direct",
+		"refs/vole/candidates/contrib/alice/":                 "contrib-alice",
+	}
+	for ref, want := range cases {
+		if got := TrustNamespace(ref); got != want {
+			t.Errorf("TrustNamespace(%q) = %q, want %q", ref, got, want)
+		}
+	}
+}

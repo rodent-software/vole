@@ -219,8 +219,9 @@ The cache lives under `--dir/cache`, keyed by repository, trust, and image:
 `<dir>/cache/<repo>/<direct|contrib>/<image>`. The parts matter. A cache is shared
 mutable state: a repository never sees another's, and a contributor branch gets its
 own namespace, so a branch nobody has vouched for cannot seed the cache a protected
-branch builds into. The image is part of the key so a cache built with one
-toolchain is not consumed by another.
+branch builds into. A combined result derived from a contributor branch belongs to
+that contributor's namespace for the same reason. The image is part of the key so a
+cache built with one toolchain is not consumed by another.
 
 Namespaces are evicted whole and least-recently-written first, so a cache is never
 left half-deleted — a Go module cache missing one file is a checksum error deep in

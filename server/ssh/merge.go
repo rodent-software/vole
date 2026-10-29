@@ -58,7 +58,41 @@ func (s *Server) serveChangeMerge(ch xssh.Channel, argv []string, user, remote s
 		Role: a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user)),
 		Runs: func() (*runs.Store, error) { return s.cfg.Runs, nil },
 	}
-	res, err := landing.Land(gate, id, user, time.Now().UTC())
+	now := time.Now().UTC()
+	// Ask the same plan the page does. If the combined result is still building, a
+	// CLI merge becomes the same "merge when ready" wait rather than an error the
+	// caller has to come back and retry.
+	plan, err := landing.Prepare(gate, id, user, now)
+	if err != nil {
+		fmt.Fprintf(ch, "vole: %v\n", err)
+		return 1
+	}
+	if len(plan.Conflicts) > 0 {
+		fmt.Fprintf(ch, "vole: %s does not merge into %s: %s conflict. Resolve it on the branch and push again\n",
+			format.SHA(plan.Head), plan.Base, strings.Join(plan.Conflicts, ", "))
+		return 1
+	}
+	if plan.Blocked != "" {
+		fmt.Fprintf(ch, "vole: %s\n", plan.Blocked)
+		return 1
+	}
+	if !plan.Ready {
+		if plan.Pending || len(plan.Gaps) == 0 {
+			if s.cfg.Runs == nil {
+				fmt.Fprint(ch, "vole: this instance has no CI queue, so the combined result cannot be tested\n")
+				return 1
+			}
+			if err := s.cfg.Runs.ArmAutoMerge(name, id, user, now); err != nil {
+				fmt.Fprintf(ch, "vole: cannot arm merge: %v\n", err)
+				return 1
+			}
+			fmt.Fprintf(ch, "merging %s into %s when the combined result passes\n", id, plan.Base)
+			return 0
+		}
+		fmt.Fprintf(ch, "vole: the combined result failed:\n    %s\n", strings.Join(plan.Gaps, "\n    "))
+		return 1
+	}
+	res, err := landing.Land(gate, id, user, now)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: %v\n", err)
 		return 1

@@ -156,6 +156,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 	}
 	wp.AllowCI = s.allowContributorCI
+	wp.EnsureCandidate = s.ensureCandidateForWeb
 	wp.RenameRepo = inst.RenameRepo
 	wp.DeleteRepo = inst.DeleteRepo
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
@@ -177,6 +178,8 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	go s.watchRoster(s.ctx)
 	go s.watchSpool(s.ctx)
 	go s.watchRefs(s.ctx)
+	go s.watchCandidates(s.ctx)
+	go s.watchAutoMerges(s.ctx)
 	go s.watchLeases(s.ctx)
 	// An instance that stored objects before they were scoped by repository needs its
 	// links, and nobody reads an upgrade note. This is idempotent and deletes nothing.

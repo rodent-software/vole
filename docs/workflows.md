@@ -50,6 +50,20 @@ When a push starts a job, Vole remembers the exact commit, the exact workflow
 file, and the exact image definition. Editing any of them later does not change a
 job that is already queued.
 
+## Combined results
+
+A change request that cannot fast-forward needs a merge commit before it can land.
+Vole builds that merge and runs the jobs that apply to the base branch against it,
+so the tree that lands is the tree that was tested. The run is queued automatically
+when the head is pushed, and again when the base moves for a request that is under
+review or waiting to merge. It uses the workflow files at the merge, so a workflow
+change on the base applies to the landing, and it does not deploy the repository's
+site.
+
+A combined result derived from a contributor branch is untrusted code. It runs only
+after a maintainer allowed that exact head, and it uses the contributor's cache
+namespace rather than the one a protected branch builds into.
+
 ## Images
 
 A job can name a registry image directly:

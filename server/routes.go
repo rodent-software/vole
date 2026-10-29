@@ -153,6 +153,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/requests/{id}/comment-form", w.RequestCommentForm)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/approve", w.ApproveRequest)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/merge", w.MergeRequest)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/merge/cancel", w.CancelMerge)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/comments", w.AddRequestComment)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/edit", w.EditRequestComment)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/comments/{comment}/delete", w.DeleteRequestComment)

@@ -327,6 +327,27 @@ func ContributorRefName(ref string) (name string, ok bool) {
 	return rest[:i], true
 }
 
+// CandidateRoot is the server-only namespace a combined result is published under.
+// It lives here rather than in forge/landing so the runner can read the trust of a
+// ref without importing the landing rules.
+const CandidateRoot = "refs/vole/candidates/"
+
+// TrustNamespace names the cache namespace a run's ref belongs to. A contributor
+// branch and a combined result derived from one are both untrusted code, and a
+// cache is shared mutable state: they may not seed the cache a protected branch
+// builds into. Everything else is direct.
+func TrustNamespace(ref string) string {
+	if name, ok := ContributorRefName(ref); ok {
+		return "contrib-" + name
+	}
+	if rest, ok := strings.CutPrefix(ref, CandidateRoot+"contrib/"); ok {
+		if i := strings.IndexByte(rest, '/'); i > 0 {
+			return "contrib-" + rest[:i]
+		}
+	}
+	return "direct"
+}
+
 // CanDiscuss covers filing issues and commenting. The Contribute role may do
 // this without being able to move a shared branch.
 func (a *ACL) CanDiscuss(user string) bool { return a.RoleFor(user).AtLeast(Contribute) }

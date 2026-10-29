@@ -126,11 +126,55 @@ its issues open.
 
 ## How approvals work
 
-A protected branch only accepts an update if the new tip is the approved commit,
-or a merge of that commit with the current branch. That is why "merge, then push"
-works, but adding an extra commit after approval does not. Because a request follows
-its branch, pushing that extra commit moves the request's head and leaves the old
-approval naming a commit that is no longer the head.
+A protected branch only accepts an update that carries the reviewed head. When
+nothing else has landed, the update is the head itself. When the branch has moved,
+Vole builds the merge, tests that, and lands the commit it tested.
+
+The approval names the base branch and the head, not the commit the base currently
+points at. A base move therefore retests the combined result but does not invalidate
+the approval: nobody has to rebase or re-approve just because something else landed
+first.
+
+Adding a commit to the branch after approval still does not carry the old approval.
+The request follows its branch, so the push moves its head and the approval names a
+commit that is no longer the head.
+
+"Merge, then push" is accepted only when the pushed merge commit has the tree a
+clean merge of the branch tip and the reviewed head would produce, and the combined
+result has passed. A merge commit with extra content, or with conflicts resolved by
+hand, is refused: it is content nobody reviewed under that approval. The **Merge**
+button and `vole change merge` are the supported path.
+
+## The combined result
+
+For a landing that needs a merge commit, Vole builds it and runs the repository's
+workflows against that tree. A combined result is tested when a head is pushed, and
+again when the base moves if the request is under review or already waiting to
+merge. The server looks at open requests on a short interval, so a burst of
+work-in-progress pushes settles on the head that is actually there before a run is
+queued.
+
+The combined result uses the workflow files at the merge, so a workflow change on
+the base applies to the landing. It is a normal run for the base branch, but it does
+not deploy the repository's site. A combined result derived from a contributor
+branch is still untrusted code: it runs only after that exact head was allowed, and
+it uses the contributor's cache namespace.
+
+The request page shows one status:
+
+- **Passed with the latest main** — Merge lands immediately.
+- **Testing the merge with the latest main** — Merge becomes **Merge when ready**
+  and lands as soon as the run passes.
+- **The combined result failed** — the runs name the job. Pushing a fix starts a new
+  review, because the head changes.
+- **Conflicts with the latest main** — resolve them on the branch; the server does
+  not invent a resolution.
+
+**Merge when ready** survives the base moving. It stops when the head changes, the
+request closes, the actor loses merge permission, or the request conflicts. Every
+landing re-checks the approvals, the actor's permission, and the combined result at
+the moment the branch moves. `vole change merge` does the same thing from the
+terminal, and `vole change show` prints the combined result and whether it is ready.
 
 An approval can also be recorded from the request page in the browser when the
 signed-in account has maintain access. The approver is the session's account name, not
@@ -164,6 +208,7 @@ Together they show:
 
 - the changes compared with the branch it would merge into,
 - CI checks for the head commit,
+- the combined result that would land, and whether it has passed,
 - how many approvals are required and who approved which commit,
 - whether the branch still merges cleanly.
 

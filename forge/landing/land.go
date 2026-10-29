@@ -29,11 +29,32 @@ type Plan struct {
 	Base   string
 	OldTip string
 	Head   string
-	// NewTip is the commit that would land: Head for a fast-forward, a merge commit
-	// otherwise. Empty when the plan cannot land.
+	// NewTip is the commit that would land: Head for a fast-forward, the published
+	// combined result otherwise. Empty when the plan cannot land.
 	NewTip      string
 	FastForward bool
 	MergeCommit bool
+	// CandidateRef is the server-only ref holding NewTip when a merge is needed.
+	// Empty for a fast-forward, which lands the head itself.
+	CandidateRef string
+	// Blocked is why the approval half of the gate would refuse this landing. It is
+	// reported rather than returned as an error so the page can show the combined
+	// result even before approvals arrive.
+	Blocked string
+	// Gaps are the required jobs that have not passed for NewTip. A plan with gaps
+	// is still useful: it says what CI is doing, not that the request is invalid.
+	Gaps []string
+	// Pending is true when every gap is a wait (queued or running) rather than a
+	// failure. It is what the page uses to offer "Merge when ready" instead of
+	// reporting a red result.
+	Pending bool
+	// Checks is true when a workflow applies to the landing tree. It separates
+	// "every required job passed" from "no workflow applies", which need different
+	// words on a page and in `change show`.
+	Checks bool
+	// Ready is true when Land would move the ref now: approvals satisfied (or not
+	// required) and every required job green for the commit that lands.
+	Ready bool
 	// AlreadyLanded is true when Head is already in OldTip: there is no ref to move,
 	// only the record to write. It is what a retry finds after a landing whose
 	// metadata write failed, and what a request landed by a push looks like.
@@ -91,6 +112,13 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 			return plan, fmt.Errorf(
 				"%s does not merge into %s: %s conflict. Resolve it on the branch and push again",
 				format.SHA(plan.Head), plan.Base, strings.Join(plan.Conflicts, ", "))
+		}
+		if plan.Blocked != "" {
+			return plan, errors.New(plan.Blocked)
+		}
+		if len(plan.Gaps) > 0 {
+			return plan, fmt.Errorf("checks have not passed for %s:\n    %s",
+				format.SHA(plan.NewTip), strings.Join(plan.Gaps, "\n    "))
 		}
 		if plan.AlreadyLanded {
 			if plan.Request.State == "merged" && plan.Request.MergedHead != "" {
@@ -176,6 +204,9 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	} else if landed {
 		plan.AlreadyLanded = true
 		plan.NewTip = oldTip
+		// There is nothing left to test: the commit is in the branch. Land only has
+		// the record to write, and a caller that armed a merge must not wait forever.
+		plan.Ready = true
 		return plan, nil
 	}
 
@@ -187,7 +218,10 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 		// The commit that passed CI is the commit that lands.
 		plan.FastForward = true
 	} else {
-		tree, conflicts, err := g.Repo.MergeTree(oldTip, head)
+		// Publish the combined result before asking about it: the gate reads the
+		// candidate ref, and the runner needs the ref to fetch the commit. A
+		// conflict is a refusal, not a resolution; the branch has to change.
+		cand, conflicts, err := EnsureCandidate(g.Repo, req, oldTip, head)
 		if err != nil {
 			return plan, err
 		}
@@ -196,22 +230,41 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 			plan.NewTip = ""
 			return plan, nil
 		}
-		commit, err := g.Repo.CommitMergeTree(tree, []string{oldTip, head},
-			fmt.Sprintf("Merge change request %s: %s", req.ID, req.Title), actor)
+		plan.MergeCommit = true
+		plan.NewTip = cand.SHA
+		plan.CandidateRef = cand.Ref
+	}
+
+	// The approval half of the gate is asked separately from the checks so the page
+	// can show "testing the combined result" instead of treating a queued run as a
+	// refusal.
+	needsApproval := g.RequiresApprovals(branch) && !g.Admin()
+	if needsApproval {
+		merge, refusal, err := g.Approve(branch, plan.NewTip, oldTip)
 		if err != nil {
 			return plan, err
 		}
-		plan.MergeCommit = true
-		plan.NewTip = commit
+		plan.Approval = merge
+		plan.Blocked = refusal
 	}
-
-	// The same question the hook would have asked of a push of this commit.
-	merge, err := g.Check(branch, plan.NewTip, oldTip)
-	if err != nil {
-		plan.NewTip = ""
-		return plan, err
+	// The commit whose checks count is the one that lands: the candidate for a
+	// merge, the head for a fast-forward. Even an unapproved request gets this, so
+	// the page can show the combined result before anybody approves.
+	if needsApproval && g.ACL.RequiresChecks() {
+		plan.Checks, err = HasRequiredChecks(g.Repo, plan.NewTip, branch)
+		if err != nil {
+			return plan, err
+		}
+		if plan.Checks {
+			gaps, pending, err := g.CheckSummary(plan.NewTip, branch)
+			if err != nil {
+				return plan, err
+			}
+			plan.Gaps = gaps
+			plan.Pending = pending
+		}
 	}
-	plan.Approval = merge
+	plan.Ready = len(plan.Conflicts) == 0 && plan.Blocked == "" && len(plan.Gaps) == 0
 	return plan, nil
 }
 

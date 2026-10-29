@@ -12,6 +12,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -476,6 +478,10 @@ func (w *Web) landGate(m *repo.Meta, acl *access.ACL, actor string) landing.Gate
 // `vole change merge` runs, through the same gate the pre-receive hook applies to a
 // push. The branch moves here, so without that call this handler would be the
 // easiest way to land an unapproved change.
+//
+// When the combined result is still building, the click is not thrown away: it arms
+// the request to land as soon as the result is green. Every landing still runs the
+// full gate, so an arm is a wait, not an authorisation.
 func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
@@ -496,17 +502,57 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "this change is not open", http.StatusBadRequest)
 		return
 	}
-	_, err = landing.Land(w.landGate(m, ctx.ACL, ctx.Name), id, ctx.Name, time.Now().UTC())
+	now := time.Now().UTC()
+	gate := w.landGate(m, ctx.ACL, ctx.Name)
+
+	// Publishing and queueing here makes the click useful even when the reconciler
+	// has not seen this head yet. A failure is not fatal: Prepare below reports the
+	// real state, and the background pass will try again.
+	if w.EnsureCandidate != nil {
+		if err := w.EnsureCandidate(m.Name, id); err != nil && w.Logger != nil {
+			w.Logger("web: cannot prepare the combined result for %s: %v", id, err)
+		}
+	}
+
+	plan, err := landing.Prepare(gate, id, ctx.Name, now)
 	if err != nil {
+		w.mergeRefused(rw, r, m, req, err.Error())
+		return
+	}
+	if len(plan.Conflicts) > 0 {
+		w.mergeRefused(rw, r, m, req, fmt.Sprintf(
+			"%s does not merge into %s: %s conflict. Resolve it on the branch and push again",
+			format.SHA(plan.Head), plan.Base, strings.Join(plan.Conflicts, ", ")))
+		return
+	}
+	if plan.Blocked != "" {
+		w.mergeRefused(rw, r, m, req, plan.Blocked)
+		return
+	}
+	if !plan.Ready {
+		if plan.Pending || len(plan.Gaps) == 0 {
+			w.armMerge(rw, r, m, req, ctx.Name, now, "Merging when the combined result passes.")
+			return
+		}
+		w.mergeRefused(rw, r, m, req, "The combined result failed:\n    "+strings.Join(plan.Gaps, "\n    "))
+		return
+	}
+
+	_, err = landing.Land(gate, id, ctx.Name, now)
+	if err != nil {
+		// A base move between the plan and the landing is the expected race. If the
+		// new plan is merely pending, arm instead of making the reader click again.
+		if next, perr := landing.Prepare(gate, id, ctx.Name, time.Now().UTC()); perr == nil &&
+			len(next.Conflicts) == 0 && next.Blocked == "" && !next.Ready &&
+			(next.Pending || len(next.Gaps) == 0) {
+			w.armMerge(rw, r, m, req, ctx.Name, now, "The latest base moved, so Vole is testing the new combination. It will land when that passes.")
+			return
+		}
 		// The refusal is the answer, so it is shown as written: it names the missing
 		// approval, the failing check, or the conflicting path. It is shown *on the
 		// page* rather than as bare text, so the reader keeps the conflict block and
 		// the diff that explain it.
-		if htmxRequest(r) {
-			w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", err.Error()), 0)
-			return
-		}
-		w.renderRequestPage(rw, r, err.Error(), http.StatusConflict)
+		w.mergeRefused(rw, r, m, req, err.Error())
 		return
 	}
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
@@ -516,6 +562,62 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 	// reader arriving: it is what makes a one-off celebration possible without
 	// replaying it on every visit, reload or shared link.
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"?merged=1", http.StatusSeeOther)
+}
+
+// armMerge records "merge when ready" and answers the click. The intent is a wait,
+// not an authorisation: the worker re-runs the whole gate before it moves a ref.
+func (w *Web) armMerge(rw http.ResponseWriter, r *http.Request, m *repo.Meta, req *metadata.Request, actor string, now time.Time, notice string) {
+	if w.Runs == nil {
+		w.mergeRefused(rw, r, m, req, "this instance has no CI queue, so the combined result cannot be tested here")
+		return
+	}
+	if err := w.Runs.ArmAutoMerge(m.Name, req.ID, actor, now); err != nil {
+		w.serverError(rw, r, "cannot arm merge: "+err.Error())
+		return
+	}
+	w.audit("web.request.merge_when_ready", actor, m.Name, req.ID)
+	if htmxRequest(r) {
+		view := w.requestSidebarWithLanding(r, m, req, "", "")
+		view.Notice = notice
+		w.render(rw, "request_sidebar", view, 0)
+		return
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+req.ID+"?merging=1", http.StatusSeeOther)
+}
+
+// CancelMerge turns off merge-when-ready. It cannot cancel a landing that already
+// happened: the row is gone by then, and the redirect shows the merged page.
+func (w *Web) CancelMerge(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	if !ctx.canMergeChange() {
+		w.refuse(rw, r, "you do not have permission to merge here")
+		return
+	}
+	m := ctx.Repo
+	id := r.PathValue("id")
+	if w.Runs == nil {
+		http.Error(rw, "this instance has no CI queue", http.StatusBadRequest)
+		return
+	}
+	if err := w.Runs.DisarmAutoMerge(m.Name, id); err != nil {
+		w.serverError(rw, r, "cannot cancel merge-when-ready: "+err.Error())
+		return
+	}
+	w.audit("web.request.merge_cancel", ctx.Name, m.Name, id)
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
+// mergeRefused renders a refusal where the reader can see the review, the conflict
+// block and the controls that explain it.
+func (w *Web) mergeRefused(rw http.ResponseWriter, r *http.Request, m *repo.Meta, req *metadata.Request, msg string) {
+	if htmxRequest(r) {
+		w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", msg), 0)
+		return
+	}
+	w.renderRequestPage(rw, r, msg, http.StatusConflict)
 }
 
 // closesField splits the closes input: spaces, commas and newlines all work, because

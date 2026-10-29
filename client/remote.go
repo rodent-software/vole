@@ -261,6 +261,24 @@ func (a *Actor) Page(kind, id, anchor string) string {
 	return u
 }
 
+// ChangeStatus asks the instance whether the combined result for a change request
+// has been tested. It answers one line per fact ("combined: ...", "merge: ..."),
+// which the show command prints as it received them.
+func ChangeStatus(gitDir, remote, id string) (string, error) {
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return "", err
+	}
+	if RepoNameFromPath(path) == "" {
+		return "", fmt.Errorf("%s does not name a repository", remote)
+	}
+	out, err := RunSSH(host, port, "vole-change-status "+path+" "+id)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // MergeChange asks the instance to land a change request, and returns the server's
 // one-line answer.
 //

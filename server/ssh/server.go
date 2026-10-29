@@ -392,6 +392,20 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveChangeMerge(ch, argv, user, remote))
 		return
 	}
+	// `vole change show` asks the instance about the combined result; the clone has
+	// the commits but not the approvals or run results that answer it.
+	if len(argv) >= 1 && argv[0] == "vole-change-status" {
+		release, ok := s.acquireGitProcess(gitProcessWait)
+		if !ok {
+			s.cfg.Log.Warn("ssh: no git process slot for a status", "user", user)
+			refuse("the server is busy running other git commands; try again shortly")
+			return
+		}
+		defer release()
+		req.Reply(true, nil)
+		exit(ch, s.serveChangeStatus(ch, argv, user, remote))
+		return
+	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
@@ -433,7 +447,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner and vole-change-merge are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge and vole-change-status are available")
 		return
 	}
 	verb := argv[0]

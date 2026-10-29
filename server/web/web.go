@@ -46,6 +46,10 @@ type Web struct {
 	// AllowCI is the server's queue-side operation: record a maintainer's approval
 	// for one contributor tip and enqueue it. The web owns the form and ACL check.
 	AllowCI func(repo, ref, sha, approver string) error
+	// EnsureCandidate publishes and queues the combined result for a request. The
+	// merge handler calls it before arming so the first look does not wait for the
+	// reconciler, and so a Merge click is useful even before the next tick.
+	EnsureCandidate func(repo, request string) error
 	// RenameRepo and DeleteRepo are the instance operations that also move the
 	// index, queue, LFS namespace, and locks. The web owns the form and ACL check.
 	// DeleteRepo takes the account so the deletion is recorded against it.

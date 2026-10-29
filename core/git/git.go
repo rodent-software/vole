@@ -188,6 +188,17 @@ func (r *Repo) RevParseAny(rev string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// TreeOf resolves a revision to the tree it names. It is how a merge commit is
+// compared with the tree a clean merge of its parents would produce, without
+// reading either tree into memory.
+func (r *Repo) TreeOf(rev string) (string, error) {
+	out, errs, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev+"^{tree}")
+	if err != nil {
+		return "", fmt.Errorf("rev-parse %q^{tree}: %w: %s", rev, err, errs)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func (r *Repo) Exists() bool {
 	st, err := os.Stat(r.Dir)
 	return err == nil && st.IsDir()

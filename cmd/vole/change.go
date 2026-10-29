@@ -338,6 +338,13 @@ func cmdChange(args []string) error {
 		if line := client.MergeLine(c, r); line != "" {
 			fmt.Printf("merge:   %s\n", line)
 		}
+		if status, err := client.ChangeStatus(c.Repo.Dir, c.Remote, r.ID); err == nil {
+			for _, line := range strings.Split(status, "\n") {
+				if line = strings.TrimSpace(line); line != "" {
+					fmt.Println(line)
+				}
+			}
+		}
 		if len(r.Approvals) == 0 {
 			fmt.Printf("approved: (none)\n")
 		}

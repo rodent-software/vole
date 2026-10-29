@@ -2,13 +2,15 @@ package ci
 
 import "testing"
 
-func TestValidRefOnlyAcceptsBranchesAndTags(t *testing.T) {
+func TestValidRefOnlyAcceptsBranchesTagsAndCombinedResults(t *testing.T) {
 	t.Parallel()
 	for _, ok := range []string{
 		"refs/heads/main",
 		"refs/heads/feature/one",
 		"refs/heads/contrib/alice/patch",
 		"refs/tags/v1.0.0",
+		"refs/vole/candidates/01M5JR2JK29KKMAA1T9MDNTR01/main-abc",
+		"refs/vole/candidates/contrib/alice/01M5JR2JK29KKMAA1T9MDNTR01/main-abc",
 	} {
 		if !ValidRef(ok) {
 			t.Fatalf("ValidRef(%q) = false", ok)
@@ -35,6 +37,9 @@ func TestValidRefOnlyAcceptsBranchesAndTags(t *testing.T) {
 		"refs/heads/a.lock",
 		"refs/heads/a.",
 		"refs/tags/a@{1}",
+		"refs/vole/acl",
+		"refs/vole/candidates/",
+		"refs/vole/candidates/../main",
 	} {
 		if ValidRef(bad) {
 			t.Fatalf("ValidRef(%q) = true", bad)

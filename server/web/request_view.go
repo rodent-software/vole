@@ -128,12 +128,29 @@ type requestSidebarView struct {
 	// is narrowed to the viewer's own namespace for a contributor.
 	BaseOptions []branchOption
 	HeadOptions []branchOption
-	// CanMerge is the merge control: true only when the gate would accept the
-	// landing now, so the button never offers something the handler would refuse.
+	// CanMerge is the merge control: true when the caller may merge and the gate
+	// would accept the request's approvals. The button also covers "merge when
+	// ready", so a combined result that is still running does not hide it.
 	CanMerge bool
+	// MergePending is true when the only thing between the request and a landing is
+	// a combined result that is queued or running.
+	MergePending bool
+	// MergeArmed is true when a merger asked for the request to land as soon as the
+	// combined result passes.
+	MergeArmed bool
 	// MergeBlocked is the gate's reason when the caller may merge in principle but
-	// the request is not ready (missing approval, failing check, conflict).
-	MergeBlocked  string
+	// the request cannot land (missing approval, failing check, conflict).
+	MergeBlocked string
+	// CombinedNeeded is true when landing needs a merge commit, so there is a tree
+	// that only exists as a combined result.
+	CombinedNeeded bool
+	// CombinedSHA is that commit and CombinedRuns are the newest runs recorded for
+	// it. CombinedState is passed, testing, failed or conflict.
+	CombinedSHA   string
+	CombinedRuns  []*runs.Run
+	CombinedState string
+	// Notice is a non-error message a write wants beside the controls.
+	Notice        string
 	CanDiscuss    bool
 	ContributorCI *requestCI
 	Error         string
@@ -227,20 +244,86 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
 	// approvals, checks and conflicts.
-	var mergeable bool
+	var mergeable, mergePending, mergeArmed bool
 	var mergeBlocked string
-	if req.Open() && canMerge(acl, who) {
-		// Prepare is what Land runs, so the control and the write agree about
-		// approvals, checks and conflicts. A conflict is already called out with its
-		// paths in the Review section, so it does not repeat a sentence here.
+	var combinedNeeded bool
+	var combinedSHA, combinedState string
+	var combinedRuns []*runs.Run
+	showPlan := canMerge(acl, who) ||
+		(acl != nil && acl.RequiresChecks() && acl.IsProtected("refs/heads/"+req.Base))
+	if req.Open() && showPlan {
+		// Prepare publishes the combined result when one is needed. It is a derived
+		// ref, not review state, so it is safe to make on a read; the reconciler
+		// does the same work in the background.
 		plan, err := landing.Prepare(w.landGate(m, acl, who), req.ID, who, time.Now().UTC())
 		switch {
 		case err != nil:
-			mergeBlocked = err.Error()
-		case len(plan.Conflicts) > 0:
-			mergeBlocked = "" // the Review section already names the paths
-		default:
-			mergeable = true
+			if canMerge(acl, who) {
+				mergeBlocked = err.Error()
+			}
+		case plan != nil:
+			combinedNeeded = plan.MergeCommit && plan.Checks
+			combinedSHA = plan.NewTip
+			switch {
+			case len(plan.Conflicts) > 0:
+				combinedState = "conflict"
+			case !plan.MergeCommit:
+				combinedState = ""
+			case !plan.Checks:
+				combinedState = "passed"
+			case len(plan.Gaps) == 0:
+				combinedState = "passed"
+			case plan.Pending:
+				combinedState = "testing"
+			default:
+				combinedState = "failed"
+			}
+			if w.Runs != nil && plan.NewTip != "" && plan.MergeCommit {
+				if res, err := w.Runs.ForSHA(m.Name, plan.NewTip); err == nil {
+					for _, run := range res {
+						combinedRuns = append(combinedRuns, run)
+					}
+					sort.Slice(combinedRuns, func(i, j int) bool {
+						if combinedRuns[i].Workflow != combinedRuns[j].Workflow {
+							return combinedRuns[i].Workflow < combinedRuns[j].Workflow
+						}
+						return combinedRuns[i].Job < combinedRuns[j].Job
+					})
+				}
+			}
+			if canMerge(acl, who) {
+				switch {
+				case plan.Blocked != "":
+					mergeBlocked = plan.Blocked
+				case len(plan.Conflicts) > 0:
+					mergeBlocked = "" // the Review section already names the paths
+				default:
+					mergeable = true
+					if !plan.Ready {
+						if plan.Pending || len(plan.Gaps) == 0 {
+							mergePending = true
+						} else {
+							mergeBlocked = "The combined result failed. " +
+								"The runs below name the job; pushing a fix starts a new review."
+						}
+					}
+				}
+			}
+			// Someone is looking at this request, so a missing combined result is
+			// work worth queueing even before the first approval. This is the
+			// "recently viewed" half of the base-move rule; the reconciler handles
+			// the head push. Anonymous and read-only viewers do not get to spend
+			// runner time by loading a page.
+			if plan.MergeCommit && len(plan.Gaps) > 0 && w.EnsureCandidate != nil && w.canDiscuss(r, acl) {
+				if err := w.EnsureCandidate(m.Name, req.ID); err != nil && w.Logger != nil {
+					w.Logger("web: cannot prepare the combined result for %s: %v", req.ID, err)
+				}
+			}
+		}
+	}
+	if req.Open() && canMerge(acl, who) && w.Runs != nil {
+		if arm, err := w.Runs.AutoMerge(m.Name, req.ID); err == nil && arm != nil {
+			mergeArmed = true
 		}
 	}
 	var contributorCI *requestCI
@@ -259,7 +342,10 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanRetarget: canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
-		CanMerge: mergeable, MergeBlocked: mergeBlocked,
+		CanMerge: mergeable, MergePending: mergePending, MergeArmed: mergeArmed,
+		MergeBlocked:   mergeBlocked,
+		CombinedNeeded: combinedNeeded, CombinedSHA: combinedSHA,
+		CombinedRuns: combinedRuns, CombinedState: combinedState,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,
 		Error:         errMsg,
@@ -400,6 +486,9 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 
 	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg).
 		withLanding(w.landingFrom(m, req, files, alreadyMerged))
+	if r.URL.Query().Get("merging") == "1" {
+		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."
+	}
 	w.render(rw, "request", requestPageView{
 		requestSidebarView: sidebar,
 		Tab:                "conversation",

@@ -10,6 +10,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -105,13 +106,21 @@ func (s *Server) enqueue(ev runs.Event) {
 			annotated = kind == "tag"
 		}
 	}
+	s.queue(m, ev.Repo, ev.Ref, branch, tag, commit, annotated, true)
+}
+
+// queue pins and enqueues the jobs a commit owes. The two callers are a push and the
+// combined-result reconciler; they differ in the branch a workflow filter sees, in
+// whether a tag makes this a release, and in whether the job may deploy the site.
+// Nothing else about a run depends on how it was requested.
+func (s *Server) queue(m *repo.Meta, repoName, ref, branch, tag, commit string, annotated, deployPages bool) int {
 	wfs, problems := ci.At(m.Git(), commit)
-	s.Log.Debug("ci: examined push", "repo", ev.Repo, "ref", ev.Ref, "workflows", len(wfs), "problems", len(problems))
+	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", ref, "commit", commit, "workflows", len(wfs), "problems", len(problems))
 	if len(problems) > 0 {
 		// pre-receive rejects these, so reaching here means a workflow was already
 		// broken: queue nothing rather than guess.
-		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", ev.Repo, "problems", len(problems))
-		return
+		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName, "problems", len(problems))
+		return 0
 	}
 	// What this push owes: one run per job of every workflow that applies to it. The
 	// list is built before anything is queued, because a push that owes nothing must
@@ -131,9 +140,13 @@ func (s *Server) enqueue(ev runs.Event) {
 			continue
 		}
 		for _, job := range wf.Jobs {
+			site := ""
+			if deployPages {
+				site = pagesPath(job)
+			}
 			run := runs.Run{
-				Repo:             ev.Repo,
-				Ref:              ev.Ref,
+				Repo:             repoName,
+				Ref:              ref,
 				Branch:           branch,
 				Tag:              tag,
 				TagAnnotated:     annotated,
@@ -149,7 +162,7 @@ func (s *Server) enqueue(ev runs.Event) {
 				Artifacts:        artifactPaths(job),
 				Env:              job.Env,
 				ReleaseArtifacts: releasePaths(job),
-				PagesPath:        pagesPath(job),
+				PagesPath:        site,
 				Created:          time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
@@ -157,28 +170,33 @@ func (s *Server) enqueue(ev runs.Event) {
 		}
 	}
 	if len(owing) == 0 {
-		return
+		return 0
 	}
 	// A newer tip supersedes the queued builds of the older one: pushing twice in a
 	// minute must not build the first commit twice. Running jobs are left alone, and
 	// the cancellation is logged because a run that stopped for a reason nobody can
-	// find is the same as a run that vanished.
-	if n, err := s.Runs.CancelSuperseded(ev.Repo, ev.Ref, commit, time.Now().UTC()); err != nil {
-		s.Log.Warn("ci: cannot cancel superseded runs", "repo", ev.Repo, "ref", ev.Ref, "err", err)
+	// find is the same as a run that vanished. A candidate ref names one commit, so
+	// this is a no-op for combined results; the cancellation that matters there is
+	// the stale-ref cleanup.
+	if n, err := s.Runs.CancelSuperseded(repoName, ref, commit, time.Now().UTC()); err != nil {
+		s.Log.Warn("ci: cannot cancel superseded runs", "repo", repoName, "ref", ref, "err", err)
 	} else if n > 0 {
-		s.Log.Info("ci: canceled superseded runs", "repo", ev.Repo, "ref", ev.Ref, "runs", n)
+		s.Log.Info("ci: canceled superseded runs", "repo", repoName, "ref", ref, "runs", n)
 	}
+	queued := 0
 	for _, owed := range owing {
 		run := owed.run
 		created, err := s.Runs.Enqueue(run, owed.labels)
 		if err != nil {
-			s.Log.Warn("ci: cannot queue a run", "repo", ev.Repo, "job", run.Job, "err", err)
+			s.Log.Warn("ci: cannot queue a run", "repo", repoName, "job", run.Job, "err", err)
 			continue
 		}
 		if created {
-			s.Log.Info("ci: queued", "repo", ev.Repo, "job", run.Job, "sha", commit[:8], "run", run.ID)
+			queued++
+			s.Log.Info("ci: queued", "repo", repoName, "job", run.Job, "sha", run.SHA[:8], "run", run.ID)
 		}
 	}
+	return queued
 }
 
 // reconcileSeconds is how often the queue is checked against the refs. The spool

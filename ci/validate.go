@@ -40,6 +40,11 @@ func ValidRef(ref string) bool {
 		name = strings.TrimPrefix(ref, "refs/heads/")
 	case strings.HasPrefix(ref, "refs/tags/"):
 		name = strings.TrimPrefix(ref, "refs/tags/")
+	case strings.HasPrefix(ref, "refs/vole/candidates/"):
+		// A combined result is a server-published commit a runner is asked to
+		// build before it lands. It is not a branch or a tag, but it is a ref the
+		// server owns and the runner must fetch by id.
+		name = strings.TrimPrefix(ref, "refs/vole/candidates/")
 	default:
 		return false
 	}

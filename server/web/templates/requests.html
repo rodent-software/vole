@@ -114,6 +114,7 @@
 {{define "request_sidebar"}}
   <div id="request-sidebar">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    {{if .Notice}}<p class="muted">{{.Notice}}</p>{{end}}
     <section>
       <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
       {{if .MergeChecked}}{{if .Conflicts}}
@@ -199,6 +200,34 @@
       <p class="muted">No CI run for this commit yet.</p>
       {{end}}
     </section>
+
+    {{if .CombinedNeeded}}
+    <section>
+      <h2 class="with-more"><span>{{icon "git-merge"}}Combined result{{template "help" "The merge that would land, built from this change and the latest base. It is tested automatically so the branch is ready when the review is. Only a conflict needs work on the branch."}}</span> {{if .CombinedSHA}}<a class="more sha" href="/r/{{.Name}}/commit/{{.CombinedSHA}}" title="combined result commit">{{short .CombinedSHA}}</a>{{end}}</h2>
+      {{if eq .CombinedState "passed"}}
+      <p class="muted">Passed with the latest <code>{{.Request.Base}}</code>.</p>
+      {{else if eq .CombinedState "testing"}}
+      <p class="muted">Testing the merge with the latest <code>{{.Request.Base}}</code>…</p>
+      {{else if eq .CombinedState "failed"}}
+      <p class="conflict">The combined result with <code>{{.Request.Base}}</code> failed. The runs below name the job.</p>
+      {{else if eq .CombinedState "conflict"}}
+      <p class="conflict">This change conflicts with the latest <code>{{.Request.Base}}</code>. Resolve it on the branch and push again.</p>
+      {{end}}
+      {{if .CombinedRuns}}
+      <div class="side-list">
+        {{range .CombinedRuns}}
+        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+          <span class="side-run-top">
+            <span class="status {{.Status}}">{{.Status}}</span>
+            <span class="side-subject">{{.Job}}</span>
+          </span>
+          <span class="side-meta"><span>{{.Workflow}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
+        </a>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
   </div>
 {{end}}
 
@@ -237,7 +266,7 @@
       {{end}}
     </p>
   </div>
-  {{if or .CanApprove .CanClose .CanMerge .ContributorCI}}
+  {{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI}}
   <div class="page-head-actions">
     {{with .ContributorCI}}{{if .CanAllow}}
     <form method="post" action="/r/{{$.Name}}/ci/allow">
@@ -255,10 +284,15 @@
       <button class="success" type="submit">{{icon "check"}}Approve</button>
     </form>
     {{end}}
-    {{if .CanMerge}}
+    {{if .MergeArmed}}
+    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge/cancel">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="secondary" type="submit">{{icon "circle-x"}}Cancel merge</button>
+    </form>
+    {{else if .CanMerge}}
     <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="success" type="submit">{{icon "git-merge"}}Merge</button>
+      <button class="success" type="submit"{{if .MergeBlocked}} disabled{{end}}>{{icon "git-merge"}}{{if .MergePending}}Merge when ready{{else}}Merge{{end}}</button>
     </form>
     {{end}}
     {{if .CanClose}}

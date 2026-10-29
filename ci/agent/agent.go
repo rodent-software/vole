@@ -601,10 +601,7 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 	// one contributor's branch must not be able to seed another's cache or the one a
 	// protected branch builds into. Namespacing by account means a contributor's
 	// cache follows them across their branches and nobody else can write it.
-	trust := "direct"
-	if name, contributor := access.ContributorRefName(job.Ref); contributor {
-		trust = "contrib-" + name
-	}
+	trust := access.TrustNamespace(job.Ref)
 	ns := jobcache.Namespace(s.cacheRoot, job.Repo, trust, jobcache.ImageKey(job.ImageSHA, job.Image))
 	if err := os.MkdirAll(ns, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
