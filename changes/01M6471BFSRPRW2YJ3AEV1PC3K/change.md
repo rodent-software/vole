@@ -1,11 +1,15 @@
 ---
 title: "Show open counts and recent open work on the repository overview"
-state: open
+state: merged
 author: keenan
 base: main
 head: a196e404c86a5b9607bd226c7229ffc89a37d47f
 head_ref: repo-overview-open-work
 created: 2026-10-29T16:14:08Z
+merged_base: 0e35a6a00a03201f382c9669d01c2af81f3dbdd5
+merged_head: a196e404c86a5b9607bd226c7229ffc89a37d47f
+merged_by: keenan
+merged_at: 2026-10-29T16:22:18Z
 ---
 ## Why
 
