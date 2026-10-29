@@ -3,7 +3,7 @@ title: "Refresh the web surface with Everforest, Lexend, and readability control
 state: open
 author: keenan
 base: main
-head: 796ac8c0ce77461174cf520d5fad4dea37744662
+head: 7137f3720f6623e47f6b9242786b4e3faec613cd
 head_ref: everforest-theme-readability
 created: 2026-10-29T01:43:33Z
 ---
