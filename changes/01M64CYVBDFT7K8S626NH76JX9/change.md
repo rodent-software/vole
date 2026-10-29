@@ -3,7 +3,7 @@ title: "Rename Change requests to Changes in the web UI"
 state: open
 author: keenan
 base: main
-head: 20d459f568cb5f5c95c5a9ed91ec9d088a6a2428
+head: db5e4382af514e7ffcdcd3a578a1c41a03927dbf
 head_ref: changes-label
 closes:
   - 01M64CVGZDED8JBWVJN6QNV393
