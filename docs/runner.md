@@ -50,7 +50,7 @@ vole runner --remote ssh://git@host:2222 --known-hosts ~/.ssh/vole_known_hosts
   including `vole attach`, `vole admin --remote`, and the CLI verbs.
 
 The policy covers git's own ssh calls as well as the runner's control channel, so
-a clone, a fetch, a record push and the job stream all verify the same host. An
+a clone, a fetch, a release push and the job stream all verify the same host. An
 environment variable cannot loosen it: an explicit
 `GIT_SSH_COMMAND=... StrictHostKeyChecking=no` is overridden by the runner's own
 options, which come first.
@@ -125,7 +125,7 @@ that build. Prefer rootless Podman, and pin the base image by digest.
 
 One container is created per job and removed afterward. The workflow's steps run
 inside it, but the runner process stays on the host: the SSH key, the trusted Git
-cache, and the record push are never exposed to the job. Each job gets a fresh
+cache, and the finish channel are never exposed to the job. Each job gets a fresh
 clone, so a job cannot leave a Git hook or a modified checkout behind for the next
 one.
 
@@ -247,14 +247,16 @@ Admins always count. For everyone else, a maintainer running CI on their laptop 
 not turn a required check green. The result is still recorded, and the run page
 says whether it counts.
 
-When a job finishes, the runner uploads its log, writes a record under
-`runs/<run id>/<attempt>/`, and pushes the record together with artifact pointers
-and any release pointers. Vole checks that the account is allowed, that the record
-names that account, and that it describes the job the account was given. The run
-page names the account and links to the commit that holds the record.
+When a job finishes, the runner uploads its log and sends the attempt's record with
+its finish message on the same SSH channel that leased the job. Vole checks that the
+record names the account holding the lease, that it describes the job the queue
+handed out, and that every log and artifact pointer exists in the store. It then
+stores the attempt and the run's result in `data/runs.db` in one transaction. A
+tagged build that publishes release artifacts also pushes those pointers to the
+`vole` branch after the record is stored.
 
-The runner did the work, so the runner reports the result. The SSH key behind the
-push identifies the runner, and `data/audit.log` records the decision.
+The runner did the work, so the runner reports the result. The SSH connection
+identifies the runner, and `data/audit.log` records the decision.
 
 ## Logs
 
@@ -264,9 +266,9 @@ runner's own record. Once the attempt finishes, the archived object is served
 directly and supports range requests, so the page does not read a large log into
 memory.
 
-The record also names each step's byte range in that one log, so the run page can
-show a step's output without downloading the image build and other steps. Step
-timing is recorded beside the range.
+The stored attempt also names each step's byte range in that one log, so the run
+page can show a step's output without downloading the image build and other steps.
+Step timing is recorded beside the range.
 
 ```text
 /r/<repo>/runs/<id>/log             # latest attempt
@@ -289,8 +291,8 @@ URL redirects there.
 
 How the queue behaves:
 
-- Finished runs are stored as records on the `vole` branch. `data/runs.db` only
-  stores work that has not happened yet.
+- Finished runs are stored in `data/runs.db`, not on the `vole` branch. A clone or
+  backup of the repository does not carry CI history, so back up `runs.db`.
 - A push normally reaches the queue in under a second. Every 30 seconds Vole also
   compares each branch and tag with the last tip it queued, so a missed
   notification still produces a run.
@@ -298,6 +300,6 @@ How the queue behaves:
   run that is already in progress.
 - If a runner disappears, its job is requeued. After five attempts the job fails
   instead of cycling forever.
-- Deleting `data/runs.db` loses attempts that were in flight. Current branch and
-  tag tips are queued again from Git, and `vole admin index rebuild` restores
-  finished history from the records on each repository's `vole` branch.
+- Deleting `data/runs.db` loses CI history and attempts that were in flight. Current
+  branch and tag tips are queued again from Git, but only a backup can restore the
+  finished runs.

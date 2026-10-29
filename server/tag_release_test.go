@@ -87,23 +87,20 @@ func TestTagPushBuildsARelease(t *testing.T) {
 	if code != 200 || body != "release binary\n" {
 		t.Fatalf("artifact download = %d %q", code, body)
 	}
-	// The pointer commit names the run, so a clone says which build shipped the bytes.
-	repoDir := filepath.Join(f.cfg.ReposDir(), f.repo+".git")
-	subject, _, _ := runGit(t, repoDir, "log", "-1", "--format=%s", "refs/heads/vole")
-	if !strings.Contains(subject, done.ID) {
-		t.Fatalf("metadata commit %q does not name run %s", subject, done.ID)
+	// The record is in the database. The branch carries the release pointer, and it
+	// no longer carries a run record: a release can still name the build that made it,
+	// but the CI history does not travel with a clone.
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil || rec == nil {
+		t.Fatalf("the run has no stored attempt: %v", err)
 	}
-	// One commit carries both: the record and the release pointer are the same push, so
-	// a release cannot name bytes whose build has no record, and a run costs one push
-	// rather than one per output.
+	repoDir := filepath.Join(f.cfg.ReposDir(), f.repo+".git")
 	tip, _, _ := runGit(t, repoDir, "ls-tree", "-r", "--name-only", "refs/heads/vole")
-	for _, want := range []string{
-		"runs/" + done.ID + "/1/record.md",
-		"releases/v1.0.0/tool-linux",
-	} {
-		if !strings.Contains(tip, want) {
-			t.Fatalf("the run's commit does not carry %s; it has:\n%s", want, tip)
-		}
+	if !strings.Contains(tip, "releases/v1.0.0/tool-linux") {
+		t.Fatalf("the release commit does not carry the pointer; it has:\n%s", tip)
+	}
+	if strings.Contains(tip, "runs/") {
+		t.Fatalf("the release commit still carries a run record; it has:\n%s", tip)
 	}
 	// And the run page shows the tag it built for.
 	if _, runPage := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(runPage, "tag v1.0.0") {

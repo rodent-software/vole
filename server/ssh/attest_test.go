@@ -1,11 +1,10 @@
 package ssh
 
-// A finished run is recorded because the runner published a signed commit, and the
-// server creates nothing. These tests speak the runner protocol over a real SSH
-// channel and put a record on the branch the way a runner does, because the property
-// is about the boundary between two parties: the account comes from the key that
-// opened the connection, the record comes from the push, and the finish only closes
-// the lease and mirrors what the branch already says.
+// A finished run is stored by the server when the runner sends the record with its
+// finish over the authenticated channel. These tests speak the runner protocol over a
+// real SSH channel and check the boundary: the account comes from the key, the record
+// must describe the job the queue handed out, and a retry of the same record is
+// idempotent because the attempt is append-only.
 
 import (
 	"encoding/json"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/metadata"
 	xssh "golang.org/x/crypto/ssh"
 )
 
@@ -97,31 +95,24 @@ func (h *harness) leaseRun(t *testing.T, c *runnerConn, jobName string) (*runs.R
 	return got, lease.Run
 }
 
-// publishRecord puts a record on the branch the way a runner does: one signed commit,
-// written straight into the server's repository so the test does not have to drive a
-// second push protocol.
-func (h *harness) publishRecord(t *testing.T, job *runnerJob, attempt int, signer, keyPath string) string {
-	t.Helper()
-	m, err := h.repos.Open(h.repoName)
-	if err != nil {
-		t.Fatal(err)
-	}
+// recordFor builds the record a runner would send for a leased job.
+func recordFor(job *runnerJob, signer string) runs.Record {
+	now := time.Now().UTC()
 	rec := runs.Record{
-		RunID: job.ID, Attempt: attempt, Repo: h.repoName, Ref: job.Ref,
+		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref,
 		SHA: job.SHA, Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA,
-		Job: job.Job, StepsSHA: job.StepsSHA, Exit: 0, Finished: time.Now().UTC(),
+		Job: job.Job, StepsSHA: job.StepsSHA, Exit: 0, Finished: now,
 		Signer: signer,
 	}
-	commit, err := runs.WriteRecord(m.Git(), metadata.Ref, rec, "writer", nil)
-	if err != nil {
-		t.Fatalf("publishing the record: %v", err)
+	if len(job.Steps) > 0 {
+		rec.Steps = []runs.StepResult{{
+			Name: job.Steps[0].Name, Started: now.Add(-time.Second), Finished: now, Exit: 0,
+		}}
 	}
-	return commit
+	return rec
 }
 
-// A finish cannot invent a result: without a record on the branch it is refused, and
-// with one it mirrors what the runner already published.
-func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
+func TestAFinishStoresTheRecord(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
@@ -141,9 +132,9 @@ func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
 		t.Fatalf("lease = %+v, run = %+v", job, run)
 	}
 
-	// 1. Nothing on the branch: refused, and nothing recorded.
+	// 1. Nothing sent: refused, and nothing recorded.
 	rep := c.call(runnerRequest{Op: "finish", Run: job.ID})
-	if rep.Error == "" || !strings.Contains(rep.Error, "no record") {
+	if rep.Error == "" || !strings.Contains(rep.Error, "did not send a record") {
 		t.Fatalf("a finish with no record was accepted: %+v", rep)
 	}
 	if got, _ := h.runs.Get(run.ID); got.Status != runs.StatusRunning {
@@ -152,47 +143,68 @@ func TestAFinishMirrorsTheRecordAndCreatesNothing(t *testing.T) {
 
 	// 2. A record that names another account is refused: the channel decides who is
 	// finishing, and the record has to be that account's.
-	_, job2 := h.leaseRun(t, c, "check")
-	h.publishRecord(t, job2, 1, "01M5READER0000000000000000Z", h.keyPath)
-	rep = c.call(runnerRequest{Op: "finish", Run: job2.ID})
-	if rep.Error == "" || !strings.Contains(rep.Error, "another account") {
+	rec := recordFor(job, "01M5READER0000000000000000Z")
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	if rep.Error == "" || !strings.Contains(rep.Error, "reporter") {
 		t.Fatalf("a record naming another account was accepted: %+v", rep)
 	}
 
 	// 3. A record for an attempt the queue is not on is refused. Replay is how a
 	// runner would try to rewrite the history of an attempt it never ran.
-	_, job3 := h.leaseRun(t, c, "audit")
-	h.publishRecord(t, job3, 7, h.writerID, h.keyPath)
-	rep = c.call(runnerRequest{Op: "finish", Run: job3.ID})
-	if rep.Error == "" || !strings.Contains(rep.Error, "attempt 7") {
+	rec = recordFor(job, h.writerID)
+	rec.Attempt = job.Attempt + 6
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	if rep.Error == "" || !strings.Contains(rep.Error, "attempt") {
 		t.Fatalf("a record for another attempt was accepted: %+v", rep)
 	}
 
-	// 4. The real thing: the runner published attempt 1, signed, and the finish mirrors
-	// it into the queue.
-	run4, job4 := h.leaseRun(t, c, "release")
-	commit := h.publishRecord(t, job4, run4.Attempts, h.writerID, h.keyPath)
-	rep = c.call(runnerRequest{Op: "finish", Run: job4.ID})
-	if rep.Error != "" || !rep.OK {
-		t.Fatalf("a finish with a signed record was refused: %+v", rep)
+	// 4. A record that describes another commit is refused.
+	rec = recordFor(job, h.writerID)
+	rec.SHA = strings.Repeat("ef", 20)
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	if rep.Error == "" || !strings.Contains(rep.Error, "commit") {
+		t.Fatalf("a record for another commit was accepted: %+v", rep)
 	}
-	got, err := h.runs.Get(run4.ID)
+
+	// 5. The real thing: the server stores the attempt and the run's result.
+	rec = recordFor(job, h.writerID)
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	if rep.Error != "" || !rep.OK {
+		t.Fatalf("a finish with a record was refused: %+v", rep)
+	}
+	got, err := h.runs.Get(run.ID)
 	if err != nil || got == nil {
 		t.Fatal(err)
 	}
 	if got.Status != runs.StatusSuccess || got.ExitCode != 0 {
 		t.Fatalf("run = %+v", got)
 	}
-	att, err := h.runs.Attestation(run4.ID)
+	att, err := h.runs.Attestation(run.ID)
 	if err != nil || att == nil {
 		t.Fatalf("no attestation: %v", err)
 	}
 	if att.Signer != h.writerID {
 		t.Fatalf("attestation = %+v", att)
 	}
-	// The mirrored row points back at the commit, which is what a reader follows to the
-	// bytes.
-	if att.CommitID != commit {
-		t.Fatalf("attestation names commit %q, want %q", att.CommitID, commit)
+	stored, err := h.runs.Attempt(run.ID, job.Attempt)
+	if err != nil || stored == nil {
+		t.Fatalf("the attempt was not stored: %v", err)
+	}
+	if stored.Signer != h.writerID || stored.SHA != job.SHA || len(stored.Steps) != 1 {
+		t.Fatalf("stored attempt = %+v", stored)
+	}
+
+	// 6. A retry after a lost reply is the same attempt and is accepted.
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec})
+	if rep.Error != "" || !rep.OK {
+		t.Fatalf("a retry of the same record was refused: %+v", rep)
+	}
+
+	// 7. Different bytes for an attempt that already has a record are refused.
+	changed := rec
+	changed.Exit = 1
+	rep = c.call(runnerRequest{Op: "finish", Run: job.ID, Record: &changed})
+	if rep.OK {
+		t.Fatalf("a rewritten record was accepted: %+v", rep)
 	}
 }

@@ -356,14 +356,6 @@ func PreReceive(cfg Config) int {
 		}
 		// The issues branch is user-authored content, so it is validated at the
 		// boundary: bad data never reaches the tree the web reads.
-		//
-		// Run records share the branch but not the authorship: they are written by
-		// the runner that ran the job, and the gate's question about them is who was
-		// allowed to. See records.go.
-		if c.ref == metadata.Ref {
-			problems = append(problems, recordFindings(g, c, a, actor,
-				m.Name, cfg.UsersDB, cfg.RunsDB)...)
-		}
 		if c.ref == metadata.Ref && c.new != git.ZeroSHA {
 			for _, prob := range metadata.ValidateIssues(g, c.new) {
 				problems = append(problems, "issues: "+prob)
@@ -727,4 +719,15 @@ func shortOrNone(sha string) string {
 		return "none"
 	}
 	return format.SHA(sha)
+}
+
+// openRuns opens the run queue for one gate check. The pre-receive hook is a
+// process that answers one push and exits, so the store is opened per check and not
+// closed: the close would come after the answer, and the process ends there anyway.
+// The server, which is long-lived, passes its own open handle instead.
+func openRuns(path string) func() (*runs.Store, error) {
+	if path == "" {
+		return nil
+	}
+	return func() (*runs.Store, error) { return runs.Open(path) }
 }

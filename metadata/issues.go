@@ -44,8 +44,6 @@ const (
 	IssuesDir = "issues"
 	// RequestsDir is the change-request subtree.
 	RequestsDir = "requests"
-	// RunsDir is the machine-written run-record subtree.
-	RunsDir = "runs"
 	// ReleasesDir is the release-artifact subtree.
 	ReleasesDir = "releases"
 
@@ -456,17 +454,10 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 			// Release artifacts: their own validator runs below, and they are not
 			// part of the entity set this function parses.
 			continue
-		case strings.HasPrefix(e.Name, RunsDir+"/"):
-			// Run records: machine-written. The server validates each one as it
-			// writes it, and no client can push here (pre-receive refuses the
-			// prefix), so there is nothing at the boundary to check — and reading
-			// every record blob on every push would make an issue edit cost a walk
-			// over the whole CI history.
-			continue
 		default:
 			problems = append(problems, fmt.Sprintf(
-				"%s: metadata may only contain %s/, %s/, %s/ and %s/",
-				e.Name, IssuesDir, RequestsDir, ReleasesDir, RunsDir))
+				"%s: metadata may only contain %s/, %s/ and %s/",
+				e.Name, IssuesDir, RequestsDir, ReleasesDir))
 			continue
 		}
 		data, err := g.BlobBySHA(e.SHA)

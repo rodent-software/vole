@@ -3,15 +3,16 @@
 **A small but mighty software forge that lives in your Git repository.**
 
 Vole is for developers who value ownership, simplicity, and resilience over feature
-count. Code, issues, change requests, approvals, releases, and CI records live in
-Git. Runners run where you put them. There is no control plane in a data center
-you do not own.
+count. Code, issues, change requests, approvals, and releases live in Git. CI
+history lives in the instance's database. Runners run where you put them. There is
+no control plane in a data center you do not own.
 
 ## Why Vole
 
-- **Your repository survives outages.** Issues, reviews, approvals, releases,
-  and build records clone with the code, so they are not trapped in a vendor's
-  database. When a hosting service goes down, your repository does not.
+- **Your repository survives outages.** Issues, reviews, approvals, and releases
+  clone with the code, so the work that belongs to the repository is not trapped
+  in a vendor's database. CI history stays on your instance and is backed up with
+  it. When a hosting service goes down, your repository does not.
 - **CI is not tied to a vendor.** Add a workflow, start a runner anywhere it can run
   an OCI runtime (Docker, rootless Podman, or nerdctl), and Vole sends it work over
   SSH. Your build machines can be a server, a spare desktop, or a box in the closet.

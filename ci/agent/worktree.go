@@ -60,7 +60,7 @@ func cleanupJobTrees(cache string) {
 
 // prepareWorktree fetches the exact commit into the trusted cache, then makes a
 // disposable clone for the job. The cache is updated but never checked out for the
-// job; its .git is what the record push uses.
+// job; its .git is what a release push uses.
 func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (checkout, error) {
 	cloneURL, err := client.RepoURL(remote, repo)
 	if err != nil {

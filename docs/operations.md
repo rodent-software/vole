@@ -51,6 +51,7 @@ Back up the instance state:
 
 ```sh
 vole admin account backup backup/users.db       # accounts, keys, sessions, rules, locks, views
+sqlite3 data/runs.db ".backup 'backup/runs.db'" # CI history, queue, and approvals
 cp data/ssh_host_ed25519_key backup/           # the SSH host key
 cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
@@ -58,7 +59,8 @@ cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 
 `vole admin account backup` takes a consistent copy, even while Vole is running. Copying
 `users.db` by hand can miss recent changes that have not been written to the main
-database file yet.
+database file yet. Do the same for `runs.db` with SQLite's backup command; copying it
+by hand while the server is writing can miss WAL pages.
 
 If you lose the account database, you need to recreate accounts and re-enroll
 their passkeys. You do not lose repositories. The backup contains account metadata,
@@ -66,14 +68,17 @@ public keys, and hashes of session and enrollment tokens; it does not contain a
 usable password or a plaintext session token. Treat it as private anyway.
 
 Repositories are ordinary Git repositories under `data/repos/`. You can back them
-up by copying or cloning. Issues, change requests, releases, and CI records travel
-with them because they are stored in Git.
+up by copying or cloning. Issues, change requests, and releases travel with them
+because they are stored in Git. CI history does not: it lives in `data/runs.db` and
+must be backed up with it.
 
 ## Restore an instance
 
-1. Restore `data/users.db`, `data/ssh_host_ed25519_key`, `data/audit.log`, and
-   `data/acme/` if the instance obtains its own TLS certificates.
-2. Restore the repositories under `data/repos/`.
+1. Restore `data/users.db`, `data/runs.db`, `data/ssh_host_ed25519_key`,
+   `data/audit.log`, and `data/acme/` if the instance obtains its own TLS
+   certificates.
+2. Restore the repositories under `data/repos/` and the object store under
+   `data/lfs/` if you keep CI logs and artifacts.
 3. Run `vole admin index rebuild`.
 4. Run `vole admin account revoke-sessions --all` so sessions from the restored copy
    cannot outlive their cookies.
@@ -124,10 +129,11 @@ storage only grows when someone pushes files.
 vole admin index rebuild
 ```
 
-`data/runs.db` holds the CI queue, run index, and contributor-branch CI approvals. Deleting it loses attempts that
-were in progress. Vole queues current branch and tag tips again from Git, and
-`vole admin index rebuild` restores finished history from the run records on each
-repository's `vole` branch.
+`data/runs.db` holds the CI queue, finished-run records, and contributor-branch CI
+approvals. It is a source of truth, not a rebuildable index: deleting it loses CI
+history as well as attempts that were in progress. Back it up with the rest of the
+instance. `vole admin index rebuild` rebuilds only the repository and issue index;
+it cannot restore CI history.
 
 ## Security notes
 
@@ -197,7 +203,7 @@ the linked sections explain each in full.
 - **Quotas.** Every repository is bounded, so one contributor or maintainer cannot
   make every page slow or fill the disk: `repo_max_refs` (500), `repo_max_metadata_entries`
   (2000) and `repo_max_metadata_bytes` (32 MiB) of documents on the metadata branch
-  (issues, requests, comments, approvals, run and release records),
+  (issues, requests, comments, approvals, and release records),
   `repo_max_bytes` (5 GiB) of Git objects, and `repo_max_lfs_bytes` (10 GiB) of
   LFS objects, logs and artifacts. The checks run in pre-receive, so a refused push
   moves no refs, and the object bound is enforced on upload. When one bites, the

@@ -1,7 +1,7 @@
 package web
 
 // Run logs. A log is an object the runner uploaded and named, one per attempt (see
-// runs.Store.RecordLog), so it is served from the content-addressed store and never
+// runs.Store.RecordAttempt), so it is served from the content-addressed store and never
 // assembled or held as text here. A run whose log could not be stored, or one
 // recorded by a build from before logs became per-attempt objects, has none. Either
 // way it is plain text: a log is not markup and must never be rendered as any.
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/metadata"
 )
 
 // RunLog serves GET /r/<name>/runs/<id>/log.
@@ -105,7 +104,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 			w.notFound(rw, r)
 			return
 		}
-		rec, err := runs.RecordAt(m.Git(), metadata.Ref, run.ID, attempt)
+		rec, err := w.Runs.Attempt(run.ID, attempt)
 		if err != nil || rec == nil || n > len(rec.Steps) {
 			w.notFound(rw, r)
 			return
@@ -222,10 +221,9 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if att != nil {
 		signer = w.who(att.Signer)
 	}
-	// The record is where the step timings and per-step log ranges live. Reading it
-	// here is deliberate: a run page is one page, not a list, and the queue row does
-	// not need a second derived table just to describe an attempt.
-	rec, recErr := runs.ReadRecord(m.Git(), metadata.Ref, run.ID)
+	// The attempt is where the step timings and per-step log ranges live. It is
+	// stored with the result, so the page needs no tree walk.
+	rec, recErr := w.Runs.NewestAttempt(run.ID)
 	if recErr != nil {
 		w.Logger("run page %s: record: %v", run.ID, recErr)
 	}

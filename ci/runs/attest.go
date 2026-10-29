@@ -20,15 +20,13 @@ import (
 	"time"
 )
 
-// Attestation is who reported a run and in which commit. It is the queue's mirror of
-// the record on the branch, not evidence in its own right: it exists so a page or a
-// gate needs no tree walk, and it can be rebuilt from the branch at any time.
+// Attestation is who reported a run. The attempt row is the record; this row exists
+// so a page or a gate can name the reporter without reading the whole attempt.
 type Attestation struct {
-	RunID    string
-	Attempt  int
-	Signer   string
-	CommitID string
-	Created  time.Time
+	RunID   string
+	Attempt int
+	Signer  string
+	Created time.Time
 }
 
 // StepDigest is the hash of a run's pinned steps. It is computed once, when the

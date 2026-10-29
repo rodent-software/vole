@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,7 +27,6 @@ import (
 
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
@@ -2846,24 +2844,19 @@ jobs:
 		t.Fatalf("the served log hashes to %s, but the run names %s: the object is not the runner's bytes", sum, done.LogOID)
 	}
 
-	// The result is a commit the runner pushed: the record names this job, its log and
-	// its outcome, and the queue mirrors who reported it and which commit carries it.
-	// Attribution is the boundary's — the push had to come from that account — and it
-	// is recorded once, in the push log, rather than carried as a signature.
+	// The result is stored in the database, not on the branch: the record names this
+	// job, its log and its outcome, and the queue records who reported it. Attribution
+	// is the SSH channel's, and it is logged rather than carried as a signature.
 	att, err := f.srv.Runs.Attestation(done.ID)
 	if err != nil || att == nil {
 		t.Fatalf("no attestation on the run: %v", err)
 	}
-	if att.Signer == "" || att.CommitID == "" {
+	if att.Signer == "" {
 		t.Fatalf("attestation is not attributed: %+v", att)
 	}
-	m, err := f.srv.Repos.Open(f.repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec, err := runs.ReadRecord(m.Git(), metadata.Ref, done.ID)
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
 	if err != nil || rec == nil {
-		t.Fatalf("no record on the branch: %v", err)
+		t.Fatalf("no stored attempt: %v", err)
 	}
 	if rec.Log == nil || rec.Log.OID != done.LogOID || rec.Exit != 0 || rec.Job != done.Job {
 		t.Fatalf("the record does not describe the run: %+v", rec)
@@ -2952,11 +2945,7 @@ jobs:
 		done.ImageSHA != wantSHA {
 		t.Fatalf("finished run = %+v", done)
 	}
-	m, err := f.srv.Repos.Open(f.repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec, err := runs.ReadRecord(m.Git(), metadata.Ref, done.ID)
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2988,10 +2977,10 @@ func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
 	}
 }
 
-// TestRunRecordIsPortable is the promise the record makes: the result of a run is
-// on the metadata branch, so a plain clone carries it, and the queue's finished
-// half can be rebuilt from git after the database is deleted.
-func TestRunRecordIsPortable(t *testing.T) {
+// TestRunRecordLivesInTheDatabase is the promise after the move: a finished attempt
+// is stored in runs.db, and the metadata branch carries no run record. CI history is
+// instance-local; a clone does not carry it.
+func TestRunRecordLivesInTheDatabase(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
@@ -3002,117 +2991,55 @@ jobs:
     image: alpine:3.22
     steps:
       - name: say hello
-        run: echo "recorded, not just queued"
+        run: echo "recorded in the database"
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
-
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
-	cmd.Env = f.ciEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("runner: %v\n%s", err, out)
-	}
-	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
-		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
-	})
+	f.runOnce(t)
+	done := f.terminalRun(t)
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("run status = %s", done.Status)
 	}
 
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil {
+		t.Fatalf("reading the attempt: %v", err)
+	}
+	if rec == nil {
+		t.Fatal("a finished run left no attempt in runs.db")
+	}
+	if rec.Signer == "" || rec.SHA != done.SHA || rec.Attempt != done.Attempts {
+		t.Fatalf("attempt = %+v", rec)
+	}
+	if len(rec.Steps) != 1 || rec.Steps[0].Name != "say hello" {
+		t.Fatalf("the attempt does not describe the step: %+v", rec.Steps)
+	}
+
+	// The branch is not a copy. A clone gets the code and the issue metadata, not
+	// the CI history.
 	m, err := f.srv.Repos.Open(f.repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, err := runs.ReadRecord(m.Git(), metadata.Ref, done.ID)
-	if err != nil {
-		t.Fatalf("reading the record: %v", err)
-	}
-	if rec == nil {
-		t.Fatal("a finished run left no record on " + metadata.Ref)
-	}
-	att, err := f.srv.Runs.Attestation(done.ID)
-	if err != nil || att == nil {
-		t.Fatalf("no attestation in the queue: %v", err)
-	}
-	// The queue mirrors the record, and the record is the one on the branch: same
-	// attempt, same reporter, same commit.
-	if rec.Signer != att.Signer || rec.Attempt != done.Attempts {
-		t.Fatalf("record = %+v, attestation = %+v", rec, att)
-	}
-	if rec.Commit != att.CommitID {
-		t.Fatalf("the record is in commit %q but the queue says %q", rec.Commit, att.CommitID)
-	}
-
-	// Portability, measured: a clone carries the record with it.
-	clone := filepath.Join(t.TempDir(), "carried.git")
-	if _, errs, err := f.git(t.TempDir(), "clone", "--bare", "-q", f.sshURL(f.repo), clone); err != nil {
-		t.Fatalf("clone: %s", errs)
-	}
-	carried, err := runs.ReadRecord(git.Open(clone), metadata.Ref, done.ID)
-	if err != nil {
-		t.Fatalf("reading the record from a clone: %v", err)
-	}
-	if carried == nil {
-		t.Fatal("a clone does not carry the run record")
-	}
-	if !carried.Same(*rec) {
-		t.Fatalf("the clone's record differs: %+v\nwant\n%+v", carried, rec)
-	}
-
-	// The finished half of the queue is derived, so deleting it loses nothing: the
-	// rebuild reconstructs the row, the attestation the gate reads and the log the
-	// page serves from the record.
-	for _, p := range []string{f.cfg.RunsDB(), f.cfg.RunsDB() + "-wal", f.cfg.RunsDB() + "-shm"} {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+	if tip, err := m.Git().RevParseRaw(metadata.Ref); err != nil {
+		t.Fatal(err)
+	} else if tip != "" {
+		entries, err := m.Git().LsTreeR(tip)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	rebuild := exec.Command(binPath, "index", "rebuild", "--config", f.cfgFile(t))
-	if out, err := rebuild.CombinedOutput(); err != nil {
-		t.Fatalf("rebuild: %v\n%s", err, out)
-	}
-	store, err := runs.Open(f.cfg.RunsDB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	restored, err := store.Get(done.ID)
-	if err != nil || restored == nil {
-		t.Fatalf("the run was not restored from the record: %v", err)
-	}
-	if restored.Status != runs.StatusSuccess || restored.SHA != done.SHA || restored.Attempts != done.Attempts {
-		t.Fatalf("restored run = %+v", restored)
-	}
-	if restored.LogOID != done.LogOID || restored.LogOID == "" {
-		t.Fatalf("restored log = %q, want %q", restored.LogOID, done.LogOID)
-	}
-	// The gate's question, asked of the rebuilt database.
-	results, err := store.ForSHA(f.repo, done.SHA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("%d run(s) for the commit, want 1", len(results))
-	}
-	restoredAtt, err := store.Attestation(done.ID)
-	if err != nil || restoredAtt == nil {
-		t.Fatalf("the attestation was not restored: %v", err)
-	}
-	if restoredAtt.Signer != att.Signer || restoredAtt.CommitID != att.CommitID {
-		t.Fatalf("restored attestation = %+v", restoredAtt)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name, "runs/") {
+				t.Fatalf("the run record is still on %s: %s", metadata.Ref, e.Name)
+			}
+		}
 	}
 
-	// The machine the attempt ran on travelled with the record: it is on the row after
-	// the rebuild, and the page says so, which is the reason to store it at all.
-	// The runner reported its own build target, so the fixture knows what to expect.
-	wantOS, wantArch := runtime.GOOS, runtime.GOARCH
-	if restored.OS != wantOS || restored.Arch != wantArch {
-		t.Fatalf("restored machine = %q/%q, want %q/%q", restored.OS, restored.Arch, wantOS, wantArch)
-	}
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "ran on "+wantOS+"/"+wantArch) {
-		t.Fatalf("the run page does not say which machine ran it:\n%s", page)
+	// The page reads the attempt, not a tree walk.
+	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "say hello") {
+		t.Fatalf("the run page does not show the stored step:\n%s", page)
 	}
 }
 

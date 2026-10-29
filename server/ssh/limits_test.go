@@ -168,12 +168,11 @@ func TestRunnerRequestLineIsBounded(t *testing.T) {
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 
-	// A --repos list is the one field a client can grow without bound, and every
-	// name in it would otherwise be looked up.
-	huge := runnerRequest{Op: "lease", Repos: make([]string, 0, 64)}
-	for i := 0; i < 64; i++ {
-		huge.Repos = append(huge.Repos, strings.Repeat("r", 32<<10))
-	}
+	// A --repos list is a field a client can grow without bound, and every name in
+	// it would otherwise be looked up.
+	huge := runnerRequest{Op: "lease", Repos: []string{
+		strings.Repeat("r", int(maxRunnerRequestBytes)+1024),
+	}}
 	if err := c.enc.Encode(huge); err != nil {
 		t.Fatal(err)
 	}

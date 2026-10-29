@@ -259,10 +259,11 @@ git tag -a v1.0.0 -m "first release"     # needs notes and a tagger
 git push origin refs/tags/v1.0.0         # the runner builds and publishes
 ```
 
-The record on the `vole` branch names the build (`release: v1.0.0 artifacts from
-run 01M5...`), so `git log vole` shows which run shipped the files. A lightweight
-tag is refused: it has no release notes and no tagger. A tag run never counts as a
-branch's required check, even if the tag points at that branch's tip.
+The release commit on the `vole` branch names the run that produced the files
+(`release: attach ... from run 01M5...`), so `git log vole` still shows which build
+shipped them. The run's full record is in `data/runs.db`, not on the branch. A
+lightweight tag is refused: it has no release notes and no tagger. A tag run never
+counts as a branch's required check, even if the tag points at that branch's tip.
 
 See [Releases](releases.md) for the release page and artifact rules.
 
@@ -294,8 +295,8 @@ instance (`pages_ref`), not by the workflow.
 ## What happens to a queued workflow
 
 Pushing again cancels queued runs for the commit it replaced. It never cancels a
-run that is already in progress. Finished runs become records on the repository's
-`vole` branch.
+run that is already in progress. Finished runs are stored in `data/runs.db`, not on
+the repository's `vole` branch.
 
 For what happens when a runner disappears, how work is requeued, and how finished
 history is rebuilt, see [Runners § Scheduling and the queue](runner.md#scheduling-and-the-queue).

@@ -333,17 +333,7 @@ func (i *Instance) DeleteRepo(name, actor string) error {
 	return nil
 }
 
-// RebuildIndex reconstructs the derived repository and issue rows, then the
-// finished half of the run queue from the records on the metadata branch.
-func (i *Instance) RebuildIndex() (repos int, runRecords int, err error) {
-	repos, err = i.Index.Rebuild(i.Repos)
-	if err != nil {
-		return 0, 0, err
-	}
-	list, err := i.Repos.List()
-	if err != nil {
-		return repos, 0, err
-	}
-	runRecords, err = i.Runs.RestoreFinished(list, "refs/heads/vole")
-	return repos, runRecords, err
+// RebuildIndex reconstructs the derived repository and issue rows.
+func (i *Instance) RebuildIndex() (repos int, err error) {
+	return i.Index.Rebuild(i.Repos)
 }
