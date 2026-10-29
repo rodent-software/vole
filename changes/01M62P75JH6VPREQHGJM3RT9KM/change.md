@@ -3,7 +3,7 @@ title: "Make the change request sidebar compact and live"
 state: open
 author: keenan
 base: main
-head: ad4d93489a023ec688702a889c53adf4c990dcfa
+head: f2360c206115f6600856c6b468192234828ea66d
 head_ref: request-sidebar-live-and-compact
 created: 2026-10-29T02:00:58Z
 ---
