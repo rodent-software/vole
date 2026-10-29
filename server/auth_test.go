@@ -515,11 +515,9 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	if !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/target"`) || !strings.Contains(body, headRef) {
 		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
-	// Both branch labels carry a commit link: the head under review and the
-	// current tip of the base, which is derived rather than stored.
-	if !strings.Contains(body, `title="commit under review"`) ||
-		!strings.Contains(body, `title="current tip of main"`) {
-		t.Fatalf("the target control does not show both commit ids:\n%s", body)
+	// The Review header carries the head commit under review.
+	if !strings.Contains(body, `title="commit under review"`) {
+		t.Fatalf("the Review header does not show the head commit:\n%s", body)
 	}
 
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{

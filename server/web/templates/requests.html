@@ -132,19 +132,19 @@
   <div id="request-sidebar">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     <section>
-      <h2>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over."}}</h2>
+      <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over."}}</span> <a class="more sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
       {{if .CanRetarget}}
       <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <div class="target-fields">
           <label class="target-field">
-            <span class="target-label">Base branch{{with .BaseSHA}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}" title="current tip of {{$.Request.Base}}">{{short .}}</a>{{end}}</span>
+            <span class="target-label">Base branch</span>
             <select name="base">
               {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
             </select>
           </label>
           <label class="target-field">
-            <span class="target-label">Head branch<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></span>
+            <span class="target-label">Head branch</span>
             <select name="head">
               {{if not .Request.HeadRef}}<option value="" selected>pinned commit</option>{{end}}
               {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -160,8 +160,7 @@
       <p class="target-summary">
         <code>{{.Request.Base}}</code>
         <span class="muted" aria-hidden="true">←</span>
-        {{with .Request.HeadRef}}<code>{{.}}</code> {{end}}
-        <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>
+        {{if .Request.HeadRef}}<code>{{.Request.HeadRef}}</code>{{else}}<span class="muted">pinned commit</span>{{end}}
       </p>
       {{if .HeadRefNote}}<p class="muted">{{.HeadRefNote}}.</p>{{end}}
       {{end}}

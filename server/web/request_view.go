@@ -113,11 +113,6 @@ type requestSidebarView struct {
 	// is narrowed to the viewer's own namespace for a contributor.
 	BaseOptions []branchOption
 	HeadOptions []branchOption
-	// BaseSHA is the current tip of the base branch, derived rather than stored.
-	// The request names a branch and an approval binds to that branch name plus the
-	// head commit, so the base can move without making an approval stale. The picker
-	// shows it as the current tip; it is not part of the record.
-	BaseSHA string
 	// CanMerge is the merge control: true only when the gate would accept the
 	// landing now, so the button never offers something the handler would refuse.
 	CanMerge bool
@@ -209,14 +204,10 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	approvable := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
 	canRetarget := req.Open() && canTriage(acl, who, req.Author)
 	var baseOptions, headOptions []branchOption
-	var baseSHA string
 	if canRetarget {
 		branches := branchNames(m)
 		baseOptions = branchOptions(branches, req.Base)
 		headOptions = branchOptions(headBranches(branches, acl, who), req.HeadRef)
-		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil {
-			baseSHA = tip
-		}
 	}
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
@@ -253,7 +244,6 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanRetarget: canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
-		BaseSHA:  baseSHA,
 		CanMerge: mergeable, MergeBlocked: mergeBlocked,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,
