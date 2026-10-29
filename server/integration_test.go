@@ -2153,9 +2153,15 @@ func requestFile(base, head, author, body string) string {
 // requestFileTitled is requestFile with a title, for a list that has to tell its
 // rows apart.
 func requestFileTitled(title, base, head, author, body string) string {
+	return requestFileState(title, base, head, author, "open", body)
+}
+
+// requestFileState is requestFileTitled with an explicit state, for a fixture
+// that has to tell an open record from a closed one without landing anything.
+func requestFileState(title, base, head, author, state, body string) string {
 	d := metadata.NewDoc()
 	d.Text("title", title)
-	d.Word("state", "open")
+	d.Word("state", state)
 	d.Word("author", author)
 	d.Word("base", base)
 	d.Word("head", head)

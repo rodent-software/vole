@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
 )
 
 // Page is embedded by every view. Exported so html/template can promote its
@@ -70,10 +72,11 @@ func (w *Web) who(name string) string {
 }
 
 // repoNav is the repository header's data: which repository, which tab is
-// current, and whether anonymous readers can see it. Visibility comes from the
-// same ACL rule the handlers use, so the lock/globe icon cannot disagree with
-// whether an anonymous clone works. Templates call it as
-// {{template "repohead" (nav .Name "issues")}}.
+// current, whether anonymous readers can see it, and how many open issues and
+// change requests its tabs should advertise. Visibility comes from the same ACL
+// rule the handlers use, so the lock/globe icon cannot disagree with whether an
+// anonymous clone works. Templates call it as
+// {{template "repohead" (nav .Name "issues" .CanAdmin)}}.
 func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
 	n := repoNavData{Name: name, Tab: tab, Private: true, CanAdmin: canAdmin}
 	m, err := w.Repos.Open(name)
@@ -84,13 +87,39 @@ func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
 	if acl, err := m.ACL(); err == nil {
 		n.Private = !acl.Can("", access.Read)
 	}
+	n.OpenIssues, n.OpenRequests = w.openCounts(m)
 	return n
 }
 
+// openCounts returns the counts the repository tabs show. They describe the
+// whole repository, not a filtered page: a badge that changed when you searched
+// would be a lie. A read that fails leaves a zero rather than failing the page
+// the reader asked for; the tab still links to the list, which reports its own
+// error if the same read fails there.
+func (w *Web) openCounts(m *repo.Meta) (issues, requests int) {
+	if w.Index != nil {
+		if err := w.Index.Ensure(m); err == nil {
+			if n, err := w.Index.IssueCount(m.ID, "open"); err == nil {
+				issues = n
+			}
+		}
+	}
+	if list, err := metadata.LoadRequests(m.Git(), metadata.Ref); err == nil {
+		for _, req := range list {
+			if req.State == "open" {
+				requests++
+			}
+		}
+	}
+	return issues, requests
+}
+
 type repoNavData struct {
-	Name        string
-	Description string
-	Tab         string
-	Private     bool
-	CanAdmin    bool
+	Name         string
+	Description  string
+	Tab          string
+	Private      bool
+	CanAdmin     bool
+	OpenIssues   int
+	OpenRequests int
 }

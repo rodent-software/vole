@@ -61,9 +61,10 @@ left, and that tab's actions (or branch picker) grouped on the right. Filters an
 list controls stay below the header; the header is the only place a tab's primary
 action lives.
 
-The repository tab opens Overview: README in the main column; recent commits,
-recent runs, releases, contributors, languages, and size in the sidebar. Activity is the
-chronological feed: issues, change requests, comments, and releases with type filters. Code is an editor-style browser: a persistent tree on the left and the
+The repository tab opens Overview: README in the main column; recent commits, open
+issues and change requests, recent runs, releases, contributors, and languages in the
+sidebar. Activity is the chronological feed: issues, change requests, comments, and
+releases with type filters. Code is an editor-style browser: a persistent tree on the left and the
 open file in the large right-hand pane; file and folder links swap only that pane
 through HTMX. Markdown opens as source; a Source/Preview toggle renders it at full
 pane width. The branch crumb returns to the Code overview rather than opening a

@@ -12,11 +12,14 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/metadata"
 )
 
 // maxReadmeBytes is the largest README rendered on the overview. A file past it
@@ -37,6 +40,22 @@ type contributorView struct {
 	Initial string
 	Tone    int
 }
+
+// overviewEntity is the small shape the overview's issue and change sections
+// need: enough to link, title, name the author and say how old it is. The list
+// pages carry richer rows; the sidebar says only what fits beside a README.
+type overviewEntity struct {
+	ID      string
+	Title   string
+	Author  string
+	Created time.Time
+	Number  int
+}
+
+// overviewSideLimit is how many open issues and change requests the overview
+// shows. Like the commit and run sections, it is a pointer to the full list, not
+// a replacement for it.
+const overviewSideLimit = 5
 
 func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
@@ -82,40 +101,96 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		recentRuns, _ = w.Runs.Recent(m.Name, 5)
 	}
 
+	recentIssues, recentRequests := w.overviewRecent(m)
+
 	readme, readmeName := w.readmeAt(m, ref, commit)
 	site := w.siteURL(r, m.Name)
 
 	w.render(rw, "overview", struct {
 		Page
-		Name         string
-		Ref          string
-		Commit       string
-		CloneURL     string
-		SSHURL       string
-		Site         string
-		Readme       template.HTML
-		ReadmeName   string
-		Languages    []languageShare
-		Commits      []git.Commit
-		Runs         []*runs.Run
-		Tags         []git.Tag
-		Contributors []contributorView
+		Name           string
+		Ref            string
+		Commit         string
+		CloneURL       string
+		SSHURL         string
+		Site           string
+		Readme         template.HTML
+		ReadmeName     string
+		Languages      []languageShare
+		Commits        []git.Commit
+		RecentIssues   []overviewEntity
+		RecentRequests []overviewEntity
+		Runs           []*runs.Run
+		Tags           []git.Tag
+		Contributors   []contributorView
 	}{
-		Page:         w.page(r, m.Name),
-		Name:         m.Name,
-		Ref:          ref,
-		Commit:       commit,
-		CloneURL:     w.cloneURL(r, m.Name),
-		SSHURL:       sshURL(w.Cfg.SSHAddr, m.Name),
-		Site:         site,
-		Readme:       readme,
-		ReadmeName:   readmeName,
-		Languages:    languages,
-		Commits:      commits,
-		Runs:         recentRuns,
-		Tags:         tags,
-		Contributors: contributors,
+		Page:           w.page(r, m.Name),
+		Name:           m.Name,
+		Ref:            ref,
+		Commit:         commit,
+		CloneURL:       w.cloneURL(r, m.Name),
+		SSHURL:         sshURL(w.Cfg.SSHAddr, m.Name),
+		Site:           site,
+		Readme:         readme,
+		ReadmeName:     readmeName,
+		Languages:      languages,
+		Commits:        commits,
+		RecentIssues:   recentIssues,
+		RecentRequests: recentRequests,
+		Runs:           recentRuns,
+		Tags:           tags,
+		Contributors:   contributors,
 	}, 0)
+}
+
+// overviewRecent returns the newest open issues and change requests for the
+// overview sidebar. Closed and merged records are history and already have a
+// home in their own lists; the overview is a map of what is still being worked
+// on. A failed read leaves an empty section rather than failing the README page.
+func (w *Web) overviewRecent(m *repo.Meta) (issues, requests []overviewEntity) {
+	var numbers map[string]int
+	if w.Index != nil {
+		if err := w.Index.Ensure(m); err == nil {
+			if nums, err := w.Index.Numbers(m.ID); err == nil {
+				numbers = nums
+			}
+			if rows, err := w.Index.Issues(m.ID, index.Filter{State: "open"}); err == nil {
+				for _, row := range rows {
+					issues = append(issues, overviewEntity{
+						ID: row.ID, Title: row.Title, Author: row.Author,
+						Created: row.Created, Number: row.Number,
+					})
+				}
+			}
+		}
+	}
+	if list, err := metadata.LoadRequests(m.Git(), metadata.Ref); err == nil {
+		for _, req := range list {
+			if req.Open() {
+				requests = append(requests, overviewEntity{
+					ID: req.ID, Title: req.Title, Author: req.Author,
+					Created: req.Created, Number: numbers[req.ID],
+				})
+			}
+		}
+	}
+	return newestOverview(issues), newestOverview(requests)
+}
+
+// newestOverview puts the newest entity first and keeps only what the sidebar
+// shows. Created is the human fact the row prints, so it decides the order;
+// the id breaks a tie without depending on map iteration or a ULID's spelling.
+func newestOverview(list []overviewEntity) []overviewEntity {
+	sort.SliceStable(list, func(i, j int) bool {
+		if !list[i].Created.Equal(list[j].Created) {
+			return list[i].Created.After(list[j].Created)
+		}
+		return list[i].ID > list[j].ID
+	})
+	if len(list) > overviewSideLimit {
+		list = list[:overviewSideLimit]
+	}
+	return list
 }
 
 // readmeAt returns the rendered README and the name it was found under. The name

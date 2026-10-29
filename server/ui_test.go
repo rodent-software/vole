@@ -41,13 +41,59 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues<", ">Change requests<", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\">0</span><", ">Change requests <span class=\"chip-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
 		}
 		if !strings.Contains(body, `class="page-head"`) {
 			t.Fatalf("%s is missing the shared page header:\n%s", path, body)
+		}
+	}
+}
+
+func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	// Two issues, one closed: the badge counts what the Issues tab lists by
+	// default, not every record on the metadata branch.
+	work := f.issuesRepo(t, map[string]string{
+		"issues/01M5JR2JK29KKMAA1T9MDNTQ01/issue.md": issueFile(
+			"Still open", "keenan", "open", "2026-10-22T21:00:00Z", nil, ""),
+		"issues/01M5JR2JK29KKMAA1T9MDNTQ02/issue.md": issueFile(
+			"Already closed", "keenan", "closed", "2026-10-22T21:00:00Z", nil, ""),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push issues: %v\n%s", err, errs)
+	}
+
+	// The request only has to exist and be open for the header to count it; the
+	// tab count does not read the branch or the diff.
+	head := strings.Repeat("a", 40)
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/01M5JR2JK29KKMAA1T9MDNTR01/request.md": requestFileTitled(
+			"Still open", "main", head, "keenan", "open\n"),
+		"requests/01M5JR2JK29KKMAA1T9MDNTR02/request.md": requestFileState(
+			"Already closed", "main", head, "keenan", "closed", "closed\n"),
+	}, "requests"); err != nil {
+		t.Fatalf("requests push: %v", err)
+	}
+
+	// The header is shared, so a page that shows nothing but code must carry the
+	// same counts as the lists themselves.
+	code, body := f.get("/r/" + f.repo + "/code")
+	if code != 200 {
+		t.Fatalf("code page = %d", code)
+	}
+	for _, want := range []string{
+		`>Issues <span class="chip-count">1</span>`,
+		`>Change requests <span class="chip-count">1</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the repository tabs do not show %q:\n%s", want, body)
 		}
 	}
 }
@@ -450,7 +496,7 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("overview = %d", code)
 	}
-	for _, want := range []string{"Overview project", "Recent commits", "Recent runs", "contributors", "Languages", "Go"} {
+	for _, want := range []string{"Overview project", "Recent commits", "Recent issues", "Recent change requests", "No open issues.", "No open change requests.", "Recent runs", "contributors", "Languages", "Go"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview page does not show %q:\n%s", want, body)
 		}
@@ -464,6 +510,65 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	// Code browsing moved to its own tab, and that page still lists the tree.
 	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
 		t.Fatalf("code page = %d:\n%s", code, codePage)
+	}
+}
+
+func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"README.md": "# Overview project\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	const (
+		openIssueID   = "01M5JR2JK29KKMAA1T9MDNTP01"
+		closedIssueID = "01M5JR2JK29KKMAA1T9MDNTP02"
+	)
+	issues := f.issuesRepo(t, map[string]string{
+		"issues/" + openIssueID + "/issue.md": issueFile(
+			"Overview open issue", "keenan", "open", "2026-10-22T21:00:00Z", nil, ""),
+		"issues/" + closedIssueID + "/issue.md": issueFile(
+			"Overview closed issue", "keenan", "closed", "2026-10-23T21:00:00Z", nil, ""),
+	})
+	if _, errs, err := f.git(issues, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push issues: %v\n%s", err, errs)
+	}
+
+	const (
+		openChangeID   = "01M5JR2JK29KKMAA1T9MDNTR01"
+		closedChangeID = "01M5JR2JK29KKMAA1T9MDNTR02"
+	)
+	head := strings.Repeat("a", 40)
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + openChangeID + "/request.md": requestFileState(
+			"Overview open change", "main", head, "keenan", "open", "open\n"),
+		"requests/" + closedChangeID + "/request.md": requestFileState(
+			"Overview closed change", "main", head, "keenan", "closed", "closed\n"),
+	}, "requests"); err != nil {
+		t.Fatalf("requests push: %v", err)
+	}
+
+	code, body := f.get("/r/" + f.repo)
+	if code != 200 {
+		t.Fatalf("overview = %d", code)
+	}
+	for _, want := range []string{
+		"Recent issues", "Recent change requests",
+		"Overview open issue", "Overview open change",
+		`href="/r/` + f.repo + `/issues/` + openIssueID + `"`,
+		`href="/r/` + f.repo + `/requests/` + openChangeID + `"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("overview does not show %q:\n%s", want, body)
+		}
+	}
+	for _, gone := range []string{"Overview closed issue", "Overview closed change"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("overview shows closed record %q:\n%s", gone, body)
+		}
 	}
 }
 

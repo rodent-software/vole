@@ -232,9 +232,17 @@ func (s *Store) Assignees(repoID string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// IssueCount is used by the repo page.
-func (s *Store) IssueCount(repoID string) (int, error) {
+// IssueCount returns the number of issues in a state. An empty state, or "all",
+// counts every issue. It is used by the repository header, which has to answer
+// without loading the rows it is counting.
+func (s *Store) IssueCount(repoID, state string) (int, error) {
+	q := `SELECT COUNT(*) FROM issues WHERE repo_id=?`
+	args := []any{repoID}
+	if state != "" && state != "all" {
+		q += ` AND state=?`
+		args = append(args, state)
+	}
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM issues WHERE repo_id=?`, repoID).Scan(&n)
+	err := s.db.QueryRow(q, args...).Scan(&n)
 	return n, err
 }

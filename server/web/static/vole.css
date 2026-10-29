@@ -406,6 +406,8 @@ img { max-width: 100%; }
 }
 .tabs a:hover { color: var(--fg); text-decoration: none; }
 .tabs a.active { color: var(--fg); border-bottom-color: var(--accent); }
+.tabs .chip-count { margin-left: 0; }
+.tabs a.active .chip-count { color: var(--fg-muted); }
 
 /* ---------- panels and tables ---------- */
 
@@ -1269,7 +1271,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 /* Compact commit and run rows beside the overview. */
 
 .side-commit,
-.side-run {
+.side-run,
+.side-issue,
+.side-change {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1278,13 +1282,16 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   min-width: 0;
 }
 .side-commit:hover,
-.side-run:hover { color: var(--accent); text-decoration: none; }
+.side-run:hover,
+.side-issue:hover,
+.side-change:hover { color: var(--accent); text-decoration: none; }
 .side-subject {
   font-size: calc(13.75px * var(--font-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.side-num { color: var(--fg-faint); font-variant-numeric: tabular-nums; margin-right: 4px; }
 .side-meta {
   display: flex;
   gap: 8px;

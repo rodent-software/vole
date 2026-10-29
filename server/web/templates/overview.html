@@ -59,6 +59,38 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
+      <h2 class="with-more"><span>{{icon "circle-dot"}}Recent issues</span> <a class="more" href="/r/{{.Name}}/issues">all</a></h2>
+      {{if .RecentIssues}}
+      <div class="side-list">
+        {{range .RecentIssues}}
+        <a class="side-issue" href="/r/{{$.Name}}/issues/{{.ID}}">
+          <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
+          <span class="side-meta">{{who .Author}}<span>{{since .Created.Unix}}</span></span>
+        </a>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No open issues.</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent change requests</span> <a class="more" href="/r/{{.Name}}/requests">all</a></h2>
+      {{if .RecentRequests}}
+      <div class="side-list">
+        {{range .RecentRequests}}
+        <a class="side-change" href="/r/{{$.Name}}/requests/{{.ID}}">
+          <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
+          <span class="side-meta">{{who .Author}}<span>{{since .Created.Unix}}</span></span>
+        </a>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No open change requests.</p>
+      {{end}}
+    </section>
+
+    <section>
       <h2 class="with-more"><span>{{icon "play"}}Recent runs</span> <a class="more" href="/r/{{.Name}}/runs">all</a></h2>
       {{if .Runs}}
       <div class="side-list">
