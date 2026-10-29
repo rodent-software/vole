@@ -164,7 +164,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.render(rw, "request_files", requestFilesView{
-		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · files", ""),
+		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · changes", ""),
 		Tab:                "files",
 		FileCount:          len(files),
 		Tree:               buildReviewTree(files, active),

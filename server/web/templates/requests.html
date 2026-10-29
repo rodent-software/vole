@@ -81,6 +81,7 @@
 {{define "help"}}<span class="help" tabindex="0" role="note" aria-label="{{.}}" data-tip="{{.}}">?</span>{{end}}
 
 {{define "request_landing"}}
+    {{if or .MergeChecked .Request.Closes}}
     <section>
       <h2>{{icon "git-pull-request"}}What would land</h2>
       {{if .MergeChecked}}{{if .Conflicts}}
@@ -94,8 +95,15 @@
         {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">{{num (index $.Numbers $id)}}</a>{{end}}
         when merged.</p>
       {{end}}
+    </section>
+    {{end}}
+{{end}}
+
+{{define "request_changes"}}
+    <section>
+      <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="button secondary" href="/r/{{.Name}}/requests/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
       {{if .FileCount}}
-      <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}} · <a href="/r/{{.Name}}/requests/{{.Request.ID}}/files">Review files</a>{{if .AlreadyMerged}} · merged into {{.Request.Base}}{{end}}</p>
+      <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .AlreadyMerged}} · merged into {{.Request.Base}}{{end}}</p>
       {{else if .AlreadyMerged}}
       <p class="muted">Already merged into {{.Request.Base}}.</p>
       {{else}}
@@ -115,6 +123,7 @@
      hx-sync="this:replace"
      hx-swap="outerHTML">
   {{template "request_landing" .}}
+  {{template "request_changes" .}}
   {{template "request_sidebar" .}}
 </div>
 {{end}}
@@ -266,7 +275,7 @@
 {{define "request_tabs"}}
 <nav class="subtabs" aria-label="Change request sections">
   <a class="{{if eq .Tab "conversation"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}"{{if eq .Tab "conversation"}} aria-current="page"{{end}}>{{icon "message-square"}}Conversation</a>
-  <a class="{{if eq .Tab "files"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}/files"{{if eq .Tab "files"}} aria-current="page"{{end}}>{{icon "file"}}Files <span class="chip-count">{{.FileCount}}</span></a>
+  <a class="{{if eq .Tab "files"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}/files"{{if eq .Tab "files"}} aria-current="page"{{end}}>{{icon "file"}}Changes <span class="chip-count">{{.FileCount}}</span></a>
   <a class="{{if eq .Tab "runs"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}/runs"{{if eq .Tab "runs"}} aria-current="page"{{end}}>{{icon "play"}}Runs <span class="chip-count">{{len .Checks}}</span></a>
 </nav>
 {{end}}

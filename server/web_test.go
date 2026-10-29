@@ -94,7 +94,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
-	for _, want := range []string{"Land the feature", "why this change", "Review files"} {
+	for _, want := range []string{"Land the feature", "why this change", "Changes", "View changes"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("request page does not show %q:\n%s", want, body)
 		}
@@ -181,7 +181,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("merged request page = %d", code)
 	}
-	for _, want := range []string{"1 file(s) changed", "Review files", "merged into main"} {
+	for _, want := range []string{"1 file(s) changed", "View changes", "merged into main"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("merged request page does not show %q:\n%s", want, body)
 		}
