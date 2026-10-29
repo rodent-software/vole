@@ -1,6 +1,6 @@
 ---
 title: "Remove the retired UI plan document"
-state: open
+state: merged
 author: keenan
 base: changes-label
 head: 49f95f96de1def01de230fe8d7efe0a1140b57eb
@@ -8,6 +8,10 @@ head_ref: remove-ui-plan
 closes:
   - 01M64DVRR9WKY9RAWA3A56WSNQ
 created: 2026-10-29T18:14:42Z
+merged_base: db5e4382af514e7ffcdcd3a578a1c41a03927dbf
+merged_head: 49f95f96de1def01de230fe8d7efe0a1140b57eb
+merged_by: keenan
+merged_at: 2026-10-29T18:16:25Z
 ---
 ## Summary
 

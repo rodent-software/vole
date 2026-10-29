@@ -1,6 +1,6 @@
 ---
 title: "Remove the retired UI plan document"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T18:13:25Z
 labels:
