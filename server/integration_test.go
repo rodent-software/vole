@@ -2147,8 +2147,14 @@ const reqID = "01M5JR2JK29KKMAA1T9MDNTR01"
 // requestFile renders requests/<id>/request.md. The body is the request's
 // description, so a fixture cannot drift from the format the reader expects.
 func requestFile(base, head, author, body string) string {
+	return requestFileTitled("Land the feature", base, head, author, body)
+}
+
+// requestFileTitled is requestFile with a title, for a list that has to tell its
+// rows apart.
+func requestFileTitled(title, base, head, author, body string) string {
 	d := metadata.NewDoc()
-	d.Text("title", "Land the feature")
+	d.Text("title", title)
 	d.Word("state", "open")
 	d.Word("author", author)
 	d.Word("base", base)

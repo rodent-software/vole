@@ -148,6 +148,10 @@
   --bad-soft: var(--ef-bg-red);
   --warn: var(--ef-yellow);
   --warn-soft: var(--ef-bg-yellow);
+  /* Kept off --accent, which is this theme's green: a merged request must not
+     look like an open one. The purple is the palette's own. */
+  --merged: var(--ef-purple);
+  --merged-soft: var(--ef-bg-purple);
 
   --syn-comment: var(--ef-grey1);
   --syn-punctuation: var(--ef-grey2);
@@ -190,6 +194,10 @@
   --bad-soft: var(--ef-bg-red);
   --warn: #866a1e;
   --warn-soft: var(--ef-bg-yellow);
+  /* The published light purple is a highlighter on paper; this shade keeps the
+     same hue dark enough for the 11px state label. */
+  --merged: #9b4a86;
+  --merged-soft: var(--ef-bg-purple);
 
   --syn-comment: var(--ef-grey1);
   --syn-punctuation: var(--ef-grey2);

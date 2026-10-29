@@ -104,7 +104,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	if state == "" {
 		state = "open"
 	}
-	if state != "open" && state != "closed" && state != "all" {
+	if state != "open" && state != "merged" && state != "closed" && state != "all" {
 		state = "open"
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -112,10 +112,13 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	nums := w.entityNumbers(m)
 	acl, _ := m.ACL()
 	rows := make([]requestRow, 0, len(list))
-	open := 0
+	open, merged := 0, 0
 	for _, req := range list {
-		if req.State == "open" {
+		switch req.State {
+		case "open":
 			open++
+		case "merged":
+			merged++
 		}
 		if state != "all" && req.State != state {
 			continue
@@ -155,6 +158,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		State        string
 		Query        string
 		Open         int
+		Merged       int
 		Total        int
 		Closed       int
 		Required     int
@@ -167,7 +171,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}{
 		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: state,
 		Numbers: nums,
-		Query:   query, Open: open, Total: len(list), Closed: len(list) - open,
+		Query:   query, Open: open, Merged: merged, Total: len(list), Closed: len(list) - open - merged,
 		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
 		CanOpen: form.CanOpen, Base: form.Base,
 		BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,

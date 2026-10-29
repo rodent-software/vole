@@ -480,3 +480,66 @@ func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
 		t.Fatalf("the source view is not the file as written:\n%s", body)
 	}
 }
+
+// TestChangeListFiltersMergedRequests: merged is its own state, not a synonym for
+// closed. The page offers a filter and a count for it, and the Closed filter does
+// not quietly include landings.
+func TestChangeListFiltersMergedRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature line\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	const (
+		openID   = "01M5JR2JK29KKMAA1T9MDNTR02"
+		mergedID = "01M5JR2JK29KKMAA1T9MDNTR03"
+	)
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + openID + "/request.md":   requestFileTitled("Still open", "main", head, "keenan", "open body\n"),
+		"requests/" + mergedID + "/request.md": requestFileTitled("Already landed", "main", head, "keenan", "merged body\n"),
+	}, "requests"); err != nil {
+		t.Fatalf("requests push: %v", err)
+	}
+	if _, errs, err := f.cli(feature, "change", "merge", mergedID); err != nil {
+		t.Fatalf("merge: %v\n%s", err, errs)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests?state=merged")
+	if code != 200 {
+		t.Fatalf("merged list = %d", code)
+	}
+	if !strings.Contains(body, "Already landed") || strings.Contains(body, "Still open") {
+		t.Fatalf("the Merged filter did not narrow to merged requests:\n%s", body)
+	}
+	if !strings.Contains(body, `class="state merged"`) {
+		t.Fatalf("the merged row has no merged state mark:\n%s", body)
+	}
+	for _, want := range []string{
+		`>Merged <span class="chip-count">1</span>`,
+		`>Open <span class="chip-count">1</span>`,
+		`>Closed <span class="chip-count">0</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the change list does not show %q:\n%s", want, body)
+		}
+	}
+
+	// Closed means closed, not "no longer open": a landing is reachable through
+	// its own filter and is not counted twice.
+	code, body = f.get("/r/" + f.repo + "/requests?state=closed")
+	if code != 200 {
+		t.Fatalf("closed list = %d", code)
+	}
+	if strings.Contains(body, "Already landed") {
+		t.Fatalf("the Closed filter included a merged request:\n%s", body)
+	}
+}

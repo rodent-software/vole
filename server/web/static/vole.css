@@ -71,6 +71,10 @@
      dark in the dark themes and light in the light ones, which keeps it legible
      against every theme's good/bad/warn hue. */
   --status-fg: var(--bg);
+  /* A merged request has landed, which is neither open nor merely closed. It
+     gets its own hue so a merged row cannot be read as still being reviewed. */
+  --merged: #b083f0;
+  --merged-soft: rgba(176, 131, 240, 0.14);
 
   /* shape and type */
   --radius: 6px;
@@ -1471,9 +1475,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .state.closed { color: var(--fg-faint); }
 .state.merged {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: var(--accent-soft);
+  color: var(--merged);
+  border-color: color-mix(in srgb, var(--merged) 45%, var(--border));
+  background: var(--merged-soft);
 }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
@@ -2245,6 +2249,8 @@ textarea:focus-visible {
     --bad-soft: rgba(189, 59, 59, 0.10);
     --warn: #946200;
     --warn-soft: rgba(148, 98, 0, 0.12);
+    --merged: #7b3fb5;
+    --merged-soft: rgba(123, 63, 181, 0.12);
   }
 }
 /* ---------- pager ---------- */
