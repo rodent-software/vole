@@ -21,28 +21,28 @@
   <a class="chip{{if eq .State "all"}} active{{end}}" href="/r/{{.Name}}/issues?state=all{{if .Filter.Query}}&amp;q={{urlquery .Filter.Query}}{{end}}{{if .Filter.Label}}&amp;label={{urlquery .Filter.Label}}{{end}}{{if .Filter.Assignee}}&amp;assignee={{urlquery .Filter.Assignee}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
 </div>
 
-<form method="get" action="/r/{{.Name}}/issues" class="filters" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">
+<form method="get" action="/r/{{.Name}}/issues" class="filters" role="search" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">
   <input type="hidden" name="state" value="{{.State}}">
-  <input name="q" type="search" placeholder="Search title and body" value="{{.Filter.Query}}">
+  <input name="q" type="search" placeholder="Search title and body" aria-label="Search title and body" value="{{.Filter.Query}}">
+  <button type="submit">{{icon "search"}}Search</button>
   {{if .Labels}}
   <label class="filter-field">
-    <span class="filter-label">Labels</span>
-    <select name="label">
-      <option value="">all labels</option>
+    <span class="filter-label">Label</span>
+    <select name="label" data-autosubmit>
+      <option value="">All</option>
       {{range .Labels}}<option value="{{.}}"{{if eq . $.Filter.Label}} selected{{end}}>{{.}}</option>{{end}}
     </select>
   </label>
   {{end}}
   {{if .Assignees}}
   <label class="filter-field">
-    <span class="filter-label">Assignees</span>
-    <select name="assignee">
-      <option value="">all assignees</option>
+    <span class="filter-label">Assignee</span>
+    <select name="assignee" data-autosubmit>
+      <option value="">All</option>
       {{range .Assignees}}<option value="{{.}}"{{if eq . $.Filter.Assignee}} selected{{end}}>@{{.}}</option>{{end}}
     </select>
   </label>
   {{end}}
-  <button type="submit">{{icon "sliders-horizontal"}}Filter</button>
   {{if .Filtered}}<a class="button secondary" href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">{{icon "x"}}Clear</a>{{end}}
 </form>
 

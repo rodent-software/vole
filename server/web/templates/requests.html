@@ -22,10 +22,10 @@
   <a class="chip{{if eq .State "all"}} active{{end}}" href="/r/{{.Name}}/requests?state=all{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
 </div>
 
-<form method="get" action="/r/{{.Name}}/requests" class="filters" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
+<form method="get" action="/r/{{.Name}}/requests" class="filters" role="search" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
   <input type="hidden" name="state" value="{{.State}}">
-  <input name="q" type="search" placeholder="Search title, description and author" value="{{.Query}}">
-  <button type="submit">{{icon "sliders-horizontal"}}Filter</button>
+  <input name="q" type="search" placeholder="Search title, description and author" aria-label="Search title, description and author" value="{{.Query}}">
+  <button type="submit">{{icon "search"}}Search</button>
   {{if .Filtered}}<a class="button secondary" href="/r/{{.Name}}/requests" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">{{icon "x"}}Clear</a>{{end}}
 </form>
 

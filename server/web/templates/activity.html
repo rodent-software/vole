@@ -26,7 +26,7 @@
     <input type="hidden" name="kind" value="{{.Kind}}">
     <label class="filter-field">
       <span class="filter-label">Actor</span>
-      <select name="actor">
+      <select name="actor" data-autosubmit>
         <option value="">Anyone</option>
         {{range .Actors}}<option value="{{.Name}}"{{if eq .Name $.Actor}} selected{{end}}>{{.Label}}</option>{{end}}
       </select>
@@ -34,13 +34,12 @@
     {{if .Assignees}}
     <label class="filter-field">
       <span class="filter-label">Assignee</span>
-      <select name="assignee">
+      <select name="assignee" data-autosubmit>
         <option value="">Anyone</option>
         {{range .Assignees}}<option value="{{.}}"{{if eq . $.Assignee}} selected{{end}}>{{who .}}</option>{{end}}
       </select>
     </label>
     {{end}}
-    <button type="submit" class="secondary">{{icon "sliders-horizontal"}}Filter</button>
     {{if or .Actor .Assignee}}<a class="button secondary" href="/r/{{.Name}}/activity{{if .Kind}}?kind={{.Kind}}{{end}}">{{icon "x"}}Clear</a>{{end}}
   </form>
 

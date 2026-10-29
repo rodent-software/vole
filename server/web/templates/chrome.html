@@ -33,6 +33,7 @@
   </nav>
   <form class="topsearch" method="get" action="/" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories">
+    <button type="submit" aria-label="Search repositories">{{icon "search"}}</button>
   </form>
   <div class="topright">
     {{if .LoggedIn}}

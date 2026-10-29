@@ -43,7 +43,10 @@ const copyText = (value, done) => {
 
   document.addEventListener('change', (event) => {
     const select = event.target.closest('[data-autosubmit]');
-    if (select && select.form) select.form.submit();
+    // requestSubmit, not submit: it fires the submit event, so htmx can swap the
+    // filtered pane instead of the page navigating. A plain form.submit() skips
+    // that event and every auto-applied filter would be a full page load.
+    if (select && select.form) select.form.requestSubmit();
   });
 
   document.addEventListener('submit', (event) => {

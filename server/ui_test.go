@@ -643,6 +643,124 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 	}
 }
 
+func TestCodeBrowserRefPickers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"README.md": "# refs\n"})
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "release notes"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main", "refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	// Search and the ref pickers share one row under the page header, and the
+	// tag picker lists tags beside the branch picker.
+	code, body := f.get("/r/" + f.repo + "/code")
+	if code != 200 {
+		t.Fatalf("code page = %d", code)
+	}
+	filters := body[strings.Index(body, `class="filters"`):]
+	for _, want := range []string{
+		`aria-label="Search code"`,
+		`<span class="filter-label">Branch</span>`,
+		`<span class="filter-label">Tag</span>`,
+		`<option value="main" selected>main</option>`,
+		`<option value="v1.0.0">v1.0.0</option>`,
+	} {
+		if !strings.Contains(filters, want) {
+			t.Fatalf("ref picker row does not contain %q:\n%s", want, body)
+		}
+	}
+
+	// Opening a tag selects it in the tag picker and leaves the branch picker
+	// unclaimed rather than pretending the first branch is open.
+	code, body = f.get("/r/" + f.repo + "/code?ref=v1.0.0")
+	if code != 200 {
+		t.Fatalf("tag page = %d", code)
+	}
+	filters = body[strings.Index(body, `class="filters"`):]
+	for _, want := range []string{
+		`<option value="v1.0.0" selected>v1.0.0</option>`,
+		`<option value="" disabled selected>—</option>`,
+	} {
+		if !strings.Contains(filters, want) {
+			t.Fatalf("tag page ref pickers do not contain %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(filters, `<option value="main" selected>main</option>`) {
+		t.Fatalf("branch picker claims main while a tag is open:\n%s", body)
+	}
+}
+
+// Filter rows are one component: the same class, a visible label on every
+// select, selects that apply on change, and a Search button for text. A new page
+// should reuse this row instead of inventing a second shape.
+func TestFilterRowsShareOneShape(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"README.md": "# filters\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	issues := f.issuesRepo(t, map[string]string{
+		"issues/01M5JR2JK29KKMAA1T9MDNTPF1/issue.md": issueFile("Filter shape", "keenan", "open",
+			"2026-10-22T21:00:00Z", []string{"bug"}, "body\n", "wilbur"),
+	})
+	if _, errs, err := f.git(issues, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("issues push: %s", errs)
+	}
+
+	for _, row := range []struct {
+		path   string
+		labels []string
+	}{
+		{"/r/" + f.repo + "/issues", []string{"Label", "Assignee"}},
+		{"/r/" + f.repo + "/activity", []string{"Actor", "Assignee"}},
+		{"/r/" + f.repo + "/code", []string{"Branch"}},
+	} {
+		code, body := f.get(row.path)
+		if code != 200 {
+			t.Fatalf("%s = %d", row.path, code)
+		}
+		at := strings.Index(body, `class="filters"`)
+		if at < 0 {
+			t.Fatalf("%s has no shared filter row", row.path)
+		}
+		filters := body[at:]
+		for _, label := range row.labels {
+			if !strings.Contains(filters, `<span class="filter-label">`+label+`</span>`) {
+				t.Errorf("%s has an unlabeled %s dropdown:\n%s", row.path, label, body)
+			}
+		}
+		if !strings.Contains(filters, "data-autosubmit") {
+			t.Errorf("%s does not apply its selects on change", row.path)
+		}
+		if strings.Contains(filters, ">Filter<") {
+			t.Errorf("%s still has its own Filter button", row.path)
+		}
+	}
+
+	// Text search is the same button on every page: an icon and the word Search.
+	for _, path := range []string{
+		"/r/" + f.repo + "/issues",
+		"/r/" + f.repo + "/requests",
+		"/r/" + f.repo + "/search",
+		"/r/" + f.repo + "/code",
+	} {
+		code, body := f.get(path)
+		if code != 200 {
+			t.Fatalf("%s = %d", path, code)
+		}
+		at := strings.Index(body, `class="filters"`)
+		if at < 0 || !strings.Contains(body[at:], "Search</button>") {
+			t.Errorf("%s does not end its search field with a Search button:\n%s", path, body)
+		}
+	}
+}
+
 func TestSourceBlobNamesItsLanguageAndEscapes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

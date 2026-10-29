@@ -1628,7 +1628,7 @@ func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
 		t.Fatalf("assignee is not rendered as a filter link:\n%s", body)
 	}
 	// The list page offers the assignee as a filter and shows it on the row.
-	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignees") {
+	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignee") {
 		t.Fatalf("list has no assignee filters:\n%s", body)
 	}
 	// And the filter excludes issues with a different assignee.

@@ -33,6 +33,9 @@ type codeView struct {
 	Commit        string
 	Count         int
 	Branches      []string
+	Tags          []string
+	OnBranch      bool // ref names a branch, so the branch picker shows it
+	OnTag         bool // ref names a tag, so the tag picker shows it
 	Latest        []git.Commit
 	Tree          []*treeNode
 	TreeTruncated bool
@@ -98,8 +101,9 @@ func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 }
 
 // codeShell gathers everything the full code page keeps outside the main pane:
-// the branch list, the file tree, the latest commit, and contributor-branch
-// state. HTMX fragment requests skip the work they will not render.
+// the branch and tag lists, the file tree, the latest commit, and
+// contributor-branch state. HTMX fragment requests skip the work they will not
+// render.
 func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active string, full bool) codeView {
 	g := m.Git()
 	v := codeView{
@@ -123,6 +127,23 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 	}
 	sort.Strings(names)
 	v.Branches = names
+	for _, name := range names {
+		if name == ref {
+			v.OnBranch = true
+			break
+		}
+	}
+	// Tags share the ref picker's target: a tag names a commit, so browsing a
+	// tag is the same page as browsing a branch.
+	if tags, err := g.Tags(); err == nil {
+		v.Tags = make([]string, 0, len(tags))
+		for _, tag := range tags {
+			v.Tags = append(v.Tags, tag.Name)
+			if tag.Name == ref {
+				v.OnTag = true
+			}
+		}
+	}
 	return v
 }
 

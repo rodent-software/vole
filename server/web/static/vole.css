@@ -79,6 +79,9 @@
   /* shape and type */
   --radius: 6px;
   --radius-lg: 8px;
+  /* One width for every search input: the global bar and a page's filter row
+     should not resize the field when the reader moves between them. */
+  --search-w: 18rem;
   --font: "Lexend", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --fs: 15.4px;
@@ -246,8 +249,9 @@ img { max-width: 100%; }
   color: var(--accent);
 }
 
-.topsearch { margin-left: auto; }
-.topsearch input[type="search"] { width: 12rem; max-width: 28vw; }
+.topsearch { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.topsearch input[type="search"] { flex: 1 1 auto; width: var(--search-w); min-width: 8rem; max-width: 28vw; }
+.topsearch button { flex: 0 0 auto; }
 
 .topright {
   display: flex;
@@ -327,7 +331,7 @@ img { max-width: 100%; }
     gap: 8px 12px;
   }
   .topsearch { order: 3; flex: 1 1 100%; margin-left: 0; }
-  .topsearch input[type="search"] { width: 100%; max-width: none; }
+  .topsearch input[type="search"] { width: 100%; min-width: 0; max-width: none; }
   .topright { margin-left: auto; }
   .topnav { gap: 4px; }
   .topnav a { padding: 4px 8px; }
@@ -573,6 +577,9 @@ label > input, label > textarea, label > select {
 }
 label > select { width: 100%; max-width: 34rem; }
 
+/* Every filter/search row is one component: controls in a wrapping row, a
+   visible label on every select, selects that apply on change, and a Search
+   button for the text field. Search inputs share --search-w on every surface. */
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -580,8 +587,16 @@ label > select { width: 100%; max-width: 34rem; }
   gap: 8px;
   margin: 10px 0 12px;
 }
+/* The code page needs a form per ref picker (two refs in one form would submit
+   twice), so the row can contain forms as well as be one. */
+.filters form {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .filters input[type="text"],
-.filters input[type="search"] { max-width: 18rem; }
+.filters input[type="search"] { width: var(--search-w); max-width: 100%; }
 /* A label and its control stay on one line when the filter row wraps. */
 .filter-field {
   display: inline-flex;
@@ -596,6 +611,18 @@ label > select { width: 100%; max-width: 34rem; }
   margin-top: 0;
 }
 .chips + .filters { margin-top: 0; }
+.page-head + .filters { margin-top: 0; }
+
+@media (max-width: 720px) {
+  .filters { flex-direction: column; align-items: stretch; }
+  .filters form { flex-direction: column; align-items: stretch; }
+  .filters input[type="text"],
+  .filters input[type="search"] { width: 100%; }
+  /* A phone stacks the label above its control: a label and an 18rem select
+     cannot share a 20rem-wide row without the control overflowing it. */
+  .filter-field { flex-direction: column; align-items: stretch; gap: 4px; }
+  .filters .filter-field > select { width: 100%; }
+}
 
 /* ---------- labels, flashes, empty pages ---------- */
 
@@ -2326,7 +2353,6 @@ textarea:focus-visible {
 /* ---------- code search ---------- */
 
 /* One block per file, with line numbers linked to blob anchors. */
-.search-code input[type="search"] { width: 10rem; }
 .search-group { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); overflow: hidden; }
 .search-group h3 { margin: 0; padding: 7px 10px; background: var(--bg-raised); border-bottom: 1px solid var(--border); font-size: calc(13.2px * var(--font-scale)); }
 .search-group h3 a { color: var(--fg); }
@@ -2334,7 +2360,6 @@ textarea:focus-visible {
 .search-lines td.ln { width: 5ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: calc(12.1px * var(--font-scale)); }
 .search-lines td.ln a { color: var(--fg-faint); }
 .search-lines tr:hover td.ln a { color: var(--accent); }
-@media (max-width: 720px) { .search-code { display: none; } }
 .code-main tr:target { background: var(--accent-soft); }
 
 /* ---------- blame ---------- */

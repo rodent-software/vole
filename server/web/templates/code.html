@@ -8,19 +8,41 @@
     <p class="page-sub">{{.Count}} commit(s) on <code>{{.Ref}}</code></p>
   </div>
   <div class="page-head-actions">
-    <form method="get" action="/r/{{.Name}}/search" class="inline search-code" role="search">
-      <input type="hidden" name="ref" value="{{.Ref}}">
-      <input type="search" name="q" placeholder="Search code" aria-label="Search code">
-      <button class="secondary" type="submit">{{icon "search"}}</button>
-    </form>
-    <form method="get" action="/r/{{.Name}}/code" class="inline">
-      <select name="ref" data-autosubmit aria-label="Branch">
-        {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
-      </select>
-    </form>
     <a class="button secondary" href="/r/{{.Name}}/compare">{{icon "git-branch"}}Compare</a>
     <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
   </div>
+</div>
+
+{{/* Search and ref pickers filter the tree and the main pane, so they share the
+     standard filter row under the page header. */}}
+<div class="filters">
+  <form method="get" action="/r/{{.Name}}/search" class="inline" role="search">
+    <input type="hidden" name="ref" value="{{.Ref}}">
+    <input type="search" name="q" placeholder="Search code" aria-label="Search code">
+    <button type="submit">{{icon "search"}}Search</button>
+  </form>
+  {{if .Branches}}
+  <form method="get" action="/r/{{.Name}}/code" class="inline">
+    <label class="filter-field">
+      <span class="filter-label">Branch</span>
+      <select name="ref" data-autosubmit>
+        {{if not .OnBranch}}<option value="" disabled selected>—</option>{{end}}
+        {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+  </form>
+  {{end}}
+  {{if .Tags}}
+  <form method="get" action="/r/{{.Name}}/code" class="inline">
+    <label class="filter-field">
+      <span class="filter-label">Tag</span>
+      <select name="ref" data-autosubmit>
+        {{if not .OnTag}}<option value="" disabled selected>—</option>{{end}}
+        {{range .Tags}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+  </form>
+  {{end}}
 </div>
 
 {{range .Latest}}
