@@ -195,33 +195,33 @@ func (r *Repo) Exists() bool {
 
 // LsTree lists the entries at treeish (a commit, a tree, or commit:path).
 func (r *Repo) LsTree(treeish string) ([]Entry, error) {
-	out, errs, err := r.run(nil, "ls-tree", "-z", treeish)
-	if err != nil {
-		return nil, fmt.Errorf("ls-tree %q: %w: %s", treeish, err, errs)
-	}
-	var es []Entry
-	for _, rec := range bytes.Split(out, []byte{0}) {
-		if len(rec) == 0 {
-			continue
-		}
-		tab := bytes.IndexByte(rec, '\t')
-		if tab < 0 {
-			return nil, fmt.Errorf("bad ls-tree record %q", rec)
-		}
-		f := strings.Fields(string(rec[:tab]))
-		if len(f) != 3 {
-			return nil, fmt.Errorf("bad ls-tree fields %q", rec)
-		}
-		es = append(es, Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])})
-	}
-	return es, nil
+	return r.lsTree(false, false, treeish)
 }
 
 // LsTreeR lists every blob under treeish recursively, with full paths.
 func (r *Repo) LsTreeR(treeish string) ([]Entry, error) {
-	out, errs, err := r.run(nil, "ls-tree", "-r", "-z", treeish)
+	return r.lsTree(true, false, treeish)
+}
+
+// LsTreeRT lists every entry under treeish recursively, including the trees
+// themselves, with full paths. A writer uses it to find the subtree ids it can
+// reuse; a reader that only wants files uses LsTreeR.
+func (r *Repo) LsTreeRT(treeish string) ([]Entry, error) {
+	return r.lsTree(true, true, treeish)
+}
+
+func (r *Repo) lsTree(recursive, withTrees bool, treeish string) ([]Entry, error) {
+	args := []string{"ls-tree"}
+	if recursive {
+		args = append(args, "-r")
+	}
+	if withTrees {
+		args = append(args, "-t")
+	}
+	args = append(args, "-z", treeish)
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
-		return nil, fmt.Errorf("ls-tree -r %q: %w: %s", treeish, err, errs)
+		return nil, fmt.Errorf("ls-tree %q: %w: %s", treeish, err, errs)
 	}
 	var es []Entry
 	for _, rec := range bytes.Split(out, []byte{0}) {
@@ -248,6 +248,59 @@ func (r *Repo) BlobBySHA(sha string) ([]byte, error) {
 		return nil, fmt.Errorf("cat-file blob %s: %w: %s", sha, err, errs)
 	}
 	return out, nil
+}
+
+// BlobsBySHA returns the contents of every named blob in one git call. A caller
+// that is about to read a whole tree uses it so the cost is one process, not one
+// per file. The result is keyed by the object id git reports, which is the id
+// that was asked for.
+func (r *Repo) BlobsBySHA(shas []string) (map[string][]byte, error) {
+	if len(shas) == 0 {
+		return map[string][]byte{}, nil
+	}
+	var in bytes.Buffer
+	for _, sha := range shas {
+		if strings.ContainsAny(sha, "\n\r\x00\t ") {
+			return nil, fmt.Errorf("cat-file: malformed object id %q", sha)
+		}
+		in.WriteString(sha + "\n")
+	}
+	out, errs, err := r.run(in.Bytes(), "cat-file", "--batch")
+	if err != nil {
+		return nil, fmt.Errorf("cat-file --batch: %w: %s", err, errs)
+	}
+	blobs := make(map[string][]byte, len(shas))
+	// The contents are sliced out of out rather than copied, so the map shares
+	// one buffer with the read: a large tree costs one copy, not two.
+	rest := out
+	for len(rest) > 0 {
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			return nil, fmt.Errorf("cat-file: unterminated object header")
+		}
+		header := string(rest[:i])
+		rest = rest[i+1:]
+		fields := strings.Fields(header)
+		if len(fields) == 2 && fields[1] == "missing" {
+			return nil, fmt.Errorf("cat-file: %s is missing", fields[0])
+		}
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("cat-file: bad object header %q", header)
+		}
+		size, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil || size < 0 || int64(len(rest)) < size+1 {
+			return nil, fmt.Errorf("cat-file: bad object size %q", fields[2])
+		}
+		data := rest[:size]
+		// Every object is followed by one newline. It is framing, not content: a
+		// blob that does not end in a newline still gets one here.
+		if rest[size] != '\n' {
+			return nil, fmt.Errorf("cat-file: object %s is not newline-terminated", fields[0])
+		}
+		blobs[fields[0]] = data
+		rest = rest[size+1:]
+	}
+	return blobs, nil
 }
 
 // SetConfig writes a repo-local git config value.

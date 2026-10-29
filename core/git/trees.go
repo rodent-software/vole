@@ -1,36 +1,62 @@
 package git
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"hash"
 	"strings"
 )
 
 // FlatTree reads every blob under commit as a path -> content map. Callers mutate
-// the map and hand it back to WriteFlatTree, which is the simplest way to express
+// the map and hand it back to CommitFiles, which is the simplest way to express
 // "update one file in a tree" without a worktree.
 func (r *Repo) FlatTree(commit string) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	if commit == "" {
-		return out, nil
-	}
-	entries, err := r.LsTreeR(commit)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		if e.Type != "blob" {
-			continue // submodules and symlink targets are not ours to rewrite
-		}
-		data, err := r.BlobBySHA(e.SHA)
-		if err != nil {
-			return nil, err
-		}
-		out[e.Name] = data
-	}
-	return out, nil
+	files, _, err := r.flatTree(commit)
+	return files, err
 }
 
-// WriteFlatTree writes a nested tree from flat paths and returns its id.
+// flatTree reads the blobs and every entry, including directories, keyed by
+// path. A writer that starts from an existing commit needs the directory ids as
+// well as the content, because it reuses both for the parts it did not change.
+func (r *Repo) flatTree(commit string) (map[string][]byte, map[string]Entry, error) {
+	files := map[string][]byte{}
+	entries := map[string]Entry{}
+	if commit == "" {
+		return files, entries, nil
+	}
+	list, err := r.LsTreeRT(commit)
+	if err != nil {
+		return nil, nil, err
+	}
+	shas := make([]string, 0, len(list))
+	for _, e := range list {
+		entries[e.Name] = e
+		if e.Type == "blob" {
+			shas = append(shas, e.SHA)
+		}
+	}
+	blobs, err := r.BlobsBySHA(shas)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range list {
+		if e.Type != "blob" {
+			continue
+		}
+		data, ok := blobs[e.SHA]
+		if !ok {
+			return nil, nil, fmt.Errorf("flat tree: %s has no content for %s", e.Name, e.SHA)
+		}
+		files[e.Name] = data
+	}
+	return files, entries, nil
+}
+
+// WriteFlatTree writes a nested tree from flat paths and returns its id. It
+// writes every blob it is given, so it is for a tree that does not exist yet;
+// CommitFiles reuses the parts of an existing tree that did not change.
 func WriteFlatTree(g *Repo, files map[string][]byte) (string, error) {
 	var entries []Entry
 	dirs := map[string]map[string][]byte{}
@@ -63,6 +89,11 @@ func WriteFlatTree(g *Repo, files map[string][]byte) (string, error) {
 // compare-and-swap, retrying when another writer wins. It is the single write
 // path for metadata refs; a second implementation would eventually disagree
 // about ordering or retries, and that shows up as lost data.
+//
+// Only the files that changed are hashed, and only the directories on the way to
+// them are written again. A comment on a branch with ten thousand unrelated
+// files therefore costs one blob and one tree per path segment, not one process
+// per file in the repository.
 func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, message, author string) (string, error) {
 	const maxAttempts = 64
 	var lastErr error
@@ -71,14 +102,14 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 		if err != nil {
 			return "", err
 		}
-		files, err := g.FlatTree(old)
+		files, entries, err := g.flatTree(old)
 		if err != nil {
 			return "", err
 		}
 		if err := mutate(files); err != nil {
 			return "", err
 		}
-		tree, err := WriteFlatTree(g, files)
+		tree, err := writeChangedTree(g, entries, files)
 		if err != nil {
 			return "", err
 		}
@@ -96,4 +127,147 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 		lastErr = fmt.Errorf("%s: lost %d ref race(s)", ref, attempt+1)
 	}
 	return "", lastErr
+}
+
+// writeChangedTree builds the tree for files, reusing the blob and subtree ids
+// in old for everything that still says the same thing.
+func writeChangedTree(g *Repo, old map[string]Entry, files map[string][]byte) (string, error) {
+	sha256IDs := usesSHA256(old)
+	changed := changedPaths(old, files, sha256IDs)
+	return writeTree(g, buildTree(files), "", old, changed, changedDirectories(changed))
+}
+
+// changedPaths reports the files a write adds, removes, or changes. Content is
+// hashed in memory rather than by a git process per file: the cost is the bytes
+// on the branch, while the number of files no longer decides it.
+func changedPaths(old map[string]Entry, files map[string][]byte, sha256IDs bool) map[string]bool {
+	changed := make(map[string]bool)
+	for path, content := range files {
+		e, ok := old[path]
+		if !ok || e.Type != "blob" || e.SHA != blobID(content, sha256IDs) {
+			changed[path] = true
+		}
+	}
+	for path, e := range old {
+		if e.Type != "blob" {
+			continue
+		}
+		if _, ok := files[path]; !ok {
+			changed[path] = true
+		}
+	}
+	return changed
+}
+
+// blobID is the id git would give content as a blob, without writing it. It only
+// decides whether a path needs a new blob; every changed blob is still written by
+// git. Vole creates SHA-1 repositories, but a tree whose ids are 64 characters
+// says the repository is SHA-256 and is answered in kind.
+func blobID(content []byte, sha256IDs bool) string {
+	var h hash.Hash
+	if sha256IDs {
+		h = sha256.New()
+	} else {
+		h = sha1.New()
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(content))
+	h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// usesSHA256 reads the object format from an existing tree id. An empty tree has
+// nothing to say, and a repository created by Vole is SHA-1.
+func usesSHA256(entries map[string]Entry) bool {
+	for _, e := range entries {
+		return len(e.SHA) == sha256.Size*2
+	}
+	return false
+}
+
+// treeNode is a directory while a flat path map is being turned back into trees.
+type treeNode struct {
+	files map[string][]byte
+	dirs  map[string]*treeNode
+}
+
+func buildTree(files map[string][]byte) *treeNode {
+	root := &treeNode{files: map[string][]byte{}, dirs: map[string]*treeNode{}}
+	for path, content := range files {
+		parts := strings.Split(path, "/")
+		node := root
+		for _, part := range parts[:len(parts)-1] {
+			next := node.dirs[part]
+			if next == nil {
+				next = &treeNode{files: map[string][]byte{}, dirs: map[string]*treeNode{}}
+				node.dirs[part] = next
+			}
+			node = next
+		}
+		node.files[parts[len(parts)-1]] = content
+	}
+	return root
+}
+
+// changedDirectories names every directory above a changed file, so the writer
+// knows which subtrees have to be rebuilt.
+func changedDirectories(changed map[string]bool) map[string]bool {
+	dirs := map[string]bool{}
+	for path := range changed {
+		for {
+			i := strings.LastIndexByte(path, '/')
+			if i < 0 {
+				break
+			}
+			path = path[:i]
+			dirs[path] = true
+		}
+	}
+	return dirs
+}
+
+func writeTree(g *Repo, node *treeNode, prefix string, old map[string]Entry, changed, dirs map[string]bool) (string, error) {
+	entries := make([]Entry, 0, len(node.files)+len(node.dirs))
+	for name, content := range node.files {
+		path := joinPath(prefix, name)
+		mode := "100644"
+		previous, had := old[path]
+		if had && previous.Type == "blob" {
+			mode = previous.Mode
+		}
+		if !changed[path] && had && previous.Type == "blob" {
+			entries = append(entries, Entry{Mode: mode, Type: "blob", SHA: previous.SHA, Name: name})
+			continue
+		}
+		blob, err := g.HashObject(content)
+		if err != nil {
+			return "", err
+		}
+		entries = append(entries, Entry{Mode: mode, Type: "blob", SHA: blob, Name: name})
+	}
+	for name, child := range node.dirs {
+		path := joinPath(prefix, name)
+		if !dirs[path] {
+			if previous, ok := old[path]; ok && previous.Type == "tree" {
+				entries = append(entries, Entry{Mode: previous.Mode, Type: "tree", SHA: previous.SHA, Name: name})
+				continue
+			}
+		}
+		sha, err := writeTree(g, child, path, old, changed, dirs)
+		if err != nil {
+			return "", err
+		}
+		mode := "040000"
+		if previous, ok := old[path]; ok && previous.Type == "tree" {
+			mode = previous.Mode
+		}
+		entries = append(entries, Entry{Mode: mode, Type: "tree", SHA: sha, Name: name})
+	}
+	return g.MkTree(entries)
+}
+
+func joinPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	return prefix + "/" + name
 }
