@@ -392,13 +392,13 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 		t.Fatalf("approval response is not the expected sidebar (%d):\n%s", resp.StatusCode, body)
 	}
 
-	// The page's poll replaces the whole aside: the landing block and the
+	// The page's poll replaces the whole aside: the Changes block and the
 	// sidebar come back together, without a page shell.
 	resp, body = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/aside", writerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
 		!strings.Contains(body, `id="request-aside"`) || !strings.Contains(body, `id="request-sidebar"`) ||
 		!strings.Contains(body, `hx-trigger="every 20s`) || !strings.Contains(body, `class="help"`) ||
-		!strings.Contains(body, "What would land") || !strings.Contains(body, "1 of 1 required approval(s).") {
+		!strings.Contains(body, "Merges into main cleanly") || !strings.Contains(body, "1 of 1 required approval(s).") {
 		t.Fatalf("aside poll is not the expected fragment (%d):\n%s", resp.StatusCode, body)
 	}
 

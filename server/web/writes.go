@@ -193,7 +193,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sidebar := func(msg string) (string, any) {
-		return "request_sidebar", w.requestSidebar(r, m, req, "", msg)
+		return "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", msg)
 	}
 	// The form carries the base and head the page displayed. If a push moved the
 	// followed branch, or the request was retargeted, the writer refuses rather than
@@ -216,10 +216,10 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 	if htmxRequest(r) {
 		updated, err := metadata.GetRequest(m.Git(), id)
 		if err != nil {
-			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", err.Error()), 0)
 			return
 		}
-		w.render(rw, "request_sidebar", w.requestSidebar(r, m, updated, "", ""), 0)
+		w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, updated, "", ""), 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
@@ -503,7 +503,7 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		// page* rather than as bare text, so the reader keeps the conflict block and
 		// the diff that explain it.
 		if htmxRequest(r) {
-			w.render(rw, "request_sidebar", w.requestSidebar(r, m, req, "", err.Error()), 0)
+			w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", err.Error()), 0)
 			return
 		}
 		w.renderRequestPage(rw, r, err.Error(), http.StatusConflict)

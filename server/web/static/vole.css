@@ -1519,8 +1519,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .thread-main { min-width: 0; }
 .thread-side section { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
-.thread-side > section:first-child,
-.thread-side #request-aside > section:first-child { padding-top: 0; }
+.thread-side #request-sidebar > section:first-child { padding-top: 0; }
 .thread-side > section:last-child,
 .thread-side #request-sidebar > section:last-child { border-bottom: 0; }
 .thread-side h2 { margin: 0 0 8px; }

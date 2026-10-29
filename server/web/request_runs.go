@@ -14,7 +14,6 @@ import (
 
 type requestRunsView struct {
 	requestSidebarView
-	requestLandingView
 	Tab  string
 	Runs []*runs.Run
 }
@@ -51,9 +50,9 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 	files, _, alreadyMerged := w.requestDiff(m, req)
 
 	w.render(rw, "request_runs", requestRunsView{
-		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · runs", ""),
-		requestLandingView: w.landingFrom(m, req, files, alreadyMerged),
-		Tab:                "runs",
-		Runs:               results,
+		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · runs", "").
+			withLanding(w.landingFrom(m, req, files, alreadyMerged)),
+		Tab:  "runs",
+		Runs: results,
 	}, 0)
 }

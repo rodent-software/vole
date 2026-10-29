@@ -331,7 +331,7 @@ func TestLandRefusesAClosedRequest(t *testing.T) {
 
 // Prepare is what the page asks before drawing a merge control, so it has to report a
 // conflict rather than only refusing one: the control is drawn from the plan, and the
-// paths are what the "What would land" section shows.
+// paths are what the Review section shows.
 func TestPrepareReportsConflictsWithoutMovingAnything(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -81,11 +81,26 @@ type requestCI struct {
 	CanAllow bool
 }
 
+// requestLandingView holds the landing facts the Review and Changes sections use:
+// whether the branch still merges, which issues it closes, and how much it
+// changes. The sidebar embeds it because Review carries the merge check; a write
+// that renders only the sidebar can leave it zero, and the next full or polling
+// render fills it in.
+type requestLandingView struct {
+	FileCount     int
+	Added         int
+	Removed       int
+	AlreadyMerged bool
+	Conflicts     []string
+	MergeChecked  bool
+}
+
 // requestSidebarView is the data the change sidebar fragments need. One type for
 // the full page and the HTMX replacements, so an approval or state change can
 // refresh the whole sidebar without rebuilding the rest of the review.
 type requestSidebarView struct {
 	Page
+	requestLandingView
 	Name    string
 	Request *metadata.Request
 	// Number is the `#42` alias, derived from creation order in history.
@@ -124,22 +139,23 @@ type requestSidebarView struct {
 	Error         string
 }
 
-// requestLandingView is the "What would land" block: whether the branch still
-// merges, which issues it closes, and how much it changes. It is split from the
-// sidebar so the asides of the conversation and Runs tabs can refresh it from
-// the same computation the full page uses.
-type requestLandingView struct {
-	FileCount     int
-	Added         int
-	Removed       int
-	AlreadyMerged bool
-	Conflicts     []string
-	MergeChecked  bool
+// withLanding returns the same sidebar with the landing facts a full page or a
+// poll has already computed. The write handlers do not compute them, so their
+// fragment keeps the section's other state and the next render fills the rest.
+func (v requestSidebarView) withLanding(l requestLandingView) requestSidebarView {
+	v.requestLandingView = l
+	return v
+}
+
+// requestSidebarWithLanding is requestSidebar plus the diff and merge facts the
+// Review and Changes sections show. Writes use it so an HTMX replacement is the
+// same complete sidebar a page render gives.
+func (w *Web) requestSidebarWithLanding(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+	return w.requestSidebar(r, m, req, title, errMsg).withLanding(w.requestLanding(m, req))
 }
 
 type requestPageView struct {
 	requestSidebarView
-	requestLandingView
 	Tab            string
 	Description    template.HTML
 	CommentTarget  *commentTarget
@@ -147,12 +163,11 @@ type requestPageView struct {
 	Thread         threadView
 }
 
-// requestAsideView is the polling fragment: the landing block and the sidebar
+// requestAsideView is the polling fragment: the Changes block and the sidebar
 // together, with none of the page shell the handler that serves a full request
 // needs.
 type requestAsideView struct {
 	requestSidebarView
-	requestLandingView
 }
 
 func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
@@ -217,13 +232,13 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	if req.Open() && canMerge(acl, who) {
 		// Prepare is what Land runs, so the control and the write agree about
 		// approvals, checks and conflicts. A conflict is already called out with its
-		// paths by the "What would land" block, so it does not repeat a sentence here.
+		// paths in the Review section, so it does not repeat a sentence here.
 		plan, err := landing.Prepare(w.landGate(m, acl, who), req.ID, who, time.Now().UTC())
 		switch {
 		case err != nil:
 			mergeBlocked = err.Error()
 		case len(plan.Conflicts) > 0:
-			mergeBlocked = "" // the "What would land" block already names the paths
+			mergeBlocked = "" // the Review section already names the paths
 		default:
 			mergeable = true
 		}
@@ -328,8 +343,7 @@ func (w *Web) RequestAside(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.render(rw, "request_aside", requestAsideView{
-		requestSidebarView: w.requestSidebar(r, m, req, "", ""),
-		requestLandingView: w.requestLanding(m, req),
+		requestSidebarView: w.requestSidebar(r, m, req, "", "").withLanding(w.requestLanding(m, req)),
 	}, 0)
 }
 
@@ -384,10 +398,10 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	comments := w.requestComments(m, req)
 	attachRequestComments(files, comments)
 
-	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg)
+	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg).
+		withLanding(w.landingFrom(m, req, files, alreadyMerged))
 	w.render(rw, "request", requestPageView{
 		requestSidebarView: sidebar,
-		requestLandingView: w.landingFrom(m, req, files, alreadyMerged),
 		Tab:                "conversation",
 		Description:        w.renderMarkdown(m.Name, req.Description),
 		CommentTarget:      commentTargetFromQuery(r),
