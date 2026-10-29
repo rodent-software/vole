@@ -1,11 +1,15 @@
 ---
 title: "Move Clone and Site into the repository header"
-state: open
+state: merged
 author: keenan
 base: main
 head: 816cc543d34ab52df01c62cfd8878ae70327a21f
 head_ref: repo-header-clone-and-site
 created: 2026-10-29T16:45:55Z
+merged_base: a196e404c86a5b9607bd226c7229ffc89a37d47f
+merged_head: 816cc543d34ab52df01c62cfd8878ae70327a21f
+merged_by: keenan
+merged_at: 2026-10-29T16:54:54Z
 ---
 ## Why
 
