@@ -1,11 +1,15 @@
 ---
 title: "Show a spinner while a form post is in flight"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3a068983ae40271962428eff5e2568446b36299d
 head_ref: submit-loading-state
 created: 2026-10-29T17:23:58Z
+merged_base: 628d45239eb09af4e46c9dc779d30144e96c7e6f
+merged_head: 3a068983ae40271962428eff5e2568446b36299d
+merged_by: keenan
+merged_at: 2026-10-29T17:24:42Z
 ---
 ## Why
 
