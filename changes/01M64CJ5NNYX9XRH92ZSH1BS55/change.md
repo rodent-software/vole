@@ -1,11 +1,15 @@
 ---
 title: "Standardize filter rows and add tag selection to the code page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 55615c7a4b8472f8bfccab8048f608978d389821
 head_ref: filter-row-standard
 created: 2026-10-29T17:50:42Z
+merged_base: 3a068983ae40271962428eff5e2568446b36299d
+merged_head: 55615c7a4b8472f8bfccab8048f608978d389821
+merged_by: keenan
+merged_at: 2026-10-29T17:52:42Z
 ---
 ## Why
 
