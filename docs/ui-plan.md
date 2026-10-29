@@ -46,8 +46,10 @@ and takes its own row on narrow ones.
 
 Repository header: the repository name and its short description sit above the
 tabs at the home-page header scale, with a lock for a private repository or a
-globe for a public one. The tab's own header is a smaller section title because
-the tabs, not the page, are the navigation. The tabs are:
+globe for a public one. Repository-level actions sit at the right of that name
+line: Clone always, and Site only when the repository has a deployed site. The
+tab's own header is a smaller section title because the tabs, not the page, are
+the navigation. The tabs are:
 
 `Overview` · `Activity` · `Code` · `Issues` · `Change requests` · `Releases` · `Runs` · `Locks` · `Settings`
 

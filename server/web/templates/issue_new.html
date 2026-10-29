@@ -1,6 +1,6 @@
 {{define "issue_new"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "issues" .CanAdmin)}}
+{{template "repohead" (nav .Name "issues" .CanAdmin .CloneURL .SSHURL .Site)}}
 
 <div class="page-head">
   <div class="page-head-main">

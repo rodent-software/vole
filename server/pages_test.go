@@ -107,6 +107,31 @@ func TestSiteIsServedFromThePushedBranch(t *testing.T) {
 	}
 }
 
+// TestHeaderOffersSiteOnlyAfterADeploy: the Site link is a promise the instance
+// can keep. Before the pages branch exists it would lead to a 404, so the
+// repository header does not offer it; after the first deploy it appears on
+// every repository tab.
+func TestHeaderOffersSiteOnlyAfterADeploy(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+
+	if code, body := f.get("/r/" + f.repo); code != 200 || strings.Contains(body, "Site</a>") {
+		t.Fatalf("header offers Site before a deploy: %d", code)
+	}
+
+	f.pushPages(t, map[string]string{"index.html": "hello\n"})
+
+	want := "http://" + f.repo + "." + pagesDomain
+	code, body := f.get("/r/" + f.repo + "/code")
+	if code != 200 {
+		t.Fatalf("GET code = %d", code)
+	}
+	if !strings.Contains(body, `href="`+want+`"`) || !strings.Contains(body, "Site</a>") {
+		t.Fatalf("code header does not link the deployed site %q", want)
+	}
+}
+
 // TestSitePushIsLiveWithinFiveSeconds checks that a push is live within five
 // seconds, and it is measured rather than assumed: push, then poll the site.
 func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {

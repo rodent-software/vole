@@ -27,9 +27,17 @@ const copyText = (value, done) => {
     if (!value) return;
     event.preventDefault();
     copyText(value, () => {
-      const original = button.textContent;
+      // innerHTML, not textContent: a copy button may carry an icon, and
+      // restoring textContent would drop it. The original markup is kept on the
+      // element so a second copy before the label resets cannot capture
+      // "Copied" as the label to restore.
+      let original = button.dataset.copyLabel;
+      if (original === undefined) {
+        original = button.innerHTML;
+        button.dataset.copyLabel = original;
+      }
       button.textContent = 'Copied';
-      setTimeout(() => { button.textContent = original; }, 1200);
+      setTimeout(() => { button.innerHTML = original; }, 1200);
     });
   });
 

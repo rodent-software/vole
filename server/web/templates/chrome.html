@@ -69,7 +69,27 @@
 {{define "repohead"}}
 <div class="repohead">
   <div class="repo-title">
-    <div class="repo-name"><span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>{{.Name}}</div>
+    <div class="repo-title-row">
+      <div class="repo-name"><span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>{{.Name}}</div>
+      <div class="repo-title-actions">
+        {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
+        <details class="clone">
+          <summary>{{icon "copy"}}Clone</summary>
+          <div class="clone-pop">
+            <p class="muted">Read only, no credentials:</p>
+            <div class="clone-field">
+              <code>{{.CloneURL}}</code>
+              <button class="secondary" type="button" data-copy="{{.CloneURL}}" title="Copy HTTPS URL" aria-label="Copy HTTPS URL">{{icon "copy"}}</button>
+            </div>
+            <p class="muted">Write over SSH with a registered key:</p>
+            <div class="clone-field">
+              <code>git clone {{.SSHURL}}</code>
+              <button class="secondary" type="button" data-copy="git clone {{.SSHURL}}" title="Copy SSH command" aria-label="Copy SSH command">{{icon "copy"}}</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
     {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   </div>
   <nav class="tabs" aria-label="Repository">

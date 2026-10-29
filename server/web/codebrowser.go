@@ -31,9 +31,6 @@ type codeView struct {
 	Name          string
 	Ref           string
 	Commit        string
-	CloneURL      string
-	SSHURL        string
-	Site          string
 	Count         int
 	Branches      []string
 	Latest        []git.Commit
@@ -106,14 +103,11 @@ func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active string, full bool) codeView {
 	g := m.Git()
 	v := codeView{
-		Page:     w.page(r, m.Name+" · code"),
-		Name:     m.Name,
-		Ref:      ref,
-		Commit:   commit,
-		CloneURL: w.cloneURL(r, m.Name),
-		SSHURL:   sshURL(w.Cfg.SSHAddr, m.Name),
+		Page:   w.page(r, m.Name+" · code"),
+		Name:   m.Name,
+		Ref:    ref,
+		Commit: commit,
 	}
-	v.Site = w.siteURL(r, m.Name)
 	if !full {
 		return v
 	}

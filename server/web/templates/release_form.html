@@ -1,6 +1,6 @@
 {{define "release_form"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "releases" .CanAdmin)}}
+{{template "repohead" (nav .Name "releases" .CanAdmin .CloneURL .SSHURL .Site)}}
 
 <div class="page-head">
   <div class="page-head-main">

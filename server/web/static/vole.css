@@ -343,6 +343,20 @@ img { max-width: 100%; }
   border-bottom: 1px solid var(--border);
 }
 .repo-title { padding: 26px 0 12px; }
+/* The repository actions sit on the title line, at the far right of the header. */
+.repo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.repo-title-row .repo-name { flex: 1 1 auto; min-width: 0; }
+.repo-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.repo-title-row .clone-pop { left: auto; right: 0; }
 .repo-name {
   display: flex;
   align-items: center;
@@ -650,6 +664,20 @@ details.clone[open] > summary { border-color: var(--accent); }
 }
 .clone-pop p { margin: 8px 0 2px; }
 .clone-pop code { display: block; }
+/* Each advertised transport is one row: the command takes the width, the copy
+   button stays put at its end. */
+.clone-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clone-field code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.clone-field button { flex: 0 0 auto; padding: 5px 8px; }
 
 .row { display: flex; gap: 16px; flex-wrap: wrap; }
 .row > div { flex: 1 1 18rem; min-width: 0; }
@@ -1416,7 +1444,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   gap: 8px;
   margin-left: auto;
 }
-.page-head-actions .clone-pop { left: auto; right: 0; }
 /* Search and branch pickers are filters, not inline prose: a row layout keeps the
    input, its icon button, and the select on the same baseline. */
 .page-head-actions form.inline {

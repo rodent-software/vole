@@ -57,7 +57,9 @@ branch name to `vole pages deploy --branch`.
 - Vole uses the file's Git hash as its `ETag` and the commit time as
   `Last-Modified`, so unchanged pages return `304`.
 - Vole checks the branch and repository visibility once a second, so changes take
-  effect within that window.
+  effect within that window. The repository header links to the site only once
+  the pages branch exists and the repository is public; until then there is no
+  Site button, because the link would lead to a 404.
 - A private repository has no public website. There is no logged-in reader, so the
   site returns `404`, just like its clone URL.
 

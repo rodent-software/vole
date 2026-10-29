@@ -104,16 +104,12 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	recentIssues, recentRequests := w.overviewRecent(m)
 
 	readme, readmeName := w.readmeAt(m, ref, commit)
-	site := w.siteURL(r, m.Name)
 
 	w.render(rw, "overview", struct {
 		Page
 		Name           string
 		Ref            string
 		Commit         string
-		CloneURL       string
-		SSHURL         string
-		Site           string
 		Readme         template.HTML
 		ReadmeName     string
 		Languages      []languageShare
@@ -128,9 +124,6 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		Name:           m.Name,
 		Ref:            ref,
 		Commit:         commit,
-		CloneURL:       w.cloneURL(r, m.Name),
-		SSHURL:         sshURL(w.Cfg.SSHAddr, m.Name),
-		Site:           site,
 		Readme:         readme,
 		ReadmeName:     readmeName,
 		Languages:      languages,

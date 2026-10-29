@@ -1,6 +1,6 @@
 {{define "overview"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "overview" .CanAdmin)}}
+{{template "repohead" (nav .Name "overview" .CanAdmin .CloneURL .SSHURL .Site)}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -9,17 +9,6 @@
   </div>
   <div class="page-head-actions">
     <a class="button" href="/r/{{.Name}}/code">{{icon "code"}}Browse code</a>
-    <details class="clone">
-      <summary>{{icon "copy"}}Clone</summary>
-      <div class="clone-pop">
-        <p class="muted">Read only, no credentials:</p>
-        <code>{{.CloneURL}}</code>
-        <p class="muted">Write over SSH with a registered key:</p>
-        <code>git clone {{.SSHURL}}</code>
-        <p><button class="secondary" type="button" data-copy="{{.CloneURL}}">{{icon "copy"}}Copy HTTPS URL</button></p>
-      </div>
-    </details>
-    {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
   </div>
 </div>
 

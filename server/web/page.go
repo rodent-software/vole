@@ -30,6 +30,13 @@ type Page struct {
 	// CanAdmin reports whether the viewer may administer the repository named in
 	// the request path. The repository header uses it to show Settings.
 	CanAdmin bool
+	// CloneURL and SSHURL are the two transports the repository header offers to
+	// copy. They are empty when the path does not name a repository.
+	CloneURL string
+	SSHURL   string
+	// Site is the repository's deployed site URL. It is empty unless sites are
+	// enabled, the repository is public, and its pages branch exists.
+	Site string
 	// InstanceAdmin reports whether the viewer may use the instance-wide admin
 	// surface. The global bar uses it to show Admin.
 	InstanceAdmin bool
@@ -72,13 +79,14 @@ func (w *Web) who(name string) string {
 }
 
 // repoNav is the repository header's data: which repository, which tab is
-// current, whether anonymous readers can see it, and how many open issues and
-// change requests its tabs should advertise. Visibility comes from the same ACL
-// rule the handlers use, so the lock/globe icon cannot disagree with whether an
-// anonymous clone works. Templates call it as
-// {{template "repohead" (nav .Name "issues" .CanAdmin)}}.
-func (w *Web) repoNav(name, tab string, canAdmin bool) repoNavData {
-	n := repoNavData{Name: name, Tab: tab, Private: true, CanAdmin: canAdmin}
+// current, whether anonymous readers can see it, the clone transports and site
+// to offer, and how many open issues and change requests its tabs should
+// advertise. Visibility comes from the same ACL rule the handlers use, so the
+// lock/globe icon cannot disagree with whether an anonymous clone works.
+// Templates call it as
+// {{template "repohead" (nav .Name "issues" .CanAdmin .CloneURL .SSHURL .Site)}}.
+func (w *Web) repoNav(name, tab string, canAdmin bool, cloneURL, sshURL, site string) repoNavData {
+	n := repoNavData{Name: name, Tab: tab, Private: true, CanAdmin: canAdmin, CloneURL: cloneURL, SSHURL: sshURL, Site: site}
 	m, err := w.Repos.Open(name)
 	if err != nil {
 		return n
@@ -114,12 +122,39 @@ func (w *Web) openCounts(m *repo.Meta) (issues, requests int) {
 	return issues, requests
 }
 
+// siteDeployed reports whether the repository actually has a site to link to.
+// A configured pages domain is not enough: the site server only answers for a
+// public repository's pages branch, so a link shown otherwise would lead to a
+// 404. A missing branch is the normal state before the first deploy.
+func (w *Web) siteDeployed(m *repo.Meta, acl *access.ACL) bool {
+	if w.Cfg == nil || strings.TrimSpace(w.Cfg.PagesDomain) == "" || acl == nil {
+		return false
+	}
+	if !acl.Can("", access.Read) {
+		return false
+	}
+	ref := strings.TrimSpace(w.Cfg.PagesRef)
+	if ref == "" {
+		ref = "pages"
+	}
+	full := "refs/heads/" + ref
+	refs, err := m.Git().ListRefs(full)
+	if err != nil {
+		return false
+	}
+	_, ok := refs[full]
+	return ok
+}
+
 type repoNavData struct {
 	Name         string
 	Description  string
 	Tab          string
 	Private      bool
 	CanAdmin     bool
+	CloneURL     string
+	SSHURL       string
+	Site         string
 	OpenIssues   int
 	OpenRequests int
 }

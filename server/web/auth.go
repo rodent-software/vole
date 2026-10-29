@@ -429,13 +429,24 @@ func (w *Web) page(r *http.Request, title string) Page {
 	if p.LoggedIn && w.Ident != nil {
 		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountName)
 	}
-	if p.LoggedIn && w.Repos != nil {
+	if w.Repos != nil {
 		if name := r.PathValue("name"); name != "" {
 			if m, err := w.Repos.Open(name); err == nil {
-				if acl, err := m.ACL(); err == nil {
-					// Instance admins get the Settings tab for its access section,
-					// even when the repository has no role for them.
-					p.CanAdmin = p.InstanceAdmin || acl.Can(p.AccountName, access.Admin)
+				p.CloneURL = w.cloneURL(r, name)
+				if w.Cfg != nil {
+					p.SSHURL = sshURL(w.Cfg.SSHAddr, name)
+				}
+				if p.LoggedIn || (w.Cfg != nil && strings.TrimSpace(w.Cfg.PagesDomain) != "") {
+					if acl, err := m.ACL(); err == nil {
+						if p.LoggedIn {
+							// Instance admins get the Settings tab for its access section,
+							// even when the repository has no role for them.
+							p.CanAdmin = p.InstanceAdmin || acl.Can(p.AccountName, access.Admin)
+						}
+						if w.siteDeployed(m, acl) {
+							p.Site = w.siteURL(r, name)
+						}
+					}
 				}
 			}
 		}
