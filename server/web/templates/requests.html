@@ -138,21 +138,21 @@
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <div class="target-fields">
           <label class="target-field">
-            <span class="target-label">Base branch</span>
+            <span class="target-label">Base branch{{with .BaseSHA}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}" title="current tip of {{$.Request.Base}}">{{short .}}</a>{{end}}</span>
             <select name="base">
               {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
             </select>
           </label>
           <label class="target-field">
-            <span class="target-label">Head branch</span>
+            <span class="target-label">Head branch<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></span>
             <select name="head">
-              {{if not .Request.HeadRef}}<option value="" selected>commit {{short .Request.Head}} (pinned)</option>{{end}}
+              {{if not .Request.HeadRef}}<option value="" selected>pinned commit</option>{{end}}
               {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
             </select>
           </label>
         </div>
         <div class="target-actions">
-          <p class="muted small">head <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>{{if .HeadRefNote}} · {{.HeadRefNote}}{{end}}</p>
+          {{if .HeadRefNote}}<p class="muted small">{{.HeadRefNote}}.</p>{{end}}
           <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}Update</button>
         </div>
       </form>

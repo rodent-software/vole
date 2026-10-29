@@ -1827,7 +1827,15 @@ article.comment.editing > .comment-snippet { display: none; }
 .request-target { margin: 2px 0 0; }
 .target-fields { display: grid; gap: 8px; }
 .target-field { display: grid; gap: 3px; min-width: 0; }
-.target-label { color: var(--fg-muted); font-size: calc(12.1px * var(--font-scale)); }
+.target-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: calc(12.1px * var(--font-scale));
+}
+.target-label .sha { font-size: inherit; }
 .request-target select {
   min-width: 0;
   width: 100%;
