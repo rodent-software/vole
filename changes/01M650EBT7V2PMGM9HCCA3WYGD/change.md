@@ -3,7 +3,7 @@ title: "Stream run logs over the SSH channel"
 state: open
 author: keenan
 base: main
-head: 584cc7a9643c019c0754fa003de791eb0df53961
+head: 5ece70a50ebda392626b92bdf29d28bc9b444954
 head_ref: stream-runner-logs
 created: 2026-10-29T23:38:09Z
 ---
