@@ -1824,7 +1824,7 @@ article.comment.editing > .comment-snippet { display: none; }
 /* The request target is two stacked fields, not one crowded row: the sidebar is
    narrow, so each branch name gets the full width and a visible label. */
 .request-target { margin: 2px 0 0; }
-.target-fields { display: grid; gap: 8px; }
+.target-fields { display: grid; gap: 4px; }
 .target-field { display: grid; gap: 3px; min-width: 0; }
 .target-label { color: var(--fg-muted); font-size: calc(12.1px * var(--font-scale)); }
 .request-target select {
