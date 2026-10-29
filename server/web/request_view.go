@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/landing"
@@ -46,11 +47,6 @@ func currentApprovals(acl *access.ACL, req *metadata.Request) int {
 		}
 	}
 	return n
-}
-
-type requestCheck struct {
-	ID, Workflow, Job, Status string
-	Exit                      int
 }
 
 // branchOption is one choice in the request target picker. The selected flag is
@@ -98,7 +94,7 @@ type requestSidebarView struct {
 	// name issues they were not given directly.
 	Numbers    map[string]int
 	Approvals  []requestApproval
-	Checks     []requestCheck
+	Checks     []*runs.Run
 	Required   int
 	Current    int
 	CanApprove bool
@@ -128,19 +124,35 @@ type requestSidebarView struct {
 	Error         string
 }
 
+// requestLandingView is the "What would land" block: whether the branch still
+// merges, which issues it closes, and how much it changes. It is split from the
+// sidebar so the asides of the conversation and Runs tabs can refresh it from
+// the same computation the full page uses.
+type requestLandingView struct {
+	FileCount     int
+	Added         int
+	Removed       int
+	AlreadyMerged bool
+	Conflicts     []string
+	MergeChecked  bool
+}
+
 type requestPageView struct {
 	requestSidebarView
+	requestLandingView
 	Tab            string
 	Description    template.HTML
 	CommentTarget  *commentTarget
 	LineCommentURL string
-	FileCount      int
-	Added          int
-	Removed        int
-	AlreadyMerged  bool
 	Thread         threadView
-	Conflicts      []string
-	MergeChecked   bool
+}
+
+// requestAsideView is the polling fragment: the landing block and the sidebar
+// together, with none of the page shell the handler that serves a full request
+// needs.
+type requestAsideView struct {
+	requestSidebarView
+	requestLandingView
 }
 
 func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
@@ -161,14 +173,11 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	if acl != nil {
 		required = acl.RequiredApprovals()
 	}
-	var checks []requestCheck
+	var checks []*runs.Run
 	if w.Runs != nil && req.Head != "" {
 		if res, err := w.Runs.ForSHA(m.Name, req.Head); err == nil {
 			for _, run := range res {
-				checks = append(checks, requestCheck{
-					ID: run.ID, Workflow: run.Workflow, Job: run.Job,
-					Status: run.Status, Exit: run.ExitCode,
-				})
+				checks = append(checks, run)
 			}
 			sort.Slice(checks, func(i, j int) bool {
 				if checks[i].Workflow != checks[j].Workflow {
@@ -304,6 +313,58 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	w.renderRequestPage(rw, r, "", http.StatusOK)
 }
 
+// RequestAside serves just the change sidebar for the page's poll. It is the
+// same fragment the page renders, so an approval, a finished run, or a push from
+// somewhere else appears without a reload and without the reader losing the
+// discussion or diff they were reading.
+func (w *Web) RequestAside(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	w.render(rw, "request_aside", requestAsideView{
+		requestSidebarView: w.requestSidebar(r, m, req, "", ""),
+		requestLandingView: w.requestLanding(m, req),
+	}, 0)
+}
+
+// requestLanding asks the two questions a reviewer has before approving: does the
+// branch still merge, and how much does it change? A diff says what changed; it
+// cannot say whether the branch still merges. merge-tree answers that in memory,
+// so the reviewer sees "this needs a rebase" before anybody approves — and the
+// answer is only claimed when the question could actually be asked (base branch
+// present, head reachable), because a page that says "clean" when it did not
+// check is worse than one that says nothing.
+func (w *Web) requestLanding(m *repo.Meta, req *metadata.Request) requestLandingView {
+	files, _, alreadyMerged := w.requestDiff(m, req)
+	return w.landingFrom(m, req, files, alreadyMerged)
+}
+
+// landingFrom is requestLanding for a caller that already has the diff: the full
+// page needs the same files to attach inline comments, so it must not run the
+// diff twice.
+func (w *Web) landingFrom(m *repo.Meta, req *metadata.Request, files []diffFile, alreadyMerged bool) requestLandingView {
+	added, removed := diffSummary(files)
+	var conflicts []string
+	mergeChecked := false
+	if req.Open() && req.Head != "" {
+		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil && tip != "" {
+			if paths, err := m.Git().MergeConflicts(tip, req.Head); err == nil {
+				conflicts, mergeChecked = paths, true
+			}
+		}
+	}
+	return requestLandingView{
+		FileCount: len(files), Added: added, Removed: removed,
+		AlreadyMerged: alreadyMerged, Conflicts: conflicts, MergeChecked: mergeChecked,
+	}
+}
+
 // renderRequestPage is the request page, optionally with a message at the top and a
 // status of its own. A write that is refused for a reason the page can explain
 // re-renders here rather than answering with bare text: the reader keeps the review,
@@ -322,38 +383,16 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	files, _, alreadyMerged := w.requestDiff(m, req)
 	comments := w.requestComments(m, req)
 	attachRequestComments(files, comments)
-	added, removed := diffSummary(files)
-
-	// Would it land? A diff says what changed; it cannot say whether the branch
-	// still merges. merge-tree answers that in memory, so the reviewer sees "this
-	// needs a rebase" before anybody approves — and the answer is only claimed
-	// when the question could actually be asked (base branch present, head
-	// reachable), because a page that says "clean" when it did not check is worse
-	// than one that says nothing.
-	var conflicts []string
-	mergeChecked := false
-	if req.Open() && req.Head != "" {
-		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil && tip != "" {
-			if paths, err := m.Git().MergeConflicts(tip, req.Head); err == nil {
-				conflicts, mergeChecked = paths, true
-			}
-		}
-	}
 
 	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg)
 	w.render(rw, "request", requestPageView{
 		requestSidebarView: sidebar,
+		requestLandingView: w.landingFrom(m, req, files, alreadyMerged),
 		Tab:                "conversation",
 		Description:        w.renderMarkdown(m.Name, req.Description),
 		CommentTarget:      commentTargetFromQuery(r),
 		LineCommentURL:     "/r/" + m.Name + "/requests/" + req.ID,
-		FileCount:          len(files),
-		Added:              added,
-		Removed:            removed,
-		AlreadyMerged:      alreadyMerged,
 		Thread:             w.requestThreadFrom(r, m, req, commentTargetFromQuery(r), "", comments),
-		Conflicts:          conflicts,
-		MergeChecked:       mergeChecked,
 	}, status)
 }
 

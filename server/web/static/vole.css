@@ -1517,13 +1517,73 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .thread-main { min-width: 0; }
 .thread-side section { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
-.thread-side > section:first-child { padding-top: 0; }
+.thread-side > section:first-child,
+.thread-side #request-aside > section:first-child { padding-top: 0; }
 .thread-side > section:last-child,
 .thread-side #request-sidebar > section:last-child { border-bottom: 0; }
-.section-link { margin: 9px 0 0; font-size: calc(13.2px * var(--font-scale)); }
 .thread-side h2 { margin: 0 0 8px; }
 .thread-side form { margin: 8px 0 0; }
 .thread-side .meta-list { margin-bottom: 0; }
+
+/* The run rows beside a change use the same compact shape as the recent runs
+   on the overview: status and job, then the context under them. */
+.thread-side .side-meta { flex-wrap: wrap; white-space: normal; }
+.thread-side .side-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* A `?` next to a section heading: the explanation is a tooltip rather than a
+   paragraph, so the panel keeps only the state it is about. The tooltip opens
+   to the left because the sidebar sits at the right edge of the page. */
+.help {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--fg-faint);
+  font-family: var(--font);
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: 1px;
+  cursor: help;
+  user-select: none;
+}
+.help:hover,
+.help:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+.help::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  z-index: 20;
+  width: max-content;
+  max-width: 210px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: calc(12.1px * var(--font-scale));
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-align: left;
+  white-space: normal;
+  transform: translateY(-50%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.help:hover::after,
+.help:focus::after,
+.help:focus-visible::after { opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .help::after { transition: opacity 120ms ease; }
+}
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
@@ -1795,7 +1855,7 @@ article.comment.editing > .comment-snippet { display: none; }
 .label-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .label-row .label { margin-left: 0; }
 
-.approval-list, .check-list {
+.approval-list {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -1804,8 +1864,8 @@ article.comment.editing > .comment-snippet { display: none; }
   gap: 6px;
   font-size: calc(13.2px * var(--font-scale));
 }
-.approval-list li, .check-list li { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.approval-list .cname, .check-list a {
+.approval-list li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.approval-list .cname {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1816,8 +1876,11 @@ article.comment.editing > .comment-snippet { display: none; }
 
 @media (max-width: 900px) {
   .thread { grid-template-columns: 1fr; }
-  .thread-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 24px; }
+  .thread-side { display: block; }
+  .thread-side #request-aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 24px; }
+  .thread-side #request-sidebar { display: contents; }
   .thread-side section:first-child { padding-top: 12px; }
+  .help::after { top: calc(100% + 7px); right: auto; left: 0; transform: none; }
   .page-head { flex-wrap: wrap; }
   .page-head-actions { width: 100%; justify-content: flex-start; }
 }

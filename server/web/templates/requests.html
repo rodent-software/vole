@@ -75,6 +75,11 @@
 </div>
 {{end}}
 
+{{/* A `?` beside a section heading whose explanation would otherwise be a
+     paragraph in the panel. The text is both the tooltip and the accessible
+     name, so a pointer, a keyboard and a screen reader get the same words. */}}
+{{define "help"}}<span class="help" tabindex="0" role="note" aria-label="{{.}}" data-tip="{{.}}">?</span>{{end}}
+
 {{define "request_landing"}}
     <section>
       <h2>{{icon "git-pull-request"}}What would land</h2>
@@ -99,11 +104,26 @@
     </section>
 {{end}}
 
+{{/* The whole aside is one polling unit: an approval, a finished check or a
+     push from elsewhere should show up without a reload. The swap skips while
+     the reader is inside the panel, so a half-made branch selection is not
+     thrown away under them. */}}
+{{define "request_aside"}}
+<div id="request-aside"
+     hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/aside"
+     hx-trigger="every 20s [document.visibilityState === 'visible' &amp;&amp; (!document.activeElement || !document.activeElement.closest('#request-aside'))]"
+     hx-sync="this:replace"
+     hx-swap="outerHTML">
+  {{template "request_landing" .}}
+  {{template "request_sidebar" .}}
+</div>
+{{end}}
+
 {{define "request_sidebar"}}
   <div id="request-sidebar">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     <section>
-      <h2>{{icon "git-branch"}}Review</h2>
+      <h2>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over."}}</h2>
       {{if .CanRetarget}}
       <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -118,7 +138,7 @@
           </select>
           <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}</button>
         </div>
-        <p class="muted">{{if .HeadRefNote}}{{.HeadRefNote}}. {{end}}Pushes move the head (<a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>); changing base or head starts approvals over.</p>
+        <p class="muted small">head <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>{{if .HeadRefNote}} · {{.HeadRefNote}}{{end}}</p>
       </form>
       {{else}}
       <p class="target-summary">
@@ -132,10 +152,8 @@
     </section>
 
     <section>
-      <h2>{{icon "check"}}Approvals</h2>
-      <p class="muted">{{.Current}} of {{.Required}} required approval(s).</p>
-      <p class="muted">Approving names the current base and head; a new base or head starts over. An
-      approval stops counting if its author is retired or no longer maintains the repository.</p>
+      <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
+      <p class="muted">{{if .Required}}{{.Current}} of {{.Required}} required approval(s).{{else}}No approvals required.{{end}}</p>
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}
@@ -150,23 +168,25 @@
     </section>
 
     <section>
-      <h2>{{icon "circle-check"}}Checks</h2>
+      <h2 class="with-more"><span>{{icon "circle-check"}}Checks{{template "help" "Workflow runs for the commit under review. If the base branch requires checks, a failing or missing run blocks landing."}}</span> <a class="more" href="/r/{{.Name}}/requests/{{.Request.ID}}/runs">View runs</a></h2>
       {{with .ContributorCI}}
       <p class="muted">CI is waiting for a maintainer to allow <code>{{.Ref}}</code> at this commit.</p>
       {{end}}
       {{if .Checks}}
-      <ul class="check-list">
+      <div class="side-list">
         {{range .Checks}}
-        <li>
-          <span class="status {{.Status}}">{{.Status}}</span>
-          <a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a>
-        </li>
+        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+          <span class="side-run-top">
+            <span class="status {{.Status}}">{{.Status}}</span>
+            <span class="side-subject">{{.Job}}</span>
+          </span>
+          <span class="side-meta"><span>{{.Workflow}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
+        </a>
         {{end}}
-      </ul>
+      </div>
       {{else if not .ContributorCI}}
       <p class="muted">No CI run for this commit yet.</p>
       {{end}}
-      <p class="section-link"><a href="/r/{{.Name}}/requests/{{.Request.ID}}/runs">View runs</a></p>
     </section>
   </div>
 {{end}}
@@ -274,8 +294,7 @@
   </div>
 
   <aside class="thread-side">
-    {{template "request_landing" .}}
-    {{template "request_sidebar" .}}
+    {{template "request_aside" .}}
   </aside>
 </div>
 {{template "footer" .}}

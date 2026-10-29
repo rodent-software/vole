@@ -14,9 +14,9 @@ import (
 
 type requestRunsView struct {
 	requestSidebarView
-	Tab       string
-	FileCount int
-	Runs      []*runs.Run
+	requestLandingView
+	Tab  string
+	Runs []*runs.Run
 }
 
 // RequestRuns serves the Runs tab for one change.
@@ -48,12 +48,12 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 			w.Logger("request runs %s: %v", req.ID, err)
 		}
 	}
-	files, _, _ := w.requestDiff(m, req)
+	files, _, alreadyMerged := w.requestDiff(m, req)
 
 	w.render(rw, "request_runs", requestRunsView{
 		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · runs", ""),
+		requestLandingView: w.landingFrom(m, req, files, alreadyMerged),
 		Tab:                "runs",
-		FileCount:          len(files),
 		Runs:               results,
 	}, 0)
 }
