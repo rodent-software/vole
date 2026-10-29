@@ -1,6 +1,6 @@
 ---
 title: "P1: Every metadata write rewrites the whole vole tree"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T20:24:09Z
 labels:

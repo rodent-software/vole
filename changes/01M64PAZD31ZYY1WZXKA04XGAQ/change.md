@@ -1,6 +1,6 @@
 ---
 title: "Write only the part of a metadata tree that changed"
-state: open
+state: merged
 author: keenan
 base: main
 head: e4be104b377627630497d737667c2854a9aa4310
@@ -8,6 +8,10 @@ head_ref: metadata-write-cost
 closes:
   - 01M64NB4K069CC1V1YZH6890XF
 created: 2026-10-29T20:41:32Z
+merged_base: e5478085e5b53a2892d0649d6f07c6f0a5653378
+merged_head: d61054ae14af92359ecd36b6f8d352f622dbdd7e
+merged_by: keenan
+merged_at: 2026-10-29T20:49:41Z
 ---
 ## Why
 
