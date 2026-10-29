@@ -50,6 +50,6 @@ The Phase 0 spike measured the same seam from the other direction: one shared re
 
 ## Related
 
-- Machine-written run records are 849 of those 959 files and grow about 7 per CI run: see #NEXT1.
-- The full index rebuild after a write is #NEXT2.
+- Machine-written run records are 849 of those 959 files and grow about 7 per CI run: see #80.
+- The full index rebuild after a write is #81.
 - Phase 0 measurement: commit `c5626f1`.
