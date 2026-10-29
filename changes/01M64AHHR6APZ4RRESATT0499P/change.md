@@ -1,11 +1,15 @@
 ---
 title: "Open one file at a time on the commit page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 628d45239eb09af4e46c9dc779d30144e96c7e6f
 head_ref: repo-header-clone-and-site
 created: 2026-10-29T17:15:24Z
+merged_base: 816cc543d34ab52df01c62cfd8878ae70327a21f
+merged_head: 628d45239eb09af4e46c9dc779d30144e96c7e6f
+merged_by: keenan
+merged_at: 2026-10-29T17:17:39Z
 ---
 ## Why
 
