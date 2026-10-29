@@ -65,10 +65,10 @@ func (w *Web) resolveCloses(m *repo.Meta, values []string) ([]string, error) {
 		}
 		id, kind, ok := w.Index.ByNumber(m.ID, num)
 		if !ok {
-			return nil, fmt.Errorf("no issue or change request is #%d", num)
+			return nil, fmt.Errorf("no issue or change is #%d", num)
 		}
 		if kind != metadata.KindIssue {
-			return nil, fmt.Errorf("#%d is a change request, not an issue", num)
+			return nil, fmt.Errorf("#%d is a change, not an issue", num)
 		}
 		out = append(out, id)
 	}

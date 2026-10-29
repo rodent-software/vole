@@ -154,7 +154,7 @@ func TestNewIssueAndChangePages(t *testing.T) {
 
 	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests"`) ||
-		!strings.Contains(body, "feature") || !strings.Contains(body, "Open change request") {
+		!strings.Contains(body, "feature") || !strings.Contains(body, "Open change") {
 		t.Fatalf("new change page = %d:\n%s", resp.StatusCode, body)
 	}
 

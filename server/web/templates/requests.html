@@ -4,9 +4,10 @@
 
 <div class="page-head">
   <div class="page-head-main">
-    <h1>Change requests</h1>
+    <h1>Changes</h1>
+    <p class="page-sub">Branches proposed for a base branch, with review and approvals before they land.</p>
   </div>
-  {{if .CanOpen}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/requests/new">{{icon "plus"}}New change request</a></div>{{end}}
+  {{if .CanOpen}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/requests/new">{{icon "plus"}}New change</a></div>{{end}}
 </div>
 
 {{template "change_list" .}}
@@ -33,7 +34,7 @@
 <div class="panel">
 <table class="change-list">
   <thead>
-    <tr><th>Status</th><th>Change request</th><th>Base ← Head</th><th>Author</th><th>Approvals</th><th>Age</th></tr>
+    <tr><th>Status</th><th>Change</th><th>Base ← Head</th><th>Author</th><th>Approvals</th><th>Age</th></tr>
   </thead>
   <tbody>
   {{range .Rows}}
@@ -55,22 +56,22 @@
 {{template "pager" .Pager}}
 {{else if and (eq .State "open") .Total}}
 <div class="empty-state">
-  <p>No open change requests.{{if .Merged}} {{.Merged}} merged.{{end}}{{if .Closed}} {{.Closed}} closed.{{end}}</p>
-  {{if .Merged}}<a href="/r/{{.Name}}/requests?state=merged" hx-get="/r/{{.Name}}/requests?state=merged" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View merged change requests</a>{{end}}
+  <p>No open changes.{{if .Merged}} {{.Merged}} merged.{{end}}{{if .Closed}} {{.Closed}} closed.{{end}}</p>
+  {{if .Merged}}<a href="/r/{{.Name}}/requests?state=merged" hx-get="/r/{{.Name}}/requests?state=merged" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View merged changes</a>{{end}}
   {{if and .Merged .Closed}} · {{end}}
-  {{if .Closed}}<a href="/r/{{.Name}}/requests?state=closed" hx-get="/r/{{.Name}}/requests?state=closed" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View closed change requests</a>{{end}}
+  {{if .Closed}}<a href="/r/{{.Name}}/requests?state=closed" hx-get="/r/{{.Name}}/requests?state=closed" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View closed changes</a>{{end}}
 </div>
 {{else if .Filtered}}
 <div class="empty-state">
-  <p>No change requests match this filter.</p>
+  <p>No changes match this filter.</p>
   <a href="/r/{{.Name}}/requests" hx-get="/r/{{.Name}}/requests" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Clear filters</a>
 </div>
 {{else}}
 <div class="empty-state">
-  <p>No change requests yet.</p>
+  <p>No changes yet.</p>
   <p class="muted">From a clone of this repository:</p>
   <pre>vole change new --title "..." --base {{.Base}}</pre>
-  <p class="muted">A change request is also just a directory on the <code>vole</code> branch:
+  <p class="muted">A change is also just a directory on the <code>vole</code> branch:
   <code>requests/&lt;ulid&gt;/request.md</code> naming the base branch and the head
   commit, plus <code>approvals/&lt;account-id&gt;.md</code> from each approver.</p>
 </div>
@@ -274,7 +275,7 @@
 {{end}}
 
 {{define "request_tabs"}}
-<nav class="subtabs" aria-label="Change request sections">
+<nav class="subtabs" aria-label="Change sections">
   <a class="{{if eq .Tab "conversation"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}"{{if eq .Tab "conversation"}} aria-current="page"{{end}}>{{icon "message-square"}}Conversation</a>
   <a class="{{if eq .Tab "files"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}/files"{{if eq .Tab "files"}} aria-current="page"{{end}}>{{icon "file"}}Changes <span class="chip-count">{{.FileCount}}</span></a>
   <a class="{{if eq .Tab "runs"}}active{{end}}" href="/r/{{.Name}}/requests/{{.Request.ID}}/runs"{{if eq .Tab "runs"}} aria-current="page"{{end}}>{{icon "play"}}Runs <span class="chip-count">{{len .Checks}}</span></a>

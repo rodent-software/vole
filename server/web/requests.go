@@ -97,7 +97,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}
 	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
 	if err != nil {
-		w.serverError(rw, r, "cannot read change requests: "+err.Error())
+		w.serverError(rw, r, "cannot read changes: "+err.Error())
 		return
 	}
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
@@ -141,7 +141,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	pg := newPager(len(rows), listPageSize, page, func(n int) string {
 		return requestListURL(m.Name, state, query, n)
-	}).forSwap("Change request pages", "#change-list")
+	}).forSwap("Change pages", "#change-list")
 	from, to := pg.rows()
 	rows = rows[from:to]
 	form := w.requestForm(r, m)
@@ -169,7 +169,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 		HeadBranches []string
 		Pager        pager
 	}{
-		Page: w.page(r, m.Name+" · change requests"), Name: m.Name, Rows: rows, State: state,
+		Page: w.page(r, m.Name+" · changes"), Name: m.Name, Rows: rows, State: state,
 		Numbers: nums,
 		Query:   query, Open: open, Merged: merged, Total: len(list), Closed: len(list) - open - merged,
 		Required: required, Filtered: query != "" || (state != "open" && len(list) > 0),
@@ -212,7 +212,7 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 	}
 	acl, err := m.ACL()
 	if err != nil || !acl.CanOpenRequest(pr.account.Name) {
-		http.Error(rw, "you do not have permission to open change requests here", http.StatusForbidden)
+		http.Error(rw, "you do not have permission to open changes here", http.StatusForbidden)
 		return
 	}
 	form := w.requestForm(r, m)
@@ -223,7 +223,7 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 		BaseBranches []string
 		HeadBranches []string
 	}{
-		Page: w.page(r, m.Name+" · new change request"), Name: m.Name,
+		Page: w.page(r, m.Name+" · new change"), Name: m.Name,
 		Base: form.Base, BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
 	}, 0)
 }

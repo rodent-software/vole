@@ -4,7 +4,7 @@
 
 <div class="page-head">
   <div class="page-head-main">
-    <h1>New change request</h1>
+    <h1>New change</h1>
     <p class="page-sub">Propose a branch for a base branch. A maintainer reviews the exact head commit.</p>
   </div>
 </div>
@@ -41,7 +41,7 @@
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/r/{{.Name}}/requests">{{icon "x"}}Cancel</a>
-    <button type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "plus"}}Open change request</button>
+    <button type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "plus"}}Open change</button>
   </div>
 </form>
 {{template "footer" .}}

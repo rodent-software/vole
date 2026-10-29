@@ -64,7 +64,7 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
-      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent change requests</span> <a class="more" href="/r/{{.Name}}/requests">all</a></h2>
+      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent changes</span> <a class="more" href="/r/{{.Name}}/requests">all</a></h2>
       {{if .RecentRequests}}
       <div class="side-list">
         {{range .RecentRequests}}
@@ -75,7 +75,7 @@ git push -u origin {{.Ref}}</pre>
         {{end}}
       </div>
       {{else}}
-      <p class="muted">No open change requests.</p>
+      <p class="muted">No open changes.</p>
       {{end}}
     </section>
 

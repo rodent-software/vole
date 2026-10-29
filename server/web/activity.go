@@ -139,13 +139,13 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 				events = append(events, activityEvent{
 					Kind: "change", Icon: "git-pull-request", Time: req.Created,
 					Actor: w.who(req.Author), ActorName: req.Author, Title: req.Title,
-					Detail: "opened change request", URL: "/r/" + m.Name + "/requests/" + req.ID,
+					Detail: "opened change", URL: "/r/" + m.Name + "/requests/" + req.ID,
 				})
 				for _, c := range req.Comments {
 					events = append(events, activityEvent{
 						Kind: "change", Icon: "message-square", Time: c.Created,
 						Actor: w.who(c.Author), ActorName: c.Author, Title: req.Title,
-						Detail: "commented on change request",
+						Detail: "commented on change",
 						URL:    "/r/" + m.Name + "/requests/" + req.ID + "#c-" + c.ID,
 					})
 				}
@@ -153,7 +153,7 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 					events = append(events, activityEvent{
 						Kind: "change", Icon: "check", Time: a.Created,
 						Actor: w.who(a.Principal), ActorName: a.Principal, Title: req.Title,
-						Detail: "approved change request",
+						Detail: "approved change",
 						URL:    "/r/" + m.Name + "/requests/" + req.ID,
 					})
 				}
@@ -262,11 +262,11 @@ func issueStateDetail(state string) string {
 func requestStateDetail(state string) string {
 	switch state {
 	case "closed":
-		return "closed change request"
+		return "closed change"
 	case "merged":
-		return "merged change request"
+		return "merged change"
 	}
-	return "reopened change request"
+	return "reopened change"
 }
 
 func (w *Web) activityActors() []activityActor {

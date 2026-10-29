@@ -41,7 +41,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\">0</span><", ">Change requests <span class=\"chip-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\">0</span><", ">Changes <span class=\"chip-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
@@ -90,7 +90,7 @@ func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
 	}
 	for _, want := range []string{
 		`>Issues <span class="chip-count">1</span>`,
-		`>Change requests <span class="chip-count">1</span>`,
+		`>Changes <span class="chip-count">1</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the repository tabs do not show %q:\n%s", want, body)
@@ -496,7 +496,7 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("overview = %d", code)
 	}
-	for _, want := range []string{"Overview project", "Recent commits", "Recent issues", "Recent change requests", "No open issues.", "No open change requests.", "Recent runs", "contributors", "Languages", "Go"} {
+	for _, want := range []string{"Overview project", "Recent commits", "Recent issues", "Recent changes", "No open issues.", "No open changes.", "Recent runs", "contributors", "Languages", "Go"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview page does not show %q:\n%s", want, body)
 		}
@@ -556,7 +556,7 @@ func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
 		t.Fatalf("overview = %d", code)
 	}
 	for _, want := range []string{
-		"Recent issues", "Recent change requests",
+		"Recent issues", "Recent changes",
 		"Overview open issue", "Overview open change",
 		`href="/r/` + f.repo + `/issues/` + openIssueID + `"`,
 		`href="/r/` + f.repo + `/requests/` + openChangeID + `"`,

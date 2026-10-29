@@ -54,7 +54,7 @@
 <div class="empty-state first-run">
   <span class="empty-icon" aria-hidden="true">{{icon "folder"}}</span>
   <h2>No repositories yet</h2>
-  <p class="muted">A repository is where code, issues, change requests, and runs live. Create the first one to get started.</p>
+  <p class="muted">A repository is where code, issues, changes, and runs live. Create the first one to get started.</p>
   <p class="empty-actions"><a class="button" href="/repos/new">{{icon "plus"}}New repository</a></p>
   <p class="empty-hint">Or from the instance directory: <code>vole admin repo create demo --owner {{if .User}}{{.User}}{{else}}you{{end}}</code></p>
 </div>
@@ -95,7 +95,7 @@
   {{if or .OpenIssues .OpenChanges .LastTag}}
   <div class="repo-chips">
     {{if .OpenIssues}}<a class="chip" href="/r/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
-    {{if .OpenChanges}}<a class="chip" href="/r/{{.Name}}/requests">{{icon "git-pull-request"}}{{.OpenChanges}} change request{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
+    {{if .OpenChanges}}<a class="chip" href="/r/{{.Name}}/requests">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
     {{if .LastTag}}<a class="chip" href="/r/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
   </div>
   {{end}}

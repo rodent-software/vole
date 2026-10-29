@@ -402,7 +402,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 	}
 
 	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change request") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change") {
 		t.Fatalf("request form: status=%d body=%s", resp.StatusCode, body)
 	}
 

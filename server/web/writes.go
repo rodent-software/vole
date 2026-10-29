@@ -185,11 +185,11 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Open() {
-		http.Error(rw, "this change request is not open", http.StatusBadRequest)
+		http.Error(rw, "this change is not open", http.StatusBadRequest)
 		return
 	}
 	if req.Author == ctx.Name {
-		http.Error(rw, "you cannot approve your own change request", http.StatusForbidden)
+		http.Error(rw, "you cannot approve your own change", http.StatusForbidden)
 		return
 	}
 	sidebar := func(msg string) (string, any) {
@@ -236,7 +236,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 	}
 	m := ctx.Repo
 	if !ctx.canOpenChangeRequest() {
-		w.refuse(rw, r, "you do not have permission to open change requests here")
+		w.refuse(rw, r, "you do not have permission to open changes here")
 		return
 	}
 	title := strings.TrimSpace(r.PostFormValue("title"))
@@ -245,7 +245,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 	head := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("head")), "refs/heads/")
 	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 	if title == "" {
-		http.Error(rw, "a change request needs a title", http.StatusBadRequest)
+		http.Error(rw, "a change needs a title", http.StatusBadRequest)
 		return
 	}
 	if base == "" || base == metadataBranch || head == "" || head == metadataBranch {
@@ -292,7 +292,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := metadata.CreateRequest(m.Git(), req, ctx.Name); err != nil {
-		w.serverError(rw, r, "cannot open the change request: "+err.Error())
+		w.serverError(rw, r, "cannot open the change: "+err.Error())
 		return
 	}
 	w.audit("web.request.create", ctx.Name, m.Name, req.ID+" "+headCommit)
@@ -354,7 +354,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ctx.canTriage(req.Author) {
-		w.refuse(rw, r, "you do not have permission to change this change request")
+		w.refuse(rw, r, "you do not have permission to change this change")
 		return
 	}
 	state := strings.TrimSpace(r.PostFormValue("state"))
@@ -363,7 +363,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := metadata.SetRequestState(m.Git(), id, state, ctx.Name); err != nil {
-		w.serverError(rw, r, "cannot change the change request: "+err.Error())
+		w.serverError(rw, r, "cannot change the change: "+err.Error())
 		return
 	}
 	w.audit("web.request.state", ctx.Name, m.Name, id+" "+state)
@@ -394,11 +394,11 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ctx.canTriage(req.Author) {
-		w.refuse(rw, r, "you do not have permission to change this change request's target")
+		w.refuse(rw, r, "you do not have permission to change this change's target")
 		return
 	}
 	if !req.Open() {
-		w.refuse(rw, r, "only an open change request can change its target")
+		w.refuse(rw, r, "only an open change can change its target")
 		return
 	}
 
@@ -447,7 +447,7 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 
 	if base != req.Base || headTip != req.Head || headRef != req.HeadRef {
 		if _, err := metadata.SetRequestTarget(m.Git(), id, base, headTip, headRef, ctx.Name); err != nil {
-			w.serverError(rw, r, "cannot update the change request's target: "+err.Error())
+			w.serverError(rw, r, "cannot update the change's target: "+err.Error())
 			return
 		}
 		w.audit("web.request.target", ctx.Name, m.Name,
@@ -493,7 +493,7 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Open() {
-		http.Error(rw, "this change request is not open", http.StatusBadRequest)
+		http.Error(rw, "this change is not open", http.StatusBadRequest)
 		return
 	}
 	_, err = landing.Land(w.landGate(m, ctx.ACL, ctx.Name), id, ctx.Name, time.Now().UTC())

@@ -306,7 +306,7 @@ func (w *Web) homeVitals(r *http.Request, entries []index.Entry, events []activi
 func (w *Web) instanceInfo(_ *http.Request) instanceInfo {
 	info := instanceInfo{
 		Name:    "Vole",
-		Tagline: "Code, issues, change requests, and CI, hosted here.",
+		Tagline: "Code, issues, changes, and CI, hosted here.",
 	}
 	if w.Cfg != nil {
 		if v := strings.TrimSpace(w.Cfg.InstanceName); v != "" {
