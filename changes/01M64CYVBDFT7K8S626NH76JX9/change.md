@@ -1,0 +1,35 @@
+---
+title: "Rename Change requests to Changes in the web UI"
+state: open
+author: keenan
+base: main
+head: b06184d1105ff5ea27a5b8dd0a827f0bf870ce7a
+head_ref: changes-label
+closes:
+  - 01M64CVGZDED8JBWVJN6QNV393
+created: 2026-10-29T17:57:37Z
+---
+## Summary
+
+Use "Changes" as the web UI name for a proposed branch update. "Change request"
+is a heavier name for the same idea, and the detail page already called the diff
+tab "Changes".
+
+- Repository tab and list heading are now **Changes**.
+- New/open controls are **New change** and **Open change**.
+- Overview sidebar, home page, activity chips and feed details, empty states,
+  page titles, and permission errors use the same word.
+- The changes list page gets the subtitle it was missing:
+  "Branches proposed for a base branch, with review and approvals before they
+  land."
+
+Routes (`/requests`), metadata layout (`requests/<ulid>/request.md`), and Go
+identifiers are unchanged.
+
+## Testing
+
+- `./vole workflow check`
+- `go vet ./...`
+- `go test ./...`
+
+Closes #73
