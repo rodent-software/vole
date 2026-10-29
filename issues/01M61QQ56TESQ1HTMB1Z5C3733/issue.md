@@ -1,6 +1,6 @@
 ---
 title: "P2: Test the merge result, not just the change-request head, before landing"
-state: open
+state: closed
 author: keenan
 created: 2026-10-28T17:07:56Z
 labels:

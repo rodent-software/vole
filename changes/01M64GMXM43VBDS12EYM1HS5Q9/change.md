@@ -1,6 +1,6 @@
 ---
 title: "Test the merge result before landing a change"
-state: open
+state: merged
 author: keenan
 base: main
 head: e5478085e5b53a2892d0649d6f07c6f0a5653378
@@ -8,6 +8,10 @@ head_ref: combined-result-testing
 closes:
   - 01M61QQ56TESQ1HTMB1Z5C3733
 created: 2026-10-29T19:02:06Z
+merged_base: db5e4382af514e7ffcdcd3a578a1c41a03927dbf
+merged_head: e5478085e5b53a2892d0649d6f07c6f0a5653378
+merged_by: keenan
+merged_at: 2026-10-29T19:57:03Z
 ---
 ## Why
 
