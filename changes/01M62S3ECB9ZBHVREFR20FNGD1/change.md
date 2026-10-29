@@ -3,7 +3,7 @@ title: "Give merged change requests their own colour and filter"
 state: open
 author: keenan
 base: main
-head: 1fcc9eeaf4702f953abb26a787854c15ea5680b3
+head: 0e35a6a00a03201f382c9669d01c2af81f3dbdd5
 head_ref: merged-status-filter
 created: 2026-10-29T02:51:22Z
 ---
