@@ -36,6 +36,29 @@ deliberately rather than by drift.
   limited to Home, Activity, search, and the account menu; the repository owns
   its own horizontal tabs.
 
+## Copy
+
+Interface text is part of the product. Write it for someone who uses the project
+but does not know how it is built.
+
+- A page subtitle says what the page is for, in one sentence a newcomer could
+  repeat. It describes the user's goal, not the schema or the Git operations
+  behind it.
+- Use the reader's words: *proposed update*, *review*, *merge*, *saved version*.
+  Avoid *base branch*, *head commit*, *land*, *ref*, *metadata branch*, and other
+  internal names unless the page is specifically about that concept and there is
+  no shorter phrase.
+- Name the outcome, not the mechanism. "Proposed updates, reviewed before they
+  are merged" beats "Branches proposed for a base branch, with review and
+  approvals before they land."
+- Labels stay labels; sentences stay sentences. A button says *New change*, not
+  *Create a change request document*.
+- Read it aloud before committing. If it sounds like a commit message, a schema
+  comment, or an API error, rewrite it for the person looking at the screen.
+
+The web UI calls a change request a **Change**. The formal documents in this
+directory can keep the longer name for the concept.
+
 ## Navigation model
 
 Global bar (slim): `vole` · `Home` · `Activity` · search · account menu. The
@@ -51,7 +74,7 @@ line: Clone always, and Site only when the repository has a deployed site. The
 tab's own header is a smaller section title because the tabs, not the page, are
 the navigation. The tabs are:
 
-`Overview` · `Activity` · `Code` · `Issues` · `Change requests` · `Releases` · `Runs` · `Locks` · `Settings`
+`Overview` · `Activity` · `Code` · `Issues` · `Changes` · `Releases` · `Runs` · `Locks` · `Settings`
 
 No sidebar. A sidebar only pays for its width when there are many persistent
 destinations; here the repository has several and the global bar is separate,

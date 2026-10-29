@@ -46,6 +46,9 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
 		}
+		if !strings.Contains(body, `class="page-sub"`) {
+			t.Fatalf("%s is missing its page subtitle:\n%s", path, body)
+		}
 		if !strings.Contains(body, `class="page-head"`) {
 			t.Fatalf("%s is missing the shared page header:\n%s", path, body)
 		}
