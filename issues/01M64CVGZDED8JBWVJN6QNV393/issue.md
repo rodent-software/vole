@@ -1,6 +1,6 @@
 ---
 title: "Rename Change requests to Changes in the web UI"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T17:55:48Z
 labels:

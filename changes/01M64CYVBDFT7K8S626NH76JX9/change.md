@@ -1,6 +1,6 @@
 ---
 title: "Rename Change requests to Changes in the web UI"
-state: open
+state: merged
 author: keenan
 base: main
 head: db5e4382af514e7ffcdcd3a578a1c41a03927dbf
@@ -8,6 +8,10 @@ head_ref: changes-label
 closes:
   - 01M64CVGZDED8JBWVJN6QNV393
 created: 2026-10-29T17:57:37Z
+merged_base: 55615c7a4b8472f8bfccab8048f608978d389821
+merged_head: db5e4382af514e7ffcdcd3a578a1c41a03927dbf
+merged_by: keenan
+merged_at: 2026-10-29T18:16:08Z
 ---
 ## Summary
 
