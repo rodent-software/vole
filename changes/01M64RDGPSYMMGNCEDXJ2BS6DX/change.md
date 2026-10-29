@@ -3,7 +3,7 @@ title: "Store CI run records in the database, not the repository"
 state: open
 author: keenan
 base: main
-head: b312e1660ac3d570fc35350a22b3514c56ab466f
+head: 59badc638dde0655b11d01eebfe3a457735d2501
 head_ref: ci-records-in-db
 closes:
   - 01M64NBH6JPXSCJ3319RC1H29S
