@@ -1,6 +1,6 @@
 ---
 title: "Store CI run records in the database, not the repository"
-state: open
+state: merged
 author: keenan
 base: main
 head: 59badc638dde0655b11d01eebfe3a457735d2501
@@ -8,6 +8,10 @@ head_ref: ci-records-in-db
 closes:
   - 01M64NBH6JPXSCJ3319RC1H29S
 created: 2026-10-29T21:17:52Z
+merged_base: d61054ae14af92359ecd36b6f8d352f622dbdd7e
+merged_head: fdf2340f411cc49f18d273baf67aa5ffc8e0421b
+merged_by: keenan
+merged_at: 2026-10-29T23:27:16Z
 ---
 ## Why
 

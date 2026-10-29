@@ -1,6 +1,6 @@
 ---
 title: "P1: CI run records make every human metadata write slower"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T20:24:21Z
 labels:
