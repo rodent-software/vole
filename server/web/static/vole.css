@@ -490,6 +490,22 @@ button, .button {
 }
 button:hover, .button:hover { filter: brightness(1.08); text-decoration: none; }
 button:disabled { opacity: 0.5; cursor: default; }
+
+/* A POST form that is still in flight keeps its button in place: it is disabled
+   and, after a short delay added by app.js, its icon becomes a spinner. */
+button[data-loading] { cursor: progress; }
+button.spinning > .icon { display: none; }
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+
 .button.secondary, button.secondary {
   background: var(--bg-raised);
   color: var(--fg);
@@ -2263,6 +2279,8 @@ textarea:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  /* The ring still marks the waiting button, but it does not turn. */
+  .spinner { animation: none; }
 }
 
 @media (max-width: 720px) {

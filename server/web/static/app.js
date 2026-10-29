@@ -52,6 +52,76 @@ const copyText = (value, done) => {
   });
 })();
 
+// A form post is a server round trip that can take a while: landing a change
+// request writes the merge, a repository rename moves the store. The submit
+// button doubles as the progress indicator. It is disabled before the request
+// leaves, so a second click cannot run the same mutation twice, and after a short
+// delay its icon gives way to a spinner. The delay keeps a fast save from
+// flashing a loader. A successful write answers with a redirect or a new page,
+// so the next page is the reset; pageshow puts the buttons back when a back
+// navigation restores this page from the back/forward cache. GET forms are left
+// alone: they search and filter, and do not need a wait state. A form with
+// hx-post runs through HTMX, which has its own disabled-element handling, and a
+// form with data-no-busy opts out.
+(() => {
+  const DELAY = 150;
+
+  const reset = (root = document) => {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    root.querySelectorAll('button[data-loading]').forEach((button) => {
+      if (button.loadingTimer) {
+        clearTimeout(button.loadingTimer);
+        button.loadingTimer = 0;
+      }
+      button.removeAttribute('data-loading');
+      button.removeAttribute('aria-busy');
+      button.classList.remove('spinning');
+      button.disabled = false;
+      const mark = button.firstElementChild;
+      if (mark && mark.classList.contains('spinner')) mark.remove();
+    });
+  };
+
+  const begin = (button) => {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    // Set the marker now so a cancel that arrives before the spinner is due can
+    // still find and restore the button. Only the spinner waits for DELAY.
+    button.setAttribute('data-loading', '');
+    button.loadingTimer = setTimeout(() => {
+      button.loadingTimer = 0;
+      const mark = document.createElement('span');
+      mark.className = 'spinner';
+      mark.setAttribute('aria-hidden', 'true');
+      button.classList.add('spinning');
+      button.insertBefore(mark, button.firstChild);
+    }, DELAY);
+  };
+
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.method.toLowerCase() !== 'post') return;
+    if (form.hasAttribute('data-no-busy')) return;
+    if (form.hasAttribute('hx-post') || form.hasAttribute('hx-put') ||
+        form.hasAttribute('hx-patch') || form.hasAttribute('hx-delete')) return;
+    // The confirmation handler above has already had its say. Checking here also
+    // covers any other listener that runs before this one and takes over.
+    if (event.defaultPrevented) return;
+    const buttons = Array.from(form.querySelectorAll('button[type="submit"], button:not([type])'))
+      .filter((button) => !button.disabled);
+    if (!buttons.length) return;
+    buttons.forEach(begin);
+    // A listener registered after this one may still cancel the submission.
+    // If it does, put the buttons back rather than leaving them disabled.
+    setTimeout(() => {
+      if (event.defaultPrevented) reset(form);
+    }, 0);
+  });
+
+  window.addEventListener('pageshow', () => reset());
+})();
+
 // Syntax highlighting. The server sends each blob and each diff side as plain
 // lines, so the page is complete and scrollable before this runs; the tokens come
 // from a worker (static/prism-worker.js) so a large file never blocks the main
