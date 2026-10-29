@@ -43,10 +43,15 @@ func TestCommitPageShowsThePatch(t *testing.T) {
 		}
 	}
 	// Added and removed lines are marked as such, not just printed: the colour
-	// and the numbering both hang off these classes.
-	for _, want := range []string{`class="add"`, `class="del"`} {
+	// and the numbering both hang off these classes. Each diff also names its
+	// language and the side each line belongs to, so the worker can highlight the
+	// old and new streams without letting one colour the other.
+	for _, want := range []string{
+		`class="add"`, `class="del"`,
+		`data-highlight="markdown"`, `data-highlight-side="old"`, `data-highlight-side="new"`,
+	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("commit page has no %s row:\n%s", want, body)
+			t.Fatalf("commit page has no %s marker:\n%s", want, body)
 		}
 	}
 	// The subject links back from the commit list, so the page is reachable by

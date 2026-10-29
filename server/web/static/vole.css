@@ -1217,45 +1217,46 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- syntax highlighting ---------- */
 
-/* static/prism-worker.js writes Prism token classes into the cells after the
-   page paints. The palette is the same one the rest of the surface uses, so a
-   token is a colour, never a font switch except for comments and italics. */
+/* static/prism-worker.js writes Prism token classes into blob and diff cells
+   after the page paints. The palette is the same one the rest of the surface
+   uses, so a token is a colour, never a font switch except for comments and
+   italics. */
 
-.blob .token.comment,
-.blob .token.prolog,
-.blob .token.doctype,
-.blob .token.cdata { color: #6f7682; font-style: italic; }
-.blob .token.punctuation { color: #a6accd; }
-.blob .token.namespace { color: #a6accd; }
-.blob .token.operator,
-.blob .token.entity,
-.blob .token.url { color: #7fd3e8; }
-.blob .token.boolean,
-.blob .token.number,
-.blob .token.constant,
-.blob .token.symbol { color: #f2a06b; }
-.blob .token.string,
-.blob .token.char,
-.blob .token.attr-value,
-.blob .token.regex { color: #a8d98a; }
-.blob .token.atrule,
-.blob .token.keyword,
-.blob .token.tag,
-.blob .token.selector { color: #c792ea; }
-.blob .token.function,
-.blob .token.function-name,
-.blob .token.method { color: #83aaff; }
-.blob .token.class-name,
-.blob .token.builtin,
-.blob .token.attr-name,
-.blob .token.property,
-.blob .token.title { color: #f0c674; }
-.blob .token.variable { color: #e7e8ea; }
-.blob .token.deleted { color: var(--bad); }
-.blob .token.inserted { color: var(--good); }
-.blob .token.important,
-.blob .token.bold { font-weight: 600; }
-.blob .token.italic { font-style: italic; }
+:is(.blob, .diff) .token.comment,
+:is(.blob, .diff) .token.prolog,
+:is(.blob, .diff) .token.doctype,
+:is(.blob, .diff) .token.cdata { color: #6f7682; font-style: italic; }
+:is(.blob, .diff) .token.punctuation { color: #a6accd; }
+:is(.blob, .diff) .token.namespace { color: #a6accd; }
+:is(.blob, .diff) .token.operator,
+:is(.blob, .diff) .token.entity,
+:is(.blob, .diff) .token.url { color: #7fd3e8; }
+:is(.blob, .diff) .token.boolean,
+:is(.blob, .diff) .token.number,
+:is(.blob, .diff) .token.constant,
+:is(.blob, .diff) .token.symbol { color: #f2a06b; }
+:is(.blob, .diff) .token.string,
+:is(.blob, .diff) .token.char,
+:is(.blob, .diff) .token.attr-value,
+:is(.blob, .diff) .token.regex { color: #a8d98a; }
+:is(.blob, .diff) .token.atrule,
+:is(.blob, .diff) .token.keyword,
+:is(.blob, .diff) .token.tag,
+:is(.blob, .diff) .token.selector { color: #c792ea; }
+:is(.blob, .diff) .token.function,
+:is(.blob, .diff) .token.function-name,
+:is(.blob, .diff) .token.method { color: #83aaff; }
+:is(.blob, .diff) .token.class-name,
+:is(.blob, .diff) .token.builtin,
+:is(.blob, .diff) .token.attr-name,
+:is(.blob, .diff) .token.property,
+:is(.blob, .diff) .token.title { color: #f0c674; }
+:is(.blob, .diff) .token.variable { color: #e7e8ea; }
+:is(.blob, .diff) .token.deleted { color: var(--bad); }
+:is(.blob, .diff) .token.inserted { color: var(--good); }
+:is(.blob, .diff) .token.important,
+:is(.blob, .diff) .token.bold { font-weight: 600; }
+:is(.blob, .diff) .token.italic { font-style: italic; }
 
 /* ---------- repository overview sidebar ---------- */
 
@@ -1524,7 +1525,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .thread-side form { margin: 8px 0 0; }
 .thread-side .meta-list { margin-bottom: 0; }
 
-.comment {
+/* Scope the card to the article that renders it. Prism calls a syntax token
+   "comment" too, and an unscoped .comment rule put a rounded panel behind every
+   comment-coloured line in a blob or diff. */
+article.comment {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1532,11 +1536,11 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   overflow: visible;
   scroll-margin-top: 16px;
 }
-.comment:target {
+article.comment:target {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
-.comment:target .comment-head { background: var(--accent-soft); }
+article.comment:target .comment-head { background: var(--accent-soft); }
 .comment-head {
   display: flex;
   flex-wrap: wrap;
@@ -1558,7 +1562,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 
-.comment.deleted {
+article.comment.deleted {
   border-style: dashed;
   background: transparent;
 }
@@ -1583,7 +1587,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding-left: 12px;
   border-left: 2px solid var(--border);
 }
-.comment-replies .comment {
+.comment-replies article.comment {
   margin: 0;
   background: var(--bg-raised);
 }
@@ -1643,8 +1647,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-edit-form[hidden] { display: none; }
 .comment-edit-form textarea { min-height: 6rem; max-width: none; }
 .comment-edit-form .form-actions { margin-top: 8px; }
-.comment.editing > .comment-body,
-.comment.editing > .comment-snippet { display: none; }
+article.comment.editing > .comment-body,
+article.comment.editing > .comment-snippet { display: none; }
 
 /* A thread keeps its root visible and lets the replies fold away. */
 .thread-replies { margin: 0 0 10px 26px; }

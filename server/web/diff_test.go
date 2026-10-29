@@ -40,6 +40,9 @@ func TestParseDiff(t *testing.T) {
 	if first.Added != 2 || first.Removed != 1 {
 		t.Fatalf("counts = +%d −%d, want +2 −1", first.Added, first.Removed)
 	}
+	if first.Language != "markdown" {
+		t.Fatalf("readme language = %q, want markdown", first.Language)
+	}
 	if len(first.Hunks) != 1 || len(first.Hunks[0].Lines) != 5 {
 		t.Fatalf("hunk shape = %+v", first.Hunks)
 	}
@@ -59,6 +62,40 @@ func TestParseDiff(t *testing.T) {
 	}
 	if second.Removed != 2 {
 		t.Fatalf("deletion counts = −%d", second.Removed)
+	}
+	if second.Language != "" {
+		t.Fatalf("plain-text deletion language = %q, want none", second.Language)
+	}
+}
+
+// A deletion has no new path, so its language comes from the old one. A rename
+// uses the new name, which is the file a reviewer sees in the review tree.
+func TestDiffLanguageUsesTheVisiblePath(t *testing.T) {
+	t.Parallel()
+	files := parseDiff(`diff --git a/gone.go b/gone.go
+deleted file mode 100644
+--- a/gone.go
++++ /dev/null
+@@ -1 +0,0 @@
+-package gone
+diff --git a/old.py b/new.py
+similarity index 90%
+rename from old.py
+rename to new.py
+--- a/old.py
++++ b/new.py
+@@ -1 +1 @@
+-old
++new
+`)
+	if len(files) != 2 {
+		t.Fatalf("parsed %d files, want 2: %+v", len(files), files)
+	}
+	if files[0].Language != "go" {
+		t.Fatalf("deletion language = %q, want go", files[0].Language)
+	}
+	if files[1].Language != "python" {
+		t.Fatalf("rename language = %q, want python", files[1].Language)
 	}
 }
 

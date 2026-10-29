@@ -15,12 +15,13 @@ import (
 )
 
 type diffFile struct {
-	OldPath string
-	NewPath string
-	Binary  bool
-	Hunks   []diffHunk
-	Added   int
-	Removed int
+	OldPath  string
+	NewPath  string
+	Binary   bool
+	Language string // the Prism language for Label, or "" when it is not known
+	Hunks    []diffHunk
+	Added    int
+	Removed  int
 }
 
 // Label is what to show as the file's name: the new path, or the old one for a
@@ -80,6 +81,11 @@ func parseDiff(patch string) []diffFile {
 	flushFile := func() {
 		flushHunk()
 		if cur != nil {
+			name := cur.NewPath
+			if name == "" {
+				name = cur.OldPath
+			}
+			cur.Language = prismLanguage(name)
 			files = append(files, *cur)
 			cur = nil
 		}
