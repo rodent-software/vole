@@ -13,7 +13,6 @@ The New change page says the same in prose ("Suggest an update to the project.
 Someone will review it before it is merged"), and the Issues list now has the
 subtitle it was missing.
 
-To keep this from recurring, I added a **Copy** section to `docs/ui-plan.md`
-with plain-language rules and before/after examples, and linked it from the
-agent instructions. A test now checks that every repository tab page keeps a
-page subtitle.
+To keep this from recurring, I added a **Copy** section to `AGENTS.md` with
+plain-language rules and before/after examples. A test now checks that every
+repository tab page keeps a page subtitle.
