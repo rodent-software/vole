@@ -136,18 +136,25 @@
       {{if .CanRetarget}}
       <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <div class="target-row">
-          <select name="base" aria-label="Base branch">
-            {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
-          </select>
-          <span class="muted" aria-hidden="true">←</span>
-          <select name="head" aria-label="Head branch">
-            {{if not .Request.HeadRef}}<option value="" selected>commit {{short .Request.Head}} (pinned)</option>{{end}}
-            {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
-          </select>
-          <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}</button>
+        <div class="target-fields">
+          <label class="target-field">
+            <span class="target-label">Base branch</span>
+            <select name="base">
+              {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          <label class="target-field">
+            <span class="target-label">Head branch</span>
+            <select name="head">
+              {{if not .Request.HeadRef}}<option value="" selected>commit {{short .Request.Head}} (pinned)</option>{{end}}
+              {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
         </div>
-        <p class="muted small">head <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>{{if .HeadRefNote}} · {{.HeadRefNote}}{{end}}</p>
+        <div class="target-actions">
+          <p class="muted small">head <a class="sha" href="/r/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a>{{if .HeadRefNote}} · {{.HeadRefNote}}{{end}}</p>
+          <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}Update</button>
+        </div>
       </form>
       {{else}}
       <p class="target-summary">

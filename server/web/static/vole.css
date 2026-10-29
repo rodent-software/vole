@@ -1822,30 +1822,35 @@ article.comment.editing > .comment-snippet { display: none; }
 .meta-list dt { color: var(--fg-faint); }
 .meta-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
-/* The request target is one row: base, head, update. The selects carry the
-   current values, so the sidebar needs no separate labels above them. */
+/* The request target is two stacked fields, not one crowded row: the sidebar is
+   narrow, so each branch name gets the full width and a visible label. */
 .request-target { margin: 2px 0 0; }
-.request-target .target-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-}
+.target-fields { display: grid; gap: 8px; }
+.target-field { display: grid; gap: 3px; min-width: 0; }
+.target-label { color: var(--fg-muted); font-size: calc(12.1px * var(--font-scale)); }
 .request-target select {
   min-width: 0;
   width: 100%;
-  min-height: 28px;
-  padding: 3px 6px;
+  min-height: 30px;
+  padding: 4px 7px;
   font-size: calc(13.2px * var(--font-scale));
 }
-.request-target button {
+.target-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.target-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 28px;
-  padding: 3px 7px;
+  margin-left: auto;
+  padding: 3px 9px;
 }
-.request-target p { margin: 6px 0 0; font-size: calc(12.65px * var(--font-scale)); }
+.request-target p { margin: 0; font-size: calc(12.65px * var(--font-scale)); }
 .target-summary {
   display: flex;
   flex-wrap: wrap;
