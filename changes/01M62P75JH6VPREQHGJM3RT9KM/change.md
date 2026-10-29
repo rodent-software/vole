@@ -1,11 +1,15 @@
 ---
 title: "Make the change request sidebar compact and live"
-state: open
+state: merged
 author: keenan
 base: main
 head: f2360c206115f6600856c6b468192234828ea66d
 head_ref: request-sidebar-live-and-compact
 created: 2026-10-29T02:00:58Z
+merged_base: 7137f3720f6623e47f6b9242786b4e3faec613cd
+merged_head: f2360c206115f6600856c6b468192234828ea66d
+merged_by: keenan
+merged_at: 2026-10-29T02:44:42Z
 ---
 The side details on a change request were mostly explanatory prose, and the
 Checks block used a different shape from the recent runs on the repository
