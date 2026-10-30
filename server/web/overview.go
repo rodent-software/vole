@@ -9,9 +9,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"path"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
@@ -19,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/internal/lang"
 )
 
 // maxReadmeBytes is the largest README rendered on the overview. A file past it
@@ -222,7 +221,7 @@ func languageShares(blobs map[string]git.Blob) []languageShare {
 	byName := map[string]int64{}
 	var total int64
 	for _, b := range blobs {
-		name := languageFor(b.Path)
+		name := lang.For(b.Path)
 		byName[name] += b.Size
 		total += b.Size
 	}
@@ -252,64 +251,4 @@ func languageShares(blobs map[string]git.Blob) []languageShare {
 		list = append(list[:6], other)
 	}
 	return list
-}
-
-func languageFor(name string) string {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".go":
-		return "Go"
-	case ".js", ".mjs", ".cjs":
-		return "JavaScript"
-	case ".ts", ".tsx":
-		return "TypeScript"
-	case ".jsx":
-		return "JavaScript"
-	case ".py":
-		return "Python"
-	case ".rs":
-		return "Rust"
-	case ".rb":
-		return "Ruby"
-	case ".java":
-		return "Java"
-	case ".kt", ".kts":
-		return "Kotlin"
-	case ".c", ".h":
-		return "C"
-	case ".cc", ".cpp", ".hpp":
-		return "C++"
-	case ".cs":
-		return "C#"
-	case ".sh", ".bash", ".zsh":
-		return "Shell"
-	case ".md", ".markdown":
-		return "Markdown"
-	case ".html", ".htm":
-		return "HTML"
-	case ".css", ".scss", ".sass":
-		return "CSS"
-	case ".json":
-		return "JSON"
-	case ".yml", ".yaml":
-		return "YAML"
-	case ".toml":
-		return "TOML"
-	case ".sql":
-		return "SQL"
-	case ".proto":
-		return "Protocol Buffers"
-	case ".lua":
-		return "Lua"
-	case ".php":
-		return "PHP"
-	case ".swift":
-		return "Swift"
-	case ".ex", ".exs":
-		return "Elixir"
-	case ".zig":
-		return "Zig"
-	case "":
-		return "Other"
-	}
-	return "Other"
 }

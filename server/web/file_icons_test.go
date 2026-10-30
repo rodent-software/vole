@@ -1,6 +1,10 @@
 package web
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/rodent-software/vole/internal/lang"
+)
 
 func TestFileIconsChooseByExtension(t *testing.T) {
 	t.Parallel()
@@ -20,7 +24,7 @@ func TestFileIconsChooseByExtension(t *testing.T) {
 		if got := fileIcon(c.name); got != c.icon {
 			t.Errorf("%s icon = %q, want %q", c.name, got, c.icon)
 		}
-		if got := fileClass(c.name); got != c.class {
+		if got := lang.Class(c.name); got != c.class {
 			t.Errorf("%s class = %q, want %q", c.name, got, c.class)
 		}
 		if _, ok := iconPaths[c.icon]; !ok {

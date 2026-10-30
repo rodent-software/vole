@@ -741,7 +741,13 @@ func RefreshIndex(cfg Config) error {
 	}
 	// A tag is a ref, not metadata: no metadata commit announces a release, so
 	// the feed's release events are refreshed from the refs on every push.
-	return store.RefreshTags(m)
+	if err := store.RefreshTags(m); err != nil {
+		return err
+	}
+	// The default branch tip and its language are what the landing card shows.
+	// RefreshHead compares the tip first, so a metadata or tag push does not walk
+	// the tree.
+	return store.RefreshHead(m)
 }
 
 // shortOrNone renders a sha for the log, naming the two states that are not a commit:

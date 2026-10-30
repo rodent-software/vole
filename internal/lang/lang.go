@@ -1,0 +1,158 @@
+// Package lang names the language a filename suggests and picks the language a
+// tree is mostly made of.
+//
+// It is shared by the web pages and by the index's head summary: the home card
+// shows the same answer the repository overview groups by, and the summary is
+// computed when a push lands rather than on every page read.
+
+package lang
+
+import (
+	"path"
+	"strings"
+
+	"github.com/rodent-software/vole/core/git"
+)
+
+// For names the language a filename suggests. Unknown types are "Other"; the
+// map is a hint, not a classifier.
+func For(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".go":
+		return "Go"
+	case ".js", ".mjs", ".cjs":
+		return "JavaScript"
+	case ".ts", ".tsx":
+		return "TypeScript"
+	case ".jsx":
+		return "JavaScript"
+	case ".py":
+		return "Python"
+	case ".rs":
+		return "Rust"
+	case ".rb":
+		return "Ruby"
+	case ".java":
+		return "Java"
+	case ".kt", ".kts":
+		return "Kotlin"
+	case ".c", ".h":
+		return "C"
+	case ".cc", ".cpp", ".hpp":
+		return "C++"
+	case ".cs":
+		return "C#"
+	case ".sh", ".bash", ".zsh":
+		return "Shell"
+	case ".md", ".markdown":
+		return "Markdown"
+	case ".html", ".htm":
+		return "HTML"
+	case ".css", ".scss", ".sass":
+		return "CSS"
+	case ".json":
+		return "JSON"
+	case ".yml", ".yaml":
+		return "YAML"
+	case ".toml":
+		return "TOML"
+	case ".sql":
+		return "SQL"
+	case ".proto":
+		return "Protocol Buffers"
+	case ".lua":
+		return "Lua"
+	case ".php":
+		return "PHP"
+	case ".swift":
+		return "Swift"
+	case ".ex", ".exs":
+		return "Elixir"
+	case ".zig":
+		return "Zig"
+	}
+	return "Other"
+}
+
+// Class is the CSS class a filename's language is drawn with. It is empty for a
+// name the table does not know.
+func Class(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".go":
+		return "lang-go"
+	case ".rs":
+		return "lang-rust"
+	case ".js", ".mjs", ".cjs", ".jsx":
+		return "lang-js"
+	case ".ts", ".tsx":
+		return "lang-ts"
+	case ".py":
+		return "lang-py"
+	case ".rb":
+		return "lang-rb"
+	case ".java", ".kt", ".scala":
+		return "lang-jvm"
+	case ".c", ".h":
+		return "lang-c"
+	case ".cc", ".cpp", ".cxx", ".hpp":
+		return "lang-cpp"
+	case ".cs":
+		return "lang-cs"
+	case ".php":
+		return "lang-php"
+	case ".sh", ".bash", ".zsh", ".fish":
+		return "lang-sh"
+	case ".html", ".htm":
+		return "lang-html"
+	case ".css", ".scss", ".sass":
+		return "lang-css"
+	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf":
+		return "lang-config"
+	case ".md", ".markdown", ".mdown", ".mkd", ".txt", ".rst":
+		return "lang-text"
+	case ".sql":
+		return "lang-sql"
+	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico":
+		return "lang-image"
+	case ".lock":
+		return "lang-lock"
+	}
+	switch strings.ToLower(name) {
+	case "dockerfile", "containerfile", "makefile", "makefile.am", "cmakelists.txt":
+		return "lang-build"
+	case "go.mod", "go.sum":
+		return "lang-go"
+	}
+	return ""
+}
+
+// Top picks the language with the most files in a tree. Counting files rather
+// than bytes is deliberate: one generated binary or lock file should not decide
+// the label. Unknown types are ignored unless the tree contains nothing else.
+func Top(tree []git.Entry) (name, class string) {
+	counts := map[string]int{}
+	sample := map[string]string{}
+	for _, e := range tree {
+		if e.Type != "blob" {
+			continue
+		}
+		l := For(e.Name)
+		counts[l]++
+		if _, ok := sample[l]; !ok {
+			sample[l] = e.Name
+		}
+	}
+	best := ""
+	for l, n := range counts {
+		if l == "Other" {
+			continue
+		}
+		if best == "" || n > counts[best] || (n == counts[best] && l < best) {
+			best = l
+		}
+	}
+	if best == "" {
+		return "", ""
+	}
+	return best, Class(sample[best])
+}

@@ -155,7 +155,14 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, commit, m.ID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// The metadata rebuild is a good moment to recompute the head summary the
+	// landing page reads. A failure leaves the card without a hint, not a broken
+	// index.
+	_ = s.RefreshHead(m)
+	return nil
 }
 
 // indexFrom applies the difference between two commits to the index. The caller

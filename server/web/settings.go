@@ -196,6 +196,13 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 				w.serverError(rw, r, "cannot update the repository index: "+err.Error())
 				return
 			}
+			// The card's head and language belong to the default branch, which may
+			// have just changed.
+			if branch != oldBranch {
+				if err := w.Index.RefreshHead(m); err != nil && w.Logger != nil {
+					w.Logger("web: refresh head for %s: %v", m.Name, err)
+				}
+			}
 		}
 		detail := m.Name
 		if description != oldDescription {

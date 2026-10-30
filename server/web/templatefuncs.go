@@ -16,6 +16,7 @@ import (
 
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/internal/format"
+	"github.com/rodent-software/vole/internal/lang"
 )
 
 // templateFuncs is a method rather than a plain map because two helpers need the
@@ -49,7 +50,7 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"nav":       w.repoNav,
 		"icon":      icon,
 		"fileicon":  fileIcon,
-		"fileclass": fileClass,
+		"fileclass": lang.Class,
 
 		// People. `initial` and `tone` are the avatar helpers; the two pickers are
 		// the only widgets a page builds from data rather than a fragment.

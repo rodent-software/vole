@@ -25,6 +25,14 @@ type Entry struct {
 	ACLSHA        string
 	ACLPrincipals int
 	ACLDefault    string
+	// The default branch's summary, maintained at push time. A repository with no
+	// commits has an empty HeadSHA.
+	HeadSHA     string
+	HeadSubject string
+	HeadAuthor  string
+	HeadWhen    int64
+	Language    string
+	LangClass   string
 }
 
 type Store struct{ db *sql.DB }
@@ -46,7 +54,13 @@ CREATE TABLE IF NOT EXISTS repos (
   created        INTEGER NOT NULL,
   acl_sha        TEXT NOT NULL DEFAULT '',
   acl_principals INTEGER NOT NULL DEFAULT 0,
-  acl_default    TEXT NOT NULL DEFAULT 'none'
+  acl_default    TEXT NOT NULL DEFAULT 'none',
+  head_sha       TEXT NOT NULL DEFAULT '',
+  head_subject   TEXT NOT NULL DEFAULT '',
+  head_author    TEXT NOT NULL DEFAULT '',
+  head_when      INTEGER NOT NULL DEFAULT 0,
+  language       TEXT NOT NULL DEFAULT '',
+  lang_class     TEXT NOT NULL DEFAULT ''
 );`); err != nil {
 		db.Close()
 		return nil, err
@@ -57,6 +71,18 @@ CREATE TABLE IF NOT EXISTS repos (
 	// events_count is the number of feed events a repository has, so an
 	// unfiltered pager gets its total without counting the table.
 	_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN events_count INTEGER NOT NULL DEFAULT 0`)
+	// The head summary is the default branch's tip and the language it is mostly
+	// made of, refreshed when a push lands rather than on every page read.
+	for _, col := range []string{
+		"head_sha TEXT NOT NULL DEFAULT ''",
+		"head_subject TEXT NOT NULL DEFAULT ''",
+		"head_author TEXT NOT NULL DEFAULT ''",
+		"head_when INTEGER NOT NULL DEFAULT 0",
+		"language TEXT NOT NULL DEFAULT ''",
+		"lang_class TEXT NOT NULL DEFAULT ''",
+	} {
+		_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN ` + col)
+	}
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS issues (
   repo_id  TEXT NOT NULL,
@@ -263,7 +289,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 8
+const schemaVersion = 9
 
 func (s *Store) migrate() error {
 	var v int
@@ -286,7 +312,9 @@ DELETE FROM artifacts;
 DELETE FROM state_changes;
 DELETE FROM events;
 DELETE FROM search;
-UPDATE repos SET issues_sha = '', events_count = 0;`); err != nil {
+UPDATE repos SET issues_sha = '', events_count = 0,
+  head_sha = '', head_subject = '', head_author = '', head_when = 0,
+  language = '', lang_class = '';`); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
@@ -373,7 +401,9 @@ func (s *Store) Remove(id string) error {
 }
 
 func (s *Store) List() ([]Entry, error) {
-	rows, err := s.db.Query(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default FROM repos ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default,
+	       head_sha, head_subject, head_author, head_when, language, lang_class
+	FROM repos ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +412,8 @@ func (s *Store) List() ([]Entry, error) {
 	for rows.Next() {
 		var e Entry
 		var created int64
-		if err := rows.Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault); err != nil {
+		if err := rows.Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault,
+			&e.HeadSHA, &e.HeadSubject, &e.HeadAuthor, &e.HeadWhen, &e.Language, &e.LangClass); err != nil {
 			return nil, err
 		}
 		e.Created = time.Unix(created, 0).UTC()
@@ -394,8 +425,11 @@ func (s *Store) List() ([]Entry, error) {
 func (s *Store) Get(name string) (*Entry, error) {
 	var e Entry
 	var created int64
-	err := s.db.QueryRow(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default FROM repos WHERE name=?`, name).
-		Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault)
+	err := s.db.QueryRow(`SELECT id, name, description, default_branch, created, acl_sha, acl_principals, acl_default,
+	       head_sha, head_subject, head_author, head_when, language, lang_class
+	FROM repos WHERE name=?`, name).
+		Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault,
+			&e.HeadSHA, &e.HeadSubject, &e.HeadAuthor, &e.HeadWhen, &e.Language, &e.LangClass)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, osErrNotExist
 	}

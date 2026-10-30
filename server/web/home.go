@@ -19,6 +19,7 @@ import (
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/internal/lang"
 )
 
 const (
@@ -194,76 +195,58 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	return visible, nil
 }
 
-// repoSummary is the card's data: the counts the index knows and the history the
-// card shows. The rail's events are a separate query, so building a card does not
-// walk the repository's issues and comments.
-type repoSummary struct {
-	LastCommit  *git.Commit
-	OpenIssues  int
-	OpenChanges int
-}
-
-func (w *Web) repoSummary(memo *requestMemo, m *repo.Meta) repoSummary {
-	var s repoSummary
-	if err := w.ensureIndex(memo, m); err == nil {
-		s.OpenIssues, _ = w.Index.IssueCount(m.ID, "open")
-		s.OpenChanges, _ = w.Index.RequestCount(m.ID, "open")
-	}
-	g := m.Git()
-	if commit, _ := g.RevParse(m.DefaultBranch); commit != "" {
-		if commits, err := g.Log(commit, 1); err == nil && len(commits) > 0 {
-			s.LastCommit = &commits[0]
-		}
-	}
-	return s
-}
-
-// repoCards builds one card per repository from the index and the repository's
-// head. The newest event time comes from the events table for the whole page in
-// one grouped query.
+// repoCards builds one card per repository from the index: the head summary and
+// language were recorded when the push landed, the counts and the newest event
+// time are index reads, and the ACL is the instance's rules. Nothing here starts
+// a git process.
 func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) []repoCard {
 	type item struct {
-		entry index.Entry
-		meta  *repo.Meta
-		sum   repoSummary
+		entry           index.Entry
+		issues, changes int
+		acl             *access.ACL
 	}
 	items := make([]item, 0, len(entries))
 	ids := make([]string, 0, len(entries))
 	for _, e := range entries {
-		m, err := w.repo(memo, e.Name)
+		m, err := w.Repos.Meta(e.Name)
 		if err != nil {
 			continue
 		}
-		items = append(items, item{entry: e, meta: m, sum: w.repoSummary(memo, m)})
+		it := item{entry: e}
+		if err := w.ensureIndex(memo, m); err == nil {
+			it.issues, _ = w.Index.IssueCount(e.ID, "open")
+			it.changes, _ = w.Index.RequestCount(e.ID, "open")
+		}
+		it.acl, _ = m.ACL()
+		items = append(items, it)
 		ids = append(ids, e.ID)
 	}
 	updated, _ := w.Index.LastEventTimes(ids)
 	releases, _ := w.Index.LastReleases(ids)
+
 	cards := make([]repoCard, 0, len(items))
 	for _, it := range items {
+		e := it.entry
 		card := repoCard{
-			Name: it.entry.Name, Description: it.entry.Description, Branch: it.meta.DefaultBranch,
-			Private: true, Commit: it.sum.LastCommit,
-			OpenIssues: it.sum.OpenIssues, OpenChanges: it.sum.OpenChanges,
+			Name: e.Name, Description: e.Description, Branch: e.DefaultBranch,
+			Private: true, OpenIssues: it.issues, OpenChanges: it.changes,
 		}
-		if name, ok := releases[it.entry.ID]; ok {
+		if e.HeadSHA != "" {
+			card.Commit = &git.Commit{
+				SHA: e.HeadSHA, Subject: e.HeadSubject, Author: e.HeadAuthor, When: e.HeadWhen,
+			}
+			card.Language, card.LangClass = e.Language, e.LangClass
+		}
+		if it.acl != nil {
+			card.Private = !it.acl.Can("", access.Read)
+		}
+		if name, ok := releases[e.ID]; ok {
 			card.LastTag = &git.Tag{Name: name}
 		}
-		if it.sum.LastCommit != nil {
-			if tree, err := it.meta.Git().LsTreeR(it.sum.LastCommit.SHA); err == nil {
-				card.Language, card.LangClass = topLanguage(tree)
-			}
-		}
-		// Visibility is the same ACL rule the repository header uses, so the
-		// lock/globe on a card cannot disagree with whether an anonymous clone
-		// works.
-		if acl, err := it.meta.ACL(); err == nil {
-			card.Private = !acl.Can("", access.Read)
-		}
-		if t, ok := updated[it.entry.ID]; ok {
+		if t, ok := updated[e.ID]; ok {
 			card.Updated = t
-		} else if it.sum.LastCommit != nil {
-			card.Updated = time.Unix(it.sum.LastCommit.When, 0).UTC()
+		} else if e.HeadSHA != "" {
+			card.Updated = time.Unix(e.HeadWhen, 0).UTC()
 		}
 		cards = append(cards, card)
 	}
@@ -315,7 +298,7 @@ func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry) ([]repo
 		}
 		if feed.LastCommit != nil {
 			if tree, err := m.Git().LsTreeR(feed.LastCommit.SHA); err == nil {
-				card.Language, card.LangClass = topLanguage(tree)
+				card.Language, card.LangClass = lang.Top(tree)
 			}
 		}
 		if acl, err := m.ACL(); err == nil {
@@ -362,38 +345,6 @@ func paginate(events []activityEvent, number, perPage int, urlFor func(int) stri
 	}
 	from, to := p.rows()
 	return events[from:to], p
-}
-
-// topLanguage guesses what a repository is mostly made of from the file names in
-// its head tree. Counting files rather than bytes is deliberate: one generated
-// binary or lock file should not decide the label, and the card only needs a
-// hint. Unknown types are ignored unless the repository contains nothing else.
-func topLanguage(tree []git.Entry) (name, class string) {
-	counts := map[string]int{}
-	sample := map[string]string{}
-	for _, e := range tree {
-		if e.Type != "blob" {
-			continue
-		}
-		lang := languageFor(e.Name)
-		counts[lang]++
-		if _, ok := sample[lang]; !ok {
-			sample[lang] = e.Name
-		}
-	}
-	best := ""
-	for lang, n := range counts {
-		if lang == "Other" {
-			continue
-		}
-		if best == "" || n > counts[best] || (n == counts[best] && lang < best) {
-			best = lang
-		}
-	}
-	if best == "" {
-		return "", ""
-	}
-	return best, fileClass(sample[best])
 }
 
 // sortCards puts the repository that changed most recently first. A repository
