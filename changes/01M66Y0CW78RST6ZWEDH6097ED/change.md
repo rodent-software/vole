@@ -1,6 +1,6 @@
 ---
 title: "Fail a push that adds a license this project cannot ship"
-state: open
+state: merged
 author: keenan
 base: main
 head: 70ba9a69c091edf3c4ddc80f3881bf44e0234f78
@@ -8,6 +8,10 @@ head_ref: dependency-license-gate
 closes:
   - 01M66T3N8Z5235JF14NBF35G2G
 created: 2026-10-30T17:34:03Z
+merged_base: 122a697b5045b301622783515fb85b1e6508b36d
+merged_head: 70ba9a69c091edf3c4ddc80f3881bf44e0234f78
+merged_by: keenan
+merged_at: 2026-10-30T17:43:29Z
 ---
 Closes #95.
 
