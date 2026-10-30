@@ -88,30 +88,45 @@ func LoadNumbers(g *git.Repo, ref string) (*Numbers, error) {
 func RankAdditions(commits [][]string) *Numbers {
 	n := newNumbers()
 	next := 1
+	for _, e := range Additions(commits) {
+		if _, seen := n.byID[e.ID]; seen {
+			continue
+		}
+		n.byID[e.ID] = next
+		n.byNo[next] = e.ID
+		n.kind[e.ID] = e.Kind
+		next++
+	}
+	return n
+}
+
+// Entity is one thing the numbering sequence counts.
+type Entity struct {
+	ID   string
+	Kind string
+}
+
+// Additions turns per-commit path lists into the entities those commits created,
+// oldest commit first and ULID-ordered within one commit. It is the half of
+// RankAdditions that an incremental refresh reuses: a range of new commits can
+// be ranked without replaying the whole history.
+func Additions(commits [][]string) []Entity {
+	var out []Entity
 	for _, paths := range commits {
-		type entity struct{ id, kind string }
-		var batch []entity
+		var batch []Entity
 		for _, path := range paths {
 			if m := numberIssuePathRE.FindStringSubmatch(path); m != nil {
-				batch = append(batch, entity{id: m[1], kind: KindIssue})
+				batch = append(batch, Entity{ID: m[1], Kind: KindIssue})
 				continue
 			}
 			if m := numberRequestPathRE.FindStringSubmatch(path); m != nil {
-				batch = append(batch, entity{id: m[1], kind: KindRequest})
+				batch = append(batch, Entity{ID: m[1], Kind: KindRequest})
 			}
 		}
-		sort.Slice(batch, func(i, j int) bool { return batch[i].id < batch[j].id })
-		for _, e := range batch {
-			if _, seen := n.byID[e.id]; seen {
-				continue
-			}
-			n.byID[e.id] = next
-			n.byNo[next] = e.id
-			n.kind[e.id] = e.kind
-			next++
-		}
+		sort.Slice(batch, func(i, j int) bool { return batch[i].ID < batch[j].ID })
+		out = append(out, batch...)
 	}
-	return n
+	return out
 }
 
 // Of returns the number an entity was given.
