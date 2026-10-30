@@ -1,6 +1,6 @@
 ---
 title: "Production security hardening tracking issue"
-state: open
+state: closed
 author: keenan
 created: 2026-10-27T00:35:48Z
 labels:
