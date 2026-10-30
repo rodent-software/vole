@@ -1,11 +1,15 @@
 ---
 title: "Read the metadata tree once per page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 73ec800beafe53eea186fbc1cebec3306cc49da0
 head_ref: perf/fewer-git-processes
 created: 2026-10-30T18:55:57Z
+merged_base: 5fce878d41da32448803f3a4f4d42c7841fba331
+merged_head: 73ec800beafe53eea186fbc1cebec3306cc49da0
+merged_by: keenan
+merged_at: 2026-10-30T20:02:12Z
 ---
 ## Why
 
