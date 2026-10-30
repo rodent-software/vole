@@ -1,6 +1,6 @@
 ---
 title: "P2: Paginate the whole activity feed"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T22:37:08Z
 labels:

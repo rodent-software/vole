@@ -1,6 +1,6 @@
 ---
 title: "Paginate the whole activity feed"
-state: open
+state: merged
 author: keenan
 base: main
 head: 20442b5948ea72c5e84b6cf2ff922f3cc987ac13
@@ -8,6 +8,10 @@ head_ref: activity/pagination
 closes:
   - 01M67FBCDJK39GRMMVVXJM3306
 created: 2026-10-30T22:37:19Z
+merged_base: 4d938fe894d56ff29b87fa0f2ebec50a744f2993
+merged_head: 20442b5948ea72c5e84b6cf2ff922f3cc987ac13
+merged_by: keenan
+merged_at: 2026-10-30T23:13:13Z
 ---
 ## Why
 
