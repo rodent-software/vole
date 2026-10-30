@@ -847,3 +847,62 @@ func TestPasskeyScriptIsAStaticAsset(t *testing.T) {
 		t.Fatal("the page shell does not load the passkey script from /static/")
 	}
 }
+
+// The filter row reads left to right on every surface: the chips and labelled
+// dropdowns first, the search group last and against the right edge. A page with
+// nothing to search puts its clear action in the same slot.
+func TestFilterRowPutsFiltersBeforeSearch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"README.md": "# row\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	issues := f.issuesRepo(t, map[string]string{
+		"issues/01M5JR2JK29KKMAA1T9MDNTPF1/issue.md": issueFile("Filter row", "keenan", "open",
+			"2026-10-22T21:00:00Z", []string{"bug"}, "body\n", "wilbur"),
+	})
+	if _, errs, err := f.git(issues, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("issues push: %s", errs)
+	}
+
+	for _, row := range []struct {
+		path  string
+		chips bool
+	}{
+		{"/r/" + f.repo + "/issues", true},
+		{"/r/" + f.repo + "/requests", true},
+		{"/r/" + f.repo + "/activity?actor=keenan", true},
+		{"/r/" + f.repo + "/code", false},
+		{"/r/" + f.repo + "/search", false},
+		{"/search", false},
+	} {
+		code, body := f.get(row.path)
+		if code != 200 {
+			t.Fatalf("%s = %d", row.path, code)
+		}
+		at := strings.Index(body, `class="filters"`)
+		if at < 0 {
+			t.Fatalf("%s has no filter row", row.path)
+		}
+		line := body[at:]
+		search := strings.Index(line, `class="filters-search"`)
+		if search < 0 {
+			t.Fatalf("%s has no right-aligned search group:\n%s", row.path, body)
+		}
+		if !strings.Contains(line[search:], `aria-label="Search`) &&
+			!strings.Contains(line[search:], "Search</button>") &&
+			!strings.Contains(line[search:], ">Clear</a>") {
+			t.Fatalf("%s's right group holds no search or clear action:\n%s", row.path, body)
+		}
+		for _, left := range []string{`class="chips"`, `<span class="filter-label">`} {
+			if i := strings.Index(line, left); i >= 0 && i > search {
+				t.Fatalf("%s puts %q after the search group:\n%s", row.path, left, body)
+			}
+		}
+		if row.chips && !strings.Contains(line[:search], `class="chips"`) {
+			t.Fatalf("%s does not keep its chips in the filter row:\n%s", row.path, body)
+		}
+	}
+}
