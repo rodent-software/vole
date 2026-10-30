@@ -381,22 +381,22 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		v.BaseOptions = branchOptions(branches, req.Base)
 		v.HeadOptions = branchOptions(headBranches(branches, acl, who), req.HeadRef)
 	}
-	nums := w.entityNumbers(m)
+	nums := w.entityNumbers(memoOf(r), m)
 	v.Number = nums[req.ID]
-	v.LinkedIssues = w.requestLinkedIssues(m, req, nums)
+	v.LinkedIssues = w.requestLinkedIssues(memoOf(r), m, req, nums)
 	return v
 }
 
 // requestLinkedIssues reads the issues a request promises to close. The index
 // supplies the rows the overview uses, and a row the index cannot name is read
 // from the issue itself rather than dropped: the request still holds the link.
-func (w *Web) requestLinkedIssues(m *repo.Meta, req *metadata.Request, nums map[string]int) []requestIssue {
+func (w *Web) requestLinkedIssues(memo *requestMemo, m *repo.Meta, req *metadata.Request, nums map[string]int) []requestIssue {
 	if len(req.Closes) == 0 {
 		return nil
 	}
 	rows := make(map[string]index.IssueRow, len(req.Closes))
 	if w.Index != nil {
-		if err := w.Index.Ensure(m); err == nil {
+		if err := w.ensureIndex(memo, m); err == nil {
 			if list, err := w.Index.Issues(m.ID, index.Filter{State: "all"}); err == nil {
 				for _, row := range list {
 					rows[row.ID] = row
@@ -474,7 +474,7 @@ func (w *Web) SearchRequestIssues(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "request_issue_search", view, 0)
 		return
 	}
-	if err := w.Index.Ensure(m); err != nil {
+	if err := w.ensureIndex(memoOf(r), m); err != nil {
 		if w.Logger != nil {
 			w.Logger("web: issue search index for %s: %v", m.Name, err)
 		}

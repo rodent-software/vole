@@ -117,7 +117,7 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 	}
 	if commit != "" {
 		v.Latest, _ = g.Log(commit, 1)
-		v.Count, _ = g.CountCommits(commit)
+		v.Count, _ = w.countCommits(g, commit)
 		v.Tree, v.TreeTruncated = buildFileTree(g, commit, active)
 	}
 	// Tags share the ref picker's target: a tag names a commit, so browsing a

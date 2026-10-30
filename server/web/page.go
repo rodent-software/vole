@@ -125,7 +125,7 @@ func (w *Web) openCounts(memo *requestMemo, m *repo.Meta) (issues, requests int)
 		}
 	}
 	if w.Index != nil {
-		if err := w.Index.Ensure(m); err == nil {
+		if err := w.ensureIndex(memo, m); err == nil {
 			if n, err := w.Index.IssueCount(m.ID, "open"); err == nil {
 				issues = n
 			}

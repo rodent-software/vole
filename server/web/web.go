@@ -79,6 +79,13 @@ type Web struct {
 	// statusCache holds the last filesystem walk shown on the status page.
 	statusCache statusCache
 
+	// History summaries, keyed by repository and commit. They are properties of
+	// the commit graph, so they cannot go stale while the id stays the same; see
+	// cache.go.
+	commitCounts    commitCache[int]
+	commitAuthors   commitCache[[]contributorView]
+	commitLanguages commitCache[[]languageShare]
+
 	// limits bounds the authentication ceremonies; see ratelimit.go.
 	limits authLimits
 }

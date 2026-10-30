@@ -109,7 +109,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	needle := strings.ToLower(query)
-	nums := w.entityNumbers(m)
+	nums := w.entityNumbers(memoOf(r), m)
 	acl, _ := m.ACL()
 	rows := make([]requestRow, 0, len(list))
 	open, merged := 0, 0

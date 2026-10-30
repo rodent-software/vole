@@ -18,10 +18,17 @@ import (
 // read is reserved for the cases that need it: the first read, a rewritten
 // branch, or an incremental refresh that cannot be trusted.
 func (s *Store) Ensure(m *repo.Meta) error {
-	current := ""
-	if sha, err := m.Git().RevParse(metadata.Ref); err == nil {
-		current = sha
+	current, err := m.Git().RevParse(metadata.Ref)
+	if err != nil {
+		return err
 	}
+	return s.EnsureAt(m, current)
+}
+
+// EnsureAt refreshes the derived rows to the metadata commit the caller already
+// resolved. It is Ensure for a caller that needs the commit for something else
+// too, so one page does not resolve the same ref twice.
+func (s *Store) EnsureAt(m *repo.Meta, current string) error {
 	var stored string
 	err := s.db.QueryRow(`SELECT issues_sha FROM repos WHERE id=?`, m.ID).Scan(&stored)
 	if err != nil {

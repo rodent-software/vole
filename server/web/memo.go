@@ -37,18 +37,30 @@ type memoRequests struct {
 	err  error
 }
 
+// memoHead is the metadata branch's commit as resolved for this request. The
+// index and the request list both need it, and it cannot move under a read
+// request without a push arriving mid-render.
+type memoHead struct {
+	sha string
+	err error
+}
+
 type requestMemo struct {
-	mu     sync.Mutex
-	repos  map[string]*repo.Meta
-	counts map[string]memoCounts
-	lists  map[string]memoRequests
+	mu      sync.Mutex
+	repos   map[string]*repo.Meta
+	counts  map[string]memoCounts
+	lists   map[string]memoRequests
+	ensured map[string]error
+	heads   map[string]memoHead
 }
 
 func newRequestMemo() *requestMemo {
 	return &requestMemo{
-		repos:  map[string]*repo.Meta{},
-		counts: map[string]memoCounts{},
-		lists:  map[string]memoRequests{},
+		repos:   map[string]*repo.Meta{},
+		counts:  map[string]memoCounts{},
+		lists:   map[string]memoRequests{},
+		ensured: map[string]error{},
+		heads:   map[string]memoHead{},
 	}
 }
 
@@ -93,6 +105,51 @@ func (w *Web) repo(memo *requestMemo, name string) (*repo.Meta, error) {
 	return m, nil
 }
 
+// metadataHead resolves the metadata branch once per request. Both the index
+// refresh and the change-request read start by resolving it, and a page needs
+// both.
+func (w *Web) metadataHead(memo *requestMemo, m *repo.Meta) (string, error) {
+	if memo == nil {
+		return m.Git().RevParse(metadata.Ref)
+	}
+	memo.mu.Lock()
+	h, ok := memo.heads[m.Name]
+	memo.mu.Unlock()
+	if ok {
+		return h.sha, h.err
+	}
+	sha, err := m.Git().RevParse(metadata.Ref)
+	memo.mu.Lock()
+	memo.heads[m.Name] = memoHead{sha: sha, err: err}
+	memo.mu.Unlock()
+	return sha, err
+}
+
+// ensureIndex refreshes the rows the repository derives from its metadata branch
+// at most once per request. Every surface that shows a number or a count asks
+// for it, and the refresh starts with a git call to see whether the branch
+// moved: the header, the issue list and the number in a URL should not each pay
+// for the same check on one page.
+func (w *Web) ensureIndex(memo *requestMemo, m *repo.Meta) error {
+	if memo == nil {
+		return w.Index.Ensure(m)
+	}
+	memo.mu.Lock()
+	err, ok := memo.ensured[m.Name]
+	memo.mu.Unlock()
+	if ok {
+		return err
+	}
+	head, err := w.metadataHead(memo, m)
+	if err == nil {
+		err = w.Index.EnsureAt(m, head)
+	}
+	memo.mu.Lock()
+	memo.ensured[m.Name] = err
+	memo.mu.Unlock()
+	return err
+}
+
 // requestsAt returns the change requests on the metadata branch, reading them
 // once per request. The list is the whole branch, so the header's open count and
 // the page's rows share one read rather than paying for the tree twice.
@@ -106,7 +163,11 @@ func (w *Web) requestsAt(memo *requestMemo, m *repo.Meta) ([]*metadata.Request, 
 	if ok {
 		return entry.list, entry.err
 	}
-	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	head, err := w.metadataHead(memo, m)
+	var list []*metadata.Request
+	if err == nil {
+		list, err = metadata.LoadRequestsAt(m.Git(), head)
+	}
 	memo.mu.Lock()
 	memo.lists[m.Name] = memoRequests{list: list, err: err}
 	memo.mu.Unlock()

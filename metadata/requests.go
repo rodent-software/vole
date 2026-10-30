@@ -132,6 +132,13 @@ func LoadRequests(g *git.Repo, ref string) ([]*Request, error) {
 	if err != nil {
 		return nil, err
 	}
+	return LoadRequestsAt(g, commit)
+}
+
+// LoadRequestsAt reads the change requests at a commit that has already been
+// resolved. It exists so a caller that needs both the index and the request
+// list resolves the metadata ref once, not once per reader.
+func LoadRequestsAt(g *git.Repo, commit string) ([]*Request, error) {
 	if commit == "" {
 		return nil, nil
 	}

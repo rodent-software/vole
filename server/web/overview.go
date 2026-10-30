@@ -69,9 +69,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	var languages []languageShare
 	if commit != "" {
 		commits, _ = g.Log(commit, 5)
-		if blobs, err := g.TreeBlobs(commit); err == nil {
-			languages = languageShares(blobs)
-		}
+		languages = w.languages(g, commit)
 	}
 
 	var tags []git.Tag
@@ -82,17 +80,9 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		tags = list
 	}
 
-	var contributors []contributorView
-	if list, err := g.Contributors(commit); err == nil {
-		shown := list
-		if len(shown) > 8 {
-			shown = shown[:8]
-		}
-		for _, c := range shown {
-			contributors = append(contributors, contributorView{
-				Name: c.Name, Commits: c.Commits, Initial: initial(c.Name), Tone: tone(c.Name),
-			})
-		}
+	contributors := w.contributors(g, commit)
+	if len(contributors) > 8 {
+		contributors = contributors[:8]
 	}
 
 	var recentRuns []*runs.Run
@@ -142,7 +132,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests []overviewEntity) {
 	var numbers map[string]int
 	if w.Index != nil {
-		if err := w.Index.Ensure(m); err == nil {
+		if err := w.ensureIndex(memo, m); err == nil {
 			if nums, err := w.Index.Numbers(m.ID); err == nil {
 				numbers = nums
 			}

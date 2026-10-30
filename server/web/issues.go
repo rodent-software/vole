@@ -22,7 +22,7 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := w.Index.EnsureIssues(m); err != nil {
+	if err := w.ensureIndex(memoOf(r), m); err != nil {
 		w.serverError(rw, r, "issue index unavailable: "+err.Error())
 		return
 	}
@@ -165,7 +165,7 @@ type issuePageView struct {
 func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, title, errMsg string) issueSidebarView {
 	acl, _ := m.ACL()
 	canManage := canTriage(acl, w.accountName(r), iss.Author)
-	_ = w.Index.EnsureIssues(m)
+	_ = w.ensureIndex(memoOf(r), m)
 	labels, _ := w.Index.Labels(m.ID)
 	assignable := mergeNames(w.assignableAccounts(m), iss.Assignees)
 	number, _, _ := w.Index.Number(m.ID, iss.ID)
@@ -256,7 +256,7 @@ func (w *Web) NewIssuePage(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "you do not have permission to file issues here", http.StatusForbidden)
 		return
 	}
-	_ = w.Index.EnsureIssues(m)
+	_ = w.ensureIndex(memoOf(r), m)
 	labels, _ := w.Index.Labels(m.ID)
 	w.render(rw, "issue_new", struct {
 		Page

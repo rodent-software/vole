@@ -21,8 +21,8 @@ import (
 // derived rows if the metadata branch moved. A repo whose branch cannot be read
 // gets an empty map: an unnumbered page is better than a failed one, and the
 // templates render a missing number as `#?` rather than `#0`.
-func (w *Web) entityNumbers(m *repo.Meta) map[string]int {
-	if err := w.Index.Ensure(m); err != nil {
+func (w *Web) entityNumbers(memo *requestMemo, m *repo.Meta) map[string]int {
+	if err := w.ensureIndex(memo, m); err != nil {
 		return map[string]int{}
 	}
 	nums, err := w.Index.Numbers(m.ID)
@@ -88,7 +88,7 @@ func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	if err := w.Index.Ensure(m); err != nil {
+	if err := w.ensureIndex(memoOf(r), m); err != nil {
 		w.serverError(rw, r, "number index unavailable: "+err.Error())
 		return
 	}
