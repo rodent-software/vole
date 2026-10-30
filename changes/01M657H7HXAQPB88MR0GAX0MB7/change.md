@@ -1,11 +1,15 @@
 ---
 title: "Stream run logs and keep change pages live"
-state: open
+state: merged
 author: keenan
 base: main
 head: 31c03fc8909059f2b52a5fd9f7be65cebe6b31ec
 head_ref: request-live-status-loader
 created: 2026-10-30T01:42:03Z
+merged_base: 1b1fa7a5bd224cb5af7ce1a7347100f76c2edc36
+merged_head: 31c03fc8909059f2b52a5fd9f7be65cebe6b31ec
+merged_by: keenan
+merged_at: 2026-10-30T01:44:38Z
 ---
 ## What this changes
 
