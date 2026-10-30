@@ -161,6 +161,19 @@ commands with the same flags the image sets
 `CGO_ENABLED=1 go test -tags libsqlite3 -race ./...`) and say which check you
 could not run.
 
+Fuzz targets live beside the parsers they drive — `server/ssh`, `server/githttp`,
+and `core/lfs` — and every one of them runs its seed corpus under `go test ./...`,
+so a normal push covers everything already found. To spend longer on one, name it
+and give it a budget:
+
+```sh
+go test -run '^$' -fuzz '^FuzzSplitCommand$' -fuzztime=60s ./server/ssh
+```
+
+When a run finds a failure, Go writes the input to
+`testdata/fuzz/<FuzzName>/` and fails. Commit that file with the fix: it is the
+regression test, and nothing else records the input.
+
 ## Dependencies and licenses
 
 Adding a dependency means distributing someone else's code. `licenses.toml` at

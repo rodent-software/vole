@@ -125,12 +125,19 @@ func Route(path string) (name, rest string, ok bool) {
 	if i <= 0 {
 		return "", "", false
 	}
-	dir := trimmed[:i]
+	name = trimmed[:i]
 	rest = trimmed[i+1:]
-	if !strings.HasSuffix(dir, ".git") {
+	if !strings.HasSuffix(name, ".git") {
 		return "", "", false
 	}
-	return strings.TrimSuffix(dir, ".git"), rest, true
+	name = strings.TrimSuffix(name, ".git")
+	// "/git/.git/info/refs" names no repository. The store refuses an empty name
+	// as well, but a route that answers ok has to mean a name the rest of the path
+	// can be applied to, or the next caller has to remember to check.
+	if name == "" {
+		return "", "", false
+	}
+	return name, rest, true
 }
 
 // IsPush reports whether a request is asking to write.

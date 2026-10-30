@@ -22,6 +22,9 @@ func TestRoute(t *testing.T) {
 	}{
 		{"/git/demo.git/info/refs", "demo", "info/refs", true},
 		{"/git/demo.git/git-upload-pack", "demo", "git-upload-pack", true},
+		// Found by FuzzRoute: an empty name used to pass, and only the store
+		// refused it.
+		{"/git/.git/info/refs", "", "", false},
 		{"/git/demo/info/refs", "", "", false},
 		{"/other/demo.git/info/refs", "", "", false},
 	} {
