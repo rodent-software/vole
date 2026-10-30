@@ -103,7 +103,12 @@ func (r *Repo) CommitsBetween(from, to string, n int) ([]Commit, error) {
 	if from != "" {
 		rng = from + ".." + to
 	}
-	out, errs, err := r.run(nil, "log", "--format="+commitFormat, "-n", strconv.Itoa(n), rng, "--")
+	args := []string{"log", "--format=" + commitFormat}
+	if n > 0 {
+		args = append(args, "-n", strconv.Itoa(n))
+	}
+	args = append(args, rng, "--")
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
 		return nil, fmt.Errorf("log %q: %w: %s", rng, err, errs)
 	}

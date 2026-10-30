@@ -88,7 +88,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 
 	var stateChanges []metadata.StateChange
 	if kind == "" || kind == "issue" || kind == "change" {
-		stateChanges, _ = metadata.LoadStateChanges(g, 200)
+		stateChanges = w.stateChanges(memo, m)
 	}
 	issuesByID := map[string]*activityIssue{}
 	requestsByID := map[string]*activityRequest{}
@@ -364,6 +364,25 @@ func (w *Web) activityRequests(memo *requestMemo, m *repo.Meta) []activityReques
 		out = append(out, item)
 	}
 	return out
+}
+
+// activityHistory is how far back the feed looks for state changes. The feed
+// itself keeps fewer events; this is the window a closed issue has to be seen in.
+const activityHistory = 200
+
+// stateChanges reads closed, reopened and merged events from the index for a read
+// request. A Web without an index, or a failed read, falls back to the metadata
+// log, which is where the events come from either way.
+func (w *Web) stateChanges(memo *requestMemo, m *repo.Meta) []metadata.StateChange {
+	if w.Index != nil {
+		if err := w.ensureIndex(memo, m); err == nil {
+			if list, err := w.Index.StateChanges(m.ID, activityHistory); err == nil {
+				return list
+			}
+		}
+	}
+	list, _ := metadata.LoadStateChanges(m.Git(), activityHistory)
+	return list
 }
 
 func activityAssignees(events []activityEvent) []string {

@@ -10,6 +10,7 @@ package index
 import (
 	"strings"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -84,6 +85,15 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err != nil {
 		return err
 	}
+	// State changes are the metadata commits' subjects, so a rebuild reads the
+	// whole branch and takes every one of them. A repository that never pushed
+	// metadata has no branch to read, which is not an error.
+	var stateCommits []git.Commit
+	if commit != "" {
+		if stateCommits, err = g.Log(metadata.Ref, 0); err != nil {
+			return err
+		}
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -119,6 +129,9 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		}
 	}
 	if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
+		return err
+	}
+	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, commit, m.ID); err != nil {
@@ -187,6 +200,12 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	// Numbers are historical: a deleted entity keeps its number, and a creation
 	// that was deleted again inside the range still consumed one. The additions
 	// are therefore taken from the commit range, not from the current tree.
+	// The commits in the range carry the state changes: a closed issue is a
+	// subject, not a file to diff.
+	stateCommits, err := g.CommitsBetween(from, to, 0)
+	if err != nil {
+		return err
+	}
 	groups, err := g.AddedPathsPerCommit(from+".."+to, metadata.IssuesDir, metadata.RequestsDir)
 	if err != nil {
 		return err
@@ -240,6 +259,9 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 			return err
 		}
 	}
+	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
+		return err
+	}
 	if err := addNumbers(tx, m.ID, metadata.Additions(groups)); err != nil {
 		return err
 	}
@@ -262,6 +284,7 @@ func deleteRepoRows(tx execer, repoID string) error {
 		`DELETE FROM request_approvals WHERE repo_id=?`,
 		`DELETE FROM comments WHERE repo_id=?`,
 		`DELETE FROM artifacts WHERE repo_id=?`,
+		`DELETE FROM state_changes WHERE repo_id=?`,
 		`DELETE FROM entity_numbers WHERE repo_id=?`,
 	} {
 		if _, err := tx.Exec(q, repoID); err != nil {

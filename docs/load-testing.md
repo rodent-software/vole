@@ -32,7 +32,7 @@ The build needs `sqlite_fts5` beside `libsqlite3` (see
 
 | Variable | Default | What it does |
 |---|---|---|
-| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`. |
+| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `activity`, `instance-activity`, `home`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`. |
 | `VOLE_LOAD_CONCURRENCY` | `4` | Workers driving the scenario in parallel. |
 | `VOLE_LOAD_DURATION` | `10s` | How long the workers keep going. |
 

@@ -31,7 +31,7 @@ func LoadStateChanges(g *git.Repo, n int) ([]StateChange, error) {
 	}
 	out := make([]StateChange, 0, len(commits)/4)
 	for _, c := range commits {
-		kind, id, state, ok := parseStateSubject(c.Subject)
+		kind, id, state, ok := ParseStateSubject(c.Subject)
 		if !ok {
 			continue
 		}
@@ -43,7 +43,10 @@ func LoadStateChanges(g *git.Repo, n int) ([]StateChange, error) {
 	return out, nil
 }
 
-func parseStateSubject(subject string) (kind, id, state string, ok bool) {
+// ParseStateSubject reads the canonical subject SetIssueState and SetRequestState
+// write. It is exported so the index can derive the same events from the commits
+// it reads without a second copy of the format.
+func ParseStateSubject(subject string) (kind, id, state string, ok bool) {
 	fields := strings.Fields(subject)
 	if len(fields) != 3 {
 		return "", "", "", false

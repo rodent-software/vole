@@ -886,8 +886,12 @@ func scrubbedEnv() []string {
 
 // Log returns up to n commits from rev.
 func (r *Repo) Log(rev string, n int) ([]Commit, error) {
-	out, errs, err := r.run(nil, "log", "--format="+commitFormat,
-		"-n", strconv.Itoa(n), rev, "--")
+	args := []string{"log", "--format=" + commitFormat}
+	if n > 0 {
+		args = append(args, "-n", strconv.Itoa(n))
+	}
+	args = append(args, rev, "--")
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
 		return nil, fmt.Errorf("log %q: %w: %s", rev, err, errs)
 	}

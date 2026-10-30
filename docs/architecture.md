@@ -61,7 +61,7 @@ auditable.
 | Issues, requests, approvals, release pointers | The `vole` branch in each repository | It is the source |
 | CI records: finished attempts, steps, artifact pointers, and who reported them | `data/runs.db` | It is the source; back it up |
 | Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks, page-view counters | `data/users.db` | No; back it up |
-| Web/search index: issues, change requests, comments, release artifacts, and the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
+| Web/search index: issues, change requests, comments, state changes, release artifacts, and the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI queue, in-progress runs, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
 | CI logs | `data/logs/` | No; one file per attempt, back it up |
 | LFS files, build artifacts | `data/lfs/` | No; stored by content |

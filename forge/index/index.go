@@ -179,7 +179,25 @@ CREATE TABLE IF NOT EXISTS artifacts (
   oid     TEXT NOT NULL,
   size    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, tag, name)
-);`); err != nil {
+);
+
+-- state_changes is the closed/reopened/merged history the activity feed shows.
+-- It is derived from the metadata commit subjects, and keyed by the commit so a
+-- refresh that sees the same range twice cannot duplicate an event.
+CREATE TABLE IF NOT EXISTS state_changes (
+  repo_id TEXT NOT NULL,
+  sha     TEXT NOT NULL,
+  kind    TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  state   TEXT NOT NULL,
+  actor   TEXT NOT NULL,
+  at      INTEGER NOT NULL,
+  -- ordinal is the order the commits entered the branch. Commit times are
+  -- seconds, so two changes in one second need this to keep their order.
+  ordinal INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, sha)
+);
+CREATE INDEX IF NOT EXISTS state_changes_recent ON state_changes(repo_id, ordinal DESC);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -215,7 +233,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 6
+const schemaVersion = 7
 
 func (s *Store) migrate() error {
 	var v int
@@ -235,6 +253,7 @@ DELETE FROM request_closes;
 DELETE FROM request_approvals;
 DELETE FROM comments;
 DELETE FROM artifacts;
+DELETE FROM state_changes;
 DELETE FROM search;
 UPDATE repos SET issues_sha = '';`); err != nil {
 		return err
@@ -280,7 +299,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	// longer exists must not survive it.
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
-		"request_approvals", "comments", "artifacts", "search", "entity_numbers",
+		"request_approvals", "comments", "artifacts", "state_changes", "search", "entity_numbers",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return 0, err
