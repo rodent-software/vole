@@ -186,19 +186,12 @@ func (v requestSidebarView) withLanding(l requestLandingView) requestSidebarView
 	return v
 }
 
-// requestSidebarWithLanding is requestSidebar plus the diff and merge facts the
-// Review and Changes sections show. Writes use it so an HTMX replacement is the
-// same complete sidebar a page render gives.
-func (w *Web) requestSidebarWithLanding(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
-	return w.requestSidebar(r, m, req, title, errMsg).withLanding(w.requestLanding(m, req))
-}
-
-// requestLiveWrite is the same data as a full sidebar render, marked so every
-// region that belongs to the live group carries hx-swap-oob. The response is a
-// set of targeted updates, not a replacement for the sidebar: a write can update
-// the status regions without throwing away an issue search or a target picker.
+// requestLiveWrite is the status data marked so every region that belongs to the
+// live group carries hx-swap-oob. The response is a set of targeted updates, not a
+// replacement for the sidebar: a write can update the status regions without
+// loading or throwing away an issue search or a target picker.
 func (w *Web) requestLiveWrite(r *http.Request, m *repo.Meta, req *metadata.Request, errMsg string) requestSidebarView {
-	v := w.requestSidebarWithLanding(r, m, req, "", errMsg)
+	v := w.requestStatus(r, m, req, "", errMsg).withLanding(w.requestLanding(m, req))
 	v.Live = true
 	return v
 }
@@ -213,7 +206,12 @@ type requestPageView struct {
 	Thread         threadView
 }
 
-func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+// requestStatus computes the data the live regions and the page actions use:
+// approvals, checks, landing facts, merge state, and the capabilities that decide
+// which controls exist. It deliberately leaves out the stateful regions — the
+// branch picker, the linked-issue list, and the issue numbering — so a poll does
+// not load the data only an editor needs.
+func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
 	acl, _ := m.ACL()
 	approvals := make([]requestApproval, 0, len(req.Approvals))
 	current := 0
@@ -261,12 +259,6 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	// an older tip than the branch, and the head control is the way to catch up.
 	approvable := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
 	canRetarget := req.Open() && canTriage(acl, who, req.Author)
-	var baseOptions, headOptions []branchOption
-	if canRetarget {
-		branches := branchNames(m)
-		baseOptions = branchOptions(branches, req.Base)
-		headOptions = branchOptions(headBranches(branches, acl, who), req.HeadRef)
-	}
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
 	// approvals, checks and conflicts.
@@ -361,16 +353,13 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 			}
 		}
 	}
-	nums := w.entityNumbers(m)
 	return requestSidebarView{
 		Page: w.page(r, title), Name: m.Name, Request: req,
-		Number:       nums[req.ID],
-		LinkedIssues: w.requestLinkedIssues(m, req, nums),
-		Approvals:    approvals, Checks: checks, Required: required, Current: current,
+		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanEditIssues: req.Open() && canClose,
-		CanRetarget:   canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
-		CanMerge: mergeable, MergePending: mergePending, MergeArmed: mergeArmed,
+		CanRetarget:   canRetarget,
+		CanMerge:      mergeable, MergePending: mergePending, MergeArmed: mergeArmed,
 		MergeBlocked:   mergeBlocked,
 		CombinedNeeded: combinedNeeded, CombinedSHA: combinedSHA,
 		CombinedRuns: combinedRuns, CombinedState: combinedState,
@@ -378,6 +367,24 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		ContributorCI: contributorCI,
 		Error:         errMsg,
 	}
+}
+
+// requestSidebar adds the stateful regions to requestStatus: the branch picker's
+// options, the change number, and the linked-issue rows. Only a full page or a
+// write that belongs to one of those regions needs them.
+func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+	v := w.requestStatus(r, m, req, title, errMsg)
+	if v.CanRetarget {
+		acl, _ := m.ACL()
+		who := w.accountName(r)
+		branches := branchNames(m)
+		v.BaseOptions = branchOptions(branches, req.Base)
+		v.HeadOptions = branchOptions(headBranches(branches, acl, who), req.HeadRef)
+	}
+	nums := w.entityNumbers(m)
+	v.Number = nums[req.ID]
+	v.LinkedIssues = w.requestLinkedIssues(m, req, nums)
+	return v
 }
 
 // requestLinkedIssues reads the issues a request promises to close. The index
@@ -581,7 +588,7 @@ func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	view := w.requestSidebar(r, m, req, "", "").withLanding(w.requestLanding(m, req))
+	view := w.requestStatus(r, m, req, "", "").withLanding(w.requestLanding(m, req))
 	view.Live = true
 	w.render(rw, "request_live", view, 0)
 }

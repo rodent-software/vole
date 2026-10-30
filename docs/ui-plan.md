@@ -220,9 +220,11 @@ target picker, issue search, and comment composers keep their state while the
 status updates. Write responses use the same out-of-band group when they change
 more than one live region, or target one state region directly when the write
 belongs to that widget. The page action group is updated by writes, not by the
-poll, so a poll never replaces a form. Trigger
-conditions are for visibility and throttling, not for pausing a poll because a
-widget happens to be open.
+poll, so a poll never replaces a form. The live handler runs the status loader
+only; linked issues, numbering, and branch-picker options are loaded by the full
+sidebar and the writes that own those state regions. Trigger conditions are for
+visibility and throttling, not for pausing a poll because a widget happens to be
+open.
 
 ## Activity feed
 
