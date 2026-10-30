@@ -95,3 +95,36 @@ artifacts:
 The run records the same pointers that `vole release attach` writes, so the
 release page, download behavior, and immutability rules stay the same. See
 [Workflows § Build a release](workflows.md#build-a-release).
+
+## A bill of materials for each release
+
+A release built by the workflow carries an SBOM: `vole-<version>.sbom.cdx.json`,
+in CycloneDX JSON, listed on the release page beside the packages and covered by
+`SHA256SUMS`.
+
+It names every Go module the application links, with the version and hash that
+`go.sum` pins, the Go toolchain, and each module's licence as *detected* evidence
+rather than an asserted conclusion. That is what makes it useful for the question
+it exists to answer: an advisory names a module version, and the SBOM says whether
+the binary you downloaded contains it.
+
+Two limits, stated so nobody reads more into it than is there:
+
+- **One file covers both architectures.** The module graph is the same for
+  `amd64` and `arm64`; only the compiled files differ. Check it with
+  `GOOS=linux GOARCH=arm64 go list -deps ./cmd/vole`.
+- **The system SQLite library is not a Go module.** The SBOM names
+  `github.com/mattn/go-sqlite3`, the binding the build links, not the
+  `libsqlite3-0` version underneath it. That one comes from the package you
+  installed: `dpkg -s vole` or `rpm -q --requires vole`.
+
+To regenerate it for a tag you already have:
+
+```sh
+go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
+  app -json -noserial -std -licenses -main cmd/vole -output SBOM.cdx.json .
+```
+
+The only field the tool takes from the clock is `metadata.timestamp`; the workflow
+replaces it with the tag's commit time, so building one tag twice produces the
+same file.

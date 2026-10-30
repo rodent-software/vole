@@ -1,5 +1,5 @@
-# Builds the release binaries and packages them as .deb and .rpm, then attaches
-# everything to the tag's release.
+# Builds the release binaries, packages them as .deb and .rpm, writes a bill of
+# materials, then attaches everything to the tag's release.
 #
 # A tag push is the trigger, so the release must be an annotated tag with notes
 # (git tag -a v0.2.0 -F notes.md). Every file below lands on that release page
@@ -64,11 +64,47 @@ jobs:
                 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
             done
           done
-          # Checksums last, so they cover every file attached beside them.
-          ( cd dist && sha256sum vole-linux-* *.deb *.rpm > SHA256SUMS )
           ls -l dist
         timeout: 30m
+      # What went into the build, for whoever is matching an advisory against
+      # what they downloaded. The tool is pinned for the same reason nfpm is: a
+      # local run and a release run name the same components. It reads the module
+      # graph, so it does not need a compiled binary or either cross compiler.
+      - name: sbom
+        run: |
+          set -eu
+          VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "HEAD is not a tag; a release workflow runs on a tag" >&2
+            exit 1
+          fi
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          out="dist/vole-$VERSION.sbom.cdx.json"
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
+            app -json -noserial -std -licenses -main cmd/vole -output "$out" .
+          # The tool stamps the build clock into metadata.timestamp. The tag's
+          # commit time is what the rest of the release uses, so both builds of
+          # one tag produce the same file; nothing else in it comes from the clock.
+          stamp="$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+          sed -i "s/\"timestamp\": \"[^\"]*\"/\"timestamp\": \"$stamp\"/" "$out"
+          # A substitution that matched nothing would leave the clock in the file.
+          grep -q "\"timestamp\": \"$stamp\"" "$out"
+          grep -q '"bomFormat": "CycloneDX"' "$out"
+          grep -q 'github.com/mattn/go-sqlite3' "$out"
+          ls -l "$out"
+        timeout: 20m
+      # Checksums last, so they cover every file attached beside them, including
+      # the bill of materials.
+      - name: checksums
+        run: |
+          set -eu
+          ( cd dist && sha256sum vole-linux-* *.deb *.rpm *.sbom.cdx.json > SHA256SUMS )
+          cat dist/SHA256SUMS
+        timeout: 5m
     artifacts:
+      - path: dist/*.sbom.cdx.json
+        release: true
       - path: dist/vole-linux-*
         release: true
       - path: dist/*.deb
