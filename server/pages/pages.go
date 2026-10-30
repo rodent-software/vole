@@ -298,9 +298,11 @@ func contentType(name string, body []byte) string {
 	return http.DetectContentType(body)
 }
 
-// cleanPath turns a URL path into a tree path, or refuses it. It is deliberately
-// strict: the tree lookup cannot escape anywhere, but a path with dot segments is
-// never a page anyone meant to publish.
+// cleanPath turns a URL path into a tree path, or refuses it. Dot segments are
+// resolved before the check (`../../etc/passwd` becomes `etc/passwd`), and what
+// remains is refused unless every segment is a name. The tree lookup cannot escape
+// anywhere either way, but a caller that builds a link, a cache key, or a log line
+// from the result must not be handed a value with `..` in it.
 func cleanPath(p string) (string, bool) {
 	if strings.ContainsRune(p, 0) || strings.Contains(p, "\\") {
 		return "", false

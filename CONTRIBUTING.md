@@ -161,9 +161,10 @@ commands with the same flags the image sets
 `CGO_ENABLED=1 go test -tags libsqlite3 -race ./...`) and say which check you
 could not run.
 
-Fuzz targets live beside the parsers they drive — `server/ssh`, `server/githttp`,
-`core/lfs`, `metadata`, and `ci` — and every one of them runs its seed corpus under
-`go test ./...`, so a normal push covers everything already found. To spend longer on one, name it
+Fuzz targets live beside the parsers and validators they drive — `server/ssh`,
+`server/githttp`, `server/pages`, `server/web`, `core/lfs`, `metadata`, and `ci` —
+and every one of them runs its seed corpus under `go test ./...`, so a normal push
+covers everything already found. To spend longer on one, name it
 and give it a budget:
 
 ```sh
