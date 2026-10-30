@@ -3,7 +3,7 @@ title: "Paginate the whole activity feed"
 state: open
 author: keenan
 base: main
-head: 73a732b1b84a308f0739e4c8325e9c2a832097cb
+head: bca9ec24cbbb938f2d349d5f06e2c1f4fca06fcb
 head_ref: activity/pagination
 closes:
   - 01M67FBCDJK39GRMMVVXJM3306
