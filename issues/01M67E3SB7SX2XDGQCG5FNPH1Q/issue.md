@@ -1,6 +1,6 @@
 ---
 title: "P2: Keep the index current at push time and check it without a process"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T22:15:31Z
 labels:

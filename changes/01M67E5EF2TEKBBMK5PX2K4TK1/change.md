@@ -1,6 +1,6 @@
 ---
 title: "Keep the index current at push time and check it without a process"
-state: open
+state: merged
 author: keenan
 base: main
 head: dced06da1bfc4a8e542e5d86d67888362077ed39
@@ -8,6 +8,10 @@ head_ref: index/push-refresh
 closes:
   - 01M67E3SB7SX2XDGQCG5FNPH1Q
 created: 2026-10-30T22:16:25Z
+merged_base: 6755b7515c2e3e404e8325eabc0b1e0b74ab901f
+merged_head: e2a58f3a2e130e408b0a5eb839a850862ddd9882
+merged_by: keenan
+merged_at: 2026-10-30T22:23:43Z
 ---
 ## Why
 
