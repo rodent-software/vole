@@ -1,6 +1,6 @@
 ---
 title: "P2: A web write rebuilds the whole issue index and revalidates the tree"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T20:24:36Z
 labels:

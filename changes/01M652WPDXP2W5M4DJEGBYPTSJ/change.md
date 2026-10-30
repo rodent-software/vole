@@ -1,6 +1,6 @@
 ---
 title: "Refresh the issue index from the paths that changed"
-state: open
+state: merged
 author: keenan
 base: main
 head: 34a404b394dd9abcce0a67e32e99342c69595413
@@ -8,6 +8,10 @@ head_ref: issue-81-incremental-index
 closes:
   - 01M64NBZVE8JD5TQ32SPBBPBDQ
 created: 2026-10-30T00:20:55Z
+merged_base: 257e0d81c4502684727186b0a1231596c5d8791e
+merged_head: 5c22953e8cd13b0f77aea431bd8aa503d08bf27a
+merged_by: keenan
+merged_at: 2026-10-30T00:24:25Z
 ---
 Closes #81.
 
