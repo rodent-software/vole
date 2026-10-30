@@ -3,7 +3,7 @@ title: "Read the metadata tree once per page"
 state: open
 author: keenan
 base: main
-head: 5d440e37f16d06790ce87e2f8b7dcc7d9bf0532c
+head: 73ec800beafe53eea186fbc1cebec3306cc49da0
 head_ref: perf/fewer-git-processes
 created: 2026-10-30T18:55:57Z
 ---
