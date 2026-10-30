@@ -1,11 +1,15 @@
 ---
 title: "Stream run logs over the SSH channel"
-state: open
+state: merged
 author: keenan
 base: main
 head: 257e0d81c4502684727186b0a1231596c5d8791e
 head_ref: stream-runner-logs
 created: 2026-10-29T23:38:09Z
+merged_base: fdf2340f411cc49f18d273baf67aa5ffc8e0421b
+merged_head: 257e0d81c4502684727186b0a1231596c5d8791e
+merged_by: keenan
+merged_at: 2026-10-30T00:09:07Z
 ---
 ## Why
 
