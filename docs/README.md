@@ -36,6 +36,7 @@ After that, pick the page that matches what you want to do.
 | [Configuration](configuration.md) | Change addresses, limits, and site settings |
 | [Accounts and access](accounts-and-access.md) | Add accounts, manage SSH keys, and set permissions |
 | [Operations](operations.md) | Back up, recover, and clean up an instance |
+| [Load testing](load-testing.md) | Measure throughput and latency on a real instance |
 | [Packages](packaging.md) | Build, install, and upgrade a `.deb` or `.rpm` |
 | [CLI reference](cli.md) | Look up a command or option |
 
