@@ -1,11 +1,15 @@
 ---
 title: "Index the rest of the metadata branch"
-state: open
+state: merged
 author: keenan
 base: perf/fewer-git-processes
 head: b739915c0941be0f97cef8b96fd28d8f4c4685ae
 head_ref: index/metadata-branch
 created: 2026-10-30T20:17:13Z
+merged_base: 73ec800beafe53eea186fbc1cebec3306cc49da0
+merged_head: b739915c0941be0f97cef8b96fd28d8f4c4685ae
+merged_by: keenan
+merged_at: 2026-10-30T20:22:04Z
 ---
 ## Why
 
