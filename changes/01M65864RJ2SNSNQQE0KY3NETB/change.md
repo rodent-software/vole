@@ -1,11 +1,15 @@
 ---
 title: "Remove the retired UI plan"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7defd797e7f48d340b6986f925be59f853733714
 head_ref: remove-ui-plan-doc
 created: 2026-10-30T01:53:28Z
+merged_base: 258ed80130fea4f1e0877f9dbb1b093d47430556
+merged_head: 7defd797e7f48d340b6986f925be59f853733714
+merged_by: keenan
+merged_at: 2026-10-30T01:54:44Z
 ---
 `docs/ui-plan.md` is working notes from the first pass at the web surface. The
 rules in it that still apply have already moved into `AGENTS.md` — the copy
