@@ -1,6 +1,6 @@
 ---
 title: "Fuzz the parsers that read untrusted input"
-state: open
+state: merged
 author: keenan
 base: main
 head: 16bf0ebf8054de5044a52f93d156402542f0f71a
@@ -8,6 +8,10 @@ head_ref: fuzz-untrusted-parsers
 closes:
   - 01M66T3R1ZTM1WW0KM6B9HM5V3
 created: 2026-10-30T17:53:46Z
+merged_base: 70ba9a69c091edf3c4ddc80f3881bf44e0234f78
+merged_head: 16bf0ebf8054de5044a52f93d156402542f0f71a
+merged_by: keenan
+merged_at: 2026-10-30T17:55:39Z
 ---
 Closes #96.
 

@@ -1,6 +1,6 @@
 ---
 title: "P2: Fuzz the SSH command parser, Git HTTP routing, and the LFS pkt-line parser"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:25:58Z
 labels:
