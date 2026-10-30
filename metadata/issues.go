@@ -474,10 +474,12 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 	if len(problems) > 0 {
 		return problems
 	}
-	contents := map[string]string{}
+	var paths, shas []string
 	for _, e := range blobs {
 		switch {
 		case strings.HasPrefix(e.Name, IssuesDir+"/"):
+			paths = append(paths, e.Name)
+			shas = append(shas, e.SHA)
 		case strings.HasPrefix(e.Name, RequestsDir+"/"):
 			// Reserved: change requests are validated by their own code when they
 			// land. Accepting the prefix now keeps the layout stable.
@@ -491,11 +493,10 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 				e.Name, IssuesDir, RequestsDir, ReleasesDir))
 			continue
 		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return append(problems, fmt.Sprintf("cannot read %s: %v", e.Name, err))
-		}
-		contents[e.Name] = string(data)
+	}
+	contents, err := readBlobs(g, paths, shas)
+	if err != nil {
+		return append(problems, err.Error())
 	}
 	problems = append(problems, ReleaseProblems(g, commit)...)
 	if _, err := ParseIssues(contents); err != nil {

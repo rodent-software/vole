@@ -434,13 +434,9 @@ func ValidateRequests(g *git.Repo, commit string) []string {
 	if problems := metadataSizeProblems(paths, shas, g); len(problems) > 0 {
 		return problems
 	}
-	contents := map[string]string{}
-	for i, path := range paths {
-		data, err := g.BlobBySHA(shas[i])
-		if err != nil {
-			return []string{fmt.Sprintf("cannot read %s: %v", path, err)}
-		}
-		contents[path] = string(data)
+	contents, err := readBlobs(g, paths, shas)
+	if err != nil {
+		return []string{err.Error()}
 	}
 	if _, err := ParseRequests(contents); err != nil {
 		if ve, ok := err.(*ValidationError); ok {

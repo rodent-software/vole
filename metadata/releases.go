@@ -100,6 +100,7 @@ func ReleaseProblems(g *git.Repo, commit string) []string {
 		return []string{fmt.Sprintf("cannot read the metadata tree: %v", err)}
 	}
 	var problems []string
+	var paths, shas []string
 	for _, e := range blobs {
 		if !strings.HasPrefix(e.Name, ReleasesDir+"/") {
 			continue
@@ -119,13 +120,19 @@ func ReleaseProblems(g *git.Repo, commit string) []string {
 			problems = append(problems, e.Name+": "+err.Error())
 			continue
 		}
-		data, err := g.BlobBySHA(e.SHA)
-		if err != nil {
-			return append(problems, fmt.Sprintf("cannot read %s: %v", e.Name, err))
-		}
-		if _, ok := lfs.ParsePointer(data); !ok {
+		paths = append(paths, e.Name)
+		shas = append(shas, e.SHA)
+	}
+	files, err := readBlobs(g, paths, shas)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	// The pointers are read together: a tree with many artifacts is one call, not
+	// one process per file.
+	for _, path := range paths {
+		if _, ok := lfs.ParsePointer([]byte(files[path])); !ok {
 			problems = append(problems, fmt.Sprintf(
-				"%s: an artifact must be a git-lfs pointer; write it with vole release attach", e.Name))
+				"%s: an artifact must be a git-lfs pointer; write it with vole release attach", path))
 		}
 	}
 	return problems

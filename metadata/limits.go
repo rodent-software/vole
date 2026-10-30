@@ -51,11 +51,23 @@ func readMetadata(g *git.Repo, commit, prefix string) (map[string]string, error)
 	if problems := metadataSizeProblems(paths, shas, g); len(problems) > 0 {
 		return nil, errors.New(problems[0])
 	}
+	return readBlobs(g, paths, shas)
+}
+
+// readBlobs reads the named files in one git call. It is one process whether the
+// prefix holds one file or ten thousand: a page that lists a repository's change
+// requests must not cost a process per request, and a push validator must not
+// cost one per file either.
+func readBlobs(g *git.Repo, paths, shas []string) (map[string]string, error) {
+	blobs, err := g.BlobsBySHA(shas)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the metadata files: %w", err)
+	}
 	contents := make(map[string]string, len(paths))
 	for i, path := range paths {
-		data, err := g.BlobBySHA(shas[i])
-		if err != nil {
-			return nil, err
+		data, ok := blobs[shas[i]]
+		if !ok {
+			return nil, fmt.Errorf("metadata: %s was listed but not read", path)
 		}
 		contents[path] = string(data)
 	}

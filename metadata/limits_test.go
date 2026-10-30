@@ -128,3 +128,58 @@ func TestParseRefusesOversizedBody(t *testing.T) {
 		t.Fatal("ParseComment accepted a body past MaxBodyBytes")
 	}
 }
+
+// TestLoadRequestsReadsEveryFile guards the batched read of the metadata tree:
+// many requests and comments come back complete, and two files with identical
+// bytes (one object in the pack, two paths in the tree) each get their content.
+// The list page reads this tree on every render, so the loader is also the place
+// where a per-file git process would show up as a page that costs as much as the
+// repository has issues.
+func TestLoadRequestsReadsEveryFile(t *testing.T) {
+	t.Parallel()
+	g := limitsRepo(t)
+
+	const n = 12
+	// One character distinguishes the ids, which keeps every id a well-formed
+	// ULID of the same length.
+	const ulidPrefix = "01M5JR2JK29KKMAA1T9MDNTRB"
+	id := func(i int) string {
+		return ulidPrefix + string("0123456789ABCDEFGHJKMNPQRSTVWXYZ"[i])
+	}
+	files := map[string][]byte{}
+	for i := 0; i < n; i++ {
+		// Odd and even requests share a body, so their request.md files are the
+		// same object under different paths.
+		body := requestBody(headSHA)
+		if i%2 == 1 {
+			body = requestBody(sideSHA)
+		}
+		files[RequestsDir+"/"+id(i)+"/request.md"] = []byte(body)
+		files[RequestsDir+"/"+id(i)+"/comments/"+id(i+n)+".md"] = []byte(
+			"---\nauthor: keenan\ncreated: 2026-10-22T22:00:00Z\n---\n\ncomment " + string('a'+rune(i)) + "\n")
+	}
+	if _, err := git.CommitFiles(g, Ref, func(f map[string][]byte) error {
+		for path, body := range files {
+			f[path] = body
+		}
+		return nil
+	}, "requests: batch", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := LoadRequests(g, Ref)
+	if err != nil {
+		t.Fatalf("LoadRequests: %v", err)
+	}
+	if len(list) != n {
+		t.Fatalf("got %d requests, want %d", len(list), n)
+	}
+	for _, req := range list {
+		if len(req.Comments) != 1 {
+			t.Fatalf("%s has %d comments, want 1", req.ID, len(req.Comments))
+		}
+		if req.Title != "Land the retry" {
+			t.Fatalf("%s title = %q", req.ID, req.Title)
+		}
+	}
+}
