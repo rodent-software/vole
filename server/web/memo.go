@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -174,10 +175,17 @@ func (w *Web) requestsAt(memo *requestMemo, m *repo.Meta) ([]*metadata.Request, 
 	return list, err
 }
 
-// requestAt returns one change request, reading that request's files rather
-// than every request on the branch. It uses the request's resolved metadata
-// commit, so a page that also refreshes the index resolves the ref once.
+// requestAt returns one change request for rendering. A read request uses the
+// index, which ensureIndex refreshes to the branch's current commit. A write
+// request reads git instead: it has no memo because it may have just changed the
+// record, and it must not be answered by the version it replaced.
 func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Request, error) {
+	if w.Index != nil && memo != nil {
+		if err := w.ensureIndex(memo, m); err != nil {
+			return nil, err
+		}
+		return w.Index.Request(m.ID, id)
+	}
 	head, err := w.metadataHead(memo, m)
 	if err != nil {
 		return nil, err
@@ -190,4 +198,16 @@ func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.R
 		return nil, fmt.Errorf("requests: no request %s", id)
 	}
 	return req, nil
+}
+
+// issueAt returns one issue for rendering, on the same rule: the index for a
+// read request, git for a write or a Web without an index.
+func (w *Web) issueAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Issue, error) {
+	if w.Index != nil && memo != nil {
+		if err := w.ensureIndex(memo, m); err != nil {
+			return nil, err
+		}
+		return w.Index.Issue(m.ID, id)
+	}
+	return index.LoadIssue(m, id)
 }

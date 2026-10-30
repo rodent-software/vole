@@ -201,8 +201,8 @@ func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, er
 	}, w.commentViews(m, iss.Comments))
 }
 
-// IssueView renders one issue and its thread. The issue is read from git rather
-// than the index, so bodies are never stale relative to the branch.
+// IssueView renders one issue and its thread. The issue and its comments come
+// from the index, which the request refreshed to the branch's current commit.
 func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -213,7 +213,7 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	iss, err := index.LoadIssue(m, id)
+	iss, err := w.issueAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
