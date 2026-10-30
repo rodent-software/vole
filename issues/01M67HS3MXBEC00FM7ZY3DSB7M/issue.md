@@ -1,6 +1,6 @@
 ---
 title: "P2: Record the default branch summary when a push lands"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T23:19:35Z
 labels:

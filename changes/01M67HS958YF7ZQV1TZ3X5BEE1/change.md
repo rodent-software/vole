@@ -1,6 +1,6 @@
 ---
 title: "Record the default branch summary when a push lands"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8dc56e4e258dd56e2c20776f80d61dbed4993f31
@@ -8,6 +8,10 @@ head_ref: index/head-summary
 closes:
   - 01M67HS3MXBEC00FM7ZY3DSB7M
 created: 2026-10-30T23:19:41Z
+merged_base: 20442b5948ea72c5e84b6cf2ff922f3cc987ac13
+merged_head: 8dc56e4e258dd56e2c20776f80d61dbed4993f31
+merged_by: keenan
+merged_at: 2026-10-30T23:21:42Z
 ---
 ## Why
 
