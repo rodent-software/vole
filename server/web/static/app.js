@@ -518,12 +518,12 @@ const copyText = (value, done) => {
 // thread costs a few hundred particles for a few seconds, which is nothing, and
 // needs no CSP change.
 //
-// The numbers are two of the library's own examples. The opening burst is the
-// "realistic look" preset: more particles, a wider spread, a longer life, lower
-// gravity and scalar > 1, which is what stops it reading as a small puff. The
-// volley that follows is the "fireworks" preset from both edges, cut from fifteen
-// seconds to just over one, because the page this lands on is one you are about to
-// read. Together they are under a thousand particles.
+// The volley is the library's "fireworks" preset, cut from fifteen seconds to just
+// over one, because the page this lands on is one you are about to read. Every
+// particle is thrown in from the left or right edge of the viewport: nothing opens
+// in the middle of the page, so the celebration frames the content instead of
+// covering it. The count steps down with the clock, which keeps it to roughly five
+// hundred particles in total.
 (() => {
   const params = new URLSearchParams(window.location.search);
   if (!params.has('merged')) return;
@@ -547,16 +547,14 @@ const copyText = (value, done) => {
       disableForReducedMotion: true,
     };
 
-    // The "realistic look" burst.
-    burst({ ...look, particleCount: 500, origin: { x: 0.5, y: 0.6 } });
-
-    // The "fireworks" volley, from both edges, tapering as the clock runs out.
+    // The "fireworks" volley, from the two side edges only, tapering as the clock
+    // runs out.
     const volleyMs = 1200;
     const end = Date.now() + volleyMs;
     (function frame() {
       const left = end - Date.now();
       if (left <= 0) return;
-      const particleCount = 30 * (left / volleyMs);
+      const particleCount = 60 * (left / volleyMs);
       burst({ ...look, particleCount, angle: 60, spread: 55, origin: { x: 0 } });
       burst({ ...look, particleCount, angle: 120, spread: 55, origin: { x: 1 } });
       setTimeout(frame, 250);
