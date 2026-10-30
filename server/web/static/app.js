@@ -618,6 +618,8 @@ const copyText = (value, done) => {
       if (res.headers.get('X-Log-Final') === '1') {
         pre.appendChild(document.createTextNode(decoder.decode()));
         pre.dataset.logStreaming = 'done';
+        const state = pre.closest('details')?.querySelector('.run-log-state');
+        if (state) state.textContent = 'complete';
         return;
       }
       schedule();

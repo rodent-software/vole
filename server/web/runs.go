@@ -272,13 +272,9 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if !run.Started.IsZero() && !end.IsZero() && end.After(run.Started) {
 		took = end.Sub(run.Started)
 	}
-	logBytes := int64(0)
 	logAttempt := run.Attempts
-	if len(logs) > 0 {
-		logBytes = logs[len(logs)-1].Size
-		if run.Status != runs.StatusRunning {
-			logAttempt = logs[len(logs)-1].Attempt
-		}
+	if len(logs) > 0 && run.Status != runs.StatusRunning {
+		logAttempt = logs[len(logs)-1].Attempt
 	}
 	w.render(rw, "run", struct {
 		Page
@@ -287,7 +283,6 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Steps       []runStepView
 		Duration    time.Duration
 		Wait        time.Duration
-		LogBytes    int64
 		Artifacts   []runs.Artifact
 		Logs        []runs.LogRef
 		HasLog      bool
@@ -306,7 +301,6 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Steps:       runSteps(run, rec, m.Name),
 		Duration:    took,
 		Wait:        run.Wait(),
-		LogBytes:    logBytes,
 		Artifacts:   arts,
 		Logs:        logs,
 		HasLog:      len(logs) > 0 || run.Status == runs.StatusRunning,

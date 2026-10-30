@@ -60,15 +60,14 @@
 
 <h2>{{icon "terminal"}}Logs</h2>
 {{if .HasLog}}
-<div class="run-logbar">
-  <span class="muted">{{bytes .LogBytes}} {{if .Live}}streaming{{else}}log{{end}}</span>
-  {{if gt (len .Logs) 1}}{{range .Logs}}<a class="chip" href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}{{end}}
-</div>
+{{if gt (len .Logs) 1}}<div class="run-logbar">
+  {{range .Logs}}<a class="chip" href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}
+</div>{{end}}
 <div class="card run-log-card">
   <details class="run-log run-log-live" {{if .Live}}open{{end}}>
     <summary>
       {{icon "terminal"}}<span class="run-log-title">Job output</span>
-      <span class="run-log-meta">attempt {{.LogAttempt}}{{if .Live}} · live{{else}} · complete{{end}}</span>
+      <span class="run-log-meta">attempt {{.LogAttempt}} · <span class="run-log-state">{{if .Live}}live{{else}}complete{{end}}</span></span>
     </summary>
     <pre class="run-log-text" data-log-stream
          data-log-url="/r/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}"
