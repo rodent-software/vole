@@ -258,10 +258,35 @@ func (s *Store) RefreshTags(m *repo.Meta) error {
 	if err != nil {
 		return err
 	}
+	if err := replaceTagRows(tx, m.ID, tags); err != nil {
+		return err
+	}
 	if err := bumpEventCount(tx, m.ID, inserted-deleted); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// replaceTagRows stores the tag list the releases sections read. A tag is a ref,
+// so this is not a metadata commit either: every push refreshes it alongside the
+// release events, and a rebuild does the same.
+func replaceTagRows(tx execer, repoID string, tags []git.Tag) error {
+	if _, err := tx.Exec(`DELETE FROM repo_tags WHERE repo_id=?`, repoID); err != nil {
+		return err
+	}
+	for _, t := range tags {
+		annotated := 0
+		if t.Annotated {
+			annotated = 1
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO repo_tags(repo_id, name, oid, commit_sha, annotated, tagger, when_at, subject)
+			 VALUES(?,?,?,?,?,?,?,?)`,
+			repoID, t.Name, t.OID, t.Commit, annotated, t.Tagger, t.When, t.Subject); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // eventFilter is the WHERE clause the count and the page share. Kind is the

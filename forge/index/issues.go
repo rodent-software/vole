@@ -117,6 +117,9 @@ type Filter struct {
 	Label    string
 	Assignee string
 	Query    string
+	// Limit caps the rows when it is positive. The overview asks for what fits in
+	// its sidebar instead of sorting a repository's whole open queue.
+	Limit int
 }
 
 // issueSelect is the row every issue list scans: the indexed issue with its
@@ -148,6 +151,10 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 		args = append(args, like, like)
 	}
 	q += ` ORDER BY i.id DESC`
+	if f.Limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, f.Limit)
+	}
 
 	rows, err := s.db.Query(q, args...)
 	if err != nil {

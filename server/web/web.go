@@ -85,6 +85,7 @@ type Web struct {
 	commitCounts    commitCache[int]
 	commitAuthors   commitCache[[]contributorView]
 	commitLanguages commitCache[[]languageShare]
+	readmes         readmeCache
 
 	// limits bounds the authentication ceremonies; see ratelimit.go.
 	limits authLimits

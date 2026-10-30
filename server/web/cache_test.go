@@ -2,6 +2,8 @@ package web
 
 import (
 	"fmt"
+	"html/template"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +45,26 @@ func TestCommitKeySeparatesRepositories(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	if commitKey("/repos/a.git", sha) == commitKey("/repos/b.git", sha) {
 		t.Fatal("the same commit id in two repositories shares a key")
+	}
+}
+
+func TestReadmeCacheEvictsOldEntries(t *testing.T) {
+	t.Parallel()
+	var c readmeCache
+	// One large entry first, then enough small ones to exceed the byte budget.
+	big := readmeAnswer{html: template.HTML(strings.Repeat("x", readmeCacheBytes/2)), name: "README.md"}
+	c.put("big", big)
+	for i := 0; i < 8 && c.bytes <= readmeCacheBytes; i++ {
+		c.put(fmt.Sprintf("small-%d", i), readmeAnswer{html: template.HTML(strings.Repeat("y", 1<<20)), name: "README.md"})
+	}
+	if _, ok := c.get("big"); ok {
+		t.Fatal("the oldest entry survived a byte-budget eviction")
+	}
+	if c.bytes > readmeCacheBytes {
+		t.Fatalf("cache holds %d bytes, budget is %d", c.bytes, readmeCacheBytes)
+	}
+	if _, ok := c.get("small-7"); !ok && len(c.order) < readmeCacheEntries {
+		// The last inserted entry must survive unless the entry-count limit evicted it.
+		t.Fatal("the newest entry was evicted")
 	}
 }

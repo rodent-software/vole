@@ -62,27 +62,11 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	}
 	g := m.Git()
 	ref := m.DefaultBranch
-	commit, _ := g.RevParse(ref)
+	// A loose branch is a file read. RefCommit still falls back to rev-parse for
+	// a packed ref, and the answer is what the index's summary is checked against.
+	commit, _ := g.RefCommit("refs/heads/" + ref)
 
-	var commits []git.Commit
-	var languages []languageShare
-	if commit != "" {
-		commits, _ = g.Log(commit, 5)
-		languages = w.languages(g, commit)
-	}
-
-	var tags []git.Tag
-	if list, err := g.Tags(); err == nil {
-		if len(list) > 5 {
-			list = list[:5]
-		}
-		tags = list
-	}
-
-	contributors := w.contributors(g, commit)
-	if len(contributors) > 8 {
-		contributors = contributors[:8]
-	}
+	commits, languages, contributors, tags := w.overviewSummaries(memoOf(r), m, commit)
 
 	var recentRuns []*runs.Run
 	if w.Runs != nil {
@@ -124,6 +108,82 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	}, 0)
 }
 
+// overviewSummaries returns the parts of the overview that describe the default
+// branch: its newest commits, its languages, its authors, and the repository's
+// tags. When the index has the summary for this exact tip they are rows; when it
+// does not (no index, or a tip the push hook has not recorded) they are read from
+// git, which is the fallback that keeps the page correct.
+func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) (
+	commits []git.Commit, languages []languageShare, contributors []contributorView, tags []git.Tag) {
+	g := m.Git()
+	if w.Index != nil {
+		if err := w.ensureIndex(memo, m); err == nil {
+			if e, err := w.Index.Get(m.Name); err == nil && e.HeadSHA == commit {
+				if list, err := w.Index.RecentCommits(e.ID, 5); err == nil {
+					commits = make([]git.Commit, 0, len(list))
+					for _, c := range list {
+						commits = append(commits, git.Commit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, When: c.When})
+					}
+				}
+				if shares, err := w.Index.Languages(e.ID); err == nil {
+					languages = languageShares(shares)
+				}
+				if list, err := w.Index.Contributors(e.ID, 8); err == nil {
+					contributors = make([]contributorView, 0, len(list))
+					for _, c := range list {
+						contributors = append(contributors, contributorView{
+							Name: c.Name, Commits: c.Commits, Initial: initial(c.Name), Tone: tone(c.Name),
+						})
+					}
+				}
+				if list, err := w.Index.Tags(e.ID, 5); err == nil {
+					tags = make([]git.Tag, 0, len(list))
+					for _, t := range list {
+						tags = append(tags, git.Tag{
+							Name: t.Name, OID: t.OID, Commit: t.Commit, Annotated: t.Annotated,
+							Tagger: t.Tagger, When: t.When, Subject: t.Subject,
+						})
+					}
+				}
+				// A repository with commits has at least one of each; an empty
+				// section means the summary was written without it (a tree walk or
+				// a shortlog that failed), so read that part from git rather than
+				// leave the page blank until the next push.
+				if commit != "" {
+					if len(commits) == 0 {
+						commits, _ = g.Log(commit, 5)
+					}
+					if len(languages) == 0 {
+						languages = w.languages(g, commit)
+					}
+					if len(contributors) == 0 {
+						contributors = w.contributors(g, commit)
+						if len(contributors) > 8 {
+							contributors = contributors[:8]
+						}
+					}
+				}
+				return commits, languages, contributors, tags
+			}
+		}
+	}
+	if commit != "" {
+		commits, _ = g.Log(commit, 5)
+		languages = w.languages(g, commit)
+	}
+	if list, err := g.Tags(); err == nil {
+		if len(list) > 5 {
+			list = list[:5]
+		}
+		tags = list
+	}
+	contributors = w.contributors(g, commit)
+	if len(contributors) > 8 {
+		contributors = contributors[:8]
+	}
+	return commits, languages, contributors, tags
+}
+
 // overviewRecent returns the newest open issues and change requests for the
 // overview sidebar. Closed and merged records are history and already have a
 // home in their own lists; the overview is a map of what is still being worked
@@ -131,7 +191,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests []overviewEntity) {
 	if w.Index != nil {
 		if err := w.ensureIndex(memo, m); err == nil {
-			if rows, err := w.Index.Issues(m.ID, index.Filter{State: "open"}); err == nil {
+			if rows, err := w.Index.Issues(m.ID, index.Filter{State: "open", Limit: overviewSideLimit}); err == nil {
 				for _, row := range rows {
 					issues = append(issues, overviewEntity{
 						ID: row.ID, Title: row.Title, Author: row.Author,
@@ -139,7 +199,7 @@ func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests 
 					})
 				}
 			}
-			if rows, err := w.Index.Requests(m.ID, index.RequestFilter{State: "open"}); err == nil {
+			if rows, err := w.Index.Requests(m.ID, index.RequestFilter{State: "open", Limit: overviewSideLimit}); err == nil {
 				for _, row := range rows {
 					requests = append(requests, overviewEntity{
 						ID: row.ID, Title: row.Title, Author: row.Author,
@@ -187,6 +247,10 @@ func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string)
 	if commit == "" {
 		return "", ""
 	}
+	key := commitKey(m.Dir, commit) + "\x00" + ref
+	if v, ok := w.readmes.get(key); ok {
+		return v.html, v.name
+	}
 	for _, name := range []string{"README.md", "readme.md", "Readme.md", "README.markdown"} {
 		stream, err := m.Git().OpenBlobAt(commit, name)
 		if err != nil {
@@ -197,11 +261,13 @@ func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string)
 			stream.Close()
 			// Name the file and the size: a README block that is silently absent
 			// looks like a bug in the forge rather than a decision about the file.
-			return template.HTML(fmt.Sprintf(
+			note := template.HTML(fmt.Sprintf(
 				`<p class="muted">%s is %s, past the %s this page renders. <a href="/r/%s/blob/%s/%s">View the source</a>.</p>`,
 				template.HTMLEscapeString(name), format.Bytes(size), format.Bytes(maxReadmeBytes),
 				template.HTMLEscapeString(m.Name), template.HTMLEscapeString(ref),
-				template.HTMLEscapeString(name))), name
+				template.HTMLEscapeString(name)))
+			w.readmes.put(key, readmeAnswer{html: note, name: name})
+			return note, name
 		}
 		data, err := io.ReadAll(io.LimitReader(stream, maxReadmeBytes))
 		stream.Close()
@@ -209,39 +275,36 @@ func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string)
 			continue
 		}
 		doc := treeDoc{Repo: m.Name, Ref: ref, Path: name}
-		return w.renderTreeMarkdown(doc, string(data)), name
+		rendered := w.renderTreeMarkdown(doc, string(data))
+		w.readmes.put(key, readmeAnswer{html: rendered, name: name})
+		return rendered, name
 	}
+	// A repository without a README would otherwise look for four names on every
+	// visit; remember that the answer is none.
+	w.readmes.put(key, readmeAnswer{})
 	return "", ""
 }
 
-// languageShares groups the current tree by file extension and returns the
-// largest groups. It is a rough map, not a linguist: the point is to show what a
-// repository is mostly made of, not to classify every generated file.
-func languageShares(blobs map[string]git.Blob) []languageShare {
-	byName := map[string]int64{}
+// languageShares turns stored or freshly read language groups into the bar the
+// overview draws: the six largest by bytes and everything else folded together.
+// It is a rough map, not a linguist: the point is to show what a repository is
+// mostly made of, not to classify every generated file.
+func languageShares(groups []lang.Share) []languageShare {
 	var total int64
-	for _, b := range blobs {
-		name := lang.For(b.Path)
-		byName[name] += b.Size
-		total += b.Size
+	for _, g := range groups {
+		total += g.Bytes
 	}
 	if total == 0 {
 		return nil
 	}
-	list := make([]languageShare, 0, len(byName))
-	for name, n := range byName {
-		pct := int(n * 100 / total)
-		if pct == 0 && n > 0 {
+	list := make([]languageShare, 0, len(groups))
+	for _, g := range groups {
+		pct := int(g.Bytes * 100 / total)
+		if pct == 0 && g.Bytes > 0 {
 			pct = 1
 		}
-		list = append(list, languageShare{Name: name, Bytes: n, Percent: pct})
+		list = append(list, languageShare{Name: g.Name, Bytes: g.Bytes, Percent: pct})
 	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].Bytes != list[j].Bytes {
-			return list[i].Bytes > list[j].Bytes
-		}
-		return list[i].Name < list[j].Name
-	})
 	if len(list) > 6 {
 		other := languageShare{Name: "Other"}
 		for _, l := range list[6:] {

@@ -744,10 +744,18 @@ func RefreshIndex(cfg Config) error {
 	if err := store.RefreshTags(m); err != nil {
 		return err
 	}
-	// The default branch tip and its language are what the landing card shows.
-	// RefreshHead compares the tip first, so a metadata or tag push does not walk
-	// the tree.
-	return store.RefreshHead(m)
+	// The default branch tip, its tree and its newest commits are what the
+	// landing and overview pages show. RefreshHead compares the tip first, so a
+	// metadata or tag push does not walk the tree or the history.
+	changed, err := store.RefreshHead(m)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	// The authors of the history are the expensive walk; only a new tip needs it.
+	return store.RefreshContributors(m)
 }
 
 // shortOrNone renders a sha for the log, naming the two states that are not a commit:

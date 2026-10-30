@@ -38,6 +38,9 @@ type RequestRow struct {
 type RequestFilter struct {
 	State string
 	Query string
+	// Limit caps the rows when it is positive; the overview's sidebar says how
+	// many it shows and does not need the rest of the queue.
+	Limit int
 }
 
 const requestSelect = `SELECT r.id, r.title, r.state, r.author, r.created, r.base, r.head, r.head_ref,
@@ -62,6 +65,10 @@ func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 		args = append(args, like, like, like)
 	}
 	q += ` ORDER BY CASE WHEN r.state='open' THEN 0 ELSE 1 END, r.id DESC`
+	if f.Limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, f.Limit)
+	}
 
 	rows, err := s.db.Query(q, args...)
 	if err != nil {

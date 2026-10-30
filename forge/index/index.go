@@ -83,6 +83,45 @@ CREATE TABLE IF NOT EXISTS repos (
 	} {
 		_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN ` + col)
 	}
+	// The overview's git-derived summaries, recorded at push time. They are
+	// keyed by repo id and replaced together with the head they describe.
+	if _, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS repo_languages (
+  repo_id TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  bytes   INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, name)
+);
+CREATE TABLE IF NOT EXISTS repo_commits (
+  repo_id TEXT NOT NULL,
+  pos     INTEGER NOT NULL,
+  sha     TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  author  TEXT NOT NULL,
+  when_at INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, pos)
+);
+CREATE TABLE IF NOT EXISTS repo_contributors (
+  repo_id TEXT NOT NULL,
+  pos     INTEGER NOT NULL,
+  name    TEXT NOT NULL,
+  commits INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, pos)
+);
+CREATE TABLE IF NOT EXISTS repo_tags (
+  repo_id   TEXT NOT NULL,
+  name      TEXT NOT NULL,
+  oid       TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  annotated INTEGER NOT NULL,
+  tagger    TEXT NOT NULL,
+  when_at   INTEGER NOT NULL,
+  subject   TEXT NOT NULL,
+  PRIMARY KEY (repo_id, name)
+);`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS issues (
   repo_id  TEXT NOT NULL,
@@ -289,7 +328,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 9
+const schemaVersion = 10
 
 func (s *Store) migrate() error {
 	var v int
@@ -311,6 +350,10 @@ DELETE FROM comments;
 DELETE FROM artifacts;
 DELETE FROM state_changes;
 DELETE FROM events;
+DELETE FROM repo_languages;
+DELETE FROM repo_commits;
+DELETE FROM repo_contributors;
+DELETE FROM repo_tags;
 DELETE FROM search;
 UPDATE repos SET issues_sha = '', events_count = 0,
   head_sha = '', head_subject = '', head_author = '', head_when = 0,
@@ -359,6 +402,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
 		"request_approvals", "comments", "artifacts", "state_changes", "events", "search", "entity_numbers",
+		"repo_languages", "repo_commits", "repo_contributors", "repo_tags",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return 0, err
@@ -396,8 +440,26 @@ func (s *Store) Upsert(m *repo.Meta) error {
 }
 
 func (s *Store) Remove(id string) error {
-	_, err := s.db.Exec(`DELETE FROM repos WHERE id=?`, id)
-	return err
+	// A removed repository must leave no rows behind: every table is keyed by
+	// repo id and nothing else would ever delete them.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{
+		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
+		"request_approvals", "comments", "artifacts", "state_changes", "events", "search",
+		"entity_numbers", "repo_languages", "repo_commits", "repo_contributors", "repo_tags",
+	} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE repo_id=?`, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM repos WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) List() ([]Entry, error) {

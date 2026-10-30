@@ -9,6 +9,7 @@ package lang
 
 import (
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/rodent-software/vole/core/git"
@@ -124,6 +125,47 @@ func Class(name string) string {
 		return "lang-go"
 	}
 	return ""
+}
+
+// Share is how many bytes one language accounts for in a tree. The overview's
+// bar is about size; a card's label is about file count, so the two use
+// different counts on purpose.
+type Share struct {
+	Name  string
+	Bytes int64
+}
+
+// Breakdown groups a tree's blobs by language, largest first, by bytes. Unknown
+// types stay in the list under "Other" so the percentages add up.
+func Breakdown(tree []git.EntrySize) []Share {
+	byName := map[string]int64{}
+	for _, e := range tree {
+		if e.Type != "blob" {
+			continue
+		}
+		byName[For(e.Name)] += e.Size
+	}
+	list := make([]Share, 0, len(byName))
+	for name, n := range byName {
+		list = append(list, Share{Name: name, Bytes: n})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Bytes != list[j].Bytes {
+			return list[i].Bytes > list[j].Bytes
+		}
+		return list[i].Name < list[j].Name
+	})
+	return list
+}
+
+// TopSizes is Top for a sized listing, which is what a push already reads for
+// the language breakdown.
+func TopSizes(tree []git.EntrySize) (name, class string) {
+	entries := make([]git.Entry, len(tree))
+	for i, e := range tree {
+		entries[i] = e.Entry
+	}
+	return Top(entries)
 }
 
 // Top picks the language with the most files in a tree. Counting files rather

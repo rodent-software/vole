@@ -32,7 +32,7 @@ func TestRefreshHeadRecordsTheDefaultBranch(t *testing.T) {
 		"main.go":   []byte("package main\n"),
 		"README.md": []byte("readme\n"),
 	})
-	if err := s.RefreshHead(m); err != nil {
+	if _, err := s.RefreshHead(m); err != nil {
 		t.Fatal(err)
 	}
 	e, err := s.Get("demo")
@@ -55,13 +55,13 @@ func TestRefreshHeadClearsADeletedBranch(t *testing.T) {
 	s, m, g := incrementalRepo(t)
 	m.DefaultBranch = "main"
 	seedHead(t, g, map[string][]byte{"main.go": []byte("package main\n")})
-	if err := s.RefreshHead(m); err != nil {
+	if _, err := s.RefreshHead(m); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.DeleteRef("refs/heads/main"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RefreshHead(m); err != nil {
+	if _, err := s.RefreshHead(m); err != nil {
 		t.Fatal(err)
 	}
 	e, err := s.Get("demo")

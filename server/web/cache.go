@@ -14,9 +14,11 @@ package web
 // a thousand branches cannot turn it into a leak.
 
 import (
+	"html/template"
 	"sync"
 
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/internal/lang"
 )
 
 // commitCacheEntries is how many commits one cache remembers. A repository page
@@ -105,6 +107,59 @@ func (w *Web) contributors(g *git.Repo, rev string) []contributorView {
 	return list
 }
 
+// The README is the overview's largest read that is not a count: a cat-file
+// spawn for the blob and a markdown render, for a file that changes only when
+// its commit does. Relative links resolve against the branch the reader is on,
+// so the ref is part of the key; the render is byte-bounded rather than counted,
+// because one 1 MiB README is not the same as one 1 KiB one.
+
+const (
+	readmeCacheBytes   = 8 << 20
+	readmeCacheEntries = 512
+)
+
+type readmeAnswer struct {
+	html template.HTML
+	name string
+}
+
+type readmeCache struct {
+	mu      sync.Mutex
+	entries map[string]readmeAnswer
+	order   []string
+	bytes   int
+}
+
+func (c *readmeCache) get(key string) (readmeAnswer, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.entries[key]
+	return v, ok
+}
+
+func (c *readmeCache) put(key string, v readmeAnswer) {
+	size := len(v.html) + len(v.name) + 2
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.entries[key]; ok {
+		return
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]readmeAnswer, readmeCacheEntries)
+	}
+	c.entries[key] = v
+	c.order = append(c.order, key)
+	c.bytes += size
+	for len(c.order) > 1 && (c.bytes > readmeCacheBytes || len(c.order) > readmeCacheEntries) {
+		old := c.order[0]
+		c.order = c.order[1:]
+		if gone, ok := c.entries[old]; ok {
+			c.bytes -= len(gone.html) + len(gone.name) + 2
+			delete(c.entries, old)
+		}
+	}
+}
+
 // languages describes what rev is made of, by extension. It reads the tree and
 // every blob size once, so the overview remembers the grouping rather than the
 // file list: the answer is small and the tree is not.
@@ -116,11 +171,11 @@ func (w *Web) languages(g *git.Repo, rev string) []languageShare {
 	if list, ok := w.commitLanguages.get(key); ok {
 		return list
 	}
-	blobs, err := g.TreeBlobs(rev)
+	sizes, err := g.LsTreeSizes(rev)
 	if err != nil {
 		return nil
 	}
-	list := languageShares(blobs)
+	list := languageShares(lang.Breakdown(sizes))
 	w.commitLanguages.put(key, list)
 	return list
 }

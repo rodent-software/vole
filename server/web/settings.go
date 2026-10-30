@@ -199,8 +199,10 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 			// The card's head and language belong to the default branch, which may
 			// have just changed.
 			if branch != oldBranch {
-				if err := w.Index.RefreshHead(m); err != nil && w.Logger != nil {
+				if _, err := w.Index.RefreshHead(m); err != nil && w.Logger != nil {
 					w.Logger("web: refresh head for %s: %v", m.Name, err)
+				} else if err := w.Index.RefreshContributors(m); err != nil && w.Logger != nil {
+					w.Logger("web: refresh contributors for %s: %v", m.Name, err)
 				}
 			}
 		}
