@@ -108,7 +108,75 @@ CREATE TABLE IF NOT EXISTS entity_numbers (
   id      TEXT NOT NULL,
   PRIMARY KEY (repo_id, number)
 );
-CREATE INDEX IF NOT EXISTS entity_numbers_id ON entity_numbers(repo_id, id);`); err != nil {
+CREATE INDEX IF NOT EXISTS entity_numbers_id ON entity_numbers(repo_id, id);
+
+CREATE TABLE IF NOT EXISTS requests (
+  repo_id     TEXT NOT NULL,
+  id          TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  state       TEXT NOT NULL,
+  author      TEXT NOT NULL,
+  created     INTEGER NOT NULL,
+  base        TEXT NOT NULL DEFAULT '',
+  head        TEXT NOT NULL DEFAULT '',
+  head_ref    TEXT NOT NULL DEFAULT '',
+  merged_base TEXT NOT NULL DEFAULT '',
+  merged_head TEXT NOT NULL DEFAULT '',
+  merged_by   TEXT NOT NULL DEFAULT '',
+  merged_at   INTEGER NOT NULL DEFAULT 0,
+  body        TEXT NOT NULL DEFAULT '',
+  comments    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, id)
+);
+CREATE TABLE IF NOT EXISTS request_closes (
+  repo_id    TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  issue_id   TEXT NOT NULL,
+  PRIMARY KEY (repo_id, request_id, issue_id)
+);
+CREATE INDEX IF NOT EXISTS request_closes_issue ON request_closes(repo_id, issue_id);
+CREATE TABLE IF NOT EXISTS request_approvals (
+  repo_id    TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  principal  TEXT NOT NULL,
+  head       TEXT NOT NULL,
+  base       TEXT NOT NULL,
+  created    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, request_id, principal)
+);
+
+-- comments holds the discussion on both kinds of entity. The entity row carries
+-- the count a list shows; these rows are what search reads and what a future
+-- thread renderer can page through.
+CREATE TABLE IF NOT EXISTS comments (
+  repo_id  TEXT NOT NULL,
+  kind     TEXT NOT NULL,
+  parent   TEXT NOT NULL,
+  id       TEXT NOT NULL,
+  author   TEXT NOT NULL,
+  created  INTEGER NOT NULL,
+  body     TEXT NOT NULL DEFAULT '',
+  reply_to TEXT NOT NULL DEFAULT '',
+  deleted  INTEGER NOT NULL DEFAULT 0,
+  path     TEXT NOT NULL DEFAULT '',
+  side     TEXT NOT NULL DEFAULT '',
+  line     INTEGER NOT NULL DEFAULT 0,
+  blob     TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (repo_id, kind, parent, id)
+);
+CREATE INDEX IF NOT EXISTS comments_parent ON comments(repo_id, kind, parent);
+
+-- artifacts are the release pointers: releases/<tag>/<name> on the metadata
+-- branch. The size is the pointer's, which is the artifact's real size, so a
+-- release page lists its files without reading the branch.
+CREATE TABLE IF NOT EXISTS artifacts (
+  repo_id TEXT NOT NULL,
+  tag     TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  oid     TEXT NOT NULL,
+  size    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, tag, name)
+);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -120,11 +188,11 @@ CREATE INDEX IF NOT EXISTS entity_numbers_id ON entity_numbers(repo_id, id);`); 
 }
 
 // schemaVersion is the shape the rows in this file were derived from. It is not
-// a migration chain: the index is disposable, so a bump drops the issue rows and
-// leaves every repo with an empty issues_sha, which makes the next read rebuild
-// that repo from git. A stale row is worse than a rebuild, and a rebuild is the
+// a migration chain: the index is disposable, so a bump drops the derived rows
+// and leaves every repo with an empty issues_sha, which makes the next read
+// rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 3
+const schemaVersion = 4
 
 func (s *Store) migrate() error {
 	var v int
@@ -139,6 +207,11 @@ DELETE FROM issues;
 DELETE FROM issue_labels;
 DELETE FROM issue_assignees;
 DELETE FROM entity_numbers;
+DELETE FROM requests;
+DELETE FROM request_closes;
+DELETE FROM request_approvals;
+DELETE FROM comments;
+DELETE FROM artifacts;
 UPDATE repos SET issues_sha = '';`); err != nil {
 		return err
 	}
@@ -179,6 +252,16 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	if _, err := tx.Exec(`DELETE FROM repos`); err != nil {
 		return 0, err
 	}
+	// A rebuild is a replacement, not a merge: rows for a repository that no
+	// longer exists must not survive it.
+	for _, table := range []string{
+		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
+		"request_approvals", "comments", "artifacts", "entity_numbers",
+	} {
+		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+			return 0, err
+		}
+	}
 	for _, m := range repos {
 		e, err := entryFor(m)
 		if err != nil {
@@ -191,10 +274,10 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	// Issue rows are indexed per repo after the repo rows exist, because the
-	// issues table is keyed by repo id.
+	// Derived rows are indexed per repo after the repo rows exist, because every
+	// table is keyed by repo id.
 	for _, m := range repos {
-		if err := s.IndexIssues(m); err != nil {
+		if err := s.IndexRepo(m); err != nil {
 			return 0, err
 		}
 	}

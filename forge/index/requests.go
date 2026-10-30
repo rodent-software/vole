@@ -1,0 +1,247 @@
+package index
+
+// The indexed view of change requests: enough to list, filter, link and count,
+// not enough to render the conversation. The detail page still reads the request
+// from git, so a body on that page is never a stale copy.
+//
+// A request is one row plus two sets: the issues it promises to close, and the
+// approvals that name a head and base. Both live in their own tables because a
+// list that shows "2/1 approvals" has to compare them with the request's current
+// head, and a backlink has to find the request from the issue.
+
+import (
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/metadata"
+)
+
+// RequestRow is one indexed request. Comments is a count: the rows themselves
+// are in the comments table.
+type RequestRow struct {
+	ID           string
+	Title        string
+	State        string
+	Author       string
+	Created      time.Time
+	Base         string
+	Head         string
+	HeadRef      string
+	CommentCount int
+	// Number is the `#42` alias from entity_numbers, or 0 when the branch has not
+	// been numbered yet.
+	Number int
+}
+
+// RequestFilter narrows a request list. Empty fields are ignored; State "all"
+// means every state.
+type RequestFilter struct {
+	State string
+	Query string
+}
+
+const requestSelect = `SELECT r.id, r.title, r.state, r.author, r.created, r.base, r.head, r.head_ref,
+	             r.comments, COALESCE(n.number, 0)
+	      FROM requests r
+	      LEFT JOIN entity_numbers n ON n.repo_id = r.repo_id AND n.id = r.id`
+
+// Requests returns a repo's indexed requests, open first and newest first within
+// each state. That is the order the list page shows, so paging does not have to
+// re-sort what the database already ordered.
+func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
+	q := requestSelect + `
+	      WHERE r.repo_id=?`
+	args := []any{repoID}
+	if f.State != "" && f.State != "all" {
+		q += ` AND r.state=?`
+		args = append(args, f.State)
+	}
+	if term := strings.TrimSpace(f.Query); term != "" {
+		like := "%" + term + "%"
+		q += ` AND (r.title LIKE ? OR r.body LIKE ? OR r.author LIKE ?)`
+		args = append(args, like, like, like)
+	}
+	q += ` ORDER BY CASE WHEN r.state='open' THEN 0 ELSE 1 END, r.id DESC`
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RequestRow
+	for rows.Next() {
+		var r RequestRow
+		var created int64
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &r.Base,
+			&r.Head, &r.HeadRef, &r.CommentCount, &r.Number); err != nil {
+			return nil, err
+		}
+		r.Created = unixTime(created)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// RequestCount returns the requests in one state. An empty state, or "all",
+// counts every request. The repository header uses it for the open badge, which
+// every page shows.
+func (s *Store) RequestCount(repoID, state string) (int, error) {
+	q := `SELECT COUNT(*) FROM requests WHERE repo_id=?`
+	args := []any{repoID}
+	if state != "" && state != "all" {
+		q += ` AND state=?`
+		args = append(args, state)
+	}
+	var n int
+	err := s.db.QueryRow(q, args...).Scan(&n)
+	return n, err
+}
+
+// RequestCounts returns the totals the list page's chips show. One query, so the
+// four numbers cannot describe four different moments.
+func (s *Store) RequestCounts(repoID string) (open, merged, closed, total int, err error) {
+	rows, err := s.db.Query(`SELECT state, COUNT(*) FROM requests WHERE repo_id=? GROUP BY state`, repoID)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var state string
+		var n int
+		if err := rows.Scan(&state, &n); err != nil {
+			return 0, 0, 0, 0, err
+		}
+		total += n
+		switch state {
+		case "open":
+			open = n
+		case "merged":
+			merged = n
+		default:
+			// A state the format does not define still counts somewhere, so the
+			// chips add up to the total the All chip shows.
+			closed += n
+		}
+	}
+	return open, merged, closed, total, rows.Err()
+}
+
+// ApprovalRow is one approval as the index stores it. The list page compares
+// Head and Base with the request's current pair, so an approval of what was
+// pushed yesterday stops counting without being deleted.
+type ApprovalRow struct {
+	Principal string
+	Head      string
+	Base      string
+}
+
+// Approvals returns the approvals for the named requests, keyed by request id.
+// A list page asks for the rows it is about to show, not for every approval in
+// the repository.
+func (s *Store) Approvals(repoID string, requestIDs []string) (map[string][]ApprovalRow, error) {
+	out := map[string][]ApprovalRow{}
+	if len(requestIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(requestIDs)+1)
+	args = append(args, repoID)
+	for _, id := range requestIDs {
+		args = append(args, id)
+	}
+	q := `SELECT request_id, principal, head, base FROM request_approvals
+	      WHERE repo_id=? AND request_id IN (?` + strings.Repeat(",?", len(requestIDs)-1) + `)`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var a ApprovalRow
+		if err := rows.Scan(&id, &a.Principal, &a.Head, &a.Base); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], a)
+	}
+	return out, rows.Err()
+}
+
+// Closes returns the requests that promise to close an issue. It is the reverse
+// of a request's closes list, and it is what an issue page can show without
+// reading every change.
+func (s *Store) Closes(repoID, issueID string) ([]string, error) {
+	rows, err := s.db.Query(
+		`SELECT request_id FROM request_closes WHERE repo_id=? AND issue_id=? ORDER BY request_id`,
+		repoID, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// insertRequest writes the row and its sets. The caller decides whether it
+// replaces an existing request, so this stays one shape for the rebuild and the
+// incremental refresh alike.
+func insertRequest(tx execer, repoID string, req *metadata.Request) error {
+	if _, err := tx.Exec(
+		`INSERT INTO requests(repo_id, id, title, state, author, created, base, head, head_ref,
+		                     merged_base, merged_head, merged_by, merged_at, body, comments)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		repoID, req.ID, req.Title, req.State, req.Author, unixOrZero(req.Created),
+		req.Base, req.Head, req.HeadRef, req.MergedBase, req.MergedHead, req.MergedBy,
+		unixOrZero(req.MergedAt), req.Description, len(req.Comments),
+	); err != nil {
+		return err
+	}
+	for _, id := range req.Closes {
+		if _, err := tx.Exec(
+			`INSERT OR IGNORE INTO request_closes(repo_id, request_id, issue_id) VALUES(?,?,?)`,
+			repoID, req.ID, id); err != nil {
+			return err
+		}
+	}
+	for _, a := range req.Approvals {
+		if _, err := tx.Exec(
+			`INSERT OR REPLACE INTO request_approvals(repo_id, request_id, principal, head, base, created)
+			 VALUES(?,?,?,?,?,?)`,
+			repoID, req.ID, a.Principal, a.Head, a.Base, unixOrZero(a.Created)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteRequest removes one request's rows. Approvals and closes of a request
+// are part of the request, so they go with it; the `#42` number does not,
+// because a number is spent for good once history assigned it.
+func deleteRequest(tx execer, repoID, id string) error {
+	for _, q := range []string{
+		`DELETE FROM requests WHERE repo_id=? AND id=?`,
+		`DELETE FROM request_closes WHERE repo_id=? AND request_id=?`,
+		`DELETE FROM request_approvals WHERE repo_id=? AND request_id=?`,
+		`DELETE FROM comments WHERE repo_id=? AND kind='request' AND parent=?`,
+	} {
+		if _, err := tx.Exec(q, repoID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unixOrZero keeps an absent timestamp as 0 rather than the Unix time of the
+// zero Time, which would read back as 1754.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}

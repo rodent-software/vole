@@ -1,0 +1,272 @@
+package index
+
+// Refreshing the derived rows from the metadata branch.
+//
+// Ensure runs on read. It resolves the metadata ref, compares it with the commit
+// the rows were built from, and applies the difference when the branch moved
+// forward. The branch is the source of truth, so everything here can be thrown
+// away and rebuilt; the index only has to agree with one commit at a time.
+
+import (
+	"strings"
+
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// Ensure refreshes everything a repo derives from its metadata branch: issues,
+// change requests, their comments and sets, the release artifacts, and the `#42`
+// numbering. Called on read, so a push is visible without a hook or a full
+// rebuild.
+//
+// A branch that moved forward is refreshed from the paths that changed. The full
+// read is reserved for the cases that need it: the first read, a rewritten
+// branch, or an incremental refresh that cannot be trusted.
+func (s *Store) Ensure(m *repo.Meta) error {
+	current, err := m.Git().RevParse(metadata.Ref)
+	if err != nil {
+		return err
+	}
+	return s.EnsureAt(m, current)
+}
+
+// EnsureAt refreshes the derived rows to the metadata commit the caller already
+// resolved. It is Ensure for a caller that needs the commit for something else
+// too, so one page does not resolve the same ref twice.
+func (s *Store) EnsureAt(m *repo.Meta, current string) error {
+	var stored string
+	err := s.db.QueryRow(`SELECT issues_sha FROM repos WHERE id=?`, m.ID).Scan(&stored)
+	if err != nil {
+		return err
+	}
+	if stored == current {
+		return nil
+	}
+	if stored != "" && current != "" {
+		if ok, err := m.Git().IsAncestor(stored, current); err == nil && ok {
+			if err := s.indexFrom(m, stored, current); err == nil {
+				return nil
+			}
+			// The delta could not be applied, so the rows and the stored commit
+			// would disagree. Fall through to the reconstruction that defines the
+			// index.
+		}
+	}
+	return s.IndexRepo(m)
+}
+
+// EnsureIssues keeps the older name used by the issue surfaces and the tests. It
+// is Ensure: the refresh covers every table, because they are derived together.
+func (s *Store) EnsureIssues(m *repo.Meta) error { return s.Ensure(m) }
+
+// IndexRepo rebuilds every derived row for one repository from the metadata
+// branch. It is the definition of the index: the incremental path must produce
+// the same rows, and `vole admin index rebuild` is this function for every repo.
+func (s *Store) IndexRepo(m *repo.Meta) error {
+	g := m.Git()
+	commit, err := g.RevParse(metadata.Ref)
+	if err != nil {
+		return err
+	}
+	issues, err := metadata.LoadIssuesAt(g, commit)
+	if err != nil {
+		return err
+	}
+	requests, err := metadata.LoadRequestsAt(g, commit)
+	if err != nil {
+		return err
+	}
+	numbers, err := metadata.LoadNumbersAt(g, commit)
+	if err != nil {
+		return err
+	}
+	artifacts, err := metadata.LoadArtifactsAt(g, commit)
+	if err != nil {
+		return err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := deleteRepoRows(tx, m.ID); err != nil {
+		return err
+	}
+	for number := 1; number <= numbers.Len(); number++ {
+		id, kind, ok := numbers.At(number)
+		if !ok {
+			continue
+		}
+		if err := insertNumber(tx, m.ID, number, kind, id); err != nil {
+			return err
+		}
+	}
+	for _, iss := range issues {
+		if err := insertIssue(tx, m.ID, iss); err != nil {
+			return err
+		}
+		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Comments); err != nil {
+			return err
+		}
+	}
+	for _, req := range requests {
+		if err := insertRequest(tx, m.ID, req); err != nil {
+			return err
+		}
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Comments); err != nil {
+			return err
+		}
+	}
+	if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, commit, m.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// indexFrom applies the difference between two commits to the index. The caller
+// has already established that from is an ancestor of to, so every entity that
+// exists at to is either unchanged, changed in the range, or new.
+func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
+	g := m.Git()
+	changes, err := g.DiffStatusPaths(from, to,
+		metadata.IssuesDir, metadata.RequestsDir, metadata.ReleasesDir)
+	if err != nil {
+		return err
+	}
+	issueIDs := map[string]bool{}
+	requestIDs := map[string]bool{}
+	releasesChanged := false
+	for path := range changes {
+		switch {
+		case strings.HasPrefix(path, metadata.IssuesDir+"/"):
+			if id, ok := metadata.IssueIDFromPath(path); ok {
+				issueIDs[id] = true
+			}
+		case strings.HasPrefix(path, metadata.RequestsDir+"/"):
+			if id, ok := metadata.RequestIDFromPath(path); ok {
+				requestIDs[id] = true
+			}
+		case strings.HasPrefix(path, metadata.ReleasesDir+"/"):
+			releasesChanged = true
+		}
+	}
+
+	// Read every changed entity before opening the write transaction. `to` is a
+	// commit, so a concurrent push cannot make the rows describe two tree states.
+	issues := make(map[string]*metadata.Issue, len(issueIDs))
+	for id := range issueIDs {
+		iss, found, err := metadata.LoadIssueAtCommit(g, to, id)
+		if err != nil {
+			return err
+		}
+		if found {
+			issues[id] = iss
+		}
+	}
+	requests := make(map[string]*metadata.Request, len(requestIDs))
+	for id := range requestIDs {
+		req, found, err := metadata.LoadRequestAt(g, to, id)
+		if err != nil {
+			return err
+		}
+		if found {
+			requests[id] = req
+		}
+	}
+	var artifacts map[string][]metadata.Artifact
+	if releasesChanged {
+		if artifacts, err = metadata.LoadArtifactsAt(g, to); err != nil {
+			return err
+		}
+	}
+
+	// Numbers are historical: a deleted entity keeps its number, and a creation
+	// that was deleted again inside the range still consumed one. The additions
+	// are therefore taken from the commit range, not from the current tree.
+	groups, err := g.AddedPathsPerCommit(from+".."+to, metadata.IssuesDir, metadata.RequestsDir)
+	if err != nil {
+		return err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id := range issueIDs {
+		if _, found := issues[id]; found {
+			continue
+		}
+		if err := deleteIssue(tx, m.ID, id); err != nil {
+			return err
+		}
+	}
+	for _, iss := range issues {
+		if err := deleteIssue(tx, m.ID, iss.ID); err != nil {
+			return err
+		}
+		if err := insertIssue(tx, m.ID, iss); err != nil {
+			return err
+		}
+		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Comments); err != nil {
+			return err
+		}
+	}
+	for id := range requestIDs {
+		if _, found := requests[id]; found {
+			continue
+		}
+		if err := deleteRequest(tx, m.ID, id); err != nil {
+			return err
+		}
+	}
+	for _, req := range requests {
+		if err := deleteRequest(tx, m.ID, req.ID); err != nil {
+			return err
+		}
+		if err := insertRequest(tx, m.ID, req); err != nil {
+			return err
+		}
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Comments); err != nil {
+			return err
+		}
+	}
+	if releasesChanged {
+		if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
+			return err
+		}
+	}
+	if err := addNumbers(tx, m.ID, metadata.Additions(groups)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, to, m.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteRepoRows removes every derived row for one repository. It is what makes
+// the full rebuild a replacement rather than a merge, and it is why a deleted
+// repository cannot leave rows behind.
+func deleteRepoRows(tx execer, repoID string) error {
+	for _, q := range []string{
+		`DELETE FROM issues WHERE repo_id=?`,
+		`DELETE FROM issue_labels WHERE repo_id=?`,
+		`DELETE FROM issue_assignees WHERE repo_id=?`,
+		`DELETE FROM requests WHERE repo_id=?`,
+		`DELETE FROM request_closes WHERE repo_id=?`,
+		`DELETE FROM request_approvals WHERE repo_id=?`,
+		`DELETE FROM comments WHERE repo_id=?`,
+		`DELETE FROM artifacts WHERE repo_id=?`,
+		`DELETE FROM entity_numbers WHERE repo_id=?`,
+	} {
+		if _, err := tx.Exec(q, repoID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
