@@ -1,6 +1,6 @@
 ---
 title: "Fuzz the metadata and workflow parsers"
-state: open
+state: merged
 author: keenan
 base: main
 head: d9f5a930d9e6aa20b5dbfb00d154afd46df901ab
@@ -8,6 +8,10 @@ head_ref: fuzz-document-parsers
 closes:
   - 01M66T3RST3B8K5HSZ54BC93HT
 created: 2026-10-30T18:03:22Z
+merged_base: 16bf0ebf8054de5044a52f93d156402542f0f71a
+merged_head: d9f5a930d9e6aa20b5dbfb00d154afd46df901ab
+merged_by: keenan
+merged_at: 2026-10-30T18:16:29Z
 ---
 Closes #97.
 

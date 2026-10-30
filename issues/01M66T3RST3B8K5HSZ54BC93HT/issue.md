@@ -1,6 +1,6 @@
 ---
 title: "P2: Fuzz the metadata and workflow parsers"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:25:59Z
 labels:
