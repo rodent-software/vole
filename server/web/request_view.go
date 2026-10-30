@@ -450,7 +450,7 @@ func (w *Web) SearchRequestIssues(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -583,7 +583,7 @@ func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -634,7 +634,7 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	if !ok {
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return

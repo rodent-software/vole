@@ -9,7 +9,6 @@ import (
 	"sort"
 
 	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/metadata"
 )
 
 type requestRunsView struct {
@@ -24,7 +23,7 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return

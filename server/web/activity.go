@@ -78,7 +78,7 @@ func normalizeActivityKind(kind string) string {
 	return ""
 }
 
-func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityFeed {
+func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assignee string) activityFeed {
 	g := m.Git()
 	var events []activityEvent
 	var lastCommit *git.Commit
@@ -130,7 +130,7 @@ func (w *Web) repoActivity(m *repo.Meta, kind, actor, assignee string) activityF
 	}
 
 	if kind == "" || kind == "change" {
-		if requests, err := metadata.LoadRequests(g, metadata.Ref); err == nil {
+		if requests, err := w.requestsAt(memo, m); err == nil {
 			for _, req := range requests {
 				if req.Open() {
 					openChanges++
@@ -294,7 +294,7 @@ func (w *Web) Activity(rw http.ResponseWriter, r *http.Request) {
 	kind := normalizeActivityKind(r.URL.Query().Get("kind"))
 	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
 	assignee := strings.TrimSpace(r.URL.Query().Get("assignee"))
-	feed := w.repoActivity(m, kind, actor, assignee)
+	feed := w.repoActivity(memoOf(r), m, kind, actor, assignee)
 	view := activityView{
 		Page: w.page(r, m.Name+" · activity"), Name: m.Name, Kind: kind,
 		Actor: actor, Assignee: assignee,

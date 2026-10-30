@@ -25,6 +25,7 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	data := map[string]any{
+		"Page": Page{RepoName: "demo"},
 		"Name": "demo", "State": "", "Total": 148, "Success": 148,
 		"CanAdmin": false, "CloneURL": "https://example.test/demo.git", "SSHURL": "ssh://git@example.test/demo.git", "Site": "",
 		"Runs": []*runs.Run{

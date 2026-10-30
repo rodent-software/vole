@@ -1,0 +1,129 @@
+package web
+
+// What one page reads twice.
+//
+// A page and its header are built from the same facts: the repository, how many
+// issues and change requests are open, and the change requests themselves. Each
+// of those reads is git work, and the metadata branch grows with the number of
+// issues and changes, so asking for the same list twice is the difference
+// between a page that costs one read and one that costs two.
+//
+// The memo is per request and only for reads. A request that writes metadata
+// answers with a redirect, so it has nothing to memoise and cannot be served a
+// list it just invalidated; the next request sees the write. Nothing is cached
+// across requests, which is why a push is visible on the next page load without
+// a hook, a TTL, or an invalidation protocol.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync"
+
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// memoKey is the context key for the request's memo. It is a private type so no
+// other package can install a value under it.
+type memoKey struct{}
+
+type memoCounts struct {
+	issues, requests int
+}
+
+type memoRequests struct {
+	list []*metadata.Request
+	err  error
+}
+
+type requestMemo struct {
+	mu     sync.Mutex
+	repos  map[string]*repo.Meta
+	counts map[string]memoCounts
+	lists  map[string]memoRequests
+}
+
+func newRequestMemo() *requestMemo {
+	return &requestMemo{
+		repos:  map[string]*repo.Meta{},
+		counts: map[string]memoCounts{},
+		lists:  map[string]memoRequests{},
+	}
+}
+
+// withMemo gives a read request one memo. A mutating request gets none: it may
+// have just changed what it would be reading.
+func withMemo(r *http.Request) *http.Request {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), memoKey{}, newRequestMemo()))
+}
+
+// memoOf returns the request's memo, or nil when the request has none. Callers
+// treat nil as "read it directly", so a helper can be used from a write handler
+// that has no memo.
+func memoOf(r *http.Request) *requestMemo {
+	memo, _ := r.Context().Value(memoKey{}).(*requestMemo)
+	return memo
+}
+
+// repo opens a repository by name, once per request. Opening it resolves HEAD's
+// branch with a git call, and a page opens the same repository for its header,
+// its body and its ACL: the same fact does not need three processes.
+func (w *Web) repo(memo *requestMemo, name string) (*repo.Meta, error) {
+	if memo != nil {
+		memo.mu.Lock()
+		m, ok := memo.repos[name]
+		memo.mu.Unlock()
+		if ok {
+			return m, nil
+		}
+	}
+	m, err := w.Repos.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if memo != nil {
+		memo.mu.Lock()
+		memo.repos[name] = m
+		memo.mu.Unlock()
+	}
+	return m, nil
+}
+
+// requestsAt returns the change requests on the metadata branch, reading them
+// once per request. The list is the whole branch, so the header's open count and
+// the page's rows share one read rather than paying for the tree twice.
+func (w *Web) requestsAt(memo *requestMemo, m *repo.Meta) ([]*metadata.Request, error) {
+	if memo == nil {
+		return metadata.LoadRequests(m.Git(), metadata.Ref)
+	}
+	memo.mu.Lock()
+	entry, ok := memo.lists[m.Name]
+	memo.mu.Unlock()
+	if ok {
+		return entry.list, entry.err
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	memo.mu.Lock()
+	memo.lists[m.Name] = memoRequests{list: list, err: err}
+	memo.mu.Unlock()
+	return list, err
+}
+
+// requestAt returns one change request from the request's list. It is the
+// memoised form of metadata.GetRequest, which reads every request to find one.
+func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Request, error) {
+	list, err := w.requestsAt(memo, m)
+	if err != nil {
+		return nil, err
+	}
+	for _, req := range list {
+		if req.ID == id {
+			return req, nil
+		}
+	}
+	return nil, fmt.Errorf("requests: no request %s", id)
+}

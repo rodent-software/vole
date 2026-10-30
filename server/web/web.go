@@ -185,7 +185,7 @@ func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) 
 // open resolves a repository for the viewer, answering 404 when it is missing
 // or not readable. A private repository is indistinguishable from a missing one.
 func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
-	m, err := w.Repos.Open(r.PathValue("name"))
+	m, err := w.repo(memoOf(r), r.PathValue("name"))
 	if err != nil || !w.canRead(r, m) {
 		w.notFound(rw, r)
 		return nil, false

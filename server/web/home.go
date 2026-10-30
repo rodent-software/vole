@@ -97,7 +97,7 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var events []activityEvent
-	data.Cards, events = w.repoCards(entries)
+	data.Cards, events = w.repoCards(memoOf(r), entries)
 	if query != "" {
 		sort.SliceStable(data.Cards, func(i, j int) bool { return data.Cards[i].Name < data.Cards[j].Name })
 	} else {
@@ -121,7 +121,7 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	events, pager := paginate(w.instanceEvents(entries, kind), kind, number, instanceEventPage)
+	events, pager := paginate(w.instanceEvents(memoOf(r), entries, kind), kind, number, instanceEventPage)
 	w.render(rw, "instance_activity", instanceActivityData{
 		Page: w.page(r, "Activity"), Kind: kind, Events: events, Pager: pager,
 	}, 0)
@@ -138,7 +138,7 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	needle := strings.ToLower(strings.TrimSpace(query))
 	var visible []index.Entry
 	for _, e := range entries {
-		m, err := w.Repos.Open(e.Name)
+		m, err := w.repo(memoOf(r), e.Name)
 		if err != nil {
 			continue
 		}
@@ -158,15 +158,15 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 // repoCards reads each repository once and returns its card plus its events with
 // the repository named on them. It replaces the separate card and feed passes so
 // the landing page does not walk each repository twice.
-func (w *Web) repoCards(entries []index.Entry) ([]repoCard, []activityEvent) {
+func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) ([]repoCard, []activityEvent) {
 	cards := make([]repoCard, 0, len(entries))
 	var events []activityEvent
 	for _, e := range entries {
-		m, err := w.Repos.Open(e.Name)
+		m, err := w.repo(memo, e.Name)
 		if err != nil {
 			continue
 		}
-		feed := w.repoActivity(m, "", "", "")
+		feed := w.repoActivity(memo, m, "", "", "")
 		card := repoCard{
 			Name: e.Name, Description: e.Description, Branch: m.DefaultBranch,
 			Private: true, Commit: feed.LastCommit, LastTag: feed.LastTag,
@@ -201,14 +201,14 @@ func (w *Web) repoCards(entries []index.Entry) ([]repoCard, []activityEvent) {
 // instanceEvents merges the visible repositories' feeds for one kind. It is
 // bounded after the merge: a per-repository cap would hide a quiet repository's
 // only event on an instance with a busy neighbour.
-func (w *Web) instanceEvents(entries []index.Entry, kind string) []activityEvent {
+func (w *Web) instanceEvents(memo *requestMemo, entries []index.Entry, kind string) []activityEvent {
 	var events []activityEvent
 	for _, e := range entries {
-		m, err := w.Repos.Open(e.Name)
+		m, err := w.repo(memo, e.Name)
 		if err != nil {
 			continue
 		}
-		for _, ev := range w.repoActivity(m, kind, "", "").Events {
+		for _, ev := range w.repoActivity(memo, m, kind, "", "").Events {
 			ev.Repo = m.Name
 			events = append(events, ev)
 		}

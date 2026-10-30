@@ -4,7 +4,7 @@
      change's Files tab, so a broad commit does not render every patch at once. */}}
 {{define "commits"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "code" .CanAdmin .CloneURL .SSHURL .Site)}}
+{{template "repohead" (nav .Page "code")}}
 <div class="page-head">
   <div class="page-head-main">
     <h1>History</h1>
@@ -19,7 +19,7 @@
 
 {{define "commit"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "code" .CanAdmin .CloneURL .SSHURL .Site)}}
+{{template "repohead" (nav .Page "code")}}
 <div class="page-head">
   <div class="page-head-main">
     <h1>{{.Commit.Subject}}</h1>

@@ -10,14 +10,16 @@ import (
 
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
 )
 
 // Page is embedded by every view. Exported so html/template can promote its
 // fields; an unexported embedded type is not reachable from a template.
 type Page struct {
-	Title       string
-	Error       string
+	Title string
+	Error string
+	// RepoName is the repository the path names, empty on instance-wide pages.
+	// The header reads it instead of parsing the URL again.
+	RepoName    string
 	LoggedIn    bool
 	User        string
 	AccountName string
@@ -46,6 +48,10 @@ type Page struct {
 	// Section is the global destination the current page belongs to, used by the
 	// rail to mark the current item. It is presentation only.
 	Section string
+	// memo is what this request has already read. It is unexported because no
+	// template may depend on it: the header only needs it to stop repeating work
+	// the handler did.
+	memo *requestMemo
 }
 
 // pageSection maps a request path to the global destination it belongs to. A
@@ -84,10 +90,14 @@ func (w *Web) who(name string) string {
 // advertise. Visibility comes from the same ACL rule the handlers use, so the
 // lock/globe icon cannot disagree with whether an anonymous clone works.
 // Templates call it as
-// {{template "repohead" (nav .Name "issues" .CanAdmin .CloneURL .SSHURL .Site)}}.
-func (w *Web) repoNav(name, tab string, canAdmin bool, cloneURL, sshURL, site string) repoNavData {
-	n := repoNavData{Name: name, Tab: tab, Private: true, CanAdmin: canAdmin, CloneURL: cloneURL, SSHURL: sshURL, Site: site}
-	m, err := w.Repos.Open(name)
+// {{template "repohead" (nav .Page "issues")}}.
+func (w *Web) repoNav(p Page, tab string) repoNavData {
+	n := repoNavData{Name: p.RepoName, Tab: tab, Private: true, CanAdmin: p.CanAdmin,
+		CloneURL: p.CloneURL, SSHURL: p.SSHURL, Site: p.Site}
+	if p.RepoName == "" {
+		return n
+	}
+	m, err := w.repo(p.memo, p.RepoName)
 	if err != nil {
 		return n
 	}
@@ -95,16 +105,25 @@ func (w *Web) repoNav(name, tab string, canAdmin bool, cloneURL, sshURL, site st
 	if acl, err := m.ACL(); err == nil {
 		n.Private = !acl.Can("", access.Read)
 	}
-	n.OpenIssues, n.OpenRequests = w.openCounts(m)
+	n.OpenIssues, n.OpenRequests = w.openCounts(p.memo, m)
 	return n
 }
 
 // openCounts returns the counts the repository tabs show. They describe the
-// whole repository, not a filtered page: a badge that changed when you searched
-// would be a lie. A read that fails leaves a zero rather than failing the page
-// the reader asked for; the tab still links to the list, which reports its own
-// error if the same read fails there.
-func (w *Web) openCounts(m *repo.Meta) (issues, requests int) {
+// whole repository, not a filtered page: an "open" badge that changes when you
+// searched would be a lie. A read that fails leaves a zero rather than failing
+// the page the reader asked for; the tab still links to the list, which reports
+// its own error if the same read fails there. The counts are remembered for the
+// rest of the request, because the page asked for the same list.
+func (w *Web) openCounts(memo *requestMemo, m *repo.Meta) (issues, requests int) {
+	if memo != nil {
+		memo.mu.Lock()
+		c, ok := memo.counts[m.Name]
+		memo.mu.Unlock()
+		if ok {
+			return c.issues, c.requests
+		}
+	}
 	if w.Index != nil {
 		if err := w.Index.Ensure(m); err == nil {
 			if n, err := w.Index.IssueCount(m.ID, "open"); err == nil {
@@ -112,12 +131,17 @@ func (w *Web) openCounts(m *repo.Meta) (issues, requests int) {
 			}
 		}
 	}
-	if list, err := metadata.LoadRequests(m.Git(), metadata.Ref); err == nil {
+	if list, err := w.requestsAt(memo, m); err == nil {
 		for _, req := range list {
 			if req.State == "open" {
 				requests++
 			}
 		}
+	}
+	if memo != nil {
+		memo.mu.Lock()
+		memo.counts[m.Name] = memoCounts{issues: issues, requests: requests}
+		memo.mu.Unlock()
 	}
 	return issues, requests
 }

@@ -137,6 +137,7 @@ func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 func (w *Web) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.securityHeaders(rw, r)
+		r = withMemo(r)
 		if w.Sessions != nil {
 			sess, cookieName := w.sessionFromCookie(r)
 			if sess != nil {
@@ -416,7 +417,7 @@ func (w *Web) canDiscuss(r *http.Request, acl *access.ACL) bool {
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
-	p := Page{Title: title, Section: pageSection(r.URL.Path)}
+	p := Page{Title: title, Section: pageSection(r.URL.Path), memo: memoOf(r)}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
 		p.User = pr.account.Name
@@ -431,7 +432,8 @@ func (w *Web) page(r *http.Request, title string) Page {
 	}
 	if w.Repos != nil {
 		if name := r.PathValue("name"); name != "" {
-			if m, err := w.Repos.Open(name); err == nil {
+			p.RepoName = name
+			if m, err := w.repo(p.memo, name); err == nil {
 				p.CloneURL = w.cloneURL(r, name)
 				if w.Cfg != nil {
 					p.SSHURL = sshURL(w.Cfg.SSHAddr, name)

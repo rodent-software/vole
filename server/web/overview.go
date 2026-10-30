@@ -19,7 +19,6 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
 )
 
 // maxReadmeBytes is the largest README rendered on the overview. A file past it
@@ -101,7 +100,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		recentRuns, _ = w.Runs.Recent(m.Name, 5)
 	}
 
-	recentIssues, recentRequests := w.overviewRecent(m)
+	recentIssues, recentRequests := w.overviewRecent(memoOf(r), m)
 
 	readme, readmeName := w.readmeAt(m, ref, commit)
 
@@ -140,7 +139,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 // overview sidebar. Closed and merged records are history and already have a
 // home in their own lists; the overview is a map of what is still being worked
 // on. A failed read leaves an empty section rather than failing the README page.
-func (w *Web) overviewRecent(m *repo.Meta) (issues, requests []overviewEntity) {
+func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests []overviewEntity) {
 	var numbers map[string]int
 	if w.Index != nil {
 		if err := w.Index.Ensure(m); err == nil {
@@ -157,7 +156,7 @@ func (w *Web) overviewRecent(m *repo.Meta) (issues, requests []overviewEntity) {
 			}
 		}
 	}
-	if list, err := metadata.LoadRequests(m.Git(), metadata.Ref); err == nil {
+	if list, err := w.requestsAt(memo, m); err == nil {
 		for _, req := range list {
 			if req.Open() {
 				requests = append(requests, overviewEntity{

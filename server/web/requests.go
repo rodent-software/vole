@@ -95,7 +95,7 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	list, err := w.requestsAt(memoOf(r), m)
 	if err != nil {
 		w.serverError(rw, r, "cannot read changes: "+err.Error())
 		return

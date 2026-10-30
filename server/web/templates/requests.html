@@ -1,6 +1,6 @@
 {{define "requests"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "requests" .CanAdmin .CloneURL .SSHURL .Site)}}
+{{template "repohead" (nav .Page "requests")}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -426,7 +426,7 @@
 
 {{define "request"}}
 {{template "header" .}}
-{{template "repohead" (nav .Name "requests" .CanAdmin .CloneURL .SSHURL .Site)}}
+{{template "repohead" (nav .Page "requests")}}
 {{template "request_head" .}}
 {{template "request_tabs" .}}
 

@@ -111,7 +111,7 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 // discussion. Unlike an issue, a comment here may be anchored to a diff line.
 func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool) {
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return nil, false
@@ -164,7 +164,7 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		return "comment_thread", w.requestThread(r, m, req, t.target, msg)
 	}
 	t.reload = func() (string, any) {
-		updated, err := metadata.GetRequest(m.Git(), id)
+		updated, err := w.requestAt(memoOf(r), m, id)
 		if err != nil {
 			return "comment_thread", w.requestThread(r, m, req, nil,
 				"the comment was saved, but the discussion could not be re-read: "+err.Error())

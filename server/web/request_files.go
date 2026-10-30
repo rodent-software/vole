@@ -117,7 +117,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -219,7 +219,7 @@ func (w *Web) RequestCommentForm(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "you do not have permission to comment here", http.StatusForbidden)
 		return
 	}
-	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
 	if err != nil {
 		w.notFound(rw, r)
 		return

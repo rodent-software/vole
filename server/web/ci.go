@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/metadata"
 )
 
 // AllowContributorCI records a maintainer's decision that the current tip of one
@@ -47,7 +46,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 	// named one. A direct CLI or old-form post still lands on the run history.
 	next := "/r/" + m.Name + "/runs"
 	if id := strings.TrimSpace(r.PostFormValue("request")); id != "" {
-		if req, err := metadata.GetRequest(m.Git(), id); err == nil {
+		if req, err := w.requestAt(memoOf(r), m, id); err == nil {
 			next = "/r/" + m.Name + "/requests/" + req.ID
 		}
 	}

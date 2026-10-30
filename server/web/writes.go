@@ -173,7 +173,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -208,7 +208,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: approval left the request tree invalid: %v", problems)
 	}
 	if htmxRequest(r) {
-		updated, err := metadata.GetRequest(m.Git(), id)
+		updated, err := w.requestAt(memoOf(r), m, id)
 		if err != nil {
 			w.render(rw, "request_live_write", w.requestLiveWrite(r, m, req, err.Error()), 0)
 			return
@@ -339,7 +339,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 	}
 	m := ctx.Repo
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -379,7 +379,7 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 	}
 	m := ctx.Repo
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -460,7 +460,7 @@ func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
 	}
 	m := ctx.Repo
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
@@ -566,7 +566,7 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := w.requestAt(memoOf(r), m, id)
 	if err != nil {
 		w.notFound(rw, r)
 		return
