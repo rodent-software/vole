@@ -1,6 +1,6 @@
 ---
 title: "Fuzz the path validators and the Markdown sanitizer"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5fce878d41da32448803f3a4f4d42c7841fba331
@@ -8,6 +8,10 @@ head_ref: fuzz-paths-and-sanitizer
 closes:
   - 01M66T3SGF1ERK5ABB81MWXGGY
 created: 2026-10-30T18:09:33Z
+merged_base: d9f5a930d9e6aa20b5dbfb00d154afd46df901ab
+merged_head: 5fce878d41da32448803f3a4f4d42c7841fba331
+merged_by: keenan
+merged_at: 2026-10-30T18:17:00Z
 ---
 Closes #98.
 

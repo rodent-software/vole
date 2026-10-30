@@ -1,6 +1,6 @@
 ---
 title: "P2: Fuzz the path validators and the Markdown sanitizer"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:00Z
 labels:
