@@ -10,8 +10,17 @@ chosen from reasoning first; a run here is what replaces that with measurement.
 
 ## One command
 
+Every route:
+
 ```sh
-VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=8 VOLE_LOAD_DURATION=30s \
+VOLE_LOAD_SCENARIO=all VOLE_LOAD_CONCURRENCY=4 VOLE_LOAD_DURATION=5s \
+  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+```
+
+One route, or clones past the limit:
+
+```sh
+VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=16 VOLE_LOAD_DURATION=30s \
   go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
 ```
 
@@ -23,23 +32,31 @@ The build needs `sqlite_fts5` beside `libsqlite3` (see
 
 | Variable | Default | What it does |
 |---|---|---|
-| `VOLE_LOAD_SCENARIO` | `clone` | The scenario to run. Currently `clone`: anonymous shallow clones over HTTP. |
+| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`. |
 | `VOLE_LOAD_CONCURRENCY` | `4` | Workers driving the scenario in parallel. |
 | `VOLE_LOAD_DURATION` | `10s` | How long the workers keep going. |
 
 ## What it seeds
 
-One repository with a shape worth measuring:
+Three repositories and a site:
 
-- 300 commits, so history walks and the commit count cost something;
-- files at several sizes: a small readme, a 1 KB text file, a 100 KB source
-  file, and a 1 MiB binary;
-- an issue with five comments, and a change request with five review comments
-  and an approval by a second account;
-- a release tag with one artifact in the LFS store.
+- `demo`: 300 commits; files at several sizes including one at the configured
+  `max_blob_bytes` (the harness sets 8 MiB, so the file is one a push could
+  deliver); an issue with five comments; a change request whose branch carries a
+  4000-line diff, with five review comments and an approval by a second account;
+  a release tag with one artifact in the LFS store; and a `pages` branch served
+  at `demo.pages.test`.
+- `small`: 50 commits and small files, so a clone is quick.
+- `large`: 3000 commits and one 16 MiB incompressible blob, so a clone is not.
 
-The repository is read once before the run so its index is built outside the
-measurement.
+`demo` and `large` are read once before the run so their indexes are built
+outside the measurement.
+
+The clone scenario gives every worker a distinct `X-Forwarded-For` address (the
+fixture trusts the header on loopback), so the global `git_http_max_concurrent`
+is the limit that refuses rather than the per-client one. At the configured
+`git_http_max_concurrent` the run stays at `200`; above it, refusals arrive as
+`503` with `Retry-After`, and a clone caught by one reports the curl failure.
 
 ## What it reports
 
@@ -57,6 +74,9 @@ and git child processes during the run.
   compare changes, not a prediction of a real deployment.
 - A warm cache is not simulated beyond the index build: the first run after a
   restart will be slower.
+- The `raw-range` scenario sends a `Range` header to a route that does not
+  implement it. It is there to measure that the server sends the whole file
+  anyway; the artifact route does answer `206`.
 
 ## Adding a scenario
 
