@@ -120,29 +120,36 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 		v.Count, _ = g.CountCommits(commit)
 		v.Tree, v.TreeTruncated = buildFileTree(g, commit, active)
 	}
-	branches, _ := g.ListRefs("refs/heads/")
-	names := make([]string, 0, len(branches))
-	for k := range branches {
-		names = append(names, strings.TrimPrefix(k, "refs/heads/"))
-	}
-	sort.Strings(names)
-	v.Branches = names
-	for _, name := range names {
-		if name == ref {
-			v.OnBranch = true
-			break
-		}
-	}
 	// Tags share the ref picker's target: a tag names a commit, so browsing a
-	// tag is the same page as browsing a branch.
-	if tags, err := g.Tags(); err == nil {
-		v.Tags = make([]string, 0, len(tags))
-		for _, tag := range tags {
-			v.Tags = append(v.Tags, tag.Name)
-			if tag.Name == ref {
+	// tag is the same page as browsing a branch. One listing answers both pickers;
+	// branches stay alphabetical and tags stay newest first.
+	refs, _ := g.Refs("refs/heads/", "refs/tags/")
+	var tags []git.RefEntry
+	for _, rf := range refs {
+		switch {
+		case strings.HasPrefix(rf.Name, "refs/heads/"):
+			name := strings.TrimPrefix(rf.Name, "refs/heads/")
+			v.Branches = append(v.Branches, name)
+			if name == ref {
+				v.OnBranch = true
+			}
+		case strings.HasPrefix(rf.Name, "refs/tags/"):
+			tags = append(tags, rf)
+			if strings.TrimPrefix(rf.Name, "refs/tags/") == ref {
 				v.OnTag = true
 			}
 		}
+	}
+	sort.Strings(v.Branches)
+	sort.SliceStable(tags, func(i, j int) bool {
+		if tags[i].When != tags[j].When {
+			return tags[i].When > tags[j].When
+		}
+		return tags[i].Name < tags[j].Name
+	})
+	v.Tags = make([]string, 0, len(tags))
+	for _, tag := range tags {
+		v.Tags = append(v.Tags, strings.TrimPrefix(tag.Name, "refs/tags/"))
 	}
 	return v
 }

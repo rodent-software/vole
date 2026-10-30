@@ -140,3 +140,50 @@ func mustRev(t *testing.T, r *Repo, rev string) string {
 	}
 	return sha
 }
+
+// TestRefsListsBranchesAndTagsTogether is the ref picker's contract: one call
+// answers both lists, and each entry carries a creation time so tags can still
+// be shown newest first without a second `for-each-ref`.
+func TestRefsListsBranchesAndTagsTogether(t *testing.T) {
+	r := open(t, tagRepo(t))
+	refs, err := r.Refs("refs/heads/", "refs/tags/")
+	if err != nil {
+		t.Fatalf("Refs: %v", err)
+	}
+	byName := map[string]RefEntry{}
+	for _, ref := range refs {
+		byName[ref.Name] = ref
+	}
+	if len(refs) != 4 {
+		t.Fatalf("got %d refs, want main plus three tags: %+v", len(refs), refs)
+	}
+	if _, ok := byName["refs/heads/main"]; !ok {
+		t.Fatalf("branch missing from %+v", refs)
+	}
+	for _, name := range []string{"refs/tags/v0.1.0", "refs/tags/v0.2.0", "refs/tags/light"} {
+		entry, ok := byName[name]
+		if !ok {
+			t.Fatalf("%s missing from %+v", name, refs)
+		}
+		if entry.When <= 0 {
+			t.Fatalf("%s has no creation time: %+v", name, entry)
+		}
+	}
+	// The annotated tag on the second commit is newer than the one on the first,
+	// which is what the tag picker sorts by.
+	if byName["refs/tags/v0.2.0"].When < byName["refs/tags/v0.1.0"].When {
+		t.Fatalf("tag times are not ordered: %+v", refs)
+	}
+
+	only, err := r.Refs("refs/heads/")
+	if err != nil {
+		t.Fatalf("Refs(heads): %v", err)
+	}
+	if len(only) != 1 || only[0].Name != "refs/heads/main" {
+		t.Fatalf("Refs(heads) = %+v", only)
+	}
+	none, err := r.Refs()
+	if err != nil || len(none) != 0 {
+		t.Fatalf("Refs() = %+v, %v; want nothing", none, err)
+	}
+}

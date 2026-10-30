@@ -488,6 +488,43 @@ func (r *Repo) ListRefs(prefix string) (map[string]string, error) {
 	return m, nil
 }
 
+// RefEntry is one ref and the creation time git reports for it. A branch's time
+// is the committer date of its tip, a tag's is its tagger or commit date, which
+// is what makes one listing enough to sort both.
+type RefEntry struct {
+	Name string
+	When int64
+}
+
+// Refs lists the refs under every given prefix in one call. The ref picker shows
+// branches and tags together, and asking for them separately is a second process
+// per page for no reason. Like ListRefs, the listing stops at MaxRefsListed; the
+// cap is shared by the prefixes, which is the same page-render bound the callers
+// applied one list at a time.
+func (r *Repo) Refs(prefixes ...string) ([]RefEntry, error) {
+	if len(prefixes) == 0 {
+		return nil, nil
+	}
+	args := make([]string, 0, len(prefixes)+3)
+	args = append(args, "for-each-ref", "--count="+strconv.Itoa(MaxRefsListed),
+		"--format=%(refname)%1f%(creatordate:unix)")
+	args = append(args, prefixes...)
+	out, err := r.Run(nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	var refs []RefEntry
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		name, when, ok := strings.Cut(line, "\x1f")
+		if !ok || name == "" {
+			continue
+		}
+		n, _ := strconv.ParseInt(when, 10, 64)
+		refs = append(refs, RefEntry{Name: name, When: n})
+	}
+	return refs, nil
+}
+
 // BlobAt returns the contents of a blob at commit:path.
 func (r *Repo) BlobAt(commit, path string) ([]byte, error) {
 	out, errs, err := r.run(nil, "cat-file", "blob", commit+":"+path)

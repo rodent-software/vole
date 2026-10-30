@@ -102,24 +102,24 @@ func (w *Web) Compare(rw http.ResponseWriter, r *http.Request) {
 func compareRefs(g *git.Repo) []string {
 	seen := map[string]bool{}
 	var refs []string
-	if branches, err := g.ListRefs("refs/heads/"); err == nil {
-		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
-		for ref := range branches {
-			name := strings.TrimPrefix(ref, "refs/heads/")
-			if name == "" || name == internal || seen[name] {
-				continue
-			}
-			seen[name] = true
-			refs = append(refs, name)
-		}
+	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	entries, err := g.Refs("refs/heads/", "refs/tags/")
+	if err != nil {
+		return nil
 	}
-	if tags, err := g.Tags(); err == nil {
-		for _, tag := range tags {
-			if !seen[tag.Name] {
-				seen[tag.Name] = true
-				refs = append(refs, tag.Name)
-			}
+	for _, e := range entries {
+		var name string
+		switch {
+		case strings.HasPrefix(e.Name, "refs/heads/"):
+			name = strings.TrimPrefix(e.Name, "refs/heads/")
+		case strings.HasPrefix(e.Name, "refs/tags/"):
+			name = strings.TrimPrefix(e.Name, "refs/tags/")
 		}
+		if name == "" || name == internal || seen[name] {
+			continue
+		}
+		seen[name] = true
+		refs = append(refs, name)
 	}
 	sort.Strings(refs)
 	return refs
