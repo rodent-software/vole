@@ -42,7 +42,7 @@
     <td class="fit"><span class="state {{.State}}">{{.State}}</span></td>
     <td>
       <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
-      <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{len .Comments}} comment(s)</span></div>
+      <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{.CommentCount}} comment(s)</span></div>
     </td>
     <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
     <td class="muted nowrap">{{who .Author}}</td>

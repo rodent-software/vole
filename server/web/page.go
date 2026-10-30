@@ -129,9 +129,13 @@ func (w *Web) openCounts(memo *requestMemo, m *repo.Meta) (issues, requests int)
 			if n, err := w.Index.IssueCount(m.ID, "open"); err == nil {
 				issues = n
 			}
+			if n, err := w.Index.RequestCount(m.ID, "open"); err == nil {
+				requests = n
+			}
 		}
-	}
-	if list, err := w.requestsAt(memo, m); err == nil {
+	} else if list, err := w.requestsAt(memo, m); err == nil {
+		// A server without an index (a test, or a CLI-shaped Web) still counts
+		// from the branch.
 		for _, req := range list {
 			if req.State == "open" {
 				requests++

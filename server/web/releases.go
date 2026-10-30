@@ -16,8 +16,24 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
+
+// releaseArtifacts returns the files attached to a tag. The index answers from
+// the metadata branch it was built from; a server without an index, or one whose
+// refresh failed, reads the pointers directly.
+func (w *Web) releaseArtifacts(r *http.Request, m *repo.Meta, tag string) []metadata.Artifact {
+	if w.Index != nil {
+		if err := w.ensureIndex(memoOf(r), m); err == nil {
+			if list, err := w.Index.Artifacts(m.ID, tag); err == nil {
+				return list
+			}
+		}
+	}
+	list, _ := metadata.ListReleaseArtifacts(m.Git(), tag)
+	return list
+}
 
 // archiveConc bounds concurrent archives. Plain tar streams at ~1 GiB/s while gzip
 // is single-threaded per stream, and eight concurrent gzipped archives of a 100 MiB
@@ -82,7 +98,8 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 
 	// The artifact list is the pointer directory on the metadata branch, not a
 	// stored manifest: the same pointers the sweep marks and the hook validates.
-	artifacts, _ := metadata.ListReleaseArtifacts(g, t.Name)
+	// The index holds the same set, read from the branch it was built from.
+	artifacts := w.releaseArtifacts(r, m, t.Name)
 	var artifactBytes int64
 	for _, a := range artifacts {
 		artifactBytes += a.Size
@@ -148,11 +165,7 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("artifact")
-	artifacts, err := metadata.ListReleaseArtifacts(g, t.Name)
-	if err != nil {
-		w.serverError(rw, r, "cannot read that release: "+err.Error())
-		return
-	}
+	artifacts := w.releaseArtifacts(r, m, t.Name)
 	var art *metadata.Artifact
 	for i := range artifacts {
 		if artifacts[i].Name == name {

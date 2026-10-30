@@ -130,12 +130,8 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 // home in their own lists; the overview is a map of what is still being worked
 // on. A failed read leaves an empty section rather than failing the README page.
 func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests []overviewEntity) {
-	var numbers map[string]int
 	if w.Index != nil {
 		if err := w.ensureIndex(memo, m); err == nil {
-			if nums, err := w.Index.Numbers(m.ID); err == nil {
-				numbers = nums
-			}
 			if rows, err := w.Index.Issues(m.ID, index.Filter{State: "open"}); err == nil {
 				for _, row := range rows {
 					issues = append(issues, overviewEntity{
@@ -144,6 +140,15 @@ func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests 
 					})
 				}
 			}
+			if rows, err := w.Index.Requests(m.ID, index.RequestFilter{State: "open"}); err == nil {
+				for _, row := range rows {
+					requests = append(requests, overviewEntity{
+						ID: row.ID, Title: row.Title, Author: row.Author,
+						Created: row.Created, Number: row.Number,
+					})
+				}
+			}
+			return newestOverview(issues), newestOverview(requests)
 		}
 	}
 	if list, err := w.requestsAt(memo, m); err == nil {
@@ -151,7 +156,7 @@ func (w *Web) overviewRecent(memo *requestMemo, m *repo.Meta) (issues, requests 
 			if req.Open() {
 				requests = append(requests, overviewEntity{
 					ID: req.ID, Title: req.Title, Author: req.Author,
-					Created: req.Created, Number: numbers[req.ID],
+					Created: req.Created,
 				})
 			}
 		}

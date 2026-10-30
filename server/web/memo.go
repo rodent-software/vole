@@ -174,17 +174,20 @@ func (w *Web) requestsAt(memo *requestMemo, m *repo.Meta) ([]*metadata.Request, 
 	return list, err
 }
 
-// requestAt returns one change request from the request's list. It is the
-// memoised form of metadata.GetRequest, which reads every request to find one.
+// requestAt returns one change request, reading that request's files rather
+// than every request on the branch. It uses the request's resolved metadata
+// commit, so a page that also refreshes the index resolves the ref once.
 func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Request, error) {
-	list, err := w.requestsAt(memo, m)
+	head, err := w.metadataHead(memo, m)
 	if err != nil {
 		return nil, err
 	}
-	for _, req := range list {
-		if req.ID == id {
-			return req, nil
-		}
+	req, found, err := metadata.LoadRequestAt(m.Git(), head, id)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("requests: no request %s", id)
+	if !found {
+		return nil, fmt.Errorf("requests: no request %s", id)
+	}
+	return req, nil
 }
