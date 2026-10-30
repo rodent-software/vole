@@ -9,9 +9,11 @@
 </div>
 
 <form method="get" action="/search" class="filters" role="search">
-  <input name="q" type="search" placeholder="Search issues, changes and comments" aria-label="Search issues, changes and comments" value="{{.Query}}" autofocus>
-  <button type="submit">{{icon "search"}}Search</button>
-  {{if .Query}}<a class="button secondary" href="/search">{{icon "x"}}Clear</a>{{end}}
+  <div class="filters-search">
+    <input name="q" type="search" placeholder="Search issues, changes and comments" aria-label="Search issues, changes and comments" value="{{.Query}}" autofocus>
+    <button type="submit">{{icon "search"}}Search</button>
+    {{if .Query}}<a class="button secondary" href="/search">{{icon "x"}}Clear</a>{{end}}
+  </div>
 </form>
 
 {{if .Results}}

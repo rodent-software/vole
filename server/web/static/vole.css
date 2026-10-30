@@ -599,6 +599,18 @@ label > select { width: 100%; max-width: 34rem; }
   align-items: center;
   gap: 8px;
 }
+/* Every row reads left to right: filters, then search. The search group takes
+   the leftover space, so it sits against the right edge whether the row is one
+   page's chips and two selects or another page's ref pickers. A row with no
+   search puts its clear action in the same slot. */
+.filters-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+/* Inside the row the chips are one group, not a row with its own margins. */
+.filters .chips { margin: 0; }
 .filters input[type="text"],
 .filters input[type="search"] { width: var(--search-w); max-width: 100%; }
 /* A label and its control stay on one line when the filter row wraps. */
@@ -622,6 +634,12 @@ label > select { width: 100%; max-width: 34rem; }
   .filters form { flex-direction: column; align-items: stretch; }
   .filters input[type="text"],
   .filters input[type="search"] { width: 100%; }
+  .filters-search { margin-left: 0; width: 100%; }
+  /* The search stays one line on a phone: a full-width field and its button,
+     not the stacked label/control shape the ref pickers need. */
+  .filters-search form { flex-direction: row; align-items: center; }
+  .filters-search input[type="text"],
+  .filters-search input[type="search"] { flex: 1 1 auto; width: auto; }
   /* A phone stacks the label above its control: a label and an 18rem select
      cannot share a 20rem-wide row without the control overflowing it. */
   .filter-field { flex-direction: column; align-items: stretch; gap: 4px; }

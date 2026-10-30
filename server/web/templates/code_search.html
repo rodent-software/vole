@@ -14,8 +14,10 @@
 
 <form class="filters" method="get" action="/r/{{.Name}}/search" role="search">
   <input type="hidden" name="ref" value="{{.Ref}}">
-  <input type="search" name="q" value="{{.Query}}" placeholder="Search file names and content" aria-label="Search file names and content" autofocus>
-  <button type="submit">{{icon "search"}}Search</button>
+  <div class="filters-search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Search file names and content" aria-label="Search file names and content" autofocus>
+    <button type="submit">{{icon "search"}}Search</button>
+  </div>
 </form>
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
