@@ -7,7 +7,6 @@ head: 707dfd10f309461a77a4a8f73dcce74b07c91fd6
 head_ref: change-request-details
 closes:
   - 01M64KYM5KZW3725GM3RCTSYTW
-  - 01M64NBZVE8JD5TQ32SPBBPBDQ
 created: 2026-10-30T00:32:25Z
 ---
 #78 asked for a change request's linked issues to be a Details section, using the
