@@ -399,6 +399,26 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	if ok, err := s.RecordLogSize("1", "runner-b", 2, 100, now.Add(3*time.Minute)); err != nil || ok {
 		t.Fatalf("a finished run accepted a re-record: %v %v", ok, err)
 	}
+
+	// A list learns whether a log link is live from the same row, not from one
+	// query per run. A run with no log must not inherit its neighbour's flag.
+	if got, err := s.Get("1"); err != nil || !got.HasLog {
+		t.Fatalf("Get HasLog = %v, %v; want true after a log was recorded", got.HasLog, err)
+	}
+	other := run("2", "demo", now.Add(time.Second))
+	other.Job = "lint"
+	if _, err := s.Enqueue(other, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Recent("demo", 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("Recent = %d runs, %v; want 2", len(list), err)
+	}
+	for _, r := range list {
+		if want := r.ID == "1"; r.HasLog != want {
+			t.Fatalf("run %s HasLog = %v, want %v", r.ID, r.HasLog, want)
+		}
+	}
 }
 
 // TestExpiredLeaseIsRequeued is the recovery path: the runner died, so the job goes

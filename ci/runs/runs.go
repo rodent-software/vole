@@ -116,7 +116,17 @@ type Run struct {
 	// Runtime is the container runtime the newest attempt ran in, mirrored from its
 	// record. Empty for records written before the environment was recorded.
 	Runtime string
+	// HasLog says a streamed log exists for at least one attempt. It is a display
+	// hint for lists that would otherwise need a query per row; the run page reads
+	// AttemptLogs when it needs the attempts themselves.
+	HasLog bool
 }
+
+// runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
+// than a stored column so a list of runs stays one query as logs come and go.
+const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
+	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // Duration is the wall-clock time from the first lease to the finish. A queued run
 // has no duration yet; a running one is measured to now so a page can show that it
@@ -1431,18 +1441,15 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) 
 
 // Get returns one run.
 func (s *Store) Get(id string) (*Run, error) {
-	row := s.db.QueryRow(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
-		FROM runs WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT `+runColumns+` FROM runs WHERE id = ?`, id)
 	return scanRun(row)
 }
 
 // ForSHA returns the newest run per (workflow, job) for a commit, so a gate can
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
-	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
-		FROM runs WHERE repo = ? AND sha = ? AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%') ORDER BY created`, repo, sha)
+	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs
+		WHERE repo = ? AND sha = ? AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%') ORDER BY created`, repo, sha)
 	if err != nil {
 		return nil, err
 	}
@@ -1536,9 +1543,8 @@ func (s *Store) HasPending(repo, sha string) (bool, error) {
 
 // Recent returns the newest runs for a repository.
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
-	rows, err := s.db.Query(`SELECT id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
-		artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env
-		FROM runs WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
+	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs
+		WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1575,7 +1581,7 @@ func scanRun(row scannable) (*Run, error) {
 		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if env != "" {

@@ -36,7 +36,7 @@
     <td class="muted">{{.Attempts}}</td>
     <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="muted nowrap" title="queued {{since .Created.Unix}}">{{duration .Wait}}</td>
-    <td>{{if or .LogOID .Log}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
+    <td>{{if .HasLog}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
   </tr>
   {{end}}
   </tbody>

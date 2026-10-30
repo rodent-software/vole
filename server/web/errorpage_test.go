@@ -65,6 +65,23 @@ func TestServerErrorPageIsStyledAndHidesTheDetail(t *testing.T) {
 	}
 }
 
+func TestARenderErrorIsAServerError(t *testing.T) {
+	w := newTestWeb(t)
+	w.Logger = func(string, ...any) {}
+	rw := httptest.NewRecorder()
+	// A template that does not exist fails the way a bad field name does: mid
+	// execution, after html/template has already written whatever came before it.
+	// The reader must get an error page rather than the shortened page.
+	w.render(rw, "no-such-template", nil, http.StatusOK)
+
+	if rw.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rw.Code)
+	}
+	if got := rw.Header().Get("Content-Type"); !strings.Contains(got, "text/plain") {
+		t.Fatalf("content type = %q, want the plain error body rather than a page", got)
+	}
+}
+
 func TestMiddlewareTurnsAPanicIntoTheServerErrorPage(t *testing.T) {
 	w := newTestWeb(t)
 	w.Logger = func(string, ...any) {}

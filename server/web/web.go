@@ -13,6 +13,7 @@
 package web
 
 import (
+	"bytes"
 	"html/template"
 	"net/http"
 	"strings"
@@ -162,13 +163,23 @@ func (w *Web) serverError(rw http.ResponseWriter, r *http.Request, detail string
 }
 
 func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) {
+	// Render into a buffer first. html/template stops at the first execution error
+	// and keeps everything it already wrote, which used to leave a page that looked
+	// complete up to the row that failed and silently dropped the rest. A failed
+	// page is a 500, not a short one.
+	var out bytes.Buffer
+	if err := w.Tmpl.ExecuteTemplate(&out, name, data); err != nil {
+		if w.Logger != nil {
+			w.Logger("render %s: %v", name, err)
+		}
+		http.Error(rw, "This page could not be rendered.", http.StatusInternalServerError)
+		return
+	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if status != 0 {
 		rw.WriteHeader(status)
 	}
-	if err := w.Tmpl.ExecuteTemplate(rw, name, data); err != nil && w.Logger != nil {
-		w.Logger("render %s: %v", name, err)
-	}
+	_, _ = out.WriteTo(rw)
 }
 
 // open resolves a repository for the viewer, answering 404 when it is missing
