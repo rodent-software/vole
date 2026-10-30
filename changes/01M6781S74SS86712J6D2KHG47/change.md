@@ -1,11 +1,15 @@
 ---
 title: "Search issues, changes and comments from one page"
-state: open
+state: merged
 author: keenan
 base: perf/fewer-git-processes
 head: 6b8f84c4f7f29442d737aa8b53fd39605cda4ecd
 head_ref: index/search
 created: 2026-10-30T20:29:34Z
+merged_base: b739915c0941be0f97cef8b96fd28d8f4c4685ae
+merged_head: 6b8f84c4f7f29442d737aa8b53fd39605cda4ecd
+merged_by: keenan
+merged_at: 2026-10-30T21:02:15Z
 ---
 ## Why
 
