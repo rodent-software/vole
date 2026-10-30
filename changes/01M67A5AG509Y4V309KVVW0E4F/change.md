@@ -1,11 +1,15 @@
 ---
 title: "Render issues, changes and the activity feed from the index"
-state: open
+state: merged
 author: keenan
 base: perf/fewer-git-processes
 head: 14b5c648a04090d0e718f5920f6abfc2d14c7274
 head_ref: index/detail-reads
 created: 2026-10-30T21:06:27Z
+merged_base: 6b8f84c4f7f29442d737aa8b53fd39605cda4ecd
+merged_head: 14b5c648a04090d0e718f5920f6abfc2d14c7274
+merged_by: keenan
+merged_at: 2026-10-30T21:23:15Z
 ---
 ## Why
 
