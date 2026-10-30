@@ -224,13 +224,44 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	if raw {
 		// The download is the one place that should carry every byte, so it is
 		// streamed rather than read and written: a 100 MiB asset costs one copy
-		// buffer per request, not 100 MiB of heap.
+		// buffer per request, not 100 MiB of heap. A byte range skips the bytes
+		// before it in the stream (git cannot seek) and copies only the requested
+		// part, so the win is what does not cross the network.
 		h := rw.Header()
 		h.Set("Content-Type", "text/plain; charset=utf-8")
-		h.Set("Content-Length", strconv.FormatInt(stream.Size, 10))
 		// The announced length is part of the contract, so a text blob must not be
 		// re-encoded on the way out; a compressed body has no such length.
 		h.Set("Cache-Control", "no-transform")
+		h.Set("Accept-Ranges", "bytes")
+		br, partial, unsatisfiable := parseByteRange(r.Header.Get("Range"), stream.Size)
+		if unsatisfiable {
+			h.Set("Content-Range", fmt.Sprintf("bytes */%d", stream.Size))
+			rw.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if partial {
+			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", br.start, br.start+br.length-1, stream.Size))
+			h.Set("Content-Length", strconv.FormatInt(br.length, 10))
+			rw.WriteHeader(http.StatusPartialContent)
+			if r.Method == http.MethodHead {
+				return
+			}
+			if br.start > 0 {
+				if _, err := io.CopyN(io.Discard, stream, br.start); err != nil {
+					w.Logger("raw %s %s: skip: %v", m.Name, p, err)
+					return
+				}
+			}
+			if _, err := io.CopyN(rw, stream, br.length); err != nil {
+				// The client hung up mid-download; headers are already out.
+				w.Logger("raw %s %s: %v", m.Name, p, err)
+			}
+			return
+		}
+		h.Set("Content-Length", strconv.FormatInt(stream.Size, 10))
+		if r.Method == http.MethodHead {
+			return
+		}
 		if _, err := io.Copy(rw, stream); err != nil {
 			// The client hung up mid-download; headers are already out.
 			w.Logger("raw %s %s: %v", m.Name, p, err)

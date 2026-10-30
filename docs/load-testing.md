@@ -74,9 +74,9 @@ and git child processes during the run.
   compare changes, not a prediction of a real deployment.
 - A warm cache is not simulated beyond the index build: the first run after a
   restart will be slower.
-- The `raw-range` scenario sends a `Range` header to a route that does not
-  implement it. It is there to measure that the server sends the whole file
-  anyway; the artifact route does answer `206`.
+- The `raw-range` and `artifact-range` scenarios send a `Range` header and expect
+  `206` with only the requested bytes. Before #119 the raw route answered `200`
+  with the whole file, which is why the scenario exists.
 
 ## Adding a scenario
 
