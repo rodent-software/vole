@@ -1,6 +1,6 @@
 ---
 title: "Serve the repository overview from stored summaries"
-state: open
+state: merged
 author: keenan
 base: main
 head: 2a8f7cef47240564179a45126863d1ccd8d9d362
@@ -8,6 +8,10 @@ head_ref: index/overview-summaries
 closes:
   - 01M67JGF9016T115HP8D0A6C8C
 created: 2026-10-30T23:32:29Z
+merged_base: 8dc56e4e258dd56e2c20776f80d61dbed4993f31
+merged_head: 2a8f7cef47240564179a45126863d1ccd8d9d362
+merged_by: keenan
+merged_at: 2026-10-30T23:40:42Z
 ---
 ## Why
 

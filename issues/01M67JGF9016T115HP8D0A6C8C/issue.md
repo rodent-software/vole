@@ -1,6 +1,6 @@
 ---
 title: "P2: Serve the repository overview from stored summaries"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T23:32:21Z
 labels:
