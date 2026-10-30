@@ -1,6 +1,6 @@
 ---
 title: "P2: Add a load-test harness that runs against a real instance"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:02Z
 labels:

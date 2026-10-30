@@ -1,6 +1,6 @@
 ---
 title: "Add a load harness behind the load tag"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1dfa8cbdeda03c48ba58c2a48ea8b7157f8f9468
@@ -9,6 +9,10 @@ closes:
   - 01M66T3WB590EK3TWD2MWJ2M20
   - 01M66T3X28YGHBPET2MK87HNH5
 created: 2026-10-30T21:29:25Z
+merged_base: 14b5c648a04090d0e718f5920f6abfc2d14c7274
+merged_head: 1dfa8cbdeda03c48ba58c2a48ea8b7157f8f9468
+merged_by: keenan
+merged_at: 2026-10-30T21:52:46Z
 ---
 ## Why
 

@@ -1,6 +1,6 @@
 ---
 title: "P2: Load the anonymous read path"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:03Z
 labels:
