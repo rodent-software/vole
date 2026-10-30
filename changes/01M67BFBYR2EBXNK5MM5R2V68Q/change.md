@@ -3,7 +3,7 @@ title: "Add a load harness behind the load tag"
 state: open
 author: keenan
 base: perf/fewer-git-processes
-head: 0448a9783b69753a26bd7478e9eb70c510a8e487
+head: 1dfa8cbdeda03c48ba58c2a48ea8b7157f8f9468
 head_ref: load/harness
 closes:
   - 01M66T3WB590EK3TWD2MWJ2M20
