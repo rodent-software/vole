@@ -217,7 +217,7 @@ func insertRequest(tx execer, repoID string, req *metadata.Request) error {
 			return err
 		}
 	}
-	return nil
+	return indexDocument(tx, repoID, KindRequest, req.ID, "", req.Title, req.Author, req.Description)
 }
 
 // deleteRequest removes one request's rows. Approvals and closes of a request
@@ -234,7 +234,7 @@ func deleteRequest(tx execer, repoID, id string) error {
 			return err
 		}
 	}
-	return nil
+	return deleteDocuments(tx, repoID, KindRequest, id)
 }
 
 // unixOrZero keeps an absent timestamp as 0 rather than the Unix time of the

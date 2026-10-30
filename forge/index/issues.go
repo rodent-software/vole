@@ -37,7 +37,7 @@ func insertIssue(tx execer, repoID string, iss *metadata.Issue) error {
 			return err
 		}
 	}
-	return nil
+	return indexDocument(tx, repoID, KindIssue, iss.ID, "", iss.Title, iss.Author, iss.Description)
 }
 
 // deleteIssue removes one issue's rows without touching its number. A number is
@@ -53,7 +53,7 @@ func deleteIssue(tx execer, repoID, id string) error {
 			return err
 		}
 	}
-	return nil
+	return deleteDocuments(tx, repoID, KindIssue, id)
 }
 
 func insertNumber(tx execer, repoID string, number int, kind, id string) error {

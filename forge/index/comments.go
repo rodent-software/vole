@@ -22,10 +22,17 @@ const (
 // replaceComments replaces one entity's comments. Deleting before inserting is
 // what makes an edit or a deletion visible; the caller has already replaced the
 // entity's own row in the same transaction.
-func replaceComments(tx execer, repoID, kind, parent string, comments []metadata.Comment) error {
+func replaceComments(tx execer, repoID, kind, parent, title string, comments []metadata.Comment) error {
 	if _, err := tx.Exec(
 		`DELETE FROM comments WHERE repo_id=? AND kind=? AND parent=?`,
 		repoID, kind, parent); err != nil {
+		return err
+	}
+	// The search rows for the thread go with the thread, so an edited or deleted
+	// comment cannot survive in a query.
+	if _, err := tx.Exec(
+		`DELETE FROM search WHERE repo_id=? AND kind=? AND parent_id=?`,
+		repoID, commentKindFor(kind), parent); err != nil {
 		return err
 	}
 	for i := range comments {
@@ -45,6 +52,11 @@ func replaceComments(tx execer, repoID, kind, parent string, comments []metadata
 			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			repoID, kind, parent, c.ID, c.Author, unixOrZero(c.Created), c.Body,
 			c.ReplyTo, deleted, path, side, line, blob); err != nil {
+			return err
+		}
+		// The title is the parent's, so a result row can say what the comment is
+		// on without a second read; a tombstone keeps no searchable body.
+		if err := indexDocument(tx, repoID, commentKindFor(kind), c.ID, parent, title, c.Author, c.Body); err != nil {
 			return err
 		}
 	}

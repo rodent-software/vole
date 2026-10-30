@@ -176,6 +176,22 @@ CREATE TABLE IF NOT EXISTS artifacts (
   oid     TEXT NOT NULL,
   size    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, tag, name)
+);
+
+-- search is the universal search surface: one row for every issue, change
+-- request and comment, with the text FTS5 tokenizes. The first four columns are
+-- UNINDEXED because they identify the result rather than match it; title and
+-- body are what a query looks at. The build must include SQLite's FTS5 module
+-- (see README.md), or Open fails here with that reason.
+CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
+  repo_id   UNINDEXED,
+  kind      UNINDEXED,
+  entity_id UNINDEXED,
+  parent_id UNINDEXED,
+  title,
+  body,
+  author    UNINDEXED,
+  tokenize = 'unicode61 remove_diacritics 2'
 );`); err != nil {
 		db.Close()
 		return nil, err
@@ -192,7 +208,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 4
+const schemaVersion = 5
 
 func (s *Store) migrate() error {
 	var v int
@@ -212,6 +228,7 @@ DELETE FROM request_closes;
 DELETE FROM request_approvals;
 DELETE FROM comments;
 DELETE FROM artifacts;
+DELETE FROM search;
 UPDATE repos SET issues_sha = '';`); err != nil {
 		return err
 	}
@@ -256,7 +273,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	// longer exists must not survive it.
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
-		"request_approvals", "comments", "artifacts", "entity_numbers",
+		"request_approvals", "comments", "artifacts", "search", "entity_numbers",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return 0, err

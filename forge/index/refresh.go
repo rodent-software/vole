@@ -106,7 +106,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := insertIssue(tx, m.ID, iss); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {
 			return err
 		}
 	}
@@ -114,7 +114,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := insertRequest(tx, m.ID, req); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
 	}
@@ -212,7 +212,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := insertIssue(tx, m.ID, iss); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {
 			return err
 		}
 	}
@@ -231,7 +231,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := insertRequest(tx, m.ID, req); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
 	}
