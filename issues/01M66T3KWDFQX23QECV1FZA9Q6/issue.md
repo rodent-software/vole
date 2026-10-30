@@ -1,6 +1,6 @@
 ---
 title: "P2: Publish a software bill of materials with each release"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:25:54Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Publish a bill of materials with each release"
-state: open
+state: merged
 author: keenan
 base: main
 head: 122a697b5045b301622783515fb85b1e6508b36d
@@ -8,6 +8,10 @@ head_ref: sbom-per-release
 closes:
   - 01M66T3KWDFQX23QECV1FZA9Q6
 created: 2026-10-30T16:56:51Z
+merged_base: 95425af7072b041bff198499b9285ee2582283bc
+merged_head: 122a697b5045b301622783515fb85b1e6508b36d
+merged_by: keenan
+merged_at: 2026-10-30T17:27:33Z
 ---
 Closes #93.
 
