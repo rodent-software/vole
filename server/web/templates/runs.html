@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Runs</h1>
-    <p class="page-sub">{{.Total}} recent run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
+    <p class="page-sub">{{.Total}} run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
   </div>
   <div class="page-head-actions">
     <a class="button secondary" href="/r/{{.Name}}/workflows">{{icon "list"}}Workflows</a>
@@ -42,8 +42,9 @@
   </tbody>
 </table>
 </div>
+{{template "pager" .Pager}}
 {{else if .State}}
-<p class="muted">No {{.State}} runs in the last {{.Total}}.</p>
+<p class="muted">No {{.State}} runs.</p>
 {{else}}
 <p class="muted">No runs yet. Add a workflow under <code>.vole/workflows/</code> and push a branch.</p>
 {{end}}

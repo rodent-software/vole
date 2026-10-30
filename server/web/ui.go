@@ -81,7 +81,7 @@ func crumbs(p string) []crumb {
 	return out
 }
 
-// listPageSize is how many rows one page of an issue or change-request list
+// listPageSize is how many rows one page of an issue, change-request, or run list
 // shows. The instance activity feed has its own, larger, page size (home.go).
 const listPageSize = 25
 

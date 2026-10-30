@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -365,9 +366,9 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
 }
 
-// RunsPage lists a repository's recent jobs. It is the history a run page cannot
-// give you: the queue row is the only place a build that never produced a
-// record is visible, so the list includes queued and running work too.
+// RunsPage lists a repository's jobs, newest first and paged. It is the history a
+// run page cannot give you: the queue row is the only place a build that never
+// produced a record is visible, so the list includes queued and running work too.
 func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -377,29 +378,32 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	all, err := w.Runs.Recent(m.Name, 100)
+	counts, err := w.Runs.StatusCounts(m.Name)
 	if err != nil {
 		w.Logger("runs page %s: %v", m.Name, err)
 		w.serverError(rw, r, "cannot read the queue: "+err.Error())
 		return
 	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
 	state := r.URL.Query().Get("state")
-	var shown []*runs.Run
-	var counts struct{ Success, Failed, Running, Queued int }
-	for _, run := range all {
-		switch run.Status {
-		case runs.StatusSuccess:
-			counts.Success++
-		case runs.StatusFailed:
-			counts.Failed++
-		case runs.StatusRunning:
-			counts.Running++
-		case runs.StatusQueued:
-			counts.Queued++
-		}
-		if state == "" || run.Status == state {
-			shown = append(shown, run)
-		}
+	filtered := total
+	if state != "" {
+		filtered = counts[state]
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pg := newPager(filtered, listPageSize, page, func(n int) string {
+		return runListURL(m.Name, state, n)
+	})
+	pg.Label = "Run pages"
+	from, to := pg.rows()
+	shown, err := w.Runs.RecentPage(m.Name, state, to-from, from)
+	if err != nil {
+		w.Logger("runs page %s: %v", m.Name, err)
+		w.serverError(rw, r, "cannot read the queue: "+err.Error())
+		return
 	}
 	w.render(rw, "runs", struct {
 		Page
@@ -411,9 +415,27 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 		Running int
 		Queued  int
 		Total   int
+		Pager   pager
 	}{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
-		Success: counts.Success, Failed: counts.Failed, Running: counts.Running,
-		Queued: counts.Queued, Total: len(all),
+		Success: counts[runs.StatusSuccess], Failed: counts[runs.StatusFailed],
+		Running: counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
+		Total: total, Pager: pg,
 	}, 0)
+}
+
+// runListURL keeps the status filter on every page link, so paging never widens
+// the list back to every status.
+func runListURL(name, state string, page int) string {
+	v := url.Values{}
+	if state != "" {
+		v.Set("state", state)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	if q := v.Encode(); q != "" {
+		return "/r/" + name + "/runs?" + q
+	}
+	return "/r/" + name + "/runs"
 }

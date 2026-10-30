@@ -1560,6 +1560,58 @@ func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	return out, rows.Err()
 }
 
+// RecentPage returns one page of a repository's runs, newest first. status filters
+// to one value when it is not empty. A list page counts the rows first, so this
+// query takes the offset the pager already calculated instead of a limit alone.
+func (s *Store) RecentPage(repo, status string, limit, offset int) ([]*Run, error) {
+	if limit < 1 {
+		return nil, nil
+	}
+	query := `SELECT ` + runColumns + ` FROM runs WHERE repo = ?`
+	args := []any{repo}
+	if status != "" {
+		query += ` AND status = ?`
+		args = append(args, status)
+	}
+	query += ` ORDER BY created DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// StatusCounts groups a repository's runs by status. The page sums the values for
+// the unfiltered total, so one query feeds every chip and the pager. A status with
+// no runs is absent; a caller treats a missing key as zero.
+func (s *Store) StatusCounts(repo string) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT status, COUNT(*) FROM runs WHERE repo = ? GROUP BY status`, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var status string
+		var n int
+		if err := rows.Scan(&status, &n); err != nil {
+			return nil, err
+		}
+		out[status] = n
+	}
+	return out, rows.Err()
+}
+
 type scannable interface{ Scan(...any) error }
 
 // Held reports whether owner still has the lease for id. A finish from a runner

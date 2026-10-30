@@ -251,6 +251,75 @@ func TestEnqueueIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestRecentPageAndStatusCounts: the runs page counts once for its chips and
+// pager, then reads only the rows on the page it shows. A status filter must
+// apply to both the count and the page, or the pager would promise rows that the
+// query never returns.
+func TestRecentPageAndStatusCounts(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	base := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
+	ids := []string{"1", "2", "3"}
+	jobs := []string{"build", "lint", "docs"}
+	for i, id := range ids {
+		r := run(id, "demo", base.Add(time.Duration(i)*time.Second))
+		r.Job = jobs[i]
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease := func(exit int, at time.Duration) *Run {
+		r, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, base.Add(at))
+		if err != nil || r == nil {
+			t.Fatalf("lease: %v %v", r, err)
+		}
+		if _, err := s.Finish(r.ID, "runner-a", exit, base.Add(at+time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	lease(0, time.Minute)
+	failed := lease(1, 2*time.Minute)
+
+	counts, err := s.StatusCounts("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{StatusSuccess: 1, StatusFailed: 1, StatusQueued: 1}
+	if len(counts) != len(want) {
+		t.Fatalf("status counts = %v, want %v", counts, want)
+	}
+	for status, n := range want {
+		if counts[status] != n {
+			t.Fatalf("status counts = %v, want %v", counts, want)
+		}
+	}
+
+	page, err := s.RecentPage("demo", "", 2, 0)
+	if err != nil || len(page) != 2 || page[0].ID != "3" || page[1].ID != "2" {
+		t.Fatalf("first page = %v, %v; want 3 then 2", pageIDs(page), err)
+	}
+	page, err = s.RecentPage("demo", "", 2, 2)
+	if err != nil || len(page) != 1 || page[0].ID != "1" {
+		t.Fatalf("second page = %v, %v; want only 1", pageIDs(page), err)
+	}
+	page, err = s.RecentPage("demo", StatusFailed, 10, 0)
+	if err != nil || len(page) != 1 || page[0].ID != failed.ID {
+		t.Fatalf("failed page = %v, %v; want %s", pageIDs(page), err, failed.ID)
+	}
+	if page, err := s.RecentPage("demo", "", 0, 0); err != nil || len(page) != 0 {
+		t.Fatalf("empty page = %v, %v; want no rows", pageIDs(page), err)
+	}
+}
+
+func pageIDs(page []*Run) []string {
+	ids := make([]string, len(page))
+	for i, r := range page {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
 func TestLeaseHandsOutEachJobOnce(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
