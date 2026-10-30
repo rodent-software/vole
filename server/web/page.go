@@ -63,6 +63,8 @@ func pageSection(path string) string {
 		return "repos"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"
+	case path == "/search":
+		return "search"
 	case path == "/users" || strings.HasPrefix(path, "/users/"):
 		return "users"
 	case strings.HasPrefix(path, "/account"):

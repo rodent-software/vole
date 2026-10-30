@@ -44,6 +44,7 @@ func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
 	mux.HandleFunc("GET /activity", w.InstanceActivity)
+	mux.HandleFunc("GET /search", w.Search)
 	mux.HandleFunc("GET /status", w.StatusPage)
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")

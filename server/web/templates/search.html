@@ -1,0 +1,52 @@
+{{define "search"}}
+{{template "header" .}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Search</h1>
+    <p class="page-sub">Issues, change requests and comments in the repositories you can read.</p>
+  </div>
+</div>
+
+<form method="get" action="/search" class="filters" role="search">
+  <input name="q" type="search" placeholder="Search issues, changes and comments" aria-label="Search issues, changes and comments" value="{{.Query}}" autofocus>
+  <button type="submit">{{icon "search"}}Search</button>
+  {{if .Query}}<a class="button secondary" href="/search">{{icon "x"}}Clear</a>{{end}}
+</form>
+
+{{if .Results}}
+<div class="panel">
+  <table class="change-list">
+    <thead>
+      <tr><th>Result</th><th>Where</th><th>Author</th></tr>
+    </thead>
+    <tbody>
+    {{range .Results}}
+    <tr>
+      <td>
+        <a class="row-title" href="{{.URL}}">{{.Title}}</a>
+        {{if .Snippet}}<p class="search-snippet">{{.Snippet}}</p>{{end}}
+      </td>
+      <td class="muted nowrap">{{.KindLabel}} · <a href="/r/{{.Repo}}">{{.Repo}}</a>{{if .Number}} · <span class="sha">{{num .Number}}</span>{{end}}</td>
+      <td class="muted nowrap">{{who .Author}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Limited}}<p class="muted">Showing the first results. Add a word to narrow the search.</p>{{end}}
+{{else if .Query}}
+<div class="empty-state">
+  <p>Nothing matches “{{.Query}}”.</p>
+  <p class="muted">Search looks at issue titles and bodies, change titles and bodies, and comments. Private repositories you cannot read are not included.</p>
+  <a href="/search">Clear the search</a>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>Search issues, changes and comments across the instance.</p>
+  <p class="muted">Type a word, a <code>#42</code> number, or the start of an id.</p>
+</div>
+{{end}}
+
+{{template "footer" .}}
+{{end}}
