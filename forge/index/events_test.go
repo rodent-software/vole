@@ -304,3 +304,35 @@ func TestEventsOrderAcrossRepositories(t *testing.T) {
 		t.Fatalf("second page = %+v, %v", page, err)
 	}
 }
+
+func TestLastEventTimesIsPerRepository(t *testing.T) {
+	t.Parallel()
+	s, m, g := incrementalRepo(t)
+	other, og := newSecondRepo(t, s, "other")
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	createIndexedIssue(t, g, "demo old", now, nil, nil)
+	createIndexedIssue(t, g, "demo new", now.Add(5*time.Minute), nil, nil)
+	iss, err := metadata.NewIssue("other", "body", "keenan", nil, nil, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(og, iss, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(other); err != nil {
+		t.Fatal(err)
+	}
+	times, err := s.LastEventTimes([]string{m.ID, other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !times[m.ID].Equal(now.Add(5 * time.Minute)) {
+		t.Fatalf("demo last event = %s, want %s", times[m.ID], now.Add(5*time.Minute))
+	}
+	if !times[other.ID].Equal(now.Add(time.Minute)) {
+		t.Fatalf("other last event = %s, want %s", times[other.ID], now.Add(time.Minute))
+	}
+}

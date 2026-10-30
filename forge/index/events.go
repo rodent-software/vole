@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
@@ -366,4 +367,66 @@ func questionMarks(n int) string {
 		return ""
 	}
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// LastEventTimes returns the newest event time per repository. It is the card's
+// "updated" time, read for a whole page of cards in one grouped query rather
+// than one query per card.
+func (s *Store) LastEventTimes(repoIDs []string) (map[string]time.Time, error) {
+	if len(repoIDs) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(repoIDs))
+	for _, id := range repoIDs {
+		args = append(args, id)
+	}
+	rows, err := s.db.Query(
+		`SELECT repo_id, MAX(at) FROM events WHERE repo_id IN (`+questionMarks(len(repoIDs))+`)
+		 GROUP BY repo_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = time.Unix(at, 0).UTC()
+	}
+	return out, rows.Err()
+}
+
+// LastReleases returns the newest release event's tag name per repository, for a
+// card's release chip. It reads the same rows the feed does rather than listing
+// tags from git again.
+func (s *Store) LastReleases(repoIDs []string) (map[string]string, error) {
+	if len(repoIDs) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(repoIDs))
+	for _, id := range repoIDs {
+		args = append(args, id)
+	}
+	rows, err := s.db.Query(
+		`SELECT repo_id, title FROM events
+		 WHERE kind='release' AND repo_id IN (`+questionMarks(len(repoIDs))+`)
+		 ORDER BY at DESC, id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var repoID, name string
+		if err := rows.Scan(&repoID, &name); err != nil {
+			return nil, err
+		}
+		if _, ok := out[repoID]; !ok {
+			out[repoID] = name
+		}
+	}
+	return out, rows.Err()
 }

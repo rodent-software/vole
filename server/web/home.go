@@ -96,7 +96,15 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var events []activityEvent
-	data.Cards, events = w.repoCards(memoOf(r), entries)
+	memo := memoOf(r)
+	if w.Index != nil {
+		data.Cards = w.repoCards(memo, entries)
+		events = w.homeEvents(memo, entries)
+	} else {
+		// A Web without an index (a test, or a CLI-shaped Web) builds the cards
+		// and the rail from git, as every page used to.
+		data.Cards, events = w.repoCardsFromGit(memo, entries)
+	}
 	if query != "" {
 		sort.SliceStable(data.Cards, func(i, j int) bool { return data.Cards[i].Name < data.Cards[j].Name })
 	} else {
@@ -167,7 +175,9 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	needle := strings.ToLower(strings.TrimSpace(query))
 	var visible []index.Entry
 	for _, e := range entries {
-		m, err := w.repo(memoOf(r), e.Name)
+		// Meta rather than Open: visibility needs the id and the ACL, not the
+		// default branch, so do not spend a git call per repository on it.
+		m, err := w.Repos.Meta(e.Name)
 		if err != nil {
 			continue
 		}
@@ -184,10 +194,112 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	return visible, nil
 }
 
-// repoCards reads each repository once and returns its card plus its events with
-// the repository named on them. It replaces the separate card and feed passes so
-// the landing page does not walk each repository twice.
-func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) ([]repoCard, []activityEvent) {
+// repoSummary is the card's data: the counts the index knows and the history the
+// card shows. The rail's events are a separate query, so building a card does not
+// walk the repository's issues and comments.
+type repoSummary struct {
+	LastCommit  *git.Commit
+	OpenIssues  int
+	OpenChanges int
+}
+
+func (w *Web) repoSummary(memo *requestMemo, m *repo.Meta) repoSummary {
+	var s repoSummary
+	if err := w.ensureIndex(memo, m); err == nil {
+		s.OpenIssues, _ = w.Index.IssueCount(m.ID, "open")
+		s.OpenChanges, _ = w.Index.RequestCount(m.ID, "open")
+	}
+	g := m.Git()
+	if commit, _ := g.RevParse(m.DefaultBranch); commit != "" {
+		if commits, err := g.Log(commit, 1); err == nil && len(commits) > 0 {
+			s.LastCommit = &commits[0]
+		}
+	}
+	return s
+}
+
+// repoCards builds one card per repository from the index and the repository's
+// head. The newest event time comes from the events table for the whole page in
+// one grouped query.
+func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) []repoCard {
+	type item struct {
+		entry index.Entry
+		meta  *repo.Meta
+		sum   repoSummary
+	}
+	items := make([]item, 0, len(entries))
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		m, err := w.repo(memo, e.Name)
+		if err != nil {
+			continue
+		}
+		items = append(items, item{entry: e, meta: m, sum: w.repoSummary(memo, m)})
+		ids = append(ids, e.ID)
+	}
+	updated, _ := w.Index.LastEventTimes(ids)
+	releases, _ := w.Index.LastReleases(ids)
+	cards := make([]repoCard, 0, len(items))
+	for _, it := range items {
+		card := repoCard{
+			Name: it.entry.Name, Description: it.entry.Description, Branch: it.meta.DefaultBranch,
+			Private: true, Commit: it.sum.LastCommit,
+			OpenIssues: it.sum.OpenIssues, OpenChanges: it.sum.OpenChanges,
+		}
+		if name, ok := releases[it.entry.ID]; ok {
+			card.LastTag = &git.Tag{Name: name}
+		}
+		if it.sum.LastCommit != nil {
+			if tree, err := it.meta.Git().LsTreeR(it.sum.LastCommit.SHA); err == nil {
+				card.Language, card.LangClass = topLanguage(tree)
+			}
+		}
+		// Visibility is the same ACL rule the repository header uses, so the
+		// lock/globe on a card cannot disagree with whether an anonymous clone
+		// works.
+		if acl, err := it.meta.ACL(); err == nil {
+			card.Private = !acl.Can("", access.Read)
+		}
+		if t, ok := updated[it.entry.ID]; ok {
+			card.Updated = t
+		} else if it.sum.LastCommit != nil {
+			card.Updated = time.Unix(it.sum.LastCommit.When, 0).UTC()
+		}
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+// homeEvents is the landing page rail: the newest events across every visible
+// repository, one events-table query, bounded to what fits in the rail.
+func (w *Web) homeEvents(memo *requestMemo, entries []index.Entry) []activityEvent {
+	repoIDs := make([]string, 0, len(entries))
+	names := make(map[string]string, len(entries))
+	for _, e := range entries {
+		m, err := w.Repos.Meta(e.Name)
+		if err != nil {
+			continue
+		}
+		if err := w.ensureIndex(memo, m); err != nil {
+			continue
+		}
+		repoIDs = append(repoIDs, e.ID)
+		names[e.ID] = e.Name
+	}
+	rows, err := w.Index.Events(repoIDs, "", "", "", homeEventLimit, 0)
+	if err != nil {
+		return nil
+	}
+	out := make([]activityEvent, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, w.activityEventFromRow(row, names[row.RepoID], true))
+	}
+	return out
+}
+
+// repoCardsFromGit is the fallback for a Web without an index: one pass per
+// repository builds the card and its events from git.
+func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry) ([]repoCard, []activityEvent) {
 	cards := make([]repoCard, 0, len(entries))
 	var events []activityEvent
 	for _, e := range entries {
@@ -206,9 +318,6 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) ([]repoCard, [
 				card.Language, card.LangClass = topLanguage(tree)
 			}
 		}
-		// Visibility is the same ACL rule the repository header uses, so the
-		// lock/globe on a card cannot disagree with whether an anonymous clone
-		// works.
 		if acl, err := m.ACL(); err == nil {
 			card.Private = !acl.Can("", access.Read)
 		}

@@ -5,11 +5,14 @@ package server_test
 // about the work rather than the log.
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rodent-software/vole/forge/config"
+	"github.com/rodent-software/vole/metadata"
 )
 
 func TestHomeIsALandingPage(t *testing.T) {
@@ -217,5 +220,32 @@ func TestHomeCardShowsTopLanguage(t *testing.T) {
 	_, body := f.get("/")
 	if !strings.Contains(body, `class="lang-dot lang-go"`) || !strings.Contains(body, `class="repo-lang"`) {
 		t.Fatalf("home card has no top-language marker:\n%s", body)
+	}
+}
+
+// TestHomeRailShowsTheNewestEventsAcrossRepositories pins the rail to the events
+// table: the newest events, bounded to what fits, with no per-repository walk of
+// the whole feed.
+func TestHomeRailShowsTheNewestEventsAcrossRepositories(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	m := mustRepo(t, f)
+	base := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 12; i++ {
+		iss, err := metadata.NewIssue(fmt.Sprintf("rail %02d", i), "body\n", "keenan", nil, nil, base.Add(time.Duration(i)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := metadata.CreateIssue(m.Git(), iss, "keenan"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := f.get("/")
+	if n := strings.Count(body, `class="activity-event"`); n != 10 {
+		t.Fatalf("the rail shows %d events, want %d", n, 10)
+	}
+	if !strings.Contains(body, "rail 11") || strings.Contains(body, "rail 00") {
+		t.Fatalf("the rail is not the newest events:\n%s", body)
 	}
 }
