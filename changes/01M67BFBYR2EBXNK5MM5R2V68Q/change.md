@@ -7,6 +7,7 @@ head: 1dfa8cbdeda03c48ba58c2a48ea8b7157f8f9468
 head_ref: load/harness
 closes:
   - 01M66T3WB590EK3TWD2MWJ2M20
+  - 01M66T3X28YGHBPET2MK87HNH5
 created: 2026-10-30T21:29:25Z
 ---
 ## Why
