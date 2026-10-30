@@ -3,7 +3,7 @@ author: keenan
 created: 2026-10-30T16:26:19Z
 reply_to: ""
 ---
-This issue is now a tracking issue. Its seven bullets became thirteen issues that
+This issue is now a tracking issue. Its seven bullets became fourteen issues that
 each fit in one change request, filed in dependency order.
 
 **Supply chain**
@@ -31,7 +31,11 @@ each fit in one change request, filed in dependency order.
 - #104 P2: Run a restore-from-backup drill and record it
 - #105 P2: Write the incident response runbook
 
-Two notes on the split:
+**Outside a change request**
+
+- #106 P2: Commission an external review of runner isolation and the browser sign-in flow
+
+Four notes on the split:
 
 - The fuzzers are three issues, not one, because each is a separate parser family
   with its own assertions, and each lands as its own change request. They stay
@@ -40,16 +44,13 @@ Two notes on the split:
 - The load work is one harness (#99) and three users of it. The harness is the
   change request that has to be right; the others add scenarios and record
   numbers, and both read-path and soak numbers are what #1's definition of done
-  asks for.
-
-The one bullet that does not fit a change request is the external review of runner
-isolation and the WebAuthn/session flow. It is an engagement rather than a code
-change, so it stays on this issue: it is done when the report is triaged into
-issues, not when a branch lands.
-
-The three bullets about alerts are now one issue (#103) that emits the events and
-documents the alerts together, because the field names and the alert table have to
-agree, and splitting them is how they drift.
+  asked for. #1 is now closed and those two lines belong here.
+- The three bullets about alerts are one issue (#103) that emits the events and
+  documents the alerts together, because the field names and the alert table have
+  to agree, and splitting them is how they drift.
+- The external review does not fit a change request, so it is #106 rather than a
+  line on this issue. It closes on triage of the report, which gives this issue a
+  reachable end: when the last child closes, close this one.
 
 Suggested order: #93 and #95 first (the release workflow is already the place
 both touch), then the fuzzers while they are cheap, then #99 as the larger piece,
