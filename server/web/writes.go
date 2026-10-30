@@ -59,9 +59,6 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.create", ctx.Name, m.Name, iss.ID)
-	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: issue %s left the metadata tree invalid: %v", iss.ID, problems)
-	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+iss.ID, http.StatusSeeOther)
 }
 
@@ -102,9 +99,6 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.labels", ctx.Name, m.Name, id+" "+strings.Join(labels, ","))
-	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: issue labels %s left the metadata tree invalid: %v", id, problems)
-	}
 	if htmxRequest(r) {
 		if updated == nil {
 			updated = iss
@@ -157,9 +151,6 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.assignees", ctx.Name, m.Name, id+" "+strings.Join(assignees, ","))
-	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: issue assignees %s left the metadata tree invalid: %v", id, problems)
-	}
 	if htmxRequest(r) {
 		if updated == nil {
 			updated = iss
@@ -334,9 +325,6 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.state", ctx.Name, m.Name, id+" "+state)
-	if problems := metadata.ValidateIssues(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: issue state %s left the metadata tree invalid: %v", id, problems)
-	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
 

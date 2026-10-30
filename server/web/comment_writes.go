@@ -41,7 +41,8 @@ type commentTopic struct {
 	// has no diff to point into).
 	anchorFor func(path string, line int, side string) (*metadata.Anchor, error)
 	// validate re-checks the metadata branch after a write. Problems are logged,
-	// never shown to the browser.
+	// never shown to the browser. It is nil on a surface whose writer already
+	// validated everything it wrote.
 	validate func() []string
 	// The audit actions, one per write.
 	auditAdd, auditEdit, auditRemove string
@@ -94,7 +95,6 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 			_, err := metadata.DeleteIssueComment(m.Git(), id, commentID, author)
 			return err
 		},
-		validate:    func() []string { return metadata.ValidateIssues(m.Git(), metadata.Ref) },
 		auditAdd:    "web.issue.comment",
 		auditEdit:   "web.issue.comment.edit",
 		auditRemove: "web.issue.comment.delete",
@@ -340,8 +340,10 @@ func commentAuditDetail(topicID, commentID, author, actor string) string {
 // a plain form post.
 func (w *Web) finishComment(rw http.ResponseWriter, r *http.Request, ctx *writeContext, t *commentTopic, action, subject, detail, next string) {
 	w.audit(action, ctx.Name, subject, detail)
-	if problems := t.validate(); len(problems) > 0 {
-		w.Logger("web: comment write left the metadata tree invalid: %v", problems)
+	if t.validate != nil {
+		if problems := t.validate(); len(problems) > 0 {
+			w.Logger("web: comment write left the metadata tree invalid: %v", problems)
+		}
 	}
 	if !htmxRequest(r) {
 		http.Redirect(rw, r, next, http.StatusSeeOther)

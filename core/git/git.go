@@ -856,7 +856,19 @@ func (r *Repo) DiffNameStatus(from, to string) ([]string, error) {
 // as a write, or a check that only looks at additions can be walked past by
 // editing a file that already exists.
 func (r *Repo) DiffStatus(old, new string) (map[string]string, error) {
-	out, errs, err := r.run(nil, "diff-tree", "-r", "--no-commit-id", "--name-status", old, new)
+	return r.DiffStatusPaths(old, new)
+}
+
+// DiffStatusPaths is DiffStatus limited to the given pathspecs. An incremental
+// refresh only cares about the subtrees it indexes, so a range that also carries
+// unrelated changes does not scan them.
+func (r *Repo) DiffStatusPaths(old, new string, pathspecs ...string) (map[string]string, error) {
+	args := []string{"diff-tree", "-r", "--no-commit-id", "--name-status", old, new}
+	if len(pathspecs) > 0 {
+		args = append(args, "--")
+		args = append(args, pathspecs...)
+	}
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
 		return nil, fmt.Errorf("diff-tree %s..%s: %w: %s", old, new, err, errs)
 	}

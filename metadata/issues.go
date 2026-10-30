@@ -149,6 +149,37 @@ func LoadIssues(g *git.Repo, ref string) ([]*Issue, error) {
 	return ParseIssues(contents)
 }
 
+// LoadIssueAt reads one issue and its comments at ref, without reading the rest
+// of the tree. The bool separates "no issue with that id" from a read error, so
+// an incremental refresh can delete the rows for an issue that is gone.
+func LoadIssueAt(g *git.Repo, ref, id string) (*Issue, bool, error) {
+	if !voleid.Valid(id) {
+		return nil, false, nil
+	}
+	commit, err := g.RevParse(ref)
+	if err != nil {
+		return nil, false, err
+	}
+	if commit == "" {
+		return nil, false, nil
+	}
+	contents, err := readMetadata(g, commit, IssuesDir+"/"+id)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(contents) == 0 {
+		return nil, false, nil
+	}
+	list, err := ParseIssues(contents)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(list) == 0 {
+		return nil, false, nil
+	}
+	return list[0], true, nil
+}
+
 // Parse turns a path -> content map into issues, validating the tree.
 func ParseIssues(contents map[string]string) ([]*Issue, error) {
 	var problems []string
@@ -480,6 +511,17 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 // the validator cannot disagree about the shape.
 func IssueCommentPath(issueID, commentID string) string {
 	return fmt.Sprintf("%s/%s/%s/%s.md", IssuesDir, issueID, commentsDir, commentID)
+}
+
+// IssueIDFromPath returns the issue a file under issues/ belongs to. It matches
+// only the files the format defines, so a stray path is not mistaken for an
+// issue an incremental refresh should reload.
+func IssueIDFromPath(path string) (string, bool) {
+	m := issuePathRE.FindStringSubmatch(path)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // IsCommentPath reports whether path is a comment file rather than an issue file.
