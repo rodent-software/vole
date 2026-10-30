@@ -37,7 +37,7 @@ forge is probably a better fit.
 ## Quick start
 
 ```sh
-go build -tags libsqlite3 -o vole ./cmd/vole
+go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
 
 ./vole admin init --dir .                       # create config and data/users.db
 ./vole admin account create you --key ~/.ssh/id_ed25519.pub
@@ -100,7 +100,7 @@ Full index: [docs/README.md](docs/README.md).
 ## Development
 
 ```sh
-go test ./...
+go test -tags sqlite_fts5 ./...
 vole workflow run verify  # everything CI runs, before you push
 ```
 

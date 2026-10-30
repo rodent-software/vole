@@ -15,7 +15,10 @@ page also carries `SHA256SUMS`; compare it before installing.
 Both packages depend on `git` and the system SQLite library: `libsqlite3-0` on
 Debian and Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky. Vole links SQLite
 dynamically, so the library must be present where the binary runs; the package
-manager installs it with the package.
+manager installs it with the package. The system library must include SQLite's
+FTS5 module, which every distribution listed above enables in its build; the
+search page is what needs it, and the binary carries the tag that asks for it
+when the driver's bundled copy is used instead.
 
 ## What the package installs
 

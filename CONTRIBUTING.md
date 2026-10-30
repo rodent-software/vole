@@ -157,8 +157,8 @@ That workflow runs formatting, vet, build, the license check, reachability
 scanning, packaging, link checks, and the race test suite. If it cannot run
 locally because no container runtime is available, run the relevant underlying
 commands with the same flags the image sets
-(`CGO_ENABLED=1 go vet -tags libsqlite3 ./...`,
-`CGO_ENABLED=1 go test -tags libsqlite3 -race ./...`) and say which check you
+(`CGO_ENABLED=1 go vet -tags libsqlite3,sqlite_fts5 ./...`,
+`CGO_ENABLED=1 go test -tags libsqlite3,sqlite_fts5 -race ./...`) and say which check you
 could not run.
 
 Fuzz targets live beside the parsers and validators they drive — `server/ssh`,

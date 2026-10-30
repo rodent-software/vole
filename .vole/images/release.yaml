@@ -11,7 +11,7 @@ env:
   CGO_ENABLED: "1"
   # Link the system SQLite instead of compiling the driver's bundled copy; the
   # packages declare the matching runtime library (see packaging/nfpm.yaml).
-  GOFLAGS: "-tags=libsqlite3"
+  GOFLAGS: "-tags=libsqlite3,sqlite_fts5"
   # Opt in to the runner's cache mount, so a tag build reuses what CI already
   # downloaded and compiled.
   GOMODCACHE: "/cache/go-mod"

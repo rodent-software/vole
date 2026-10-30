@@ -11,7 +11,8 @@ to configure. You can have a working forge in a few minutes.
 - A C compiler and the SQLite development headers: `libsqlite3-dev` on Debian and
   Ubuntu, `sqlite-devel` on Fedora and RHEL. Vole links SQLite dynamically, so
   the binary needs `libsqlite3.so.0` on the machine that runs it; the packages
-  install it for you.
+  install it for you. The library must be built with FTS5 (the distributions
+  above enable it), which is what the search page uses.
 - Git.
 - An SSH key. Vole uses the key to recognize you when you push. If you already use
   GitHub or another forge with SSH, you can reuse that key.
@@ -24,13 +25,13 @@ From a source checkout:
 ```sh
 git clone <repository-url>
 cd vole
-go build -tags libsqlite3 -o vole ./cmd/vole
+go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
 ```
 
 Or build it directly:
 
 ```sh
-go build -tags libsqlite3 -o vole github.com/rodent-software/vole/cmd/vole
+go build -tags libsqlite3,sqlite_fts5 -o vole github.com/rodent-software/vole/cmd/vole
 ```
 
 ## Create an instance
