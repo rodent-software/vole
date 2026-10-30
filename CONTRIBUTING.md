@@ -162,8 +162,8 @@ commands with the same flags the image sets
 could not run.
 
 Fuzz targets live beside the parsers they drive — `server/ssh`, `server/githttp`,
-and `core/lfs` — and every one of them runs its seed corpus under `go test ./...`,
-so a normal push covers everything already found. To spend longer on one, name it
+`core/lfs`, `metadata`, and `ci` — and every one of them runs its seed corpus under
+`go test ./...`, so a normal push covers everything already found. To spend longer on one, name it
 and give it a budget:
 
 ```sh

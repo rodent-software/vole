@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nauthor: 0\ncreated: 0000-10-10T0:00:00Z\n---\n0")
