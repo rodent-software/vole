@@ -174,7 +174,10 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 		case runs.StatusQueued:
 			status, label = "queued", "queued"
 		case runs.StatusRunning:
-			status, label = "running", "running"
+			// The runner does not report step boundaries until the attempt's record,
+			// so the page cannot name the step that is running. The job output is the
+			// live signal; the steps become exact when the attempt finishes.
+			status, label = "pending", "waiting"
 		case runs.StatusCanceled:
 			status, label = "canceled", "not run"
 		}
