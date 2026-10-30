@@ -132,6 +132,9 @@ CREATE TABLE IF NOT EXISTS request_closes (
   repo_id    TEXT NOT NULL,
   request_id TEXT NOT NULL,
   issue_id   TEXT NOT NULL,
+  -- position keeps the order the request's file lists them in, so a rebuilt
+  -- row answers with the same list the branch does.
+  position   INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, request_id, issue_id)
 );
 CREATE INDEX IF NOT EXISTS request_closes_issue ON request_closes(repo_id, issue_id);
@@ -212,7 +215,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 5
+const schemaVersion = 6
 
 func (s *Store) migrate() error {
 	var v int

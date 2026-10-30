@@ -133,6 +133,7 @@ type ApprovalRow struct {
 	Principal string
 	Head      string
 	Base      string
+	Created   time.Time
 }
 
 // Approvals returns the approvals for the named requests, keyed by request id.
@@ -148,8 +149,9 @@ func (s *Store) Approvals(repoID string, requestIDs []string) (map[string][]Appr
 	for _, id := range requestIDs {
 		args = append(args, id)
 	}
-	q := `SELECT request_id, principal, head, base FROM request_approvals
-	      WHERE repo_id=? AND request_id IN (?` + strings.Repeat(",?", len(requestIDs)-1) + `)`
+	q := `SELECT request_id, principal, head, base, created FROM request_approvals
+	      WHERE repo_id=? AND request_id IN (?` + strings.Repeat(",?", len(requestIDs)-1) + `)
+	      ORDER BY request_id, principal`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -158,9 +160,11 @@ func (s *Store) Approvals(repoID string, requestIDs []string) (map[string][]Appr
 	for rows.Next() {
 		var id string
 		var a ApprovalRow
-		if err := rows.Scan(&id, &a.Principal, &a.Head, &a.Base); err != nil {
+		var created int64
+		if err := rows.Scan(&id, &a.Principal, &a.Head, &a.Base, &created); err != nil {
 			return nil, err
 		}
+		a.Created = unixTime(created)
 		out[id] = append(out[id], a)
 	}
 	return out, rows.Err()
@@ -202,10 +206,10 @@ func insertRequest(tx execer, repoID string, req *metadata.Request) error {
 	); err != nil {
 		return err
 	}
-	for _, id := range req.Closes {
+	for i, id := range req.Closes {
 		if _, err := tx.Exec(
-			`INSERT OR IGNORE INTO request_closes(repo_id, request_id, issue_id) VALUES(?,?,?)`,
-			repoID, req.ID, id); err != nil {
+			`INSERT OR IGNORE INTO request_closes(repo_id, request_id, issue_id, position) VALUES(?,?,?,?)`,
+			repoID, req.ID, id, i); err != nil {
 			return err
 		}
 	}

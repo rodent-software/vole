@@ -9,6 +9,7 @@ package index
 // belongs to its parent, so replacing the parent replaces its comments.
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/rodent-software/vole/metadata"
@@ -87,12 +88,17 @@ type CommentRow struct {
 func (s *Store) Comments(repoID, kind, parent string) ([]CommentRow, error) {
 	rows, err := s.db.Query(
 		`SELECT kind, parent, id, author, created, body, reply_to, deleted, path, side, line, blob
-		 FROM comments WHERE repo_id=? AND kind=? AND parent=? ORDER BY created, id`,
+		 FROM comments WHERE repo_id=? AND kind=? AND parent=? ORDER BY id`,
 		repoID, kind, parent)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanComments(rows)
+}
+
+// scanComments reads the columns Comments and CommentsForRepo both select.
+func scanComments(rows *sql.Rows) ([]CommentRow, error) {
 	var out []CommentRow
 	for rows.Next() {
 		var c CommentRow
