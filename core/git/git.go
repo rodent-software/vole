@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -151,6 +152,51 @@ func (r *Repo) RevParse(rev string) (string, error) {
 		return "", nil
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// RefCommit resolves a branch ref to its commit. A loose ref is read directly,
+// which is how git stores every branch it updates, and anything else — a packed
+// ref, a symbolic ref, a ref that is not there — falls back to rev-parse. The
+// fast path exists because the index checks the metadata ref on every page and
+// every search refresh; a file read is far cheaper than a process.
+//
+// It is for branch refs. A tag ref can point at a tag object, which RevParse
+// peels and this does not.
+func (r *Repo) RefCommit(ref string) (string, error) {
+	name := strings.TrimPrefix(ref, "refs/heads/")
+	if name != ref && looseRefName(name) {
+		if data, err := os.ReadFile(filepath.Join(r.Dir, "refs", "heads", name)); err == nil {
+			if sha := strings.TrimSpace(string(data)); isObjectID(sha) {
+				return sha, nil
+			}
+		}
+	}
+	return r.RevParse(ref)
+}
+
+// looseRefName rejects a name that cannot be a branch path segment, so the fast
+// path never reads outside the ref store.
+func looseRefName(name string) bool {
+	if name == "" || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") ||
+		strings.Contains(name, "..") || strings.ContainsAny(name, "\\\x00\n") {
+		return false
+	}
+	return true
+}
+
+// isObjectID reports the form of a git object id: 40 hex digits for SHA-1, 64
+// for SHA-256. A ref file holding anything else (a symbolic ref, a comment) is
+// not answered by the fast path.
+func isObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // RevParseRaw resolves a rev without peeling to a commit, returning "" when it

@@ -26,6 +26,8 @@ func cmdHook(args []string) error {
 			Actor:     os.Getenv("VOLE_ACTOR"),
 			AuditPath: os.Getenv("VOLE_AUDIT"),
 			SpoolDir:  os.Getenv("VOLE_SPOOL"),
+			RepoID:    os.Getenv("VOLE_REPO_ID"),
+			IndexDB:   os.Getenv("VOLE_INDEX_DB"),
 			In:        os.Stdin,
 			Out:       os.Stderr,
 		})

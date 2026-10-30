@@ -17,6 +17,7 @@ import (
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/audit"
@@ -52,6 +53,10 @@ type Config struct {
 	// RepoID is the repository's stable id, which is how the LFS store keys its
 	// links. Empty disables the LFS quota.
 	RepoID string
+	// IndexDB, with RepoID, lets post-receive bring the read model up to the
+	// branch the push left behind, so the next page does not apply the delta.
+	// Empty disables the refresh.
+	IndexDB string
 	// AuditPath receives lines about privileged metadata operations. When it is
 	// empty or unwritable, an override is refused and an ordinary push is answered
 	// with a warning: the refs have already moved by the time post-receive runs.
@@ -709,7 +714,28 @@ func PostReceive(cfg Config) int {
 			fmt.Fprintf(cfg.Out, "vole: could not queue CI for %s: %v\n", ref, err)
 		}
 	}
+	if err := RefreshIndex(cfg); err != nil {
+		fmt.Fprintf(cfg.Out, "vole: could not refresh the index: %v\n", err)
+	}
 	return 0
+}
+
+// RefreshIndex brings the derived rows up to the metadata branch the push left
+// behind. It runs in post-receive, after the ref update and after a followed
+// request's head has moved, so a page or a search finds the work already applied.
+//
+// A failure is reported and ignored: the refs have moved and the push cannot be
+// failed now, and the next read still checks the branch and repairs the rows.
+func RefreshIndex(cfg Config) error {
+	if cfg.IndexDB == "" || cfg.RepoID == "" {
+		return nil
+	}
+	store, err := index.Open(cfg.IndexDB)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	return store.Ensure(&repo.Meta{ID: cfg.RepoID, Dir: cfg.RepoDir})
 }
 
 // shortOrNone renders a sha for the log, naming the two states that are not a commit:

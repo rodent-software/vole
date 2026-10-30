@@ -72,6 +72,12 @@ Git holds the repository history. SQLite holds the account database, the CI queu
 and records, and generated indexes. Anything that can be rebuilt comes from Git or
 stored files. Anything that cannot be rebuilt is small and easy to back up.
 
+The web index is derived from each repository's `vole` branch. Post-receive applies
+a push's delta as the push lands, so a page does not pay for the work the push
+already did. Every read still checks the branch it was built from — reading the
+loose ref, which is a file, rather than starting a process — and repairs the rows
+if a hook did not run. `vole admin index rebuild` is the last resort.
+
 The `vole` branch contains:
 
 ```text

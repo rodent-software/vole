@@ -88,7 +88,10 @@ func (w *Web) searchableRepos(r *http.Request) ([]index.Entry, []string) {
 	visible := make([]index.Entry, 0, len(entries))
 	ids := make([]string, 0, len(entries))
 	for _, e := range entries {
-		m, err := w.repo(memo, e.Name)
+		// Meta rather than Open: the refresh needs the repository's directory,
+		// not its HEAD branch, so one git process per visible repository is not
+		// spent on a fact the index already has.
+		m, err := w.Repos.Meta(e.Name)
 		if err != nil || !w.canRead(r, m) {
 			continue
 		}
