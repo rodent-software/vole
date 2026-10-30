@@ -2,7 +2,7 @@
 title: "Serve the repository overview from stored summaries"
 state: open
 author: keenan
-base: index/head-summary
+base: main
 head: 2a8f7cef47240564179a45126863d1ccd8d9d362
 head_ref: index/overview-summaries
 closes:
