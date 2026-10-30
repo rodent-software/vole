@@ -1,6 +1,7 @@
 # The image .vole/workflows/verify.yaml runs in. It carries everything the steps call: the Go toolchain
-# (with gcc, so -race works), git and the ssh client and keygen the server tests
-# spawn, and python3 for the link check.
+# (with gcc, so -race works), the SQLite development headers the driver links
+# against, git and the ssh client and keygen the server tests spawn, and python3
+# for the link check.
 #
 # The toolchain is the one go.mod pins (go 1.27.3), and the base image is pinned
 # by digest so the scanner and the compiler that pass a push are the ones the
@@ -20,10 +21,13 @@ version: 1
 from: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
 env:
   CGO_ENABLED: "1"
+  # Link the system SQLite instead of compiling the driver's bundled copy, so the
+  # tests run against the same library the release packages depend on.
+  GOFLAGS: "-tags=libsqlite3"
   # Opt in to the cache the runner mounts at /cache. Nothing is cached unless the
   # job points at it; see docs/runner.md.
   GOMODCACHE: "/cache/go-mod"
   GOCACHE: "/cache/go-build"
 run:
-  - apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev git git-lfs openssh-client python3 ca-certificates && rm -rf /var/lib/apt/lists/*
   - useradd --uid 1000 --create-home --shell /bin/sh ci

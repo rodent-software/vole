@@ -32,7 +32,7 @@ import (
 	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/internal/audit"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 // MaxLockPathBytes bounds a lock path. A path is a repository path, not a document.
@@ -82,8 +82,8 @@ type LockStore struct {
 // file as the roster and the access rules: all three are keyed by account name, so they
 // have to be backed up and restored together or the ids stop resolving.
 func OpenLocks(dbPath string) (*LockStore, error) {
-	dsn := dbPath + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
-	db, err := sql.Open("sqlite", dsn)
+	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL"
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}

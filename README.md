@@ -37,7 +37,7 @@ forge is probably a better fit.
 ## Quick start
 
 ```sh
-go build -o vole ./cmd/vole
+go build -tags libsqlite3 -o vole ./cmd/vole
 
 ./vole admin init --dir .                       # create config and data/users.db
 ./vole admin account create you --key ~/.ssh/id_ed25519.pub
@@ -45,6 +45,10 @@ go build -o vole ./cmd/vole
 ./vole admin acl set-default-role demo read     # publish: the repository is private until you do this
 ./vole serve                                   # SSH :2222, web :8080
 ```
+
+Vole links SQLite dynamically, so building needs a C compiler and the SQLite
+development headers (`libsqlite3-dev` on Debian and Ubuntu, `sqlite-devel` on
+Fedora and RHEL), and the binary needs `libsqlite3.so.0` where it runs.
 
 Write with your key. Read without one:
 

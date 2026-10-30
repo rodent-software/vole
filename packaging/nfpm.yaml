@@ -23,6 +23,17 @@ description: |
 depends:
   # The server shells out to git for every push, clone, and metadata write.
   - git
+# The binary is linked against the system SQLite, so each format names its own
+# runtime library. An override replaces the list above rather than adding to it.
+overrides:
+  deb:
+    depends:
+      - git
+      - libsqlite3-0
+  rpm:
+    depends:
+      - git
+      - sqlite-libs
 contents:
   - src: dist/vole-linux-${ARCH}
     dst: /usr/bin/vole

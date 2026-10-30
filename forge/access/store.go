@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/rodent-software/vole/internal/audit"
 )
@@ -50,8 +50,8 @@ var ErrConflict = errors.New("access: the rules changed since they were read; re
 // file as the roster: access rules are keyed by account name, so the two have to be
 // backed up and restored together or the ids stop resolving.
 func Open(path string) (*Store, error) {
-	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
-	db, err := sql.Open("sqlite", dsn)
+	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}

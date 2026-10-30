@@ -47,8 +47,8 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-            go build -trimpath -o dist/vole-linux-amd64 ./cmd/vole
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+            go build -tags libsqlite3 -trimpath -o dist/vole-linux-amd64 ./cmd/vole
           for format in deb rpm; do
             ARCH=amd64 VERSION=0.0.0 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
           done

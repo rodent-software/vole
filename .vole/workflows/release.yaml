@@ -11,7 +11,9 @@
 # it carries the packaging tools (see .vole/images/release.yaml).
 #
 # No runs-on: the binaries are cross-compiled, so any runner that can start a
-# Linux container produces the same four packages.
+# Linux container produces the same four packages. The image carries the cgo
+# cross toolchain and both architectures' SQLite development files
+# (see .vole/images/release.yaml).
 version: 1
 on:
   push:
@@ -47,8 +49,14 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           mkdir -p dist
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-              go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
+            # The binary is dynamically linked against SQLite, so arm64 is built
+            # with the cross compiler and arm64 library the image carries.
+            case "$arch" in
+              amd64) cc=cc ;;
+              arm64) cc=aarch64-linux-gnu-gcc ;;
+            esac
+            CGO_ENABLED=1 GOOS=linux GOARCH="$arch" CC="$cc" \
+              go build -tags libsqlite3 -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
               -o "dist/vole-linux-$arch" ./cmd/vole
             # --packager takes one value, so it is asked once per format.
             for format in deb rpm; do

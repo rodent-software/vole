@@ -12,6 +12,11 @@ dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, Rocky
 There is no apt or dnf repository and no signature on these files yet. Each release
 page also carries `SHA256SUMS`; compare it before installing.
 
+Both packages depend on `git` and the system SQLite library: `libsqlite3-0` on
+Debian and Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky. Vole links SQLite
+dynamically, so the library must be present where the binary runs; the package
+manager installs it with the package.
+
 ## What the package installs
 
 | Path | What it is |
@@ -96,7 +101,8 @@ Two requirements on the runner:
 - **Network.** `go build` fetches modules, and the packaging step fetches a pinned
   `nfpm`, and a job container has none unless the runner was started with
   `--container-network bridge`. The image build already needs the network; it
-  installs `git` (see `.vole/images/release.yaml`).
+  installs `git`, the C toolchain, and both architectures' SQLite development
+  files (see `.vole/images/release.yaml`).
 - **Nothing else.** The binaries are cross-compiled, so any runner that can start a
   Linux container produces the same four packages.
 

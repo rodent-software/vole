@@ -155,8 +155,10 @@ available:
 
 That workflow runs formatting, vet, build, packaging, link checks, and the race
 test suite. If it cannot run locally because no container runtime is available,
-run the relevant underlying commands (`gofmt`, `go vet ./...`,
-`go test -race ./...`) and say which check you could not run.
+run the relevant underlying commands with the same flags the image sets
+(`CGO_ENABLED=1 go vet -tags libsqlite3 ./...`,
+`CGO_ENABLED=1 go test -tags libsqlite3 -race ./...`) and say which check you
+could not run.
 
 ## Releases and sites
 

@@ -6,10 +6,22 @@
 version: 1
 from: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
 env:
-  CGO_ENABLED: "0"
+  CGO_ENABLED: "1"
+  # Link the system SQLite instead of compiling the driver's bundled copy; the
+  # packages declare the matching runtime library (see packaging/nfpm.yaml).
+  GOFLAGS: "-tags=libsqlite3"
   # Opt in to the runner's cache mount, so a tag build reuses what CI already
   # downloaded and compiled.
   GOMODCACHE: "/cache/go-mod"
   GOCACHE: "/cache/go-build"
 run:
-  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+  # arm64 is built on this amd64 image with a cross compiler, so the arm64
+  # libraries have to be installable beside the amd64 ones. Debian's archive
+  # carries both, so adding the architecture is enough.
+  - dpkg --add-architecture arm64
+  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates gcc libsqlite3-dev:amd64 gcc-aarch64-linux-gnu libsqlite3-dev:arm64 && rm -rf /var/lib/apt/lists/*
+  # The test step spawns ssh and ssh-keygen, which call getpwuid() and exit 255
+  # with "No user exists for uid N" when the container runs as the host's uid and
+  # the image has no passwd entry for it. Same reason, same entry as the verify
+  # image.
+  - useradd --uid 1000 --create-home --shell /bin/sh ci
