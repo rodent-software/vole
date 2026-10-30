@@ -1,6 +1,6 @@
 ---
 title: "List a change's linked issues in a Details section"
-state: open
+state: merged
 author: keenan
 base: main
 head: 707dfd10f309461a77a4a8f73dcce74b07c91fd6
@@ -8,6 +8,10 @@ head_ref: change-request-details
 closes:
   - 01M64KYM5KZW3725GM3RCTSYTW
 created: 2026-10-30T00:32:25Z
+merged_base: 5c22953e8cd13b0f77aea431bd8aa503d08bf27a
+merged_head: 707dfd10f309461a77a4a8f73dcce74b07c91fd6
+merged_by: keenan
+merged_at: 2026-10-30T01:25:36Z
 ---
 #78 asked for a change request's linked issues to be a Details section, using the
 overview's recent-issue rows and offering controls for adding and removing links.

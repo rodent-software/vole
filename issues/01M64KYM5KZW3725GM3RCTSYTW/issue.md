@@ -1,6 +1,6 @@
 ---
 title: "Change request issues detail"
-state: open
+state: closed
 author: keenan
 created: 2026-10-29T19:59:50Z
 labels:
