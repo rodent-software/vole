@@ -289,7 +289,7 @@ func TestIssueAssigneesCanBeSetAndEditedInTheBrowser(t *testing.T) {
 	}
 }
 
-func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
+func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -333,12 +333,12 @@ func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
 		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
 	}
 
-	// The Details section uses the overview's issue rows and offers the link
+	// The Issues section uses the overview's issue rows and offers the link
 	// controls instead of the old one-line "Closes ... when merged".
 	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
 	for _, want := range []string{
-		`id="request-details"`, "First linked issue", `value="` + first + `"`,
-		`value="add"`, `value="remove"`,
+		`id="request-issues"`, "First linked issue", `value="` + first + `"`,
+		`value="add"`, `value="remove"`, `request-unlink`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the request page is missing %q:\n%s", want, page)
@@ -361,7 +361,7 @@ func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {"#" + strconv.Itoa(number)},
 	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-details"`) ||
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-issues"`) ||
 		!strings.Contains(body, "Second linked issue") || !strings.Contains(body, "First linked issue") {
 		t.Fatalf("add issue response is not the expected section (%d):\n%s", resp.StatusCode, body)
 	}
@@ -373,7 +373,7 @@ func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {first},
 	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-details"`) ||
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-issues"`) ||
 		strings.Contains(body, "First linked issue") || !strings.Contains(body, "Second linked issue") {
 		t.Fatalf("remove issue response is not the expected section (%d):\n%s", resp.StatusCode, body)
 	}
@@ -401,7 +401,7 @@ func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
 	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
 	if !strings.Contains(page, "Second linked issue") || strings.Contains(page, `value="remove"`) ||
 		strings.Contains(page, `value="add"`) {
-		t.Fatalf("a closed request does not show the right Details section:\n%s", page)
+		t.Fatalf("a closed request does not show the right Issues section:\n%s", page)
 	}
 	resp, _ = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {second},

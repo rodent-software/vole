@@ -1386,13 +1386,15 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .side-run-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .side-run-top .status { flex: 0 0 auto; }
 
-/* The Details section of a change lists linked issues in the overview's compact
+/* The Issues section of a change lists its linked issues in the overview's compact
    shape, with the remove control beside the row and the add field beneath. */
 .request-issue { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .request-issue .side-issue { flex: 1; min-width: 0; }
 .thread-side .request-issue form { flex: 0 0 auto; margin: 0; }
-.request-issue form button { color: var(--fg-faint); font-size: calc(12.1px * var(--font-scale)); }
+.request-issue form button { color: var(--fg-faint); }
 .request-issue form button:hover { color: var(--bad); }
+.request-unlink { display: inline-grid; place-items: center; width: 22px; min-height: 22px; border-radius: var(--radius); }
+.request-unlink:hover { background: var(--bg-hover); text-decoration: none; }
 .request-issue-add { display: flex; gap: 6px; margin-top: 8px; }
 .request-issue-add input { flex: 1; min-width: 0; font-size: calc(12.65px * var(--font-scale)); }
 .request-issue-add button { flex: 0 0 auto; padding: 0 9px; }

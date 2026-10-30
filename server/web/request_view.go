@@ -116,7 +116,7 @@ type requestSidebarView struct {
 	Request *metadata.Request
 	// Number is the `#42` alias, derived from creation order in history.
 	Number int
-	// LinkedIssues is the Details section: the issues landing this change closes.
+	// LinkedIssues is the Issues section: the issues landing this change closes.
 	LinkedIssues []requestIssue
 	Approvals    []requestApproval
 	Checks       []*runs.Run
@@ -127,10 +127,10 @@ type requestSidebarView struct {
 	// CanEditIssues is the add and remove controls. Only an open request may be
 	// relinked, and only by its author or a maintainer, matching `change update`.
 	CanEditIssues bool
-	// DetailsError is the reason a link change did not happen, shown beside the
+	// IssuesError is the reason a link change did not happen, shown beside the
 	// controls. It is separate from Error because a link write replaces only the
-	// Details section.
-	DetailsError string
+	// Issues section.
+	IssuesError string
 	// HeadRefNote says when the branch the request follows no longer points at the
 	// commit under review ("branch moved", "branch deleted"). A push normally moves
 	// the head with the branch, so "branch moved" means that sync did not happen and

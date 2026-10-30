@@ -120,7 +120,7 @@ lives: it holds ULIDs, because that is the reference that survives a rewritten
 history.
 
 Only an open request may be relinked: a merged request's list records what the
-merge did, and a closed one is not going to land. The request page's **Details**
+merge did, and a closed one is not going to land. The request page's **Issues**
 section lists the linked issues in the same rows as the overview's recent issues;
 its author or a maintainer can link another issue or remove one there while the
 request is open. The input takes the same number or id as the CLI, and the

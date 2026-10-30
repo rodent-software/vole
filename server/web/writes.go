@@ -473,12 +473,12 @@ func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
 		w.refuse(rw, r, "you do not have permission to change these links")
 		return
 	}
-	// A refused link re-renders the Details section, so the reason appears beside
+	// A refused link re-renders the Issues section, so the reason appears beside
 	// the controls instead of replacing the review.
 	details := func(msg string) (string, any) {
 		v := w.requestSidebar(r, m, req, "", "")
-		v.DetailsError = msg
-		return "request_details", v
+		v.IssuesError = msg
+		return "request_issues", v
 	}
 	action := strings.TrimSpace(r.PostFormValue("action"))
 	if action != "add" && action != "remove" {
@@ -528,7 +528,7 @@ func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
 		if updated == nil {
 			updated = req
 		}
-		w.render(rw, "request_details", w.requestSidebar(r, m, updated, "", ""), 0)
+		w.render(rw, "request_issues", w.requestSidebar(r, m, updated, "", ""), 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)

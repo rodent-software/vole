@@ -158,7 +158,7 @@
 
     {{template "request_changes" .}}
 
-    {{template "request_details" .}}
+    {{template "request_issues" .}}
 
     <section>
       <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
@@ -228,9 +228,9 @@
   </div>
 {{end}}
 
-{{define "request_details"}}
-<section id="request-details">
-  <h2>{{icon "circle-dot"}}Details{{template "help" "Issues linked to this change close when it is merged. An open change can be relinked by its author or a maintainer."}}</h2>
+{{define "request_issues"}}
+<section id="request-issues">
+  <h2>{{icon "circle-dot"}}Issues{{template "help" "Issues linked to this change close when it is merged. An open change can be relinked by its author or a maintainer."}}</h2>
   {{if .LinkedIssues}}
   <div class="side-list">
     {{range .LinkedIssues}}
@@ -240,10 +240,10 @@
         <span class="side-meta">{{who .Author}}{{if not .Created.IsZero}}<span>{{since .Created.Unix}}</span>{{end}}</span>
       </a>
       {{if $.CanEditIssues}}
-      <form method="post" action="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-post="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-target="#request-details" hx-swap="outerHTML">
+      <form method="post" action="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-post="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="issue" value="{{.ID}}">
-        <button class="link" type="submit" name="action" value="remove" title="Remove this issue from the change" aria-label="Remove {{num .Number}} from this change">{{icon "x"}}Remove</button>
+        <button class="link request-unlink" type="submit" name="action" value="remove" title="Unlink this issue" aria-label="Unlink {{num .Number}} from this change">{{icon "unlink"}}</button>
       </form>
       {{end}}
     </div>
@@ -253,13 +253,13 @@
   <p class="muted">No linked issues.</p>
   {{end}}
   {{if .CanEditIssues}}
-  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/issues" class="request-issue-add" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/issues" hx-target="#request-details" hx-swap="outerHTML">
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/issues" class="request-issue-add" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="issue" type="text" placeholder="#42 or issue id" aria-label="Issue number or id to link">
     <button class="secondary" type="submit" name="action" value="add">{{icon "plus"}}Link issue</button>
   </form>
   {{end}}
-  {{if .DetailsError}}<p class="error">{{.DetailsError}}</p>{{end}}
+  {{if .IssuesError}}<p class="error">{{.IssuesError}}</p>{{end}}
 </section>
 {{end}}
 

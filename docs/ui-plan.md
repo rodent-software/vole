@@ -118,7 +118,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — commit history, commit view, parent links, and a diff per changed file
   in the same file-tree-and-pane layout as a change's Files tab
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
-- done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen, and linked issues in a Details section with add/remove controls
+- done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen, and linked issues in an Issues section with add/remove controls
 - done — releases list/detail, artifacts, archives
 - done — locks
 - done — run detail, log, artifacts
@@ -187,7 +187,7 @@ every page. Interactions are converted one flow at a time:
   visible save button.
 - done — change approval updates the sidebar, comments update the discussion
   fragment, and close/reopen are page actions.
-- done — the change Details section links and unlinks issues in place.
+- done — the change Issues section links and unlinks issues in place.
 - done — Issues and Change requests filters swap their list fragment and push the URL.
 - done — repository activity feed swaps its event fragment for type filters and
   pushes the URL.
