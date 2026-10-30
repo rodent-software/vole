@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS repos (
 	// Added after the first release of the index; the table is disposable, so a
 	// failed ALTER (already present) is not an error.
 	_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN issues_sha TEXT NOT NULL DEFAULT ''`)
+	// events_count is the number of feed events a repository has, so an
+	// unfiltered pager gets its total without counting the table.
+	_, _ = db.Exec(`ALTER TABLE repos ADD COLUMN events_count INTEGER NOT NULL DEFAULT 0`)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS issues (
   repo_id  TEXT NOT NULL,
@@ -197,7 +200,34 @@ CREATE TABLE IF NOT EXISTS state_changes (
   ordinal INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, sha)
 );
-CREATE INDEX IF NOT EXISTS state_changes_recent ON state_changes(repo_id, ordinal DESC);`); err != nil {
+CREATE INDEX IF NOT EXISTS state_changes_recent ON state_changes(repo_id, ordinal DESC);
+
+-- events is the activity feed as rows: one per issue, change and release, and
+-- one per comment, approval and state change. It is the read model the feed
+-- pages paginate; the row carries the title and assignees the feed shows, and
+-- ids rather than URLs so a repository rename cannot leave a dead link.
+CREATE TABLE IF NOT EXISTS events (
+  repo_id    TEXT NOT NULL,
+  id         TEXT NOT NULL,
+  kind       TEXT NOT NULL,   -- issue | change | release
+  type       TEXT NOT NULL,   -- open | comment | approval | state | release
+  at         INTEGER NOT NULL,
+  actor      TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  assignees  TEXT NOT NULL DEFAULT '',
+  entity_id  TEXT NOT NULL,
+  parent_id  TEXT NOT NULL DEFAULT '',
+  comment_id TEXT NOT NULL DEFAULT '',
+  state      TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (repo_id, id)
+);
+-- The feed's query: one repository, newest first. The id breaks a tie inside a
+-- second, so a page boundary cannot repeat or skip an event.
+CREATE INDEX IF NOT EXISTS events_repo ON events(repo_id, at DESC, id DESC);
+-- The instance feed orders across repositories; this index lets SQLite scan in
+-- time order and filter by repository rather than sorting every visible event.
+CREATE INDEX IF NOT EXISTS events_time ON events(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS events_entity ON events(repo_id, entity_id);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -233,7 +263,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 7
+const schemaVersion = 8
 
 func (s *Store) migrate() error {
 	var v int
@@ -254,8 +284,9 @@ DELETE FROM request_approvals;
 DELETE FROM comments;
 DELETE FROM artifacts;
 DELETE FROM state_changes;
+DELETE FROM events;
 DELETE FROM search;
-UPDATE repos SET issues_sha = '';`); err != nil {
+UPDATE repos SET issues_sha = '', events_count = 0;`); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
@@ -299,7 +330,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	// longer exists must not survive it.
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
-		"request_approvals", "comments", "artifacts", "state_changes", "search", "entity_numbers",
+		"request_approvals", "comments", "artifacts", "state_changes", "events", "search", "entity_numbers",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return 0, err

@@ -1,0 +1,369 @@
+package index
+
+// The activity feed, materialised.
+//
+// The feed is a stream of events: an issue opened, a comment, an approval, a
+// closed or merged change, a release. The old page assembled those from the
+// source rows on every request and sorted them, so a page cost the repository's
+// whole history. Here they are rows with their own time and id, indexed by
+// (repository, time), so a page is an index range read and an unfiltered total
+// is a stored count.
+//
+// The row carries the title and assignees the feed shows rather than joining the
+// entity at read time: the feed has always shown the current title, and the
+// entity's events are replaced when the entity changes. URLs are built from ids
+// and the repository name at render time, so a rename cannot leave a dead link.
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+// EventRow is one feed event. The renderer turns it into a row: the ids are what
+// a URL is made of, and the state is what turns a state event into "closed" or
+// "reopened".
+type EventRow struct {
+	RepoID    string
+	ID        string
+	Kind      string // issue | change | release
+	Type      string // open | comment | approval | state | release
+	At        int64
+	Actor     string
+	Title     string
+	Assignees string // \x1f-joined, issue events only
+	EntityID  string
+	ParentID  string
+	CommentID string
+	State     string
+}
+
+// insertEvent writes one row.
+func insertEvent(tx execer, repoID string, e EventRow) error {
+	_, err := tx.Exec(
+		`INSERT INTO events(repo_id, id, kind, type, at, actor, title, assignees,
+		                    entity_id, parent_id, comment_id, state)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		repoID, e.ID, e.Kind, e.Type, e.At, e.Actor, e.Title, e.Assignees,
+		e.EntityID, e.ParentID, e.CommentID, e.State)
+	return err
+}
+
+// deleteEventsForEntity removes an entity's events and reports how many rows
+// went, so the repository's stored count can be adjusted by the same amount.
+func deleteEventsForEntity(tx execer, repoID, kind, id string) (int, error) {
+	res, err := tx.Exec(`DELETE FROM events WHERE repo_id=? AND kind=? AND entity_id=?`, repoID, kind, id)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+// insertIssueEvents replaces one issue's events: the opening, every comment, and
+// every state change the branch recorded. Deleted comments keep their tombstone
+// event, as the feed has always shown that something was said.
+func insertIssueEvents(tx *sql.Tx, repoID string, iss *metadata.Issue) (inserted, deleted int, err error) {
+	deleted, err = deleteEventsForEntity(tx, repoID, "issue", iss.ID)
+	if err != nil {
+		return 0, deleted, err
+	}
+	assignees := strings.Join(iss.Assignees, "\x1f")
+	base := EventRow{
+		Kind: "issue", At: iss.Created.Unix(), Actor: iss.Author,
+		Title: iss.Title, Assignees: assignees, EntityID: iss.ID,
+	}
+	open := base
+	open.ID = "issue:" + iss.ID + ":open"
+	open.Type = "open"
+	if err := insertEvent(tx, repoID, open); err != nil {
+		return 0, deleted, err
+	}
+	inserted++
+	for _, c := range iss.Comments {
+		ev := base
+		ev.ID = "issue:" + iss.ID + ":comment:" + c.ID
+		ev.Type = "comment"
+		ev.At = c.Created.Unix()
+		ev.Actor = c.Author
+		ev.ParentID = iss.ID
+		ev.CommentID = c.ID
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	states, err := entityStateEvents(tx, repoID, "issue", iss.ID)
+	if err != nil {
+		return inserted, deleted, err
+	}
+	for _, ev := range states {
+		ev.Kind = "issue"
+		ev.Title = iss.Title
+		ev.Assignees = assignees
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	return inserted, deleted, nil
+}
+
+// insertRequestEvents is the same for a change: opening, comments, approvals and
+// state changes.
+func insertRequestEvents(tx *sql.Tx, repoID string, req *metadata.Request) (inserted, deleted int, err error) {
+	deleted, err = deleteEventsForEntity(tx, repoID, "change", req.ID)
+	if err != nil {
+		return 0, deleted, err
+	}
+	base := EventRow{
+		Kind: "change", At: req.Created.Unix(), Actor: req.Author,
+		Title: req.Title, EntityID: req.ID,
+	}
+	open := base
+	open.ID = "request:" + req.ID + ":open"
+	open.Type = "open"
+	if err := insertEvent(tx, repoID, open); err != nil {
+		return 0, deleted, err
+	}
+	inserted++
+	for _, c := range req.Comments {
+		ev := base
+		ev.ID = "request:" + req.ID + ":comment:" + c.ID
+		ev.Type = "comment"
+		ev.At = c.Created.Unix()
+		ev.Actor = c.Author
+		ev.ParentID = req.ID
+		ev.CommentID = c.ID
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	for _, a := range req.Approvals {
+		ev := base
+		ev.ID = "request:" + req.ID + ":approval:" + a.Principal
+		ev.Type = "approval"
+		ev.At = a.Created.Unix()
+		ev.Actor = a.Principal
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	states, err := entityStateEvents(tx, repoID, "request", req.ID)
+	if err != nil {
+		return inserted, deleted, err
+	}
+	for _, ev := range states {
+		ev.Kind = "change"
+		ev.Title = req.Title
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	return inserted, deleted, nil
+}
+
+// entityStateEvents reads the state changes for one entity. The ordinal is part
+// of the event id so two changes in the same second keep the branch's order.
+func entityStateEvents(tx *sql.Tx, repoID, kind, id string) ([]EventRow, error) {
+	rows, err := tx.Query(
+		`SELECT sha, state, actor, at, ordinal FROM state_changes
+		 WHERE repo_id=? AND kind=? AND id=? ORDER BY ordinal`, repoID, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EventRow
+	for rows.Next() {
+		var (
+			sha, state, actor string
+			at                int64
+			ordinal           int
+		)
+		if err := rows.Scan(&sha, &state, &actor, &at, &ordinal); err != nil {
+			return nil, err
+		}
+		prefix := "issue"
+		if kind == "request" {
+			prefix = "request"
+		}
+		out = append(out, EventRow{
+			ID: fmt.Sprintf("%s:%s:state:%08d", prefix, id, ordinal), Type: "state",
+			At: at, Actor: actor, EntityID: id, State: state,
+		})
+	}
+	return out, rows.Err()
+}
+
+// replaceReleaseEvents replaces a repository's release events with the tags that
+// exist now.
+func replaceReleaseEvents(tx *sql.Tx, repoID string, tags []git.Tag) (inserted, deleted int, err error) {
+	res, err := tx.Exec(`DELETE FROM events WHERE repo_id=? AND kind='release'`, repoID)
+	if err != nil {
+		return 0, 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+	deleted = int(n)
+	for _, t := range tags {
+		ev := EventRow{
+			ID: "release:" + t.Name, Kind: "release", Type: "release",
+			At: t.When, Actor: t.Tagger, Title: t.Name, EntityID: t.Name,
+		}
+		if err := insertEvent(tx, repoID, ev); err != nil {
+			return inserted, deleted, err
+		}
+		inserted++
+	}
+	return inserted, deleted, nil
+}
+
+// bumpEventCount keeps the stored total in step with the rows a refresh added or
+// removed.
+func bumpEventCount(tx execer, repoID string, delta int) error {
+	if delta == 0 {
+		return nil
+	}
+	_, err := tx.Exec(`UPDATE repos SET events_count = MAX(0, events_count + ?) WHERE id=?`, delta, repoID)
+	return err
+}
+
+// RefreshTags replaces a repository's release events from its tags. It is called
+// after any push (post-receive) and after a release written in the browser,
+// because a tag is a ref and no metadata write announces it.
+func (s *Store) RefreshTags(m *repo.Meta) error {
+	tags, err := m.Git().Tags()
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	inserted, deleted, err := replaceReleaseEvents(tx, m.ID, tags)
+	if err != nil {
+		return err
+	}
+	if err := bumpEventCount(tx, m.ID, inserted-deleted); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// eventFilter is the WHERE clause the count and the page share. Kind is the
+// event kind (issue, change, release); the empty kind is the whole feed.
+func eventFilter(repoIDs []string, kind, actor, assignee string) (string, []any) {
+	conds := []string{`repo_id IN (` + questionMarks(len(repoIDs)) + `)`}
+	args := make([]any, 0, len(repoIDs)+2)
+	for _, id := range repoIDs {
+		args = append(args, id)
+	}
+	if kind != "" {
+		conds = append(conds, `kind = ?`)
+		args = append(args, kind)
+	}
+	if actor != "" {
+		conds = append(conds, `actor = ?`)
+		args = append(args, actor)
+	}
+	if assignee != "" {
+		// Only issue events carry assignees. The column is a \x1f-joined list;
+		// char(31) keeps the delimiter out of the query text.
+		conds = append(conds,
+			`kind = 'issue'`,
+			`instr(char(31)||assignees||char(31), char(31)||?||char(31)) > 0`)
+		args = append(args, assignee)
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+// EventCount is how many events the filters select. The unfiltered total is the
+// stored per-repository count, so a pager does not count a large repository's
+// history on every page; a filtered total is an index scan without the sort.
+func (s *Store) EventCount(repoIDs []string, kind, actor, assignee string) (int, error) {
+	if len(repoIDs) == 0 {
+		return 0, nil
+	}
+	if kind == "" && actor == "" && assignee == "" {
+		args := make([]any, 0, len(repoIDs))
+		for _, id := range repoIDs {
+			args = append(args, id)
+		}
+		var n int
+		err := s.db.QueryRow(
+			`SELECT COALESCE(SUM(events_count),0) FROM repos WHERE id IN (`+questionMarks(len(repoIDs))+`)`,
+			args...).Scan(&n)
+		return n, err
+	}
+	where, args := eventFilter(repoIDs, kind, actor, assignee)
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE `+where, args...).Scan(&n)
+	return n, err
+}
+
+// eventColumns is the row shape every event query returns.
+const eventColumns = `repo_id, id, kind, type, at, actor, title, assignees,
+	                  entity_id, parent_id, comment_id, state`
+
+// eventPageQuery builds the query for one page.
+//
+// One repository is a single range of the (repository, time) index. Several
+// repositories walk the global time index in order and filter by repository: the
+// page stops after offset+limit matches, and no sort is involved. Sorting every
+// visible repository's history to find the page is exactly what this table
+// exists to avoid; a narrow visible set scans proportionally more index rows,
+// which is the bounded alternative.
+func eventPageQuery(repoIDs []string, kind, actor, assignee string, limit, offset int) (string, []any) {
+	where, args := eventFilter(repoIDs, kind, actor, assignee)
+	args = append(args, limit, offset)
+	if len(repoIDs) == 1 {
+		return `SELECT ` + eventColumns + ` FROM events WHERE ` + where +
+			` ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, args
+	}
+	return `SELECT ` + eventColumns + ` FROM events INDEXED BY events_time WHERE ` + where +
+		` ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, args
+}
+
+// Events reads one page of the feed, newest first.
+func (s *Store) Events(repoIDs []string, kind, actor, assignee string, limit, offset int) ([]EventRow, error) {
+	if len(repoIDs) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	q, args := eventPageQuery(repoIDs, kind, actor, assignee, limit, offset)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EventRow
+	for rows.Next() {
+		var r EventRow
+		if err := rows.Scan(&r.RepoID, &r.ID, &r.Kind, &r.Type, &r.At, &r.Actor,
+			&r.Title, &r.Assignees, &r.EntityID, &r.ParentID, &r.CommentID, &r.State); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// questionMarks renders "?,?,?" for an IN clause.
+func questionMarks(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}

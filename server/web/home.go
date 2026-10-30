@@ -145,7 +145,7 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		names[e.ID] = e.Name
 		metas = append(metas, m)
 	}
-	events, pager, err := w.activityPage(repoIDs, metas, names, kind, "", "", true,
+	events, pager, err := w.activityPage(repoIDs, names, kind, "", "", true,
 		number, instanceEventPage, instanceActivityURL(kind), "Activity pages")
 	if err != nil {
 		w.serverError(rw, r, "cannot read activity: "+err.Error())

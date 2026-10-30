@@ -94,6 +94,10 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 			return err
 		}
 	}
+	tags, err := g.Tags()
+	if err != nil {
+		return err
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -101,6 +105,10 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	}
 	defer tx.Rollback()
 	if err := deleteRepoRows(tx, m.ID); err != nil {
+		return err
+	}
+	// State changes come before the entities whose events they produce.
+	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
 		return err
 	}
 	for number := 1; number <= numbers.Len(); number++ {
@@ -119,6 +127,9 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {
 			return err
 		}
+		if _, _, err := insertIssueEvents(tx, m.ID, iss); err != nil {
+			return err
+		}
 	}
 	for _, req := range requests {
 		if err := insertRequest(tx, m.ID, req); err != nil {
@@ -127,11 +138,18 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
+		if _, _, err := insertRequestEvents(tx, m.ID, req); err != nil {
+			return err
+		}
 	}
 	if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
 		return err
 	}
-	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
+	if _, _, err := replaceReleaseEvents(tx, m.ID, tags); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE repos SET events_count=(SELECT COUNT(*) FROM events WHERE repo_id=?) WHERE id=?`,
+		m.ID, m.ID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE repos SET issues_sha=? WHERE id=?`, commit, m.ID); err != nil {
@@ -150,8 +168,28 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	if err != nil {
 		return err
 	}
+	// The commits in the range carry the state changes. They also name entities
+	// whose events must be rebuilt even when the tree diff has nothing to show: a
+	// close followed by a reopen inside the range leaves the file where it
+	// started, and an endpoint diff cannot see the two events in between.
+	stateCommits, err := g.CommitsBetween(from, to, 0)
+	if err != nil {
+		return err
+	}
 	issueIDs := map[string]bool{}
 	requestIDs := map[string]bool{}
+	for _, c := range stateCommits {
+		kind, id, _, ok := metadata.ParseStateSubject(c.Subject)
+		if !ok {
+			continue
+		}
+		switch kind {
+		case "issue":
+			issueIDs[id] = true
+		case "request":
+			requestIDs[id] = true
+		}
+	}
 	releasesChanged := false
 	for path := range changes {
 		switch {
@@ -200,12 +238,6 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	// Numbers are historical: a deleted entity keeps its number, and a creation
 	// that was deleted again inside the range still consumed one. The additions
 	// are therefore taken from the commit range, not from the current tree.
-	// The commits in the range carry the state changes: a closed issue is a
-	// subject, not a file to diff.
-	stateCommits, err := g.CommitsBetween(from, to, 0)
-	if err != nil {
-		return err
-	}
 	groups, err := g.AddedPathsPerCommit(from+".."+to, metadata.IssuesDir, metadata.RequestsDir)
 	if err != nil {
 		return err
@@ -216,10 +248,20 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
+	// State changes come first: an entity's events are rebuilt from them.
+	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
+		return err
+	}
+	eventDelta := 0
 	for id := range issueIDs {
 		if _, found := issues[id]; found {
 			continue
 		}
+		deleted, err := deleteEventsForEntity(tx, m.ID, "issue", id)
+		if err != nil {
+			return err
+		}
+		eventDelta -= deleted
 		if err := deleteIssue(tx, m.ID, id); err != nil {
 			return err
 		}
@@ -234,11 +276,21 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {
 			return err
 		}
+		inserted, deleted, err := insertIssueEvents(tx, m.ID, iss)
+		if err != nil {
+			return err
+		}
+		eventDelta += inserted - deleted
 	}
 	for id := range requestIDs {
 		if _, found := requests[id]; found {
 			continue
 		}
+		deleted, err := deleteEventsForEntity(tx, m.ID, "change", id)
+		if err != nil {
+			return err
+		}
+		eventDelta -= deleted
 		if err := deleteRequest(tx, m.ID, id); err != nil {
 			return err
 		}
@@ -253,13 +305,18 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
+		inserted, deleted, err := insertRequestEvents(tx, m.ID, req)
+		if err != nil {
+			return err
+		}
+		eventDelta += inserted - deleted
 	}
 	if releasesChanged {
 		if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
 			return err
 		}
 	}
-	if err := insertStateChanges(tx, m.ID, stateCommits); err != nil {
+	if err := bumpEventCount(tx, m.ID, eventDelta); err != nil {
 		return err
 	}
 	if err := addNumbers(tx, m.ID, metadata.Additions(groups)); err != nil {
@@ -285,6 +342,7 @@ func deleteRepoRows(tx execer, repoID string) error {
 		`DELETE FROM comments WHERE repo_id=?`,
 		`DELETE FROM artifacts WHERE repo_id=?`,
 		`DELETE FROM state_changes WHERE repo_id=?`,
+		`DELETE FROM events WHERE repo_id=?`,
 		`DELETE FROM entity_numbers WHERE repo_id=?`,
 	} {
 		if _, err := tx.Exec(q, repoID); err != nil {

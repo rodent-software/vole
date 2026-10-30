@@ -487,7 +487,7 @@ func (w *Web) Activity(rw http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		events, pages, err = w.activityPage(
-			[]string{m.ID}, []*repo.Meta{m}, map[string]string{m.ID: m.Name},
+			[]string{m.ID}, map[string]string{m.ID: m.Name},
 			kind, actor, assignee, false, number, activityPage, urlFor, "Activity pages")
 		if err != nil {
 			w.serverError(rw, r, "cannot read activity: "+err.Error())

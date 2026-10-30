@@ -28,6 +28,18 @@ type releaseFormView struct {
 	Error   string
 }
 
+// refreshReleaseEvents brings the feed's release rows up to date after the
+// browser writes a tag directly on the server. A failure is logged, never
+// reported over the release that already exists.
+func (w *Web) refreshReleaseEvents(m *repo.Meta) {
+	if w.Index == nil {
+		return
+	}
+	if err := w.Index.RefreshTags(m); err != nil && w.Logger != nil {
+		w.Logger("web: refresh release events for %s: %v", m.Name, err)
+	}
+}
+
 // canManageReleases is the read-side half of the release writes: the pages that
 // offer the form and the handlers that accept it ask the same capability.
 func (w *Web) canManageReleases(r *http.Request, m *repo.Meta) bool {
@@ -112,6 +124,7 @@ func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
+	w.refreshReleaseEvents(m)
 	w.audit("web.release.create", ctx.Name, m.Name, tag)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(tag), http.StatusSeeOther)
 }
@@ -187,6 +200,7 @@ func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
+	w.refreshReleaseEvents(m)
 	w.audit("web.release.edit", ctx.Name, m.Name, t.Name)
 	http.Redirect(rw, r, "/r/"+m.Name+"/releases/"+pathURL(t.Name), http.StatusSeeOther)
 }

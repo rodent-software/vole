@@ -735,7 +735,13 @@ func RefreshIndex(cfg Config) error {
 		return err
 	}
 	defer store.Close()
-	return store.Ensure(&repo.Meta{ID: cfg.RepoID, Dir: cfg.RepoDir})
+	m := &repo.Meta{ID: cfg.RepoID, Dir: cfg.RepoDir}
+	if err := store.Ensure(m); err != nil {
+		return err
+	}
+	// A tag is a ref, not metadata: no metadata commit announces a release, so
+	// the feed's release events are refreshed from the refs on every push.
+	return store.RefreshTags(m)
 }
 
 // shortOrNone renders a sha for the log, naming the two states that are not a commit:

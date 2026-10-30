@@ -1,146 +1,97 @@
 package web
 
-// The activity feed as a stream.
+// The activity feed as a page of events.
 //
-// The rows come from forge/index (`Activity` and `ActivityCount`), which orders
-// and limits them in SQL: a page no longer costs the whole history in this
-// process. Releases are the one event source that is not an index row — a tag is
-// a ref, not metadata — so their events are read from git (one call per
-// repository, only when the feed can show a release) and merged with the page in
-// time order. Tags are few, so that part does not grow with history.
+// The rows come from forge/index (`Events` and `EventCount`), which keeps a row
+// per feed event with a (repository, time) index: a page is an index range read,
+// and an unfiltered page total is a stored count. Releases are rows there too, so
+// nothing is fetched from git to render a page.
 
 import (
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
 )
 
-// activityTagEvents reads the release events for the repositories in scope. A
-// feed that cannot show a release, or is filtered by assignee (a tag has none),
-// does not spend the git call.
-func (w *Web) activityTagEvents(metas []*repo.Meta, kind, actor, assignee string, withRepo bool) []activityEvent {
-	if kind != "" && kind != "release" {
-		return nil
-	}
-	if assignee != "" {
-		return nil
-	}
-	var out []activityEvent
-	for _, m := range metas {
-		tags, err := m.Git().Tags()
-		if err != nil {
-			continue
-		}
-		for _, t := range tags {
-			if actor != "" && t.Tagger != actor {
-				continue
-			}
-			ev := activityEvent{
-				Kind: "release", Icon: "tag", Time: time.Unix(t.When, 0).UTC(),
-				Actor: t.Tagger, ActorName: t.Tagger, Title: t.Name, Detail: "released",
-				URL: "/r/" + m.Name + "/releases/" + t.Name,
-			}
-			if withRepo {
-				ev.Repo = m.Name
-			}
-			out = append(out, ev)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
-	return out
-}
-
-// activityEventFromRow maps one database row to the event a template renders.
-func (w *Web) activityEventFromRow(row index.ActivityRow, repoName string, withRepo bool) activityEvent {
+// activityEventFromRow maps one indexed event to the event a template renders.
+func (w *Web) activityEventFromRow(row index.EventRow, repoName string, withRepo bool) activityEvent {
 	ev := activityEvent{
-		Time: time.Unix(row.At, 0).UTC(), Actor: w.who(row.Actor), ActorName: row.Actor,
+		Time: time.Unix(row.At, 0).UTC(), ActorName: row.Actor,
 		Title: row.Title, Assignees: splitAssignees(row.Assignees),
 	}
 	if withRepo {
 		ev.Repo = repoName
 	}
 	base := "/r/" + repoName
-	switch row.Event {
-	case "issue_open":
-		ev.Kind, ev.Icon, ev.Detail = "issue", "circle-dot", "opened issue"
-		ev.URL = base + "/issues/" + row.ID
-	case "issue_comment":
-		ev.Kind, ev.Icon, ev.Detail = "issue", "message-square", "commented on issue"
-		ev.URL = base + "/issues/" + row.Parent + "#c-" + row.ID
-	case "request_open":
-		ev.Kind, ev.Icon, ev.Detail = "change", "git-pull-request", "opened change"
-		ev.URL = base + "/requests/" + row.ID
-	case "request_comment":
-		ev.Kind, ev.Icon, ev.Detail = "change", "message-square", "commented on change"
-		ev.URL = base + "/requests/" + row.Parent + "#c-" + row.ID
+	switch row.Kind {
+	case "release":
+		ev.Kind, ev.Icon, ev.Detail = "release", "tag", "released"
+		ev.Actor = row.Actor // the tagger identity, as the tag records it
+		ev.URL = base + "/releases/" + row.EntityID
+		return ev
+	case "issue":
+		ev.Kind, ev.Icon = "issue", "circle-dot"
+	case "change":
+		ev.Kind, ev.Icon = "change", "git-pull-request"
+	}
+	ev.Actor = w.who(row.Actor)
+	switch row.Type {
+	case "open":
+		if row.Kind == "issue" {
+			ev.Detail = "opened issue"
+			ev.URL = base + "/issues/" + row.EntityID
+		} else {
+			ev.Detail = "opened change"
+			ev.URL = base + "/requests/" + row.EntityID
+		}
+	case "comment":
+		ev.Icon = "message-square"
+		if row.Kind == "issue" {
+			ev.Detail = "commented on issue"
+			ev.URL = base + "/issues/" + row.ParentID + "#c-" + row.CommentID
+		} else {
+			ev.Detail = "commented on change"
+			ev.URL = base + "/requests/" + row.ParentID + "#c-" + row.CommentID
+		}
 	case "approval":
-		ev.Kind, ev.Icon, ev.Detail = "change", "check", "approved change"
-		ev.URL = base + "/requests/" + row.ID
-	case "state_issue":
-		ev.Kind, ev.Icon, ev.Detail = "issue", "circle-dot", issueStateDetail(row.State)
-		ev.URL = base + "/issues/" + row.ID
-	case "state_request":
-		ev.Kind, ev.Icon, ev.Detail = "change", "git-pull-request", requestStateDetail(row.State)
-		ev.URL = base + "/requests/" + row.ID
+		ev.Icon, ev.Detail = "check", "approved change"
+		ev.URL = base + "/requests/" + row.EntityID
+	case "state":
+		if row.Kind == "issue" {
+			ev.Detail = issueStateDetail(row.State)
+			ev.URL = base + "/issues/" + row.EntityID
+		} else {
+			ev.Detail = requestStateDetail(row.State)
+			ev.URL = base + "/requests/" + row.EntityID
+		}
 	}
 	return ev
 }
 
-// activityPage returns one page of the feed and the pager that describes it. The
-// page is the SQL stream merged with the tag events, so the two sources share one
-// chronological order and one total.
-func (w *Web) activityPage(repoIDs []string, metas []*repo.Meta, names map[string]string,
+// activityPage returns one page of the feed and the pager that describes it.
+func (w *Web) activityPage(repoIDs []string, names map[string]string,
 	kind, actor, assignee string, withRepo bool, number, perPage int,
 	urlFor func(int) string, label string) ([]activityEvent, pager, error) {
-	count, err := w.Index.ActivityCount(repoIDs, kind, actor, assignee)
+	count, err := w.Index.EventCount(repoIDs, kind, actor, assignee)
 	if err != nil {
 		return nil, pager{}, err
 	}
-	tags := w.activityTagEvents(metas, kind, actor, assignee, withRepo)
-	p := newPager(count+len(tags), perPage, number, urlFor)
+	p := newPager(count, perPage, number, urlFor)
 	p.Label = label
 	if p.Total == 0 {
 		return nil, p, nil
 	}
-	from, to := p.rows()
-	rows, err := w.Index.Activity(repoIDs, kind, actor, assignee, to)
+	from, _ := p.rows()
+	rows, err := w.Index.Events(repoIDs, kind, actor, assignee, perPage, from)
 	if err != nil {
 		return nil, p, err
 	}
-	events := make([]activityEvent, 0, len(rows)+len(tags))
+	events := make([]activityEvent, 0, len(rows))
 	for _, row := range rows {
 		events = append(events, w.activityEventFromRow(row, names[row.RepoID], withRepo))
 	}
-	return mergeActivity(events, tags, from, to-from), p, nil
-}
-
-// mergeActivity interleaves two time-ordered lists and takes one page. SQL events
-// come first on a tie, which is the order the in-memory feed used (releases were
-// added last).
-func mergeActivity(sqlEvents, tags []activityEvent, from, limit int) []activityEvent {
-	all := make([]activityEvent, 0, len(sqlEvents)+len(tags))
-	i, j := 0, 0
-	for i < len(sqlEvents) && j < len(tags) {
-		if tags[j].Time.After(sqlEvents[i].Time) {
-			all = append(all, tags[j])
-			j++
-			continue
-		}
-		all = append(all, sqlEvents[i])
-		i++
-	}
-	all = append(all, sqlEvents[i:]...)
-	all = append(all, tags[j:]...)
-	if from >= len(all) {
-		return nil
-	}
-	if from+limit > len(all) {
-		limit = len(all) - from
-	}
-	return all[from : from+limit]
+	return events, p, nil
 }
 
 func splitAssignees(s string) []string {
