@@ -1,11 +1,15 @@
 ---
 title: "Load only live status data on the change poll"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1b1fa7a5bd224cb5af7ce1a7347100f76c2edc36
 head_ref: request-live-status-loader
 created: 2026-10-30T01:30:02Z
+merged_base: 707dfd10f309461a77a4a8f73dcce74b07c91fd6
+merged_head: 1b1fa7a5bd224cb5af7ce1a7347100f76c2edc36
+merged_by: keenan
+merged_at: 2026-10-30T01:31:32Z
 ---
 Follow-up to #86.
 
