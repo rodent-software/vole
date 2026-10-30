@@ -1399,10 +1399,13 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .request-issue-search input { width: 100%; font-size: calc(12.65px * var(--font-scale)); }
 .request-issue-results { margin-top: 6px; }
 .request-issue-results p { margin: 0; font-size: calc(12.65px * var(--font-scale)); }
+.request-issue-matches { display: flex; flex-direction: column; gap: 2px; }
 .thread-side .request-issue-match { margin: 0; }
 .request-issue-match button {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: 1px;
   width: 100%;
   min-height: 0;
@@ -1411,7 +1414,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   border-radius: var(--radius);
   background: none;
   color: var(--fg);
+  font-weight: 400;
   text-align: left;
+  white-space: normal;
 }
 .request-issue-match button:hover { background: var(--bg-hover); color: var(--accent); }
 
