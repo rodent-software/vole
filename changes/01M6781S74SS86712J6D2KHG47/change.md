@@ -2,7 +2,7 @@
 title: "Search issues, changes and comments from one page"
 state: open
 author: keenan
-base: index/metadata-branch
+base: perf/fewer-git-processes
 head: 6b8f84c4f7f29442d737aa8b53fd39605cda4ecd
 head_ref: index/search
 created: 2026-10-30T20:29:34Z
