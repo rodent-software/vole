@@ -18,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/repo"
 )
 
 const (
@@ -119,8 +120,37 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	events, pager := paginate(w.instanceEvents(memoOf(r), entries, kind), number, instanceEventPage,
-		instanceActivityURL(kind), "Activity pages")
+	if w.Index == nil {
+		w.serverError(rw, r, "the activity feed is unavailable right now")
+		return
+	}
+	repoIDs := make([]string, 0, len(entries))
+	names := make(map[string]string, len(entries))
+	metas := make([]*repo.Meta, 0, len(entries))
+	memo := memoOf(r)
+	for _, e := range entries {
+		m, err := w.Repos.Meta(e.Name)
+		if err != nil {
+			continue
+		}
+		// The feed reads the index directly, so each repository it can show has
+		// to be current: a browser write never passes through the push hook.
+		if err := w.ensureIndex(memo, m); err != nil {
+			if w.Logger != nil {
+				w.Logger("web: activity index for %s: %v", e.Name, err)
+			}
+			continue
+		}
+		repoIDs = append(repoIDs, e.ID)
+		names[e.ID] = e.Name
+		metas = append(metas, m)
+	}
+	events, pager, err := w.activityPage(repoIDs, metas, names, kind, "", "", true,
+		number, instanceEventPage, instanceActivityURL(kind), "Activity pages")
+	if err != nil {
+		w.serverError(rw, r, "cannot read activity: "+err.Error())
+		return
+	}
 	w.render(rw, "instance_activity", instanceActivityData{
 		Page: w.page(r, "Activity"), Kind: kind, Events: events, Pager: pager,
 	}, 0)
@@ -197,29 +227,6 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) ([]repoCard, [
 	return cards, events
 }
 
-// instanceEvents merges the visible repositories' feeds for one kind. It is
-// bounded after the merge: a per-repository cap would hide a quiet repository's
-// only event on an instance with a busy neighbour.
-func (w *Web) instanceEvents(memo *requestMemo, entries []index.Entry, kind string) []activityEvent {
-	var events []activityEvent
-	for _, e := range entries {
-		m, err := w.repo(memo, e.Name)
-		if err != nil {
-			continue
-		}
-		for _, ev := range w.repoActivity(memo, m, kind, "", "", 0).Events {
-			ev.Repo = m.Name
-			events = append(events, ev)
-		}
-	}
-	sort.SliceStable(events, func(i, j int) bool { return events[i].Time.After(events[j].Time) })
-	return events
-}
-
-// paginate slices one page out of the merged feed. A page number outside the
-// range is clamped to the nearest page, so an old link or a hand-edited URL still
-// renders something rather than an empty page. The kind filter travels with the
-// page links, so paging never silently widens the feed.
 // instanceActivityURL builds a page link for /activity, keeping the kind filter
 // so paging never silently widens the feed.
 func instanceActivityURL(kind string) func(int) string {

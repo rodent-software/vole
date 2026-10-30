@@ -374,6 +374,30 @@ func (w *Web) activityRequests(memo *requestMemo, m *repo.Meta) []activityReques
 	return out
 }
 
+// repoActivityURL builds a page link for a repository's feed, keeping the
+// filters so paging never widens what the reader asked for.
+func repoActivityURL(name, kind, actor, assignee string) func(int) string {
+	return func(n int) string {
+		v := url.Values{}
+		if kind != "" {
+			v.Set("kind", kind)
+		}
+		if actor != "" {
+			v.Set("actor", actor)
+		}
+		if assignee != "" {
+			v.Set("assignee", assignee)
+		}
+		if n > 1 {
+			v.Set("page", strconv.Itoa(n))
+		}
+		if q := v.Encode(); q != "" {
+			return "/r/" + name + "/activity?" + q
+		}
+		return "/r/" + name + "/activity"
+	}
+}
+
 // activityHistory is how far back the feed looks for state changes. The feed
 // itself keeps fewer events; this is the window a closed issue has to be seen in.
 const activityHistory = 200
@@ -450,32 +474,38 @@ func (w *Web) Activity(rw http.ResponseWriter, r *http.Request) {
 	kind := normalizeActivityKind(r.URL.Query().Get("kind"))
 	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
 	assignee := strings.TrimSpace(r.URL.Query().Get("assignee"))
-	feed := w.repoActivity(memoOf(r), m, kind, actor, assignee, 0)
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	events, pages := paginate(feed.Events, number, activityPage, func(n int) string {
-		v := url.Values{}
-		if kind != "" {
-			v.Set("kind", kind)
+	urlFor := repoActivityURL(m.Name, kind, actor, assignee)
+
+	var events []activityEvent
+	var pages pager
+	var assignees []string
+	if w.Index != nil {
+		if err := w.ensureIndex(memoOf(r), m); err != nil {
+			w.serverError(rw, r, "cannot read activity: "+err.Error())
+			return
 		}
-		if actor != "" {
-			v.Set("actor", actor)
+		var err error
+		events, pages, err = w.activityPage(
+			[]string{m.ID}, []*repo.Meta{m}, map[string]string{m.ID: m.Name},
+			kind, actor, assignee, false, number, activityPage, urlFor, "Activity pages")
+		if err != nil {
+			w.serverError(rw, r, "cannot read activity: "+err.Error())
+			return
 		}
-		if assignee != "" {
-			v.Set("assignee", assignee)
-		}
-		if n > 1 {
-			v.Set("page", strconv.Itoa(n))
-		}
-		if q := v.Encode(); q != "" {
-			return "/r/" + m.Name + "/activity?" + q
-		}
-		return "/r/" + m.Name + "/activity"
-	}, "Activity pages")
+		assignees, _ = w.Index.Assignees(m.ID)
+	} else {
+		// A Web without an index (a test, or a CLI-shaped Web) builds the feed
+		// in memory, as every page used to.
+		feed := w.repoActivity(memoOf(r), m, kind, actor, assignee, 0)
+		events, pages = paginate(feed.Events, number, activityPage, urlFor, "Activity pages")
+		assignees = feed.Assignees
+	}
 	pages.Target = "#activity-feed"
 	view := activityView{
 		Page: w.page(r, m.Name+" · activity"), Name: m.Name, Kind: kind,
 		Actor: actor, Assignee: assignee,
-		Actors: w.activityActors(), Assignees: feed.Assignees, Events: events, Pager: pages,
+		Actors: w.activityActors(), Assignees: assignees, Events: events, Pager: pages,
 	}
 	if htmxRequest(r) {
 		w.render(rw, "activity_feed", view, 0)
