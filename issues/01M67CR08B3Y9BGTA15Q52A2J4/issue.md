@@ -1,6 +1,6 @@
 ---
 title: "P2: change new can record a stale local head and open an empty request"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T21:51:36Z
 labels:

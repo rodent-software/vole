@@ -1,6 +1,6 @@
 ---
 title: "Resolve a change request's head on the remote"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6755b7515c2e3e404e8325eabc0b1e0b74ab901f
@@ -8,6 +8,10 @@ head_ref: change/remote-head
 closes:
   - 01M67CR08B3Y9BGTA15Q52A2J4
 created: 2026-10-30T22:09:45Z
+merged_base: 26c9be338872126250f581f47c16ae5619f2cd2c
+merged_head: 6755b7515c2e3e404e8325eabc0b1e0b74ab901f
+merged_by: keenan
+merged_at: 2026-10-30T22:11:51Z
 ---
 ## Why
 
