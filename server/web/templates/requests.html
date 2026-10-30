@@ -99,12 +99,12 @@
 
 {{/* The whole aside is one polling unit: an approval, a finished check or a
      push from elsewhere should show up without a reload. The swap skips while
-     the reader is inside the panel, so a half-made branch selection is not
-     thrown away under them. */}}
+     the reader is inside the panel or has an issue search open, so a half-made
+     branch selection or a result list is not thrown away under them. */}}
 {{define "request_aside"}}
 <div id="request-aside"
      hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/aside"
-     hx-trigger="every 20s [document.visibilityState === 'visible' &amp;&amp; (!document.activeElement || !document.activeElement.closest('#request-aside'))]"
+     hx-trigger="every 20s [document.visibilityState === 'visible' &amp;&amp; (!document.activeElement || !document.activeElement.closest('#request-aside')) &amp;&amp; !document.querySelector('#request-issue-search')?.value]"
      hx-sync="this:replace"
      hx-swap="outerHTML">
   {{template "request_sidebar" .}}
@@ -255,7 +255,7 @@
   {{if .CanEditIssues}}
   <div class="request-issue-picker">
     <form class="request-issue-search" hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
-      <input name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
+      <input id="request-issue-search" name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
     </form>
     <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
   </div>
