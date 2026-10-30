@@ -1,6 +1,6 @@
 ---
 title: "Index the metadata branch for lists, counts, and search"
-state: closed
+state: open
 author: keenan
 created: 2026-10-30T20:11:11Z
 labels:
