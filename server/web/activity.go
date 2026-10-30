@@ -9,8 +9,10 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +22,10 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-const activityLimit = 100
+// activityPage is how many events one page of the repository feed shows. The
+// whole feed is paginated, so this is a reading size rather than a bound on how
+// far back someone can look.
+const activityPage = 50
 
 type activityEvent struct {
 	Kind      string
@@ -65,6 +70,7 @@ type activityView struct {
 	Actors    []activityActor
 	Assignees []string
 	Events    []activityEvent
+	Pager     pager
 }
 
 func normalizeActivityKind(kind string) string {
@@ -79,7 +85,7 @@ func normalizeActivityKind(kind string) string {
 	return ""
 }
 
-func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assignee string) activityFeed {
+func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assignee string, limit int) activityFeed {
 	g := m.Git()
 	var events []activityEvent
 	var lastCommit *git.Commit
@@ -227,8 +233,10 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 		}
 		events = filtered
 	}
-	if len(events) > activityLimit {
-		events = events[:activityLimit]
+	// The activity pages want the whole feed (they paginate it); the home page
+	// asks for what fits in its rail.
+	if limit > 0 && len(events) > limit {
+		events = events[:limit]
 	}
 	return activityFeed{
 		Events: events, Assignees: assignees,
@@ -274,7 +282,7 @@ func (w *Web) activityIssues(memo *requestMemo, m *repo.Meta) []activityIssue {
 		if err := w.ensureIndex(memo, m); err == nil {
 			rows, err := w.Index.Issues(m.ID, index.Filter{})
 			if err == nil {
-				comments, err := w.Index.CommentsForRepo(m.ID, index.KindIssueComment)
+				comments, err := w.Index.CommentSummaries(m.ID, index.KindIssueComment)
 				if err == nil {
 					byParent := map[string][]activityComment{}
 					for _, c := range comments {
@@ -318,7 +326,7 @@ func (w *Web) activityRequests(memo *requestMemo, m *repo.Meta) []activityReques
 		if err := w.ensureIndex(memo, m); err == nil {
 			rows, err := w.Index.Requests(m.ID, index.RequestFilter{})
 			if err == nil {
-				comments, err := w.Index.CommentsForRepo(m.ID, index.KindRequestComment)
+				comments, err := w.Index.CommentSummaries(m.ID, index.KindRequestComment)
 				if err == nil {
 					approvals, err := w.Index.AllApprovals(m.ID)
 					if err == nil {
@@ -442,11 +450,32 @@ func (w *Web) Activity(rw http.ResponseWriter, r *http.Request) {
 	kind := normalizeActivityKind(r.URL.Query().Get("kind"))
 	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
 	assignee := strings.TrimSpace(r.URL.Query().Get("assignee"))
-	feed := w.repoActivity(memoOf(r), m, kind, actor, assignee)
+	feed := w.repoActivity(memoOf(r), m, kind, actor, assignee, 0)
+	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	events, pages := paginate(feed.Events, number, activityPage, func(n int) string {
+		v := url.Values{}
+		if kind != "" {
+			v.Set("kind", kind)
+		}
+		if actor != "" {
+			v.Set("actor", actor)
+		}
+		if assignee != "" {
+			v.Set("assignee", assignee)
+		}
+		if n > 1 {
+			v.Set("page", strconv.Itoa(n))
+		}
+		if q := v.Encode(); q != "" {
+			return "/r/" + m.Name + "/activity?" + q
+		}
+		return "/r/" + m.Name + "/activity"
+	}, "Activity pages")
+	pages.Target = "#activity-feed"
 	view := activityView{
 		Page: w.page(r, m.Name+" · activity"), Name: m.Name, Kind: kind,
 		Actor: actor, Assignee: assignee,
-		Actors: w.activityActors(), Assignees: feed.Assignees, Events: feed.Events,
+		Actors: w.activityActors(), Assignees: feed.Assignees, Events: events, Pager: pages,
 	}
 	if htmxRequest(r) {
 		w.render(rw, "activity_feed", view, 0)

@@ -24,10 +24,8 @@ const (
 	// homeEventLimit is what fits in the rail without turning the landing page
 	// back into a feed. The full feed has its own page at /activity.
 	homeEventLimit = 10
-	// instanceEventLimit bounds /activity after the per-repository feeds are
-	// merged; instanceEventPage is what one page of it shows.
-	instanceEventLimit = 200
-	instanceEventPage  = 50
+	// instanceEventPage is what one page of /activity shows.
+	instanceEventPage = 50
 )
 
 // instanceInfo is the identity the landing page shows. It is derived from the
@@ -121,7 +119,8 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	events, pager := paginate(w.instanceEvents(memoOf(r), entries, kind), kind, number, instanceEventPage)
+	events, pager := paginate(w.instanceEvents(memoOf(r), entries, kind), number, instanceEventPage,
+		instanceActivityURL(kind), "Activity pages")
 	w.render(rw, "instance_activity", instanceActivityData{
 		Page: w.page(r, "Activity"), Kind: kind, Events: events, Pager: pager,
 	}, 0)
@@ -166,7 +165,7 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) ([]repoCard, [
 		if err != nil {
 			continue
 		}
-		feed := w.repoActivity(memo, m, "", "", "")
+		feed := w.repoActivity(memo, m, "", "", "", homeEventLimit)
 		card := repoCard{
 			Name: e.Name, Description: e.Description, Branch: m.DefaultBranch,
 			Private: true, Commit: feed.LastCommit, LastTag: feed.LastTag,
@@ -208,15 +207,12 @@ func (w *Web) instanceEvents(memo *requestMemo, entries []index.Entry, kind stri
 		if err != nil {
 			continue
 		}
-		for _, ev := range w.repoActivity(memo, m, kind, "", "").Events {
+		for _, ev := range w.repoActivity(memo, m, kind, "", "", 0).Events {
 			ev.Repo = m.Name
 			events = append(events, ev)
 		}
 	}
 	sort.SliceStable(events, func(i, j int) bool { return events[i].Time.After(events[j].Time) })
-	if len(events) > instanceEventLimit {
-		events = events[:instanceEventLimit]
-	}
 	return events
 }
 
@@ -224,8 +220,10 @@ func (w *Web) instanceEvents(memo *requestMemo, entries []index.Entry, kind stri
 // range is clamped to the nearest page, so an old link or a hand-edited URL still
 // renders something rather than an empty page. The kind filter travels with the
 // page links, so paging never silently widens the feed.
-func paginate(events []activityEvent, kind string, number, perPage int) ([]activityEvent, pager) {
-	p := newPager(len(events), perPage, number, func(n int) string {
+// instanceActivityURL builds a page link for /activity, keeping the kind filter
+// so paging never silently widens the feed.
+func instanceActivityURL(kind string) func(int) string {
+	return func(n int) string {
 		v := url.Values{}
 		if kind != "" {
 			v.Set("kind", kind)
@@ -237,8 +235,12 @@ func paginate(events []activityEvent, kind string, number, perPage int) ([]activ
 			return "/activity?" + q
 		}
 		return "/activity"
-	})
-	p.Label = "Activity pages"
+	}
+}
+
+func paginate(events []activityEvent, number, perPage int, urlFor func(int) string, label string) ([]activityEvent, pager) {
+	p := newPager(len(events), perPage, number, urlFor)
+	p.Label = label
 	if len(events) == 0 {
 		return nil, p
 	}

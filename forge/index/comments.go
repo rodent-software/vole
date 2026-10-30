@@ -97,7 +97,41 @@ func (s *Store) Comments(repoID, kind, parent string) ([]CommentRow, error) {
 	return scanComments(rows)
 }
 
-// scanComments reads the columns Comments and CommentsForRepo both select.
+// CommentSummary is one comment as a feed names it: who, when, and which
+// thread. It carries no body and no anchor.
+type CommentSummary struct {
+	Parent  string
+	ID      string
+	Author  string
+	Created time.Time
+}
+
+// CommentSummaries returns every comment of one kind in a repository, for a feed
+// that groups them by parent. It reads no body: a feed over the whole history
+// must not pay for text it will not render.
+func (s *Store) CommentSummaries(repoID, kind string) ([]CommentSummary, error) {
+	rows, err := s.db.Query(
+		`SELECT parent, id, author, created FROM comments
+		 WHERE repo_id=? AND kind=? ORDER BY parent, id`,
+		repoID, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CommentSummary
+	for rows.Next() {
+		var c CommentSummary
+		var created int64
+		if err := rows.Scan(&c.Parent, &c.ID, &c.Author, &created); err != nil {
+			return nil, err
+		}
+		c.Created = unixTime(created)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// scanComments reads the columns Comments selects.
 func scanComments(rows *sql.Rows) ([]CommentRow, error) {
 	var out []CommentRow
 	for rows.Next() {

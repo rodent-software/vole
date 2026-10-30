@@ -122,20 +122,6 @@ func (s *Store) Request(repoID, id string) (*metadata.Request, error) {
 	return &req, nil
 }
 
-// CommentsForRepo returns every comment of one kind in a repository, for a feed
-// that groups them by parent. It is the "all" form of Comments.
-func (s *Store) CommentsForRepo(repoID, kind string) ([]CommentRow, error) {
-	rows, err := s.db.Query(
-		`SELECT kind, parent, id, author, created, body, reply_to, deleted, path, side, line, blob
-		 FROM comments WHERE repo_id=? AND kind=? ORDER BY parent, id`,
-		repoID, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanComments(rows)
-}
-
 // AllApprovals returns every approval in a repository, keyed by request id. The
 // activity feed needs all of them; a list page asks for the rows it shows instead.
 func (s *Store) AllApprovals(repoID string) (map[string][]ApprovalRow, error) {

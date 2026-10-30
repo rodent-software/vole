@@ -45,6 +45,7 @@
 
   {{if .Events}}
 {{template "activity_events" .}}
+{{template "pager" .Pager}}
   {{else}}
   <div class="empty-state">
     {{if or .Actor .Assignee}}
