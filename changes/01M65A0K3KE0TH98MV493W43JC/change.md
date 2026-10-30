@@ -1,6 +1,6 @@
 ---
 title: "Link SQLite dynamically through cgo"
-state: open
+state: merged
 author: keenan
 base: main
 head: 95425af7072b041bff198499b9285ee2582283bc
@@ -8,6 +8,10 @@ head_ref: cgo-sqlite
 closes:
   - 01M659KC88CYHMH715PSFFDGX9
 created: 2026-10-30T02:25:23Z
+merged_base: 7defd797e7f48d340b6986f925be59f853733714
+merged_head: 95425af7072b041bff198499b9285ee2582283bc
+merged_by: keenan
+merged_at: 2026-10-30T03:02:45Z
 ---
 Replaces the pure-Go SQLite translation with the cgo driver linked against the
 system `libsqlite3`, so the release binaries and packages get smaller and the

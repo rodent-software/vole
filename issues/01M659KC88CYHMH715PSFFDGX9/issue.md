@@ -1,6 +1,6 @@
 ---
 title: "P2: Shrink the binary by linking SQLite dynamically through cgo"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T02:18:10Z
 labels:
