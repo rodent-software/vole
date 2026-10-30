@@ -1,11 +1,15 @@
 ---
 title: "Send the merge confetti in from the page edges"
-state: open
+state: merged
 author: keenan
 base: main
 head: 258ed80130fea4f1e0877f9dbb1b093d47430556
 head_ref: confetti-edges
 created: 2026-10-30T01:49:12Z
+merged_base: 31c03fc8909059f2b52a5fd9f7be65cebe6b31ec
+merged_head: 258ed80130fea4f1e0877f9dbb1b093d47430556
+merged_by: keenan
+merged_at: 2026-10-30T01:51:08Z
 ---
 The celebration on a landed change opened with a burst from the middle of the
 page, on top of the title and the text the reader had just arrived to read. This
