@@ -3,7 +3,7 @@ title: "List a change's linked issues in a Details section"
 state: open
 author: keenan
 base: main
-head: bb541fdee195938c86d683fd4fde294b52081cd1
+head: 9f5efa3c873d1de6f58e0a12a35d3d77afa5e83e
 head_ref: change-request-details
 closes:
   - 01M64KYM5KZW3725GM3RCTSYTW
