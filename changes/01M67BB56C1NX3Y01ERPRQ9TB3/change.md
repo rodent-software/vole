@@ -1,6 +1,6 @@
 ---
 title: "Index the metadata branch: lists, counts, detail pages, and search"
-state: open
+state: merged
 author: keenan
 base: main
 head: 73ec800beafe53eea186fbc1cebec3306cc49da0
@@ -8,6 +8,9 @@ head_ref: perf/fewer-git-processes
 closes:
   - 01M67703SZ6MNPHNNPC76F50VW
 created: 2026-10-30T21:27:07Z
+merged_head: 73ec800beafe53eea186fbc1cebec3306cc49da0
+merged_by: keenan
+merged_at: 2026-10-30T21:30:20Z
 ---
 ## Why
 
