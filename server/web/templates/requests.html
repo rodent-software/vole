@@ -253,16 +253,19 @@
   <p class="muted">No linked issues.</p>
   {{end}}
   {{if .CanEditIssues}}
-  <form class="request-issue-search" hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
-    <input name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
-  </form>
-  <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
+  <div class="request-issue-picker">
+    <form class="request-issue-search" hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
+      <input name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
+    </form>
+    <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
+  </div>
   {{end}}
   {{if .IssuesError}}<p class="error">{{.IssuesError}}</p>{{end}}
 </section>
 {{end}}
 
 {{define "request_issue_search"}}
+<div class="request-issue-popover">
 {{if .Error}}
 <p class="error">{{.Error}}</p>
 {{else if .Results}}
@@ -281,6 +284,7 @@
 {{else if .Query}}
 <p class="muted">No issues match “{{.Query}}”.</p>
 {{end}}
+</div>
 {{end}}
 
 {{define "request_inline_comment"}}

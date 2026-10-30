@@ -445,7 +445,8 @@ func (w *Web) SearchRequestIssues(rw http.ResponseWriter, r *http.Request) {
 		Page: w.page(r, ""), Name: m.Name, Request: req, Query: query,
 	}
 	if query == "" || !req.Open() {
-		w.render(rw, "request_issue_search", view, 0)
+		// An empty field closes the picker: an empty fragment removes the
+		// popover instead of leaving a blank panel under the search box.
 		return
 	}
 	if utf8.RuneCountInString(query) > 200 {

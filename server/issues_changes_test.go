@@ -363,7 +363,8 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 		resp, results := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q="+url.QueryEscape(query), cookie)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(results, "Second linked issue") ||
 			!strings.Contains(results, `value="`+second+`"`) || !strings.Contains(results, `value="add"`) ||
-			!strings.Contains(results, `hx-target="#request-issues"`) {
+			!strings.Contains(results, `hx-target="#request-issues"`) ||
+			!strings.Contains(results, `request-issue-popover`) {
 			t.Fatalf("search %q is not the expected result (%d):\n%s", query, resp.StatusCode, results)
 		}
 	}
@@ -373,6 +374,11 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || strings.Contains(results, "First linked issue") ||
 		!strings.Contains(results, "No issues match") {
 		t.Fatalf("a linked issue is still in the search results (%d):\n%s", resp.StatusCode, results)
+	}
+	// Clearing the field removes the popover rather than leaving a blank panel.
+	resp, results = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q=", cookie)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(results) != "" {
+		t.Fatalf("an empty search left a panel (%d):\n%s", resp.StatusCode, results)
 	}
 
 	// Clicking a result posts its id, and the section comes back with both links.
