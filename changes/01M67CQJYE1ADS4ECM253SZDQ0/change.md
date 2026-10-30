@@ -1,6 +1,6 @@
 ---
 title: "Index the metadata branch: lists, counts, detail pages, and search"
-state: open
+state: merged
 author: keenan
 base: main
 head: 14b5c648a04090d0e718f5920f6abfc2d14c7274
@@ -8,6 +8,10 @@ head_ref: perf/fewer-git-processes
 closes:
   - 01M67703SZ6MNPHNNPC76F50VW
 created: 2026-10-30T21:51:23Z
+merged_base: 73ec800beafe53eea186fbc1cebec3306cc49da0
+merged_head: 14b5c648a04090d0e718f5920f6abfc2d14c7274
+merged_by: keenan
+merged_at: 2026-10-30T21:52:32Z
 ---
 **Supersedes #117.** That request recorded head `73ec800`, which was already
 in `main` — the local branch it was opened from was stale — so merging it landed
