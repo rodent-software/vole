@@ -253,14 +253,34 @@
   <p class="muted">No linked issues.</p>
   {{end}}
   {{if .CanEditIssues}}
-  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/issues" class="request-issue-add" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="issue" type="text" placeholder="#42 or issue id" aria-label="Issue number or id to link">
-    <button class="secondary" type="submit" name="action" value="add">{{icon "plus"}}Link issue</button>
+  <form class="request-issue-search" hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
+    <input name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
   </form>
+  <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
   {{end}}
   {{if .IssuesError}}<p class="error">{{.IssuesError}}</p>{{end}}
 </section>
+{{end}}
+
+{{define "request_issue_search"}}
+{{if .Error}}
+<p class="error">{{.Error}}</p>
+{{else if .Results}}
+<div class="request-issue-matches">
+  {{range .Results}}
+  <form method="post" action="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" class="request-issue-match" hx-post="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="issue" value="{{.ID}}">
+    <button type="submit" name="action" value="add" title="Link {{num .Number}}">
+      <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
+      <span class="side-meta">{{who .Author}}{{if not .Created.IsZero}}<span>{{since .Created.Unix}}</span>{{end}}</span>
+    </button>
+  </form>
+  {{end}}
+</div>
+{{else if .Query}}
+<p class="muted">No issues match “{{.Query}}”.</p>
+{{end}}
 {{end}}
 
 {{define "request_inline_comment"}}

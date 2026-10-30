@@ -7,8 +7,68 @@ package index
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func TestSearchIssuesMatchesTitleNumberAndIDPrefix(t *testing.T) {
+	t.Parallel()
+	s, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	const (
+		first  = "01M5JR2JK29KKMAA1T9MDNTPBP"
+		second = "01M5JR2JK29KKMAA1T9MDNTRBZ"
+	)
+	for _, issue := range []struct {
+		id     string
+		title  string
+		number int
+	}{
+		{first, "Quick retry on timeout", 42},
+		{second, "Slow parser", 43},
+	} {
+		if _, err := s.db.Exec(
+			`INSERT INTO issues(repo_id, id, title, state, author, created) VALUES('r1',?,?,'open','keenan',0)`,
+			issue.id, issue.title); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(
+			`INSERT INTO entity_numbers(repo_id, number, kind, id) VALUES('r1',?,'issue',?)`,
+			issue.number, issue.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, test := range []struct {
+		term string
+		want []string
+	}{
+		{"quick", []string{first}},
+		{"Quick", []string{first}},
+		{"#42", []string{first}},
+		{"42", []string{first}},
+		{"01M5JR2JK29KKMAA1T9MDNTR", []string{second}},
+		{first, []string{first}},
+		{"nothing", nil},
+		{"", nil},
+	} {
+		got, err := s.SearchIssues("r1", test.term, 8)
+		if err != nil {
+			t.Fatalf("SearchIssues(%q): %v", test.term, err)
+		}
+		ids := make([]string, len(got))
+		for i, issue := range got {
+			ids[i] = issue.ID
+		}
+		if !slices.Equal(ids, test.want) {
+			t.Fatalf("SearchIssues(%q) = %v, want %v", test.term, ids, test.want)
+		}
+	}
+}
 
 func TestSchemaVersionDropsRowsFromAnOlderShape(t *testing.T) {
 	t.Parallel()

@@ -338,7 +338,7 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
 	for _, want := range []string{
 		`id="request-issues"`, "First linked issue", `value="` + first + `"`,
-		`value="add"`, `value="remove"`, `request-unlink`,
+		`value="remove"`, `request-unlink`, `class="request-issue-search"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the request page is missing %q:\n%s", want, page)
@@ -348,7 +348,8 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 		t.Fatalf("the old closes line is still on the page:\n%s", page)
 	}
 
-	// A number works in the link field, and the section comes back in place.
+	// The search box filters by title, `#number` and ULID prefix. A match is a
+	// button that posts the link, and the Issues section comes back in place.
 	m := mustRepo(t, f)
 	nums, err := metadata.LoadNumbers(m.Git(), metadata.Ref)
 	if err != nil {
@@ -358,8 +359,25 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	if !ok {
 		t.Fatalf("the second issue has no number")
 	}
+	for _, query := range []string{"Second", "#" + strconv.Itoa(number), second[:8]} {
+		resp, results := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q="+url.QueryEscape(query), cookie)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(results, "Second linked issue") ||
+			!strings.Contains(results, `value="`+second+`"`) || !strings.Contains(results, `value="add"`) ||
+			!strings.Contains(results, `hx-target="#request-issues"`) {
+			t.Fatalf("search %q is not the expected result (%d):\n%s", query, resp.StatusCode, results)
+		}
+	}
+	// An issue already linked is not offered, so a shared title cannot hide the
+	// rows that are still available.
+	resp, results := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q=First", cookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(results, "First linked issue") ||
+		!strings.Contains(results, "No issues match") {
+		t.Fatalf("a linked issue is still in the search results (%d):\n%s", resp.StatusCode, results)
+	}
+
+	// Clicking a result posts its id, and the section comes back with both links.
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
-		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {"#" + strconv.Itoa(number)},
+		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {second},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-issues"`) ||
 		!strings.Contains(body, "Second linked issue") || !strings.Contains(body, "First linked issue") {
@@ -399,8 +417,8 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 		t.Fatalf("close change: %d\n%s", resp.StatusCode, body)
 	}
 	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
-	if !strings.Contains(page, "Second linked issue") || strings.Contains(page, `value="remove"`) ||
-		strings.Contains(page, `value="add"`) {
+	if !strings.Contains(page, "Second linked issue") || strings.Contains(page, `request-unlink`) ||
+		strings.Contains(page, `class="request-issue-search"`) {
 		t.Fatalf("a closed request does not show the right Issues section:\n%s", page)
 	}
 	resp, _ = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{

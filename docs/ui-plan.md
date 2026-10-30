@@ -118,7 +118,7 @@ Status: `done` exists today · `wip` in progress · `todo` missing.
 - done — commit history, commit view, parent links, and a diff per changed file
   in the same file-tree-and-pane layout as a change's Files tab
 - done — issues list/detail, comments, filters, close/reopen, labels and assignees (create and edit)
-- done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen, and linked issues in an Issues section with add/remove controls
+- done — change-request list/detail with Conversation, Files and Runs tabs; one-level threaded discussion UI, approvals, file tree and diff, inline review comments, close/reopen, and linked issues in an Issues section with a search picker and unlink control
 - done — releases list/detail, artifacts, archives
 - done — locks
 - done — run detail, log, artifacts

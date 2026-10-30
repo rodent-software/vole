@@ -2,6 +2,7 @@ package index
 
 import (
 	"database/sql"
+	"strconv"
 	"strings"
 	"time"
 
@@ -266,11 +267,15 @@ type Filter struct {
 	Query    string
 }
 
-func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
-	q := `SELECT i.id, i.title, i.state, i.author, i.created, i.labels, i.assignees, i.comments,
+// issueSelect is the row every issue list scans: the indexed issue with its
+// `#42` alias from the numbering table.
+const issueSelect = `SELECT i.id, i.title, i.state, i.author, i.created, i.labels, i.assignees, i.comments,
 	             COALESCE(n.number, 0)
 	      FROM issues i
-	      LEFT JOIN entity_numbers n ON n.repo_id = i.repo_id AND n.id = i.id
+	      LEFT JOIN entity_numbers n ON n.repo_id = i.repo_id AND n.id = i.id`
+
+func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
+	q := issueSelect + `
 	      WHERE i.repo_id=?`
 	args := []any{repoID}
 	if f.State != "" && f.State != "all" {
@@ -297,6 +302,50 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanIssueRows(rows)
+}
+
+// SearchIssues finds the issues a link picker should offer. A term matches a
+// title as a substring, and a number or ULID as a typed reference: `42` and
+// `#42` find issue 42, and a ULID or its prefix matches from the start. Exact
+// references sort ahead of title matches so the issue someone named is first.
+func (s *Store) SearchIssues(repoID, term string, limit int) ([]IssueRow, error) {
+	term = strings.TrimSpace(term)
+	if term == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 8
+	}
+	ref := strings.TrimPrefix(term, "#")
+	number := 0
+	if n, err := strconv.Atoi(ref); err == nil && n > 0 {
+		number = n
+	}
+	q := issueSelect + `
+	      WHERE i.repo_id=? AND (i.title LIKE ? OR i.id LIKE ?`
+	args := []any{repoID, "%" + term + "%", ref + "%"}
+	if number > 0 {
+		q += ` OR n.number=?`
+		args = append(args, number)
+	}
+	q += `)
+	      ORDER BY CASE
+	        WHEN i.id=? THEN 0
+	        WHEN n.number=? THEN 1
+	        WHEN i.id LIKE ? THEN 2
+	        ELSE 3 END, i.id DESC
+	      LIMIT ?`
+	args = append(args, ref, number, ref+"%", limit)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanIssueRows(rows)
+}
+
+func scanIssueRows(rows *sql.Rows) ([]IssueRow, error) {
 	var out []IssueRow
 	for rows.Next() {
 		var r IssueRow

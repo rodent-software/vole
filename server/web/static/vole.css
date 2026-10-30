@@ -1395,9 +1395,25 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .request-issue form button:hover { color: var(--bad); }
 .request-unlink { display: inline-grid; place-items: center; width: 22px; min-height: 22px; border-radius: var(--radius); }
 .request-unlink:hover { background: var(--bg-hover); text-decoration: none; }
-.request-issue-add { display: flex; gap: 6px; margin-top: 8px; }
-.request-issue-add input { flex: 1; min-width: 0; font-size: calc(12.65px * var(--font-scale)); }
-.request-issue-add button { flex: 0 0 auto; padding: 0 9px; }
+.request-issue-search { margin-top: 8px; }
+.request-issue-search input { width: 100%; font-size: calc(12.65px * var(--font-scale)); }
+.request-issue-results { margin-top: 6px; }
+.request-issue-results p { margin: 0; font-size: calc(12.65px * var(--font-scale)); }
+.thread-side .request-issue-match { margin: 0; }
+.request-issue-match button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  text-align: left;
+}
+.request-issue-match button:hover { background: var(--bg-hover); color: var(--accent); }
 
 /* ---------- run detail ---------- */
 

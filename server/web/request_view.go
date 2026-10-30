@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
@@ -408,6 +409,91 @@ func (w *Web) requestLinkedIssues(m *repo.Meta, req *metadata.Request, nums map[
 		})
 	}
 	return out
+}
+
+// requestIssueSearchLimit is how many matches the link picker offers. It is a
+// picker beside the linked list, not the issue list: more than a handful makes the
+// sidebar something to scroll before it is something to choose from.
+const requestIssueSearchLimit = 8
+
+// requestIssueSearchView is the result fragment under the link search box. It is
+// separate from the Issues section so typing replaces only the results.
+type requestIssueSearchView struct {
+	Page
+	Name    string
+	Request *metadata.Request
+	Query   string
+	Results []requestIssue
+	Error   string
+}
+
+// SearchRequestIssues filters the issues the link picker may add. A term matches
+// a title, a `#42` number, or a ULID prefix; the linked issues are left out
+// because offering one again would only produce a refusal.
+func (w *Web) SearchRequestIssues(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	req, err := metadata.GetRequest(m.Git(), r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	view := requestIssueSearchView{
+		Page: w.page(r, ""), Name: m.Name, Request: req, Query: query,
+	}
+	if query == "" || !req.Open() {
+		w.render(rw, "request_issue_search", view, 0)
+		return
+	}
+	if utf8.RuneCountInString(query) > 200 {
+		view.Error = "Search is limited to 200 characters."
+		w.render(rw, "request_issue_search", view, 0)
+		return
+	}
+	if w.Index == nil {
+		view.Error = "Issue search is unavailable right now."
+		w.render(rw, "request_issue_search", view, 0)
+		return
+	}
+	if err := w.Index.Ensure(m); err != nil {
+		if w.Logger != nil {
+			w.Logger("web: issue search index for %s: %v", m.Name, err)
+		}
+		view.Error = "Issue search is unavailable right now."
+		w.render(rw, "request_issue_search", view, 0)
+		return
+	}
+	linked := make(map[string]bool, len(req.Closes))
+	for _, id := range req.Closes {
+		linked[id] = true
+	}
+	// Ask for the linked issues too, then drop them: a title shared by a linked
+	// issue must not fill the picker with rows that cannot be added.
+	rows, err := w.Index.SearchIssues(m.ID, query, requestIssueSearchLimit+len(linked))
+	if err != nil {
+		if w.Logger != nil {
+			w.Logger("web: issue search for %s: %v", m.Name, err)
+		}
+		view.Error = "Issue search is unavailable right now."
+		w.render(rw, "request_issue_search", view, 0)
+		return
+	}
+	for _, row := range rows {
+		if linked[row.ID] {
+			continue
+		}
+		view.Results = append(view.Results, requestIssue{
+			ID: row.ID, Number: row.Number, Title: row.Title,
+			Author: row.Author, Created: row.Created,
+		})
+		if len(view.Results) == requestIssueSearchLimit {
+			break
+		}
+	}
+	w.render(rw, "request_issue_search", view, 0)
 }
 
 // pendingContributorCI finds the contributor branch whose tip is head and whose
