@@ -1,6 +1,6 @@
 ---
 title: "P2: Answer byte ranges on raw file downloads"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T21:44:26Z
 labels:

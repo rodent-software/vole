@@ -1,6 +1,6 @@
 ---
 title: "Answer byte ranges on raw downloads"
-state: open
+state: merged
 author: keenan
 base: main
 head: 26c9be338872126250f581f47c16ae5619f2cd2c
@@ -8,6 +8,10 @@ head_ref: raw/byte-ranges
 closes:
   - 01M67CAW9RGS4DH80YXCMAPTVZ
 created: 2026-10-30T21:55:15Z
+merged_base: 1dfa8cbdeda03c48ba58c2a48ea8b7157f8f9468
+merged_head: 26c9be338872126250f581f47c16ae5619f2cd2c
+merged_by: keenan
+merged_at: 2026-10-30T22:02:53Z
 ---
 ## Why
 
