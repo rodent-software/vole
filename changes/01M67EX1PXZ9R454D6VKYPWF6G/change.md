@@ -1,6 +1,6 @@
 ---
 title: "Index state changes for the activity feed"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4d938fe894d56ff29b87fa0f2ebec50a744f2993
@@ -8,6 +8,10 @@ head_ref: index/state-changes
 closes:
   - 01M67EVQEJEBTPFW51XN97Z340
 created: 2026-10-30T22:29:19Z
+merged_base: e2a58f3a2e130e408b0a5eb839a850862ddd9882
+merged_head: 4d938fe894d56ff29b87fa0f2ebec50a744f2993
+merged_by: keenan
+merged_at: 2026-10-30T22:33:23Z
 ---
 ## Why
 

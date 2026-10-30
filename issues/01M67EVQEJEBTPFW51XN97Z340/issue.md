@@ -1,6 +1,6 @@
 ---
 title: "P2: Index state changes for the activity feed"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T22:28:35Z
 labels:
