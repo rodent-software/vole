@@ -176,13 +176,17 @@ CREATE TABLE IF NOT EXISTS artifacts (
   oid     TEXT NOT NULL,
   size    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, tag, name)
-);
-
--- search is the universal search surface: one row for every issue, change
--- request and comment, with the text FTS5 tokenizes. The first four columns are
--- UNINDEXED because they identify the result rather than match it; title and
--- body are what a query looks at. The build must include SQLite's FTS5 module
--- (see README.md), or Open fails here with that reason.
+);`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// search is the universal search surface: one row for every issue, change
+	// request and comment, with the text FTS5 tokenizes. The first four columns are
+	// UNINDEXED because they identify the result rather than match it; title and
+	// body are what a query looks at. FTS5 is a build choice (the bundled SQLite
+	// needs -tags sqlite_fts5, see README.md), so its absence is reported as that
+	// rather than as a bare "no such module".
+	if _, err := db.Exec(`
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   repo_id   UNINDEXED,
   kind      UNINDEXED,
@@ -194,7 +198,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   tokenize = 'unicode61 remove_diacritics 2'
 );`); err != nil {
 		db.Close()
-		return nil, err
+		return nil, fmt.Errorf("index: cannot create the search table: SQLite has no FTS5 module (build with -tags sqlite_fts5): %w", err)
 	}
 	if err := s.migrate(); err != nil {
 		db.Close()
