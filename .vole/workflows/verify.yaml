@@ -31,6 +31,18 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
+      # A dependency this project may not distribute fails the push. The scanners
+      # are pinned for the same reason govulncheck is, so a local run and a pushed
+      # run reach the same answer, and they need the network the header describes.
+      # licenses.toml holds the allowlist; scripts/check-licenses.py explains what
+      # it checks and why the two inventories are checked differently.
+      - name: licenses
+        run: |
+          set -eu
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
+            app -json -noserial -std -licenses -main cmd/vole -output "${TMPDIR:-/tmp}/vole-licenses.json" .
+          python3 scripts/check-licenses.py "${TMPDIR:-/tmp}/vole-licenses.json"
+        timeout: 15m
       # A new reachable standard-library or dependency vulnerability fails the
       # push. govulncheck is fetched at a pinned version for the same reason nfpm
       # is: a local run and a pushed run execute the same scanner. It updates the

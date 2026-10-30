@@ -15,6 +15,9 @@ It includes the following third-party components:
   server/web/static/prism-languages.min.js)
   MIT License. See server/web/static/prism.LICENSE.
 
+  canvas-confetti (server/web/static/confetti.browser.js)
+  ISC License. See server/web/static/canvas-confetti.LICENSE.
+
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 
@@ -25,4 +28,6 @@ It includes the following third-party components:
   SIL Open Font License 1.1. See server/web/static/fonts/OFL-JetBrainsMono.txt.
 
 Other third-party Go modules are listed in go.mod and go.sum. Their licenses
-apply to those modules.
+apply to those modules. What this project can ship is listed in licenses.toml,
+and `vole workflow run verify` fails a push that adds a module carrying a
+license it does not allow, or an asset whose license file is not in this file.

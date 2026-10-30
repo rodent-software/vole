@@ -153,12 +153,42 @@ available:
 ./vole workflow run verify
 ```
 
-That workflow runs formatting, vet, build, packaging, link checks, and the race
-test suite. If it cannot run locally because no container runtime is available,
-run the relevant underlying commands with the same flags the image sets
+That workflow runs formatting, vet, build, the license check, reachability
+scanning, packaging, link checks, and the race test suite. If it cannot run
+locally because no container runtime is available, run the relevant underlying
+commands with the same flags the image sets
 (`CGO_ENABLED=1 go vet -tags libsqlite3 ./...`,
 `CGO_ENABLED=1 go test -tags libsqlite3 -race ./...`) and say which check you
 could not run.
+
+## Dependencies and licenses
+
+Adding a dependency means distributing someone else's code. `licenses.toml` at
+the repository root lists the licenses this project can ship, each with the
+reason it is acceptable, and `vole workflow run verify` fails a push when a linked
+module carries one that is not there.
+
+When the check fails:
+
+- Prefer a dependency whose license is already listed.
+- If the new license is permissive, add it to `licenses.toml` in the same change
+  request, with the reason. It is a reviewed edit, which is the point: the
+  decision is made in the open instead of being found at distribution time.
+- If it is copyleft, or unclear, do not add it. Ask in the issue instead.
+
+Vendored browser assets are checked the other way round. `NOTICE` is their
+inventory, so a `*.LICENSE` or `OFL-*.txt` file beside an asset must be named
+there, and a name in `NOTICE` must point at a file that exists. Adding a vendored
+script, icon, palette, or font means adding both.
+
+To run only the license check, build the bill of materials the check reads and
+pass it the file:
+
+```sh
+go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
+  app -json -noserial -std -licenses -main cmd/vole -output /tmp/bom.json .
+python3 scripts/check-licenses.py /tmp/bom.json
+```
 
 ## Releases and sites
 

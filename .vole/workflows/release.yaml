@@ -92,6 +92,10 @@ jobs:
           grep -q "\"timestamp\": \"$stamp\"" "$out"
           grep -q '"bomFormat": "CycloneDX"' "$out"
           grep -q 'github.com/mattn/go-sqlite3' "$out"
+          # A tag can point at a commit that never passed a push, and a release
+          # cannot be recalled, so the license gate runs here too, against the
+          # bill of materials this step just built.
+          python3 scripts/check-licenses.py "$out"
           ls -l "$out"
         timeout: 20m
       # Checksums last, so they cover every file attached beside them, including
