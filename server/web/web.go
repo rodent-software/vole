@@ -9,7 +9,7 @@
 // the request plumbing, page.go is the data every page starts from, and there is
 // one file per destination (issues.go, requests.go, codebrowser.go, home.go, ...).
 // Read surfaces answer a page or an HTMX fragment; writes.go and the *_actions
-// files answer a form POST. docs/ui-plan.md has the full map.
+// files answer a form POST.
 package web
 
 import (
