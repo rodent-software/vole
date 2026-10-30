@@ -145,18 +145,21 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 	return err
 }
 
-// Get returns one request by id.
+// Get returns one request by id. It reads that request's files, not the whole
+// branch: a page about one change should not pay for every other change.
 func GetRequest(g *git.Repo, id string) (*Request, error) {
-	list, err := LoadRequests(g, Ref)
+	commit, err := g.RevParse(Ref)
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range list {
-		if r.ID == id {
-			return r, nil
-		}
+	req, found, err := LoadRequestAt(g, commit, id)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("requests: no request %s", id)
+	if !found {
+		return nil, fmt.Errorf("requests: no request %s", id)
+	}
+	return req, nil
 }
 
 // SetRequestHead repoints an open request at a commit and, optionally, at the

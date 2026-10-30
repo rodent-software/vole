@@ -68,6 +68,12 @@ func LoadNumbers(g *git.Repo, ref string) (*Numbers, error) {
 	if err != nil {
 		return nil, err
 	}
+	return LoadNumbersAt(g, commit)
+}
+
+// LoadNumbersAt numbers the entities a commit's history added. It takes the
+// commit rather than a ref so the index can resolve the metadata branch once.
+func LoadNumbersAt(g *git.Repo, commit string) (*Numbers, error) {
 	if commit == "" {
 		return newNumbers(), nil
 	}

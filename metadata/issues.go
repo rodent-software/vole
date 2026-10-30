@@ -139,6 +139,11 @@ func LoadIssues(g *git.Repo, ref string) ([]*Issue, error) {
 	if err != nil {
 		return nil, err
 	}
+	return LoadIssuesAt(g, commit)
+}
+
+// LoadIssuesAt reads every issue at a commit that has already been resolved.
+func LoadIssuesAt(g *git.Repo, commit string) ([]*Issue, error) {
 	if commit == "" {
 		return nil, nil
 	}
@@ -159,6 +164,16 @@ func LoadIssueAt(g *git.Repo, ref, id string) (*Issue, bool, error) {
 	commit, err := g.RevParse(ref)
 	if err != nil {
 		return nil, false, err
+	}
+	return LoadIssueAtCommit(g, commit, id)
+}
+
+// LoadIssueAtCommit reads one issue and its comments at a commit that has
+// already been resolved. The index has the commit and must not resolve it again
+// per changed issue.
+func LoadIssueAtCommit(g *git.Repo, commit, id string) (*Issue, bool, error) {
+	if !voleid.Valid(id) {
+		return nil, false, nil
 	}
 	if commit == "" {
 		return nil, false, nil

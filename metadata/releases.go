@@ -157,3 +157,49 @@ func WriteReleasePointers(g *git.Repo, ref, tag string, arts []Artifact, message
 	}, message, author)
 	return err
 }
+
+// LoadArtifactsAt reads every release artifact on the metadata branch at commit,
+// keyed by tag. It is one tree listing and one blob read for the whole set: a
+// release with fifty files is not fifty processes, and the index reads the set to
+// answer the artifact list without touching git.
+func LoadArtifactsAt(g *git.Repo, commit string) (map[string][]Artifact, error) {
+	out := map[string][]Artifact{}
+	if commit == "" {
+		return out, nil
+	}
+	entries, err := g.LsTreeR(commit)
+	if err != nil {
+		return nil, err
+	}
+	var paths, shas []string
+	for _, e := range entries {
+		if e.Type != "blob" || !strings.HasPrefix(e.Name, ReleasesDir+"/") {
+			continue
+		}
+		// releases/<tag>/<name>; anything deeper is not an artifact.
+		if parts := strings.Split(e.Name, "/"); len(parts) != 3 {
+			continue
+		}
+		paths = append(paths, e.Name)
+		shas = append(shas, e.SHA)
+	}
+	files, err := readBlobs(g, paths, shas)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		parts := strings.Split(path, "/")
+		p, ok := lfs.ParsePointer([]byte(files[path]))
+		if !ok {
+			// A file that is not a pointer is not an artifact; the release
+			// validator refuses those at push time, and a reader skips one a
+			// human put there by hand.
+			continue
+		}
+		out[parts[1]] = append(out[parts[1]], Artifact{Name: parts[2], OID: p.OID, Size: p.Size})
+	}
+	for _, list := range out {
+		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	}
+	return out, nil
+}

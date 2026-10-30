@@ -149,6 +149,45 @@ func LoadRequestsAt(g *git.Repo, commit string) ([]*Request, error) {
 	return ParseRequests(contents)
 }
 
+// LoadRequestAt reads one change request and its comments at a commit that has
+// already been resolved, without reading the rest of the tree. The index reads
+// the entity a changed path belongs to, and a detail page reads the one request
+// it shows.
+func LoadRequestAt(g *git.Repo, commit, id string) (*Request, bool, error) {
+	if !voleid.Valid(id) {
+		return nil, false, nil
+	}
+	if commit == "" {
+		return nil, false, nil
+	}
+	contents, err := readMetadata(g, commit, RequestsDir+"/"+id)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(contents) == 0 {
+		return nil, false, nil
+	}
+	list, err := ParseRequests(contents)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(list) == 0 {
+		return nil, false, nil
+	}
+	return list[0], true, nil
+}
+
+// RequestIDFromPath returns the request a metadata path belongs to. A changed
+// file names its entity through this, so a comment or an approval updates the
+// request it belongs to and nothing else.
+func RequestIDFromPath(path string) (string, bool) {
+	m := requestPathRE.FindStringSubmatch(path)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // Parse turns requests paths into requests, validating as it goes.
 func ParseRequests(contents map[string]string) ([]*Request, error) {
 	var problems []string
