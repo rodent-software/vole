@@ -61,6 +61,10 @@
   --accent: #7c86ff;
   --accent-fg: #ffffff;
   --accent-soft: rgba(124, 134, 255, 0.14);
+  /* A run that is still going gets its own token rather than --accent: a theme
+     whose accent is green (Everforest) would otherwise paint "running" and
+     "success" the same colour, and the two must not be confused at a glance. */
+  --running: var(--accent);
   --good: #4cb782;
   --good-soft: rgba(76, 183, 130, 0.12);
   --bad: #eb5757;
@@ -1064,7 +1068,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 }
 .status.success { color: var(--good); }
 .status.failed { color: var(--bad); }
-.status.running { color: var(--accent); }
+.status.running { color: var(--running); }
 .status.queued { color: var(--warn); }
 .status.canceled { color: var(--fg-faint); }
 

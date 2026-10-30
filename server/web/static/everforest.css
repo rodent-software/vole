@@ -142,6 +142,9 @@
   --accent: var(--ef-green);
   --accent-fg: var(--ef-bg0);
   --accent-soft: color-mix(in srgb, var(--ef-green) 16%, transparent);
+  /* This theme's accent and good are both green, so a running job needs the
+     palette's blue to stay distinct from one that already finished. */
+  --running: var(--ef-blue);
   --good: var(--ef-green);
   --good-soft: var(--ef-bg-green);
   --bad: var(--ef-red);
@@ -188,6 +191,7 @@
   --accent: #677618;
   --accent-fg: #fffbef;
   --accent-soft: rgba(141, 161, 1, 0.14);
+  --running: var(--ef-blue);
   --good: #677618;
   --good-soft: var(--ef-bg-green);
   --bad: #bb4b4b;
