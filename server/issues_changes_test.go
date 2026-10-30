@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -285,6 +286,128 @@ func TestIssueAssigneesCanBeSetAndEditedInTheBrowser(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown assignee accepted: %d\n%s", resp.StatusCode, body)
+	}
+}
+
+func TestChangeLinksIssuesFromTheDetailsSection(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	createIssue := func(title string) string {
+		t.Helper()
+		resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+			"csrf": {sess.CSRF}, "title": {title}, "body": {"body\n"},
+		})
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("create issue %q: %d\n%s", title, resp.StatusCode, body)
+		}
+		id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/issues/")
+		if id == "" {
+			t.Fatalf("no issue id in %q", resp.Header.Get("Location"))
+		}
+		return id
+	}
+	first := createIssue("First linked issue")
+	second := createIssue("Second linked issue")
+
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Linked issues"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"}, "closes": {first},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	if id == "" {
+		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
+	}
+
+	// The Details section uses the overview's issue rows and offers the link
+	// controls instead of the old one-line "Closes ... when merged".
+	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	for _, want := range []string{
+		`id="request-details"`, "First linked issue", `value="` + first + `"`,
+		`value="add"`, `value="remove"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the request page is missing %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "when merged.") {
+		t.Fatalf("the old closes line is still on the page:\n%s", page)
+	}
+
+	// A number works in the link field, and the section comes back in place.
+	m := mustRepo(t, f)
+	nums, err := metadata.LoadNumbers(m.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, ok := nums.Of(second)
+	if !ok {
+		t.Fatalf("the second issue has no number")
+	}
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {"#" + strconv.Itoa(number)},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-details"`) ||
+		!strings.Contains(body, "Second linked issue") || !strings.Contains(body, "First linked issue") {
+		t.Fatalf("add issue response is not the expected section (%d):\n%s", resp.StatusCode, body)
+	}
+	if got, err := metadata.GetRequest(m.Git(), id); err != nil || len(got.Closes) != 2 {
+		t.Fatalf("linked issues = %v, %v; want both", got, err)
+	}
+
+	// Removing a link is the same write, and the row disappears.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {first},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-details"`) ||
+		strings.Contains(body, "First linked issue") || !strings.Contains(body, "Second linked issue") {
+		t.Fatalf("remove issue response is not the expected section (%d):\n%s", resp.StatusCode, body)
+	}
+	got, err := metadata.GetRequest(m.Git(), id)
+	if err != nil || len(got.Closes) != 1 || got.Closes[0] != second {
+		t.Fatalf("linked issues = %v, %v; want only %s", got, err, second)
+	}
+
+	// A duplicate says so beside the control instead of rewriting the list.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {second},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "already linked") {
+		t.Fatalf("duplicate link response (%d):\n%s", resp.StatusCode, body)
+	}
+
+	// A closed request keeps its record but offers no edits, and the writer
+	// refuses one posted anyway.
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+		"csrf": {sess.CSRF}, "state": {"closed"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("close change: %d\n%s", resp.StatusCode, body)
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	if !strings.Contains(page, "Second linked issue") || strings.Contains(page, `value="remove"`) ||
+		strings.Contains(page, `value="add"`) {
+		t.Fatalf("a closed request does not show the right Details section:\n%s", page)
+	}
+	resp, _ = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {second},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a closed request changed its issues: status=%d", resp.StatusCode)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -445,6 +446,90 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 		if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 			w.Logger("web: request target %s left the request tree invalid: %v", id, problems)
 		}
+	}
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+}
+
+// UpdateRequestIssues adds or removes one issue linked to an open change request.
+// The link is the promise landing closes it, so this goes through the same writer
+// as `vole change update --closes`: the issue has to exist and its id is stored.
+func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	id := r.PathValue("id")
+	req, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !req.Open() {
+		w.refuse(rw, r, "only an open change can link issues")
+		return
+	}
+	if !ctx.canTriage(req.Author) {
+		w.refuse(rw, r, "you do not have permission to change these links")
+		return
+	}
+	// A refused link re-renders the Details section, so the reason appears beside
+	// the controls instead of replacing the review.
+	details := func(msg string) (string, any) {
+		v := w.requestSidebar(r, m, req, "", "")
+		v.DetailsError = msg
+		return "request_details", v
+	}
+	action := strings.TrimSpace(r.PostFormValue("action"))
+	if action != "add" && action != "remove" {
+		w.fail(rw, r, http.StatusBadRequest, "Choose whether to link or remove the issue.", details)
+		return
+	}
+	ids, err := w.resolveCloses(m, closesField(r.PostFormValue("issue")))
+	if err != nil {
+		w.fail(rw, r, http.StatusBadRequest, err.Error(), details)
+		return
+	}
+	if len(ids) == 0 {
+		w.fail(rw, r, http.StatusBadRequest, "Type an issue number or id.", details)
+		return
+	}
+	if len(ids) > 1 {
+		w.fail(rw, r, http.StatusBadRequest, "Link one issue at a time.", details)
+		return
+	}
+	target := ids[0]
+	closes := append([]string(nil), req.Closes...)
+	switch action {
+	case "add":
+		if slices.Contains(closes, target) {
+			w.fail(rw, r, http.StatusBadRequest, "That issue is already linked.", details)
+			return
+		}
+		closes = append(closes, target)
+	case "remove":
+		i := slices.Index(closes, target)
+		if i < 0 {
+			w.fail(rw, r, http.StatusBadRequest, "That issue is not linked.", details)
+			return
+		}
+		closes = append(closes[:i], closes[i+1:]...)
+	}
+	updated, err := metadata.SetRequestCloses(m.Git(), id, closes, ctx.Name)
+	if err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot update the linked issues: "+err.Error(), details)
+		return
+	}
+	w.audit("web.request.issues", ctx.Name, m.Name, id+" "+action+" "+target)
+	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
+		w.Logger("web: request links %s left the request tree invalid: %v", id, problems)
+	}
+	if htmxRequest(r) {
+		if updated == nil {
+			updated = req
+		}
+		w.render(rw, "request_details", w.requestSidebar(r, m, updated, "", ""), 0)
+		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }

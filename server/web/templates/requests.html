@@ -123,11 +123,6 @@
       {{else}}
       <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
       {{end}}{{end}}
-      {{if .Request.Closes}}
-      <p class="muted">Closes
-        {{range $i, $id := .Request.Closes}}{{if $i}}, {{end}}<a href="/r/{{$.Name}}/issues/{{$id}}">{{num (index $.Numbers $id)}}</a>{{end}}
-        when merged.</p>
-      {{end}}
       {{if .CanRetarget}}
       <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -162,6 +157,8 @@
     </section>
 
     {{template "request_changes" .}}
+
+    {{template "request_details" .}}
 
     <section>
       <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
@@ -229,6 +226,41 @@
     </section>
     {{end}}
   </div>
+{{end}}
+
+{{define "request_details"}}
+<section id="request-details">
+  <h2>{{icon "circle-dot"}}Details{{template "help" "Issues linked to this change close when it is merged. An open change can be relinked by its author or a maintainer."}}</h2>
+  {{if .LinkedIssues}}
+  <div class="side-list">
+    {{range .LinkedIssues}}
+    <div class="request-issue">
+      <a class="side-issue" href="/r/{{$.Name}}/issues/{{.ID}}">
+        <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
+        <span class="side-meta">{{who .Author}}{{if not .Created.IsZero}}<span>{{since .Created.Unix}}</span>{{end}}</span>
+      </a>
+      {{if $.CanEditIssues}}
+      <form method="post" action="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-post="/r/{{$.Name}}/requests/{{$.Request.ID}}/issues" hx-target="#request-details" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="issue" value="{{.ID}}">
+        <button class="link" type="submit" name="action" value="remove" title="Remove this issue from the change" aria-label="Remove {{num .Number}} from this change">{{icon "x"}}Remove</button>
+      </form>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="muted">No linked issues.</p>
+  {{end}}
+  {{if .CanEditIssues}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/issues" class="request-issue-add" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/issues" hx-target="#request-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="issue" type="text" placeholder="#42 or issue id" aria-label="Issue number or id to link">
+    <button class="secondary" type="submit" name="action" value="add">{{icon "plus"}}Link issue</button>
+  </form>
+  {{end}}
+  {{if .DetailsError}}<p class="error">{{.DetailsError}}</p>{{end}}
+</section>
 {{end}}
 
 {{define "request_inline_comment"}}

@@ -14,6 +14,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/landing"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
@@ -95,6 +96,16 @@ type requestLandingView struct {
 	MergeChecked  bool
 }
 
+// requestIssue is one issue linked to a change request. It carries the same facts
+// the overview's recent-issue rows show, plus the id the remove control posts.
+type requestIssue struct {
+	ID      string
+	Number  int
+	Title   string
+	Author  string
+	Created time.Time
+}
+
 // requestSidebarView is the data the change sidebar fragments need. One type for
 // the full page and the HTMX replacements, so an approval or state change can
 // refresh the whole sidebar without rebuilding the rest of the review.
@@ -105,15 +116,21 @@ type requestSidebarView struct {
 	Request *metadata.Request
 	// Number is the `#42` alias, derived from creation order in history.
 	Number int
-	// Numbers is every alias in the repo, so the `closes` links and the thread can
-	// name issues they were not given directly.
-	Numbers    map[string]int
-	Approvals  []requestApproval
-	Checks     []*runs.Run
-	Required   int
-	Current    int
-	CanApprove bool
-	CanClose   bool
+	// LinkedIssues is the Details section: the issues landing this change closes.
+	LinkedIssues []requestIssue
+	Approvals    []requestApproval
+	Checks       []*runs.Run
+	Required     int
+	Current      int
+	CanApprove   bool
+	CanClose     bool
+	// CanEditIssues is the add and remove controls. Only an open request may be
+	// relinked, and only by its author or a maintainer, matching `change update`.
+	CanEditIssues bool
+	// DetailsError is the reason a link change did not happen, shown beside the
+	// controls. It is separate from Error because a link write replaces only the
+	// Details section.
+	DetailsError string
 	// HeadRefNote says when the branch the request follows no longer points at the
 	// commit under review ("branch moved", "branch deleted"). A push normally moves
 	// the head with the branch, so "branch moved" means that sync did not happen and
@@ -338,10 +355,12 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	nums := w.entityNumbers(m)
 	return requestSidebarView{
 		Page: w.page(r, title), Name: m.Name, Request: req,
-		Number: nums[req.ID], Numbers: nums,
-		Approvals: approvals, Checks: checks, Required: required, Current: current,
+		Number:       nums[req.ID],
+		LinkedIssues: w.requestLinkedIssues(m, req, nums),
+		Approvals:    approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
-		CanRetarget: canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
+		CanEditIssues: req.Open() && canClose,
+		CanRetarget:   canRetarget, BaseOptions: baseOptions, HeadOptions: headOptions,
 		CanMerge: mergeable, MergePending: mergePending, MergeArmed: mergeArmed,
 		MergeBlocked:   mergeBlocked,
 		CombinedNeeded: combinedNeeded, CombinedSHA: combinedSHA,
@@ -350,6 +369,45 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 		ContributorCI: contributorCI,
 		Error:         errMsg,
 	}
+}
+
+// requestLinkedIssues reads the issues a request promises to close. The index
+// supplies the rows the overview uses, and a row the index cannot name is read
+// from the issue itself rather than dropped: the request still holds the link.
+func (w *Web) requestLinkedIssues(m *repo.Meta, req *metadata.Request, nums map[string]int) []requestIssue {
+	if len(req.Closes) == 0 {
+		return nil
+	}
+	rows := make(map[string]index.IssueRow, len(req.Closes))
+	if w.Index != nil {
+		if err := w.Index.Ensure(m); err == nil {
+			if list, err := w.Index.Issues(m.ID, index.Filter{State: "all"}); err == nil {
+				for _, row := range list {
+					rows[row.ID] = row
+				}
+			}
+		}
+	}
+	out := make([]requestIssue, 0, len(req.Closes))
+	for _, id := range req.Closes {
+		if row, ok := rows[id]; ok {
+			out = append(out, requestIssue{
+				ID: row.ID, Number: row.Number, Title: row.Title,
+				Author: row.Author, Created: row.Created,
+			})
+			continue
+		}
+		iss, err := index.LoadIssue(m, id)
+		if err != nil {
+			out = append(out, requestIssue{ID: id, Number: nums[id], Title: "Linked issue unavailable"})
+			continue
+		}
+		out = append(out, requestIssue{
+			ID: id, Number: nums[id], Title: iss.Title,
+			Author: iss.Author, Created: iss.Created,
+		})
+	}
+	return out
 }
 
 // pendingContributorCI finds the contributor branch whose tip is head and whose
