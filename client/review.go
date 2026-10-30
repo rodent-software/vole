@@ -8,19 +8,6 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
-// ResolveHead turns a branch, tag or commit into the full id an approval will
-// name. Ambiguous short ids are refused rather than guessed.
-func ResolveHead(b *Branch, rev string) (string, error) {
-	if rev == "" {
-		rev = "HEAD"
-	}
-	out, err := b.Repo.RevParseFull(rev)
-	if err != nil || out == "" {
-		return "", fmt.Errorf("%q does not name a commit", rev)
-	}
-	return out, nil
-}
-
 // ResolveRequestCommentID resolves a typed comment id against one request's
 // thread, the way issue and comment ids are resolved: a prefix is enough, and an
 // ambiguous one names its matches instead of guessing.

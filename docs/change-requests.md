@@ -40,8 +40,13 @@ git push origin feature:refs/heads/main
 ```
 
 The request records the branch it follows in `head_ref:` and the commit currently
-under review in `head:`. The request page, the request list and `vole change show`
-show both. After every accepted push, Vole moves `head:` to the new tip of the
+under review in `head:`. A branch is resolved on the remote, not in the local
+clone: if the clone is behind, the request records the remote tip and says so on
+stderr, because that is the commit the forge will review and land. A branch that
+is only local is recorded too, with a note that it is not on the remote yet. A
+request whose head is already in its base — the same commit, or an ancestor — is
+refused: it would review nothing. The request page, the request list and
+`vole change show` show both. After every accepted push, Vole moves `head:` to the new tip of the
 followed branch, so a fixup does not need a second command. Approvals and checks
 still name a commit: the approvals that named the old tip stop counting, and the new
 tip needs its own CI result. An approval is never carried silently to a commit nobody

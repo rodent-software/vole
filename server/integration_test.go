@@ -1108,8 +1108,17 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 	if _, errs, err := runGit(t, clone, "config", "user.name", "Keenan Nemetz"); err != nil {
 		t.Fatalf("config: %s", errs)
 	}
+	// A request reviews a change, so it needs a head that is not already the base.
+	runGit(t, clone, "checkout", "-q", "-b", "topic")
+	if err := os.WriteFile(filepath.Join(clone, "readme.md"), []byte("hi\ntopic\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, clone, "commit", "-qam", "topic")
+	if _, errs, err := f.git(clone, "push", f.sshURL(f.repo), "topic:refs/heads/topic"); err != nil {
+		t.Fatalf("push topic: %s", errs)
+	}
 
-	out, errs, err := f.cli(clone, "change", "new", "--title", "author from the key", "-m", "body")
+	out, errs, err := f.cli(clone, "change", "new", "--title", "author from the key", "--head", "topic", "-m", "body")
 	if err != nil {
 		t.Fatalf("request new: %v\n%s", err, errs)
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/internal/format"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -129,9 +128,13 @@ func cmdChange(args []string) error {
 		if base == "" {
 			base = "main"
 		}
-		head, err := client.ResolveHead(c, f.one("head"))
+		head, err := client.ResolveHead(c, f.one("head"), noPush)
 		if err != nil {
 			return err
+		}
+		noteHead(head, c.Remote)
+		if client.NothingToReview(c, base, head.SHA) {
+			return fmt.Errorf("nothing to review: %s is already in %s", format.ID(head.SHA), base)
 		}
 		body, err := readBody(f)
 		if err != nil {
@@ -140,11 +143,11 @@ func cmdChange(args []string) error {
 		if whoErr != nil {
 			return fmt.Errorf("cannot resolve your account for a change request: %w", whoErr)
 		}
-		r, err := metadata.NewRequest(title, body, author, base, head, time.Now())
+		r, err := metadata.NewRequest(title, body, author, base, head.SHA, time.Now())
 		if err != nil {
 			return err
 		}
-		r.HeadRef = headBranch(c.Repo, f.one("head"), head)
+		r.HeadRef = head.Branch
 		// A linked issue is a promise that landing this request closes it, so the ids
 		// are checked when the request is written rather than at the merge: a typo
 		// should fail while the author is still looking at the command.
@@ -387,12 +390,16 @@ func cmdChange(args []string) error {
 		head, headRef := r.Head, r.HeadRef
 		headMoved := false
 		if v := f.one("head"); v != "" {
-			head, err = client.ResolveHead(c, v)
+			h, err := client.ResolveHead(c, v, noPush)
 			if err != nil {
 				return err
 			}
+			noteHead(h, c.Remote)
+			if client.NothingToReview(c, base, h.SHA) {
+				return fmt.Errorf("nothing to review: %s is already in %s", format.ID(h.SHA), base)
+			}
 			// A branch makes the request follow it; a bare commit pins it.
-			headRef = headBranch(c.Repo, v, head)
+			head, headRef = h.SHA, h.Branch
 			headMoved = head != r.Head || headRef != r.HeadRef
 		}
 		// A link can be added or corrected long after a request was opened, which is
@@ -522,19 +529,17 @@ func cmdChange(args []string) error {
 	return usagef("unknown change subcommand %q", sub)
 }
 
-// headBranch names the branch a --head revision was resolved from, when it is one.
-// A request opened or moved with that revision follows the branch, so a later push
-// moves the head; a raw commit id, a tag, or HEAD records no branch and pins the
-// request to the commit.
-func headBranch(g *git.Repo, rev, head string) string {
-	name := strings.TrimPrefix(strings.TrimSpace(rev), "refs/heads/")
-	if name == "" || !g.ValidBranch(name) {
-		return ""
+// noteHead explains a resolved head that is not what the local clone holds, so
+// the commit a request records is not a surprise.
+func noteHead(h client.Head, remote string) {
+	if h.Stale {
+		fmt.Fprintf(os.Stderr, "note: the local %s differs from %s; using the remote tip %s\n",
+			h.Branch, remote, format.ID(h.SHA))
 	}
-	if tip, err := g.RevParse("refs/heads/" + name); err != nil || tip != head {
-		return ""
+	if h.LocalOnly {
+		fmt.Fprintf(os.Stderr, "note: %s is not on %s; the request points at its local commit %s\n",
+			h.Branch, remote, format.ID(h.SHA))
 	}
-	return name
 }
 
 // closesFlag normalises --closes, which is repeatable and may also carry a
