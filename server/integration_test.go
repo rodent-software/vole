@@ -2890,12 +2890,89 @@ jobs:
 	}
 	// Attribution is the boundary's, and the page says who it accepted the result from.
 	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
-		!strings.Contains(page, "say hello") || !strings.Contains(page, "?step=1") {
+		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") {
 		t.Fatalf("the run page does not show the result, the step, or its log link:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
 	}
+}
+
+// TestRunLogStreamsWhileTheJobRuns is the point of streaming: the log endpoint
+// serves the first step's bytes before the job finishes, and the finished log still
+// contains everything.
+func TestRunLogStreamsWhileTheJobRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  test:
+    image: alpine:3.22
+    steps:
+      - name: slow
+        run: echo "first line"; sleep 4; echo "second line"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+
+	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_, _ = cmd.Process.Wait()
+	}()
+
+	run := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusRunning })
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		code, body := f.get("/r/" + f.repo + "/runs/" + run.ID + "/log?after=0")
+		if code == 200 && strings.Contains(body, "first line") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the running log never showed the first line: %d %q", code, body)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, page := f.get("/r/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-log-stream") ||
+		!strings.Contains(page, "Job output") || !strings.Contains(page, "slow") {
+		t.Fatalf("the running run page does not show the live log viewer or step accordion:\n%s", page)
+	}
+	// The live viewer polls; a running attempt must not claim the log is final.
+	resp, err := http.Get(f.http.URL + "/r/" + f.repo + "/runs/" + run.ID + "/log?after=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final := resp.Header.Get("X-Log-Final"); final == "1" {
+		t.Fatalf("a running attempt's log is marked final")
+	}
+	resp.Body.Close()
+
+	done := f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
+	}
+	code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	if code != 200 || !strings.Contains(body, "first line") || !strings.Contains(body, "second line") {
+		t.Fatalf("finished log = %d, body:\n%s", code, body)
+	}
+	resp, err = http.Get(f.http.URL + "/r/" + f.repo + "/runs/" + done.ID + "/log?after=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final := resp.Header.Get("X-Log-Final"); final != "1" {
+		t.Fatalf("a finished attempt's log is not marked final")
+	}
+	resp.Body.Close()
 }
 
 // A workflow can name a definition under .vole/images. The queue pins the

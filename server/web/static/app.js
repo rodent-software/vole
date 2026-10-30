@@ -564,3 +564,73 @@ const copyText = (value, done) => {
   };
   document.head.appendChild(script);
 })();
+
+// Live CI job output. The server serves the attempt's file from a byte offset and
+// says when the log is final; the page asks again only while the job is running.
+// Chunks are decoded with a streaming TextDecoder because a multi-byte character
+// can straddle two byte offsets.
+(() => {
+  const follow = (pre) => {
+    if (pre.dataset.logStreaming) return;
+    pre.dataset.logStreaming = '1';
+    const url = pre.dataset.logUrl;
+    if (!url) return;
+    const decoder = new TextDecoder();
+    let offset = 0;
+    let stopped = false;
+    const finalOn404 = pre.dataset.logFinal === '1';
+    const schedule = () => {
+      if (!stopped) setTimeout(tick, 1000);
+    };
+    const tick = async () => {
+      let res;
+      try {
+        res = await fetch(url + (url.includes('?') ? '&' : '?') + 'after=' + offset, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+      } catch (_) {
+        schedule();
+        return;
+      }
+      if (res.status === 404) {
+        if (finalOn404 || res.headers.get('X-Log-Final') === '1') return;
+        schedule();
+        return;
+      }
+      if (!res.ok) {
+        schedule();
+        return;
+      }
+      let buf;
+      try {
+        buf = await res.arrayBuffer();
+      } catch (_) {
+        schedule();
+        return;
+      }
+      if (buf.byteLength) {
+        const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 12;
+        pre.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+        offset += buf.byteLength;
+        if (stick) pre.scrollTop = pre.scrollHeight;
+      }
+      if (res.headers.get('X-Log-Final') === '1') {
+        pre.appendChild(document.createTextNode(decoder.decode()));
+        pre.dataset.logStreaming = 'done';
+        return;
+      }
+      schedule();
+    };
+    tick();
+  };
+
+  document.querySelectorAll('details').forEach((details) => {
+    const pre = details.querySelector('pre[data-log-stream]');
+    if (!pre) return;
+    if (details.open) follow(pre);
+    details.addEventListener('toggle', () => {
+      if (details.open) follow(pre);
+    });
+  });
+})();

@@ -58,52 +58,34 @@
 {{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong> · the instance accepted this result from that account's runner connection, and logged it</p>{{end}}
 {{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
 
-<h2>{{icon "list"}}Steps</h2>
-{{if .Steps}}
-<div class="panel run-steps">
-<table>
-  <thead>
-    <tr><th>#</th><th>Step</th><th>Result</th><th>Duration</th><th>Log</th></tr>
-  </thead>
-  <tbody>
-  {{range .Steps}}
-  <tr>
-    <td class="fit muted">{{.Number}}</td>
-    <td>{{.Name}}</td>
-    <td class="fit"><span class="status {{.Status}}">{{.Label}}</span></td>
-    <td class="nowrap">{{if .Duration}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
-    <td>{{if .LogURL}}<a href="{{.LogURL}}">open</a>{{else}}<span class="muted">—</span>{{end}}</td>
-  </tr>
-  {{if .LogURL}}
-  <tr class="run-step-log">
-    <td></td>
-    <td colspan="4">
-      <details class="run-log" hx-get="{{.LogURL}}" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent">
-        <summary>{{icon "terminal"}}Show step log</summary>
-        <pre class="run-log-text"></pre>
-      </details>
-    </td>
-  </tr>
-  {{end}}
-  {{end}}
-  </tbody>
-</table>
-</div>
-{{else}}
-<p class="muted">This run has no steps recorded.</p>
-{{end}}
-
 <h2>{{icon "terminal"}}Logs</h2>
 {{if .HasLog}}
 <div class="run-logbar">
-  <span class="muted">{{bytes .LogBytes}} archived log{{if gt (len .Logs) 1}} · {{len .Logs}} attempts{{end}}</span>
-  <a href="/r/{{.Name}}/runs/{{.Run.ID}}/log">Open full log</a>
+  <span class="muted">{{bytes .LogBytes}} {{if .Live}}streaming{{else}}log{{end}}</span>
   {{if gt (len .Logs) 1}}{{range .Logs}}<a class="chip" href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}{{end}}
 </div>
-<details class="run-log" hx-get="/r/{{.Name}}/runs/{{.Run.ID}}/log" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent">
-  <summary>{{icon "terminal"}}Show the full job log</summary>
-  <pre class="run-log-text"></pre>
-</details>
+<div class="card run-log-card">
+  <details class="run-log run-log-live" {{if .Live}}open{{end}}>
+    <summary>
+      {{icon "terminal"}}<span class="run-log-title">Job output</span>
+      <span class="run-log-meta">attempt {{.LogAttempt}}{{if .Live}} · live{{else}} · complete{{end}}</span>
+    </summary>
+    <pre class="run-log-text" data-log-stream
+         data-log-url="/r/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}"
+         data-log-final="{{if .Live}}0{{else}}1{{end}}"></pre>
+  </details>
+  {{range .Steps}}
+  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .LogURL}} hx-get="{{.LogURL}}" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent"{{end}}>
+    <summary>
+      <span class="run-step-num">{{.Number}}</span>
+      <span class="run-step-name">{{.Name}}</span>
+      <span class="status {{.Status}}">{{.Label}}</span>
+      <span class="run-step-meta">{{if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
+    </summary>
+    {{if .LogURL}}<pre class="run-log-text"></pre>{{else}}<p class="run-log-empty">{{if eq .Status "running"}}This step is running; its output is in the job output above.{{else if eq .Status "pending"}}Not started yet.{{else if eq .Status "queued"}}Waiting for a runner.{{else if eq .Status "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
+  </details>
+  {{end}}
+</div>
 {{else}}
 <p class="muted">No log was archived for this run.</p>
 {{end}}

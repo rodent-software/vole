@@ -39,10 +39,8 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ?attempt=N opens one attempt; the default is the newest, which is the one a
-	// reader wants unless the job was killed partway through. A running attempt
-	// already has a row once its first chunk arrived, so the page can open the log
-	// before the job finishes.
+	// ?attempt=N opens one attempt. The default is the attempt the run is on while
+	// it runs, and the newest logged attempt after it has finished.
 	logs, err := w.Runs.AttemptLogs(run.ID)
 	if err != nil {
 		w.Logger("run log %s: attempts: %v", run.ID, err)
@@ -55,13 +53,37 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		attempt = n
-	} else if len(logs) > 0 {
+	} else if run.Status != runs.StatusRunning && run.Status != runs.StatusQueued && len(logs) > 0 {
 		attempt = logs[len(logs)-1].Attempt
 	}
+
+	// ?after=N is the live tail: send the bytes after N and say whether the log is
+	// final. A browser polls it while the run is going.
+	after := int64(-1)
+	if v := r.URL.Query().Get("after"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			http.Error(rw, "after must be a byte offset", http.StatusBadRequest)
+			return
+		}
+		after = n
+	}
+
+	rec, recErr := w.Runs.Attempt(run.ID, attempt)
+	if recErr != nil {
+		w.Logger("run log %s: attempt: %v", run.ID, recErr)
+	}
+	final := rec != nil || attempt != run.Attempts ||
+		(run.Status != runs.StatusRunning && run.Status != runs.StatusQueued)
 
 	f, info, err := w.Logs.Open(m.Name, run.ID, attempt)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if after >= 0 && final {
+				rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				rw.Header().Set("X-Log-Final", "1")
+				return
+			}
 			w.notFound(rw, r)
 			return
 		}
@@ -73,14 +95,19 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	size := info.Size()
 
 	offset, length := int64(0), size
-	if v := r.URL.Query().Get("step"); v != "" {
+	if after >= 0 {
+		if after > size {
+			after = size
+		}
+		offset, length = after, size-after
+		rw.Header().Set("Cache-Control", "no-store")
+	} else if v := r.URL.Query().Get("step"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			w.notFound(rw, r)
 			return
 		}
-		rec, err := w.Runs.Attempt(run.ID, attempt)
-		if err != nil || rec == nil || n > len(rec.Steps) {
+		if rec == nil || n > len(rec.Steps) {
 			w.notFound(rw, r)
 			return
 		}
@@ -91,7 +118,9 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		}
 		offset, length = step.LogOffset, step.LogSize
 	}
-
+	if final {
+		rw.Header().Set("X-Log-Final", "1")
+	}
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(rw, r, "log", info.ModTime(), io.NewSectionReader(f, offset, length))
@@ -123,7 +152,8 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 				Label: label, Duration: step.Duration(),
 			}
 			if step.LogSize > 0 {
-				v.LogURL = fmt.Sprintf("/r/%s/runs/%s/log?step=%d", repo, run.ID, i+1)
+				v.LogURL = fmt.Sprintf("/r/%s/runs/%s/log?attempt=%d&step=%d",
+					repo, run.ID, rec.Attempt, i+1)
 			}
 			out = append(out, v)
 		}
@@ -198,6 +228,11 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if recErr != nil {
 		w.Logger("run page %s: record: %v", run.ID, recErr)
 	}
+	if rec != nil && rec.Attempt != run.Attempts {
+		// A requeued run is on a newer attempt; the previous attempt's step results
+		// are history, reachable through its log link, not the current step list.
+		rec = nil
+	}
 	// Whether this result counts as a check, by the same rule the gate applies. The
 	// page is where somebody asks why a green run is not gating a branch, so the
 	// answer belongs here rather than only in a refusal at push time.
@@ -235,8 +270,12 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		took = end.Sub(run.Started)
 	}
 	logBytes := int64(0)
+	logAttempt := run.Attempts
 	if len(logs) > 0 {
 		logBytes = logs[len(logs)-1].Size
+		if run.Status != runs.StatusRunning {
+			logAttempt = logs[len(logs)-1].Attempt
+		}
 	}
 	w.render(rw, "run", struct {
 		Page
@@ -249,6 +288,8 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Artifacts   []runs.Artifact
 		Logs        []runs.LogRef
 		HasLog      bool
+		Live        bool
+		LogAttempt  int
 		Attestation *runs.Attestation
 		Signer      string
 		Counts      bool
@@ -265,7 +306,9 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		LogBytes:    logBytes,
 		Artifacts:   arts,
 		Logs:        logs,
-		HasLog:      len(logs) > 0,
+		HasLog:      len(logs) > 0 || run.Status == runs.StatusRunning,
+		Live:        run.Status == runs.StatusRunning,
+		LogAttempt:  logAttempt,
 		Attestation: att,
 		Signer:      signer,
 		Counts:      counts,
