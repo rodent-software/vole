@@ -85,7 +85,7 @@
 {{define "help"}}<span class="help" tabindex="0" role="note" aria-label="{{.}}" data-tip="{{.}}">?</span>{{end}}
 
 {{define "request_changes"}}
-    <section>
+    <section id="request-changes"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="more" href="/r/{{.Name}}/requests/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
       {{if .FileCount}}
       <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}{{if .AlreadyMerged}} · merged into {{.Request.Base}}{{end}}</p>
@@ -97,70 +97,108 @@
     </section>
 {{end}}
 
-{{/* The whole aside is one polling unit: an approval, a finished check or a
-     push from elsewhere should show up without a reload. The swap skips while
-     the reader is inside the panel or has an issue search open, so a half-made
-     branch selection or a result list is not thrown away under them. */}}
+{{/* The aside is the page's live coordinator. The poll never replaces this element:
+     it returns out-of-band updates for the data-only regions, so a search, a
+     target picker, or an open composer is not thrown away. */}}
 {{define "request_aside"}}
 <div id="request-aside"
-     hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/aside"
-     hx-trigger="every 20s [document.visibilityState === 'visible' &amp;&amp; (!document.activeElement || !document.activeElement.closest('#request-aside')) &amp;&amp; !document.querySelector('#request-issue-search')?.value]"
+     hx-get="/r/{{.Name}}/requests/{{.Request.ID}}/live"
+     hx-trigger="every 20s [document.visibilityState === 'visible']"
      hx-sync="this:replace"
-     hx-swap="outerHTML">
+     hx-swap="none">
   {{template "request_sidebar" .}}
 </div>
 {{end}}
 
 {{define "request_sidebar"}}
   <div id="request-sidebar">
-    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-    {{if .Notice}}<p class="muted">{{.Notice}}</p>{{end}}
-    <section>
-      <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
-      {{if .MergeChecked}}{{if .Conflicts}}
-      <p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
-      {{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
-      {{else}}
-      <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
-      {{end}}{{end}}
-      {{if .CanRetarget}}
-      <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <div class="target-fields">
-          <label class="target-field">
-            <span class="target-label">Base branch</span>
-            <select name="base">
-              {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
-            </select>
-          </label>
-          <label class="target-field">
-            <span class="target-label">Head branch</span>
-            <select name="head">
-              {{if not .Request.HeadRef}}<option value="" selected>pinned commit</option>{{end}}
-              {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
-            </select>
-          </label>
-        </div>
-        <div class="target-actions">
-          {{if .HeadRefNote}}<p class="muted small">{{.HeadRefNote}}.</p>{{end}}
-          <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}Update</button>
-        </div>
-      </form>
-      {{else}}
-      <p class="target-summary">
-        <code>{{.Request.Base}}</code>
-        <span class="muted" aria-hidden="true">←</span>
-        {{if .Request.HeadRef}}<code>{{.Request.HeadRef}}</code>{{else}}<span class="muted">pinned commit</span>{{end}}
-      </p>
-      {{if .HeadRefNote}}<p class="muted">{{.HeadRefNote}}.</p>{{end}}
-      {{end}}
+    <section id="request-review">
+      {{template "request_review_status" .}}
+      {{template "request_target" .}}
     </section>
 
     {{template "request_changes" .}}
 
     {{template "request_issues" .}}
 
-    <section>
+    {{template "request_approvals" .}}
+
+    {{template "request_checks" .}}
+
+    {{template "request_combined" .}}
+  </div>
+{{end}}
+
+{{define "request_alert"}}
+<div id="request-alert"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="muted">{{.Notice}}</p>{{end}}
+</div>
+{{end}}
+
+{{define "request_live"}}
+{{template "request_review_status" .}}
+{{template "request_changes" .}}
+{{template "request_approvals" .}}
+{{template "request_checks" .}}
+{{template "request_combined" .}}
+{{template "request_merge_note" .}}
+{{end}}
+
+{{define "request_live_write"}}
+{{template "request_alert" .}}
+{{template "request_actions" .}}
+{{template "request_live" .}}
+{{end}}
+
+{{define "request_review_status"}}
+<div id="request-review-status"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
+  <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
+  {{if .MergeChecked}}{{if .Conflicts}}
+  <p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
+  {{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
+  {{else}}
+  <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
+  {{end}}{{end}}
+</div>
+{{end}}
+
+{{define "request_target"}}
+  {{if .CanRetarget}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/target" class="request-target">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="target-fields">
+      <label class="target-field">
+        <span class="target-label">Base branch</span>
+        <select name="base">
+          {{range .BaseOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <label class="target-field">
+        <span class="target-label">Head branch</span>
+        <select name="head">
+          {{if not .Request.HeadRef}}<option value="" selected>pinned commit</option>{{end}}
+          {{range .HeadOptions}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <div class="target-actions">
+      {{if .HeadRefNote}}<p class="muted small">{{.HeadRefNote}}.</p>{{end}}
+      <button class="secondary" type="submit" title="Update base and head" aria-label="Update base and head">{{icon "rotate-ccw"}}Update</button>
+    </div>
+  </form>
+  {{else}}
+  <p class="target-summary">
+    <code>{{.Request.Base}}</code>
+    <span class="muted" aria-hidden="true">←</span>
+    {{if .Request.HeadRef}}<code>{{.Request.HeadRef}}</code>{{else}}<span class="muted">pinned commit</span>{{end}}
+  </p>
+  {{if .HeadRefNote}}<p class="muted">{{.HeadRefNote}}.</p>{{end}}
+  {{end}}
+{{end}}
+
+{{define "request_approvals"}}
+    <section id="request-approvals"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
       <p class="muted">{{if .Required}}{{.Current}} of {{.Required}} required approval(s).{{else}}No approvals required.{{end}}</p>
       {{if .Approvals}}
@@ -175,8 +213,10 @@
       </ul>
       {{end}}
     </section>
+{{end}}
 
-    <section>
+{{define "request_checks"}}
+    <section id="request-checks"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2 class="with-more"><span>{{icon "circle-check"}}Checks{{template "help" "Workflow runs for the commit under review. If the base branch requires checks, a failing or missing run blocks landing."}}</span> <a class="more" href="/r/{{.Name}}/requests/{{.Request.ID}}/runs">View runs</a></h2>
       {{with .ContributorCI}}
       <p class="muted">CI is waiting for a maintainer to allow <code>{{.Ref}}</code> at this commit.</p>
@@ -197,9 +237,11 @@
       <p class="muted">No CI run for this commit yet.</p>
       {{end}}
     </section>
+{{end}}
 
+{{define "request_combined"}}
     {{if .CombinedNeeded}}
-    <section>
+    <section id="request-combined"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2 class="with-more"><span>{{icon "git-merge"}}Combined result{{template "help" "The merge that would land, built from this change and the latest base. It is tested automatically so the branch is ready when the review is. Only a conflict needs work on the branch."}}</span> {{if .CombinedSHA}}<a class="more sha" href="/r/{{.Name}}/commit/{{.CombinedSHA}}" title="combined result commit">{{short .CombinedSHA}}</a>{{end}}</h2>
       {{if eq .CombinedState "passed"}}
       <p class="muted">Passed with the latest <code>{{.Request.Base}}</code>.</p>
@@ -224,8 +266,9 @@
       </div>
       {{end}}
     </section>
+    {{else if .Live}}
+    <section id="request-combined" hx-swap-oob="outerHTML" hidden></section>
     {{end}}
-  </div>
 {{end}}
 
 {{define "request_issues"}}
@@ -322,46 +365,55 @@
       {{end}}
     </p>
   </div>
-  {{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI}}
-  <div class="page-head-actions">
-    {{with .ContributorCI}}{{if .CanAllow}}
-    <form method="post" action="/r/{{$.Name}}/ci/allow">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input type="hidden" name="request" value="{{$.Request.ID}}">
-      <input type="hidden" name="ref" value="refs/heads/{{.Ref}}">
-      <button class="warn" type="submit">{{icon "play"}}Allow CI</button>
-    </form>
-    {{end}}{{end}}
-    {{if .CanApprove}}
-    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="base" value="{{.Request.Base}}">
-      <input type="hidden" name="head" value="{{.Request.Head}}">
-      <button class="success" type="submit">{{icon "check"}}Approve</button>
-    </form>
-    {{end}}
-    {{if .MergeArmed}}
-    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge/cancel">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="secondary" type="submit">{{icon "circle-x"}}Cancel merge</button>
-    </form>
-    {{else if .CanMerge}}
-    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="success" type="submit"{{if .MergeBlocked}} disabled{{end}}>{{icon "git-merge"}}{{if .MergePending}}Merge when ready{{else}}Merge{{end}}</button>
-    </form>
-    {{end}}
-    {{if .CanClose}}
-    <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
-      <button class="{{if eq .Request.State "open"}}danger{{else}}secondary{{end}}" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close{{else}}{{icon "rotate-ccw"}}Reopen{{end}}</button>
-    </form>
-    {{end}}
-  </div>
-  {{end}}
-  {{if .MergeBlocked}}<p class="muted small">{{.MergeBlocked}}</p>{{end}}
+  {{template "request_actions" .}}
+  {{template "request_merge_note" .}}
 </div>
+{{template "request_alert" .}}
+{{end}}
+
+{{define "request_merge_note"}}
+<p id="request-merge-note" class="muted small"{{if .Live}} hx-swap-oob="outerHTML"{{end}}{{if not .MergeBlocked}} hidden{{end}}>{{.MergeBlocked}}</p>
+{{end}}
+
+{{define "request_actions"}}
+{{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
+<div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
+  {{with .ContributorCI}}{{if .CanAllow}}
+  <form method="post" action="/r/{{$.Name}}/ci/allow">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="request" value="{{$.Request.ID}}">
+    <input type="hidden" name="ref" value="refs/heads/{{.Ref}}">
+    <button class="warn" type="submit">{{icon "play"}}Allow CI</button>
+  </form>
+  {{end}}{{end}}
+  {{if .CanApprove}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="base" value="{{.Request.Base}}">
+    <input type="hidden" name="head" value="{{.Request.Head}}">
+    <button class="success" type="submit">{{icon "check"}}Approve</button>
+  </form>
+  {{end}}
+  {{if .MergeArmed}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge/cancel">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="secondary" type="submit">{{icon "circle-x"}}Cancel merge</button>
+  </form>
+  {{else if .CanMerge}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/merge">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="success" type="submit"{{if .MergeBlocked}} disabled{{end}}>{{icon "git-merge"}}{{if .MergePending}}Merge when ready{{else}}Merge{{end}}</button>
+  </form>
+  {{end}}
+  {{if .CanClose}}
+  <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/state">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
+    <button class="{{if eq .Request.State "open"}}danger{{else}}secondary{{end}}" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close{{else}}{{icon "rotate-ccw"}}Reopen{{end}}</button>
+  </form>
+  {{end}}
+</div>
+{{end}}
 {{end}}
 
 {{define "request_tabs"}}

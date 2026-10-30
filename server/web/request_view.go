@@ -168,8 +168,12 @@ type requestSidebarView struct {
 	CombinedRuns  []*runs.Run
 	CombinedState string
 	// Notice is a non-error message a write wants beside the controls.
-	Notice        string
-	CanDiscuss    bool
+	Notice     string
+	CanDiscuss bool
+	// Live says this render is an out-of-band update to the data-only regions,
+	// not a page or a targeted section swap. Each live region adds hx-swap-oob so
+	// one poll can update several places without replacing a form or a picker.
+	Live          bool
 	ContributorCI *requestCI
 	Error         string
 }
@@ -189,6 +193,17 @@ func (w *Web) requestSidebarWithLanding(r *http.Request, m *repo.Meta, req *meta
 	return w.requestSidebar(r, m, req, title, errMsg).withLanding(w.requestLanding(m, req))
 }
 
+// requestLiveWrite is the same data as a full sidebar render, marked so every
+// region that belongs to the live group carries hx-swap-oob. The response is a
+// set of targeted updates, not a replacement for the sidebar: a write can update
+// the status regions without throwing away an issue search or a target picker.
+func (w *Web) requestLiveWrite(r *http.Request, m *repo.Meta, req *metadata.Request, errMsg string) requestSidebarView {
+	v := w.requestSidebarWithLanding(r, m, req, "", errMsg)
+	v.Live = true
+	return v
+}
+
+// requestPageView is the full change page: the sidebar plus the conversation.
 type requestPageView struct {
 	requestSidebarView
 	Tab            string
@@ -196,13 +211,6 @@ type requestPageView struct {
 	CommentTarget  *commentTarget
 	LineCommentURL string
 	Thread         threadView
-}
-
-// requestAsideView is the polling fragment: the Changes block and the sidebar
-// together, with none of the page shell the handler that serves a full request
-// needs.
-type requestAsideView struct {
-	requestSidebarView
 }
 
 func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
@@ -559,11 +567,11 @@ func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	w.renderRequestPage(rw, r, "", http.StatusOK)
 }
 
-// RequestAside serves just the change sidebar for the page's poll. It is the
-// same fragment the page renders, so an approval, a finished run, or a push from
-// somewhere else appears without a reload and without the reader losing the
-// discussion or diff they were reading.
-func (w *Web) RequestAside(rw http.ResponseWriter, r *http.Request) {
+// RequestLive serves the out-of-band updates for the change's data-only regions.
+// The poll element keeps its own DOM (and every form, search, and picker inside
+// it); the response only names the regions that can change behind the reader's
+// back.
+func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return
@@ -573,9 +581,9 @@ func (w *Web) RequestAside(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	w.render(rw, "request_aside", requestAsideView{
-		requestSidebarView: w.requestSidebar(r, m, req, "", "").withLanding(w.requestLanding(m, req)),
-	}, 0)
+	view := w.requestSidebar(r, m, req, "", "").withLanding(w.requestLanding(m, req))
+	view.Live = true
+	w.render(rw, "request_live", view, 0)
 }
 
 // requestLanding asks the two questions a reviewer has before approving: does the

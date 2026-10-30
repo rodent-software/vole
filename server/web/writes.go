@@ -187,7 +187,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sidebar := func(msg string) (string, any) {
-		return "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", msg)
+		return "request_live_write", w.requestLiveWrite(r, m, req, msg)
 	}
 	// The form carries the base and head the page displayed. If a push moved the
 	// followed branch, or the request was retargeted, the writer refuses rather than
@@ -210,10 +210,10 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 	if htmxRequest(r) {
 		updated, err := metadata.GetRequest(m.Git(), id)
 		if err != nil {
-			w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", err.Error()), 0)
+			w.render(rw, "request_live_write", w.requestLiveWrite(r, m, req, err.Error()), 0)
 			return
 		}
-		w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, updated, "", ""), 0)
+		w.render(rw, "request_live_write", w.requestLiveWrite(r, m, updated, ""), 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
@@ -650,9 +650,9 @@ func (w *Web) armMerge(rw http.ResponseWriter, r *http.Request, m *repo.Meta, re
 	}
 	w.audit("web.request.merge_when_ready", actor, m.Name, req.ID)
 	if htmxRequest(r) {
-		view := w.requestSidebarWithLanding(r, m, req, "", "")
+		view := w.requestLiveWrite(r, m, req, "")
 		view.Notice = notice
-		w.render(rw, "request_sidebar", view, 0)
+		w.render(rw, "request_live_write", view, 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+req.ID+"?merging=1", http.StatusSeeOther)
@@ -687,7 +687,7 @@ func (w *Web) CancelMerge(rw http.ResponseWriter, r *http.Request) {
 // block and the controls that explain it.
 func (w *Web) mergeRefused(rw http.ResponseWriter, r *http.Request, m *repo.Meta, req *metadata.Request, msg string) {
 	if htmxRequest(r) {
-		w.render(rw, "request_sidebar", w.requestSidebarWithLanding(r, m, req, "", msg), 0)
+		w.render(rw, "request_live_write", w.requestLiveWrite(r, m, req, msg), 0)
 		return
 	}
 	w.renderRequestPage(rw, r, msg, http.StatusConflict)

@@ -1395,6 +1395,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .request-issue form button:hover { color: var(--bad); }
 .request-unlink { display: inline-grid; place-items: center; width: 22px; min-height: 22px; border-radius: var(--radius); }
 .request-unlink:hover { background: var(--bg-hover); text-decoration: none; }
+#request-combined[hidden], #request-merge-note[hidden] { display: none; }
 .request-issue-picker { position: relative; margin-top: 8px; }
 .thread-side .request-issue-picker form { margin: 0; }
 .request-issue-search input { width: 100%; font-size: calc(12.65px * var(--font-scale)); }
@@ -1697,7 +1698,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .thread-main { min-width: 0; }
 .thread-side section { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
-.thread-side #request-sidebar > section:first-child { padding-top: 0; }
+.thread-side #request-sidebar > #request-review { padding-top: 0; }
 .thread-side > section:last-child,
 .thread-side #request-sidebar > section:last-child { border-bottom: 0; }
 .thread-side h2 { margin: 0 0 8px; }

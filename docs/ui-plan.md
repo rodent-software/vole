@@ -185,8 +185,11 @@ every page. Interactions are converted one flow at a time:
 - done — issue close/reopen, labels, assignees, and comments update their
   section in place. Labels and assignees save on token change; there is no
   visible save button.
-- done — change approval updates the sidebar, comments update the discussion
-  fragment, and close/reopen are page actions.
+- done — change approval updates the live status regions and the page actions,
+  comments update the discussion fragment, and close/reopen are page actions.
+- done — the change page polls one live endpoint that returns out-of-band
+  updates for the status regions; the target picker, issue search, and
+  discussion are outside that swap.
 - done — the change Issues section links and unlinks issues in place.
 - done — Issues and Change requests filters swap their list fragment and push the URL.
 - done — repository activity feed swaps its event fragment for type filters and
@@ -200,6 +203,26 @@ every page. Interactions are converted one flow at a time:
 
 The token input and passkey ceremonies stay custom JavaScript: HTMX moves HTML
 from the server, it does not manage client-side chip state or credential APIs.
+
+### Dynamic regions
+
+Every dynamic area is one of two kinds. A **state region** holds a form, input,
+open popover, or editor and is replaced only by the action that owns it. A
+**live region** is read-only status or data and may be refreshed in the
+background. A poll response may contain live regions only; if a widget needs
+both, its data child is a separate live region and its controls are left alone.
+
+The change sidebar follows this split. `GET /r/{name}/requests/{id}/live`
+returns `request-review-status`, `request-changes`, `request-approvals`,
+`request-checks`, `request-combined`, and `request-merge-note` with
+`hx-swap-oob="outerHTML"`. The poll element itself uses `hx-swap="none"`, so the
+target picker, issue search, and comment composers keep their state while the
+status updates. Write responses use the same out-of-band group when they change
+more than one live region, or target one state region directly when the write
+belongs to that widget. The page action group is updated by writes, not by the
+poll, so a poll never replaces a form. Trigger
+conditions are for visibility and throttling, not for pausing a poll because a
+widget happens to be open.
 
 ## Activity feed
 

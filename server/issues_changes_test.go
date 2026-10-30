@@ -339,6 +339,8 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	for _, want := range []string{
 		`id="request-issues"`, "First linked issue", `value="` + first + `"`,
 		`value="remove"`, `request-unlink`, `class="request-issue-search"`,
+		`hx-get="/r/` + f.repo + `/requests/` + id + `/live"`,
+		`hx-trigger="every 20s [document.visibilityState === 'visible']"`, `hx-swap="none"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the request page is missing %q:\n%s", want, page)
@@ -346,6 +348,9 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	}
 	if strings.Contains(page, "when merged.") {
 		t.Fatalf("the old closes line is still on the page:\n%s", page)
+	}
+	if strings.Contains(page, "document.activeElement") {
+		t.Fatalf("the poll still guards on focus instead of updating only data regions:\n%s", page)
 	}
 
 	// The search box filters by title, `#number` and ULID prefix. A match is a
@@ -525,7 +530,9 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	}
 	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
 
-	// A maintainer approves; the sidebar comes back with the approval and progress.
+	// A maintainer approves; the data-only regions and the action buttons come
+	// back as out-of-band updates, so the Issues section and any open search are
+	// left alone.
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
 	request, err := metadata.GetRequest(mustRepo(t, f).Git(), id)
 	if err != nil {
@@ -534,19 +541,34 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/approve", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "base": {request.Base}, "head": {request.Head},
 	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-sidebar"`) ||
-		!strings.Contains(body, "1 of 1 required approval(s).") {
-		t.Fatalf("approval response is not the expected sidebar (%d):\n%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(body, `id="request-approvals"`) || !strings.Contains(body, "1 of 1 required approval(s).") ||
+		!strings.Contains(body, `id="request-actions"`) || !strings.Contains(body, `id="request-review-status"`) {
+		t.Fatalf("approval response is not the expected live update (%d):\n%s", resp.StatusCode, body)
+	}
+	for _, unwanted := range []string{`id="request-issues"`, `id="request-target"`, `request-issue-search`} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("approval response reset unrelated state %q:\n%s", unwanted, body)
+		}
 	}
 
-	// The page's poll replaces the whole aside: the Changes block and the
-	// sidebar come back together, without a page shell.
-	resp, body = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/aside", writerCookie)
+	// The page's poll returns only out-of-band data regions. It has no sidebar
+	// wrapper and no form, so it cannot close a search or replace a picker.
+	resp, body = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/live", writerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
-		!strings.Contains(body, `id="request-aside"`) || !strings.Contains(body, `id="request-sidebar"`) ||
-		!strings.Contains(body, `hx-trigger="every 20s`) || !strings.Contains(body, `class="help"`) ||
-		!strings.Contains(body, "Merges into main cleanly") || !strings.Contains(body, "1 of 1 required approval(s).") {
-		t.Fatalf("aside poll is not the expected fragment (%d):\n%s", resp.StatusCode, body)
+		strings.Contains(body, "<form") || strings.Contains(body, `id="request-aside"`) ||
+		strings.Contains(body, `id="request-sidebar"`) || strings.Contains(body, `request-issues`) {
+		t.Fatalf("live poll is not the expected data-only fragment (%d):\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		`hx-swap-oob="outerHTML"`, `id="request-review-status"`, `id="request-changes"`,
+		`id="request-approvals"`, `id="request-checks"`, `id="request-combined"`,
+		`id="request-merge-note"`, "Merges into main cleanly", "1 of 1 required approval(s).",
+		`class="help"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("live poll is missing %q (%d):\n%s", want, resp.StatusCode, body)
+		}
 	}
 
 	// Posting a comment replaces only the discussion fragment.

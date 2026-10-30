@@ -149,7 +149,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/requests/{id}/files", w.RequestFiles)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/files/{path...}", w.RequestFiles)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/runs", w.RequestRuns)
-	mux.HandleFunc("GET /r/{name}/requests/{id}/aside", w.RequestAside)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/live", w.RequestLive)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/issues/search", w.SearchRequestIssues)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/comment-form", w.RequestCommentForm)
 	mux.HandleFunc("POST /r/{name}/requests/{id}/approve", w.ApproveRequest)
