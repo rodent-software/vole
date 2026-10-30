@@ -111,7 +111,7 @@ func (w *Web) repo(memo *requestMemo, name string) (*repo.Meta, error) {
 // both.
 func (w *Web) metadataHead(memo *requestMemo, m *repo.Meta) (string, error) {
 	if memo == nil {
-		return m.Git().RevParse(metadata.Ref)
+		return m.Git().RefCommit(metadata.Ref)
 	}
 	memo.mu.Lock()
 	h, ok := memo.heads[m.Name]
@@ -119,7 +119,7 @@ func (w *Web) metadataHead(memo *requestMemo, m *repo.Meta) (string, error) {
 	if ok {
 		return h.sha, h.err
 	}
-	sha, err := m.Git().RevParse(metadata.Ref)
+	sha, err := m.Git().RefCommit(metadata.Ref)
 	memo.mu.Lock()
 	memo.heads[m.Name] = memoHead{sha: sha, err: err}
 	memo.mu.Unlock()

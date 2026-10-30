@@ -142,6 +142,21 @@ func (s *Store) Public(name string) bool {
 
 // Open loads a repo by name, returning an error if it is not a Vole repo.
 func (s *Store) Open(name string) (*Meta, error) {
+	m, err := s.Meta(name)
+	if err != nil {
+		return nil, err
+	}
+	if br := git.Open(m.Dir).Symref(); br != "" {
+		m.DefaultBranch = br
+	}
+	return m, nil
+}
+
+// Meta loads a repo's instance-side facts without running git. The id, name,
+// directory, description and creation time are files and a stat; the default
+// branch is what Open adds, and that costs a git call. A caller that only needs
+// the ACL or the git directory should use this.
+func (s *Store) Meta(name string) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
@@ -155,14 +170,9 @@ func (s *Store) Open(name string) (*Meta, error) {
 		return nil, fmt.Errorf("repo %q is not a Vole repository (no %s)", name, idFile)
 	}
 	m := &Meta{ID: strings.TrimSpace(string(idb)), Name: name, Dir: dir, DefaultBranch: "main", ACLs: s.ACLs}
-	if st, err := os.Stat(dir); err == nil {
-		m.Created = st.ModTime().UTC()
-	}
+	m.Created = st.ModTime().UTC()
 	if b, err := os.ReadFile(filepath.Join(dir, descFile)); err == nil {
 		m.Description = strings.TrimSpace(string(b))
-	}
-	if br := git.Open(dir).Symref(); br != "" {
-		m.DefaultBranch = br
 	}
 	return m, nil
 }

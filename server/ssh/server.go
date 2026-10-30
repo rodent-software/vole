@@ -78,6 +78,8 @@ type Config struct {
 	SpoolDir string
 	// RunsDB is handed to pre-receive so required checks are enforced there.
 	RunsDB string
+	// IndexDB is handed to post-receive so a push refreshes the read model.
+	IndexDB string
 	// Runs is the CI queue, served to runners over the vole-runner verb.
 	Runs *runs.Store
 	// LFS is the object store behind git-lfs-transfer.
@@ -525,6 +527,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		"VOLE_USERS_DB="+s.cfg.Identity.Path(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,
 		"VOLE_RUNS_DB="+s.cfg.RunsDB,
+		"VOLE_INDEX_DB="+s.cfg.IndexDB,
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}
 	cmd.Stdout = struct{ io.Writer }{ch}

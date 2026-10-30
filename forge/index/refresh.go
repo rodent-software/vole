@@ -23,7 +23,7 @@ import (
 // read is reserved for the cases that need it: the first read, a rewritten
 // branch, or an incremental refresh that cannot be trusted.
 func (s *Store) Ensure(m *repo.Meta) error {
-	current, err := m.Git().RevParse(metadata.Ref)
+	current, err := m.Git().RefCommit(metadata.Ref)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (s *Store) EnsureIssues(m *repo.Meta) error { return s.Ensure(m) }
 // the same rows, and `vole admin index rebuild` is this function for every repo.
 func (s *Store) IndexRepo(m *repo.Meta) error {
 	g := m.Git()
-	commit, err := g.RevParse(metadata.Ref)
+	commit, err := g.RefCommit(metadata.Ref)
 	if err != nil {
 		return err
 	}

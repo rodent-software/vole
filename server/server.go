@@ -118,6 +118,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		AuditPath:          cfg.AuditLog(),
 		SpoolDir:           cfg.SpoolDir(),
 		RunsDB:             cfg.RunsDB(),
+		IndexDB:            cfg.IndexDB(),
 		Runs:               inst.Runs,
 		Locks:              inst.Locks,
 		Lease:              cfg.Lease(),
