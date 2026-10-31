@@ -1,6 +1,6 @@
 ---
 title: "Put each repository tab's filters and search on one row"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6c98a2711993b1fec51af785e9ad28ced0518bf3
@@ -8,6 +8,10 @@ head_ref: web/filter-row
 closes:
   - 01M67KZ3NCD5XYXEFF04Z5RJ6P
 created: 2026-10-30T23:57:55Z
+merged_base: 2a8f7cef47240564179a45126863d1ccd8d9d362
+merged_head: 389317ee487be3869a33c9ed4d68e209f7e2e7c7
+merged_by: keenan
+merged_at: 2026-10-31T00:04:38Z
 ---
 Closes #134.
 

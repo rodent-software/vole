@@ -1,6 +1,6 @@
 ---
 title: "P3: Put each repository tab's filters and search on one row"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T23:57:49Z
 labels:
