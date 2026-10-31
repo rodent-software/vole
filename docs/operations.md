@@ -202,9 +202,9 @@ the linked sections explain each in full.
 - **Compression is already here.** Forge pages, hosted sites, the stylesheet,
   scripts and source blobs are gzipped when the client asks for it, so a proxy in
   front should not compress them again: double compression costs CPU and hides
-  the `ETag` revalidation that keeps the 545 KB Prism bundle to one download per
-  browser. Archives, LFS objects, Git responses and ranged downloads are passed
-  through untouched.
+  the `ETag` revalidation that keeps the shared scripts and each Prism grammar to
+  one download per browser. Archives, LFS objects, Git responses and ranged
+  downloads are passed through untouched.
 - **SSH firewalled.** The SSH listener is the only write transport and the only
   place an account is authenticated. Expose it to the people who push, not to the
   internet at large, and leave it on a port other than 22 unless you also run

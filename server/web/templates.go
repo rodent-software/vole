@@ -26,9 +26,10 @@ package web
 // the first paint. The account page owns the picker.
 //
 // Scripts vendored beside the assets that load them: htmx.min.js is loaded by the
-// shell on every page; prism.min.js and prism-languages.min.js (every language
-// Prism ships) are loaded by prism-worker.js, which app.js starts only on a page
-// with a blob to colour; confetti.browser.js (canvas-confetti 1.9.3, ISC, see
+// Shell on every page; prism.min.js, prism-manifest.js and the grammars under
+// prism-languages/ are loaded by prism-worker.js, which app.js starts only on a
+// page with a blob to colour, and which imports a grammar only when a blob names
+// that language; confetti.browser.js (canvas-confetti 1.9.3, ISC, see
 // static/canvas-confetti.LICENSE) is fetched by app.js only on a page a landing
 // redirected to, so the rest of the instance never pays for it.
 

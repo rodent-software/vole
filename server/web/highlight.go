@@ -5,6 +5,10 @@ package web
 // and does no lexing work per blob, and a file whose language is not in the
 // table below is served as plain text with its line numbers — the honest result
 // for a file we cannot classify.
+//
+// The worker loads a grammar when a blob first names it (static/prism-manifest.js
+// and static/prism-languages/), so the table is also what decides which of
+// Prism's grammars a page ever reads.
 
 import (
 	"path"
@@ -14,8 +18,8 @@ import (
 // prismLanguages maps a lower-case file extension (without the dot) or a whole
 // lower-case file name to the Prism language that colours it. Prism has no file
 // extension table of its own, so this is the work its grammars cannot do: every
-// language in static/prism-languages.min.js is reachable from here, and a name
-// this table does not claim stays plain.
+// language the manifest can load is reachable from here, and a name this table
+// does not claim stays plain.
 //
 // Names are matched before extensions because a Dockerfile has no extension and
 // nginx.conf would otherwise be read as an ini file. Where two languages want

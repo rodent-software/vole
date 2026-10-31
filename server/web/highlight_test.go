@@ -1,7 +1,9 @@
 package web
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -59,33 +61,109 @@ func TestPrismWorkerDisablesPrismOwnMessageHandler(t *testing.T) {
 	}
 }
 
-// TestPrismLanguagesAreVendored holds the server's table to the worker's bundle.
-// A name here with no grammar there colours nothing, and nothing fails at build
-// time; the blob just quietly stays plain.
+// A worker that goes back to importing every grammar up front still colours
+// correctly, so nothing else fails: the page just pays 565 KB and a few hundred
+// milliseconds again. This is the assertion that notices.
+func TestPrismWorkerLoadsGrammarsOnDemand(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("static/prism-worker.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"importScripts('prism.min.js', 'prism-manifest.js')",
+		"'prism-languages/' + name + '.js'",
+	} {
+		if !strings.Contains(string(source), want) {
+			t.Errorf("prism-worker.js no longer contains %q", want)
+		}
+	}
+}
+
+// readPrismManifest parses static/prism-manifest.js. The generator writes one
+// assignment whose value is a JSON object, so decoding stops at the end of that
+// object and the trailing semicolon is never read.
+func readPrismManifest(t *testing.T) map[string][]string {
+	t.Helper()
+	source, err := os.ReadFile("static/prism-manifest.js")
+	if err != nil {
+		t.Fatalf("the Prism manifest is missing: %v", err)
+	}
+	const assignment = "self.PRISM_LANGUAGES = "
+	at := strings.Index(string(source), assignment)
+	if at < 0 {
+		t.Fatal("static/prism-manifest.js does not assign self.PRISM_LANGUAGES")
+	}
+	var languages map[string][]string
+	rest := strings.NewReader(string(source[at+len(assignment):]))
+	if err := json.NewDecoder(rest).Decode(&languages); err != nil {
+		t.Fatalf("static/prism-manifest.js is not a JSON object: %v", err)
+	}
+	return languages
+}
+
+// TestPrismLanguagesAreVendored holds the server's table to what the worker can
+// load. A name here that neither the core nor the manifest defines colours
+// nothing, and nothing fails at build time; the blob just quietly stays plain.
+//
+// The core covers the languages every Prism page starts with — markup, css,
+// clike, javascript — and their aliases, so those have no files to import unless
+// a component modifies them.
 func TestPrismLanguagesAreVendored(t *testing.T) {
 	t.Parallel()
-	var sources []string
-	for _, path := range []string{"static/prism.min.js", "static/prism-languages.min.js"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("vendored Prism is missing: %v", err)
-		}
-		sources = append(sources, string(data))
+	core, err := os.ReadFile("static/prism.min.js")
+	if err != nil {
+		t.Fatalf("vendored Prism is missing: %v", err)
 	}
-	defined := func(lang string) bool {
-		for _, src := range sources {
-			// Prism registers a language as `languages.name=` or, for a name with
-			// punctuation in it, `languages["name"]=`.
-			if strings.Contains(src, "languages."+lang+"=") ||
-				strings.Contains(src, `languages["`+lang+`"]=`) {
-				return true
+	inCore := func(lang string) bool {
+		// Prism registers a language as `languages.name=` or, for a name with
+		// punctuation in it, `languages["name"]=`.
+		return strings.Contains(string(core), "languages."+lang+"=") ||
+			strings.Contains(string(core), `languages["`+lang+`"]=`)
+	}
+	languages := readPrismManifest(t)
+	for name, lang := range prismLanguages {
+		if inCore(lang) {
+			continue
+		}
+		if _, ok := languages[lang]; !ok {
+			t.Errorf("%q is mapped to %q, which neither static/prism.min.js nor static/prism-manifest.js defines", name, lang)
+		}
+	}
+}
+
+// TestPrismGrammarsMatchTheManifest keeps the manifest and the vendored files in
+// step in both directions: a file it names but nobody wrote only fails in a
+// browser, as an unhighlighted blob, and a file nobody names is left behind when
+// Prism drops a language. scripts/vendor-prism.py --check says the same thing
+// after a network round trip; this is the answer without one.
+func TestPrismGrammarsMatchTheManifest(t *testing.T) {
+	t.Parallel()
+	languages := readPrismManifest(t)
+	named := map[string]bool{}
+	for lang, files := range languages {
+		if len(files) == 0 {
+			t.Errorf("%q is in the manifest with no files to import", lang)
+		}
+		for _, file := range files {
+			named[file] = true
+			if _, err := os.Stat(filepath.Join("static", "prism-languages", file+".js")); err != nil {
+				t.Errorf("%q imports %s, which is not vendored: %v", lang, file, err)
 			}
 		}
-		return false
 	}
-	for name, lang := range prismLanguages {
-		if !defined(lang) {
-			t.Errorf("%q is mapped to %q, which static/prism-languages.min.js does not define", name, lang)
+	entries, err := os.ReadDir(filepath.Join("static", "prism-languages"))
+	if err != nil {
+		t.Fatalf("the Prism grammars are missing: %v", err)
+	}
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".js")
+		if !ok || entry.IsDir() {
+			t.Errorf("static/prism-languages/%s is not a vendored grammar", entry.Name())
+			continue
+		}
+		if !named[name] {
+			t.Errorf("static/prism-languages/%s is in no manifest entry", entry.Name())
 		}
 	}
 }
