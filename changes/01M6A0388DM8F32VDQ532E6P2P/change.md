@@ -1,11 +1,15 @@
 ---
 title: "Load a Prism grammar only when a blob names it"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1b8675b19e70346d6d02d5fc0c10538f50bf94b2
 head_ref: web/lazy-prism-grammars
 created: 2026-10-31T22:08:17Z
+merged_base: 11720250a00cc8a3170a446f0abd7c6861627b30
+merged_head: 1b8675b19e70346d6d02d5fc0c10538f50bf94b2
+merged_by: keenan
+merged_at: 2026-10-31T23:55:22Z
 ---
 ## Why
 
