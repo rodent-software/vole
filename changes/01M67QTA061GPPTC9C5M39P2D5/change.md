@@ -1,11 +1,15 @@
 ---
 title: "Keep a finished CI attempt and drain running jobs on restart"
-state: open
+state: merged
 author: keenan
 base: main
 head: 73755a56550dc6819b47469fbb08e85e7c7c5d04
 head_ref: ci/accept-late-finish
 created: 2026-10-31T01:05:06Z
+merged_base: 1265ea552fb7346628c1e742a63c758c819379c5
+merged_head: 73755a56550dc6819b47469fbb08e85e7c7c5d04
+merged_by: keenan
+merged_at: 2026-10-31T01:09:32Z
 ---
 ## Why
 
