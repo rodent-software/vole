@@ -195,3 +195,37 @@ func TestDiffSummary(t *testing.T) {
 		t.Fatalf("summary = +%d −%d, want +2 −3", added, removed)
 	}
 }
+
+// TestPathspecNamesTheSideThatExists: git refuses an empty pathspec, and a
+// deletion has only an old side. Handing it both sides used to fail the page for
+// any deleted file; handing it none would print the whole commit instead.
+func TestPathspecNamesTheSideThatExists(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		file diffFile
+		want []string
+	}{
+		{"modified", diffFile{OldPath: "a.go", NewPath: "a.go"}, []string{"a.go"}},
+		{"added", diffFile{NewPath: "a.go"}, []string{"a.go"}},
+		{"deleted", diffFile{OldPath: "a.go"}, []string{"a.go"}},
+		{"renamed", diffFile{OldPath: "old.go", NewPath: "new.go"}, []string{"old.go", "new.go"}},
+		{"unset", diffFile{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.file.pathspec()
+			if len(got) != len(tc.want) {
+				t.Fatalf("pathspec = %q, want %q", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("pathspec = %q, want %q", got, tc.want)
+				}
+				if got[i] == "" {
+					t.Fatalf("pathspec holds an empty path: %q", got)
+				}
+			}
+		})
+	}
+}

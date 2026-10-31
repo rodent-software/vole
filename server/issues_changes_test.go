@@ -718,6 +718,14 @@ func TestRequestFilesListsEveryChangedFile(t *testing.T) {
 		files[name] = name + "\n"
 	}
 	feature, _ := f.cloneWithChange(t, files, "a big change")
+	// A deletion rides along: it has one path and no new one, which is the shape
+	// that used to make the page fail when it was opened.
+	if _, errs, err := runGit(t, feature, "rm", "-q", "readme.md"); err != nil {
+		t.Fatalf("rm: %s", errs)
+	}
+	if _, errs, err := runGit(t, feature, "commit", "-qm", "drop the readme"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature push: %s", errs)
 	}
@@ -733,10 +741,10 @@ func TestRequestFilesListsEveryChangedFile(t *testing.T) {
 
 	filesURL := "/r/" + f.repo + "/requests/" + id + "/files"
 	_, page := f.browserGet(t, filesURL, cookie)
-	if !strings.Contains(page, "4 changed") {
+	if !strings.Contains(page, "5 changed") {
 		t.Errorf("the tree does not count every file:\n%.2000s", page)
 	}
-	for _, name := range []string{"a-big.txt", "b.txt", "docs/c.txt", "z.txt"} {
+	for _, name := range []string{"a-big.txt", "b.txt", "docs/c.txt", "readme.md", "z.txt"} {
 		if !strings.Contains(page, filesURL+"/"+name) {
 			t.Errorf("the tree is missing %s:\n%.2000s", name, page)
 		}
@@ -746,6 +754,14 @@ func TestRequestFilesListsEveryChangedFile(t *testing.T) {
 	if !strings.Contains(page, `<span class="path">z.txt</span>`) ||
 		!strings.Contains(page, `data-highlight-side="new">z.txt<`) {
 		t.Fatalf("the selected file has no patch:\n%.2000s", page)
+	}
+	// The deletion opens too: one path, no new one, and its removed lines.
+	resp, page = f.browserGet(t, filesURL+"/readme.md", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("deleted file = %d:\n%.2000s", resp.StatusCode, page)
+	}
+	if !strings.Contains(page, `data-highlight-side="old">v1<`) {
+		t.Fatalf("the deleted file has no patch:\n%.2000s", page)
 	}
 }
 

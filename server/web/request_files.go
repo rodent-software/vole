@@ -93,6 +93,9 @@ func buildReviewTree(files []diffFile, active string) []*treeNode {
 // expensive, and cutting the result to fit is what hid the files that came after
 // the cut.
 func reviewFileDiff(g *git.Repo, change reviewChange, f diffFile) ([]diffFile, error) {
+	if len(f.pathspec()) == 0 {
+		return []diffFile{f}, nil
+	}
 	patch, err := g.DiffPaths(change.From, change.To, f.pathspec())
 	if err != nil {
 		return nil, err

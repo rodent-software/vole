@@ -5,6 +5,7 @@ package server_test
 // costs one patch rather than a hundred.
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,42 @@ func TestCommitPageOpensOneFileAtATime(t *testing.T) {
 	// A path the commit did not touch is a 404, not an empty pane.
 	if code, _ := f.get(commitURL + "/not-there.txt"); code != 404 {
 		t.Fatalf("untouched path = %d, want 404", code)
+	}
+}
+
+// TestCommitPageShowsADeletedFile: a deletion has one path and no new one, and
+// asking git for both sides used to fail the page outright — the file could not
+// be reviewed at all.
+func TestCommitPageShowsADeletedFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{"gone.txt": "first line\nsecond line\n", "keep.txt": "keep\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "rm", "-q", "gone.txt"); err != nil {
+		t.Fatalf("rm: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "drop gone.txt"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	commitURL := "/r/" + f.repo + "/commit/" + mustSHA(t, work)
+
+	code, page := f.get(commitURL)
+	if code != http.StatusOK {
+		t.Fatalf("commit page = %d:\n%.2000s", code, page)
+	}
+	code, page = f.get(commitURL + "/gone.txt")
+	if code != http.StatusOK {
+		t.Fatalf("deleted file = %d:\n%.2000s", code, page)
+	}
+	if !strings.Contains(page, `data-highlight-side="old">first line<`) {
+		t.Fatalf("the deleted file has no patch:\n%.2000s", page)
 	}
 }
 

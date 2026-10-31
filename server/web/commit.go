@@ -116,9 +116,12 @@ func commitDiff(g *git.Repo, sha, selected string, files []diffFile, chosen int)
 		return main, nil
 	}
 	f := files[chosen]
-	patch, err := g.ShowPatchPath(sha, f.pathspec())
-	if err != nil {
-		return main, err
+	patch := ""
+	if len(f.pathspec()) > 0 {
+		var err error
+		if patch, err = g.ShowPatchPath(sha, f.pathspec()); err != nil {
+			return main, err
+		}
 	}
 	for _, p := range parseDiff(patch) {
 		if diffFilePath(p) == selected {
