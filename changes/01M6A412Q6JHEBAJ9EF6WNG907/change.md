@@ -3,7 +3,7 @@ title: "Read a change's file list without its patch, and never cut a diff"
 state: open
 author: keenan
 base: main
-head: f64c77e4950c1759f336d3bc1849ead86e8b8ebf
+head: bef0c093da662024c936eb2c230cf2a3521ecbb9
 head_ref: web/whole-diffs
 created: 2026-10-31T23:17:00Z
 ---
