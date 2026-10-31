@@ -1,11 +1,15 @@
 ---
 title: "Read a change's file list without its patch, and never cut a diff"
-state: open
+state: merged
 author: keenan
 base: main
 head: e411131b7f3d8b9f2045bcd24a6ec281e7058bcc
 head_ref: web/whole-diffs
 created: 2026-10-31T23:17:00Z
+merged_base: 1b8675b19e70346d6d02d5fc0c10538f50bf94b2
+merged_head: 87bef95c8a8613dc88aa8a5753bb41c42999aa64
+merged_by: keenan
+merged_at: 2026-10-31T23:55:28Z
 ---
 ## Why
 
