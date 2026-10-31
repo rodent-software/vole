@@ -368,6 +368,24 @@ func PreReceive(cfg Config) int {
 			for _, prob := range metadata.ValidateRequests(g, c.new) {
 				problems = append(problems, "requests: "+prob)
 			}
+			// The repository may require a linked issue when a request is opened.
+			// Check only the requests this push adds: existing requests keep their
+			// history when the policy is turned on, and an edit to one is not a new
+			// opening. The browser writes metadata directly, so it makes the same
+			// check in CreateChangeRequest.
+			if a.RequiresLinkedIssue() {
+				added, err := metadata.NewRequests(g, c.old, c.new)
+				if err != nil {
+					problems = append(problems, "requests: cannot check the linked-issue rule: "+err.Error())
+				} else {
+					for _, req := range added {
+						if len(req.Closes) == 0 {
+							problems = append(problems, fmt.Sprintf(
+								"requests: %s: opening a change request here requires at least one linked issue (use --closes <issue>)", req.ID))
+						}
+					}
+				}
+			}
 			// An approval is a statement about the actor's own review, so the file
 			// name must be the actor's account name. Without this, anyone with write
 			// access could commit approvals/<someone-else>.json and approve on their

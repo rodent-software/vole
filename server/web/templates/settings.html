@@ -55,6 +55,7 @@
       <input type="number" name="approvals" min="0" value="{{.Approvals}}">
     </label>
     <label class="acl-check"><input type="checkbox" name="checks"{{if .Checks}} checked{{end}}> Require CI checks before landing a protected branch</label>
+    <label class="acl-check"><input type="checkbox" name="require_linked_issue"{{if .LinkedIssue}} checked{{end}}> Require a linked issue when opening a change</label>
     <label>Protected branches
       <textarea name="protected" placeholder="refs/heads/main&#10;refs/heads/release/*">{{.Protected}}</textarea>
     </label>

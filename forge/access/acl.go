@@ -79,6 +79,11 @@ type ACL struct {
 	// them before merging. A repository with no workflows is unaffected, because
 	// there is nothing to run.
 	ChecksRequired *bool `json:"checks_required,omitempty"`
+	// RequireLinkedIssue makes opening a new change request require at least one
+	// linked issue in its closes list. It is about how a team files work, not who
+	// may write: existing requests keep their history and can still be edited,
+	// approved, and landed after the setting is turned on.
+	RequireLinkedIssue bool `json:"require_linked_issue,omitempty"`
 	// Runners are the accounts whose CI results count as checks here. It is an
 	// allowlist rather than a role because it answers a different question from
 	// read/write: not "may this account touch the repository" but "may this
@@ -180,6 +185,12 @@ func (a *ACL) RequiresChecks() bool {
 		return true
 	}
 	return *a.ChecksRequired
+}
+
+// RequiresLinkedIssue reports whether new change requests must name at least
+// one issue they close.
+func (a *ACL) RequiresLinkedIssue() bool {
+	return a != nil && a.RequireLinkedIssue
 }
 
 // RequiredApprovals resolves the nil-means-default rule.

@@ -251,6 +251,7 @@ func TestJSONRoundTrip(t *testing.T) {
 	t.Parallel()
 	a := Empty("keenan")
 	a.Protected = []string{"refs/heads/main"}
+	a.RequireLinkedIssue = true
 	b, err := a.Bytes()
 	if err != nil {
 		t.Fatal(err)
@@ -264,6 +265,9 @@ func TestJSONRoundTrip(t *testing.T) {
 	}
 	if !got.IsProtected("refs/heads/main") {
 		t.Fatal("protection lost")
+	}
+	if !got.RequiresLinkedIssue() {
+		t.Fatal("linked-issue rule lost")
 	}
 }
 func TestParseRejectsBadRoles(t *testing.T) {

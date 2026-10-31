@@ -177,6 +177,41 @@ func LoadRequestAt(g *git.Repo, commit, id string) (*Request, bool, error) {
 	return list[0], true, nil
 }
 
+// NewRequests returns the requests that were added between two commits on the
+// metadata branch. A missing or zero old commit means the branch is being created,
+// so every request in it is new.
+//
+// Repository policy applies when a request is opened, not to the requests that
+// were already there. Comparing ids rather than paths is what keeps an edit to an
+// existing request from being mistaken for a new one.
+func NewRequests(g *git.Repo, oldCommit, newCommit string) ([]*Request, error) {
+	if newCommit == "" || newCommit == git.ZeroSHA {
+		return nil, nil
+	}
+	current, err := LoadRequestsAt(g, newCommit)
+	if err != nil {
+		return nil, err
+	}
+	if oldCommit == "" || oldCommit == git.ZeroSHA {
+		return current, nil
+	}
+	previous, err := LoadRequestsAt(g, oldCommit)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]bool, len(previous))
+	for _, req := range previous {
+		known[req.ID] = true
+	}
+	out := make([]*Request, 0, len(current))
+	for _, req := range current {
+		if !known[req.ID] {
+			out = append(out, req)
+		}
+	}
+	return out, nil
+}
+
 // RequestIDFromPath returns the request a metadata path belongs to. A changed
 // file names its entity through this, so a comment or an approval updates the
 // request it belongs to and nothing else.

@@ -278,13 +278,15 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 	form := w.requestForm(r, m)
 	w.render(rw, "request_new", struct {
 		Page
-		Name         string
-		Base         string
-		BaseBranches []string
-		HeadBranches []string
+		Name                string
+		Base                string
+		BaseBranches        []string
+		HeadBranches        []string
+		RequiresLinkedIssue bool
 	}{
 		Page: w.page(r, m.Name+" · new change"), Name: m.Name,
 		Base: form.Base, BaseBranches: form.BaseBranches, HeadBranches: form.HeadBranches,
+		RequiresLinkedIssue: acl.RequiresLinkedIssue(),
 	}, 0)
 }
 

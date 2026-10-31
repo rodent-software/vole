@@ -234,6 +234,7 @@ vole admin acl set-default-role demo read
 vole admin acl protect add demo refs/heads/main
 vole admin acl set-approvals demo 2
 vole admin acl checks enable demo
+vole admin acl require-issues enable demo
 vole admin acl runners add demo ci-runner-1
 ```
 
@@ -254,6 +255,10 @@ vole admin acl runners add demo ci-runner-1
   admin-only.
 - `checks enable` requires CI checks to pass before a protected branch can be
   updated; `checks disable` allows approvals alone to land it.
+- `require-issues enable` requires at least one linked issue when a new change
+  request is opened; `disable` makes it optional again. The rule is checked when
+  the request is opened, so requests that already exist keep their history and
+  can still be approved and landed.
 - `runners` manages the accounts whose CI results this repository trusts. It uses
   the same `list`, `add`, `remove`, `set`, and `clear` verbs as `protect`.
   Admins always count. A retired account stops counting even while its name is

@@ -34,6 +34,7 @@ type accessView struct {
 	Default     string
 	Approvals   int
 	Checks      bool
+	LinkedIssue bool
 	Protected   string
 	Rows        []aclRow
 	AddAccounts []string
@@ -47,11 +48,12 @@ func (w *Web) accessView(r *http.Request, ctx *settingsContext) *accessView {
 		return nil
 	}
 	v := &accessView{
-		Default:   ctx.acl.Default,
-		Approvals: ctx.acl.RequiredApprovals(),
-		Checks:    ctx.acl.RequiresChecks(),
-		Protected: strings.Join(ctx.acl.Protected, "\n"),
-		Rows:      w.aclRows(ctx.acl),
+		Default:     ctx.acl.Default,
+		Approvals:   ctx.acl.RequiredApprovals(),
+		Checks:      ctx.acl.RequiresChecks(),
+		LinkedIssue: ctx.acl.RequiresLinkedIssue(),
+		Protected:   strings.Join(ctx.acl.Protected, "\n"),
+		Rows:        w.aclRows(ctx.acl),
 	}
 	v.AddAccounts = w.addableAccounts(v.Rows)
 	switch r.URL.Query().Get("saved") {
@@ -90,6 +92,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checks := r.PostFormValue("checks") != ""
+	linkedIssue := r.PostFormValue("require_linked_issue") != ""
 	protected := splitLines(r.PostFormValue("protected"))
 
 	// The rows this page rendered, and what the form said about each one. Anything
@@ -121,6 +124,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		cur.Default = defaultRole.String()
 		cur.ApprovalsRequired = &approvals
 		cur.ChecksRequired = &checks
+		cur.RequireLinkedIssue = linkedIssue
 		cur.Protected = protected
 		for _, rc := range roles {
 			if rc.role == access.None {
