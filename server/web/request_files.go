@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -87,6 +88,25 @@ func buildReviewTree(files []diffFile, active string) []*treeNode {
 	return root.Children
 }
 
+// reviewFileDiff reads the patch of the one file the pane shows, and only that
+// file's. Reading every file's hunks to display one is what made a broad change
+// expensive, and cutting the result to fit is what hid the files that came after
+// the cut.
+func reviewFileDiff(g *git.Repo, change reviewChange, f diffFile) ([]diffFile, error) {
+	patch, err := g.DiffPaths(change.From, change.To, f.pathspec())
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parseDiff(patch) {
+		if diffFilePath(p) == diffFilePath(f) {
+			return []diffFile{p}, nil
+		}
+	}
+	// A file git prints no patch for (a mode change, for instance) still belongs
+	// in the pane: the tree lists it, so the pane cannot pretend it is not there.
+	return []diffFile{f}, nil
+}
+
 // reviewMainView is what the Files pane renders, both as the full page's main
 // column and as the HTMX fragment a tree click swaps in.
 type reviewMainView struct {
@@ -96,7 +116,6 @@ type reviewMainView struct {
 	Files          []diffFile
 	Added          int
 	Removed        int
-	Truncated      bool
 	AlreadyMerged  bool
 	LineCommentURL string
 }
@@ -122,9 +141,9 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	files, truncated, alreadyMerged := w.requestDiff(m, req)
+	change := w.reviewDiff(m, req)
+	files := change.Files
 	comments := w.requestComments(m, req)
-	attachRequestComments(files, comments)
 
 	selected := r.PathValue("path")
 	if selected == "" && len(files) > 0 {
@@ -150,14 +169,17 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		Name:           m.Name,
 		Request:        req,
 		Path:           active,
-		Truncated:      truncated,
-		AlreadyMerged:  alreadyMerged,
+		AlreadyMerged:  change.Merged,
 		LineCommentURL: "/r/" + m.Name + "/requests/" + req.ID,
 	}
 	if chosen != nil {
-		main.Files = []diffFile{*chosen}
-		main.Added = chosen.Added
-		main.Removed = chosen.Removed
+		main.Files, err = reviewFileDiff(m.Git(), change, *chosen)
+		if err != nil {
+			w.serverError(rw, r, "cannot read that change: "+err.Error())
+			return
+		}
+		attachRequestComments(main.Files, comments)
+		main.Added, main.Removed = diffSummary(main.Files)
 	}
 	if htmxRequest(r) {
 		w.render(rw, "review_main", main, 0)

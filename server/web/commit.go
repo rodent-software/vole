@@ -12,11 +12,6 @@ import (
 	"github.com/rodent-software/vole/core/git"
 )
 
-// diffCap bounds what one file's view renders. A patch is parsed in memory and
-// shown in full; a generated 50 MiB diff is not a review, so it is cut and
-// labelled as cut.
-const diffCap = 512 << 10
-
 // commitView is the commit page: the metadata, the changed-file tree, and the
 // pane the selected file's diff renders in.
 type commitView struct {
@@ -34,11 +29,10 @@ type commitView struct {
 // commitMainView is the diff pane, both as the page's main column and as the
 // HTMX fragment a tree click swaps in.
 type commitMainView struct {
-	Path      string
-	Files     []diffFile
-	Added     int
-	Removed   int
-	Truncated bool
+	Path    string
+	Files   []diffFile
+	Added   int
+	Removed int
 	// A commit page is read-only, so a diff line has nowhere to attach a review
 	// comment; the diff component reads this and draws no comment control.
 	LineCommentURL string
@@ -122,11 +116,10 @@ func commitDiff(g *git.Repo, sha, selected string, files []diffFile, chosen int)
 		return main, nil
 	}
 	f := files[chosen]
-	patch, truncated, err := g.ShowPatchPath(sha, f.pathspec(), diffCap)
+	patch, err := g.ShowPatchPath(sha, f.pathspec())
 	if err != nil {
 		return main, err
 	}
-	main.Truncated = truncated
 	for _, p := range parseDiff(patch) {
 		if diffFilePath(p) == selected {
 			main.Files = []diffFile{p}
@@ -134,9 +127,9 @@ func commitDiff(g *git.Repo, sha, selected string, files []diffFile, chosen int)
 		}
 	}
 	if main.Files == nil {
-		// A patch git printed nothing for (a mode change, or a cut that stopped
-		// before this file) still belongs in the pane: the tree lists it, so the
-		// pane can never pretend it is not there.
+		// A patch git printed nothing for (a mode change, for instance) still
+		// belongs in the pane: the tree lists it, so the pane can never pretend
+		// it is not there.
 		f.Language = prismLanguage(f.Label())
 		main.Files = []diffFile{f}
 	}
@@ -144,13 +137,16 @@ func commitDiff(g *git.Repo, sha, selected string, files []diffFile, chosen int)
 	return main, nil
 }
 
-// changedFiles turns a commit's name-status lines into the rows the tree and the
-// pane need: the same shape a parsed diff produces, so the status mark and the
-// file's label are derived the same way whichever read built them.
+// changedFiles turns a name-status list, or a change's inventory, into the rows a
+// changed-file tree and its pane need: the same shape a parsed diff produces, so
+// the status mark, the label and the line counts are derived the same way
+// whichever read built them.
 func changedFiles(changes []git.PathChange) []diffFile {
 	files := make([]diffFile, 0, len(changes))
 	for _, c := range changes {
-		files = append(files, diffFile{OldPath: c.Old, NewPath: c.New})
+		f := diffFile{OldPath: c.Old, NewPath: c.New, Added: c.Added, Removed: c.Removed, Binary: c.Binary}
+		f.Language = prismLanguage(f.Label())
+		files = append(files, f)
 	}
 	return files
 }

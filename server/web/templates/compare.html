@@ -55,7 +55,7 @@
 
 <h2>Files</h2>
 {{template "diff" .}}
-{{if and (not .Files) (not .Truncated)}}<div class="empty-state"><p>No differences.</p></div>{{end}}
+{{if not .Files}}<div class="empty-state"><p>No differences.</p></div>{{end}}
 {{end}}{{end}}
 {{template "footer" .}}
 {{end}}

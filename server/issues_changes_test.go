@@ -700,6 +700,55 @@ func TestIssueAndChangeListsReturnFragmentsForHtmx(t *testing.T) {
 	}
 }
 
+// TestRequestFilesListsEveryChangedFile: the changed-file tree and the count come
+// from the change's inventory, so a file larger than a page can render does not
+// hide the files named after it. The patch the tab shows is still one file's.
+func TestRequestFilesListsEveryChangedFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	// a-big.txt sorts first and is larger than the 512 KiB that used to bound the
+	// patch the tree was parsed from, so the files after it were never listed.
+	files := map[string]string{"a-big.txt": strings.Repeat("x", 600<<10) + "\n"}
+	for _, name := range []string{"b.txt", "docs/c.txt", "z.txt"} {
+		files[name] = name + "\n"
+	}
+	feature, _ := f.cloneWithChange(t, files, "a big change")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Every file"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+
+	filesURL := "/r/" + f.repo + "/requests/" + id + "/files"
+	_, page := f.browserGet(t, filesURL, cookie)
+	if !strings.Contains(page, "4 changed") {
+		t.Errorf("the tree does not count every file:\n%.2000s", page)
+	}
+	for _, name := range []string{"a-big.txt", "b.txt", "docs/c.txt", "z.txt"} {
+		if !strings.Contains(page, filesURL+"/"+name) {
+			t.Errorf("the tree is missing %s:\n%.2000s", name, page)
+		}
+	}
+	// The open file is one file's patch, and it is whole.
+	_, page = f.browserGet(t, filesURL+"/z.txt", cookie)
+	if !strings.Contains(page, `<span class="path">z.txt</span>`) ||
+		!strings.Contains(page, `data-highlight-side="new">z.txt<`) {
+		t.Fatalf("the selected file has no patch:\n%.2000s", page)
+	}
+}
+
 func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

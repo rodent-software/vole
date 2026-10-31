@@ -169,10 +169,11 @@ index aaa..bbb 100644
 	}
 }
 
-func TestParseDiffToleratesATruncatedPatch(t *testing.T) {
+func TestParseDiffToleratesAPatchThatEndsMidHunk(t *testing.T) {
 	t.Parallel()
-	// A cut patch ends mid-hunk: it must render what it has, not panic or claim
-	// the missing lines were unchanged.
+	// A patch can end mid-hunk, whether git was interrupted or a caller handed
+	// the parser an excerpt: it must render what it has, not panic or claim the
+	// missing lines were unchanged.
 	files := parseDiff(`diff --git a/big.txt b/big.txt
 --- a/big.txt
 +++ b/big.txt
