@@ -162,6 +162,10 @@ func TestCommitPageShowsADeletedFile(t *testing.T) {
 	if !strings.Contains(page, `data-highlight-side="old">first line<`) {
 		t.Fatalf("the deleted file has no patch:\n%.2000s", page)
 	}
+	// A deletion is not a rename: the header names the file once, not "x → x".
+	if !strings.Contains(page, `<span class="path">gone.txt</span>`) {
+		t.Fatalf("the deleted file's header does not name it once:\n%.2000s", page)
+	}
 }
 
 // TestCommitPageShowsTheWholeOfOneFilesPatch: the page renders one file's patch,
