@@ -678,11 +678,21 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	// Keep the lease through the report: the record is checked against it, and a
 	// slow upload must not turn a finished job into one that expired mid-report.
 	if rep, err := s.call(runnerRequest{Op: "heartbeat", Run: job.ID}); err != nil {
+		// The channel is gone, so there is no way to send the record. The queue
+		// will hand the job to another runner after the lease expires.
 		fmt.Fprintf(os.Stderr, "vole runner: lost the connection while finishing %s: %v\n", job.ID, err)
 		return
-	} else if !rep.OK {
-		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s is gone; the result was not published\n", job.ID)
+	} else if rep.Error != "" {
+		// The server could not answer for the lease, so there is no evidence that
+		// it is still ours. A record sent now would be a guess.
+		fmt.Fprintf(os.Stderr, "vole runner: cannot renew the lease for %s: %s\n", job.ID, rep.Error)
 		return
+	} else if !rep.OK {
+		// The lease expired while the last step was running. The queue may not
+		// have given the job to anyone else yet, and this attempt has a real
+		// result. Send it: the server accepts it only while this is still the
+		// attempt the run is on, and refuses it once another runner leases the job.
+		fmt.Fprintf(os.Stderr, "vole runner: the lease for %s expired before the result was reported; sending it anyway\n", job.ID)
 	}
 
 	// The record goes to the server on the same channel that holds the lease. If

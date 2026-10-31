@@ -12,6 +12,11 @@ ExecStart=/usr/bin/vole serve --config /etc/vole/vole.toml
 Restart=on-failure
 RestartSec=2s
 
+# A clean stop stops handing out jobs and gives the ones already leased up to a
+# minute to report, then closes the HTTP listeners with a 20 second budget. Leave
+# room above both so systemd does not kill the drain early.
+TimeoutStopSec=100s
+
 # Everything the service creates is group-readable at most: 0027 gives the
 # service account rw, the vole group r, and everybody else nothing. Vole creates
 # its own secrets at 0600 regardless, but a umask is what covers the files git,

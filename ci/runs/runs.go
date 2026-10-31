@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -172,6 +173,10 @@ type Store struct {
 	// never a durability mechanism — a missed wake-up costs one poll interval.
 	workMu sync.Mutex
 	work   chan struct{}
+	// draining stops new leases while the server shuts down. Jobs that already
+	// hold a lease keep it: their runners may still report a result, and closing
+	// the connection underneath them is what makes a deploy throw away good work.
+	draining atomic.Bool
 }
 
 func Open(path string) (*Store, error) {
@@ -376,6 +381,26 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// Drain stops handing out work. It does not cancel what is already leased: those
+// runners still heartbeat, stream logs and finish, so a clean shutdown can wait for
+// a job that is nearly done instead of throwing it away and running it again. A
+// drain is permanent for the life of the process, which is exactly how long a
+// shutdown lasts.
+func (s *Store) Drain() {
+	s.draining.Store(true)
+	// A runner parked on the lease must look again and see the answer; otherwise it
+	// would sit out its whole wait window while the server is trying to stop.
+	s.notify()
+}
+
+// Running counts the jobs whose runner currently holds a lease. A clean shutdown
+// waits on this count: it is the work that may still produce a result.
+func (s *Store) Running() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs WHERE status = ?`, StatusRunning).Scan(&n)
+	return n, err
+}
 
 // Work returns a channel that is closed when a run may have been queued. A caller
 // that finds nothing to do takes this channel before asking again, so an idle runner
@@ -868,7 +893,7 @@ type LeaseRequest struct {
 // req.TTL elapses. It reports nil when there is nothing to do — the normal answer
 // for a long-polling agent.
 func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
-	if len(req.Repos) == 0 {
+	if len(req.Repos) == 0 || s.draining.Load() {
 		return nil, nil
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(req.Repos)), ",")
@@ -1019,7 +1044,16 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 
 	// A retry after the result was stored is a success even though the lease is
 	// already closed. A different result for the same attempt is not.
-	if status != StatusRunning || leaseOwner != owner || attempts != rec.Attempt {
+	//
+	// The runner may still report this attempt while it holds the lease, or after
+	// the lease expired but before another runner has taken the job. In the second
+	// case the run is queued and keeps the owner it had while it ran, so a finished
+	// attempt is stored instead of being thrown away and run again for nothing.
+	// Lease replaces the owner and increments attempts, and that is what closes the
+	// window.
+	held := status == StatusRunning && leaseOwner == owner
+	late := status == StatusQueued && leaseOwner == owner
+	if (!held && !late) || attempts != rec.Attempt {
 		if already {
 			return true, tx.Commit()
 		}
@@ -1104,9 +1138,10 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
 		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
 		runtime = ?
-		WHERE id = ? AND lease_owner = ? AND status = ?`,
+		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)`,
 		StatusOf(rec.Exit), rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
-		rec.ImageFile, rec.ImageSHA, rec.Runtime, id, owner, StatusRunning)
+		rec.ImageFile, rec.ImageSHA, rec.Runtime, id, rec.Attempt, owner,
+		StatusRunning, StatusQueued)
 	if err != nil {
 		return false, err
 	}
@@ -1247,15 +1282,17 @@ type LogRef struct {
 	Created time.Time
 }
 
-// RecordLogSize records how many bytes the streamed log holds. The row is written
-// only while this runner still holds the lease, so a runner that was overtaken
-// cannot leave a log behind.
+// RecordLogSize records how many bytes the streamed log holds. It is accepted while
+// this runner still holds the lease, and while its expired lease waits to be taken
+// again: that attempt still owns the run, and a log that grows until a late finish
+// is the log of the result. Once another runner leases the job, attempts has moved
+// on and the old stream is refused.
 func (s *Store) RecordLogSize(id, owner string, attempt int, size int64, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`INSERT INTO run_logs(run_id, attempt, size, created, updated)
 		SELECT id, attempts, ?, ?, ? FROM runs
-		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status = ?
+		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)
 		ON CONFLICT(run_id, attempt) DO UPDATE SET size = excluded.size, updated = excluded.updated`,
-		size, now.Unix(), now.Unix(), id, attempt, owner, StatusRunning)
+		size, now.Unix(), now.Unix(), id, attempt, owner, StatusRunning, StatusQueued)
 	if err != nil {
 		return false, err
 	}
@@ -1416,8 +1453,14 @@ func (s *Store) ArtifactOIDs() (map[string][]string, error) {
 
 // RequeueExpired returns jobs whose runner went away to the queue. A job that
 // keeps dying is failed instead of cycling forever.
+//
+// The owner is kept on a requeued row. The attempt may still be running, and if it
+// finishes before another runner takes the job, its record is the real result.
+// Keeping the name is what lets RecordAttempt and RecordLogSize tell that runner
+// apart from a stranger; Lease replaces it and increments attempts, which closes
+// the window for good.
 func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) {
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, lease_owner = '', lease_until = 0
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, lease_until = 0
 		WHERE status = ? AND lease_until < ? AND attempts < ?`,
 		StatusQueued, StatusRunning, now.Unix(), MaxAttempts)
 	if err != nil {
@@ -1614,12 +1657,16 @@ func (s *Store) StatusCounts(repo string) (map[string]int, error) {
 
 type scannable interface{ Scan(...any) error }
 
-// Held reports whether owner still has the lease for id. A finish from a runner
-// that was overtaken must not reach the branch: another attempt owns the run now.
+// Held reports whether owner may still speak for id: it holds the lease, or its
+// lease expired and the job is waiting for another runner. In the second case this
+// is still the last attempt, so a late log or finish belongs to it. Once Lease
+// gives the job to somebody else, the owner and attempt change and the old runner
+// is a stranger.
 func (s *Store) Held(id, owner string) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs WHERE id = ? AND lease_owner = ? AND status = ?`,
-		id, owner, StatusRunning).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM runs
+		WHERE id = ? AND lease_owner = ? AND status IN (?, ?)`,
+		id, owner, StatusRunning, StatusQueued).Scan(&n)
 	return n > 0, err
 }
 

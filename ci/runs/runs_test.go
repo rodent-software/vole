@@ -908,3 +908,89 @@ func TestRequeueRestartsAFinishedRunWithoutANewRow(t *testing.T) {
 		t.Fatalf("labels after requeue = %v, %v", labels, err)
 	}
 }
+
+// TestLateLogChunkSurvivesARequeue: a lease that expired during the last step does
+// not immediately end the attempt. The log may keep growing until the runner
+// reports, and it belongs to the same attempt until another runner leases the job.
+func TestLateLogChunkSurvivesARequeue(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	if _, err := s.Enqueue(run("1", "demo", now), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RecordLogSize("1", "runner-a", 1, 100, now); err != nil || !ok {
+		t.Fatalf("recording attempt 1: %v %v", ok, err)
+	}
+	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	at := now.Add(2 * time.Minute)
+	if ok, err := s.Held("1", "runner-a"); err != nil || !ok {
+		t.Fatalf("the waiting attempt was taken away from its runner: %v %v", ok, err)
+	}
+	if ok, err := s.RecordLogSize("1", "runner-a", 1, 200, at); err != nil || !ok {
+		t.Fatalf("a late log chunk was refused: %v %v", ok, err)
+	}
+	// The kept owner is not a claim anybody else can use.
+	if ok, err := s.Held("1", "runner-b"); err != nil || ok {
+		t.Fatalf("a stranger held the waiting attempt: %v %v", ok, err)
+	}
+	if ok, err := s.RecordLogSize("1", "runner-b", 1, 300, at); err != nil || ok {
+		t.Fatalf("a stranger wrote the waiting log: %v %v", ok, err)
+	}
+
+	// A new lease moves the run to attempt 2 and closes attempt 1 for good.
+	if _, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute}, at); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Held("1", "runner-a"); err != nil || ok {
+		t.Fatalf("the old runner still held the re-leased job: %v %v", ok, err)
+	}
+	if ok, err := s.RecordLogSize("1", "runner-a", 1, 300, at); err != nil || ok {
+		t.Fatalf("the old stream wrote after a new lease: %v %v", ok, err)
+	}
+	if ok, err := s.RecordLogSize("1", "runner-b", 2, 300, at); err != nil || !ok {
+		t.Fatalf("the new attempt could not write its log: %v %v", ok, err)
+	}
+}
+
+// TestDrainStopsNewLeasesAndLetsARunningJobFinish: a clean shutdown stops handing
+// out work but does not take back the job a runner already has. That job may still
+// report, which is the difference between a deploy and a kill.
+func TestDrainStopsNewLeasesAndLetsARunningJobFinish(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	leased := leasedRun(t, s, "demo", "runner-a")
+	if _, err := s.Enqueue(jobRun("2", "demo", "lint", time.Now().UTC()), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Running(); err != nil || n != 1 {
+		t.Fatalf("Running = %d, %v; want 1", n, err)
+	}
+
+	wake := s.Work()
+	s.Drain()
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("Drain did not wake a parked lease")
+	}
+	if got, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute},
+		time.Now().UTC()); err != nil || got != nil {
+		t.Fatalf("a draining queue handed out work: %+v, %v", got, err)
+	}
+
+	at := time.Now().UTC()
+	rec := recordFor(leased, "runner-a", 0, at)
+	if ok, err := s.RecordAttempt(leased.ID, "runner-a", rec, at); err != nil || !ok {
+		t.Fatalf("a leased job could not finish during a drain: %v %v", ok, err)
+	}
+	if n, err := s.Running(); err != nil || n != 0 {
+		t.Fatalf("Running = %d, %v after the job finished; want 0", n, err)
+	}
+}

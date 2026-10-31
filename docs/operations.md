@@ -105,6 +105,15 @@ Back both directories up too if you need those files. `vole admin gc` treats fil
 reachable from a repository or a published artifact as things to keep; logs are
 ordinary files and are not swept.
 
+## Restart the server
+
+A clean stop (`systemctl restart`, or Ctrl-C on a development instance) stops
+handing out new CI jobs and waits up to a minute for the jobs already leased to
+report their result. A job that finishes in that window is stored and is not run
+again. A job still running when the window ends loses its runner connection and
+is requeued as another attempt once its lease expires. The wait is best effort;
+start long builds well before a planned restart.
+
 ## Clean up stored files
 
 ```sh

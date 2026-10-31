@@ -213,6 +213,45 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
+// drainGrace is how long a clean shutdown lets an already-leased job finish before
+// closing the listeners. It is shorter than systemd's default stop timeout, which
+// leaves room for the HTTP server's own shutdown. Work that does not fit in the
+// window is still lost on a restart; a result that arrives inside it is not.
+const drainGrace = time.Minute
+
+// drain stops new leases and waits for the jobs already running to report. It is
+// best effort: a runner that died, or a build longer than the grace, is left for
+// the next process, which can requeue it from the durable lease.
+func (s *Server) drain() {
+	if s.Runs == nil {
+		return
+	}
+	s.Runs.Drain()
+	n, err := s.Runs.Running()
+	if err != nil {
+		s.Log.Warn("drain: cannot count running jobs", "err", err)
+		return
+	}
+	if n == 0 {
+		return
+	}
+	s.Log.Info("draining running jobs", "jobs", n, "grace", drainGrace)
+	deadline := time.Now().Add(drainGrace)
+	for time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+		n, err = s.Runs.Running()
+		if err != nil {
+			s.Log.Warn("drain: cannot count running jobs", "err", err)
+			return
+		}
+		if n == 0 {
+			s.Log.Info("running jobs finished; shutting down")
+			return
+		}
+	}
+	s.Log.Warn("drain grace expired with jobs still running", "jobs", n)
+}
+
 // Run starts the listeners and blocks until ctx is cancelled. With automatic
 // HTTPS, the HTTP address only answers ACME challenges and redirects, and the
 // forge is served over TLS on HTTPSAddr.
@@ -291,6 +330,9 @@ func (s *Server) Run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
+		// Let the runners finish what they already hold before the sockets go away.
+		// A deploy that cuts a job in its last step costs a whole second attempt.
+		s.drain()
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		s.SSH.Close()
