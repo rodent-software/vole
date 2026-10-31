@@ -105,8 +105,10 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 func (s *Server) repoRoutes(mux *http.ServeMux) {
 	w := s.Web
 
-	// Repository summary and feed.
+	// Repository summary and feed, and the header's open counts. The tabs poll
+	// the counts while the page is visible.
 	mux.HandleFunc("GET /r/{name}", w.Overview)
+	mux.HandleFunc("GET /r/{name}/counts", w.RepoCounts)
 	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
 
 	// Code browsing: one route per view of a ref, with the path as a wildcard
