@@ -10,6 +10,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/rodent-software/vole/forge/index"
@@ -19,6 +20,10 @@ import (
 // meant, not a way to export the repository; a term that matches everything
 // stops at a screenful and says so.
 const searchLimit = 30
+
+// paletteLimit is what the command palette shows without becoming a list. Its
+// last row links to the full /search page for the same query.
+const paletteLimit = 8
 
 type searchResultView struct {
 	KindLabel string
@@ -38,31 +43,10 @@ func (w *Web) Search(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	visible, ids := w.searchableRepos(r)
-	names := make(map[string]string, len(visible))
-	for _, e := range visible {
-		names[e.ID] = e.Name
-	}
-
-	var results []searchResultView
-	if query != "" {
-		list, err := w.Index.Search(ids, query, searchLimit)
-		if err != nil {
-			w.serverError(rw, r, "cannot search: "+err.Error())
-			return
-		}
-		for _, res := range list {
-			name := names[res.RepoID]
-			results = append(results, searchResultView{
-				KindLabel: searchKindLabel(res.Kind),
-				Repo:      name,
-				URL:       searchResultURL(name, res),
-				Title:     res.Title,
-				Author:    res.Author,
-				Number:    res.Number,
-				Snippet:   searchSnippet(res.Body),
-			})
-		}
+	results, err := w.searchResults(r, query, searchLimit)
+	if err != nil {
+		w.serverError(rw, r, "cannot search: "+err.Error())
+		return
 	}
 	w.render(rw, "search", struct {
 		Page
@@ -70,6 +54,82 @@ func (w *Web) Search(rw http.ResponseWriter, r *http.Request) {
 		Results []searchResultView
 		Limited bool
 	}{w.page(r, "Search"), query, results, len(results) == searchLimit}, 0)
+}
+
+// searchPaletteData is one answer to the command palette. Message is set when
+// search is unavailable, so the fragment always has something to say; an empty
+// Query with no Message means the reader has not typed yet.
+type searchPaletteData struct {
+	Query   string
+	Results []searchResultView
+	Message string
+}
+
+// SearchPalette answers GET /search/palette: the command palette's short result
+// list. It asks the same question as /search and applies the same visibility
+// rule, so a private repository's titles cannot enter the palette by a different
+// door. Only the number of rows and the chrome differ.
+func (w *Web) SearchPalette(rw http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	// Opening the fragment URL directly is a reader asking for search, not a
+	// request from the dialog; send them to the page that carries the chrome.
+	if !htmxRequest(r) {
+		target := "/search"
+		if query != "" {
+			target += "?q=" + url.QueryEscape(query)
+		}
+		http.Redirect(rw, r, target, http.StatusFound)
+		return
+	}
+
+	data := searchPaletteData{Query: query}
+	switch {
+	case w.Index == nil:
+		data.Message = "Search is unavailable right now."
+	case query != "":
+		results, err := w.searchResults(r, query, paletteLimit)
+		if err != nil {
+			if w.Logger != nil {
+				w.Logger("web: palette search: %v", err)
+			}
+			data.Message = "Search is unavailable right now."
+		}
+		data.Results = results
+	}
+	w.render(rw, "palette_results", data, 0)
+}
+
+// searchResults turns a query into rows a template can link. The index answers
+// the text and number match; this function only drops repositories the viewer
+// cannot open and resolves the display name. w.Index must be non-nil; both
+// callers check before asking.
+func (w *Web) searchResults(r *http.Request, query string, limit int) ([]searchResultView, error) {
+	if query == "" {
+		return nil, nil
+	}
+	visible, ids := w.searchableRepos(r)
+	names := make(map[string]string, len(visible))
+	for _, e := range visible {
+		names[e.ID] = e.Name
+	}
+	list, err := w.Index.Search(ids, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]searchResultView, 0, len(list))
+	for _, res := range list {
+		name := names[res.RepoID]
+		results = append(results, searchResultView{
+			KindLabel: searchKindLabel(res.Kind),
+			Repo:      name,
+			URL:       searchResultURL(name, res),
+			Title:     res.Title,
+			Author:    res.Author,
+			Number:    res.Number,
+			Snippet:   searchSnippet(res.Body),
+		})
+	}
+	return results, nil
 }
 
 // searchableRepos returns the repositories the viewer may read, with their rows

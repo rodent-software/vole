@@ -4,6 +4,8 @@ package server_test
 // same visibility rule the pages use.
 
 import (
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -73,6 +75,54 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 	if !strings.Contains(page, changeURL) {
 		t.Fatalf("number search did not find the change:\n%s", page)
 	}
+
+	// The command palette asks the same question as the page but answers with
+	// rows only: the shell and the closed dialog are already on the page behind
+	// it. The link to the full list is a row too, so Enter can reach it.
+	fragment := f.palette(t, "mandolin", cookie)
+	if strings.Contains(fragment, "<html") || strings.Contains(fragment, `class="topbar"`) {
+		t.Fatalf("palette returned page chrome instead of rows:\n%s", fragment)
+	}
+	for _, want := range []string{"Comment on an issue", issueURL + "#c-", "All results for"} {
+		if !strings.Contains(fragment, want) {
+			t.Fatalf("palette is missing %q:\n%s", want, fragment)
+		}
+	}
+
+	// The fragment URL is also a browser location. A reader who opens it gets
+	// the page with the same query rather than a bare list.
+	bare, _ := f.browserGet(t, "/search/palette?q=mandolin", cookie)
+	if bare.StatusCode != http.StatusFound || bare.Header.Get("Location") != "/search?q=mandolin" {
+		t.Fatalf("palette without the HTMX header = %d %q, want a redirect to /search", bare.StatusCode, bare.Header.Get("Location"))
+	}
+}
+
+// TestSearchPaletteIsWiredIntoTheTopBar: the launcher, the dialog and the
+// fragment it fetches are one feature; a rename in one file silently leaves the
+// others pointing at nothing.
+func TestSearchPaletteIsWiredIntoTheTopBar(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	code, page := f.get("/")
+	if code != http.StatusOK {
+		t.Fatalf("home = %d", code)
+	}
+	for _, want := range []string{
+		`action="/search"`,
+		`class="topsearch-box"`,
+		`data-palette-open`,
+		`data-palette-key`,
+		`aria-keyshortcuts="Control+K Meta+K"`,
+		`id="search-palette"`,
+		`id="search-palette-input"`,
+		`hx-get="/search/palette"`,
+		`id="palette-results"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the shell is missing %q:\n%s", want, page)
+		}
+	}
 }
 
 func TestSearchDoesNotShowPrivateRepositories(t *testing.T) {
@@ -110,4 +160,31 @@ func TestSearchDoesNotShowPrivateRepositories(t *testing.T) {
 	if !strings.Contains(page, "Nothing matches") {
 		t.Fatalf("anonymous search did not report an empty result:\n%s", page)
 	}
+	// The palette is another door into the same index; it must be locked too.
+	if strings.Contains(f.palette(t, "plutonium", ""), "Plutonium roadmap") {
+		t.Fatal("anonymous palette returned a private issue")
+	}
+}
+
+// palette fetches the command palette's fragment the way HTMX does.
+func (f *fixture) palette(t *testing.T, query, cookie string) string {
+	t.Helper()
+	req, err := http.NewRequest("GET", f.http.URL+"/search/palette?q="+url.QueryEscape(query), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("HX-Request", "true")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("palette = %d\n%s", resp.StatusCode, body)
+	}
+	return string(body)
 }

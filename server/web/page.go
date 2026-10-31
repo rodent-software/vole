@@ -54,12 +54,14 @@ type Page struct {
 	memo *requestMemo
 }
 
-// pageSection maps a request path to the global destination it belongs to. A
-// repository page belongs to Repositories: the repository's own tabs carry the
-// finer context.
+// pageSection maps a request path to the global destination it belongs to. The
+// landing page is Home; a repository page belongs to Repositories, which is not
+// the same place, so the bar does not mark Home current there.
 func pageSection(path string) string {
 	switch {
-	case path == "/" || path == "/repos/new" || strings.HasPrefix(path, "/r/"):
+	case path == "/":
+		return "home"
+	case path == "/repos/new" || strings.HasPrefix(path, "/r/"):
 		return "repos"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"

@@ -42,7 +42,7 @@ func TestPaginateClampsToTheFeed(t *testing.T) {
 
 func TestPageSection(t *testing.T) {
 	cases := map[string]string{
-		"/":              "repos",
+		"/":              "home",
 		"/r/demo":        "repos",
 		"/r/demo/issues": "repos",
 		"/activity":      "activity",

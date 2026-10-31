@@ -43,9 +43,6 @@ func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {
 	if _, body := f.get("/?q=nothingmatches"); !strings.Contains(body, "No repositories match") {
 		t.Fatalf("empty search state missing:\n%s", body)
 	}
-	if _, body := f.get("/"); !strings.Contains(body, `name="q"`) {
-		t.Fatalf("index page has no search form:\n%s", body)
-	}
 }
 
 func TestIssueListPaginates(t *testing.T) {

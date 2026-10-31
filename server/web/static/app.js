@@ -634,3 +634,125 @@ const copyText = (value, done) => {
     });
   });
 })();
+
+// The palette's shortcut hint names the reader's own modifier key. The markup
+// carries Ctrl K, which is also what a browser that blocks scripts shows.
+(() => {
+  const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  const mac = /Mac|iPhone|iPad|iPod/i.test(platform);
+  document.querySelectorAll('[data-palette-key]').forEach((hint) => {
+    hint.textContent = mac ? '⌘K' : 'Ctrl K';
+  });
+})();
+
+// The global search opens a command palette over issues, changes and comments.
+// The top bar's launcher is a button shaped like the input it replaces; the
+// dialog has a field because the results must stay open while the reader types.
+// HTMX fetches the rows, so this only opens and closes the dialog and moves the
+// selection between links. Every row is a link, so Enter and a click navigate
+// to the same place.
+(() => {
+  const dialog = document.querySelector('#search-palette');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  const form = dialog.querySelector('.palette-search');
+  const input = dialog.querySelector('#search-palette-input');
+  const results = dialog.querySelector('#palette-results');
+  const launcher = document.querySelector('[data-palette-open]');
+  if (!form || !input || !results) return;
+
+  let selected = -1;
+  const rows = () => Array.from(results.querySelectorAll('[data-palette-row]'));
+
+  const select = (index) => {
+    const list = rows();
+    if (!list.length) {
+      selected = -1;
+      input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    selected = Math.max(0, Math.min(index, list.length - 1));
+    list.forEach((row, i) => {
+      const active = i === selected;
+      if (active) row.id = row.id || 'palette-row-' + i;
+      row.classList.toggle('is-selected', active);
+      row.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) {
+        input.setAttribute('aria-activedescendant', row.id);
+        row.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  };
+
+  const open = () => {
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+    input.select();
+    // Reopening should show the rows for the query already in the field. htmx
+    // drops the event if the value has not changed since the last request.
+    if (window.htmx) htmx.trigger(input, 'input');
+  };
+
+  if (launcher) {
+    launcher.addEventListener('click', (event) => {
+      event.preventDefault();
+      open();
+    });
+    // Enter on the launcher, or a browser that fires the form event after the
+    // click, opens the palette instead of navigating. Without this script the
+    // form still reaches /search.
+    if (launcher.form) {
+      launcher.form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        open();
+      });
+    }
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'k') return;
+    event.preventDefault();
+    open();
+  });
+
+  dialog.querySelector('[data-palette-close]')?.addEventListener('click', () => dialog.close());
+  // A click on the backdrop is aimed at the dialog itself; its content fills the
+  // rest of the box.
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    selected = -1;
+    input.removeAttribute('aria-activedescendant');
+    rows().forEach((row) => {
+      row.classList.remove('is-selected');
+      row.setAttribute('aria-selected', 'false');
+    });
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      select(selected + 1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      select(selected - 1);
+    }
+  });
+
+  form.addEventListener('submit', (event) => {
+    const list = rows();
+    // No selection means the reader asked for the whole result list; the form's
+    // own GET to /search is the answer, so let it run.
+    if (selected < 0 || !list[selected]) return;
+    event.preventDefault();
+    window.location.assign(list[selected].href);
+  });
+
+  // A new result set invalidates the old selection. Start on the best match so
+  // Enter after a pause opens it.
+  document.body.addEventListener('htmx:afterSwap', (event) => {
+    if (event.target !== results) return;
+    selected = -1;
+    select(rows().length ? 0 : -1);
+  });
+})();

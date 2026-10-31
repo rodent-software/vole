@@ -52,7 +52,7 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 	_, body := f.get("/")
 	for _, want := range []string{
 		`class="topbar"`, `class="topnav"`, `href="/activity"`,
-		`class="topsearch"`, `name="q"`, `href="/login"`,
+		`class="topsearch"`, `class="topsearch-box"`, `href="/login"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)

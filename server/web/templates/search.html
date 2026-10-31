@@ -52,3 +52,29 @@
 
 {{template "footer" .}}
 {{end}}
+
+{{/* The command palette's initial state and the rows HTMX swaps in. The dialog
+     shell is in chrome.html because every page carries it; the result rows sit
+     beside the page that renders the same query at full size. */}}
+{{define "palette_hint"}}
+<p class="palette-empty" role="option" aria-disabled="true">Search issue titles and bodies, change requests and comments. Private repositories you cannot read are not included.</p>
+{{end}}
+
+{{define "palette_results"}}
+{{if .Message}}
+<p class="palette-empty" role="option" aria-disabled="true">{{.Message}}</p>
+{{else if not .Query}}
+{{template "palette_hint"}}
+{{else if .Results}}
+{{range .Results}}
+<a class="palette-row" data-palette-row role="option" aria-selected="false" href="{{.URL}}">
+  <span class="palette-row-title">{{.Title}}</span>
+  <span class="palette-row-where">{{.KindLabel}} · {{.Repo}}{{if .Number}} · <span class="sha">{{num .Number}}</span>{{end}}</span>
+  {{if .Snippet}}<span class="search-snippet">{{.Snippet}}</span>{{end}}
+</a>
+{{end}}
+<a class="palette-row palette-all" data-palette-row role="option" aria-selected="false" href="/search?q={{urlquery .Query}}">All results for “{{.Query}}”</a>
+{{else}}
+<p class="palette-empty" role="option" aria-disabled="true">Nothing matches “{{.Query}}”.</p>
+{{end}}
+{{end}}

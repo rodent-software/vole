@@ -9,33 +9,41 @@ import (
 )
 
 // TestHomeIsTheGlobalDestination: the bar needs a text destination for the
-// landing page. The emblem links there too, but a mark is not a label. Home marks
-// itself current wherever the repository list is the context: the landing page
-// and a repository page alike.
+// landing page. The emblem links there too, but a mark is not a label. Home is
+// current only on the landing page: a repository page has its own tabs saying
+// where the reader is, so the global bar must not claim they are on Home.
 func TestHomeIsTheGlobalDestination(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	for _, path := range []string{"/", "/r/" + f.repo} {
-		code, body := f.get(path)
-		if code != http.StatusOK {
-			t.Fatalf("%s = %d", path, code)
-		}
-		if !strings.Contains(body, ">Home</a>") {
-			t.Fatalf("%s has no Home link:\n%s", path, body)
-		}
-		if !strings.Contains(body, `class="active" href="/" aria-current="page"`) {
-			t.Fatalf("%s does not mark Home current:\n%s", path, body)
-		}
-		if !strings.Contains(body, `class="icon"`) {
-			t.Fatalf("%s renders the Home link without an icon", path)
-		}
+	code, body := f.get("/")
+	if code != http.StatusOK {
+		t.Fatalf("/ = %d", code)
+	}
+	if !strings.Contains(body, ">Home</a>") {
+		t.Fatalf("/ has no Home link:\n%s", body)
+	}
+	if !strings.Contains(body, `class="active" href="/" aria-current="page"`) {
+		t.Fatalf("/ does not mark Home current:\n%s", body)
+	}
+	if !strings.Contains(body, `class="icon"`) {
+		t.Fatalf("/ renders the Home link without an icon")
 	}
 
-	// Activity is a different destination, so Home stops being current — and
-	// Activity takes over, which is what makes the bar say where you are.
-	code, body := f.get("/activity")
+	// A repository page is not the landing page. Its own header tabs carry the
+	// context, so Home must not take that role from them.
+	code, body = f.get("/r/" + f.repo)
+	if code != http.StatusOK {
+		t.Fatalf("/r/%s = %d", f.repo, code)
+	}
+	if strings.Contains(body, `class="active" href="/"`) {
+		t.Fatalf("repository page marks Home current:\n%s", body)
+	}
+
+	// Activity is a different destination, so it takes over, which is what makes
+	// the bar say where you are.
+	code, body = f.get("/activity")
 	if code != http.StatusOK {
 		t.Fatalf("/activity = %d", code)
 	}
