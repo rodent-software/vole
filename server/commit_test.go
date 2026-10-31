@@ -5,6 +5,7 @@ package server_test
 // costs one patch rather than a hundred.
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,20 +128,62 @@ func TestCommitPageOpensOneFileAtATime(t *testing.T) {
 	}
 }
 
-// TestCommitPageCutsOneFilesPatch: the cap is what stops a generated diff from
-// being rendered in full, and it applies to the file that is open rather than to
-// the whole commit.
-func TestCommitPageCutsOneFilesPatch(t *testing.T) {
+// TestCommitPageShowsADeletedFile: a deletion has one path and no new one, and
+// asking git for both sides used to fail the page outright — the file could not
+// be reviewed at all.
+func TestCommitPageShowsADeletedFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	// One line longer than the 512 KiB cap, so the file that is open is cut.
+	work := workRepo(t, map[string]string{"gone.txt": "first line\nsecond line\n", "keep.txt": "keep\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "rm", "-q", "gone.txt"); err != nil {
+		t.Fatalf("rm: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "drop gone.txt"); err != nil {
+		t.Fatalf("commit: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	commitURL := "/r/" + f.repo + "/commit/" + mustSHA(t, work)
+
+	code, page := f.get(commitURL)
+	if code != http.StatusOK {
+		t.Fatalf("commit page = %d:\n%.2000s", code, page)
+	}
+	code, page = f.get(commitURL + "/gone.txt")
+	if code != http.StatusOK {
+		t.Fatalf("deleted file = %d:\n%.2000s", code, page)
+	}
+	if !strings.Contains(page, `data-highlight-side="old">first line<`) {
+		t.Fatalf("the deleted file has no patch:\n%.2000s", page)
+	}
+	// A deletion is not a rename: the header names the file once, not "x → x".
+	if !strings.Contains(page, `<span class="path">gone.txt</span>`) {
+		t.Fatalf("the deleted file's header does not name it once:\n%.2000s", page)
+	}
+}
+
+// TestCommitPageShowsTheWholeOfOneFilesPatch: the page renders one file's patch,
+// not the whole commit's, so the file that is open is shown whole. A byte cut
+// would hide the end of a large file and, worse, every file named after it.
+func TestCommitPageShowsTheWholeOfOneFilesPatch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	// The file is larger than the 512 KiB that used to bound one file's patch,
+	// and it ends with a marker the cut would have dropped.
+	big := strings.Repeat("x", 513<<10) + "END-OF-BIG-FILE"
 	work := workRepo(t, map[string]string{"small.txt": "one\n"})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("initial push: %s", errs)
 	}
-	if err := os.WriteFile(filepath.Join(work, "big.txt"), []byte(strings.Repeat("x", 513<<10)+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "big.txt"), []byte(big+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(work, "small.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
@@ -159,15 +202,18 @@ func TestCommitPageCutsOneFilesPatch(t *testing.T) {
 	commitURL := "/r/" + f.repo + "/commit/" + sha
 
 	_, page := f.get(commitURL + "/big.txt")
-	if !strings.Contains(page, "showing the first 512 KiB") {
-		t.Fatalf("the cut file is not labelled as cut:\n%.2000s", page)
+	if !strings.Contains(page, "END-OF-BIG-FILE") {
+		t.Fatalf("the open file's patch is not whole:\n%.2000s", page)
 	}
-	// The small file is whole, and cutting the big one did not hide its row.
-	_, page = f.get(commitURL + "/small.txt")
 	if strings.Contains(page, "showing the first 512 KiB") {
-		t.Fatalf("the small file was reported as cut:\n%s", page)
+		t.Fatalf("the file was reported as cut:\n%.2000s", page)
+	}
+	// The small file is whole too, and the big one did not hide its row.
+	_, page = f.get(commitURL + "/small.txt")
+	if !strings.Contains(page, `data-highlight-side="new">two<`) {
+		t.Fatalf("the small file has no patch:\n%.2000s", page)
 	}
 	if !strings.Contains(page, commitURL+"/big.txt") {
-		t.Fatalf("the cut file is missing from the tree:\n%s", page)
+		t.Fatalf("the big file is missing from the tree:\n%.2000s", page)
 	}
 }

@@ -60,6 +60,95 @@ func changeRepo(t *testing.T) (*Repo, string) {
 	return open(t, dir), "HEAD"
 }
 
+// inventoryRepo builds one commit whose diff has every shape the inventory has
+// to report: a modification, an addition, a deletion, a rename and a binary file.
+func inventoryRepo(t *testing.T) (*Repo, string) {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	write("readme.md", "one\n")
+	write("gone.txt", "gone\n")
+	write("old name.txt", "moved\n")
+	write("blob.bin", "\x00\x01")
+	run("add", "-A")
+	run("commit", "-qm", "first")
+
+	write("readme.md", "one\ntwo\n")
+	write("added.txt", "new\nnew\n")
+	if err := os.Remove(filepath.Join(dir, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	run("mv", "old name.txt", "new name.txt")
+	write("blob.bin", "\x00\x01\x02")
+	run("add", "-A")
+	run("commit", "-qm", "second")
+	return open(t, dir), "HEAD"
+}
+
+// TestDiffInventoryCountsEveryFile: the inventory is what a changed-file tree and
+// a landing summary read, so it has to name every file with the status the tree
+// marks and the counts the summary adds up — without generating a patch.
+func TestDiffInventoryCountsEveryFile(t *testing.T) {
+	t.Parallel()
+	r, rev := inventoryRepo(t)
+
+	changes, err := r.DiffInventory(rev+"~1...HEAD", "")
+	if err != nil {
+		t.Fatalf("DiffInventory: %v", err)
+	}
+	if len(changes) != 5 {
+		t.Fatalf("DiffInventory returned %d changes, want 5: %+v", len(changes), changes)
+	}
+	got := map[string]PathChange{}
+	for _, c := range changes {
+		got[pathLabel(c)] = c
+	}
+	for _, want := range []PathChange{
+		{Status: "M", Old: "readme.md", New: "readme.md", Added: 1, Removed: 0},
+		{Status: "A", Old: "", New: "added.txt", Added: 2, Removed: 0},
+		{Status: "D", Old: "gone.txt", New: "", Added: 0, Removed: 1},
+		{Status: "R", Old: "old name.txt", New: "new name.txt"},
+		{Status: "M", Old: "blob.bin", New: "blob.bin", Binary: true},
+	} {
+		have, ok := got[pathLabel(want)]
+		if !ok {
+			t.Fatalf("DiffInventory has no %+v: %+v", want, changes)
+		}
+		if have != want {
+			t.Fatalf("%s = %+v, want %+v", pathLabel(want), have, want)
+		}
+	}
+
+	// The two-revision form is what a merged request reads: the tip it landed on
+	// and the change that landed are commits, not a range.
+	base := strings.TrimSpace(mustGit(t, r, "rev-parse", "HEAD~1"))
+	pair, err := r.DiffInventory(base, "HEAD")
+	if err != nil {
+		t.Fatalf("DiffInventory (two revisions): %v", err)
+	}
+	if len(pair) != len(changes) {
+		t.Fatalf("two-revision inventory has %d files, want %d", len(pair), len(changes))
+	}
+}
+
 func TestShowNameStatusNamesEveryPathThePatchWillPrint(t *testing.T) {
 	r, rev := changeRepo(t)
 
@@ -93,12 +182,9 @@ func TestShowNameStatusNamesEveryPathThePatchWillPrint(t *testing.T) {
 func TestShowPatchPathReadsOneFile(t *testing.T) {
 	r, rev := changeRepo(t)
 
-	patch, truncated, err := r.ShowPatchPath(rev, []string{"readme.md"}, 1<<20)
+	patch, err := r.ShowPatchPath(rev, []string{"readme.md"})
 	if err != nil {
 		t.Fatalf("ShowPatchPath: %v", err)
-	}
-	if truncated {
-		t.Fatal("a small patch was reported as cut")
 	}
 	if !strings.Contains(patch, "+v2") {
 		t.Fatalf("the patch does not hold the change:\n%s", patch)
@@ -109,14 +195,14 @@ func TestShowPatchPathReadsOneFile(t *testing.T) {
 
 	// A rename needs both paths: with only the destination named, git reports what
 	// is left as a new file and the view would lose the rename.
-	onlyNew, _, err := r.ShowPatchPath(rev, []string{"nëw name.txt"}, 1<<20)
+	onlyNew, err := r.ShowPatchPath(rev, []string{"nëw name.txt"})
 	if err != nil {
 		t.Fatalf("ShowPatchPath (new only): %v", err)
 	}
 	if strings.Contains(onlyNew, "rename from") {
 		t.Fatalf("one path should not have been enough for a rename:\n%s", onlyNew)
 	}
-	both, _, err := r.ShowPatchPath(rev, []string{"old name.txt", "nëw name.txt"}, 1<<20)
+	both, err := r.ShowPatchPath(rev, []string{"old name.txt", "nëw name.txt"})
 	if err != nil {
 		t.Fatalf("ShowPatchPath (both): %v", err)
 	}

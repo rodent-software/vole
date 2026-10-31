@@ -1285,21 +1285,57 @@ func (r *Repo) TreeBlobs(treeish string) (map[string]Blob, error) {
 	return blobs, nil
 }
 
-// Diff returns the unified diff git prints between two revisions, capped at
-// maxBytes. A range may be written with git's own syntax ("main...feature"), so
-// the caller decides between two-dot and merge-base semantics.
-func (r *Repo) Diff(rangeOrFrom, to string, maxBytes int) (string, bool, error) {
-	args := []string{"diff", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3"}
-	if to == "" {
-		args = append(args, rangeOrFrom)
-	} else {
-		args = append(args, rangeOrFrom, to)
-	}
-	out, errs, err := r.runHead(maxBytes, args...)
+// Diff returns the unified diff git prints between two revisions. A range may
+// be written with git's own syntax ("main...feature"), so the caller decides
+// between two-dot and merge-base semantics.
+//
+// The patch is complete. A view that renders one file asks for that file
+// (DiffPaths) and a view that lists files asks for their names and counts
+// (DiffInventory), so no caller has to cut a patch to stay small: the size of a
+// page follows the file it shows, not the size of the change.
+func (r *Repo) Diff(rangeOrFrom, to string) (string, error) {
+	args := append([]string{"diff", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3"}, diffRange(rangeOrFrom, to)...)
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
-		return "", false, fmt.Errorf("diff: %w: %s", err, errs)
+		return "", fmt.Errorf("diff: %w: %s", err, errs)
 	}
-	return string(out), len(out) == maxBytes, nil
+	return string(out), nil
+}
+
+// DiffPaths is Diff limited to the paths given, which is what a per-file view
+// reads. A rename needs both of its paths named: filtered to the destination
+// alone, git reports what is left as a new file and the rename is lost.
+func (r *Repo) DiffPaths(rangeOrFrom, to string, paths []string) (string, error) {
+	args := append([]string{"diff", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3"}, diffRange(rangeOrFrom, to)...)
+	args = append(append(args, "--"), paths...)
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return "", fmt.Errorf("diff %s: %w: %s", strings.Join(paths, " "), err, errs)
+	}
+	return string(out), nil
+}
+
+// DiffInventory lists what a change touches without generating its patch: the
+// status, both paths, and the line counts of every file. It is what a changed-
+// file tree, a landing summary and a file count read, so a change touching a
+// thousand files costs one walk of the trees rather than a patch large enough to
+// hold every hunk — and nothing is cut, so the inventory is the whole change.
+//
+// `--raw --numstat` prints the raw records first and the numstat records second,
+// both NUL-separated because a path may hold a tab, a quote or a non-ASCII byte.
+// The two sections are printed in the same order, which is what pairs a status
+// with its counts.
+func (r *Repo) DiffInventory(rangeOrFrom, to string) ([]PathChange, error) {
+	args := append([]string{"diff", "--raw", "--numstat", "--find-renames", "-z"}, diffRange(rangeOrFrom, to)...)
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("diff --raw --numstat: %w: %s", err, errs)
+	}
+	changes, err := parseInventory(string(out))
+	if err != nil {
+		return nil, err
+	}
+	return changes, nil
 }
 
 // ShowPatchPath is a commit's patch against its parent (or the empty tree for a
@@ -1307,17 +1343,136 @@ func (r *Repo) Diff(rangeOrFrom, to string, maxBytes int) (string, bool, error) 
 // which is why it is used here instead of assembling a range by hand.
 //
 // It is what a per-file commit view reads, so opening a broad commit costs the
-// hunks of one file rather than the whole diff. A rename needs both of its paths
-// named: filtered to the destination alone, git reports what is left as a new
-// file, and the view would lose the rename.
-func (r *Repo) ShowPatchPath(rev string, paths []string, maxBytes int) (string, bool, error) {
+// hunks of one file rather than the whole diff.
+func (r *Repo) ShowPatchPath(rev string, paths []string) (string, error) {
 	args := []string{"show", "--format=", "--patch", "--no-color", "--no-ext-diff", "--find-renames", "--unified=3", rev, "--"}
 	args = append(args, paths...)
-	out, errs, err := r.runHead(maxBytes, args...)
+	out, errs, err := r.run(nil, args...)
 	if err != nil {
-		return "", false, fmt.Errorf("show %s (%s): %w: %s", rev, strings.Join(paths, " "), err, errs)
+		return "", fmt.Errorf("show %s (%s): %w: %s", rev, strings.Join(paths, " "), err, errs)
 	}
-	return string(out), len(out) == maxBytes, nil
+	return string(out), nil
+}
+
+// diffRange returns the revision arguments a diff call takes. One range string
+// is git's own "a...b" syntax; two revisions are the endpoints git diffs when a
+// landing record names the tip it landed on rather than a range.
+func diffRange(rangeOrFrom, to string) []string {
+	if to == "" {
+		return []string{rangeOrFrom}
+	}
+	return []string{rangeOrFrom, to}
+}
+
+// parseInventory pairs the two sections `git diff --raw --numstat -z` prints.
+func parseInventory(out string) ([]PathChange, error) {
+	changes, stats, err := parseInventorySections(strings.Split(out, "\x00"))
+	if err != nil {
+		return nil, err
+	}
+	if len(stats) != len(changes) {
+		return nil, fmt.Errorf("diff --raw --numstat: %d files but %d count records", len(changes), len(stats))
+	}
+	for i := range changes {
+		// The sections are printed in the same order; checking that they agree
+		// is what keeps a count from landing on the wrong file.
+		if pathLabel(changes[i]) != pathLabel(stats[i]) {
+			return nil, fmt.Errorf("diff --raw --numstat: %q and %q disagree", pathLabel(changes[i]), pathLabel(stats[i]))
+		}
+		changes[i].Added, changes[i].Removed = stats[i].Added, stats[i].Removed
+		changes[i].Binary = stats[i].Binary
+	}
+	return changes, nil
+}
+
+// parseInventorySections reads the raw records, then returns them beside the
+// numstat records that follow.
+func parseInventorySections(fields []string) ([]PathChange, []PathChange, error) {
+	var changes []PathChange
+	// A raw record is ":<oldmode> <newmode> <oldsha> <newsha> <status>" and then
+	// one path, or two for a rename or a copy. The status carries a similarity
+	// score for those (R073), so only its first byte names the change.
+	for len(fields) > 0 && strings.HasPrefix(fields[0], ":") {
+		record := fields[0]
+		fields = fields[1:]
+		status := record[strings.LastIndexByte(record, ' ')+1:]
+		if status == "" {
+			return nil, nil, fmt.Errorf("diff --raw: %q has no status", record)
+		}
+		change := PathChange{Status: status[:1]}
+		if change.Status == "R" || change.Status == "C" {
+			if len(fields) < 2 {
+				return nil, nil, fmt.Errorf("diff --raw: %q is missing a path", record)
+			}
+			change.Old, change.New = fields[0], fields[1]
+			fields = fields[2:]
+		} else {
+			if len(fields) < 1 {
+				return nil, nil, fmt.Errorf("diff --raw: %q is missing a path", record)
+			}
+			change.Old, change.New = fields[0], fields[0]
+			fields = fields[1:]
+			switch change.Status {
+			case "A":
+				change.Old = ""
+			case "D":
+				change.New = ""
+			}
+		}
+		changes = append(changes, change)
+	}
+
+	var stats []PathChange
+	// A numstat record is "<added>\t<removed>\t<path>". Binary files have no
+	// lines, and a rename leaves the path empty and prints its two paths as the
+	// two records that follow the counts.
+	for len(fields) > 0 {
+		record := fields[0]
+		fields = fields[1:]
+		if record == "" {
+			continue
+		}
+		added, rest, ok := strings.Cut(record, "\t")
+		if !ok {
+			return nil, nil, fmt.Errorf("diff --numstat: %q is not counts and a path", record)
+		}
+		removed, path, ok := strings.Cut(rest, "\t")
+		if !ok {
+			return nil, nil, fmt.Errorf("diff --numstat: %q is not counts and a path", record)
+		}
+		stat := PathChange{}
+		if added == "-" || removed == "-" {
+			stat.Binary = true
+		} else {
+			var err error
+			if stat.Added, err = strconv.Atoi(added); err != nil {
+				return nil, nil, fmt.Errorf("diff --numstat: %q has no added count", record)
+			}
+			if stat.Removed, err = strconv.Atoi(removed); err != nil {
+				return nil, nil, fmt.Errorf("diff --numstat: %q has no removed count", record)
+			}
+		}
+		if path == "" {
+			if len(fields) < 2 {
+				return nil, nil, fmt.Errorf("diff --numstat: %q names no paths", record)
+			}
+			stat.Old, stat.New = fields[0], fields[1]
+			fields = fields[2:]
+		} else {
+			stat.New = path
+		}
+		stats = append(stats, stat)
+	}
+	return changes, stats, nil
+}
+
+// pathLabel is the path a change is named by: the new one, or the old one for a
+// deletion.
+func pathLabel(c PathChange) string {
+	if c.New != "" {
+		return c.New
+	}
+	return c.Old
 }
 
 // PathChange is one path a commit touched, as git's name-status reports it. Old
@@ -1332,6 +1487,12 @@ type PathChange struct {
 	Status string
 	Old    string
 	New    string
+	// Added and Removed are the line counts of the change to this path, and
+	// Binary says there are no lines to count. They are zero for a listing that
+	// did not ask for them (ShowNameStatus).
+	Added   int
+	Removed int
+	Binary  bool
 }
 
 // ShowNameStatus lists the paths one commit touched without generating its

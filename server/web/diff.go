@@ -36,8 +36,16 @@ func (f diffFile) Label() string {
 // pathspec is what git has to be told to print this file's patch. A rename needs
 // both of its paths: filtered to the destination alone, git reports what is left
 // as a new file and the rename is lost.
+//
+// A deletion has one path, on the old side, and must not hand git the empty new
+// side: git refuses an empty pathspec outright, so asking for a deleted file used
+// to fail the whole page. Nothing at all is the one answer a caller has to
+// handle: it means there is no patch to ask for, not "every path".
 func (f diffFile) pathspec() []string {
-	if f.OldPath != "" && f.OldPath != f.NewPath {
+	if f.OldPath == "" && f.NewPath == "" {
+		return nil
+	}
+	if f.OldPath != "" && f.NewPath != "" && f.OldPath != f.NewPath {
 		return []string{f.OldPath, f.NewPath}
 	}
 	if f.NewPath != "" {

@@ -601,15 +601,14 @@ func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 // present, head reachable), because a page that says "clean" when it did not
 // check is worse than one that says nothing.
 func (w *Web) requestLanding(m *repo.Meta, req *metadata.Request) requestLandingView {
-	files, _, alreadyMerged := w.requestDiff(m, req)
-	return w.landingFrom(m, req, files, alreadyMerged)
+	return w.landingFrom(m, req, w.reviewDiff(m, req))
 }
 
-// landingFrom is requestLanding for a caller that already has the diff: the full
-// page needs the same files to attach inline comments, so it must not run the
-// diff twice.
-func (w *Web) landingFrom(m *repo.Meta, req *metadata.Request, files []diffFile, alreadyMerged bool) requestLandingView {
-	added, removed := diffSummary(files)
+// landingFrom is requestLanding for a caller that already has the inventory: the
+// full page needs the same file list for its tab count, so it must not read it
+// twice.
+func (w *Web) landingFrom(m *repo.Meta, req *metadata.Request, change reviewChange) requestLandingView {
+	added, removed := diffSummary(change.Files)
 	var conflicts []string
 	mergeChecked := false
 	if req.Open() && req.Head != "" {
@@ -620,8 +619,8 @@ func (w *Web) landingFrom(m *repo.Meta, req *metadata.Request, files []diffFile,
 		}
 	}
 	return requestLandingView{
-		FileCount: len(files), Added: added, Removed: removed,
-		AlreadyMerged: alreadyMerged, Conflicts: conflicts, MergeChecked: mergeChecked,
+		FileCount: len(change.Files), Added: added, Removed: removed,
+		AlreadyMerged: change.Merged, Conflicts: conflicts, MergeChecked: mergeChecked,
 	}
 }
 
@@ -640,12 +639,9 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 		return
 	}
 
-	files, _, alreadyMerged := w.requestDiff(m, req)
 	comments := w.requestComments(m, req)
-	attachRequestComments(files, comments)
-
 	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg).
-		withLanding(w.landingFrom(m, req, files, alreadyMerged))
+		withLanding(w.landingFrom(m, req, w.reviewDiff(m, req)))
 	if r.URL.Query().Get("merging") == "1" {
 		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."
 	}
@@ -659,36 +655,53 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	}, status)
 }
 
-// requestDiff computes the diff a change request is reviewed as and answers whether
-// it is already merged. The diff is cheap for one branch and always matches what the
-// approver is being asked to approve.
+// reviewChange is the inventory of what a change request changes: the range git
+// is asked about, every file it touches with its status and counts, and whether
+// the head has already landed. It is not a patch. The Files tab asks for the
+// hunks of the one file it shows, so listing a change costs a walk of the trees
+// and nothing is cut to fit a page.
+type reviewChange struct {
+	From, To string
+	Files    []diffFile
+	Merged   bool
+}
+
+// reviewDiff lists what a change request changes and says whether it has already
+// been merged, which is what the changed-file tree, the line counts and the
+// landing summary read.
 //
-// While the request is open that is the three-dot diff against the branch it targets.
-// Once the head is in the base, though, that diff is empty by definition — the merge
-// base of the two is the head itself — so the landing record is used instead:
-// merged_base is the tip the request landed on, which is the "before" side of the
-// change that landed.
-func (w *Web) requestDiff(m *repo.Meta, req *metadata.Request) (files []diffFile, truncated, alreadyMerged bool) {
+// While the request is open that is the three-dot range against the branch it
+// targets. Once the head is in the base, though, that diff is empty by definition
+// — the merge base of the two is the head itself — so the landing record is used
+// instead: merged_base is the tip the request landed on, which is the "before"
+// side of the change that landed.
+func (w *Web) reviewDiff(m *repo.Meta, req *metadata.Request) reviewChange {
+	change := reviewChange{}
 	if req.Head == "" {
-		return nil, false, false
+		return change
 	}
-	from, to := req.Base+"..."+req.Head, ""
+	change.From = req.Base + "..." + req.Head
 	landed := req.State == "merged"
 	if !landed {
 		landed, _ = m.Git().IsAncestor(req.Head, req.Base)
 	}
 	if landed {
-		alreadyMerged = true
-		from, to = mergedDiffRange(m.Git(), req)
+		change.Merged = true
+		change.From, change.To = mergedDiffRange(m.Git(), req)
 	}
-	if from == "" {
-		return nil, false, alreadyMerged
+	if change.From == "" {
+		return change
 	}
-	if patch, cut, err := m.Git().Diff(from, to, diffCap); err == nil {
-		files = parseDiff(patch)
-		truncated = cut
+	changes, err := m.Git().DiffInventory(change.From, change.To)
+	if err != nil {
+		// A change whose files cannot be listed is shown without them rather than
+		// as an error page: the discussion, the landing and the merge controls
+		// still work, and the count says nothing instead of something wrong.
+		w.Logger("request %s: inventory: %v", req.ID, err)
+		return change
 	}
-	return files, truncated, alreadyMerged
+	change.Files = changedFiles(changes)
+	return change
 }
 
 // mergedDiffRange is the "before" and "after" of a landing, or two empty strings
@@ -718,8 +731,7 @@ func mergedDiffRange(g *git.Repo, req *metadata.Request) (from, to string) {
 // A comment on the old side of a rename names the old path, while the Files tree
 // keys the change by its new path.
 func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) string {
-	files, _, _ := w.requestDiff(m, req)
-	for _, f := range files {
+	for _, f := range w.reviewDiff(m, req).Files {
 		if f.NewPath == path || f.OldPath == path {
 			return diffFilePath(f)
 		}

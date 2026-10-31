@@ -26,7 +26,6 @@ type compareView struct {
 	Files          []diffFile
 	Added          int
 	Removed        int
-	Truncated      bool
 	Refs           []string
 	Error          string
 	Compared       bool
@@ -88,14 +87,13 @@ func (w *Web) Compare(rw http.ResponseWriter, r *http.Request) {
 	if !twoDot {
 		rangeSpec = baseCommit + "..." + headCommit
 	}
-	patch, truncated, err := g.Diff(rangeSpec, "", diffCap)
+	patch, err := g.Diff(rangeSpec, "")
 	if err != nil {
 		w.serverError(rw, r, "cannot compare those revisions: "+err.Error())
 		return
 	}
 	view.Files = parseDiff(patch)
 	view.Added, view.Removed = diffSummary(view.Files)
-	view.Truncated = truncated
 	w.render(rw, "compare", view, 0)
 }
 

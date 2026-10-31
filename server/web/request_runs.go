@@ -46,11 +46,9 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 			w.Logger("request runs %s: %v", req.ID, err)
 		}
 	}
-	files, _, alreadyMerged := w.requestDiff(m, req)
-
 	w.render(rw, "request_runs", requestRunsView{
 		requestSidebarView: w.requestSidebar(r, m, req, m.Name+" · "+req.Title+" · runs", "").
-			withLanding(w.landingFrom(m, req, files, alreadyMerged)),
+			withLanding(w.landingFrom(m, req, w.reviewDiff(m, req))),
 		Tab:  "runs",
 		Runs: results,
 	}, 0)
