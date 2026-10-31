@@ -1,6 +1,6 @@
 ---
 title: "Refresh the repository tab counts while the page is open"
-state: open
+state: closed
 author: keenan
 created: 2026-10-31T17:42:41Z
 labels:

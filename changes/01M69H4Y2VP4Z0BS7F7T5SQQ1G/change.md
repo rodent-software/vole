@@ -1,6 +1,6 @@
 ---
 title: "Refresh the repository tab counts while the page is open"
-state: open
+state: merged
 author: keenan
 base: main
 head: a2ec95616f4216c743cb1ae358ef8e9449ad8d1f
@@ -8,6 +8,10 @@ head_ref: feature/live-tab-counts
 closes:
   - 01M69GWYD5EV78NAN1YYZQJA0R
 created: 2026-10-31T17:47:03Z
+merged_base: 6242f46d1e18a58a786cd70a06c60d3816b36d89
+merged_head: 11720250a00cc8a3170a446f0abd7c6861627b30
+merged_by: keenan
+merged_at: 2026-10-31T17:54:56Z
 ---
 ## Why
 
