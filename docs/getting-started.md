@@ -12,7 +12,7 @@ to configure. You can have a working forge in a few minutes.
   Ubuntu, `sqlite-devel` on Fedora and RHEL. Vole links SQLite dynamically, so
   the binary needs `libsqlite3.so.0` on the machine that runs it; the packages
   install it for you. The library must be built with FTS5 (the distributions
-  above enable it), which is what the search page uses.
+  above enable it), which is what global search uses.
 - Git.
 - An SSH key. Vole uses the key to recognize you when you push. If you already use
   GitHub or another forge with SSH, you can reuse that key.

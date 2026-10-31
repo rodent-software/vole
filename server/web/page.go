@@ -42,8 +42,8 @@ type Page struct {
 	// InstanceAdmin reports whether the viewer may use the instance-wide admin
 	// surface. The global bar uses it to show Admin.
 	InstanceAdmin bool
-	// Query is the repository search on the index page. The global search box
-	// echoes it; other pages leave it empty.
+	// Query is the repository search on the index page. Other pages leave it
+	// empty.
 	Query string
 	// Section is the global destination the current page belongs to, used by the
 	// rail to mark the current item. It is presentation only.
@@ -65,8 +65,6 @@ func pageSection(path string) string {
 		return "repos"
 	case strings.HasPrefix(path, "/activity"):
 		return "activity"
-	case path == "/search":
-		return "search"
 	case path == "/users" || strings.HasPrefix(path, "/users/"):
 		return "users"
 	case strings.HasPrefix(path, "/account"):

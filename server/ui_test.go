@@ -876,7 +876,6 @@ func TestFilterRowPutsFiltersBeforeSearch(t *testing.T) {
 		{"/r/" + f.repo + "/activity?actor=keenan", true},
 		{"/r/" + f.repo + "/code", false},
 		{"/r/" + f.repo + "/search", false},
-		{"/search", false},
 	} {
 		code, body := f.get(row.path)
 		if code != 200 {

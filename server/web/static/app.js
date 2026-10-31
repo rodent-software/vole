@@ -697,15 +697,6 @@ const copyText = (value, done) => {
       event.preventDefault();
       open();
     });
-    // Enter on the launcher, or a browser that fires the form event after the
-    // click, opens the palette instead of navigating. Without this script the
-    // form still reaches /search.
-    if (launcher.form) {
-      launcher.form.addEventListener('submit', (event) => {
-        event.preventDefault();
-        open();
-      });
-    }
   }
 
   document.addEventListener('keydown', (event) => {
@@ -740,11 +731,11 @@ const copyText = (value, done) => {
   });
 
   form.addEventListener('submit', (event) => {
-    const list = rows();
-    // No selection means the reader asked for the whole result list; the form's
-    // own GET to /search is the answer, so let it run.
-    if (selected < 0 || !list[selected]) return;
+    // The palette is the whole search surface, so Enter must never navigate to
+    // a page behind it. With no selected row there is nothing to open yet.
     event.preventDefault();
+    const list = rows();
+    if (selected < 0 || !list[selected]) return;
     window.location.assign(list[selected].href);
   });
 

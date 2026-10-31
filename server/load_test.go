@@ -173,7 +173,7 @@ func loadScenarios(t *testing.T, f *fixture, seed loadSeed) []scenario {
 		{name: "instance-activity", step: getStep(f.http.URL + "/activity")},
 		{name: "home", step: getStep(f.http.URL + "/")},
 		{name: "search-code", step: getStep(repo + "/search?q=revision")},
-		{name: "search-find", step: getStep(f.http.URL + "/search?q=revision")},
+		{name: "search-find", step: getStepWith(f.http.URL+"/search/palette?q=revision", map[string]string{"HX-Request": "true"})},
 		{name: "artifact", step: getStep(repo + "/releases/v1/artifacts/load-artifact.txt")},
 		{name: "artifact-range", step: getStepWith(repo+"/releases/v1/artifacts/load-artifact.txt", map[string]string{"Range": "bytes=0-1023"})},
 		{name: "site", step: siteStep(siteURL, seed.repo+"."+loadPagesDomain)},

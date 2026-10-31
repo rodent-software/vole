@@ -451,13 +451,6 @@ img { max-width: 100%; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.palette-all {
-  margin-top: 4px;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius) var(--radius);
-  color: var(--accent);
-  font-size: calc(13.75px * var(--font-scale));
-}
 .palette-empty {
   margin: 0;
   padding: 16px 12px;

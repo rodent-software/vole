@@ -1,84 +1,54 @@
 package web
 
-// Universal search: one page over issues, change requests and the discussion on
-// both. The rows are derived from the metadata branch by forge/index, so the
-// query itself is a database read; this file refreshes the repositories it may
-// see and decides which of them the viewer may see at all, which is the rule no
-// index can make for itself.
+// Universal search: the command palette over issues, change requests and the
+// discussion on both. The rows are derived from the metadata branch by
+// forge/index, so the query itself is a database read; this file refreshes the
+// repositories it may see and decides which of them the viewer may see at all,
+// which is the rule no index can make for itself.
 
 import (
 	"html"
 	"html/template"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/rodent-software/vole/forge/index"
 )
 
-// searchLimit bounds one result page. Search is a way to find the page you
+// searchLimit bounds one palette answer. Search is a way to find the page you
 // meant, not a way to export the repository; a term that matches everything
 // stops at a screenful and says so.
 const searchLimit = 30
-
-// paletteLimit is what the command palette shows without becoming a list. Its
-// last row links to the full /search page for the same query.
-const paletteLimit = 8
 
 type searchResultView struct {
 	KindLabel string
 	Repo      string
 	URL       string
 	Title     string
-	Author    string
 	Number    int
 	Snippet   template.HTML
 }
 
-// Search answers GET /search. Anonymous readers see exactly the repositories
-// they could open, so a private repository's titles never appear in a result.
-func (w *Web) Search(rw http.ResponseWriter, r *http.Request) {
-	if w.Index == nil {
-		w.serverError(rw, r, "search is unavailable right now")
-		return
-	}
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	results, err := w.searchResults(r, query, searchLimit)
-	if err != nil {
-		w.serverError(rw, r, "cannot search: "+err.Error())
-		return
-	}
-	w.render(rw, "search", struct {
-		Page
-		Query   string
-		Results []searchResultView
-		Limited bool
-	}{w.page(r, "Search"), query, results, len(results) == searchLimit}, 0)
-}
-
 // searchPaletteData is one answer to the command palette. Message is set when
 // search is unavailable, so the fragment always has something to say; an empty
-// Query with no Message means the reader has not typed yet.
+// Query with no Message means the reader has not typed yet. Limited says the
+// query matched more rows than the palette shows.
 type searchPaletteData struct {
 	Query   string
 	Results []searchResultView
 	Message string
+	Limited bool
 }
 
-// SearchPalette answers GET /search/palette: the command palette's short result
-// list. It asks the same question as /search and applies the same visibility
-// rule, so a private repository's titles cannot enter the palette by a different
-// door. Only the number of rows and the chrome differ.
+// SearchPalette answers GET /search/palette: the command palette's result list.
+// Anonymous readers see exactly the repositories they could open, so a private
+// repository's titles never appear in a result.
 func (w *Web) SearchPalette(rw http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	// Opening the fragment URL directly is a reader asking for search, not a
-	// request from the dialog; send them to the page that carries the chrome.
+	// request from the dialog; the palette belongs to the shell it sits in.
 	if !htmxRequest(r) {
-		target := "/search"
-		if query != "" {
-			target += "?q=" + url.QueryEscape(query)
-		}
-		http.Redirect(rw, r, target, http.StatusFound)
+		http.Redirect(rw, r, "/", http.StatusFound)
 		return
 	}
 
@@ -87,7 +57,7 @@ func (w *Web) SearchPalette(rw http.ResponseWriter, r *http.Request) {
 	case w.Index == nil:
 		data.Message = "Search is unavailable right now."
 	case query != "":
-		results, err := w.searchResults(r, query, paletteLimit)
+		results, err := w.searchResults(r, query, searchLimit)
 		if err != nil {
 			if w.Logger != nil {
 				w.Logger("web: palette search: %v", err)
@@ -95,14 +65,15 @@ func (w *Web) SearchPalette(rw http.ResponseWriter, r *http.Request) {
 			data.Message = "Search is unavailable right now."
 		}
 		data.Results = results
+		data.Limited = len(results) == searchLimit
 	}
 	w.render(rw, "palette_results", data, 0)
 }
 
 // searchResults turns a query into rows a template can link. The index answers
 // the text and number match; this function only drops repositories the viewer
-// cannot open and resolves the display name. w.Index must be non-nil; both
-// callers check before asking.
+// cannot open and resolves the display name. w.Index must be non-nil; the caller
+// checks before asking.
 func (w *Web) searchResults(r *http.Request, query string, limit int) ([]searchResultView, error) {
 	if query == "" {
 		return nil, nil
@@ -124,7 +95,6 @@ func (w *Web) searchResults(r *http.Request, query string, limit int) ([]searchR
 			Repo:      name,
 			URL:       searchResultURL(name, res),
 			Title:     res.Title,
-			Author:    res.Author,
 			Number:    res.Number,
 			Snippet:   searchSnippet(res.Body),
 		})

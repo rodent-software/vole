@@ -29,16 +29,15 @@
   <nav class="topnav" aria-label="Global">
     <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    <a class="{{if eq .Section "search"}}active{{end}}" href="/search"{{if eq .Section "search"}} aria-current="page"{{end}}>{{icon "search"}}Search</a>
     {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Accounts</a>{{end}}
   </nav>
-  <form class="topsearch" method="get" action="/search" role="search">
-    <button type="submit" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
+  <div class="topsearch" role="search">
+    <button type="button" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
       {{icon "search"}}
-      <span class="topsearch-label">Search issues, changes, comments</span>
+      <span class="topsearch-label">Search issues and changes</span>
       <kbd class="topsearch-key" data-palette-key aria-hidden="true">Ctrl K</kbd>
     </button>
-  </form>
+  </div>
   <div class="topright">
     {{if .LoggedIn}}
     <details class="account-menu">
@@ -60,11 +59,11 @@
     {{end}}
   </div>
 </header>
-{{/* The global search is also a command palette: one field over every issue,
-     change request and comment the reader can see. Without JavaScript the top
-     bar's form still submits to /search; the dialog is the enhancement. */}}
+{{/* The command palette is the whole search surface: one field over every
+     issue, change request and comment the reader can see. The launcher in the
+     global bar opens it; the dialog itself never navigates to a page. */}}
 <dialog class="palette" id="search-palette" aria-label="Search issues, changes and comments">
-  <form class="palette-search" method="get" action="/search" role="search"
+  <form class="palette-search" role="search"
         hx-get="/search/palette" hx-trigger="input changed delay:250ms, search"
         hx-target="#palette-results" hx-swap="innerHTML" hx-sync="this:replace">
     <span aria-hidden="true">{{icon "search"}}</span>
@@ -148,3 +147,28 @@
 {{define "notfound"}}{{template "errorpage" .}}{{end}}
 
 {{define "servererror"}}{{template "errorpage" .}}{{end}}
+
+{{/* The command palette's initial state and the rows HTMX swaps in. The dialog
+     shell above carries both, so they live beside the chrome that owns them. */}}
+{{define "palette_hint"}}
+<p class="palette-empty" role="option" aria-disabled="true">Search issue titles and bodies, change requests and comments. Private repositories you cannot read are not included.</p>
+{{end}}
+
+{{define "palette_results"}}
+{{if .Message}}
+<p class="palette-empty" role="option" aria-disabled="true">{{.Message}}</p>
+{{else if not .Query}}
+{{template "palette_hint"}}
+{{else if .Results}}
+{{range .Results}}
+<a class="palette-row" data-palette-row role="option" aria-selected="false" href="{{.URL}}">
+  <span class="palette-row-title">{{.Title}}</span>
+  <span class="palette-row-where">{{.KindLabel}} · {{.Repo}}{{if .Number}} · <span class="sha">{{num .Number}}</span>{{end}}</span>
+  {{if .Snippet}}<span class="search-snippet">{{.Snippet}}</span>{{end}}
+</a>
+{{end}}
+{{if .Limited}}<p class="palette-empty" role="option" aria-disabled="true">Showing the first results. Add a word to narrow the search.</p>{{end}}
+{{else}}
+<p class="palette-empty" role="option" aria-disabled="true">Nothing matches “{{.Query}}”.</p>
+{{end}}
+{{end}}
