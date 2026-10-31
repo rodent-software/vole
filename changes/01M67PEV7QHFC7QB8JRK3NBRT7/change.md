@@ -1,11 +1,15 @@
 ---
 title: "Search every issue, change and comment from the top bar"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1265ea552fb7346628c1e742a63c758c819379c5
 head_ref: web/command-palette
 created: 2026-10-31T00:41:22Z
+merged_base: 389317ee487be3869a33c9ed4d68e209f7e2e7c7
+merged_head: 1265ea552fb7346628c1e742a63c758c819379c5
+merged_by: keenan
+merged_at: 2026-10-31T00:49:27Z
 ---
 # What
 
