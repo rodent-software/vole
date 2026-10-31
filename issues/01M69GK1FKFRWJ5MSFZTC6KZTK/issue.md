@@ -1,6 +1,6 @@
 ---
 title: "Require a linked issue when opening a change request"
-state: open
+state: closed
 author: keenan
 created: 2026-10-31T17:37:17Z
 labels:
