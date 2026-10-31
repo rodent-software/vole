@@ -3,7 +3,7 @@ title: "Search every issue, change and comment from the top bar"
 state: open
 author: keenan
 base: main
-head: 6c03e6d3243d31a82210cc7bc689ab3e28226b6c
+head: 1265ea552fb7346628c1e742a63c758c819379c5
 head_ref: web/command-palette
 created: 2026-10-31T00:41:22Z
 ---
