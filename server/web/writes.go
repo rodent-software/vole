@@ -285,6 +285,10 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if ctx.ACL.RequiresLinkedIssue() && len(req.Closes) == 0 {
+		http.Error(rw, "This repository requires at least one linked issue when a change is opened. Add an issue in Closes.", http.StatusBadRequest)
+		return
+	}
 	if err := metadata.CreateRequest(m.Git(), req, ctx.Name); err != nil {
 		w.serverError(rw, r, "cannot open the change: "+err.Error())
 		return

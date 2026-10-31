@@ -58,7 +58,7 @@ Usage:
       account revoke-sessions [--all | <name>]
       account add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup
       repo create|show|rename|delete|list
-      acl show|set-role|set-default-role|set-approvals|checks|protect|runners
+      acl show|set-role|set-default-role|set-approvals|checks|require-issues|protect|runners
       gc [--dry-run] [--grace duration]
       index rebuild
   vole issue new --title "..." [-m text | -F file] [-l label]... [-a account]...

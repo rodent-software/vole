@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "wilbur", "Runner"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur", "Runner"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
@@ -43,6 +43,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 		"csrf":                 {sess.CSRF},
 		"default":              {"read"},
 		"approvals":            {"2"},
+		"require_linked_issue": {"on"},
 		"protected":            {"refs/heads/main\nrefs/heads/release/*"},
 		"role:" + f.ownerID:    {"admin"},
 		"role:" + f.writerID:   {"maintain"},
@@ -72,6 +73,9 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	}
 	if acl.RequiresChecks() {
 		t.Fatal("checks stayed required after an unchecked save")
+	}
+	if !acl.RequiresLinkedIssue() {
+		t.Fatal("linked-issue rule was not saved")
 	}
 	if got := strings.Join(acl.Protected, ","); got != "refs/heads/main,refs/heads/release/*" {
 		t.Fatalf("protected = %q", got)

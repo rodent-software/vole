@@ -120,6 +120,9 @@ vole admin acl set-approvals <repo> <n>
 vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>
 
+vole admin acl require-issues enable <repo>
+vole admin acl require-issues disable <repo>
+
 vole admin acl protect list <repo>
 vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
@@ -135,7 +138,8 @@ vole admin acl runners clear <repo>
 
 `set-role` and `set-default-role` accept `none` to remove access. `protect set`
 and `runners set` replace the whole list; the `add` and `remove` forms change one
-entry at a time.
+entry at a time. `require-issues enable` makes a linked issue mandatory when a
+new change request is opened.
 
 See [Accounts and access](accounts-and-access.md) and
 [Runners](runner.md#who-can-run-jobs-and-report-results).

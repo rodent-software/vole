@@ -124,6 +124,20 @@ resolves it when the link is rendered. `closes:` is not where that resolution
 lives: it holds ULIDs, because that is the reference that survives a rewritten
 history.
 
+A repository can require a linked issue for every new change request. The
+checkbox is in **Settings → Access**, and the same rule is available to an
+instance admin from the terminal:
+
+```sh
+vole admin acl require-issues enable demo
+```
+
+The request page marks **Closes** as required, the browser refuses an unlinked
+request, and the push gate refuses one added through the CLI or a hand-written
+metadata commit. Existing requests are unaffected: turning the setting on does
+not invalidate history, and turning it off allows new requests with no link
+again.
+
 Only an open request may be relinked: a merged request's list records what the
 merge did, and a closed one is not going to land. The request page's **Issues**
 section lists the linked issues in the same rows as the overview's recent issues.

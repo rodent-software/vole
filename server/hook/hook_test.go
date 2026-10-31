@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
 )
 
 type fixture struct {
@@ -337,5 +339,63 @@ func TestPostReceiveSurvivesAnUnwritableLog(t *testing.T) {
 	})
 	if code != 0 {
 		t.Fatalf("an unwritable audit log failed the push (exit %d)", code)
+	}
+}
+
+// A repository can require a linked issue when a change is opened. The rule is
+// checked for requests a push adds; turning it on must not block edits to the
+// requests that were already there.
+func TestNewChangeRequestRequiresALinkedIssueWhenConfigured(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	f.setACL(func(a *access.ACL) { a.RequireLinkedIssue = true })
+
+	g := f.m.Git()
+	now := time.Now().UTC()
+	iss, err := metadata.NewIssue("A bug", "details\n", "owner", nil, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(g, iss, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	issueTip, err := g.RevParse(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	linked, err := metadata.NewRequest("Linked change", "body\n", "owner", "main", f.head, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked.Closes = []string{iss.ID}
+	if err := metadata.CreateRequest(g, linked, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	linkedTip, err := g.RevParse(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := f.runRef(Config{Actor: "owner"}, issueTip, linkedTip, metadata.Ref); code != 0 {
+		t.Fatalf("a linked request was rejected: %s", out)
+	}
+
+	unlinked, err := metadata.NewRequest("Unlinked change", "body\n", "owner", "main", f.head, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(g, unlinked, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	unlinkedTip, err := g.RevParse(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := f.runRef(Config{Actor: "owner"}, linkedTip, unlinkedTip, metadata.Ref)
+	if code == 0 {
+		t.Fatal("an unlinked request was accepted")
+	}
+	if !strings.Contains(out, "requires at least one linked issue") {
+		t.Fatalf("the refusal does not explain the rule: %s", out)
 	}
 }

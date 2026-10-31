@@ -24,6 +24,9 @@ const aclUsage = `usage: vole admin acl <command> [options] [args]
   checks enable <repo>
   checks disable <repo>
 
+  require-issues enable <repo>
+  require-issues disable <repo>
+
   protect list <repo>
   protect add <repo> <ref-pattern>...
   protect remove <repo> <ref-pattern>...
@@ -65,7 +68,7 @@ func cmdACL(args []string) error {
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
-		"checks", "protect", "runners":
+		"checks", "require-issues", "protect", "runners":
 	default:
 		fmt.Fprintln(os.Stderr, aclUsage)
 		return usagef("unknown acl subcommand %q", sub)
@@ -128,6 +131,15 @@ func cmdACL(args []string) error {
 			return usagef("checks takes enable or disable, not %q", action)
 		}
 
+	case "require-issues":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin acl require-issues enable|disable <repo>"}
+		}
+		action, repo = f.rest[0], f.rest[1]
+		if action != "enable" && action != "disable" {
+			return usagef("require-issues takes enable or disable, not %q", action)
+		}
+
 	case "protect", "runners":
 		if len(f.rest) < 2 {
 			return usageErr{msg: fmt.Sprintf("usage: vole admin acl %s list|add|remove|set|clear <repo> ...", sub)}
@@ -186,6 +198,11 @@ func cmdACL(args []string) error {
 		if len(a.Protected) > 0 {
 			fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
 		}
+		if a.RequiresLinkedIssue() {
+			fmt.Println("linked issues: required for new change requests")
+		} else {
+			fmt.Println("linked issues: optional for new change requests")
+		}
 		// Admins are implicit runners, so an empty list is not "nobody": it is
 		// "nobody beyond the people who can edit this file".
 		if len(a.Runners) == 0 {
@@ -243,6 +260,18 @@ func cmdACL(args []string) error {
 			fmt.Println("checks: required on protected branches (a commit lands only after its CI jobs pass)")
 		} else {
 			fmt.Println("checks: not required; approvals alone allow a merge")
+		}
+		return nil
+
+	case "require-issues":
+		a.RequireLinkedIssue = action == "enable"
+		if err := save(); err != nil {
+			return err
+		}
+		if a.RequiresLinkedIssue() {
+			fmt.Println("linked issues: required when a change request is opened")
+		} else {
+			fmt.Println("linked issues: no longer required for new change requests")
 		}
 		return nil
 

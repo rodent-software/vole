@@ -440,6 +440,73 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	}
 }
 
+func TestRepositoryCanRequireALinkedIssueForNewChanges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.RequireLinkedIssue = true
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "requires a linked issue") ||
+		!strings.Contains(body, "required") {
+		t.Fatalf("new change page does not explain the rule (%d):\n%s", resp.StatusCode, body)
+	}
+
+	form := url.Values{
+		"csrf": {sess.CSRF}, "title": {"Unlinked change"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"},
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "requires at least one linked issue") {
+		t.Fatalf("an unlinked change was accepted (%d):\n%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"The linked issue"}, "body": {"body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
+	}
+	issueID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/issues/")
+	if issueID == "" {
+		t.Fatalf("no issue id in %q", resp.Header.Get("Location"))
+	}
+
+	form.Set("title", "Linked change")
+	form.Set("closes", issueID)
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, form)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("a linked change was rejected (%d):\n%s", resp.StatusCode, body)
+	}
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	got, err := metadata.GetRequest(m.Git(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Closes) != 1 || got.Closes[0] != issueID {
+		t.Fatalf("linked issues = %v, want %s", got.Closes, issueID)
+	}
+}
+
 func (f *fixture) htmxPost(t *testing.T, path, cookie string, form url.Values) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequest("POST", f.http.URL+path, strings.NewReader(form.Encode()))

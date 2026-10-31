@@ -31,9 +31,10 @@
         </label>
       </div>
     </div>
-    <label>Closes
-      <input type="text" name="closes" placeholder="Issue numbers such as #42, separated by spaces — closed when this lands">
+    <label>Closes{{if .RequiresLinkedIssue}} <span class="muted">(required)</span>{{end}}
+      <input type="text" name="closes" placeholder="Issue numbers such as #42, separated by spaces — closed when this lands"{{if .RequiresLinkedIssue}} required aria-required="true"{{end}}>
     </label>
+    {{if .RequiresLinkedIssue}}<p class="muted">This repository requires a linked issue. Add the issue number here; it closes when this change lands.</p>{{end}}
     <label>Description
       <textarea name="body" placeholder="Why should this land?"></textarea>
     </label>
