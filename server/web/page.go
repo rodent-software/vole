@@ -6,6 +6,7 @@ package web
 // admitted the request.
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
@@ -176,6 +177,24 @@ func (w *Web) siteDeployed(m *repo.Meta, acl *access.ACL) bool {
 	return ok
 }
 
+// RepoCounts answers the poll behind the repository tabs: the two open counts as
+// out-of-band updates to the badges the header already shows. It reads the same
+// counts the page did, so a new issue or change appears while the reader is on
+// the page, and it sends nothing else, so the current tab, the clone menu and
+// any form the reader has open stay where they are. A repository the viewer may
+// not read answers 404 like every other page, so the poll cannot confirm that a
+// private repository exists.
+func (w *Web) RepoCounts(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	issues, requests := w.openCounts(memoOf(r), m)
+	w.render(rw, "repo_counts_live", repoNavData{
+		Name: m.Name, OpenIssues: issues, OpenRequests: requests, Live: true,
+	}, 0)
+}
+
 type repoNavData struct {
 	Name         string
 	Description  string
@@ -187,4 +206,7 @@ type repoNavData struct {
 	Site         string
 	OpenIssues   int
 	OpenRequests int
+	// Live marks a render of the count badges alone, where each one carries the
+	// out-of-band swap the header's poll answers with.
+	Live bool
 }

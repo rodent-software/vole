@@ -747,3 +747,30 @@ const copyText = (value, done) => {
     select(rows().length ? 0 : -1);
   });
 })();
+
+// The repository tabs poll their open counts, and a number changing while the
+// reader is looking somewhere else is easy to miss. A badge that moved keeps one
+// short ring; the page's first counts are the baseline, so only a later poll that
+// changes a number marks the tab. An out-of-band response replaces one badge at a
+// time, so every swap reads all of them: the badge that has not been replaced yet
+// is still the value already recorded and is left alone.
+(() => {
+  const seen = new Map();
+  const read = () => {
+    document.querySelectorAll('.tabs .chip-count[id]').forEach((badge) => {
+      const value = badge.textContent.trim();
+      if (seen.get(badge.id) === value) return;
+      const first = !seen.has(badge.id);
+      seen.set(badge.id, value);
+      if (first) return;
+      // The class is removed and the layout read in between so a second change
+      // restarts the animation instead of finding the class already applied.
+      badge.classList.remove('count-changed');
+      void badge.offsetWidth;
+      badge.classList.add('count-changed');
+      badge.addEventListener('animationend', () => badge.classList.remove('count-changed'), { once: true });
+    });
+  };
+  read();
+  document.body.addEventListener('htmx:oobAfterSwap', read);
+})();

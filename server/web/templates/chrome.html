@@ -93,6 +93,18 @@
 </html>
 {{end}}
 
+{{/* The open counts beside the Issues and Changes tabs. They are templates of
+     their own so the header's poll can replace the badges and nothing else: the
+     tab the reader is on, the clone menu and any open form stay where they are.
+     The ids are what the out-of-band swap matches, so the page and the poll
+     agree on where a count goes. */}}
+{{define "repo_issue_count"}}<span class="chip-count" id="repo-issue-count"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>{{.OpenIssues}}</span>{{end}}
+{{define "repo_request_count"}}<span class="chip-count" id="repo-request-count"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>{{.OpenRequests}}</span>{{end}}
+{{define "repo_counts_live"}}
+{{template "repo_issue_count" .}}
+{{template "repo_request_count" .}}
+{{end}}
+
 {{define "repohead"}}
 <div class="repohead">
   <div class="repo-title">
@@ -119,12 +131,20 @@
     </div>
     {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   </div>
-  <nav class="tabs" aria-label="Repository">
+  {{/* One poll for the header's counts. The response is out-of-band updates to
+       the two badges, so the tabs are not re-rendered and the page keeps its
+       state. It pauses while the tab is hidden, so a forgotten page does not
+       keep asking. */}}
+  <nav class="tabs" aria-label="Repository"
+       hx-get="/r/{{.Name}}/counts"
+       hx-trigger="every 30s [document.visibilityState === 'visible']"
+       hx-sync="this:replace"
+       hx-swap="none">
     <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/r/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
     <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
-    <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues <span class="chip-count">{{.OpenIssues}}</span></a>
-    <a href="/r/{{.Name}}/requests"{{if eq .Tab "requests"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes <span class="chip-count">{{.OpenRequests}}</span></a>
+    <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues {{template "repo_issue_count" .}}</a>
+    <a href="/r/{{.Name}}/requests"{{if eq .Tab "requests"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes {{template "repo_request_count" .}}</a>
     <a href="/r/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
     <a href="/r/{{.Name}}/runs"{{if eq .Tab "runs"}} class="active" aria-current="page"{{end}}>{{icon "play"}}Runs</a>
     <a href="/r/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>

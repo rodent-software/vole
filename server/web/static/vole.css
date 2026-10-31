@@ -589,6 +589,18 @@ img { max-width: 100%; }
 .tabs .chip-count { margin-left: 0; }
 .tabs a.active .chip-count { color: var(--fg-muted); }
 
+/* A count that moved while the reader was looking elsewhere keeps one short
+   ring, so the change is noticed; the number itself is the answer. app.js adds
+   the class when a poll changes a badge and drops it when the animation ends. */
+.tabs .chip-count.count-changed {
+  border-radius: 999px;
+  animation: count-changed 1.8s ease-out;
+}
+@keyframes count-changed {
+  from { color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  to { box-shadow: 0 0 0 3px transparent; }
+}
+
 /* ---------- panels and tables ---------- */
 
 .panel {

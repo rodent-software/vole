@@ -41,7 +41,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\">0</span><", ">Changes <span class=\"chip-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\" id=\"repo-issue-count\">0</span><", ">Changes <span class=\"chip-count\" id=\"repo-request-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
@@ -92,8 +92,8 @@ func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
 		t.Fatalf("code page = %d", code)
 	}
 	for _, want := range []string{
-		`>Issues <span class="chip-count">1</span>`,
-		`>Changes <span class="chip-count">1</span>`,
+		`>Issues <span class="chip-count" id="repo-issue-count">1</span>`,
+		`>Changes <span class="chip-count" id="repo-request-count">1</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the repository tabs do not show %q:\n%s", want, body)
