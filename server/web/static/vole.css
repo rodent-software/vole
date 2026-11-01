@@ -975,11 +975,15 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 
 .diffsum { font-size: calc(13.2px * var(--font-scale)); margin: 10px 0; }
 
+/* A diff is read with the browser's find bar as much as with the eyes, so the
+   card is not a scrolling box: it grows to the full height of the patch and the
+   page scrolls instead. `clip` rounds the corners like `hidden` did, without
+   making the element a scroll container that find has to scroll separately. */
 .diff {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   margin: 12px 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--bg-panel);
 }
 .diff h3 {
@@ -1438,7 +1442,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .code-main .filebody { max-width: none; }
 .code-main .readme > *,
 .code-main .filebody > * { max-width: none; }
-.code-main .blob { max-height: calc(100vh - 240px); }
 .empty-code { margin-top: 0; }
 
 .dirlist td { padding: 2px 10px; }
@@ -1453,7 +1456,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 @media (max-width: 760px) {
   .code-browser { grid-template-columns: 1fr; }
   .file-tree { position: static; max-height: 260px; }
-  .code-main .blob { max-height: none; }
 }
 
 .readme > *,
@@ -1472,9 +1474,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .filebody > :first-child { margin-top: 0; }
 
+/* The source card grows to the file's full height for the same reason: find has
+   one scroll area, the page. Only a line too wide for the pane scrolls here. */
 .blob {
-  max-height: 76vh;
-  overflow: auto;
+  overflow-x: auto;
 }
 .blob table.code {
   font-family: var(--mono);
