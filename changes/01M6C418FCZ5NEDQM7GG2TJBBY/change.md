@@ -3,7 +3,7 @@ title: "Add event, schedule and manual workflow triggers"
 state: open
 author: keenan
 base: main
-head: b1f096af6bd60614a9f3bc2e312be67ca7af731b
+head: 9f063d774df644d278db135970c0e360978ea8ee
 head_ref: ci/workflow-triggers
 created: 2026-11-01T17:55:35Z
 ---
