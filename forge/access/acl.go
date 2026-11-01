@@ -7,49 +7,24 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/rodent-software/vole/core/role"
 )
 
-type Role int
+// Role is the ordered access role. The vocabulary lives in core/role so a
+// workflow can validate an author role without importing the access store.
+type Role = role.Role
 
 const (
-	None Role = iota
-	Read
-	Contribute
-	Maintain
-	Admin
+	None       = role.None
+	Read       = role.Read
+	Contribute = role.Contribute
+	Maintain   = role.Maintain
+	Admin      = role.Admin
 )
 
-func ParseRole(s string) (Role, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "", "none":
-		return None, nil
-	case "read":
-		return Read, nil
-	case "contribute", "contributor", "contrib":
-		return Contribute, nil
-	case "maintain", "maintainer", "write":
-		// "write" is the historical spelling. Existing ACL rows and scripts keep
-		// working; new entries are written as "maintain".
-		return Maintain, nil
-	case "admin", "owner":
-		return Admin, nil
-	}
-	return None, fmt.Errorf("unknown role %q (want none, read, contribute, maintain or admin)", s)
-}
-func (r Role) String() string {
-	switch r {
-	case Read:
-		return "read"
-	case Contribute:
-		return "contribute"
-	case Maintain:
-		return "maintain"
-	case Admin:
-		return "admin"
-	}
-	return "none"
-}
-func (r Role) AtLeast(need Role) bool { return r >= need }
+// ParseRole keeps the historical call shape.
+func ParseRole(s string) (Role, error) { return role.Parse(s) }
 
 // Write is the historical name for Maintain. It stays so external code using the
 // access package, and ACL rows written before the rename, keep compiling and

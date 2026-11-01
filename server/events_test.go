@@ -199,3 +199,69 @@ jobs:
 		t.Fatalf("dispatch branch = %q", run.Branch)
 	}
 }
+
+func TestFilteredEventTriggersQueueOnlyMatchingRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	f.addWriter(t) // wilbur, the account the agent filters name
+	work, _ := f.cloneWithChange(t, workflowFile(`version: 1
+on:
+  issue:
+    types: [opened, assigned]
+    assigned-to: [wilbur]
+    author:
+      role: maintain
+  comment:
+    types: [created]
+    mentioned: [wilbur]
+    replied-to: [wilbur]
+    author:
+      name: [keenan]
+      role: maintain
+jobs:
+  respond:
+    image: alpine:3.22
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`), "ci")
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	out, errs, err := f.cli(work, "issue", "new", "--title", "Assigned at creation",
+		"-m", "No mention here.", "-a", "wilbur")
+	if err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	assignedID := strings.Fields(out)[0]
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "issue" && r.TriggerAction == "opened" &&
+			strings.Contains(r.EventPayload, `"id":"`+assignedID+`"`)
+	})
+
+	out, errs, err = f.cli(work, "issue", "comment", assignedID, "-m", "@wilbur please take this.")
+	if err != nil {
+		t.Fatalf("issue comment: %v\n%s", err, errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "comment" && r.TriggerAction == "created" &&
+			strings.Contains(r.EventPayload, `"id":"`+assignedID+`"`) &&
+			strings.Contains(r.EventPayload, `"mentions":["wilbur"]`)
+	})
+
+	out, errs, err = f.cli(work, "issue", "new", "--title", "Assigned later",
+		"-m", "Plain body.")
+	if err != nil {
+		t.Fatalf("issue new (no push): %v\n%s", err, errs)
+	}
+	plainID := strings.Fields(out)[0]
+	if _, errs, err := f.cli(work, "issue", "assign", plainID, "wilbur"); err != nil {
+		t.Fatalf("issue assign: %v\n%s", err, errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "issue" && r.TriggerAction == "assigned" &&
+			strings.Contains(r.EventPayload, `"id":"`+plainID+`"`) &&
+			strings.Contains(r.EventPayload, `"assignees_added":["wilbur"]`)
+	})
+}

@@ -26,6 +26,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum display name | 80 bytes |
 | Maximum description | 500 bytes |
 | Maximum path filters | 20 per list |
+| Maximum accounts per event filter | 10 per list |
+| Maximum mentions read from one body | 32 |
 | Maximum schedules | 5 |
 | Maximum manual inputs | 10 |
 | Maximum event payload | 64 KiB |
@@ -47,6 +49,14 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.change-request` | mapping or empty | no | none | Change-request actions that trigger the workflow. |
 | `on.issue` | mapping or empty | no | none | Issue actions that trigger the workflow. |
 | `on.comment` | mapping or empty | no | none | Comment actions that trigger the workflow. |
+| `on.change-request.mentioned` | string or list | no | none | Body must mention one of these accounts. |
+| `on.change-request.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
+| `on.issue.mentioned` | string or list | no | none | Body must mention one of these accounts. |
+| `on.issue.assigned-to` | string or list | no | none | This event must assign one of these accounts. |
+| `on.issue.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
+| `on.comment.mentioned` | string or list | no | none | Body must mention one of these accounts. |
+| `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts. |
+| `on.comment.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
 | `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
@@ -203,8 +213,10 @@ on:
     types: [opened, closed]
 ```
 
-Actions are `opened`, `edited`, `closed`, and `reopened`. The default is `[opened]`.
-An empty value means the default.
+Actions are `opened`, `edited`, `assigned`, `closed`, and `reopened`. The default is `[opened]`.
+An empty value means the default. `assigned` is queued when an edit adds an
+assignee. An issue opened with an assignee already set queues `opened`, and its
+`assignees_added` list makes that an assignment for `assigned-to`.
 
 ### `on.comment`
 
@@ -219,6 +231,88 @@ on:
 
 Actions are `created`, `edited`, and `deleted`. The default is `[created]`. An
 empty value means the default.
+
+### Event filters
+
+`on.change-request`, `on.issue`, and `on.comment` accept filter fields beside
+`types`. They select within the event's action list; they do not change which
+actions the trigger has to declare.
+
+```yaml
+on:
+  issue:
+    types: [opened, assigned]
+    assigned-to: [coding-agent]
+  comment:
+    types: [created]
+    mentioned: [coding-agent]
+    replied-to: [coding-agent]
+    author:
+      name: [keenan]
+      role: maintain
+```
+
+| Field | Availability | Meaning |
+|---|---|---|
+| `mentioned` | change request, issue, comment | The event body names one of these accounts. |
+| `replied-to` | comment | The comment answers a comment written by one of these accounts. |
+| `assigned-to` | issue | This event added one of these accounts as an assignee, including assignees set when the issue was opened. |
+| `author.name` | change request, issue, comment | The account that caused the event is one of these. |
+| `author.role` | change request, issue, comment | The account that caused the event holds at least this repository role. |
+
+The account filters (`mentioned`, `replied-to`, `assigned-to`, and `author.name`)
+take one account or a list of accounts, at most 10. Names follow the account-name
+rule: 2–32 characters, lowercase letters, digits, `-` and `_`. A leading `@` is
+accepted and removed. An explicitly empty list is rejected because a filter that
+can never match has no visible symptom.
+
+`author` may also be written as one account or a list, which is shorthand for
+`author.name`:
+
+```yaml
+author: keenan
+author: [keenan, wilbur]
+```
+
+`author.name`, `author.role`, and `assigned-to` must match when present.
+`mentioned` and `replied-to` are alternatives: a comment qualifies if it mentions
+an account or answers an account, so a workflow that should run for either can
+declare both. A comment is never treated as addressed to its own author, which
+keeps an agent's reply from waking itself.
+
+`author.role` is the ACL filter. Its value is one role — `read`, `contribute`,
+`maintain`, or `admin` — and it means "at least this role" for the effective
+repository role of the account that caused the event. A `maintain` filter admits
+maintainers and admins and refuses contributors and readers. `none` is rejected
+because it would filter nothing. Use it when the rule is a capability rather than
+a list of names:
+
+```yaml
+on:
+  comment:
+    types: [created]
+    mentioned: [coding-agent]
+    author:
+      role: maintain
+```
+
+The role is resolved when the event is queued, from the repository's access rules
+and the instance-wide role attached to them. Changing the rules later does not
+change a run that is already queued.
+
+`author.role` is a policy gate on the recorded sender, not a substitute for
+authentication. Contributors reach the metadata branch through the browser, which
+records their session account, and writing that branch directly already requires
+maintain. An above-maintain role is therefore not protection against a malicious
+maintainer with direct push access.
+
+The mention syntax is `@name`. Mentions inside inline code or a fenced code block
+are ignored, as is the `@` in an email address or a URL. A body contributes at
+most 32 distinct mentions to the event.
+
+A filter is evaluated when the event is queued. `author` names the person whose
+write caused the event: the comment author, the issue author or editor, or the
+maintainer who assigned the issue.
 
 ### `on.schedule`
 
@@ -286,8 +380,10 @@ program, never by interpolating it into a shell command. Common fields are
 `event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
 change request `base_sha`, `head_sha`, and `changed_files`. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
-under `inputs`. Long bodies are clipped at 16 KiB and the payload marks that with
-`body_truncated`.
+under `inputs`. An issue or change request carries `mentions` in its entity. An
+issue also carries `assignees_added` and `assignees_removed`. A comment carries
+`mentions`, `reply_to_author`, and `reply_to`. Long bodies are clipped at 16 KiB
+and the payload marks that with `body_truncated`.
 
 These variables are set by the runner and cannot be replaced by a workflow's
 `env:`, the same rule as `CI` and `HOME`.

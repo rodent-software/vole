@@ -111,6 +111,43 @@ data; do not interpolate it into a shell command. See
 [Workflow reference § Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps)
 for the fields.
 
+## Filtering an event
+
+A trigger can narrow an event to the cases a job cares about. This is how a coding
+agent can wait to be asked, instead of running on every comment:
+
+```yaml
+version: 1
+name: Coding agent
+on:
+  issue:
+    types: [opened, assigned]
+    assigned-to: [coding-agent]
+  comment:
+    types: [created]
+    mentioned: [coding-agent]
+    replied-to: [coding-agent]
+    author:
+      role: maintain
+```
+
+`mentioned` matches an `@coding-agent` in the issue, comment, or change body.
+`replied-to` matches a comment that answers one written by `coding-agent`.
+`assigned-to` matches an issue that was assigned to it, including one opened with
+that assignment already set. `author.role: maintain` is the ACL filter: it admits
+maintainers and admins, not contributors or readers. Use `author.name` instead when the
+rule is a list of people rather than a capability.
+
+A comment is not treated as addressed to its own author, so the agent's reply does
+not start it again. Mentions inside code samples are ignored. See
+[Workflow reference § Event filters](reference/workflow-reference.md#event-filters)
+for the exact rules.
+
+A comment body is still untrusted text. If the job can write — comment, push a
+branch, or open a change — use `author.role: maintain` or `author.name` to limit who can
+start it, or rely on assignment, which requires triage. Read the agent's
+instructions from the repository, never from the event body.
+
 ## Manual runs
 
 A workflow with `on.workflow-dispatch` gets a **Run workflow** button on the

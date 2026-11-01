@@ -56,38 +56,44 @@ type eventPayload struct {
 }
 
 type payloadIssue struct {
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	State            string   `json:"state"`
+	Author           string   `json:"author"`
+	Labels           []string `json:"labels,omitempty"`
+	Assignees        []string `json:"assignees,omitempty"`
+	AssigneesAdded   []string `json:"assignees_added,omitempty"`
+	AssigneesRemoved []string `json:"assignees_removed,omitempty"`
+	Mentions         []string `json:"mentions,omitempty"`
+	Body             string   `json:"body,omitempty"`
+	BodyTruncated    bool     `json:"body_truncated,omitempty"`
+	URL              string   `json:"url"`
+}
+
+type payloadRequest struct {
 	ID            string   `json:"id"`
 	Title         string   `json:"title"`
 	State         string   `json:"state"`
 	Author        string   `json:"author"`
-	Labels        []string `json:"labels,omitempty"`
-	Assignees     []string `json:"assignees,omitempty"`
+	Base          string   `json:"base"`
+	Head          string   `json:"head"`
+	HeadRef       string   `json:"head_ref,omitempty"`
+	Mentions      []string `json:"mentions,omitempty"`
 	Body          string   `json:"body,omitempty"`
 	BodyTruncated bool     `json:"body_truncated,omitempty"`
 	URL           string   `json:"url"`
 }
 
-type payloadRequest struct {
-	ID            string `json:"id"`
-	Title         string `json:"title"`
-	State         string `json:"state"`
-	Author        string `json:"author"`
-	Base          string `json:"base"`
-	Head          string `json:"head"`
-	HeadRef       string `json:"head_ref,omitempty"`
-	Body          string `json:"body,omitempty"`
-	BodyTruncated bool   `json:"body_truncated,omitempty"`
-	URL           string `json:"url"`
-}
-
 type payloadComment struct {
-	ID            string `json:"id"`
-	Author        string `json:"author"`
-	Body          string `json:"body,omitempty"`
-	BodyTruncated bool   `json:"body_truncated,omitempty"`
-	ReplyTo       string `json:"reply_to,omitempty"`
-	Deleted       bool   `json:"deleted,omitempty"`
-	URL           string `json:"url"`
+	ID            string   `json:"id"`
+	Author        string   `json:"author"`
+	Body          string   `json:"body,omitempty"`
+	BodyTruncated bool     `json:"body_truncated,omitempty"`
+	Mentions      []string `json:"mentions,omitempty"`
+	ReplyTo       string   `json:"reply_to,omitempty"`
+	ReplyToAuthor string   `json:"reply_to_author,omitempty"`
+	Deleted       bool     `json:"deleted,omitempty"`
+	URL           string   `json:"url"`
 }
 
 // watchMetadata applies metadata events at startup and then on a timer. A browser
@@ -271,34 +277,44 @@ func metadataPathIDs(path string) (entityID, commentID, kind string, ok bool) {
 func (s *Server) processMetadataPath(m *repo.Meta, old string, c git.Commit, acl *access.ACL, entityID, commentID, kind string) {
 	switch kind {
 	case "issue":
-		s.issueEvent(m, old, c, entityID)
+		s.issueEvent(m, old, c, acl, entityID)
 	case "issue_comment":
-		s.commentEvent(m, old, c, entityID, commentID, false)
+		s.commentEvent(m, old, c, acl, entityID, commentID, false)
 	case "request_comment":
-		s.commentEvent(m, old, c, entityID, commentID, true)
+		s.commentEvent(m, old, c, acl, entityID, commentID, true)
 	case "request", "approval":
 		s.changeRequestEvent(m, old, c, acl, entityID, kind == "request")
 	}
 }
 
-func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, issueID string) {
+func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, acl *access.ACL, issueID string) {
 	oldIssue, _, _ := metadata.LoadIssueAtCommit(m.Git(), old, issueID)
 	newIssue, exists, err := metadata.LoadIssueAtCommit(m.Git(), c.SHA, issueID)
 	if err != nil || !exists {
 		return
 	}
-	var action string
+	var oldAssignees []string
+	if oldIssue != nil {
+		oldAssignees = oldIssue.Assignees
+	}
+	added, removed := nameDiff(oldAssignees, newIssue.Assignees)
+	actions := make([]string, 0, 2)
 	switch {
 	case oldIssue == nil:
-		action = "opened"
+		actions = append(actions, "opened")
 	case oldIssue.State != newIssue.State:
 		if newIssue.State == "closed" {
-			action = "closed"
+			actions = append(actions, "closed")
 		} else {
-			action = "reopened"
+			actions = append(actions, "reopened")
 		}
 	default:
-		action = "edited"
+		actions = append(actions, "edited")
+	}
+	// An assignment is also an edit, so an existing edited listener keeps seeing
+	// the change. A workflow that wants only assignments listens for assigned.
+	if oldIssue != nil && len(added) > 0 {
+		actions = append(actions, "assigned")
 	}
 	ref, branch, commit, err := s.defaultBranchCommit(m)
 	if err != nil {
@@ -307,19 +323,46 @@ func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, issueID stri
 	}
 	body, clipped := clipBody(newIssue.Description)
 	payload := eventPayload{
-		Event: "issue", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
+		Event: "issue", Repository: m.Name, Ref: ref, Branch: branch,
 		Commit: commit, Sender: c.Author,
 		Issue: &payloadIssue{
 			ID: newIssue.ID, Title: newIssue.Title, State: newIssue.State, Author: newIssue.Author,
 			Labels: newIssue.Labels, Assignees: newIssue.Assignees,
-			Body: body, BodyTruncated: clipped,
+			AssigneesAdded: added, AssigneesRemoved: removed,
+			Mentions: metadata.Mentions(newIssue.Description),
+			Body:     body, BodyTruncated: clipped,
 			URL: "/r/" + m.Name + "/issues/" + newIssue.ID,
 		},
 	}
-	s.queuePayload(m, "issue", action, ref, branch, "", commit, payload, c.SHA+":issue:"+action+":"+issueID)
+	for _, action := range actions {
+		s.queuePayload(m, "issue", action, ref, branch, "", commit, acl, payload,
+			c.SHA+":issue:"+action+":"+issueID)
+	}
 }
 
-func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, entityID, commentID string, request bool) {
+// nameDiff reports which names were added to and removed from a set. Both lists
+// keep the order the metadata writer stores, so the event is deterministic.
+func nameDiff(before, after []string) (added, removed []string) {
+	had := make(map[string]bool, len(before))
+	for _, name := range before {
+		had[name] = true
+	}
+	have := make(map[string]bool, len(after))
+	for _, name := range after {
+		have[name] = true
+		if !had[name] {
+			added = append(added, name)
+		}
+	}
+	for _, name := range before {
+		if !have[name] {
+			removed = append(removed, name)
+		}
+	}
+	return added, removed
+}
+
+func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *access.ACL, entityID, commentID string, request bool) {
 	var server string
 	if request {
 		server = "request"
@@ -355,24 +398,37 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, entityID, 
 			url = "/r/" + m.Name + "/requests/" + req.ID
 			body, clipped := clipBody(req.Description)
 			change = &payloadRequest{ID: req.ID, Title: req.Title, State: req.State, Author: req.Author,
-				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef, Body: body,
+				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef,
+				Mentions: metadata.Mentions(req.Description), Body: body,
 				BodyTruncated: clipped, URL: url}
 		}
 	} else if iss, ok, _ := metadata.LoadIssueAtCommit(m.Git(), c.SHA, entityID); ok && iss != nil {
 		url = "/r/" + m.Name + "/issues/" + iss.ID
 		body, clipped := clipBody(iss.Description)
 		issue = &payloadIssue{ID: iss.ID, Title: iss.Title, State: iss.State, Author: iss.Author,
-			Labels: iss.Labels, Assignees: iss.Assignees, Body: body, BodyTruncated: clipped, URL: url}
+			Labels: iss.Labels, Assignees: iss.Assignees, Mentions: metadata.Mentions(iss.Description),
+			Body: body, BodyTruncated: clipped, URL: url}
+	}
+	replyToAuthor := ""
+	if shown.ReplyTo != "" {
+		parent := findComment(m, c.SHA, entityID, shown.ReplyTo, request)
+		if parent == nil {
+			parent = findComment(m, old, entityID, shown.ReplyTo, request)
+		}
+		if parent != nil {
+			replyToAuthor = parent.Author
+		}
 	}
 	body, clipped := clipBody(shown.Body)
 	payload := eventPayload{
 		Event: "comment", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
 		Commit: commit, Sender: c.Author, CommentOn: server, Issue: issue, Change: change,
 		Comment: &payloadComment{ID: shown.ID, Author: shown.Author, Body: body,
-			BodyTruncated: clipped, ReplyTo: shown.ReplyTo, Deleted: shown.Deleted,
+			BodyTruncated: clipped, Mentions: metadata.Mentions(shown.Body),
+			ReplyTo: shown.ReplyTo, ReplyToAuthor: replyToAuthor, Deleted: shown.Deleted,
 			URL: url + "#c-" + shown.ID},
 	}
-	s.queuePayload(m, "comment", action, ref, branch, "", commit, payload,
+	s.queuePayload(m, "comment", action, ref, branch, "", commit, acl, payload,
 		c.SHA+":comment:"+action+":"+entityID+":"+commentID)
 }
 
@@ -428,7 +484,8 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 		ChangedFiles: changed,
 		Change: &payloadRequest{ID: newReq.ID, Title: newReq.Title, State: newReq.State,
 			Author: newReq.Author, Base: newReq.Base, Head: newReq.Head, HeadRef: newReq.HeadRef,
-			Body: body, BodyTruncated: clipped, URL: "/r/" + m.Name + "/requests/" + newReq.ID},
+			Mentions: metadata.Mentions(newReq.Description),
+			Body:     body, BodyTruncated: clipped, URL: "/r/" + m.Name + "/requests/" + newReq.ID},
 	}
 	actions := []string{}
 	switch {
@@ -461,7 +518,7 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 		}
 	}
 	for _, action := range actions {
-		s.queuePayload(m, "change_request", action, baseRef, newReq.Base, "", base, payload,
+		s.queuePayload(m, "change_request", action, baseRef, newReq.Base, "", base, acl, payload,
 			c.SHA+":change_request:"+action+":"+requestID)
 	}
 }
@@ -482,7 +539,7 @@ func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, 
 	return ref, branch, commit, nil
 }
 
-func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, payload eventPayload, occurrence string) {
+func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence string) {
 	payload.Event = trigger
 	payload.Action = action
 	body, err := json.Marshal(payload)
@@ -495,13 +552,36 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 			"bytes", len(body), "limit", ci.MaxEventPayloadBytes)
 		return
 	}
+	event := eventContext(trigger, action, payload, acl)
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
-		trigger: trigger, action: action, payload: string(body), occurrence: occurrence,
+		trigger: trigger, action: action, event: event,
+		payload: string(body), occurrence: occurrence,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)
 	}
+}
+
+// eventContext takes the filter inputs from the pinned payload. The comment's own
+// body is the subject of a comment event; the issue or change body is the subject
+// of an issue or change event.
+func eventContext(trigger, action string, payload eventPayload, acl *access.ACL) ci.EventContext {
+	event := ci.EventContext{Kind: trigger, Action: action, Sender: payload.Sender}
+	if acl != nil && payload.Sender != "" {
+		event.SenderRole = acl.RoleFor(payload.Sender)
+	}
+	switch {
+	case payload.Comment != nil:
+		event.Mentions = payload.Comment.Mentions
+		event.ReplyToAuthor = payload.Comment.ReplyToAuthor
+	case payload.Issue != nil:
+		event.Mentions = payload.Issue.Mentions
+		event.AssigneesAdded = payload.Issue.AssigneesAdded
+	case payload.Change != nil:
+		event.Mentions = payload.Change.Mentions
+	}
+	return event
 }
 
 func clipBody(body string) (string, bool) {

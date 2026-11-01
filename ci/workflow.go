@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/core/role"
 	"gopkg.in/yaml.v3"
 )
 
@@ -60,6 +61,9 @@ const (
 	MaxDispatchInputs = 10
 	// MaxDispatchValueBytes bounds one manual input value.
 	MaxDispatchValueBytes = 4 << 10
+	// MaxFilterAccounts bounds one event filter. A filter naming more accounts than
+	// this is describing a roster, which is not what an event trigger is for.
+	MaxFilterAccounts = 10
 	// MaxEventPayloadBytes bounds the event JSON pinned with a run. It is read as
 	// data from a mounted file, never interpolated into a step.
 	MaxEventPayloadBytes = 64 << 10
@@ -78,6 +82,9 @@ var (
 	// runner says it is with --label. Lowercase because a label is an identity, and
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	// accountRE is the roster's account-name rule. A filter names a person, so a value
+	// that could never be an account name is a typo, not a new kind of filter.
+	accountRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 	// dispatchInputRE is a name that can reach a shell as a variable when a step
 	// chooses to export the inputs it reads from the event payload.
 	dispatchInputRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
@@ -103,7 +110,7 @@ var (
 var (
 	changeRequestActions        = []string{"opened", "updated", "ready", "closed", "merged"}
 	defaultChangeRequestActions = []string{"opened", "updated", "ready"}
-	issueActions                = []string{"opened", "edited", "closed", "reopened"}
+	issueActions                = []string{"opened", "edited", "assigned", "closed", "reopened"}
 	defaultIssueActions         = []string{"opened"}
 	commentActions              = []string{"created", "edited", "deleted"}
 	defaultCommentActions       = []string{"created"}
@@ -182,11 +189,45 @@ type Pages struct {
 	Path string
 }
 
-// EventTrigger is the action list for a non-push trigger. An absent list is the
-// trigger's default, which is documented in the reference: the common actions,
-// not every action the server can report.
+// EventTrigger is the action list and event filters for a non-push trigger. An
+// absent action list is the trigger's default, which is documented in the
+// reference: the common actions, not every action the server can report.
 type EventTrigger struct {
 	Types []string
+	// Mentioned matches an event whose body mentions one of these accounts.
+	Mentioned []string
+	// RepliedTo matches a comment whose parent comment was written by one of these
+	// accounts. It is only meaningful on comment triggers.
+	RepliedTo []string
+	// AssignedTo matches an issue event that adds one of these accounts as an
+	// assignee. An issue opened with the account already assigned counts.
+	AssignedTo []string
+	// Author filters the account that caused the event: the comment author, the
+	// issue author, or the maintainer who assigned it. Name is an allowlist; Role
+	// is the minimum repository role, which is the ACL filter.
+	Author AuthorFilter
+}
+
+// AuthorFilter is the two things a trigger can say about the event sender. A
+// filter with neither field is rejected, so a misspelled author block cannot
+// quietly match everybody.
+type AuthorFilter struct {
+	Names []string
+	Role  role.Role
+}
+
+// EventContext is what an event trigger is evaluated against. It is data taken
+// from the pinned event payload, never from the runner. A zero value is an event
+// with no body, no reply and no new assignees, which is what a schedule or a
+// manual run carries.
+type EventContext struct {
+	Kind           string
+	Action         string
+	Sender         string
+	SenderRole     role.Role
+	Mentions       []string
+	ReplyToAuthor  string
+	AssigneesAdded []string
 }
 
 // Schedule is one cron entry. Times are UTC, and the field syntax is the usual
@@ -280,18 +321,72 @@ func (w *Workflow) AppliesToPush(branch, tag string, changed []string) bool {
 }
 
 // AppliesToEvent reports whether this workflow listens to one non-push event.
-func (w *Workflow) AppliesToEvent(kind, action string) bool {
-	switch kind {
+func (w *Workflow) AppliesToEvent(ev EventContext) bool {
+	var trigger *EventTrigger
+	switch ev.Kind {
 	case "change_request":
-		return w.ChangeRequest != nil && containsString(w.ChangeRequest.Types, action)
+		trigger = w.ChangeRequest
 	case "issue":
-		return w.Issues != nil && containsString(w.Issues.Types, action)
+		trigger = w.Issues
 	case "comment":
-		return w.Comments != nil && containsString(w.Comments.Types, action)
+		trigger = w.Comments
 	case "schedule":
 		return len(w.Schedules) > 0
 	case "workflow_dispatch":
 		return w.Dispatch != nil
+	}
+	if trigger == nil || !containsString(trigger.Types, ev.Action) {
+		return false
+	}
+	return trigger.matches(ev)
+}
+
+// matches applies the filters to one event. Author and AssignedTo are requirements;
+// Mentioned and RepliedTo are alternatives, because a comment can address someone
+// either by naming them or by answering them. A comment never addresses its own
+// author, which is what keeps an agent's reply from waking itself.
+func (t *EventTrigger) matches(ev EventContext) bool {
+	if len(t.Author.Names) > 0 && !containsString(t.Author.Names, ev.Sender) {
+		return false
+	}
+	if t.Author.Role != role.None && !ev.SenderRole.AtLeast(t.Author.Role) {
+		return false
+	}
+	if len(t.AssignedTo) > 0 && !containsAny(t.AssignedTo, ev.AssigneesAdded) {
+		return false
+	}
+	if len(t.Mentioned) == 0 && len(t.RepliedTo) == 0 {
+		return true
+	}
+	if len(t.Mentioned) > 0 && mentionsAccount(t.Mentioned, ev.Mentions, ev.Sender) {
+		return true
+	}
+	if len(t.RepliedTo) > 0 && ev.ReplyToAuthor != "" && ev.ReplyToAuthor != ev.Sender &&
+		containsString(t.RepliedTo, ev.ReplyToAuthor) {
+		return true
+	}
+	return false
+}
+
+// mentionsAccount reports whether names contains one of want, ignoring a name the
+// event's own sender carries: a comment is not addressed to its author.
+func mentionsAccount(want, names []string, sender string) bool {
+	for _, name := range names {
+		if name == sender {
+			continue
+		}
+		if containsString(want, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAny(list, want []string) bool {
+	for _, value := range want {
+		if containsString(list, value) {
+			return true
+		}
 	}
 	return false
 }
@@ -401,12 +496,17 @@ type rawPages struct {
 }
 
 // rawEventTrigger accepts `change-request:`, `issue:` and `comment:` as either an
-// empty value (all the default actions) or a mapping with a types list. It rejects
-// unknown keys itself because a custom unmarshaler is what makes the two spellings
-// possible, and the outer decoder's KnownFields cannot see inside the node.
+// empty value (all the default actions) or a mapping with a types list and filter
+// fields beside it. It rejects unknown keys itself because a custom unmarshaler is
+// what makes the two spellings possible, and the outer decoder's KnownFields
+// cannot see inside the node.
 type rawEventTrigger struct {
-	Set   bool
-	Types []string
+	Set        bool
+	Types      []string
+	Mentioned  *[]string
+	RepliedTo  *[]string
+	AssignedTo *[]string
+	Author     *rawAuthorFilter
 }
 
 func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
@@ -415,18 +515,115 @@ func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	}
 	if node.Kind != yaml.MappingNode {
-		return fmt.Errorf("expects a mapping like {types: [opened]} or an empty value")
+		return fmt.Errorf("expects a mapping like {types: [opened], mentioned: [agent]} or an empty value")
 	}
 	for i := 0; i < len(node.Content); i += 2 {
 		key := node.Content[i].Value
-		if key != "types" {
+		value := node.Content[i+1]
+		switch key {
+		case "types":
+			if err := value.Decode(&t.Types); err != nil {
+				return err
+			}
+		case "mentioned":
+			list, err := decodeAccountList(value)
+			if err != nil {
+				return fmt.Errorf("mentioned: %w", err)
+			}
+			t.Mentioned = &list
+		case "replied-to":
+			list, err := decodeAccountList(value)
+			if err != nil {
+				return fmt.Errorf("replied-to: %w", err)
+			}
+			t.RepliedTo = &list
+		case "assigned-to":
+			list, err := decodeAccountList(value)
+			if err != nil {
+				return fmt.Errorf("assigned-to: %w", err)
+			}
+			t.AssignedTo = &list
+		case "author":
+			var filter rawAuthorFilter
+			if err := value.Decode(&filter); err != nil {
+				return fmt.Errorf("author: %w", err)
+			}
+			t.Author = &filter
+		default:
 			return fmt.Errorf("field %s is not a known key here", key)
-		}
-		if err := node.Content[i+1].Decode(&t.Types); err != nil {
-			return err
 		}
 	}
 	return nil
+}
+
+// rawAuthorFilter accepts the author as one account, a list, or a mapping with
+// name and role. The scalar and list forms are shorthand for name only, so the
+// common filter stays short.
+type rawAuthorFilter struct {
+	Names *[]string
+	Role  *string
+}
+
+func (a *rawAuthorFilter) UnmarshalYAML(node *yaml.Node) error {
+	if node.Tag == "!!null" {
+		return nil
+	}
+	switch node.Kind {
+	case yaml.ScalarNode, yaml.SequenceNode:
+		list, err := decodeAccountList(node)
+		if err != nil {
+			return err
+		}
+		a.Names = &list
+		return nil
+	case yaml.MappingNode:
+	default:
+		return fmt.Errorf("expects an account, a list of accounts, or a mapping with name and role")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "name":
+			list, err := decodeAccountList(value)
+			if err != nil {
+				return fmt.Errorf("name: %w", err)
+			}
+			a.Names = &list
+		case "role":
+			if value.Kind != yaml.ScalarNode {
+				return fmt.Errorf("role expects one role")
+			}
+			var one string
+			if err := value.Decode(&one); err != nil {
+				return err
+			}
+			a.Role = &one
+		default:
+			return fmt.Errorf("field author.%s is not a known key here", key)
+		}
+	}
+	return nil
+}
+
+// decodeAccountList accepts one account or a list, the same way runs-on accepts
+// one label or a list. A filter written as a scalar is the obvious thing to try.
+func decodeAccountList(node *yaml.Node) ([]string, error) {
+	if node.Tag == "!!null" {
+		return nil, nil
+	}
+	if node.Kind == yaml.ScalarNode {
+		var one string
+		if err := node.Decode(&one); err != nil {
+			return nil, err
+		}
+		return []string{one}, nil
+	}
+	var list []string
+	if err := node.Decode(&list); err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 type rawSchedule struct {
@@ -693,19 +890,19 @@ func Parse(file string, content string) (*Workflow, []string) {
 		wf.PathsIgnore = validPaths(*rw.On.Push.PathsIgnore, "on.push.paths-ignore", bad)
 	}
 	if trigger, problem := parseEventNode(&rw.On.ChangeRequest, "on.change-request",
-		changeRequestActions, defaultChangeRequestActions); problem != "" {
+		changeRequestActions, defaultChangeRequestActions, []string{"mentioned", "author"}); problem != "" {
 		bad("%s", problem)
 	} else {
 		wf.ChangeRequest = trigger
 	}
 	if trigger, problem := parseEventNode(&rw.On.Issue, "on.issue",
-		issueActions, defaultIssueActions); problem != "" {
+		issueActions, defaultIssueActions, []string{"mentioned", "assigned-to", "author"}); problem != "" {
 		bad("%s", problem)
 	} else {
 		wf.Issues = trigger
 	}
 	if trigger, problem := parseEventNode(&rw.On.Comment, "on.comment",
-		commentActions, defaultCommentActions); problem != "" {
+		commentActions, defaultCommentActions, []string{"mentioned", "replied-to", "author"}); problem != "" {
 		bad("%s", problem)
 	} else {
 		wf.Comments = trigger
@@ -1085,7 +1282,7 @@ func validPaths(list []string, where string, bad func(string, ...any)) []string 
 // parseEventNode handles an event key written as an empty value (`issue:`) or as a
 // mapping. The outer decoder skips a null into a struct field, so the key is read
 // as a yaml.Node and absence (Kind 0) stays different from "present and empty".
-func parseEventNode(node *yaml.Node, where string, allowed, defaults []string) (*EventTrigger, string) {
+func parseEventNode(node *yaml.Node, where string, allowed, defaults, allowedFilters []string) (*EventTrigger, string) {
 	if node.Kind == 0 {
 		return nil, ""
 	}
@@ -1093,10 +1290,10 @@ func parseEventNode(node *yaml.Node, where string, allowed, defaults []string) (
 	if err := raw.UnmarshalYAML(node); err != nil {
 		return nil, fmt.Sprintf("%s: %v", where, err)
 	}
-	return parseEventTrigger(raw, where, allowed, defaults)
+	return parseEventTrigger(raw, where, allowed, defaults, allowedFilters)
 }
 
-func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults []string) (*EventTrigger, string) {
+func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, allowedFilters []string) (*EventTrigger, string) {
 	if !raw.Set {
 		return nil, ""
 	}
@@ -1117,7 +1314,81 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults []st
 		seen[action] = true
 		out = append(out, action)
 	}
-	return &EventTrigger{Types: out}, ""
+	trigger := &EventTrigger{Types: out}
+	for _, filter := range []struct {
+		name   string
+		values *[]string
+		dest   *[]string
+	}{
+		{"mentioned", raw.Mentioned, &trigger.Mentioned},
+		{"replied-to", raw.RepliedTo, &trigger.RepliedTo},
+		{"assigned-to", raw.AssignedTo, &trigger.AssignedTo},
+	} {
+		if filter.values == nil {
+			continue
+		}
+		if !containsString(allowedFilters, filter.name) {
+			return nil, fmt.Sprintf("%s.%s is not available on this trigger", where, filter.name)
+		}
+		names, problem := parseAccountFilter(where+"."+filter.name, *filter.values)
+		if problem != "" {
+			return nil, problem
+		}
+		*filter.dest = names
+	}
+	if raw.Author != nil {
+		if !containsString(allowedFilters, "author") {
+			return nil, fmt.Sprintf("%s.author is not available on this trigger", where)
+		}
+		if raw.Author.Names != nil {
+			names, problem := parseAccountFilter(where+".author.name", *raw.Author.Names)
+			if problem != "" {
+				return nil, problem
+			}
+			trigger.Author.Names = names
+		}
+		if raw.Author.Role != nil {
+			parsed, err := role.Parse(*raw.Author.Role)
+			if err != nil {
+				return nil, fmt.Sprintf("%s.author.role: %v", where, err)
+			}
+			if parsed == role.None {
+				return nil, fmt.Sprintf("%s.author.role: use read, contribute, maintain or admin", where)
+			}
+			trigger.Author.Role = parsed
+		}
+		if len(trigger.Author.Names) == 0 && trigger.Author.Role == role.None {
+			return nil, fmt.Sprintf("%s.author: give name, role, or both", where)
+		}
+	}
+	return trigger, ""
+}
+
+func parseAccountFilter(where string, values []string) ([]string, string) {
+	if len(values) == 0 {
+		return nil, fmt.Sprintf("%s: needs at least one account", where)
+	}
+	if len(values) > MaxFilterAccounts {
+		return nil, fmt.Sprintf("%s: %d accounts, limit %d", where, len(values), MaxFilterAccounts)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
+		if name == "" {
+			return nil, fmt.Sprintf("%s: an empty account name is not a filter", where)
+		}
+		if !accountRE.MatchString(name) {
+			return nil, fmt.Sprintf("%s: %q is not an account name (2-32 characters: lowercase letters, digits, - and _)", where, raw)
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, ""
 }
 
 func parseDispatch(raw rawDispatch) (*Dispatch, []string) {

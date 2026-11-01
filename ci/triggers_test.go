@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rodent-software/vole/core/role"
 )
 
 const triggerWorkflow = `version: 1
@@ -60,16 +62,16 @@ func TestTriggerSchemaParses(t *testing.T) {
 	if wf.AppliesToPush("dev", "", []string{"docs/guide.md"}) {
 		t.Fatal("a path outside paths matched")
 	}
-	if !wf.AppliesToEvent("change_request", "opened") || wf.AppliesToEvent("change_request", "updated") {
+	if !wf.AppliesToEvent(EventContext{Kind: "change_request", Action: "opened"}) || wf.AppliesToEvent(EventContext{Kind: "change_request", Action: "updated"}) {
 		t.Fatalf("change_request actions = %v", wf.ChangeRequest.Types)
 	}
-	if !wf.AppliesToEvent("issue", "opened") {
+	if !wf.AppliesToEvent(EventContext{Kind: "issue", Action: "opened"}) {
 		t.Fatalf("issue default actions = %v", wf.Issues.Types)
 	}
-	if !wf.AppliesToEvent("comment", "deleted") || wf.AppliesToEvent("comment", "edited") {
+	if !wf.AppliesToEvent(EventContext{Kind: "comment", Action: "deleted"}) || wf.AppliesToEvent(EventContext{Kind: "comment", Action: "edited"}) {
 		t.Fatalf("comment actions = %v", wf.Comments.Types)
 	}
-	if !wf.AppliesToEvent("schedule", "scheduled") || !wf.AppliesToEvent("workflow_dispatch", "dispatched") {
+	if !wf.AppliesToEvent(EventContext{Kind: "schedule", Action: "scheduled"}) || !wf.AppliesToEvent(EventContext{Kind: "workflow_dispatch", Action: "dispatched"}) {
 		t.Fatal("schedule or dispatch trigger did not match")
 	}
 	if len(wf.Schedules) != 1 || wf.Schedules[0].Cron != "0 3 * * 1-5" {
@@ -124,6 +126,77 @@ func TestCronMatchesMinuteAndWeekday(t *testing.T) {
 	}
 }
 
+const filteredTriggerWorkflow = `version: 1
+on:
+  issue:
+    types: [opened, assigned]
+    mentioned: [coding-agent]
+    assigned-to: [coding-agent]
+    author:
+      name: [keenan]
+  comment:
+    types: [created]
+    mentioned: [coding-agent]
+    replied-to: [coding-agent]
+    author:
+      name: [keenan, wilbur]
+  change-request:
+    types: [opened]
+    mentioned: [coding-agent]
+    author:
+      name: [keenan]
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: echo hi
+`
+
+func TestEventFilters(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/filters.yaml", filteredTriggerWorkflow)
+	if len(problems) > 0 {
+		t.Fatalf("valid filters rejected: %v", problems)
+	}
+
+	issue := func(sender string, mentions, added []string) EventContext {
+		return EventContext{Kind: "issue", Action: "opened", Sender: sender, Mentions: mentions, AssigneesAdded: added}
+	}
+	if !wf.AppliesToEvent(issue("keenan", []string{"coding-agent"}, []string{"coding-agent"})) {
+		t.Fatal("an issue opened by the author and assigned to the agent did not match")
+	}
+	if wf.AppliesToEvent(issue("coding-agent", []string{"coding-agent"}, []string{"coding-agent"})) {
+		t.Fatal("the author allowlist did not reject the agent's own write")
+	}
+	if wf.AppliesToEvent(issue("keenan", nil, []string{"coding-agent"})) {
+		t.Fatal("an issue that was only assigned matched a trigger that also requires a mention")
+	}
+
+	comment := func(sender, replyTo string, mentions []string) EventContext {
+		return EventContext{Kind: "comment", Action: "created", Sender: sender, Mentions: mentions, ReplyToAuthor: replyTo}
+	}
+	if !wf.AppliesToEvent(comment("keenan", "", []string{"coding-agent"})) {
+		t.Fatal("a mention did not match")
+	}
+	if !wf.AppliesToEvent(comment("wilbur", "coding-agent", nil)) {
+		t.Fatal("a reply to the agent did not match")
+	}
+	if wf.AppliesToEvent(comment("coding-agent", "coding-agent", []string{"coding-agent"})) {
+		t.Fatal("a comment addressed to its own author matched")
+	}
+	if wf.AppliesToEvent(comment("wilbur", "", []string{"someone-else"})) {
+		t.Fatal("a comment that did not address the agent matched")
+	}
+	if wf.AppliesToEvent(comment("stranger", "", []string{"coding-agent"})) {
+		t.Fatal("the author allowlist accepted a stranger")
+	}
+
+	if !wf.AppliesToEvent(EventContext{Kind: "change_request", Action: "opened", Sender: "keenan",
+		Mentions: []string{"coding-agent"}}) {
+		t.Fatal("a change request that mentions the agent did not match")
+	}
+}
+
 func TestInvalidTriggersRejected(t *testing.T) {
 	t.Parallel()
 	base := "version: 1\non:\n"
@@ -139,6 +212,17 @@ func TestInvalidTriggersRejected(t *testing.T) {
 		{"bad path", "  push:\n    paths: [\"../outside\"]\n", "must not contain"},
 		{"bad dispatch type", "  workflow-dispatch:\n    inputs:\n      x:\n        type: object\n", "not a type"},
 		{"choice without options", "  workflow-dispatch:\n    inputs:\n      x:\n        type: choice\n", "needs at least one option"},
+		{"filter on the wrong event", "  issue:\n    replied-to: [coding-agent]\n", "not available on this trigger"},
+		{"assignment filter on a comment", "  comment:\n    assigned-to: [coding-agent]\n", "not available on this trigger"},
+		{"empty filter", "  comment:\n    mentioned: []\n", "needs at least one account"},
+		{"bad account", "  comment:\n    mentioned: [not.an.account]\n", "not an account name"},
+		{"unknown filter", "  comment:\n    starred-by: [coding-agent]\n", "not a known key"},
+		{"filters is no longer a key", "  comment:\n    filters:\n      mentioned: [coding-agent]\n", "not a known key"},
+		{"none is not a role filter", "  comment:\n    author:\n      role: none\n", "use read, contribute, maintain or admin"},
+		{"unknown role", "  comment:\n    author:\n      role: wizard\n", "unknown role"},
+		{"role list", "  comment:\n    author:\n      role: [maintain]\n", "expects one role"},
+		{"empty author", "  comment:\n    author: {}\n", "give name, role, or both"},
+		{"unknown author field", "  comment:\n    author:\n      nickname: keenan\n", "not a known key"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,5 +234,68 @@ func TestInvalidTriggersRejected(t *testing.T) {
 				t.Fatalf("problems do not mention %q:\n%s", tc.want, joined)
 			}
 		})
+	}
+}
+
+func TestEventFilterTakesOneAccount(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/one.yaml", `version: 1
+on:
+  comment:
+    mentioned: coding-agent
+    author:
+      name: "@KEENAN"
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: echo hi
+`)
+	if len(problems) > 0 {
+		t.Fatalf("scalar filters rejected: %v", problems)
+	}
+	if len(wf.Comments.Mentioned) != 1 || wf.Comments.Mentioned[0] != "coding-agent" {
+		t.Fatalf("mentioned = %v", wf.Comments.Mentioned)
+	}
+	if len(wf.Comments.Author.Names) != 1 || wf.Comments.Author.Names[0] != "keenan" {
+		t.Fatalf("author names = %v", wf.Comments.Author.Names)
+	}
+}
+
+func TestAuthorRoleFilter(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/role.yaml", `version: 1
+on:
+  comment:
+    mentioned: [coding-agent]
+    author:
+      role: maintain
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: echo hi
+`)
+	if len(problems) > 0 {
+		t.Fatalf("author role rejected: %v", problems)
+	}
+	if wf.Comments.Author.Role != role.Maintain {
+		t.Fatalf("author role = %v, want maintain", wf.Comments.Author.Role)
+	}
+	for _, tc := range []struct {
+		role role.Role
+		want bool
+	}{
+		{role.None, false},
+		{role.Read, false},
+		{role.Contribute, false},
+		{role.Maintain, true},
+		{role.Admin, true},
+	} {
+		ev := EventContext{Kind: "comment", Action: "created", Sender: "someone",
+			SenderRole: tc.role, Mentions: []string{"coding-agent"}}
+		if got := wf.AppliesToEvent(ev); got != tc.want {
+			t.Errorf("role %v: matched=%v want %v", tc.role, got, tc.want)
+		}
 	}
 }

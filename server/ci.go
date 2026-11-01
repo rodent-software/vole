@@ -137,11 +137,15 @@ type queueSpec struct {
 	// does; a combined result does not, and a metadata event does only on its base
 	// branch.
 	deployPages bool
-	// push selects push triggers (branch, tag, path filters). When false, trigger
-	// and action select an event trigger.
-	push             bool
-	trigger          string
-	action           string
+	// push selects push triggers (branch, tag, path filters). When false, trigger,
+	// action and event select an event trigger.
+	push    bool
+	trigger string
+	action  string
+	// event carries the filters a non-push trigger is evaluated against. Kind and
+	// Action are filled from trigger and action in queue, so a caller only supplies
+	// what the event payload says about its body, sender and assignees.
+	event            ci.EventContext
 	payload          string
 	occurrence       string
 	changed          []string
@@ -175,8 +179,13 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			if !wf.AppliesToPush(spec.branch, spec.tag, spec.changed) {
 				continue
 			}
-		} else if !wf.AppliesToEvent(spec.trigger, spec.action) {
-			continue
+		} else {
+			event := spec.event
+			event.Kind = spec.trigger
+			event.Action = spec.action
+			if !wf.AppliesToEvent(event) {
+				continue
+			}
 		}
 		for _, job := range wf.Jobs {
 			site := ""
