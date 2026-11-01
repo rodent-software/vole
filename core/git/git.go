@@ -898,6 +898,23 @@ func (r *Repo) Log(rev string, n int) ([]Commit, error) {
 	return parseCommits(out), nil
 }
 
+// LogRange returns the commits reachable from to but not from, oldest first. It is
+// what a reconciler reads to apply every step of a branch advance it missed, rather
+// than only the net difference between two tips.
+func (r *Repo) LogRange(from, to string) ([]Commit, error) {
+	args := []string{"log", "--reverse", "--format=" + commitFormat}
+	if from == "" || from == ZeroSHA {
+		args = append(args, to, "--")
+	} else {
+		args = append(args, from+".."+to, "--")
+	}
+	out, errs, err := r.run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("log %s..%s: %w: %s", from, to, err, errs)
+	}
+	return parseCommits(out), nil
+}
+
 // RevParseFull resolves a revision to a full commit id. It refuses ambiguous
 // short ids rather than picking one.
 func (r *Repo) RevParseFull(rev string) (string, error) {

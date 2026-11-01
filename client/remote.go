@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 )
 
@@ -298,6 +299,41 @@ func MergeChange(gitDir, remote, id string) (string, error) {
 	// server's own repository-path check accepts for the git verbs. One check, one
 	// shape, so a name that would be refused on a push is refused here too.
 	out, err := RunSSH(host, port, "vole-change-merge "+path+" "+id)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// DispatchWorkflow queues a manual run of a workflow that declares
+// workflow_dispatch. It is a write to the instance's queue, so the CLI asks over
+// the same key-authenticated channel it pushes with; the server resolves the
+// workflow, validates the inputs and checks the maintainer capability.
+func DispatchWorkflow(gitDir, remote, workflow, ref string, inputs map[string]string) (string, error) {
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return "", err
+	}
+	if RepoNameFromPath(path) == "" {
+		return "", fmt.Errorf("%s does not name a repository", remote)
+	}
+	if ref == "" {
+		ref = "-"
+	}
+	args := []string{"vole-workflow-dispatch", path, workflow, ref}
+	names := make([]string, 0, len(inputs))
+	for name := range inputs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		args = append(args, name+"="+inputs[name])
+	}
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = quoteSSHArg(arg)
+	}
+	out, err := RunSSH(host, port, strings.Join(quoted, " "))
 	if err != nil {
 		return "", err
 	}

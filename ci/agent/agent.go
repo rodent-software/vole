@@ -70,6 +70,12 @@ type runnerJob struct {
 	Workflow    string       `json:"workflow"`
 	Job         string       `json:"job"`
 	Steps       []runnerStep `json:"steps"`
+	// Trigger and EventPayload are the pinned event that requested this run. The
+	// runner writes the payload into a file and sets VOLE_EVENT, VOLE_EVENT_ACTION
+	// and VOLE_EVENT_PATH; it is data, never an interpolated command.
+	Trigger       string `json:"trigger,omitempty"`
+	TriggerAction string `json:"trigger_action,omitempty"`
+	EventPayload  string `json:"event_payload,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -523,6 +529,30 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	mounts := s.cacheFor(job)
+	// An event run gets its pinned payload as a mounted file, not as an interpolated
+	// command. The workflow reads it deliberately, and a large issue or comment body
+	// cannot make the environment argument oversized.
+	env := job.Env
+	if job.EventPayload != "" {
+		eventDir := filepath.Join(filepath.Dir(co.Work), "event-"+job.ID+"-"+fmt.Sprint(job.Attempt))
+		if err := os.MkdirAll(eventDir, 0o700); err != nil {
+			fail("cannot prepare the event payload: %s", err)
+			return
+		}
+		defer os.RemoveAll(eventDir)
+		if err := os.WriteFile(filepath.Join(eventDir, "event.json"), []byte(job.EventPayload), 0o600); err != nil {
+			fail("cannot write the event payload: %s", err)
+			return
+		}
+		mounts = append(mounts, container.Mount{Host: eventDir, Path: "/run/vole"})
+		env = make(map[string]string, len(job.Env)+3)
+		for name, value := range job.Env {
+			env[name] = value
+		}
+		env["VOLE_EVENT"] = job.Trigger
+		env["VOLE_EVENT_ACTION"] = job.TriggerAction
+		env["VOLE_EVENT_PATH"] = "/run/vole/event.json"
+	}
 	if s.cacheRoot != "" {
 		defer func() {
 			if !s.cacheReuse {
@@ -542,7 +572,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		Work:   co.Work,
 		Labels: box.labels(job),
 		Mounts: mounts,
-		Env:    job.Env,
+		Env:    env,
 	})
 	if err != nil {
 		fail("%s", err)

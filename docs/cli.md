@@ -238,12 +238,19 @@ vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
             [--container-network none|bridge] [--container-pull missing|always|never]
             [--container-user <uid:gid>] [--container-userns <mode>]
             [--cache-size <size>] [--no-cache]
+vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>]
+            [--input name=value]...
 ```
 
 `workflow run` executes steps in the working tree, in the job's image, with no
 server or runner. It needs a container runtime; there is no host mode. Both it and
 `vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). See
 [Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
+
+`workflow dispatch` queues a manual run on the instance instead. The workflow must
+declare `on.workflow-dispatch`; `--ref` defaults to the default branch, and each
+`--input` is checked against the input's declared type, options, and default. Only
+a maintainer or instance admin may dispatch.
 
 ## Internal
 

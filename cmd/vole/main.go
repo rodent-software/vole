@@ -84,6 +84,7 @@ Usage:
   vole workflow check [--dir path]
   vole workflow list [--dir path]
   vole workflow run [--dir path] [workflow]... [--job id]...
+  vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 
 Options follow git convention: --long value, --long=value, -o value, -ovalue,
 bundled short options (-am), repeated options. Options may appear before or

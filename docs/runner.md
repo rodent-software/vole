@@ -138,6 +138,11 @@ Container defaults are intentionally closed:
   run it);
 - the steps run as the runner user's `uid:gid` by default.
 
+A run started by a non-push trigger also gets a directory mounted at `/run/vole`
+with the pinned event as `event.json`, plus `VOLE_EVENT`, `VOLE_EVENT_ACTION`, and
+`VOLE_EVENT_PATH`. The file is data for a step to read; a workflow cannot replace
+those variables through `env:`. See [Workflow reference § Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps).
+
 The container's own filesystem is writable, and thrown away with the container:
 nothing a job writes there survives the run, and an unprivileged uid cannot write
 the image's root-owned paths anyway. What protects the machine is the mount set —

@@ -173,8 +173,16 @@ func (s *Server) ensureRequestCandidate(m *repo.Meta, acl *access.ACL, req *meta
 		return 0, nil // the page names the paths; a server does not resolve them
 	}
 	// Queueing again is idempotent and repairs a queue whose rows were deleted
-	// without losing the ref.
-	n := s.queue(m, m.Name, cand.Ref, req.Base, "", cand.SHA, false, false)
+	// without losing the ref. The changed paths are those of the landing itself, so
+	// a path-filtered workflow is selected by what the merge actually touches.
+	changed, err := changedPaths(m.Git(), baseTip, cand.SHA)
+	if err != nil {
+		s.Log.Warn("ci: cannot read a combined result's paths", "repo", m.Name, "request", req.ID, "err", err)
+	}
+	n := s.queue(m, m.Name, queueSpec{
+		ref: cand.Ref, branch: req.Base, commit: cand.SHA, changed: changed,
+		deployPages: false, push: true, trigger: "push", action: "combined",
+	})
 	// A combined result derived from a contributor head reuses that head's allow
 	// decision. Recording it against the derived ref says both things the checklist
 	// needs: which head was allowed, and which commit was built from it.

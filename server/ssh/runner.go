@@ -141,6 +141,12 @@ type runnerJob struct {
 	Workflow    string       `json:"workflow"`
 	Job         string       `json:"job"`
 	Steps       []runnerStep `json:"steps"`
+	// Trigger and EventPayload are the pinned event that requested this run. The
+	// runner writes the payload into a file and sets VOLE_EVENT, VOLE_EVENT_ACTION
+	// and VOLE_EVENT_PATH; it is data, never an interpolated command.
+	Trigger       string `json:"trigger,omitempty"`
+	TriggerAction string `json:"trigger_action,omitempty"`
+	EventPayload  string `json:"event_payload,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA is its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -290,6 +296,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Attempt: run.Attempts, Branch: run.Branch,
 				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
+				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA,
 				Env:      run.Env,

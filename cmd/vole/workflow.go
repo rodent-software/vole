@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/rodent-software/vole/ci"
+	"github.com/rodent-software/vole/client"
 )
 
 func workflowUsage() string {
@@ -14,6 +15,8 @@ func workflowUsage() string {
   check   [--dir <path>]                validate .vole/workflows in a working tree
   list    [--dir <path>]                show what each workflow runs on
   run     [--dir <path>] [<workflow>...]  run workflows locally, without a server
+  dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
+                                           queue a manual run on the instance
           [--job <id>]...                 only jobs with this id
           [--container-runtime <name>]    docker (default), podman, or nerdctl
           [--container-network <mode>]    bridge (default here), or none as a runner uses
@@ -54,11 +57,19 @@ func cmdWorkflow(args []string) error {
 		fmt.Fprintln(os.Stdout, workflowUsage())
 		return nil
 	}
-	if sub != "check" && sub != "list" && sub != "run" {
+	if sub != "check" && sub != "list" && sub != "run" && sub != "dispatch" {
 		fmt.Fprintln(os.Stderr, workflowUsage())
 		return usagef("unknown workflow subcommand %q", sub)
 	}
 	specs := []flagSpec{configFlag(), {long: "dir", short: "C"}}
+	if sub == "dispatch" {
+		specs = append(specs,
+			flagSpec{long: "remote"},
+			flagSpec{long: "workflow"},
+			flagSpec{long: "ref"},
+			flagSpec{long: "input"},
+		)
+	}
 	if sub == "run" {
 		specs = append(specs,
 			flagSpec{long: "job", short: "j"},
@@ -79,7 +90,7 @@ func cmdWorkflow(args []string) error {
 		fmt.Fprintln(os.Stdout, workflowUsage())
 		return nil
 	}
-	if sub == "check" || sub == "list" {
+	if sub == "check" || sub == "list" || sub == "dispatch" {
 		if len(f.rest) > 0 {
 			return usagef("unexpected argument %q", f.rest[0])
 		}
@@ -92,6 +103,8 @@ func cmdWorkflow(args []string) error {
 	switch sub {
 	case "run":
 		return cmdWorkflowRun(dir, f)
+	case "dispatch":
+		return cmdWorkflowDispatch(dir, f)
 	case "check", "list":
 		wfs, problems, err := ci.CheckDir(dir)
 		if err != nil {
@@ -120,5 +133,29 @@ func cmdWorkflow(args []string) error {
 		}
 		return nil
 	}
+	return nil
+}
+
+// cmdWorkflowDispatch queues a manual run on the instance. The workflow is named by
+// its path because that is its identity: the display name belongs to a page.
+func cmdWorkflowDispatch(dir string, f *flags) error {
+	workflow := strings.TrimSpace(f.one("workflow"))
+	if workflow == "" {
+		return usagef("--workflow is required")
+	}
+	inputs := map[string]string{}
+	for _, pair := range f.all("input") {
+		name, value, ok := strings.Cut(pair, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return usagef("--input takes name=value, got %q", pair)
+		}
+		inputs[name] = value
+	}
+	out, err := client.DispatchWorkflow(dir, f.one("remote"), workflow, f.one("ref"), inputs)
+	if err != nil {
+		return err
+	}
+	fmt.Println(out)
 	return nil
 }

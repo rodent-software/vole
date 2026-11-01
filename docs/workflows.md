@@ -1,8 +1,9 @@
 # Workflows
 
-A workflow describes what CI runs: which branches and tags trigger it, which
-steps each job executes, and what it publishes. Machines and execution belong to
-[runners](runner.md); this page is about the repository side.
+A workflow describes what CI runs: which pushes, change requests, issues,
+comments, schedules, or manual runs trigger it, which steps each job executes, and
+what it publishes. Machines and execution belong to [runners](runner.md); this page
+is about the repository side.
 
 For every field, limit, and default, see the [Workflow reference](reference/workflow-reference.md),
 including [what a workflow cannot express](reference/workflow-reference.md#what-a-workflow-cannot-express).
@@ -47,10 +48,13 @@ See [Images](#images) for the two forms.
 
 Triggers work like this:
 
-- `on.push.branches` limits a workflow to certain branches.
+- `on.push.branches` limits a workflow to certain branches; a leading `!` excludes
+  what an earlier pattern included.
 - `on.push.tags` limits it to tag pushes.
-- A workflow with neither runs on every branch.
+- `on.push.paths` and `on.push.paths-ignore` filter a push by the files it changes.
+- A workflow with no `on` trigger at all runs on every branch.
 - A workflow that names `tags:` runs only on tags.
+- A workflow that declares only event triggers does not also run on every push.
 
 A push queues each job in the workflow as its own run. Jobs are independent and
 unordered in CI: one job cannot wait for another, read its files, or consume its
@@ -64,6 +68,61 @@ labels mean on the machine.
 When a push starts a job, Vole remembers the exact commit, the exact workflow
 file, and the exact image definition. Editing any of them later does not change a
 job that is already queued.
+
+## Triggers beyond a push
+
+A workflow can react to a change request, an issue, a comment, a schedule, or a
+maintainer asking for a run:
+
+```yaml
+version: 1
+on:
+  change-request:
+    types: [opened, updated, ready]
+  issue:
+    types: [opened, closed]
+  comment:
+    types: [created]
+  schedule:
+    - cron: "0 3 * * 1-5"
+  workflow-dispatch:
+    inputs:
+      environment:
+        type: choice
+        default: staging
+        options: [staging, production]
+jobs:
+  report:
+    image: alpine:3.22
+    steps:
+      - run: jq . "$VOLE_EVENT_PATH"
+```
+
+A change-request run checks out the request's base branch tip, not the proposed
+head. The head and the changed files are in the event payload, so a workflow can
+report on a change without executing an unapproved contributor commit.
+
+An issue, comment, or schedule run uses the default branch tip. A manual run uses
+the branch chosen in the browser or with `--ref`.
+
+The event is a JSON file. The runner sets `VOLE_EVENT`, `VOLE_EVENT_ACTION`, and
+`VOLE_EVENT_PATH` (`/run/vole/event.json`) for every non-push trigger. Read it as
+data; do not interpolate it into a shell command. See
+[Workflow reference § Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps)
+for the fields.
+
+## Manual runs
+
+A workflow with `on.workflow-dispatch` gets a **Run workflow** button on the
+workflows page. Maintainers and instance admins can also start one from a clone:
+
+```sh
+vole workflow dispatch --workflow .vole/workflows/deploy.yaml \
+  --ref main --input environment=production
+```
+
+The selected branch must exist, and each input is resolved against the types and
+defaults the workflow declares before anything is queued.
 
 ## Combined results
 
@@ -216,12 +275,13 @@ variables: the image's `env:` (or the step) decides whether `/cache` is used. Se
 [Runners § Caching](runner.md#caching). `--cache-size` caps it (5G by default) and
 `--no-cache` empties it after every job.
 
-A local run still ignores `on.push` filters and `runs-on`, publishes no artifacts,
+A local run still ignores triggers and `runs-on`, publishes no artifacts,
 and deploys no site. It sets `CI=true` and `VOLE_CI=1`, gives each step its
 declared timeout, and reads no standard input. Jobs run in declaration order and
 share the working tree, so a later job sees files an earlier one wrote; a pushed
 run queues each job separately, starts it from a clean checkout, and has no
-ordering between jobs.
+ordering between jobs. A local run is not an event, so it sets no `VOLE_EVENT*`
+variables and has no event payload.
 
 ## Artifacts
 

@@ -24,12 +24,17 @@ type workflowJobView struct {
 }
 
 type workflowView struct {
-	Path        string
-	Name        string
-	Description string
-	Branches    []string
-	Tags        []string
-	Jobs        []workflowJobView
+	Path          string
+	Name          string
+	Description   string
+	Branches      []string
+	Tags          []string
+	ChangeRequest []string
+	Issues        []string
+	Comments      []string
+	Schedules     []string
+	Dispatch      bool
+	Jobs          []workflowJobView
 }
 
 func (w *Web) WorkflowsPage(rw http.ResponseWriter, r *http.Request) {
@@ -56,7 +61,19 @@ func (w *Web) WorkflowsPage(rw http.ResponseWriter, r *http.Request) {
 	for _, wf := range workflows {
 		view := workflowView{
 			Path: wf.Path, Name: wf.Name, Description: wf.Description,
-			Branches: wf.Branches, Tags: wf.Tags,
+			Branches: wf.Branches, Tags: wf.Tags, Dispatch: wf.Dispatch != nil,
+		}
+		if wf.ChangeRequest != nil {
+			view.ChangeRequest = wf.ChangeRequest.Types
+		}
+		if wf.Issues != nil {
+			view.Issues = wf.Issues.Types
+		}
+		if wf.Comments != nil {
+			view.Comments = wf.Comments.Types
+		}
+		for _, schedule := range wf.Schedules {
+			view.Schedules = append(view.Schedules, schedule.Cron)
 		}
 		for _, job := range wf.Jobs {
 			image := job.Image

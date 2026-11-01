@@ -1,0 +1,201 @@
+package server_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+)
+
+func TestIssueAndCommentTriggersQueueRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work, _ := f.cloneWithChange(t, workflowFile(`version: 1
+on:
+  issue:
+  comment:
+jobs:
+  notify:
+    image: alpine:3.22
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`), "ci")
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	if _, errs, err := f.cli(work, "issue", "new", "--title", "Trigger me", "-m", "Issue body"); err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	opened := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "issue" && r.TriggerAction == "opened"
+	})
+	if opened.EventPayload == "" || !json.Valid([]byte(opened.EventPayload)) {
+		t.Fatalf("issue payload = %q", opened.EventPayload)
+	}
+	if !strings.Contains(opened.EventPayload, `"title":"Trigger me"`) ||
+		!strings.Contains(opened.EventPayload, `"body":"Issue body`) {
+		t.Fatalf("issue payload does not carry the issue:\n%s", opened.EventPayload)
+	}
+
+	if _, errs, err := f.cli(work, "issue", "comment", "#1", "-m", "A comment"); err != nil {
+		t.Fatalf("issue comment: %v\n%s", err, errs)
+	}
+	comment := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "comment" && r.TriggerAction == "created"
+	})
+	if !strings.Contains(comment.EventPayload, `"body":"A comment`) ||
+		!strings.Contains(comment.EventPayload, `"comment_on":"issue"`) {
+		t.Fatalf("comment payload:\n%s", comment.EventPayload)
+	}
+}
+
+func TestChangeRequestTriggerCarriesBaseAndChangedFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	main := workRepo(t, workflowFile(`version: 1
+on:
+  change-request:
+jobs:
+  describe:
+    image: alpine:3.22
+    steps:
+      - run: echo "$VOLE_EVENT_ACTION"
+`))
+	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+
+	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	if _, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body"); err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+
+	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "change_request" && r.TriggerAction == "opened"
+	})
+	if run.Branch != "main" {
+		t.Fatalf("event run branch = %q, want the base", run.Branch)
+	}
+	var payload struct {
+		BaseSHA      string   `json:"base_sha"`
+		HeadSHA      string   `json:"head_sha"`
+		ChangedFiles []string `json:"changed_files"`
+	}
+	if err := json.Unmarshal([]byte(run.EventPayload), &payload); err != nil {
+		t.Fatalf("payload: %v\n%s", err, run.EventPayload)
+	}
+	if payload.BaseSHA == "" || payload.HeadSHA == "" || payload.BaseSHA == payload.HeadSHA {
+		t.Fatalf("base/head = %q/%q", payload.BaseSHA, payload.HeadSHA)
+	}
+	found := false
+	for _, path := range payload.ChangedFiles {
+		if path == "feature.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("changed files = %v", payload.ChangedFiles)
+	}
+}
+
+func TestWorkflowDispatchCarriesInputs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, workflowFile(`version: 1
+on:
+  workflow-dispatch:
+    inputs:
+      environment:
+        type: choice
+        default: staging
+        options: [staging, production]
+      verbose:
+        type: boolean
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/ci.yaml",
+		"--input", "environment=production", "--input", "verbose=true")
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s", err, errs)
+	}
+	if !strings.Contains(out, "queued 1 run") {
+		t.Fatalf("dispatch output = %q", out)
+	}
+	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_dispatch" && r.TriggerAction == "dispatched"
+	})
+	var payload struct {
+		Inputs map[string]string `json:"inputs"`
+	}
+	if err := json.Unmarshal([]byte(run.EventPayload), &payload); err != nil {
+		t.Fatalf("payload: %v\n%s", err, run.EventPayload)
+	}
+	if payload.Inputs["environment"] != "production" || payload.Inputs["verbose"] != "true" {
+		t.Fatalf("inputs = %v", payload.Inputs)
+	}
+}
+
+func TestWorkflowDispatchPageRendersTheInputs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, workflowFile(`version: 1
+on:
+  workflow-dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        default: staging
+        options: [staging, production]
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - run: echo deploy
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/workflows/dispatch?workflow=.vole/workflows/ci.yaml", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("dispatch page = %d\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{"Run workflow", "environment", "production", ".vole/workflows/ci.yaml"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("dispatch page does not show %q:\n%s", want, body)
+		}
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/workflows/dispatch", cookie, url.Values{
+		"csrf": {sess.CSRF}, "workflow": {".vole/workflows/ci.yaml"},
+		"ref": {"main"}, "environment": {"production"},
+	})
+	if resp.StatusCode != 303 {
+		t.Fatalf("dispatch post = %d", resp.StatusCode)
+	}
+	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_dispatch" && strings.Contains(r.EventPayload, `"environment":"production"`)
+	})
+	if run.Branch != "main" {
+		t.Fatalf("dispatch branch = %q", run.Branch)
+	}
+}

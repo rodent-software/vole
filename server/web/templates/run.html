@@ -6,6 +6,7 @@
     <h1>Run · {{.Run.JobTitle}}</h1>
     <p class="page-sub">
       <span class="status {{.Run.Status}}">{{.Run.Status}}</span>
+      {{if .Run.Trigger}}· {{.Run.Trigger}}{{if .Run.TriggerAction}} {{.Run.TriggerAction}}{{end}}{{end}}
       · {{.Run.WorkflowTitle}}
       · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}}
       at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>

@@ -19,7 +19,16 @@
 <div class="card">
   <h2>{{icon "list"}}{{.Name}}</h2>
   {{if .Description}}<p>{{.Description}}</p>{{end}}
-  <p class="muted"><code>{{.Path}}</code> · branches {{join .Branches ", "}}{{if .Tags}} · tags {{join .Tags ", "}}{{end}}</p>
+  <p class="muted"><code>{{.Path}}</code>
+    {{if .Branches}} · branches {{join .Branches ", "}}{{end}}
+    {{if .Tags}} · tags {{join .Tags ", "}}{{end}}
+    {{if .ChangeRequest}} · changes {{join .ChangeRequest ", "}}{{end}}
+    {{if .Issues}} · issues {{join .Issues ", "}}{{end}}
+    {{if .Comments}} · comments {{join .Comments ", "}}{{end}}
+    {{if .Schedules}} · schedule {{join .Schedules ", "}}{{end}}
+    {{if .Dispatch}} · manual{{end}}
+  </p>
+  {{if .Dispatch}}<p><a class="button secondary" href="/r/{{$.Name}}/workflows/dispatch?workflow={{pathurl .Path}}">{{icon "play"}}Run workflow</a></p>{{end}}
   <div class="panel">
     <table>
       <thead><tr><th>Job</th><th>Runs on</th><th>Image</th><th>Steps</th><th>Outputs</th><th>Last run</th></tr></thead>

@@ -25,6 +25,10 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum step command size | 64 KiB |
 | Maximum display name | 80 bytes |
 | Maximum description | 500 bytes |
+| Maximum path filters | 20 per list |
+| Maximum schedules | 5 |
+| Maximum manual inputs | 10 |
+| Maximum event payload | 64 KiB |
 | Default step timeout | 10 minutes |
 | Maximum step timeout | 1 hour |
 
@@ -35,9 +39,16 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `version` | integer | yes | — | Schema version. Must be `1`. |
 | `name` | string | no | the workflow file's base name | Display name on the workflows and run pages. |
 | `description` | string | no | none | One-line summary of what the workflow is for. |
-| `on` | mapping | no | — | Trigger configuration. Only `on.push` is supported. |
-| `on.push.branches` | list of strings | no | `["*"]` when neither `branches` nor `tags` is present | Branch patterns that trigger the workflow. |
+| `on` | mapping | no | — | Trigger configuration. |
+| `on.push.branches` | list of strings | no | `["*"]` for a workflow with no other trigger | Branch patterns that trigger the workflow. |
 | `on.push.tags` | list of strings | no | none | Tag patterns that trigger the workflow. |
+| `on.push.paths` | list of strings | no | none | Path patterns a push must touch. |
+| `on.push.paths-ignore` | list of strings | no | none | Path patterns a push must not change. |
+| `on.change-request` | mapping or empty | no | none | Change-request actions that trigger the workflow. |
+| `on.issue` | mapping or empty | no | none | Issue actions that trigger the workflow. |
+| `on.comment` | mapping or empty | no | none | Comment actions that trigger the workflow. |
+| `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
+| `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
 | `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
 
 ### `version`
@@ -80,9 +91,13 @@ optional; an absent description shows nothing.
 
 A list of branch patterns. The default depends on what else is present:
 
-- Neither `branches` nor `tags`: the workflow runs on every branch.
+- A workflow with no `on` trigger at all is an ordinary push ci and runs on every
+  branch.
 - `branches` present: only matching branches trigger it.
 - `tags` present without `branches`: the workflow runs only on matching tags.
+- A workflow with only event triggers (`change_request`, `issue`, `comment`,
+  `schedule`, `workflow_dispatch`) does not run on a branch push.
+- `push:` with neither `branches` nor `tags` runs on every branch.
 
 Patterns use `path.Match` semantics with one special case: a lone `*` matches every
 branch, including names containing `/`. Other patterns keep the one-segment rule,
@@ -91,10 +106,19 @@ so `release/*` does not match `release/1.0/hotfix`.
 Patterns may contain letters, digits, `*`, `?`, `[`, `]`, `!`, `.`, `_`, `/` and
 `-`. Empty patterns and patterns containing `..` are rejected.
 
+A leading `!` excludes what an earlier pattern included. The last matching pattern
+wins, so `["*", "!main"]` runs everywhere except `main`:
+
 ```yaml
 on:
   push:
     branches: [main, "release/*"]
+```
+
+```yaml
+on:
+  push:
+    branches: ["*", "!main"]
 ```
 
 An explicitly empty list means no branches trigger the workflow.
@@ -110,9 +134,163 @@ on:
     tags: ["v*"]
 ```
 
-Patterns follow the same rules as branch patterns. A workflow with `tags` and no
-`branches` runs on tags only. A workflow with both runs on matching branches and
-matching tags.
+Patterns follow the same rules as branch patterns, including `!` exclusion. A
+workflow with `tags` and no `branches` runs on tags only. A workflow with both runs
+on matching branches and matching tags.
+
+### `on.push.paths`
+
+A push runs only when at least one changed path matches one of these patterns.
+Patterns are relative to the repository root. `*` stays inside one path segment;
+`**` spans zero or more segments, so `docs/**` covers `docs/` and everything under
+it. At most 20 patterns may be declared.
+
+```yaml
+on:
+  push:
+    paths: ["src/**", "cmd/**", "go.mod"]
+```
+
+An empty pattern, an absolute path, or a pattern containing `..` is rejected. A
+push that changes no files does not match a workflow with a path filter.
+
+### `on.push.paths-ignore`
+
+Paths that do not trigger the workflow. An ignored path is removed before the
+allow list is consulted, so an ignored file cannot make a workflow run:
+
+```yaml
+on:
+  push:
+    paths-ignore: ["docs/**", "**/*.md"]
+```
+
+`paths` and `paths-ignore` may be combined. When every changed path is ignored,
+nothing runs. Both filters are evaluated against the range the push changed; a new
+branch or tag has no previous tree, so every file counts as changed.
+
+### `on.change-request`
+
+Runs when a change request changes. The run is checked out at the request's base
+branch tip, not at the proposed head: an event run must not be a way to execute an
+unapproved contributor commit. The proposed head and the changed files are in the
+event payload.
+
+```yaml
+on:
+  change-request:
+    types: [opened, updated, ready]
+```
+
+| Action | Meaning |
+|---|---|
+| `opened` | A request was created. |
+| `updated` | Its head, base, title, description, or followed branch changed. |
+| `ready` | The required approvals for the exact base and head were reached. |
+| `closed` | It was closed without landing. |
+| `merged` | It landed. |
+
+The default is `[opened, updated, ready]`. An empty value means the default:
+`change-request:` and `change-request: {}` are the same.
+
+### `on.issue`
+
+Runs when an issue changes, at the default branch tip.
+
+```yaml
+on:
+  issue:
+    types: [opened, closed]
+```
+
+Actions are `opened`, `edited`, `closed`, and `reopened`. The default is `[opened]`.
+An empty value means the default.
+
+### `on.comment`
+
+Runs when a comment on an issue or a change request is created, edited, or deleted.
+The payload names the comment and the issue or change request it belongs to.
+
+```yaml
+on:
+  comment:
+    types: [created]
+```
+
+Actions are `created`, `edited`, and `deleted`. The default is `[created]`. An
+empty value means the default.
+
+### `on.schedule`
+
+Cron schedules in UTC. A schedule queues the workflow at the default branch tip.
+The field syntax is five fields — minute, hour, day of month, month, day of week —
+with `*`, lists, ranges, and a step on `*` or a range. Names and `@shorthands` are
+not accepted.
+
+```yaml
+on:
+  schedule:
+    - cron: "0 3 * * 1-5"
+```
+
+At most 5 schedules may be declared. The run is queued once per matching minute;
+a server that was not running for a slot does not replay it later.
+
+### `on.workflow-dispatch`
+
+Marks a workflow as runnable by hand. The browser shows a **Run workflow** button
+on the workflows page, and the CLI has `vole workflow dispatch`.
+
+```yaml
+on:
+  workflow-dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        required: true
+        default: staging
+        options: [staging, production]
+      dry-run:
+        type: boolean
+        default: "true"
+```
+
+| Input field | Meaning |
+|---|---|
+| `description` | One line shown beside the field. |
+| `type` | `string`, `boolean`, `number`, or `choice`. Default `string`. |
+| `required` | The run is refused when the input has no value and no default. |
+| `default` | Value used when the input is omitted. |
+| `options` | The allowed values for `choice`. |
+
+At most 10 inputs may be declared. A value must be one line and at most 4 KiB.
+`choice` inputs need at least one option, and the default must be one of them.
+A manual run is available to maintainers and instance admins, and the selected
+branch must exist.
+
+### Event data available to steps
+
+Every run has a `trigger_kind` (`push`, `change_request`, `issue`, `comment`,
+`schedule`, or `workflow_dispatch`) and an action. A run started by a non-push
+trigger also gets three variables:
+
+| Variable | Value |
+|---|---|
+| `VOLE_EVENT` | The trigger kind, such as `comment`. |
+| `VOLE_EVENT_ACTION` | The action, such as `created`. |
+| `VOLE_EVENT_PATH` | Path to a JSON file, `/run/vole/event.json`. |
+
+The JSON is pinned when the run is queued. It is data: read it with `jq` or a
+program, never by interpolating it into a shell command. Common fields are
+`event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
+change request `base_sha`, `head_sha`, and `changed_files`. The entity is under
+`issue`, `change_request`, or `comment`; a manual run puts its resolved values
+under `inputs`. Long bodies are clipped at 16 KiB and the payload marks that with
+`body_truncated`.
+
+These variables are set by the runner and cannot be replaced by a workflow's
+`env:`, the same rule as `CI` and `HOME`.
 
 ### `jobs`
 
@@ -355,12 +533,10 @@ longer the newest commit on its branch. See [Workflows § Publish a website](../
 
 ## What a workflow cannot express
 
-The format deliberately supports only push triggers and jobs of shell steps. It
-does not support:
+The format deliberately supports push and event triggers with jobs of shell steps.
+It does not support:
 
 - a job graph: there is no `needs`, no job outputs, and no shared artifacts between jobs
-- non-push triggers: no `on.change_request`, `on.schedule`, or `on.workflow_dispatch`
-- path filters (`paths`, `paths-ignore`) or negated branch patterns (`!main`)
 - a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
 - secrets, secret masking, or an audit trail for secret use
 - expressions or contexts (`${{ }}`); nothing outside the shell is interpolated
@@ -371,11 +547,12 @@ does not support:
 - reusable workflows or composite actions (`uses:`); shell in an image is the
   reuse mechanism
 - environments, deployment approvals, per-job permissions, or OIDC
+- event payloads larger than 64 KiB; a long body is clipped in the pinned event
 
-Change-request results are produced automatically by the server for a commit
-under review; they are not an `on:` trigger a workflow can declare. A local
-`vole workflow run` ignores `on.push` and `runs-on`, publishes no artifacts, and
-deploys no site.
+Combined results for a commit under review are still produced automatically by the
+server; `on.change-request` is the event trigger, not the combined-result scheduler.
+A local `vole workflow run` ignores triggers and `runs-on`, publishes no artifacts,
+deploys no site, and has no event payload.
 
 ## Validation and pinning
 

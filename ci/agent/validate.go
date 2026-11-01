@@ -12,6 +12,7 @@ package agent
 // used.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -67,6 +68,22 @@ func validateJob(job *runnerJob) error {
 	} {
 		if field.value == "" || len(field.value) > 256 || strings.ContainsAny(field.value, "\x00\r\n") {
 			add("%s name %q is not a name", field.name, field.value)
+		}
+	}
+	switch job.Trigger {
+	case "", "push", "change_request", "issue", "comment", "schedule", "workflow_dispatch":
+	default:
+		add("trigger %q is not an event this runner understands", job.Trigger)
+	}
+	if job.TriggerAction != "" && (len(job.TriggerAction) > 64 || strings.ContainsAny(job.TriggerAction, "\x00\r\n")) {
+		add("trigger action %q is not one line of text", job.TriggerAction)
+	}
+	if job.EventPayload != "" {
+		switch {
+		case len(job.EventPayload) > ci.MaxEventPayloadBytes:
+			add("event payload is %d bytes, limit %d", len(job.EventPayload), ci.MaxEventPayloadBytes)
+		case !json.Valid([]byte(job.EventPayload)):
+			add("event payload is not JSON")
 		}
 	}
 

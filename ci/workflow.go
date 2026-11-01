@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +49,20 @@ const (
 	// MaxDescriptionBytes bounds a display description. One sentence a reader can
 	// repeat is enough to say what a workflow is for.
 	MaxDescriptionBytes = 500
+	// MaxPaths bounds the path filters a push trigger may declare. A workflow that
+	// needs more than a handful of patterns is describing a directory and should say
+	// so with a `**` pattern.
+	MaxPaths = 20
+	// MaxSchedules bounds the cron entries on one workflow. A schedule is an
+	// expectation the runner pool has to meet, not a place to keep a list.
+	MaxSchedules = 5
+	// MaxDispatchInputs bounds the inputs a manual run may declare.
+	MaxDispatchInputs = 10
+	// MaxDispatchValueBytes bounds one manual input value.
+	MaxDispatchValueBytes = 4 << 10
+	// MaxEventPayloadBytes bounds the event JSON pinned with a run. It is read as
+	// data from a mounted file, never interpolated into a step.
+	MaxEventPayloadBytes = 64 << 10
 	// DefaultTimeout applies to a step that does not set one. A hung step must not
 	// hold a runner forever.
 	DefaultTimeout = 10 * time.Minute
@@ -63,16 +78,35 @@ var (
 	// runner says it is with --label. Lowercase because a label is an identity, and
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	// dispatchInputRE is a name that can reach a shell as a variable when a step
+	// chooses to export the inputs it reads from the event payload.
+	dispatchInputRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
+	// pathGlob allows the two wildcards a path filter needs and nothing that could
+	// be read as a revision or escape the tree.
+	pathGlob = regexp.MustCompile(`^[A-Za-z0-9*?\[\]!._/-]+$`)
 	// reservedEnv is what the sandbox itself sets. A job that could replace these
 	// could make the container lie about being in CI or move HOME out of the writable
-	// path, so they are refused rather than overridden.
+	// path, so they are refused rather than overridden. The event variables are set
+	// by the runner from the pinned event, never by the workflow.
 	reservedEnv = map[string]bool{
 		"CI":                  true,
 		"VOLE_CI":             true,
+		"VOLE_EVENT":          true,
+		"VOLE_EVENT_ACTION":   true,
+		"VOLE_EVENT_PATH":     true,
 		"GIT_TERMINAL_PROMPT": true,
 		"HOME":                true,
 		"TMPDIR":              true,
 	}
+)
+
+var (
+	changeRequestActions        = []string{"opened", "updated", "ready", "closed", "merged"}
+	defaultChangeRequestActions = []string{"opened", "updated", "ready"}
+	issueActions                = []string{"opened", "edited", "closed", "reopened"}
+	defaultIssueActions         = []string{"opened"}
+	commentActions              = []string{"created", "edited", "deleted"}
+	defaultCommentActions       = []string{"created"}
 )
 
 // ValidLabel reports whether s can be a runner label. It is exported so the runner
@@ -148,6 +182,36 @@ type Pages struct {
 	Path string
 }
 
+// EventTrigger is the action list for a non-push trigger. An absent list is the
+// trigger's default, which is documented in the reference: the common actions,
+// not every action the server can report.
+type EventTrigger struct {
+	Types []string
+}
+
+// Schedule is one cron entry. Times are UTC, and the field syntax is the usual
+// five fields: minute, hour, day of month, month, day of week.
+type Schedule struct {
+	Cron string
+}
+
+// DispatchInput is one typed input a manual run may carry. The type decides what
+// value the server accepts; the workflow step sees the resolved value in the event
+// payload, never in an interpolated shell string.
+type DispatchInput struct {
+	Description string
+	Type        string // string, boolean, number, choice
+	Required    bool
+	Default     string
+	DefaultSet  bool
+	Options     []string // for type choice
+}
+
+// Dispatch declares that a workflow can be run by hand, with typed inputs.
+type Dispatch struct {
+	Inputs map[string]DispatchInput
+}
+
 type Workflow struct {
 	Path string
 	// Name is the display name from `name:`, or the workflow file's base name when
@@ -161,20 +225,27 @@ type Workflow struct {
 	BlobSHA  string
 	Version  int
 	Branches []string
+	// Paths and PathsIgnore filter a push by the files it changes. An empty Paths
+	// means every path; PathsIgnore removes paths from that set. A push with no
+	// changed files matches neither filter.
+	Paths       []string
+	PathsIgnore []string
 	// Tags are the tag patterns that trigger this ci. A tag run is how a
 	// release build happens: the tag names what is being released.
 	Tags []string
-	Jobs []Job
+	// ChangeRequest, Issues and Comments are metadata triggers. They are nil when
+	// the workflow does not listen to that event.
+	ChangeRequest *EventTrigger
+	Issues        *EventTrigger
+	Comments      *EventTrigger
+	Schedules     []Schedule
+	Dispatch      *Dispatch
+	Jobs          []Job
 }
 
 // AppliesToTag reports whether this workflow should run for a tag push.
 func (w *Workflow) AppliesToTag(tag string) bool {
-	for _, pattern := range w.Tags {
-		if ok, err := path.Match(pattern, tag); err == nil && ok {
-			return true
-		}
-	}
-	return false
+	return matchRefPatterns(w.Tags, tag, false)
 }
 
 // Applies reports whether this workflow should run for a push to branch.
@@ -183,12 +254,131 @@ func (w *Workflow) AppliesToTag(tag string) bool {
 // as one path segment, which silently excluded contributor branches such as
 // contrib/<account-name>/fix. Other patterns keep path.Match's one-segment rule, so
 // "release/*" does not accidentally become "release/anything/at/all".
+//
+// A leading ! excludes what an earlier pattern included. The last matching pattern
+// wins, so ["*", "!main"] runs everywhere except main.
 func (w *Workflow) Applies(branch string) bool {
-	for _, pattern := range w.Branches {
-		if pattern == "*" {
+	return matchRefPatterns(w.Branches, branch, true)
+}
+
+// AppliesToPush reports whether this workflow should run for a branch or tag push
+// with the given changed paths. Exactly one of branch and tag is expected.
+func (w *Workflow) AppliesToPush(branch, tag string, changed []string) bool {
+	switch {
+	case branch != "" && tag == "":
+		if !w.Applies(branch) {
+			return false
+		}
+	case tag != "" && branch == "":
+		if !w.AppliesToTag(tag) {
+			return false
+		}
+	default:
+		return false
+	}
+	return w.PathsMatch(changed)
+}
+
+// AppliesToEvent reports whether this workflow listens to one non-push event.
+func (w *Workflow) AppliesToEvent(kind, action string) bool {
+	switch kind {
+	case "change_request":
+		return w.ChangeRequest != nil && containsString(w.ChangeRequest.Types, action)
+	case "issue":
+		return w.Issues != nil && containsString(w.Issues.Types, action)
+	case "comment":
+		return w.Comments != nil && containsString(w.Comments.Types, action)
+	case "schedule":
+		return len(w.Schedules) > 0
+	case "workflow_dispatch":
+		return w.Dispatch != nil
+	}
+	return false
+}
+
+// PathsMatch applies the push path filters to the paths a push changed. An ignored
+// path is removed before the allow list is consulted, so an ignored file cannot
+// make a workflow run; when every changed path is ignored, nothing runs. A push
+// with no changed files matches only a workflow with no path filters.
+func (w *Workflow) PathsMatch(changed []string) bool {
+	if len(w.Paths) == 0 && len(w.PathsIgnore) == 0 {
+		return true
+	}
+	for _, changedPath := range changed {
+		if matchAnyPath(w.PathsIgnore, changedPath) {
+			continue
+		}
+		if len(w.Paths) == 0 || matchAnyPath(w.Paths, changedPath) {
 			return true
 		}
-		if ok, err := path.Match(pattern, branch); err == nil && ok {
+	}
+	return false
+}
+
+func matchRefPatterns(patterns []string, name string, starMatchesAll bool) bool {
+	matched := false
+	for _, raw := range patterns {
+		pattern := strings.TrimSpace(raw)
+		negated := strings.HasPrefix(pattern, "!")
+		if negated {
+			pattern = strings.TrimPrefix(pattern, "!")
+		}
+		if pattern == "" {
+			continue
+		}
+		if starMatchesAll && pattern == "*" {
+			matched = !negated
+			continue
+		}
+		if ok, err := path.Match(pattern, name); err == nil && ok {
+			matched = !negated
+		}
+	}
+	return matched
+}
+
+func matchAnyPath(patterns []string, name string) bool {
+	for _, pattern := range patterns {
+		if matchPathPattern(pattern, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchPathPattern matches one path pattern. A single * stays inside one segment;
+// ** spans zero or more segments, so docs/** covers the directory itself and every
+// file under it.
+func matchPathPattern(pattern, name string) bool {
+	return matchPathSegments(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+func matchPathSegments(pattern, name []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			if matchPathSegments(pattern[1:], name) {
+				return true
+			}
+			if len(name) == 0 {
+				return false
+			}
+			name = name[1:]
+			continue
+		}
+		if len(name) == 0 {
+			return false
+		}
+		if ok, err := path.Match(pattern[0], name[0]); err != nil || !ok {
+			return false
+		}
+		pattern, name = pattern[1:], name[1:]
+	}
+	return len(name) == 0
+}
+
+func containsString(list []string, want string) bool {
+	for _, value := range list {
+		if value == want {
 			return true
 		}
 	}
@@ -208,6 +398,128 @@ type rawArtifact struct {
 
 type rawPages struct {
 	Path string `yaml:"path"`
+}
+
+// rawEventTrigger accepts `change-request:`, `issue:` and `comment:` as either an
+// empty value (all the default actions) or a mapping with a types list. It rejects
+// unknown keys itself because a custom unmarshaler is what makes the two spellings
+// possible, and the outer decoder's KnownFields cannot see inside the node.
+type rawEventTrigger struct {
+	Set   bool
+	Types []string
+}
+
+func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
+	t.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("expects a mapping like {types: [opened]} or an empty value")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		if key != "types" {
+			return fmt.Errorf("field %s is not a known key here", key)
+		}
+		if err := node.Content[i+1].Decode(&t.Types); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type rawSchedule struct {
+	Cron string `yaml:"cron"`
+}
+
+// rawDispatch accepts `workflow-dispatch:` as an empty value or a mapping with
+// inputs. The same strict-key rule as rawEventTrigger applies.
+type rawDispatch struct {
+	Set    bool
+	Inputs map[string]rawDispatchInput
+}
+
+type rawDispatchInput struct {
+	Description string
+	Type        string
+	Required    bool
+	Default     string
+	DefaultSet  bool
+	Options     []string
+}
+
+func (t *rawDispatch) UnmarshalYAML(node *yaml.Node) error {
+	t.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("expects a mapping like {inputs: {...}} or an empty value")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		if key != "inputs" {
+			return fmt.Errorf("field %s is not a known key here", key)
+		}
+		value := node.Content[i+1]
+		if value.Tag == "!!null" {
+			continue
+		}
+		if value.Kind != yaml.MappingNode {
+			return fmt.Errorf("inputs expects a mapping of names to input definitions")
+		}
+		t.Inputs = map[string]rawDispatchInput{}
+		for j := 0; j < len(value.Content); j += 2 {
+			name := value.Content[j].Value
+			in, err := decodeDispatchInput(value.Content[j+1])
+			if err != nil {
+				return fmt.Errorf("inputs.%s: %w", name, err)
+			}
+			t.Inputs[name] = in
+		}
+	}
+	return nil
+}
+
+func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
+	var in rawDispatchInput
+	if node.Tag == "!!null" {
+		return in, nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return in, fmt.Errorf("expects a mapping of description, type, required, default and options")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "description":
+			if err := value.Decode(&in.Description); err != nil {
+				return in, err
+			}
+		case "type":
+			if err := value.Decode(&in.Type); err != nil {
+				return in, err
+			}
+		case "required":
+			if err := value.Decode(&in.Required); err != nil {
+				return in, err
+			}
+		case "default":
+			// The value is kept as the text YAML saw, so a quoted "false" and a bare
+			// false both reach the type check as the same string.
+			in.Default = value.Value
+			in.DefaultSet = true
+		case "options":
+			if err := value.Decode(&in.Options); err != nil {
+				return in, err
+			}
+		default:
+			return in, fmt.Errorf("field %s is not a known key here", key)
+		}
+	}
+	return in, nil
 }
 
 type rawJob struct {
@@ -254,15 +566,68 @@ type rawWorkflow struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
 	On          struct {
-		Push struct {
-			// Pointers, so "absent" and "empty" stay different: a workflow with tags
-			// and no branches runs only on tags, while one with neither runs on every
-			// branch.
-			Branches *[]string `yaml:"branches"`
-			Tags     *[]string `yaml:"tags"`
-		} `yaml:"push"`
+		Push             rawPush       `yaml:"push"`
+		ChangeRequest    yaml.Node     `yaml:"change-request"`
+		Issue            yaml.Node     `yaml:"issue"`
+		Comment          yaml.Node     `yaml:"comment"`
+		Schedule         []rawSchedule `yaml:"schedule"`
+		WorkflowDispatch yaml.Node     `yaml:"workflow-dispatch"`
 	} `yaml:"on"`
 	Jobs map[string]rawJob `yaml:"jobs"`
+}
+
+// rawPush records that the push key was present. A workflow with only event
+// triggers must not acquire the ordinary every-branch push default merely because
+// it said nothing about branches.
+type rawPush struct {
+	Set         bool
+	Branches    *[]string
+	Tags        *[]string
+	Paths       *[]string
+	PathsIgnore *[]string
+}
+
+func (p *rawPush) UnmarshalYAML(node *yaml.Node) error {
+	p.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("push expects a mapping")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "branches":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			p.Branches = &v
+		case "tags":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			p.Tags = &v
+		case "paths":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			p.Paths = &v
+		case "paths-ignore":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			p.PathsIgnore = &v
+		default:
+			return fmt.Errorf("field %s is not a known key here", key)
+		}
+	}
+	return nil
 }
 
 // Parse validates one workflow file. Every problem is reported, not just the first.
@@ -310,27 +675,87 @@ func Parse(file string, content string) (*Workflow, []string) {
 	} else {
 		wf.Description = desc
 	}
-	switch {
-	case rw.On.Push.Branches != nil:
-		wf.Branches = *rw.On.Push.Branches
-	case rw.On.Push.Tags == nil:
-		// Nothing was said, so this workflow is an ordinary push ci. Saying
-		// "tags:" is saying what it triggers on, so it does not also mean branches.
-		wf.Branches = []string{"*"}
-	}
-	for _, b := range wf.Branches {
-		if strings.TrimSpace(b) == "" || !branchGlob.MatchString(b) || strings.Contains(b, "..") {
-			bad("on.push.branches: %q is not a branch pattern", b)
-		}
-	}
 	// Tags have no default: a workflow that runs on a tag push has to say so, or a
 	// release build would fire on every push.
 	if rw.On.Push.Tags != nil {
 		for _, tg := range *rw.On.Push.Tags {
-			if strings.TrimSpace(tg) == "" || !branchGlob.MatchString(tg) || strings.Contains(tg, "..") {
+			pattern := strings.TrimPrefix(strings.TrimSpace(tg), "!")
+			if pattern == "" || !branchGlob.MatchString(tg) || strings.Contains(tg, "..") {
 				bad("on.push.tags: %q is not a tag pattern", tg)
 			}
 			wf.Tags = append(wf.Tags, tg)
+		}
+	}
+	if rw.On.Push.Paths != nil {
+		wf.Paths = validPaths(*rw.On.Push.Paths, "on.push.paths", bad)
+	}
+	if rw.On.Push.PathsIgnore != nil {
+		wf.PathsIgnore = validPaths(*rw.On.Push.PathsIgnore, "on.push.paths-ignore", bad)
+	}
+	if trigger, problem := parseEventNode(&rw.On.ChangeRequest, "on.change-request",
+		changeRequestActions, defaultChangeRequestActions); problem != "" {
+		bad("%s", problem)
+	} else {
+		wf.ChangeRequest = trigger
+	}
+	if trigger, problem := parseEventNode(&rw.On.Issue, "on.issue",
+		issueActions, defaultIssueActions); problem != "" {
+		bad("%s", problem)
+	} else {
+		wf.Issues = trigger
+	}
+	if trigger, problem := parseEventNode(&rw.On.Comment, "on.comment",
+		commentActions, defaultCommentActions); problem != "" {
+		bad("%s", problem)
+	} else {
+		wf.Comments = trigger
+	}
+	if len(rw.On.Schedule) > MaxSchedules {
+		bad("on.schedule: %d entries, limit %d", len(rw.On.Schedule), MaxSchedules)
+	}
+	for i, rs := range rw.On.Schedule {
+		cron := strings.TrimSpace(rs.Cron)
+		if cron == "" {
+			bad("on.schedule[%d]: cron is required", i)
+			continue
+		}
+		if _, err := ParseCron(cron); err != nil {
+			bad("on.schedule[%d].cron: %v", i, err)
+			continue
+		}
+		wf.Schedules = append(wf.Schedules, Schedule{Cron: cron})
+	}
+	if rw.On.WorkflowDispatch.Kind != 0 {
+		var raw rawDispatch
+		if err := raw.UnmarshalYAML(&rw.On.WorkflowDispatch); err != nil {
+			bad("on.workflow-dispatch: %v", err)
+		} else if dispatch, problems := parseDispatch(raw); len(problems) > 0 {
+			for _, problem := range problems {
+				bad("%s", problem)
+			}
+		} else {
+			wf.Dispatch = dispatch
+		}
+	}
+
+	switch {
+	case rw.On.Push.Branches != nil:
+		wf.Branches = *rw.On.Push.Branches
+	case rw.On.Push.Tags != nil:
+		// Tags have no branch default: a workflow that runs on a tag says so.
+	case rw.On.Push.Set:
+		// An empty push trigger means every branch, as it always has.
+		wf.Branches = []string{"*"}
+	case wf.ChangeRequest == nil && wf.Issues == nil && wf.Comments == nil &&
+		len(wf.Schedules) == 0 && wf.Dispatch == nil:
+		// No trigger at all was declared, so this is an ordinary push ci.
+		wf.Branches = []string{"*"}
+	}
+
+	for _, b := range wf.Branches {
+		pattern := strings.TrimPrefix(strings.TrimSpace(b), "!")
+		if pattern == "" || !branchGlob.MatchString(b) || strings.Contains(b, "..") {
+			bad("on.push.branches: %q is not a branch pattern", b)
 		}
 	}
 
@@ -626,6 +1051,341 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 		}
 	}
 	return out, problems
+}
+
+// validPaths trims and validates a path-filter list. Path filters cannot climb out
+// of the tree, and they cannot be empty: a pattern that matches nothing would leave
+// a workflow permanently silent.
+func validPaths(list []string, where string, bad func(string, ...any)) []string {
+	if len(list) > MaxPaths {
+		bad("%s: %d patterns, limit %d", where, len(list), MaxPaths)
+	}
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		p := strings.TrimSpace(raw)
+		switch {
+		case p == "":
+			bad("%s: an empty pattern matches no path", where)
+			continue
+		case strings.HasPrefix(p, "/"):
+			bad("%s: %q must be relative to the repository root", where, p)
+			continue
+		case strings.Contains(p, ".."):
+			bad("%s: %q must not contain ..", where, p)
+			continue
+		case !pathGlob.MatchString(p):
+			bad("%s: %q is not a path pattern", where, p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// parseEventNode handles an event key written as an empty value (`issue:`) or as a
+// mapping. The outer decoder skips a null into a struct field, so the key is read
+// as a yaml.Node and absence (Kind 0) stays different from "present and empty".
+func parseEventNode(node *yaml.Node, where string, allowed, defaults []string) (*EventTrigger, string) {
+	if node.Kind == 0 {
+		return nil, ""
+	}
+	var raw rawEventTrigger
+	if err := raw.UnmarshalYAML(node); err != nil {
+		return nil, fmt.Sprintf("%s: %v", where, err)
+	}
+	return parseEventTrigger(raw, where, allowed, defaults)
+}
+
+func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults []string) (*EventTrigger, string) {
+	if !raw.Set {
+		return nil, ""
+	}
+	types := raw.Types
+	if len(types) == 0 {
+		types = defaults
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(types))
+	for _, value := range types {
+		action := strings.TrimSpace(value)
+		if !containsString(allowed, action) {
+			return nil, fmt.Sprintf("%s.types: %q is not an action (%s)", where, value, strings.Join(allowed, ", "))
+		}
+		if seen[action] {
+			continue
+		}
+		seen[action] = true
+		out = append(out, action)
+	}
+	return &EventTrigger{Types: out}, ""
+}
+
+func parseDispatch(raw rawDispatch) (*Dispatch, []string) {
+	var problems []string
+	dispatch := &Dispatch{Inputs: map[string]DispatchInput{}}
+	if len(raw.Inputs) > MaxDispatchInputs {
+		problems = append(problems, fmt.Sprintf("on.workflow-dispatch.inputs: %d inputs, limit %d",
+			len(raw.Inputs), MaxDispatchInputs))
+	}
+	names := make([]string, 0, len(raw.Inputs))
+	for name := range raw.Inputs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		where := "on.workflow-dispatch.inputs." + name
+		rawInput := raw.Inputs[name]
+		if !dispatchInputRE.MatchString(name) {
+			problems = append(problems, fmt.Sprintf("%s: names are 1-32 characters, letters, digits, _ and -, starting with a letter or _", where))
+			continue
+		}
+		inputType := strings.TrimSpace(rawInput.Type)
+		if inputType == "" {
+			inputType = "string"
+		}
+		switch inputType {
+		case "string", "boolean", "number", "choice":
+		default:
+			problems = append(problems, fmt.Sprintf("%s.type: %q is not a type (string, boolean, number, choice)", where, inputType))
+			continue
+		}
+		description := strings.TrimSpace(rawInput.Description)
+		if len(description) > MaxDescriptionBytes {
+			problems = append(problems, fmt.Sprintf("%s.description: %d bytes, limit %d", where, len(description), MaxDescriptionBytes))
+		}
+		if strings.ContainsFunc(description, func(r rune) bool {
+			return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+		}) {
+			problems = append(problems, fmt.Sprintf("%s.description: must be one line of text", where))
+		}
+		defaultValue := strings.TrimSpace(rawInput.Default)
+		if rawInput.DefaultSet && len(defaultValue) > MaxDispatchValueBytes {
+			problems = append(problems, fmt.Sprintf("%s.default: %d bytes, limit %d", where, len(defaultValue), MaxDispatchValueBytes))
+		}
+		options := make([]string, 0, len(rawInput.Options))
+		seenOptions := map[string]bool{}
+		for _, option := range rawInput.Options {
+			option = strings.TrimSpace(option)
+			if option == "" {
+				problems = append(problems, fmt.Sprintf("%s.options: an empty choice is not a value", where))
+				continue
+			}
+			if seenOptions[option] {
+				continue
+			}
+			seenOptions[option] = true
+			options = append(options, option)
+		}
+		if inputType == "choice" {
+			if len(options) == 0 {
+				problems = append(problems, fmt.Sprintf("%s.options: a choice needs at least one option", where))
+			}
+			if rawInput.DefaultSet && !seenOptions[defaultValue] {
+				problems = append(problems, fmt.Sprintf("%s.default: %q is not one of the options", where, defaultValue))
+			}
+		} else if len(options) > 0 {
+			problems = append(problems, fmt.Sprintf("%s.options: only a choice input takes options", where))
+		}
+		if rawInput.DefaultSet {
+			if problem := validDispatchValue(inputType, defaultValue, options); problem != "" {
+				problems = append(problems, fmt.Sprintf("%s.default: %s", where, problem))
+			}
+		}
+		dispatch.Inputs[name] = DispatchInput{
+			Description: description,
+			Type:        inputType,
+			Required:    rawInput.Required,
+			Default:     defaultValue,
+			DefaultSet:  rawInput.DefaultSet,
+			Options:     options,
+		}
+	}
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return dispatch, nil
+}
+
+// ResolveDispatchInputs applies the declared types, defaults and required flags to
+// a manual run's values. It returns the values a step should see; an optional input
+// with no value is absent rather than an empty string, so a step can tell "not set"
+// from "set to empty".
+func (w *Workflow) ResolveDispatchInputs(given map[string]string) (map[string]string, []string) {
+	if w.Dispatch == nil {
+		return nil, []string{"this workflow has no workflow-dispatch trigger"}
+	}
+	var problems []string
+	for name := range given {
+		if _, ok := w.Dispatch.Inputs[name]; !ok {
+			problems = append(problems, fmt.Sprintf("%q is not a declared input", name))
+		}
+	}
+	names := make([]string, 0, len(w.Dispatch.Inputs))
+	for name := range w.Dispatch.Inputs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	values := map[string]string{}
+	for _, name := range names {
+		decl := w.Dispatch.Inputs[name]
+		value, givenValue := given[name]
+		if !givenValue {
+			if !decl.DefaultSet {
+				if decl.Required {
+					problems = append(problems, fmt.Sprintf("%s is required", name))
+				}
+				continue
+			}
+			value = decl.Default
+		}
+		if len(value) > MaxDispatchValueBytes {
+			problems = append(problems, fmt.Sprintf("%s: %d bytes, limit %d", name, len(value), MaxDispatchValueBytes))
+			continue
+		}
+		if strings.ContainsAny(value, "\r\n\x00") {
+			problems = append(problems, fmt.Sprintf("%s: must be one line", name))
+			continue
+		}
+		if problem := validDispatchValue(decl.Type, value, decl.Options); problem != "" {
+			problems = append(problems, fmt.Sprintf("%s: %s", name, problem))
+			continue
+		}
+		values[name] = value
+	}
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return values, nil
+}
+
+func validDispatchValue(kind, value string, options []string) string {
+	switch kind {
+	case "boolean":
+		if _, err := strconv.ParseBool(value); err != nil {
+			return fmt.Sprintf("%q is not true or false", value)
+		}
+	case "number":
+		if _, err := strconv.ParseFloat(value, 64); err != nil {
+			return fmt.Sprintf("%q is not a number", value)
+		}
+	case "choice":
+		if !containsString(options, value) {
+			return fmt.Sprintf("%q is not one of %s", value, strings.Join(options, ", "))
+		}
+	}
+	return ""
+}
+
+// Cron is one parsed five-field schedule. The fields are minute, hour, day of
+// month, month, and day of week, in UTC. It supports *, lists, ranges, and a step
+// on * or a range. Names and @shorthands are not part of the format.
+type Cron struct {
+	minute, hour, dayOfMonth, month, dayOfWeek uint64
+	dayOfMonthAny, dayOfWeekAny                bool
+}
+
+// ParseCron parses one schedule expression.
+func ParseCron(spec string) (*Cron, error) {
+	fields := strings.Fields(spec)
+	if len(fields) != 5 {
+		return nil, fmt.Errorf("%q needs 5 fields (minute hour day month weekday)", spec)
+	}
+	c := &Cron{}
+	var err error
+	if c.minute, _, err = parseCronField(fields[0], 0, 59, false); err != nil {
+		return nil, fmt.Errorf("minute: %w", err)
+	}
+	if c.hour, _, err = parseCronField(fields[1], 0, 23, false); err != nil {
+		return nil, fmt.Errorf("hour: %w", err)
+	}
+	if c.dayOfMonth, c.dayOfMonthAny, err = parseCronField(fields[2], 1, 31, false); err != nil {
+		return nil, fmt.Errorf("day of month: %w", err)
+	}
+	if c.month, _, err = parseCronField(fields[3], 1, 12, false); err != nil {
+		return nil, fmt.Errorf("month: %w", err)
+	}
+	if c.dayOfWeek, c.dayOfWeekAny, err = parseCronField(fields[4], 0, 7, true); err != nil {
+		return nil, fmt.Errorf("day of week: %w", err)
+	}
+	// Sunday is both 0 and 7. Normalising here means a schedule that says 7 and
+	// one that says 0 cannot disagree about the same day.
+	if c.dayOfWeek&(1<<7) != 0 {
+		c.dayOfWeek |= 1
+		c.dayOfWeek &^= 1 << 7
+	}
+	return c, nil
+}
+
+// Matches reports whether t falls in this schedule's minute, hour, and date.
+func (c *Cron) Matches(t time.Time) bool {
+	if c.minute&(1<<uint(t.Minute())) == 0 || c.hour&(1<<uint(t.Hour())) == 0 ||
+		c.month&(1<<uint(int(t.Month()))) == 0 {
+		return false
+	}
+	dayOfMonth := c.dayOfMonth&(1<<uint(t.Day())) != 0
+	dayOfWeek := c.dayOfWeek&(1<<uint(int(t.Weekday()))) != 0
+	// Cron's odd rule: when both date fields are restricted, either one may match.
+	if c.dayOfMonthAny || c.dayOfWeekAny {
+		return dayOfMonth && dayOfWeek
+	}
+	return dayOfMonth || dayOfWeek
+}
+
+func parseCronField(field string, min, max int, allowSeven bool) (uint64, bool, error) {
+	var mask uint64
+	any := false
+	for _, part := range strings.Split(field, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return 0, false, fmt.Errorf("empty list entry")
+		}
+		original := part
+		step := 1
+		if i := strings.IndexByte(part, '/'); i >= 0 {
+			n, err := strconv.Atoi(part[i+1:])
+			if err != nil || n <= 0 {
+				return 0, false, fmt.Errorf("%q has an invalid step", original)
+			}
+			step = n
+			part = part[:i]
+		}
+		start, end := min, max
+		switch {
+		case part == "*":
+			if step == 1 {
+				any = true
+			}
+		case strings.Contains(part, "-"):
+			bounds := strings.SplitN(part, "-", 2)
+			var err error
+			if start, err = strconv.Atoi(bounds[0]); err != nil {
+				return 0, false, fmt.Errorf("%q is not a range", original)
+			}
+			if end, err = strconv.Atoi(bounds[1]); err != nil {
+				return 0, false, fmt.Errorf("%q is not a range", original)
+			}
+		default:
+			if step != 1 {
+				return 0, false, fmt.Errorf("%q needs a range or * before /%d", original, step)
+			}
+			n, err := strconv.Atoi(part)
+			if err != nil {
+				return 0, false, fmt.Errorf("%q is not a number", original)
+			}
+			start, end = n, n
+		}
+		if start < min || end > max || start > end {
+			return 0, false, fmt.Errorf("%q is outside %d-%d", original, min, max)
+		}
+		for n := start; n <= end; n += step {
+			if allowSeven && n == 7 {
+				mask |= 1 << 7
+				continue
+			}
+			mask |= 1 << uint(n)
+		}
+	}
+	return mask, any, nil
 }
 
 // tidyYAMLError drops the Go type name yaml.v3 leaks into its messages, which

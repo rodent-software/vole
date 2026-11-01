@@ -76,7 +76,16 @@ type Run struct {
 	JobName             string
 	JobDescription      string
 	Job                 string
-	Steps               []Step
+	// Trigger is the event that queued this run: push, change_request, issue,
+	// comment, schedule, or workflow_dispatch. TriggerAction is its action, such as
+	// opened or updated. EventPayload is the compact JSON a step reads, and
+	// Occurrence is what makes two runs of the same commit distinct: a push uses the
+	// empty string, while an event uses an id for that occurrence.
+	Trigger       string
+	TriggerAction string
+	EventPayload  string
+	Occurrence    string
+	Steps         []Step
 	// StepsSHA is the digest of the pinned steps, recorded when the run is queued.
 	// It is what a runner's attestation covers, so "what ran" is the steps and not
 	// merely the workflow file they were read from.
@@ -133,7 +142,7 @@ type Run struct {
 
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
-const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, steps, steps_sha,
+const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
@@ -227,6 +236,10 @@ CREATE TABLE IF NOT EXISTS runs (
   job          TEXT NOT NULL,
   job_name     TEXT NOT NULL DEFAULT '',
   job_description TEXT NOT NULL DEFAULT '',
+  trigger_kind TEXT NOT NULL DEFAULT '',
+  event_action TEXT NOT NULL DEFAULT '',
+  event_payload TEXT NOT NULL DEFAULT '',
+  occurrence   TEXT NOT NULL DEFAULT '',
   steps        TEXT NOT NULL,
   status       TEXT NOT NULL,
   attempts     INTEGER NOT NULL DEFAULT 0,
@@ -245,7 +258,8 @@ CREATE TABLE IF NOT EXISTS runs (
   runtime          TEXT NOT NULL DEFAULT '',
   env              TEXT NOT NULL DEFAULT '{}'
 );
-CREATE UNIQUE INDEX IF NOT EXISTS runs_once ON runs(repo, ref, sha, workflow, job);
+-- runs_once is created after the column migrations below: an older database gains
+-- the occurrence column there, and the key has to be rebuilt to include it.
 -- run_labels is the machine a queued job asks for, pinned at enqueue like the steps and
 -- the artifact patterns. It is queue state, not history: a finished run's requirement is
 -- recoverable from the pinned workflow blob, so nothing needs to rebuild these rows.
@@ -402,6 +416,10 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN job_description TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN trigger_kind TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN event_action TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN event_payload TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 	} {
@@ -410,6 +428,18 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 			db.Close()
 			return nil, err
 		}
+	}
+	// The unique key is what makes ingestion idempotent. A push has one occurrence
+	// (the empty string); an event trigger names its occurrence so a later issue
+	// edit or schedule slot can run the same commit again.
+	if _, err := db.Exec(`DROP INDEX IF EXISTS runs_once`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS runs_once
+		ON runs(repo, ref, sha, workflow, job, occurrence)`); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return s, nil
 }
@@ -498,11 +528,13 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 		 workflow_name, workflow_description, job, job_name, job_description,
-		 steps, steps_sha, image, image_file, image_definition, image_sha,
+		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
+		 image, image_file, image_definition, image_sha,
 		 artifacts, release_artifacts, pages_path, env, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
+		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
 		string(arts), string(rel), r.PagesPath, string(env), r.Status, r.Created.Unix())
@@ -622,7 +654,8 @@ func (s *Store) Labels(id string) ([]string, error) {
 // decides when a push supersedes anything at all.
 func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
-		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?`,
+		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
+		  AND trigger_kind IN ('', 'push')`,
 		StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
 	if err != nil {
 		return 0, err
@@ -1714,6 +1747,7 @@ func scanRun(row scannable) (*Run, error) {
 	var env string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
+		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence,
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,

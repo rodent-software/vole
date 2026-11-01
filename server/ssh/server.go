@@ -108,6 +108,10 @@ type Config struct {
 	// MaxGitProcesses bounds git processes across all connections. Zero uses a
 	// default; see server/ssh's maxGitProcesses.
 	MaxGitProcesses int
+	// DispatchWorkflow queues a manual run. The server wires it after construction
+	// because the dispatcher lives on the instance and the SSH server is one of its
+	// callers, not the other way round.
+	DispatchWorkflow func(repo, workflow, ref string, inputs map[string]string, actor string) (int, error)
 	// HandshakeTimeout bounds how long a connection may take to complete the SSH
 	// handshake. Zero uses the default.
 	HandshakeTimeout time.Duration
@@ -129,6 +133,13 @@ type Server struct {
 	// log must not become the next unbounded resource.
 	refusedMu sync.Mutex
 	refusedAt time.Time
+}
+
+// SetDispatchWorkflow wires the instance's manual-run operation after the SSH
+// server exists. It is a setter rather than a Config field because the two objects
+// reference each other through the instance.
+func (s *Server) SetDispatchWorkflow(fn func(repo, workflow, ref string, inputs map[string]string, actor string) (int, error)) {
+	s.cfg.DispatchWorkflow = fn
 }
 
 // maxConnections is the configured listener cap, or the default when unset.
@@ -411,6 +422,14 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveChangeStatus(ch, argv, user, remote))
 		return
 	}
+	// A manual workflow run is a write to the repository's CI queue, not to a ref.
+	// The verb is the CLI counterpart of the browser's Run workflow form; the
+	// dispatcher re-checks the maintainer capability before it queues anything.
+	if len(argv) >= 1 && argv[0] == "vole-workflow-dispatch" {
+		req.Reply(true, nil)
+		exit(ch, s.serveWorkflowDispatch(ch, argv, user))
+		return
+	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
@@ -452,7 +471,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge and vole-change-status are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status and vole-workflow-dispatch are available")
 		return
 	}
 	verb := argv[0]

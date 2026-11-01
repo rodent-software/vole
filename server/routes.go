@@ -182,6 +182,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	// artifacts. Cancel and rerun are the only writes.
 	mux.HandleFunc("GET /r/{name}/runs", w.RunsPage)
 	mux.HandleFunc("GET /r/{name}/workflows", w.WorkflowsPage)
+	mux.HandleFunc("GET /r/{name}/workflows/dispatch", w.WorkflowDispatchPage)
+	mux.HandleFunc("POST /r/{name}/workflows/dispatch", w.WorkflowDispatch)
 	mux.HandleFunc("GET /r/{name}/runs/{id}", w.RunPage)
 	mux.HandleFunc("POST /r/{name}/runs/{id}/cancel", w.CancelRun)
 	mux.HandleFunc("POST /r/{name}/runs/{id}/rerun", w.Rerun)

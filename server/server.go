@@ -47,6 +47,10 @@ type Server struct {
 	Log       *slog.Logger
 	mux       *http.ServeMux
 	acme      *acmeSetup
+	// metadataWake nudges the metadata event loop after a browser write. Pushes
+	// deliver the same information through the spool; this is the path a write made
+	// without a push uses.
+	metadataWake chan struct{}
 }
 
 func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) {
@@ -156,10 +160,14 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Runs: inst.Runs, Index: inst.Index, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
+		metadataWake: make(chan struct{}, 1),
 	}
 	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
 	wp.EnsureCandidate = s.ensureCandidateForWeb
+	wp.MetadataChanged = s.wakeMetadata
+	wp.DispatchWorkflow = s.dispatchWorkflow
+	ssh.SetDispatchWorkflow(s.dispatchWorkflow)
 	wp.RenameRepo = inst.RenameRepo
 	wp.DeleteRepo = inst.DeleteRepo
 	// Sites are opt-in: without a pages domain there is no host to serve them on,
@@ -181,6 +189,8 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	go s.watchRoster(s.ctx)
 	go s.watchSpool(s.ctx)
 	go s.watchRefs(s.ctx)
+	go s.watchMetadata(s.ctx)
+	go s.watchSchedules(s.ctx)
 	go s.watchCandidates(s.ctx)
 	go s.watchAutoMerges(s.ctx)
 	go s.watchLeases(s.ctx)

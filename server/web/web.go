@@ -53,6 +53,12 @@ type Web struct {
 	// merge handler calls it before arming so the first look does not wait for the
 	// reconciler, and so a Merge click is useful even before the next tick.
 	EnsureCandidate func(repo, request string) error
+	// MetadataChanged wakes the metadata event loop after a browser write, which does
+	// not go through a Git push and therefore has no spool entry.
+	MetadataChanged func(repo string)
+	// DispatchWorkflow queues a manual run of a workflow that declares
+	// workflow-dispatch. The web owns the form and the ACL check.
+	DispatchWorkflow func(repo, workflow, ref string, inputs map[string]string, actor string) (int, error)
 	// RenameRepo and DeleteRepo are the instance operations that also move the
 	// index, queue, LFS namespace, and locks. The web owns the form and ACL check.
 	// DeleteRepo takes the account so the deletion is recorded against it.

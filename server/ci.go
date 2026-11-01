@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
@@ -55,6 +57,10 @@ func (s *Server) watchSpool(ctx context.Context) {
 // opts into it with on.push.tags. A tag has no branch, and a branch has no tag, which
 // is why the two are carried separately rather than as one "ref".
 func (s *Server) enqueue(ev runs.Event) {
+	if ev.Ref == metadata.Ref {
+		s.processMetadataRange(ev.Repo, ev.Old, ev.New)
+		return
+	}
 	var branch, tag string
 	switch {
 	case strings.HasPrefix(ev.Ref, "refs/heads/"):
@@ -106,24 +112,56 @@ func (s *Server) enqueue(ev runs.Event) {
 			annotated = kind == "tag"
 		}
 	}
-	s.queue(m, ev.Repo, ev.Ref, branch, tag, commit, annotated, true)
+	changed, err := changedPaths(m.Git(), ev.Old, commit)
+	if err != nil {
+		s.Log.Warn("ci: cannot read the paths a push changed", "repo", ev.Repo, "ref", ev.Ref, "err", err)
+		return
+	}
+	s.queue(m, ev.Repo, queueSpec{
+		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
+		deployPages: true, push: true, cancelSuperseded: true,
+		trigger: "push", action: "pushed", changed: changed,
+	})
 }
 
-// queue pins and enqueues the jobs a commit owes. The two callers are a push and the
-// combined-result reconciler; they differ in the branch a workflow filter sees, in
-// whether a tag makes this a release, and in whether the job may deploy the site.
-// Nothing else about a run depends on how it was requested.
-func (s *Server) queue(m *repo.Meta, repoName, ref, branch, tag, commit string, annotated, deployPages bool) int {
-	wfs, problems := ci.At(m.Git(), commit)
-	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", ref, "commit", commit, "workflows", len(wfs), "problems", len(problems))
+// queueSpec is one request to queue the jobs a commit owes. A push and an event
+// differ in what selects a workflow and in the event pinned with each run; nothing
+// else about a run depends on how it was requested.
+type queueSpec struct {
+	ref       string
+	branch    string
+	tag       string
+	commit    string
+	annotated bool
+	// deployPages says whether a job that declares pages publishes the site. A push
+	// does; a combined result does not, and a metadata event does only on its base
+	// branch.
+	deployPages bool
+	// push selects push triggers (branch, tag, path filters). When false, trigger
+	// and action select an event trigger.
+	push             bool
+	trigger          string
+	action           string
+	payload          string
+	occurrence       string
+	changed          []string
+	cancelSuperseded bool
+}
+
+// queue pins and enqueues the jobs a commit owes. The callers are a push, the
+// combined-result reconciler, and the event triggers; they differ in what selects a
+// workflow and in the event pinned with the run.
+func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
+	wfs, problems := ci.At(m.Git(), spec.commit)
+	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
 	if len(problems) > 0 {
 		// pre-receive rejects these, so reaching here means a workflow was already
 		// broken: queue nothing rather than guess.
 		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName, "problems", len(problems))
 		return 0
 	}
-	// What this push owes: one run per job of every workflow that applies to it. The
-	// list is built before anything is queued, because a push that owes nothing must
+	// What this event owes: one run per job of every workflow that applies to it. The
+	// list is built before anything is queued, because an event that owes nothing must
 	// not cancel the previous tip's builds. A job's runs-on labels travel beside the
 	// run rather than inside it: they are lease policy, and Enqueue takes them as its
 	// own argument so a caller holding the job cannot forget them.
@@ -133,28 +171,33 @@ func (s *Server) queue(m *repo.Meta, repoName, ref, branch, tag, commit string, 
 	}
 	var owing []owedRun
 	for _, wf := range wfs {
-		switch {
-		case branch != "" && !wf.Applies(branch):
-			continue
-		case tag != "" && !wf.AppliesToTag(tag):
+		if spec.push {
+			if !wf.AppliesToPush(spec.branch, spec.tag, spec.changed) {
+				continue
+			}
+		} else if !wf.AppliesToEvent(spec.trigger, spec.action) {
 			continue
 		}
 		for _, job := range wf.Jobs {
 			site := ""
-			if deployPages {
+			if spec.deployPages {
 				site = pagesPath(job)
 			}
 			run := runs.Run{
 				Repo:                repoName,
-				Ref:                 ref,
-				Branch:              branch,
-				Tag:                 tag,
-				TagAnnotated:        annotated,
-				SHA:                 commit,
+				Ref:                 spec.ref,
+				Branch:              spec.branch,
+				Tag:                 spec.tag,
+				TagAnnotated:        spec.annotated,
+				SHA:                 spec.commit,
 				Workflow:            wf.Path,
 				WorkflowSHA:         wf.BlobSHA,
 				WorkflowName:        wf.Name,
 				WorkflowDescription: wf.Description,
+				Trigger:             spec.trigger,
+				TriggerAction:       spec.action,
+				EventPayload:        spec.payload,
+				Occurrence:          spec.occurrence,
 				Job:                 job.ID,
 				JobName:             job.Name,
 				JobDescription:      job.Description,
@@ -180,12 +223,13 @@ func (s *Server) queue(m *repo.Meta, repoName, ref, branch, tag, commit string, 
 	// minute must not build the first commit twice. Running jobs are left alone, and
 	// the cancellation is logged because a run that stopped for a reason nobody can
 	// find is the same as a run that vanished. A candidate ref names one commit, so
-	// this is a no-op for combined results; the cancellation that matters there is
-	// the stale-ref cleanup.
-	if n, err := s.Runs.CancelSuperseded(repoName, ref, commit, time.Now().UTC()); err != nil {
-		s.Log.Warn("ci: cannot cancel superseded runs", "repo", repoName, "ref", ref, "err", err)
-	} else if n > 0 {
-		s.Log.Info("ci: canceled superseded runs", "repo", repoName, "ref", ref, "runs", n)
+	// this is a no-op for combined results; a metadata event never cancels anything.
+	if spec.cancelSuperseded {
+		if n, err := s.Runs.CancelSuperseded(repoName, spec.ref, spec.commit, time.Now().UTC()); err != nil {
+			s.Log.Warn("ci: cannot cancel superseded runs", "repo", repoName, "ref", spec.ref, "err", err)
+		} else if n > 0 {
+			s.Log.Info("ci: canceled superseded runs", "repo", repoName, "ref", spec.ref, "runs", n)
+		}
 	}
 	queued := 0
 	for _, owed := range owing {
@@ -197,10 +241,40 @@ func (s *Server) queue(m *repo.Meta, repoName, ref, branch, tag, commit string, 
 		}
 		if created {
 			queued++
-			s.Log.Info("ci: queued", "repo", repoName, "job", run.Job, "sha", run.SHA[:8], "run", run.ID)
+			s.Log.Info("ci: queued", "repo", repoName, "job", run.Job, "sha", run.SHA[:8], "run", run.ID, "trigger", run.Trigger)
 		}
 	}
 	return queued
+}
+
+// changedPaths lists the paths a ref update touched. A new ref has no old tree, so
+// every path in the new commit is new; an existing ref is compared tree to tree, so
+// a force-push is measured by what actually differs.
+func changedPaths(g *git.Repo, old, new string) ([]string, error) {
+	if new == "" || new == git.ZeroSHA {
+		return nil, nil
+	}
+	if old == "" || old == git.ZeroSHA {
+		entries, err := g.LsTreeR(new)
+		if err != nil {
+			return nil, err
+		}
+		paths := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			paths = append(paths, entry.Name)
+		}
+		return paths, nil
+	}
+	status, err := g.DiffStatus(old, new)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(status))
+	for p := range status {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths, nil
 }
 
 // reconcileSeconds is how often the queue is checked against the refs. The spool

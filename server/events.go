@@ -1,0 +1,634 @@
+package server
+
+// Event triggers: change requests, issues, comments, schedules, and manual runs.
+//
+// A push is a ref, so it can be reconciled from the refs. An event is a change to
+// the metadata branch, so it is reconciled from that branch's commits: the cursor is
+// the last commit whose events were applied, and every commit after it is read in
+// order. That includes writes made by the browser, which never go through a Git
+// push, and it keeps the spool a latency optimisation rather than the only path.
+//
+// A metadata event queues a run at the trusted branch tip (the change request's base,
+// or the default branch). A change request's head is described in the payload and
+// its changed files are listed there, but the head's code is not checked out: an
+// event run must not be a way to execute an unapproved contributor tip.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rodent-software/vole/ci"
+	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/metadata"
+)
+
+const (
+	metadataSeconds = 5 * time.Second
+	maxPayloadBody  = 16 << 10
+)
+
+// eventPayload is the JSON a triggered step reads from VOLE_EVENT_PATH. It is
+// deliberately data: the only place user text reaches a step is this file, not an
+// interpolated command.
+type eventPayload struct {
+	Event        string            `json:"event"`
+	Action       string            `json:"action"`
+	Repository   string            `json:"repository"`
+	Ref          string            `json:"ref,omitempty"`
+	Branch       string            `json:"branch,omitempty"`
+	Commit       string            `json:"commit,omitempty"`
+	Sender       string            `json:"sender,omitempty"`
+	BaseSHA      string            `json:"base_sha,omitempty"`
+	HeadSHA      string            `json:"head_sha,omitempty"`
+	ChangedFiles []string          `json:"changed_files,omitempty"`
+	Issue        *payloadIssue     `json:"issue,omitempty"`
+	Change       *payloadRequest   `json:"change_request,omitempty"`
+	Comment      *payloadComment   `json:"comment,omitempty"`
+	CommentOn    string            `json:"comment_on,omitempty"`
+	Inputs       map[string]string `json:"inputs,omitempty"`
+	Schedule     string            `json:"schedule,omitempty"`
+}
+
+type payloadIssue struct {
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	State         string   `json:"state"`
+	Author        string   `json:"author"`
+	Labels        []string `json:"labels,omitempty"`
+	Assignees     []string `json:"assignees,omitempty"`
+	Body          string   `json:"body,omitempty"`
+	BodyTruncated bool     `json:"body_truncated,omitempty"`
+	URL           string   `json:"url"`
+}
+
+type payloadRequest struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	State         string `json:"state"`
+	Author        string `json:"author"`
+	Base          string `json:"base"`
+	Head          string `json:"head"`
+	HeadRef       string `json:"head_ref,omitempty"`
+	Body          string `json:"body,omitempty"`
+	BodyTruncated bool   `json:"body_truncated,omitempty"`
+	URL           string `json:"url"`
+}
+
+type payloadComment struct {
+	ID            string `json:"id"`
+	Author        string `json:"author"`
+	Body          string `json:"body,omitempty"`
+	BodyTruncated bool   `json:"body_truncated,omitempty"`
+	ReplyTo       string `json:"reply_to,omitempty"`
+	Deleted       bool   `json:"deleted,omitempty"`
+	URL           string `json:"url"`
+}
+
+// watchMetadata applies metadata events at startup and then on a timer. A browser
+// write also pokes the wake channel, so a comment does not wait for the tick.
+func (s *Server) watchMetadata(ctx context.Context) {
+	s.reconcileMetadata(true)
+	t := time.NewTicker(metadataSeconds)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.reconcileMetadata(false)
+		case <-s.metadataWake:
+			s.reconcileMetadata(false)
+		}
+	}
+}
+
+func (s *Server) wakeMetadata(repo string) {
+	select {
+	case s.metadataWake <- struct{}{}:
+	default:
+	}
+}
+
+// reconcileMetadata moves each repository's metadata cursor forward one commit at a
+// time. A repository whose metadata branch has not been seen yet is baselined: an
+// instance that starts on an old repository must not replay every issue it ever had.
+func (s *Server) reconcileMetadata(baseline bool) {
+	repos, err := s.Repos.List()
+	if err != nil {
+		s.Log.Warn("ci: cannot list repositories for metadata events", "err", err)
+		return
+	}
+	now := time.Now().UTC()
+	for _, m := range repos {
+		tip, err := m.Git().RevParse(metadata.Ref)
+		if err != nil || tip == "" {
+			continue
+		}
+		cursors, err := s.Runs.Cursors(m.Name)
+		if err != nil {
+			s.Log.Warn("ci: cannot read metadata cursor", "repo", m.Name, "err", err)
+			continue
+		}
+		old, seen := cursors[metadata.Ref]
+		if !seen {
+			if baseline {
+				// Start from here rather than firing every event the repository
+				// accumulated before this instance first looked. A branch created later
+				// has no earlier events to lose.
+				if err := s.Runs.SetCursor(m.Name, metadata.Ref, tip, now); err != nil {
+					s.Log.Warn("ci: cannot baseline the metadata cursor", "repo", m.Name, "err", err)
+				}
+				continue
+			}
+			old = ""
+		}
+		if old == tip {
+			continue
+		}
+		if old != "" {
+			ancestor, err := m.Git().IsAncestor(old, tip)
+			if err != nil || !ancestor {
+				// A rewritten metadata branch is not a sequence of events to replay.
+				if err := s.Runs.SetCursor(m.Name, metadata.Ref, tip, now); err != nil {
+					s.Log.Warn("ci: cannot reset the metadata cursor", "repo", m.Name, "err", err)
+				}
+				continue
+			}
+		}
+		commits, err := m.Git().LogRange(old, tip)
+		if err != nil {
+			s.Log.Warn("ci: cannot read metadata commits", "repo", m.Name, "err", err)
+			continue
+		}
+		for _, c := range commits {
+			s.processMetadataCommit(m, c)
+			if err := s.Runs.SetCursor(m.Name, metadata.Ref, c.SHA, now); err != nil {
+				s.Log.Warn("ci: cannot record the metadata cursor", "repo", m.Name, "commit", c.SHA, "err", err)
+			}
+		}
+	}
+}
+
+// processMetadataRange applies the commits of one metadata push immediately, so a
+// CLI comment does not wait for the reconciler's tick. The cursor is left to the
+// reconciler: this is an optimisation, and the reconciler is what makes the range
+// complete when a spool entry was never written.
+func (s *Server) processMetadataRange(repoName, old, next string) {
+	if next == "" || next == git.ZeroSHA {
+		return
+	}
+	m, err := s.Repos.Open(repoName)
+	if err != nil {
+		return
+	}
+	if old != "" && old != git.ZeroSHA {
+		ancestor, err := m.Git().IsAncestor(old, next)
+		if err != nil || !ancestor {
+			return
+		}
+	}
+	commits, err := m.Git().LogRange(old, next)
+	if err != nil {
+		s.Log.Warn("ci: cannot read metadata commits from the spool", "repo", repoName, "err", err)
+		return
+	}
+	for _, c := range commits {
+		s.processMetadataCommit(m, c)
+	}
+}
+
+func (s *Server) processMetadataCommit(m *repo.Meta, c git.Commit) {
+	parents, err := m.Git().CommitParents(c.SHA)
+	if err != nil {
+		s.Log.Warn("ci: cannot read metadata commit parents", "repo", m.Name, "commit", c.SHA, "err", err)
+		return
+	}
+	old := ""
+	if len(parents) > 0 {
+		old = parents[0]
+	}
+	changed, err := changedPaths(m.Git(), old, c.SHA)
+	if err != nil {
+		s.Log.Warn("ci: cannot read metadata changes", "repo", m.Name, "commit", c.SHA, "err", err)
+		return
+	}
+	acl, _ := m.ACL()
+	seen := map[string]bool{}
+	for _, path := range changed {
+		issueID, commentID, kind, ok := metadataPathIDs(path)
+		if !ok {
+			continue
+		}
+		where := c.SHA + ":" + kind + ":" + issueID + ":" + commentID
+		if seen[where] {
+			continue
+		}
+		seen[where] = true
+		s.processMetadataPath(m, old, c, acl, issueID, commentID, kind)
+	}
+}
+
+// metadataPathIDs names the entity a metadata path belongs to. The paths are the
+// public format, so this is the one place the server decides what an issue, a
+// request, an approval and a comment look like on disk.
+func metadataPathIDs(path string) (entityID, commentID, kind string, ok bool) {
+	parts := strings.Split(path, "/")
+	switch {
+	case len(parts) == 3 && parts[0] == metadata.IssuesDir && parts[2] == "issue.md":
+		if id.Valid(parts[1]) {
+			return parts[1], "", "issue", true
+		}
+	case len(parts) == 4 && parts[0] == metadata.IssuesDir && parts[2] == "comments" &&
+		strings.HasSuffix(parts[3], ".md"):
+		cid := strings.TrimSuffix(parts[3], ".md")
+		if id.Valid(parts[1]) && id.Valid(cid) {
+			return parts[1], cid, "issue_comment", true
+		}
+	case len(parts) == 3 && parts[0] == metadata.RequestsDir && parts[2] == "request.md":
+		if id.Valid(parts[1]) {
+			return parts[1], "", "request", true
+		}
+	case len(parts) == 4 && parts[0] == metadata.RequestsDir && parts[2] == "comments" &&
+		strings.HasSuffix(parts[3], ".md"):
+		cid := strings.TrimSuffix(parts[3], ".md")
+		if id.Valid(parts[1]) && id.Valid(cid) {
+			return parts[1], cid, "request_comment", true
+		}
+	case len(parts) == 4 && parts[0] == metadata.RequestsDir && parts[2] == "approvals":
+		if id.Valid(parts[1]) {
+			return parts[1], "", "approval", true
+		}
+	}
+	return "", "", "", false
+}
+
+func (s *Server) processMetadataPath(m *repo.Meta, old string, c git.Commit, acl *access.ACL, entityID, commentID, kind string) {
+	switch kind {
+	case "issue":
+		s.issueEvent(m, old, c, entityID)
+	case "issue_comment":
+		s.commentEvent(m, old, c, entityID, commentID, false)
+	case "request_comment":
+		s.commentEvent(m, old, c, entityID, commentID, true)
+	case "request", "approval":
+		s.changeRequestEvent(m, old, c, acl, entityID, kind == "request")
+	}
+}
+
+func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, issueID string) {
+	oldIssue, _, _ := metadata.LoadIssueAtCommit(m.Git(), old, issueID)
+	newIssue, exists, err := metadata.LoadIssueAtCommit(m.Git(), c.SHA, issueID)
+	if err != nil || !exists {
+		return
+	}
+	var action string
+	switch {
+	case oldIssue == nil:
+		action = "opened"
+	case oldIssue.State != newIssue.State:
+		if newIssue.State == "closed" {
+			action = "closed"
+		} else {
+			action = "reopened"
+		}
+	default:
+		action = "edited"
+	}
+	ref, branch, commit, err := s.defaultBranchCommit(m)
+	if err != nil {
+		s.Log.Warn("ci: cannot resolve the default branch for an issue event", "repo", m.Name, "err", err)
+		return
+	}
+	body, clipped := clipBody(newIssue.Description)
+	payload := eventPayload{
+		Event: "issue", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
+		Commit: commit, Sender: c.Author,
+		Issue: &payloadIssue{
+			ID: newIssue.ID, Title: newIssue.Title, State: newIssue.State, Author: newIssue.Author,
+			Labels: newIssue.Labels, Assignees: newIssue.Assignees,
+			Body: body, BodyTruncated: clipped,
+			URL: "/r/" + m.Name + "/issues/" + newIssue.ID,
+		},
+	}
+	s.queuePayload(m, "issue", action, ref, branch, "", commit, payload, c.SHA+":issue:"+action+":"+issueID)
+}
+
+func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, entityID, commentID string, request bool) {
+	var server string
+	if request {
+		server = "request"
+	} else {
+		server = "issue"
+	}
+	oldComment := findComment(m, old, entityID, commentID, request)
+	newComment := findComment(m, c.SHA, entityID, commentID, request)
+	if oldComment == nil && newComment == nil {
+		return
+	}
+	action := "edited"
+	switch {
+	case oldComment == nil:
+		action = "created"
+	case newComment == nil || newComment.Deleted && !oldComment.Deleted:
+		action = "deleted"
+	}
+	shown := newComment
+	if shown == nil {
+		shown = oldComment
+	}
+	ref, branch, commit, err := s.defaultBranchCommit(m)
+	if err != nil {
+		s.Log.Warn("ci: cannot resolve the default branch for a comment event", "repo", m.Name, "err", err)
+		return
+	}
+	var issue *payloadIssue
+	var change *payloadRequest
+	var url string
+	if request {
+		if req, ok, _ := metadata.LoadRequestAt(m.Git(), c.SHA, entityID); ok && req != nil {
+			url = "/r/" + m.Name + "/requests/" + req.ID
+			body, clipped := clipBody(req.Description)
+			change = &payloadRequest{ID: req.ID, Title: req.Title, State: req.State, Author: req.Author,
+				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef, Body: body,
+				BodyTruncated: clipped, URL: url}
+		}
+	} else if iss, ok, _ := metadata.LoadIssueAtCommit(m.Git(), c.SHA, entityID); ok && iss != nil {
+		url = "/r/" + m.Name + "/issues/" + iss.ID
+		body, clipped := clipBody(iss.Description)
+		issue = &payloadIssue{ID: iss.ID, Title: iss.Title, State: iss.State, Author: iss.Author,
+			Labels: iss.Labels, Assignees: iss.Assignees, Body: body, BodyTruncated: clipped, URL: url}
+	}
+	body, clipped := clipBody(shown.Body)
+	payload := eventPayload{
+		Event: "comment", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
+		Commit: commit, Sender: c.Author, CommentOn: server, Issue: issue, Change: change,
+		Comment: &payloadComment{ID: shown.ID, Author: shown.Author, Body: body,
+			BodyTruncated: clipped, ReplyTo: shown.ReplyTo, Deleted: shown.Deleted,
+			URL: url + "#c-" + shown.ID},
+	}
+	s.queuePayload(m, "comment", action, ref, branch, "", commit, payload,
+		c.SHA+":comment:"+action+":"+entityID+":"+commentID)
+}
+
+func findComment(m *repo.Meta, commit, entityID, commentID string, request bool) *metadata.Comment {
+	if commit == "" {
+		return nil
+	}
+	if request {
+		req, ok, _ := metadata.LoadRequestAt(m.Git(), commit, entityID)
+		if !ok || req == nil {
+			return nil
+		}
+		for i := range req.Comments {
+			if req.Comments[i].ID == commentID {
+				return &req.Comments[i]
+			}
+		}
+		return nil
+	}
+	iss, ok, _ := metadata.LoadIssueAtCommit(m.Git(), commit, entityID)
+	if !ok || iss == nil {
+		return nil
+	}
+	for i := range iss.Comments {
+		if iss.Comments[i].ID == commentID {
+			return &iss.Comments[i]
+		}
+	}
+	return nil
+}
+
+func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl *access.ACL, requestID string, requestFile bool) {
+	oldReq, _, _ := metadata.LoadRequestAt(m.Git(), old, requestID)
+	newReq, exists, err := metadata.LoadRequestAt(m.Git(), c.SHA, requestID)
+	if err != nil || !exists || newReq == nil {
+		return
+	}
+	baseRef := "refs/heads/" + newReq.Base
+	base, err := m.Git().RevParse(baseRef)
+	if err != nil || base == "" {
+		s.Log.Warn("ci: cannot resolve a change's base for an event", "repo", m.Name, "request", requestID, "base", newReq.Base, "err", err)
+		return
+	}
+	changed, err := changedPaths(m.Git(), base, newReq.Head)
+	if err != nil {
+		s.Log.Warn("ci: cannot read a change's files for an event", "repo", m.Name, "request", requestID, "err", err)
+		return
+	}
+	body, clipped := clipBody(newReq.Description)
+	payload := eventPayload{
+		Event: "change_request", Repository: m.Name, Ref: baseRef, Branch: newReq.Base,
+		Commit: base, Sender: c.Author, BaseSHA: base, HeadSHA: newReq.Head,
+		ChangedFiles: changed,
+		Change: &payloadRequest{ID: newReq.ID, Title: newReq.Title, State: newReq.State,
+			Author: newReq.Author, Base: newReq.Base, Head: newReq.Head, HeadRef: newReq.HeadRef,
+			Body: body, BodyTruncated: clipped, URL: "/r/" + m.Name + "/requests/" + newReq.ID},
+	}
+	actions := []string{}
+	switch {
+	case oldReq == nil:
+		actions = append(actions, "opened")
+	case oldReq.State != newReq.State:
+		switch newReq.State {
+		case "merged":
+			actions = append(actions, "merged")
+		case "closed":
+			actions = append(actions, "closed")
+		case "open":
+			actions = append(actions, "updated")
+		}
+	case requestFile && (oldReq.Head != newReq.Head || oldReq.HeadRef != newReq.HeadRef ||
+		oldReq.Base != newReq.Base || oldReq.Title != newReq.Title ||
+		oldReq.Description != newReq.Description):
+		actions = append(actions, "updated")
+	}
+	required := 0
+	if acl != nil {
+		required = acl.RequiredApprovals()
+	}
+	if newReq.State == "open" && required > 0 && acl != nil {
+		nowReady := newReq.CurrentApprovalsBy(acl.EligibleApprover) >= required
+		wasReady := oldReq != nil && oldReq.State == "open" &&
+			oldReq.CurrentApprovalsBy(acl.EligibleApprover) >= required
+		if nowReady && !wasReady {
+			actions = append(actions, "ready")
+		}
+	}
+	for _, action := range actions {
+		s.queuePayload(m, "change_request", action, baseRef, newReq.Base, "", base, payload,
+			c.SHA+":change_request:"+action+":"+requestID)
+	}
+}
+
+func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, err error) {
+	branch = strings.TrimSpace(m.DefaultBranch)
+	if branch == "" {
+		branch = "main"
+	}
+	ref = "refs/heads/" + branch
+	commit, err = m.Git().RevParse(ref)
+	if err != nil {
+		return "", "", "", err
+	}
+	if commit == "" {
+		return "", "", "", fmt.Errorf("%s has no commits", ref)
+	}
+	return ref, branch, commit, nil
+}
+
+func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, payload eventPayload, occurrence string) {
+	payload.Event = trigger
+	payload.Action = action
+	body, err := json.Marshal(payload)
+	if err != nil {
+		s.Log.Warn("ci: cannot build an event payload", "repo", m.Name, "trigger", trigger, "err", err)
+		return
+	}
+	if len(body) > ci.MaxEventPayloadBytes {
+		s.Log.Warn("ci: event payload is too large", "repo", m.Name, "trigger", trigger,
+			"bytes", len(body), "limit", ci.MaxEventPayloadBytes)
+		return
+	}
+	n := s.queue(m, m.Name, queueSpec{
+		ref: ref, branch: branch, tag: tag, commit: commit,
+		trigger: trigger, action: action, payload: string(body), occurrence: occurrence,
+	})
+	if n > 0 {
+		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)
+	}
+}
+
+func clipBody(body string) (string, bool) {
+	if len(body) <= maxPayloadBody {
+		return body, false
+	}
+	return body[:maxPayloadBody], true
+}
+
+// watchSchedules checks each repository's cron entries once a minute. The occurrence
+// is the minute itself, so a second check inside the same minute is a no-op and a
+// server that was down simply misses that slot rather than replaying it.
+func (s *Server) watchSchedules(ctx context.Context) {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.runSchedules(time.Now().UTC())
+		}
+	}
+}
+
+func (s *Server) runSchedules(now time.Time) {
+	slot := now.Truncate(time.Minute)
+	repos, err := s.Repos.List()
+	if err != nil {
+		s.Log.Warn("ci: cannot list repositories for schedules", "err", err)
+		return
+	}
+	for _, m := range repos {
+		ref, branch, commit, err := s.defaultBranchCommit(m)
+		if err != nil {
+			continue
+		}
+		wfs, problems := ci.At(m.Git(), commit)
+		if len(problems) > 0 {
+			continue
+		}
+		for _, wf := range wfs {
+			for _, schedule := range wf.Schedules {
+				cron, err := ci.ParseCron(schedule.Cron)
+				if err != nil || !cron.Matches(slot) {
+					continue
+				}
+				payload := eventPayload{
+					Event: "schedule", Action: "scheduled", Repository: m.Name,
+					Ref: ref, Branch: branch, Commit: commit, Sender: "schedule",
+					Schedule: schedule.Cron,
+				}
+				s.queue(m, m.Name, queueSpec{
+					ref: ref, branch: branch, commit: commit, deployPages: true,
+					trigger: "schedule", action: "scheduled", payload: mustJSON(payload),
+					occurrence: "schedule:" + slot.Format(time.RFC3339),
+				})
+			}
+		}
+	}
+}
+
+// dispatchWorkflow queues one manual run of a workflow that declared
+// workflow-dispatch. The caller has already checked the maintainer capability; this
+// re-checks it so the SSH and browser surfaces cannot disagree.
+func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs map[string]string, actor string) (int, error) {
+	m, err := s.Repos.Open(repoName)
+	if err != nil {
+		return 0, err
+	}
+	acl, err := m.ACL()
+	if err != nil || acl == nil {
+		return 0, fmt.Errorf("cannot read access rules for %s", repoName)
+	}
+	if !acl.CanTriage(actor) && !(s.Identity != nil && s.Identity.IsAdmin(actor)) {
+		return 0, fmt.Errorf("%s may not run workflows in %s", actor, repoName)
+	}
+	refName = strings.TrimPrefix(strings.TrimSpace(refName), "refs/heads/")
+	if refName == "" {
+		refName = m.DefaultBranch
+	}
+	if refName == "" || !m.Git().ValidBranch(refName) {
+		return 0, fmt.Errorf("%s is not a branch in %s", refName, repoName)
+	}
+	ref := "refs/heads/" + refName
+	commit, err := m.Git().RevParse(ref)
+	if err != nil || commit == "" {
+		return 0, fmt.Errorf("%s does not exist", ref)
+	}
+	wfs, problems := ci.At(m.Git(), commit)
+	if len(problems) > 0 {
+		return 0, fmt.Errorf("the workflows at %s do not validate", refName)
+	}
+	var wf *ci.Workflow
+	for _, candidate := range wfs {
+		if candidate.Path == workflowPath {
+			wf = candidate
+			break
+		}
+	}
+	if wf == nil {
+		return 0, fmt.Errorf("%s is not a workflow at %s", workflowPath, refName)
+	}
+	if wf.Dispatch == nil {
+		return 0, fmt.Errorf("%s does not declare workflow-dispatch", workflowPath)
+	}
+	resolved, problems := wf.ResolveDispatchInputs(inputs)
+	if len(problems) > 0 {
+		return 0, fmt.Errorf("%s", strings.Join(problems, "; "))
+	}
+	runID, err := id.New(time.Now())
+	if err != nil {
+		return 0, err
+	}
+	payload := eventPayload{
+		Event: "workflow_dispatch", Action: "dispatched", Repository: m.Name,
+		Ref: ref, Branch: refName, Commit: commit, Sender: actor, Inputs: resolved,
+	}
+	n := s.queue(m, m.Name, queueSpec{
+		ref: ref, branch: refName, commit: commit, deployPages: true,
+		trigger: "workflow_dispatch", action: "dispatched", payload: mustJSON(payload),
+		occurrence: "dispatch:" + runID,
+	})
+	return n, nil
+}
+
+func mustJSON(payload eventPayload) string {
+	body, _ := json.Marshal(payload)
+	return string(body)
+}

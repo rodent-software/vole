@@ -1,0 +1,55 @@
+{{define "workflow_dispatch"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "runs")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Run workflow</h1>
+    <p class="page-sub">{{if .Workflow}}{{.Workflow.Path}}{{else}}Choose a workflow{{end}} · a manual run of a workflow that declares <code>workflow-dispatch</code>.</p>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+{{if .Workflow}}
+<form method="post" action="/r/{{.Name}}/workflows/dispatch" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="workflow" value="{{.Workflow.Path}}">
+  <div class="card form-card">
+    <label>Branch
+      <select name="ref">
+        {{range .Branches}}<option value="{{.}}"{{if eq . $.Ref}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+    <p class="muted">The workflow is read from this branch, and the job checks out its tip.</p>
+
+    {{range .Inputs}}{{$input := .}}
+    <label>{{.Name}}{{if .Required}} <span class="muted">required</span>{{end}}
+      {{if eq .Type "choice"}}
+      <select name="{{.Name}}">
+        {{range .Options}}<option value="{{.}}"{{if eq . $input.Default}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else if eq .Type "boolean"}}
+      <select name="{{.Name}}">
+        <option value="false"{{if eq .Default "false"}} selected{{end}}>false</option>
+        <option value="true"{{if eq .Default "true"}} selected{{end}}>true</option>
+      </select>
+      {{else}}
+      <input type="text" name="{{.Name}}" value="{{.Default}}"{{if .Required}} required{{end}}>
+      {{end}}
+    </label>
+    {{if .Description}}<p class="muted">{{.Description}}</p>{{end}}
+    {{end}}
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/workflows">{{icon "x"}}Cancel</a>
+    <button type="submit">{{icon "play"}}Run workflow</button>
+  </div>
+</form>
+{{else}}
+<div class="empty-state">
+  <p>No workflow was selected.</p>
+</div>
+{{end}}
+{{template "footer" .}}
+{{end}}

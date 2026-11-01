@@ -34,4 +34,10 @@ func (w *Web) audit(action, actor, subject, detail string) {
 				action, actor, subject, err)
 		}
 	}
+	// A browser write commits to the metadata branch directly, without a push for the
+	// post-receive hook to observe. Nudging the event loop after every audited write
+	// is cheap: it compares a cursor and does nothing when no metadata changed.
+	if w.MetadataChanged != nil {
+		w.MetadataChanged(subject)
+	}
 }
