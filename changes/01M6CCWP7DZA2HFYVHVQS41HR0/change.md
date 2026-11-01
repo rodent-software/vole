@@ -1,11 +1,15 @@
 ---
 title: "Add event filters for coding agent workflows"
-state: open
+state: merged
 author: keenan
 base: main
 head: 727df38613897e6ffd56e1df05a2f674174bf547
 head_ref: ci/workflow-triggers
 created: 2026-11-01T20:30:22Z
+merged_base: eb07ff5696e0d83201215966e3ea1e6a24467581
+merged_head: 727df38613897e6ffd56e1df05a2f674174bf547
+merged_by: keenan
+merged_at: 2026-11-01T20:34:10Z
 ---
 ## Why
 
