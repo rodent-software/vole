@@ -67,8 +67,16 @@ type Run struct {
 	SHA         string
 	Workflow    string
 	WorkflowSHA string
-	Job         string
-	Steps       []Step
+	// WorkflowName, WorkflowDescription, JobName and JobDescription are the display
+	// metadata pinned when the run was queued. They are what the run page shows;
+	// Workflow and Job stay the stable keys. A workflow edited after enqueue cannot
+	// rewrite the name under a run that already happened.
+	WorkflowName        string
+	WorkflowDescription string
+	JobName             string
+	JobDescription      string
+	Job                 string
+	Steps               []Step
 	// StepsSHA is the digest of the pinned steps, recorded when the run is queued.
 	// It is what a runner's attestation covers, so "what ran" is the steps and not
 	// merely the workflow file they were read from.
@@ -125,9 +133,27 @@ type Run struct {
 
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
-const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, job, steps, steps_sha,
+const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
+
+// JobTitle is the job as a reader should see it: the declared display name, or the
+// job ID for a run recorded before names were pinned.
+func (r *Run) JobTitle() string {
+	if r.JobName != "" {
+		return r.JobName
+	}
+	return r.Job
+}
+
+// WorkflowTitle is the workflow as a reader should see it: the declared display
+// name, or the workflow path for a run recorded before names were pinned.
+func (r *Run) WorkflowTitle() string {
+	if r.WorkflowName != "" {
+		return r.WorkflowName
+	}
+	return r.Workflow
+}
 
 // Duration is the wall-clock time from the first lease to the finish. A queued run
 // has no duration yet; a running one is measured to now so a page can show that it
@@ -196,7 +222,11 @@ CREATE TABLE IF NOT EXISTS runs (
   sha          TEXT NOT NULL,
   workflow     TEXT NOT NULL,
   workflow_sha TEXT NOT NULL,
+  workflow_name TEXT NOT NULL DEFAULT '',
+  workflow_description TEXT NOT NULL DEFAULT '',
   job          TEXT NOT NULL,
+  job_name     TEXT NOT NULL DEFAULT '',
+  job_description TEXT NOT NULL DEFAULT '',
   steps        TEXT NOT NULL,
   status       TEXT NOT NULL,
   attempts     INTEGER NOT NULL DEFAULT 0,
@@ -368,6 +398,10 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN job_description TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 	} {
@@ -462,12 +496,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha, job, steps, steps_sha,
-		 image, image_file, image_definition, image_sha,
+		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
+		 workflow_name, workflow_description, job, job_name, job_description,
+		 steps, steps_sha, image, image_file, image_definition, image_sha,
 		 artifacts, release_artifacts, pages_path, env, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
-		r.WorkflowSHA, r.Job, string(steps), r.StepsSHA,
+		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
+		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
 		string(arts), string(rel), r.PagesPath, string(env), r.Status, r.Created.Unix())
 	if err != nil {
@@ -1677,7 +1713,8 @@ func scanRun(row scannable) (*Run, error) {
 	var leaseUntil, created, started, finished int64
 	var env string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
-		&r.Job, &steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
+		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
+		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env, &r.HasLog); err != nil {

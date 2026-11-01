@@ -15,11 +15,15 @@ func TestWorkflowListAndRunActions(t *testing.T) {
 	f.publish(f.repo)
 	work := workRepo(t, map[string]string{
 		".vole/workflows/ci.yaml": `version: 1
+name: Verify main
+description: Build and test every push.
 on:
   push:
     branches: [main]
 jobs:
   test:
+    name: Unit tests
+    description: Runs the test suite.
     image: alpine:3.22
     steps:
       - name: build
@@ -28,6 +32,23 @@ jobs:
 	})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
+	}
+
+	pushed := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Job == "test" && r.WorkflowName != ""
+	})
+	if pushed.WorkflowName != "Verify main" || pushed.WorkflowDescription != "Build and test every push." ||
+		pushed.JobName != "Unit tests" || pushed.JobDescription != "Runs the test suite." {
+		t.Fatalf("pinned display metadata = %+v", pushed)
+	}
+	code, body := f.get("/r/" + f.repo + "/runs/" + pushed.ID)
+	if code != 200 {
+		t.Fatalf("pushed run page = %d", code)
+	}
+	for _, want := range []string{"Run · Unit tests", "Verify main", "Build and test every push.", "Runs the test suite."} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("run page does not show %q:\n%s", want, body)
+		}
 	}
 
 	enqueue := func(id, status string) {
@@ -47,11 +68,14 @@ jobs:
 	}
 	enqueue("01M5R8XR12EZ5WYJDM0F1928D1", runs.StatusQueued)
 
-	code, body := f.get("/r/" + f.repo + "/workflows")
+	code, body = f.get("/r/" + f.repo + "/workflows")
 	if code != 200 {
 		t.Fatalf("workflows page = %d", code)
 	}
-	for _, want := range []string{".vole/workflows/ci.yaml", "test", "alpine:3.22", "any runner", "queued"} {
+	for _, want := range []string{
+		"Verify main", "Build and test every push.", ".vole/workflows/ci.yaml",
+		"Unit tests", "Runs the test suite.", "test", "alpine:3.22", "any runner", "queued",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("workflows page does not show %q:\n%s", want, body)
 		}

@@ -30,7 +30,7 @@
   {{range .Runs}}
   <tr>
     <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
-    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.Job}}</a> <span class="muted">{{.Workflow}}</span></td>
+    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a> <span class="muted">{{.WorkflowTitle}}</span></td>
     <td class="muted">{{if .Tag}}tag {{.Tag}}{{else}}{{.Branch}}{{end}}</td>
     <td class="sha">{{short .SHA}}</td>
     <td class="muted">{{.Attempts}}</td>

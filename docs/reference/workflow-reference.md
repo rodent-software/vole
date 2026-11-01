@@ -23,6 +23,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
 | Maximum step command size | 64 KiB |
+| Maximum display name | 80 bytes |
+| Maximum description | 500 bytes |
 | Default step timeout | 10 minutes |
 | Maximum step timeout | 1 hour |
 
@@ -31,6 +33,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
+| `name` | string | no | the workflow file's base name | Display name on the workflows and run pages. |
+| `description` | string | no | none | One-line summary of what the workflow is for. |
 | `on` | mapping | no | — | Trigger configuration. Only `on.push` is supported. |
 | `on.push.branches` | list of strings | no | `["*"]` when neither `branches` nor `tags` is present | Branch patterns that trigger the workflow. |
 | `on.push.tags` | list of strings | no | none | Tag patterns that trigger the workflow. |
@@ -43,6 +47,34 @@ The only supported value is `1`:
 ```yaml
 version: 1
 ```
+
+### `name`
+
+A display name for the workflow. The file path stays the identity — it is what a
+run records and what `vole workflow run` selects — while `name` is what a reader
+sees on the workflows and run pages:
+
+```yaml
+name: Verify main
+```
+
+When `name` is absent or empty, the workflow is shown by its file's base name, so
+`.vole/workflows/verify.yaml` is shown as `verify`.
+
+The name is trimmed and must be one line of text, at most 80 bytes. It is display
+metadata; two workflows may share a name.
+
+### `description`
+
+A one-line summary of what the workflow is for, shown under its name on the
+workflows page and on each run page:
+
+```yaml
+description: Build, test and lint every push to main.
+```
+
+The description is trimmed and must be one line of text, at most 500 bytes. It is
+optional; an absent description shows nothing.
 
 ### `on.push.branches`
 
@@ -97,6 +129,8 @@ letter. At least one job is required.
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
+| `name` | string | no | the job ID | Display name on the workflows and run pages. |
+| `description` | string | no | none | One-line summary of what the job does. |
 | `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
@@ -107,6 +141,35 @@ letter. At least one job is required.
 
 Exactly one of `image` and `image-file` must be present. Declaring both, or
 neither, is an error.
+
+### `name`
+
+A display name for the job, shown on the workflows page and on the run page in
+place of the job ID:
+
+```yaml
+jobs:
+  test:
+    name: Unit tests
+```
+
+When `name` is absent or empty, the job is shown by its ID. The ID stays the key
+that a run, a lease and `vole workflow run --job` use.
+
+The name is trimmed and must be one line of text, at most 80 bytes.
+
+### `description`
+
+An optional one-line summary of what the job does:
+
+```yaml
+jobs:
+  test:
+    name: Unit tests
+    description: Runs the Go tests against the pinned toolchain.
+```
+
+The description is trimmed and must be one line of text, at most 500 bytes.
 
 ### `image`
 
@@ -290,13 +353,37 @@ Only one job in a workflow may declare `pages`. The target branch is set by the
 instance (`pages_ref`), not by the workflow. The deploy is refused if the run is no
 longer the newest commit on its branch. See [Workflows § Publish a website](../workflows.md#publish-a-website).
 
+## What a workflow cannot express
+
+The format deliberately supports only push triggers and jobs of shell steps. It
+does not support:
+
+- a job graph: there is no `needs`, no job outputs, and no shared artifacts between jobs
+- non-push triggers: no `on.change_request`, `on.schedule`, or `on.workflow_dispatch`
+- path filters (`paths`, `paths-ignore`) or negated branch patterns (`!main`)
+- a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
+- secrets, secret masking, or an audit trail for secret use
+- expressions or contexts (`${{ }}`); nothing outside the shell is interpolated
+- service containers, cache keys, or artifact downloads between jobs
+- job-level timeouts, concurrency groups, or cancel-in-progress
+- workflow-level `env`, working directories, or shells; `env` is per job and every
+  step runs through `/bin/sh -c` in the checkout
+- reusable workflows or composite actions (`uses:`); shell in an image is the
+  reuse mechanism
+- environments, deployment approvals, per-job permissions, or OIDC
+
+Change-request results are produced automatically by the server for a commit
+under review; they are not an `on:` trigger a workflow can declare. A local
+`vole workflow run` ignores `on.push` and `runs-on`, publishes no artifacts, and
+deploys no site.
+
 ## Validation and pinning
 
 - The whole file is validated before a push is accepted.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
-- The commit, workflow blob, and image definition are pinned when a run is queued.
-  Later edits do not change that run.
+- The commit, workflow blob, image definition, display names, and descriptions are
+  pinned when a run is queued. Later edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and ignores `on.push` and `runs-on`.
 
@@ -304,12 +391,16 @@ longer the newest commit on its branch. See [Workflows § Publish a website](../
 
 ```yaml
 version: 1
+name: Verify and release
+description: Test every matching push, then build a release from a version tag.
 on:
   push:
     branches: [main, "release/*"]
     tags: ["v*"]
 jobs:
   test:
+    name: Unit tests
+    description: Runs the test suite against the pinned toolchain.
     runs-on: [linux, arm64]
     image: golang:1.27-bookworm@sha256:...
     env:
@@ -322,6 +413,7 @@ jobs:
     artifacts:
       - path: coverage/*
   release:
+    name: Build release
     runs-on: linux
     image-file: release-toolchain
     steps:

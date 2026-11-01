@@ -8,11 +8,15 @@ import (
 )
 
 const validCI = `version: 1
+name: Verify main
+description: Build, test and lint every push to main.
 on:
   push:
     branches: [main, "release/*"]
 jobs:
   test:
+    name: Unit tests
+    description: Runs the test suite.
     image: alpine:3.22
     steps:
       - name: build
@@ -29,6 +33,12 @@ func TestValidWorkflowParses(t *testing.T) {
 	}
 	if len(wf.Jobs) != 1 || wf.Jobs[0].ID != "test" {
 		t.Fatalf("jobs = %+v", wf.Jobs)
+	}
+	if wf.Name != "Verify main" || wf.Description != "Build, test and lint every push to main." {
+		t.Fatalf("workflow metadata = %q / %q", wf.Name, wf.Description)
+	}
+	if wf.Jobs[0].Name != "Unit tests" || wf.Jobs[0].Description != "Runs the test suite." {
+		t.Fatalf("job metadata = %q / %q", wf.Jobs[0].Name, wf.Jobs[0].Description)
 	}
 	if got := len(wf.Jobs[0].Steps); got != 2 {
 		t.Fatalf("steps = %d, want 2", got)
@@ -48,6 +58,24 @@ func TestValidWorkflowParses(t *testing.T) {
 	}
 	if wf.Applies("feature/x") {
 		t.Fatal("branches filter matched an excluded branch")
+	}
+}
+
+func TestNamesDefaultToTheFileAndJobID(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/verify.yaml",
+		"version: 1\njobs:\n  test:\n    image: alpine:3.22\n    steps:\n      - run: echo hi\n")
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	if wf.Name != "verify" {
+		t.Fatalf("default workflow name = %q, want the file base name", wf.Name)
+	}
+	if wf.Description != "" || wf.Jobs[0].Description != "" {
+		t.Fatalf("an absent description became %q / %q", wf.Description, wf.Jobs[0].Description)
+	}
+	if wf.Jobs[0].Name != "test" {
+		t.Fatalf("default job name = %q, want the job ID", wf.Jobs[0].Name)
 	}
 }
 
@@ -83,6 +111,8 @@ func TestInvalidWorkflowsRejected(t *testing.T) {
 		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "is not a known key"},
 		{"empty", "", "empty"},
 		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "not a branch pattern"},
+		{"multiline description", "version: 1\ndescription: \"one\\ntwo\"\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n", "must be one line"},
+		{"long job description", "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    description: \"" + strings.Repeat("x", MaxDescriptionBytes+1) + "\"\n    steps:\n      - run: echo\n", "limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

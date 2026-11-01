@@ -42,6 +42,12 @@ const (
 	// MaxArtifactPathBytes bounds one pattern. A declaration is a path, not a
 	// manifest: the files it matches are discovered when the job runs.
 	MaxArtifactPathBytes = 256
+	// MaxNameBytes bounds a display name: a workflow, a job. It is a label on a
+	// page, not a sentence.
+	MaxNameBytes = 80
+	// MaxDescriptionBytes bounds a display description. One sentence a reader can
+	// repeat is enough to say what a workflow is for.
+	MaxDescriptionBytes = 500
 	// DefaultTimeout applies to a step that does not set one. A hung step must not
 	// hold a runner forever.
 	DefaultTimeout = 10 * time.Minute
@@ -99,8 +105,14 @@ type Artifact struct {
 }
 
 type Job struct {
-	ID    string
-	Steps []Step
+	ID string
+	// Name is the display name from `name:`, or the job ID when the job does not
+	// declare one. The ID stays the key a run and a command line use; this is what
+	// a reader sees.
+	Name string
+	// Description is an optional one-line summary of what the job does.
+	Description string
+	Steps       []Step
 	// Labels are the runner labels this job requires (`runs-on`). Empty means any
 	// runner: a workflow that says nothing about where it runs keeps the behaviour it
 	// had before targeting existed. A job is only leased to a runner carrying every
@@ -138,6 +150,12 @@ type Pages struct {
 
 type Workflow struct {
 	Path string
+	// Name is the display name from `name:`, or the workflow file's base name when
+	// it does not declare one. The path stays the identity; this is what a reader
+	// sees.
+	Name string
+	// Description is an optional one-line summary of what the workflow is for.
+	Description string
 	// BlobSHA identifies the exact file contents queued for a run, so a workflow
 	// edited after enqueue cannot change what an already-queued job executes.
 	BlobSHA  string
@@ -193,13 +211,15 @@ type rawPages struct {
 }
 
 type rawJob struct {
-	Steps     []rawStep         `yaml:"steps"`
-	RunsOn    rawLabels         `yaml:"runs-on"`
-	Image     string            `yaml:"image"`
-	ImageFile string            `yaml:"image-file"`
-	Artifacts []rawArtifact     `yaml:"artifacts"`
-	Pages     *rawPages         `yaml:"pages"`
-	Env       map[string]string `yaml:"env"`
+	Name        string            `yaml:"name"`
+	Description string            `yaml:"description"`
+	Steps       []rawStep         `yaml:"steps"`
+	RunsOn      rawLabels         `yaml:"runs-on"`
+	Image       string            `yaml:"image"`
+	ImageFile   string            `yaml:"image-file"`
+	Artifacts   []rawArtifact     `yaml:"artifacts"`
+	Pages       *rawPages         `yaml:"pages"`
+	Env         map[string]string `yaml:"env"`
 }
 
 // rawLabels accepts both spellings of runs-on, because both are the obvious way to
@@ -230,8 +250,10 @@ func (l *rawLabels) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type rawWorkflow struct {
-	Version int `yaml:"version"`
-	On      struct {
+	Version     int    `yaml:"version"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	On          struct {
 		Push struct {
 			// Pointers, so "absent" and "empty" stay different: a workflow with tags
 			// and no branches runs only on tags, while one with neither runs on every
@@ -274,6 +296,20 @@ func Parse(file string, content string) (*Workflow, []string) {
 	}
 
 	wf := &Workflow{Path: file, Version: rw.Version}
+	if name, problem := displayText("name", rw.Name, MaxNameBytes); problem != "" {
+		bad("%s", problem)
+	} else if name != "" {
+		wf.Name = name
+	} else {
+		// A workflow whose file does not declare a name is still called something:
+		// the file's base name is the identity the path already gives it.
+		wf.Name = workflowStem(file)
+	}
+	if desc, problem := displayText("description", rw.Description, MaxDescriptionBytes); problem != "" {
+		bad("%s", problem)
+	} else {
+		wf.Description = desc
+	}
 	switch {
 	case rw.On.Push.Branches != nil:
 		wf.Branches = *rw.On.Push.Branches
@@ -325,7 +361,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 		if len(jr.Steps) > MaxSteps {
 			bad("jobs.%s: %d steps, limit %d", id, len(jr.Steps), MaxSteps)
 		}
-		job := Job{ID: id}
+		job := Job{ID: id, Name: id}
+		if name, problem := displayText("jobs."+id+".name", jr.Name, MaxNameBytes); problem != "" {
+			bad("%s", problem)
+		} else if name != "" {
+			job.Name = name
+		}
+		if desc, problem := displayText("jobs."+id+".description", jr.Description, MaxDescriptionBytes); problem != "" {
+			bad("%s", problem)
+		} else {
+			job.Description = desc
+		}
 		// Every job names the environment it runs in. Either a registry image or a
 		// definition under .vole/images; one or the other, never both and never
 		// neither. The definition content is resolved in CheckWithImages, where the
@@ -598,6 +644,34 @@ func tidyYAMLError(err error) string {
 	}
 	msg = strings.ReplaceAll(msg, "yaml: ", "")
 	return strings.TrimSpace(msg)
+}
+
+// displayText trims a display name or description and reports why it cannot be
+// shown on a page. An absent value is not a problem: the caller supplies the
+// default, such as the job ID.
+func displayText(where, value string, max int) (text, problem string) {
+	text = strings.TrimSpace(value)
+	switch {
+	case text == "":
+		return "", ""
+	case len(text) > max:
+		return "", fmt.Sprintf("%s: %d bytes, limit %d", where, len(text), max)
+	case strings.ContainsFunc(text, func(r rune) bool {
+		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+	}):
+		return "", fmt.Sprintf("%s: must be one line of text", where)
+	}
+	return text, ""
+}
+
+// workflowStem is the display name a workflow gets when it declares none: the
+// file's base name without its .yaml or .yml extension.
+func workflowStem(file string) string {
+	base := file
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
+		base = base[i+1:]
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(base, ".yaml"), ".yml")
 }
 
 func firstLine(s string) string {

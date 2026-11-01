@@ -3,14 +3,16 @@
 {{template "repohead" (nav .Page "runs")}}
 <div class="page-head">
   <div class="page-head-main">
-    <h1>Run · {{.Run.Job}}</h1>
+    <h1>Run · {{.Run.JobTitle}}</h1>
     <p class="page-sub">
       <span class="status {{.Run.Status}}">{{.Run.Status}}</span>
-      · {{.Run.Workflow}}
+      · {{.Run.WorkflowTitle}}
       · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}}
       at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
       · attempt {{.Run.Attempts}}
     </p>
+    {{if .Run.JobDescription}}<p class="page-sub">{{.Run.JobDescription}}</p>{{end}}
+    {{if and .Run.WorkflowDescription (ne .Run.WorkflowDescription .Run.JobDescription)}}<p class="page-sub">{{.Run.WorkflowDescription}}</p>{{end}}
   </div>
   {{if or .CanCancel .CanRerun}}
   <div class="page-head-actions">

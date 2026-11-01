@@ -231,9 +231,9 @@
         <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
           <span class="side-run-top">
             <span class="status {{.Status}}">{{.Status}}</span>
-            <span class="side-subject">{{.Job}}</span>
+            <span class="side-subject">{{.JobTitle}}</span>
           </span>
-          <span class="side-meta"><span>{{.Workflow}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
+          <span class="side-meta"><span>{{.WorkflowTitle}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
         </a>
         {{end}}
       </div>
@@ -262,9 +262,9 @@
         <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
           <span class="side-run-top">
             <span class="status {{.Status}}">{{.Status}}</span>
-            <span class="side-subject">{{.Job}}</span>
+            <span class="side-subject">{{.JobTitle}}</span>
           </span>
-          <span class="side-meta"><span>{{.Workflow}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
+          <span class="side-meta"><span>{{.WorkflowTitle}}</span><span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
         </a>
         {{end}}
       </div>

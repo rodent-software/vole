@@ -12,20 +12,24 @@ import (
 )
 
 type workflowJobView struct {
-	ID        string
-	Labels    []string
-	Image     string
-	Steps     int
-	Artifacts int
-	Pages     bool
-	Last      *runs.Run
+	ID          string
+	Name        string
+	Description string
+	Labels      []string
+	Image       string
+	Steps       int
+	Artifacts   int
+	Pages       bool
+	Last        *runs.Run
 }
 
 type workflowView struct {
-	Path     string
-	Branches []string
-	Tags     []string
-	Jobs     []workflowJobView
+	Path        string
+	Name        string
+	Description string
+	Branches    []string
+	Tags        []string
+	Jobs        []workflowJobView
 }
 
 func (w *Web) WorkflowsPage(rw http.ResponseWriter, r *http.Request) {
@@ -50,14 +54,18 @@ func (w *Web) WorkflowsPage(rw http.ResponseWriter, r *http.Request) {
 
 	views := make([]workflowView, 0, len(workflows))
 	for _, wf := range workflows {
-		view := workflowView{Path: wf.Path, Branches: wf.Branches, Tags: wf.Tags}
+		view := workflowView{
+			Path: wf.Path, Name: wf.Name, Description: wf.Description,
+			Branches: wf.Branches, Tags: wf.Tags,
+		}
 		for _, job := range wf.Jobs {
 			image := job.Image
 			if job.ImageFile != "" {
 				image = "file:" + job.ImageFile
 			}
 			view.Jobs = append(view.Jobs, workflowJobView{
-				ID: job.ID, Labels: job.Labels, Image: image,
+				ID: job.ID, Name: job.Name, Description: job.Description,
+				Labels: job.Labels, Image: image,
 				Steps: len(job.Steps), Artifacts: len(job.Artifacts),
 				Pages: job.Pages != nil,
 				Last:  latest[wf.Path+"\x00"+job.ID],

@@ -296,7 +296,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		CanCancel   bool
 		CanRerun    bool
 	}{
-		Page:        w.page(r, m.Name+" · run "+run.Job),
+		Page:        w.page(r, m.Name+" · run "+run.JobTitle()),
 		Name:        m.Name,
 		Run:         run,
 		Steps:       runSteps(run, rec, m.Name),

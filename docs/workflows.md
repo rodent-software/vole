@@ -4,7 +4,8 @@ A workflow describes what CI runs: which branches and tags trigger it, which
 steps each job executes, and what it publishes. Machines and execution belong to
 [runners](runner.md); this page is about the repository side.
 
-For every field, limit, and default, see the [Workflow reference](reference/workflow-reference.md).
+For every field, limit, and default, see the [Workflow reference](reference/workflow-reference.md),
+including [what a workflow cannot express](reference/workflow-reference.md#what-a-workflow-cannot-express).
 
 ## Add a workflow
 
@@ -13,11 +14,14 @@ checks it before accepting the push, so a broken workflow is rejected early.
 
 ```yaml
 version: 1
+name: Verify main
+description: Build, test and lint every push to main.
 on:
   push:
     branches: [main]
 jobs:
   build:
+    name: Build and test
     runs-on: [linux, arm64]  # only a runner with both labels takes this job
     image: golang:1.27-bookworm
     steps:
@@ -31,6 +35,12 @@ jobs:
       path: site/            # publish this directory as the repository's site
 ```
 
+`name` and `description` say what the workflow is for; the file path stays its
+identity. When `name` is absent, the workflows page shows the file's base name
+(`verify.yaml` becomes `verify`). A job's `name` is shown in place of its ID on the
+workflows and run pages. These fields are display metadata: they do not change
+what runs, and two workflows may share a name.
+
 Every job must name the environment it runs in, with exactly one of `image:` or
 `image-file:`. A workflow that names neither fails the push that introduced it.
 See [Images](#images) for the two forms.
@@ -41,6 +51,11 @@ Triggers work like this:
 - `on.push.tags` limits it to tag pushes.
 - A workflow with neither runs on every branch.
 - A workflow that names `tags:` runs only on tags.
+
+A push queues each job in the workflow as its own run. Jobs are independent and
+unordered in CI: one job cannot wait for another, read its files, or consume its
+result. The order in the file matters only to a local `vole workflow run`, which
+executes the selected jobs in that order.
 
 `runs-on` asks for a runner with every label in the list. A job with no `runs-on`
 can run anywhere. See [Runners § Start a runner](runner.md#start-a-runner) for what the
@@ -205,7 +220,8 @@ A local run still ignores `on.push` filters and `runs-on`, publishes no artifact
 and deploys no site. It sets `CI=true` and `VOLE_CI=1`, gives each step its
 declared timeout, and reads no standard input. Jobs run in declaration order and
 share the working tree, so a later job sees files an earlier one wrote; a pushed
-run starts each job from a clean checkout.
+run queues each job separately, starts it from a clean checkout, and has no
+ordering between jobs.
 
 ## Artifacts
 
