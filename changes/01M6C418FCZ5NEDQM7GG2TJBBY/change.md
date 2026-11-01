@@ -1,11 +1,15 @@
 ---
 title: "Add event, schedule and manual workflow triggers"
-state: open
+state: merged
 author: keenan
 base: main
 head: eb07ff5696e0d83201215966e3ea1e6a24467581
 head_ref: ci/workflow-triggers
 created: 2026-11-01T17:55:35Z
+merged_base: 1cde8b9ea2ba1483beb90f19cde0f58aede2a661
+merged_head: eb07ff5696e0d83201215966e3ea1e6a24467581
+merged_by: keenan
+merged_at: 2026-11-01T18:09:41Z
 ---
 ## Why
 
