@@ -57,10 +57,16 @@ func fenceMarker(line string) string {
 	return ""
 }
 
-// collectMentions scans one line that is not inside a fenced block. Inline code is
-// skipped by counting a backtick run and jumping to the matching run. An unmatched
-// backtick is literal Markdown, so the rest of the line is still scanned.
-func collectMentions(line string, seen map[string]bool, out *[]string) {
+// EachMention calls fn once for every mention on one line of prose: start is the
+// byte offset of the '@', end the offset just past the account name, and name the
+// lowercased account the text addresses. fn returns false to stop the scan.
+//
+// It is the one scanner: Mentions collects names for an event payload with it, and
+// the web renderer links the same spans, so a name a workflow responds to is the
+// name the page turns into a link. Scanning a line rather than a rendered
+// document is deliberate — the offline form of escape and inline code is still
+// visible there.
+func EachMention(line string, fn func(start, end int, name string) bool) {
 	for i := 0; i < len(line); {
 		switch line[i] {
 		case '`':
@@ -96,15 +102,27 @@ func collectMentions(line string, seen map[string]bool, out *[]string) {
 			i = end
 			continue
 		}
-		if !seen[name] {
-			if len(*out) >= MaxMentions {
-				return
-			}
-			seen[name] = true
-			*out = append(*out, name)
+		if !fn(i, end, name) {
+			return
 		}
 		i = end
 	}
+}
+
+// collectMentions scans one line that is not inside a fenced block, keeping the
+// first MaxMentions distinct names.
+func collectMentions(line string, seen map[string]bool, out *[]string) {
+	EachMention(line, func(_, _ int, name string) bool {
+		if seen[name] {
+			return true
+		}
+		if len(*out) >= MaxMentions {
+			return false
+		}
+		seen[name] = true
+		*out = append(*out, name)
+		return true
+	})
 }
 
 func backtickRun(s string) int {

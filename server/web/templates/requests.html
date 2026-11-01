@@ -49,7 +49,7 @@
       <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{.CommentCount}} comment(s)</span></div>
     </td>
     <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
-    <td class="muted nowrap">{{who .Author}}</td>
+    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
     <td class="muted">{{.Current}}/{{$.Required}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>
@@ -362,10 +362,10 @@
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
       · <span class="sha">{{num .Number}}</span>
-      · by {{who .Request.Author}} {{since .Request.Created.Unix}}
+      · by {{template "userlink" (user .Request.Author)}} {{since .Request.Created.Unix}}
       {{if eq .Request.State "merged"}}
       · merged into <code>{{.Request.Base}}</code> at <span class="sha">{{short .Request.MergedHead}}</span>
-      by {{who .Request.MergedBy}} {{since .Request.MergedAt.Unix}}
+      by {{template "userlink" (user .Request.MergedBy)}} {{since .Request.MergedAt.Unix}}
       {{end}}
     </p>
   </div>
@@ -438,8 +438,9 @@
   <div class="thread-main">
     <article class="comment">
       <header class="comment-head">
-        <span class="avatar c{{tone .Request.Author}}" aria-hidden="true">{{initial (who .Request.Author)}}</span>
-        <span class="comment-author">{{who .Request.Author}}</span>
+        {{$u := user .Request.Author}}
+        {{template "useravatar" $u}}
+        <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Request.Created.Unix}}</span>
       </header>
       <div class="comment-body md">

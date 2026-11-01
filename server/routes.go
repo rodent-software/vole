@@ -44,6 +44,14 @@ func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
 	mux.HandleFunc("GET /activity", w.InstanceActivity)
+	// Accounts are public on this instance: the directory lists everybody, and a
+	// profile answers for any name in it. Their activity is not public — every
+	// count on those pages follows the same read rule as the repository it came
+	// from — so these are ordinary global reads, not an admin surface. The
+	// directory answers both spellings so `/u` does not redirect to `/u/`.
+	mux.HandleFunc("GET /u", w.PeoplePage)
+	mux.HandleFunc("GET /u/{$}", w.PeoplePage)
+	mux.HandleFunc("GET /u/{name}", w.ProfilePage)
 	mux.HandleFunc("GET /search/palette", w.SearchPalette)
 	mux.HandleFunc("GET /status", w.StatusPage)
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {

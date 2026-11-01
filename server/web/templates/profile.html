@@ -1,0 +1,91 @@
+{{define "profile"}}
+{{template "header" .}}
+<div class="page-head profile-head">
+  <div class="page-head-main">
+    <p class="profile-back"><a href="/u">← All people</a></p>
+    <div class="profile-who">
+      <span class="avatar avatar-lg c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
+      <div>
+        <h1>{{.Name}}</h1>
+        <p class="page-sub">Issues, changes, and reviews from {{.Name}}.{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
+        <p class="muted profile-joined">Joined {{.Joined.Format "January 2006"}}{{if and .ShowRole (ne .Role "none")}} · {{.Role}}{{end}}</p>
+      </div>
+    </div>
+  </div>
+  <div class="page-head-actions">
+    <button class="secondary" type="button" data-copy="@{{.Name}}" title="Copy a mention of {{.Name}}" aria-label="Copy a mention of {{.Name}}">{{icon "copy"}}Mention</button>
+  </div>
+</div>
+
+{{if .Repos}}
+<div class="stat-grid">
+  <a class="stat" href="/u/{{.Name}}?type=issues">
+    <span class="stat-num">{{.Stats.Issues}}</span>
+    <span class="stat-label">Issues opened</span>
+  </a>
+  <a class="stat" href="/u/{{.Name}}?type=changes">
+    <span class="stat-num">{{.Stats.Changes}}</span>
+    <span class="stat-label">Changes opened</span>
+  </a>
+  <a class="stat" href="/u/{{.Name}}?type=reviews">
+    <span class="stat-num">{{.Stats.Reviews}}</span>
+    <span class="stat-label">Changes reviewed</span>
+  </a>
+  <a class="stat" href="/u/{{.Name}}?type=comments">
+    <span class="stat-num">{{.Stats.Comments}}</span>
+    <span class="stat-label">Comments</span>
+  </a>
+</div>
+<p class="muted profile-scope">Counted across the repositories you can read.</p>
+{{end}}
+
+{{if .Repos}}
+<section class="profile-repos">
+  <div class="section-head"><h2>Repositories</h2></div>
+  <div class="repo-grid">
+    {{range .Repos}}
+    <article class="repo-card profile-repo">
+      <h3><a href="/r/{{.Name}}">{{.Name}}</a></h3>
+      <p class="profile-repo-meta">
+        {{if .Issues}}<span>{{.Issues}} {{if eq .Issues 1}}issue{{else}}issues{{end}}</span>{{end}}
+        {{if .Changes}}<span>{{.Changes}} {{if eq .Changes 1}}change{{else}}changes{{end}}</span>{{end}}
+        {{if .Reviews}}<span>{{.Reviews}} {{if eq .Reviews 1}}review{{else}}reviews{{end}}</span>{{end}}
+        {{if .Comments}}<span>{{.Comments}} {{if eq .Comments 1}}comment{{else}}comments{{end}}</span>{{end}}
+      </p>
+    </article>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+<section class="profile-activity">
+  <div class="section-head"><h2>Activity</h2></div>
+  <div class="chips">
+    <a class="chip{{if eq .Type ""}} active{{end}}" href="/u/{{.Name}}">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Type "issues"}} active{{end}}" href="/u/{{.Name}}?type=issues">{{icon "circle-dot"}}Issues</a>
+    <a class="chip{{if eq .Type "changes"}} active{{end}}" href="/u/{{.Name}}?type=changes">{{icon "git-pull-request"}}Changes</a>
+    <a class="chip{{if eq .Type "reviews"}} active{{end}}" href="/u/{{.Name}}?type=reviews">{{icon "check"}}Reviews</a>
+    <a class="chip{{if eq .Type "comments"}} active{{end}}" href="/u/{{.Name}}?type=comments">{{icon "message-square"}}Comments</a>
+  </div>
+
+  {{if .Events}}
+  {{template "activity_events" .}}
+  {{template "pager" .Pager}}
+  {{else if .Repos}}
+  <div class="empty-state">
+    <p>Nothing of this kind yet.</p>
+    <p class="muted">Choose another filter, or open a repository above.</p>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p>Nothing to show yet.</p>
+    {{if .Active}}
+    <p class="muted">When {{.Name}} opens an issue or comments on one, it appears here.</p>
+    {{else}}
+    <p class="muted">Their work was in repositories you cannot read, or they never wrote here.</p>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{template "footer" .}}
+{{end}}

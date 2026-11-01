@@ -143,6 +143,10 @@ vole issue new --title "the docs page is blank" \
   the change request that holds the number. `#<ulid>` links by id and is the form
   that keeps working if history is ever rewritten. Commits that mention an id are
   shown as backlinks on the issue page.
+- Writing `@name` links to that account's profile. It is the same syntax a
+  workflow's `mentioned` filter matches, so the page and a job agree about who was
+  addressed. Code samples are skipped, and a name that is not an account stays
+  text.
 - An assignee must be a valid account name: lowercase letters, digits, `-`, and
   `_`. The name is stored as written because account names are never reused. A
   value that is not an account name cannot be an assignee.

@@ -1,0 +1,71 @@
+{{define "people"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>People</h1>
+    <p class="page-sub">Everyone with an account here, and what they have been working on.</p>
+  </div>
+</div>
+
+<form class="filters" method="get" action="/u">
+  <div class="filters-search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Find a name" aria-label="Find a name" autocomplete="off">
+    <button class="secondary" type="submit">{{icon "search"}}Search</button>
+  </div>
+  {{if .Query}}<div class="filters-search"><a class="button secondary" href="/u">{{icon "x"}}Clear</a></div>{{end}}
+</form>
+
+{{if .Query}}<p class="muted">{{.Total}} {{if eq .Total 1}}person matches{{else}}people match{{end}} “{{.Query}}”.</p>{{end}}
+
+{{if or .Rows .Retired}}
+<p class="muted">Counts only include repositories you can read.</p>
+{{end}}
+
+{{if .Rows}}
+<ul class="people-list">
+  {{range .Rows}}
+  <li class="people-row">
+    <a class="avatar c{{tone .Name}}" href="/u/{{.Name}}" tabindex="-1" aria-hidden="true">{{initial .Name}}</a>
+    <div class="people-body">
+      <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
+      <span class="people-summary">{{if .Summary.Repos}}{{.Summary.Repos}} {{if eq .Summary.Repos 1}}repository{{else}}repositories{{end}}{{if .Summary.Issues}} · {{.Summary.Issues}} {{if eq .Summary.Issues 1}}issue{{else}}issues{{end}}{{end}}{{if .Summary.Changes}} · {{.Summary.Changes}} {{if eq .Summary.Changes 1}}change{{else}}changes{{end}}{{end}}{{if .Summary.Reviews}} · {{.Summary.Reviews}} {{if eq .Summary.Reviews 1}}review{{else}}reviews{{end}}{{end}}{{else}}Nothing you can see yet{{end}}</span>
+    </div>
+    {{if and $.InstanceAdmin (ne .Role "none")}}<span class="label">{{.Role}}</span>{{end}}
+    <span class="muted people-joined">joined {{.Joined.Format "Jan 2006"}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{if .Retired}}
+<div class="section-head"><h2>No longer active</h2></div>
+<ul class="people-list people-retired">
+  {{range .Retired}}
+  <li class="people-row">
+    <span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
+    <div class="people-body">
+      <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
+      <span class="people-summary">This account is no longer active; its history is kept.</span>
+    </div>
+    <span class="muted people-joined">joined {{.Joined.Format "Jan 2006"}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{if not (or .Rows .Retired)}}
+<div class="empty-state">
+  {{if .Filtered}}
+  <p>No one matches “{{.Query}}”.</p>
+  <p class="muted">Search looks at account names only.</p>
+  <p><a class="button secondary" href="/u">{{icon "x"}}Clear the search</a></p>
+  {{else}}
+  <p>No accounts yet.</p>
+  <p class="muted">An instance admin creates the first one.</p>
+  {{end}}
+</div>
+{{end}}
+
+{{template "pager" .Pager}}
+{{template "footer" .}}
+{{end}}

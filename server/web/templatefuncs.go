@@ -44,9 +44,11 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"pathurl":  pathURL,
 		"urlquery": url.QueryEscape,
 
-		// Chrome. `who` renders an account name, `nav` is the repository header's
-		// data, `icon`/`fileicon`/`fileclass` choose inline SVG and its colour.
+		// Chrome. `who` renders an account name, `user` is the same name with the
+		// profile it belongs to, `nav` is the repository header's data,
+		// `icon`/`fileicon`/`fileclass` choose inline SVG and its colour.
 		"who":       w.who,
+		"user":      w.userRef,
 		"nav":       w.repoNav,
 		"icon":      icon,
 		"fileicon":  fileIcon,

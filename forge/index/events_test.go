@@ -238,9 +238,9 @@ func TestEventPageDoesNotSortHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	plan := func(repoIDs []string) string {
-		q, args := eventPageQuery(repoIDs, "", "", "", 50, 100)
-		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q, args...)
+	plan := func(repoIDs []string, q eventQuery) string {
+		query, args := eventPageQuery(repoIDs, q, 50, 100)
+		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,11 +256,16 @@ func TestEventPageDoesNotSortHistory(t *testing.T) {
 		}
 		return b.String()
 	}
-	if got := plan([]string{"r1"}); !strings.Contains(got, "events_repo") || strings.Contains(got, "TEMP B-TREE") {
+	if got := plan([]string{"r1"}, eventQuery{}); !strings.Contains(got, "events_repo") || strings.Contains(got, "TEMP B-TREE") {
 		t.Fatalf("one repository does not page by index:\n%s", got)
 	}
-	if got := plan([]string{"r1", "r2"}); !strings.Contains(got, "events_time") || strings.Contains(got, "TEMP B-TREE") {
+	if got := plan([]string{"r1", "r2"}, eventQuery{}); !strings.Contains(got, "events_time") || strings.Contains(got, "TEMP B-TREE") {
 		t.Fatalf("several repositories do not page by time index:\n%s", got)
+	}
+	// A profile is one account's rows, whatever the viewer can read: without the
+	// actor index that becomes a scan of every visible repository's history.
+	if got := plan([]string{"r1", "r2"}, eventQuery{actor: "ada"}); !strings.Contains(got, "events_actor") || strings.Contains(got, "TEMP B-TREE") {
+		t.Fatalf("a profile does not page by actor index:\n%s", got)
 	}
 }
 

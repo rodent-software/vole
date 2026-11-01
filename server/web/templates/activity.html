@@ -70,7 +70,7 @@
     <div class="activity-body">
       <a class="activity-title" href="{{.URL}}">{{.Title}}</a>
       <div class="activity-meta">
-        {{if .Repo}}<a href="/r/{{.Repo}}">{{.Repo}}</a> · {{end}}{{if .Actor}}{{.Actor}} · {{end}}{{.Detail}} · {{since .Time.Unix}}
+        {{if .Repo}}<a href="/r/{{.Repo}}">{{.Repo}}</a> · {{end}}{{if .Actor}}{{if .ActorName}}{{template "userlink" (user .ActorName)}}{{else}}{{.Actor}}{{end}} · {{end}}{{.Detail}} · {{since .Time.Unix}}
       </div>
     </div>
   </article>

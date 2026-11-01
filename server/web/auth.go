@@ -431,7 +431,10 @@ func (w *Web) page(r *http.Request, title string) Page {
 		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountName)
 	}
 	if w.Repos != nil {
-		if name := r.PathValue("name"); name != "" {
+		// `{name}` is a repository only under /r/. A profile (/u/{name}) and the
+		// admin account page (/users/{name}) use the same path variable for an
+		// account, and neither should cost a failed repository lookup.
+		if name := r.PathValue("name"); name != "" && strings.HasPrefix(r.URL.Path, "/r/") {
 			p.RepoName = name
 			if m, err := w.repo(p.memo, name); err == nil {
 				p.CloneURL = w.cloneURL(r, name)

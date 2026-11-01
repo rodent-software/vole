@@ -292,7 +292,11 @@ CREATE INDEX IF NOT EXISTS events_repo ON events(repo_id, at DESC, id DESC);
 -- The instance feed orders across repositories; this index lets SQLite scan in
 -- time order and filter by repository rather than sorting every visible event.
 CREATE INDEX IF NOT EXISTS events_time ON events(at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS events_entity ON events(repo_id, entity_id);`); err != nil {
+CREATE INDEX IF NOT EXISTS events_entity ON events(repo_id, entity_id);
+-- A profile reads one account's events across the repositories the viewer can
+-- read. Without this the page would scan every repository's history and filter,
+-- which is the cost the (repository, time) index exists to avoid.
+CREATE INDEX IF NOT EXISTS events_actor ON events(actor, at DESC, id DESC);`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -328,7 +332,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 10
+const schemaVersion = 11
 
 func (s *Store) migrate() error {
 	var v int

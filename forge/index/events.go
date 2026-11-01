@@ -289,41 +289,72 @@ func replaceTagRows(tx execer, repoID string, tags []git.Tag) error {
 	return nil
 }
 
-// eventFilter is the WHERE clause the count and the page share. Kind is the
-// event kind (issue, change, release); the empty kind is the whole feed.
-func eventFilter(repoIDs []string, kind, actor, assignee string) (string, []any) {
+// eventQuery is the set of narrowings the feed, a profile and the directory
+// share. kind is the event kind (issue, change, release); typ is what happened
+// (open, comment, approval, state, release). Either may be empty.
+type eventQuery struct {
+	kind     string
+	typ      string
+	actor    string
+	assignee string
+	// notKind excludes one kind. A profile uses it to leave releases out: a
+	// release event names the tag's tagger, which is a Git identity and not the
+	// credential that proves an account, so it is not somebody's work here.
+	notKind string
+}
+
+// where is the WHERE clause the count and the page share.
+func (q eventQuery) where(repoIDs []string) (string, []any) {
 	conds := []string{`repo_id IN (` + questionMarks(len(repoIDs)) + `)`}
-	args := make([]any, 0, len(repoIDs)+2)
+	args := make([]any, 0, len(repoIDs)+3)
 	for _, id := range repoIDs {
 		args = append(args, id)
 	}
-	if kind != "" {
+	if q.kind != "" {
 		conds = append(conds, `kind = ?`)
-		args = append(args, kind)
+		args = append(args, q.kind)
 	}
-	if actor != "" {
+	if q.typ != "" {
+		conds = append(conds, `type = ?`)
+		args = append(args, q.typ)
+	}
+	if q.notKind != "" {
+		conds = append(conds, `kind != ?`)
+		args = append(args, q.notKind)
+	}
+	if q.actor != "" {
 		conds = append(conds, `actor = ?`)
-		args = append(args, actor)
+		args = append(args, q.actor)
 	}
-	if assignee != "" {
+	if q.assignee != "" {
 		// Only issue events carry assignees. The column is a \x1f-joined list;
 		// char(31) keeps the delimiter out of the query text.
 		conds = append(conds,
 			`kind = 'issue'`,
 			`instr(char(31)||assignees||char(31), char(31)||?||char(31)) > 0`)
-		args = append(args, assignee)
+		args = append(args, q.assignee)
 	}
 	return strings.Join(conds, " AND "), args
+}
+
+// unfiltered reports whether the query is the whole feed, which is the one case
+// a stored per-repository count can answer.
+func (q eventQuery) unfiltered() bool {
+	return q.kind == "" && q.typ == "" && q.actor == "" && q.assignee == "" && q.notKind == ""
 }
 
 // EventCount is how many events the filters select. The unfiltered total is the
 // stored per-repository count, so a pager does not count a large repository's
 // history on every page; a filtered total is an index scan without the sort.
 func (s *Store) EventCount(repoIDs []string, kind, actor, assignee string) (int, error) {
+	return s.countEvents(repoIDs, eventQuery{kind: kind, actor: actor, assignee: assignee})
+}
+
+func (s *Store) countEvents(repoIDs []string, q eventQuery) (int, error) {
 	if len(repoIDs) == 0 {
 		return 0, nil
 	}
-	if kind == "" && actor == "" && assignee == "" {
+	if q.unfiltered() {
 		args := make([]any, 0, len(repoIDs))
 		for _, id := range repoIDs {
 			args = append(args, id)
@@ -334,7 +365,7 @@ func (s *Store) EventCount(repoIDs []string, kind, actor, assignee string) (int,
 			args...).Scan(&n)
 		return n, err
 	}
-	where, args := eventFilter(repoIDs, kind, actor, assignee)
+	where, args := q.where(repoIDs)
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE `+where, args...).Scan(&n)
 	return n, err
@@ -346,17 +377,20 @@ const eventColumns = `repo_id, id, kind, type, at, actor, title, assignees,
 
 // eventPageQuery builds the query for one page.
 //
-// One repository is a single range of the (repository, time) index. Several
-// repositories walk the global time index in order and filter by repository: the
-// page stops after offset+limit matches, and no sort is involved. Sorting every
-// visible repository's history to find the page is exactly what this table
-// exists to avoid; a narrow visible set scans proportionally more index rows,
-// which is the bounded alternative.
-func eventPageQuery(repoIDs []string, kind, actor, assignee string, limit, offset int) (string, []any) {
-	where, args := eventFilter(repoIDs, kind, actor, assignee)
+// The index narrows first. One repository is a range of the (repository, time)
+// index; one account is a range of the actor index, which is what makes a profile
+// a read of that person's rows rather than a scan of everything they can see; a
+// whole-instance feed walks the global time index. In every case the page stops
+// after offset+limit matches, so no query sorts a repository's history.
+func eventPageQuery(repoIDs []string, q eventQuery, limit, offset int) (string, []any) {
+	where, args := q.where(repoIDs)
 	args = append(args, limit, offset)
-	if len(repoIDs) == 1 {
+	switch {
+	case len(repoIDs) == 1 && q.actor == "":
 		return `SELECT ` + eventColumns + ` FROM events WHERE ` + where +
+			` ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, args
+	case q.actor != "":
+		return `SELECT ` + eventColumns + ` FROM events INDEXED BY events_actor WHERE ` + where +
 			` ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, args
 	}
 	return `SELECT ` + eventColumns + ` FROM events INDEXED BY events_time WHERE ` + where +
@@ -365,11 +399,28 @@ func eventPageQuery(repoIDs []string, kind, actor, assignee string, limit, offse
 
 // Events reads one page of the feed, newest first.
 func (s *Store) Events(repoIDs []string, kind, actor, assignee string, limit, offset int) ([]EventRow, error) {
+	return s.eventPage(repoIDs, eventQuery{kind: kind, actor: actor, assignee: assignee}, limit, offset)
+}
+
+// ActorEvents reads one page of one account's events, optionally narrowed to a
+// kind and a type. A profile asks for "alice's reviews" by naming the approval
+// type; the repositories are the ones the viewer can read, so the page never
+// counts a repository they cannot open. Releases are left out: see eventQuery.
+func (s *Store) ActorEvents(repoIDs []string, kind, typ, actor string, limit, offset int) ([]EventRow, error) {
+	return s.eventPage(repoIDs, eventQuery{kind: kind, typ: typ, actor: actor, notKind: "release"}, limit, offset)
+}
+
+// ActorEventCount is the total ActorEvents pages through.
+func (s *Store) ActorEventCount(repoIDs []string, kind, typ, actor string) (int, error) {
+	return s.countEvents(repoIDs, eventQuery{kind: kind, typ: typ, actor: actor, notKind: "release"})
+}
+
+func (s *Store) eventPage(repoIDs []string, q eventQuery, limit, offset int) ([]EventRow, error) {
 	if len(repoIDs) == 0 || limit <= 0 {
 		return nil, nil
 	}
-	q, args := eventPageQuery(repoIDs, kind, actor, assignee, limit, offset)
-	rows, err := s.db.Query(q, args...)
+	query, args := eventPageQuery(repoIDs, q, limit, offset)
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

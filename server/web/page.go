@@ -7,6 +7,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/rodent-software/vole/forge/access"
@@ -43,6 +44,10 @@ type Page struct {
 	// InstanceAdmin reports whether the viewer may use the instance-wide admin
 	// surface. The global bar uses it to show Admin.
 	InstanceAdmin bool
+	// NoIndex asks a crawler to leave the page out of an index. The account
+	// directory and a profile are public on purpose, but a scraped roster is not
+	// what "public" has to mean.
+	NoIndex bool
 	// Query is the repository search on the index page. Other pages leave it
 	// empty.
 	Query string
@@ -68,6 +73,8 @@ func pageSection(path string) string {
 		return "activity"
 	case path == "/users" || strings.HasPrefix(path, "/users/"):
 		return "users"
+	case path == "/u" || strings.HasPrefix(path, "/u/"):
+		return "people"
 	case strings.HasPrefix(path, "/account"):
 		return "account"
 	}
@@ -85,6 +92,34 @@ func (w *Web) who(name string) string {
 		return name
 	}
 	return a.Name
+}
+
+// userRef is an account name as a template should render it. Known is false for
+// a name that does not belong to an account, and the template then prints the
+// name without a link: a commit author who never registered is a string, not a
+// person, and a typo in a mention should not become a 404 somebody can click.
+//
+// Nothing is authorized by what this returns; the profile page applies the same
+// read rules as every other page.
+type userRef struct {
+	Name  string
+	Href  string
+	Known bool
+}
+
+func (w *Web) userRef(name string) userRef {
+	ref := userRef{Name: name}
+	if w.Ident == nil || name == "" {
+		return ref
+	}
+	a, err := w.Ident.Find(name)
+	if err != nil {
+		return ref
+	}
+	ref.Name = a.Name
+	ref.Href = "/u/" + url.PathEscape(a.Name)
+	ref.Known = true
+	return ref
 }
 
 // repoNav is the repository header's data: which repository, which tab is

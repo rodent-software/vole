@@ -2883,3 +2883,58 @@ textarea:focus-visible {
 .lang-dot.lang-sql { background: #e38c00; }
 .lang-dot.lang-image { background: #a074c4; }
 .lang-dot.lang-lock, .lang-dot.lang-build { background: var(--fg-muted); }
+
+/* ---------- profiles and the account directory ---------- */
+
+.profile-head { align-items: flex-start; }
+.profile-back { margin: 0 0 6px; font-size: calc(12.65px * var(--font-scale)); }
+.profile-who { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.profile-joined { margin: 4px 0 0; font-size: calc(12.65px * var(--font-scale)); }
+.profile-scope { margin: 8px 0 0; font-size: calc(12.65px * var(--font-scale)); }
+
+.avatar-lg { width: 52px; height: 52px; font-size: calc(22px * var(--font-scale)); }
+
+/* The four numbers a profile leads with. Each one is a link to the feed it
+   counts, so a number is a door rather than a dead end. */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 10px; margin: 18px 0 0; }
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 14px 16px;
+  color: var(--fg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.stat:hover { color: var(--fg); background: var(--bg-raised); border-color: var(--border-strong); text-decoration: none; }
+.stat-num { font-size: calc(24px * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-label { color: var(--fg-muted); font-size: calc(12.65px * var(--font-scale)); }
+
+.profile-repos, .profile-activity { margin-top: 26px; }
+.profile-repo { gap: 4px; }
+.profile-repo-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; color: var(--fg-muted); font-size: calc(12.65px * var(--font-scale)); }
+
+/* One row per account. A list rather than a table: a row says what someone has
+   been working on in a sentence, and a name is the only thing worth a column. */
+.people-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.people-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.people-row:last-child { border-bottom: 0; }
+.people-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.people-name { font-weight: 600; }
+.people-summary { color: var(--fg-muted); font-size: calc(12.65px * var(--font-scale)); }
+.people-joined { font-size: calc(12.65px * var(--font-scale)); white-space: nowrap; }
+.people-retired .people-name { color: var(--fg-muted); }
+.people-row .label { flex: 0 0 auto; }
+
+@media (max-width: 720px) {
+  .people-joined { display: none; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

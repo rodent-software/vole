@@ -28,6 +28,9 @@ func (w *Web) activityEventFromRow(row index.EventRow, repoName string, withRepo
 	case "release":
 		ev.Kind, ev.Icon, ev.Detail = "release", "tag", "released"
 		ev.Actor = row.Actor // the tagger identity, as the tag records it
+		// A tag's tagger is a Git identity, not the credential that proves an
+		// account, so it is shown as text and never linked to a profile.
+		ev.ActorName = ""
 		ev.URL = base + "/releases/" + row.EntityID
 		return ev
 	case "issue":

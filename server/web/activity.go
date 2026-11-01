@@ -209,7 +209,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 			for _, t := range tags {
 				events = append(events, activityEvent{
 					Kind: "release", Icon: "tag", Time: time.Unix(t.When, 0).UTC(),
-					Actor: t.Tagger, ActorName: t.Tagger, Title: t.Name, Detail: "released",
+					Actor: t.Tagger, Title: t.Name, Detail: "released",
 					URL: "/r/" + m.Name + "/releases/" + t.Name,
 				})
 			}

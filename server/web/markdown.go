@@ -18,6 +18,8 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
+
+	"github.com/rodent-software/vole/metadata"
 )
 
 var (
@@ -39,6 +41,12 @@ type treeDoc struct {
 	Repo string
 	Ref  string
 	Path string
+	// Mentions links @name to the account it addresses. It is set for the
+	// documents that address people — an issue, a comment, a change request, a
+	// release note — and left off for a README or a documentation file, where a
+	// name is an example rather than somebody being spoken to. The same bodies
+	// are the ones CI evaluates mentions in.
+	Mentions bool
 }
 
 // renderMarkdown converts untrusted commit content into HTML that is safe to put
@@ -47,9 +55,11 @@ type treeDoc struct {
 //
 // `#<ulid>` becomes a link to the issue. That is done on the markdown source
 // rather than on the HTML, and fenced code blocks are skipped so a reference
-// inside a code sample stays literal.
+// inside a code sample stays literal. `@name` becomes a link to the account's
+// profile on the same terms: the mention scanner CI uses decides what counts, so
+// the page and a workflow agree about who was addressed.
 func (w *Web) renderMarkdown(repoName, src string) template.HTML {
-	return w.renderTreeMarkdown(treeDoc{Repo: repoName}, src)
+	return w.renderTreeMarkdown(treeDoc{Repo: repoName, Mentions: true}, src)
 }
 
 // renderTreeMarkdown is renderMarkdown for a document that has a place in the
@@ -62,6 +72,9 @@ func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
 	source := []byte(src)
 	parsed := markdown.Parser().Parse(text.NewReader(source))
 	rewriteTreeLinks(parsed, doc)
+	if doc.Mentions {
+		w.linkMentions(parsed, source)
+	}
 	var buf bytes.Buffer
 	if err := markdown.Renderer().Render(&buf, source, parsed); err != nil {
 		return template.HTML(template.HTMLEscapeString(src))
@@ -186,4 +199,96 @@ func isMarkdown(path string) bool {
 		return true
 	}
 	return false
+}
+
+// linkMentions turns `@name` into a link to the account's profile. It works on
+// the parsed tree rather than on the source text so that everything goldmark
+// already understands stays correct: a mention inside inline code, a fenced
+// block, an image, or another link's label is left exactly as written, and a
+// backslash escape is still visible in the raw segment and therefore still
+// literal.
+//
+// Only names that belong to an account become links. A typo, or a name that
+// addresses nobody, stays text: a profile link that 404s is worse than a mention
+// that does not open anything.
+func (w *Web) linkMentions(doc ast.Node, source []byte) {
+	var nodes []*ast.Text
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		t, ok := n.(*ast.Text)
+		if !ok || t.IsRaw() || !mentionProse(n) {
+			return ast.WalkContinue, nil
+		}
+		nodes = append(nodes, t)
+		return ast.WalkContinue, nil
+	})
+	for _, node := range nodes {
+		w.linkMentionNode(node, source)
+	}
+}
+
+// mentionProse reports whether a text node is prose a mention may be linked in:
+// not the inside of code, a link, an autolink, or an image.
+func mentionProse(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.(type) {
+		case *ast.Link, *ast.AutoLink, *ast.Image, *ast.CodeSpan, *ast.CodeBlock, *ast.FencedCodeBlock:
+			return false
+		}
+	}
+	return true
+}
+
+// linkMentionNode rewrites one text node into prose and links. The spans come from
+// metadata.EachMention, which is the scanner the trigger server evaluates, so
+// what the page links and what wakes a workflow cannot drift apart.
+func (w *Web) linkMentionNode(node *ast.Text, source []byte) {
+	raw := node.Segment.Value(source)
+	type mention struct {
+		start, end int // byte offsets into raw, the '@' included
+		href       string
+	}
+	var found []mention
+	metadata.EachMention(string(raw), func(start, end int, name string) bool {
+		ref := w.userRef(name)
+		if !ref.Known {
+			return true
+		}
+		found = append(found, mention{start: start, end: end, href: ref.Href})
+		return true
+	})
+	if len(found) == 0 {
+		return
+	}
+
+	base := node.Segment.Start
+	var replacement []ast.Node
+	last := node.Segment.Start
+	for _, m := range found {
+		start, end := base+m.start, base+m.end
+		if start > last {
+			replacement = append(replacement, ast.NewTextSegment(text.NewSegment(last, start)))
+		}
+		link := ast.NewLink()
+		link.Destination = []byte(m.href)
+		link.AppendChild(link, ast.NewTextSegment(text.NewSegment(start, end)))
+		replacement = append(replacement, link)
+		last = end
+	}
+	if last < node.Segment.Stop {
+		replacement = append(replacement, ast.NewTextSegment(text.NewSegment(last, node.Segment.Stop)))
+	}
+	if len(replacement) == 0 {
+		return
+	}
+
+	parent := node.Parent()
+	parent.ReplaceChild(parent, node, replacement[0])
+	cursor := replacement[0]
+	for _, n := range replacement[1:] {
+		parent.InsertAfter(parent, cursor, n)
+		cursor = n
+	}
 }

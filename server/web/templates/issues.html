@@ -69,7 +69,7 @@
         {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a>{{end}}
       </div>
     </td>
-    <td class="muted nowrap">{{who .Author}}</td>
+    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
     <td class="muted">{{.Comments}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>
@@ -149,7 +149,7 @@
     <p class="page-sub">
       <span class="state {{.Issue.State}}">{{.Issue.State}}</span>
       · <span class="sha">{{num .Number}}</span>
-      · opened by {{who .Issue.Author}} {{since .Issue.Created.Unix}}
+      · opened by {{template "userlink" (user .Issue.Author)}} {{since .Issue.Created.Unix}}
     </p>
   </div>
   {{if .CanClose}}
@@ -167,8 +167,9 @@
   <div class="thread-main">
     <article class="comment">
       <header class="comment-head">
-        <span class="avatar c{{tone .Issue.Author}}" aria-hidden="true">{{initial (who .Issue.Author)}}</span>
-        <span class="comment-author">{{who .Issue.Author}}</span>
+        {{$u := user .Issue.Author}}
+        {{template "useravatar" $u}}
+        <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Issue.Created.Unix}}</span>
       </header>
       <div class="comment-body md">

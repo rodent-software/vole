@@ -9,6 +9,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf" content="{{.CSRF}}">
 <meta name="color-scheme" content="dark light">
+{{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
 <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
 <title>{{.Title}} · Vole</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" media="(prefers-color-scheme: light)">
@@ -29,7 +30,8 @@
   <nav class="topnav" aria-label="Global">
     <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "users"}}Accounts</a>{{end}}
+    <a class="{{if eq .Section "people"}}active{{end}}" href="/u"{{if eq .Section "people"}} aria-current="page"{{end}}>{{icon "users"}}People</a>
+    {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
   </nav>
   <div class="topsearch" role="search">
     <button type="button" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
@@ -167,6 +169,14 @@
 {{define "notfound"}}{{template "errorpage" .}}{{end}}
 
 {{define "servererror"}}{{template "errorpage" .}}{{end}}
+
+{{/* An account name, as a link to the profile it belongs to. `user` returns an
+     href only when the name belongs to an account, so a commit author who never
+     registered, and a typo in a mention, stay text rather than becoming a link
+     that leads to a 404. Use `who` instead where a link would be wrong: inside
+     another link, inside a button, in an <option>, or in an attribute. */}}
+{{define "userlink"}}{{if .Known}}<a class="user" href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}
+{{define "useravatar"}}{{if .Known}}<a class="avatar c{{tone .Name}}" href="{{.Href}}" tabindex="-1" aria-hidden="true">{{initial .Name}}</a>{{else}}<span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>{{end}}{{end}}
 
 {{/* The command palette's initial state and the rows HTMX swaps in. The dialog
      shell above carries both, so they live beside the chrome that owns them. */}}

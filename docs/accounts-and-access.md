@@ -21,6 +21,38 @@ Names are never reused: because the account row outlives retirement, retiring
 someone keeps their name attached to them. An old reference can never silently
 point at a different person.
 
+## Profiles and the people directory
+
+Account names are public on an instance. `/u` lists everyone who has an account,
+and `/u/<name>` is that person's profile: what they have opened, reviewed and
+commented on, and the repositories that work is in. Retiring an account keeps its
+page, marked as no longer active, because every closed issue and merged change
+still refers to the name.
+
+What a profile counts is not public. Every number and every event is limited to
+the repositories the reader may open, so two people can see different totals for
+the same account, and a private repository's work contributes nothing to a
+stranger's view. The page says what its numbers cover instead of pretending they
+are the whole history. The same rule covers the counts beside a name in the
+directory.
+
+A profile is derived, not stored. The numbers and the feed are read from the web
+index (`data/index.db`), which is rebuilt from Git and from the CI records; no
+profile is written to `data/users.db`. Keys, passkeys, sessions and a person's
+instance role are not shown, with one exception: an instance admin sees the role
+on the profile, because they can already see it on the admin pages. Git commit
+authors are shown as text and never counted, because a commit's author is a name
+someone typed, not the credential that proves an account.
+
+Writing `@name` in an issue, a comment, a change request, or a release note links
+to that account's profile. It is the same mention syntax a workflow's `mentioned`
+filter evaluates ([Workflows](workflows.md)), so a name that reads as an address
+on the page is the name a job sees. A name that does not belong to an account
+stays plain text, and a mention inside a code sample is not a mention.
+
+Both pages ask crawlers to leave them out of an index. The names are public; a
+scraped roster is not what public has to mean.
+
 Account data lives in `data/users.db`. It also holds passkeys, one-time
 enrollment links, browser sessions, repository access rules, and file locks.
 Credentials are public keys, and session or enrollment-link tokens are stored
