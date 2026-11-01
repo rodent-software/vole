@@ -1,6 +1,6 @@
 ---
 title: "Let source and diff cards grow to their full height"
-state: open
+state: merged
 author: keenan
 base: main
 head: 30de4a44010d926a2d6ae088cbd7effc0811dbfe
@@ -8,6 +8,10 @@ head_ref: web/code-full-height
 closes:
   - 01M6C02YWK467TC10VJHHASF1C
 created: 2026-11-01T16:47:38Z
+merged_base: 87bef95c8a8613dc88aa8a5753bb41c42999aa64
+merged_head: 30de4a44010d926a2d6ae088cbd7effc0811dbfe
+merged_by: keenan
+merged_at: 2026-11-01T16:48:02Z
 ---
 ## Why
 

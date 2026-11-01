@@ -1,6 +1,6 @@
 ---
 title: "P2: Let code and diff cards grow to their full height"
-state: open
+state: closed
 author: keenan
 created: 2026-11-01T16:46:36Z
 labels:
