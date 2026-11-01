@@ -1,11 +1,15 @@
 ---
 title: "Show workflow and job names and descriptions"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1cde8b9ea2ba1483beb90f19cde0f58aede2a661
 head_ref: ci/workflow-identity
 created: 2026-11-01T17:26:32Z
+merged_base: 30de4a44010d926a2d6ae088cbd7effc0811dbfe
+merged_head: 1cde8b9ea2ba1483beb90f19cde0f58aede2a661
+merged_by: keenan
+merged_at: 2026-11-01T17:31:39Z
 ---
 ## Why
 
