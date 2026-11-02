@@ -45,18 +45,14 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"urlquery": url.QueryEscape,
 
 		// Chrome. `who` renders an account name and `user` the same name with the
-		// profile it belongs to. `avatar` is the face a name gets and `useravatar`
-		// that face linked to the profile; `nav` is the repository header's data,
+		// profile it belongs to; `nav` is the repository header's data,
 		// `icon`/`fileicon`/`fileclass` choose inline SVG and its colour.
-		"who":        w.who,
-		"user":       w.userRef,
-		"avatar":     w.avatar,
-		"useravatar": w.avatarUser,
-		"avataronly": w.avatarOnly,
-		"nav":        w.repoNav,
-		"icon":       icon,
-		"fileicon":   fileIcon,
-		"fileclass":  lang.Class,
+		"who":       w.who,
+		"user":      w.userRef,
+		"nav":       w.repoNav,
+		"icon":      icon,
+		"fileicon":  fileIcon,
+		"fileclass": lang.Class,
 
 		// People. The two pickers are the only widgets a page builds from data
 		// rather than a fragment.

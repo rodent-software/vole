@@ -78,7 +78,6 @@
   {{else}}
   <header class="comment-head">
     {{$u := user .Author}}
-    {{template "avatar" (useravatar $u)}}
     <span class="comment-author">{{template "userlink" $u}}</span>
     {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
     <span class="muted">{{since .Created.Unix}}</span>

@@ -25,7 +25,6 @@
 <ul class="people-list">
   {{range .Rows}}
   <li class="people-row">
-    {{template "avatar" (useravatar (user .Name))}}
     <div class="people-body">
       <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
       <span class="people-summary">{{if .Summary.Repos}}{{.Summary.Repos}} {{if eq .Summary.Repos 1}}repository{{else}}repositories{{end}}{{if .Summary.Issues}} · {{.Summary.Issues}} {{if eq .Summary.Issues 1}}issue{{else}}issues{{end}}{{end}}{{if .Summary.Changes}} · {{.Summary.Changes}} {{if eq .Summary.Changes 1}}change{{else}}changes{{end}}{{end}}{{if .Summary.Reviews}} · {{.Summary.Reviews}} {{if eq .Summary.Reviews 1}}review{{else}}reviews{{end}}{{end}}{{else}}Nothing you can see yet{{end}}</span>
@@ -42,7 +41,6 @@
 <ul class="people-list people-retired">
   {{range .Retired}}
   <li class="people-row">
-    {{template "avatar" (useravatar (user .Name))}}
     <div class="people-body">
       <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
       <span class="people-summary">This account is no longer active; its history is kept.</span>

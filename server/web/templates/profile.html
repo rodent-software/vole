@@ -3,14 +3,9 @@
 <div class="page-head profile-head">
   <div class="page-head-main">
     <p class="profile-back"><a href="/u">← All people</a></p>
-    <div class="profile-who">
-      {{template "avatar" (avatar .Name)}}
-      <div>
-        <h1>{{.Name}}</h1>
-        <p class="page-sub">Issues, changes, and reviews from {{.Name}}.{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
-        <p class="muted profile-joined">Joined {{.Joined.Format "January 2006"}}{{if and .ShowRole (ne .Role "none")}} · {{.Role}}{{end}}</p>
-      </div>
-    </div>
+    <h1>{{.Name}}</h1>
+    <p class="page-sub">Issues, changes, and reviews from {{.Name}}.{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
+    <p class="muted profile-joined">Joined {{.Joined.Format "January 2006"}}{{if and .ShowRole (ne .Role "none")}} · {{.Role}}{{end}}</p>
   </div>
   <div class="page-head-actions">
     <button class="secondary" type="button" data-copy="@{{.Name}}" title="Copy a mention of {{.Name}}" aria-label="Copy a mention of {{.Name}}">{{icon "copy"}}Mention</button>

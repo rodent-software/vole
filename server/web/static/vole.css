@@ -335,9 +335,6 @@ img { max-width: 100%; }
 .account-menu > summary:hover { background: var(--bg-hover); color: var(--fg); }
 .account-menu[open] > summary { background: var(--bg-raised); color: var(--fg); }
 .account-name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
-/* The account menu shows the same mark as the rest of the page, a little smaller
-   than the default so the bar keeps its height. */
-.account-menu > summary .avatar { width: 18px; height: 18px; }
 .account-caret { display: inline-flex; color: var(--fg-faint); }
 .account-caret .icon { width: 12px; height: 12px; transform: rotate(90deg); transition: transform 0.12s ease; }
 .account-menu[open] .account-caret .icon { transform: rotate(-90deg); }
@@ -1085,7 +1082,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   color: var(--fg-muted);
   font-size: calc(12.65px * var(--font-scale));
 }
-.inline-note-head .avatar { width: 17px; height: 17px; }
 .inline-note-head .comment-author { color: var(--fg); font-size: calc(13.2px * var(--font-scale)); }
 .inline-note .comment-body {
   padding: 0;
@@ -1162,36 +1158,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .contributors li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .contributors .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13.75px * var(--font-scale)); }
 .contributors .muted { font-size: calc(12.65px * var(--font-scale)); }
-
-/* A name's avatar. The ground and the fallback letter are server-rendered here;
-   the mark itself is drawn in the browser by DiceBear (see
-   server/web/avatar.go and scripts/avatars-entry.js). The seven grounds are
-   declared per theme in everforest.css, mixed from the active variant's own
-   accents, so a mark matches the theme the reader chose. The bundle reads the
-   computed colours, so those two files remain the only palette. */
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 30%;
-  overflow: hidden;
-  background: var(--av-bg, #6b7561);
-  color: var(--av-fg, #f0e6d2);
-  font-size: calc(10px * var(--font-scale));
-  font-weight: 600;
-  line-height: 1;
-  text-transform: uppercase;
-}
-.avatar.c1 { --av-bg: var(--av-c1); }
-.avatar.c2 { --av-bg: var(--av-c2); }
-.avatar.c3 { --av-bg: var(--av-c3); }
-.avatar.c4 { --av-bg: var(--av-c4); }
-.avatar.c5 { --av-bg: var(--av-c5); }
-.avatar.c6 { --av-bg: var(--av-c6); }
-.avatar.c7 { --av-bg: var(--av-c7); }
-.avatar svg { display: block; width: 100%; height: 100%; }
 
 .lang { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; font-size: calc(13.2px * var(--font-scale)); }
 .lang .muted { font-size: calc(12.65px * var(--font-scale)); }
@@ -1883,9 +1849,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   color: var(--fg-faint);
 }
 .row-meta .label { margin-left: 0; }
-/* A column of people rather than a column of names: the avatars sit on one line
-   and wrap only when a list runs past the cell. */
-.avatar-stack { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than
@@ -2902,11 +2865,9 @@ textarea:focus-visible {
 
 .profile-head { align-items: flex-start; }
 .profile-back { margin: 0 0 6px; font-size: calc(12.65px * var(--font-scale)); }
-.profile-who { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .profile-joined { margin: 4px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 .profile-scope { margin: 8px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 
-.profile-who .avatar { width: 52px; height: 52px; font-size: calc(22px * var(--font-scale)); }
 
 /* The four numbers a profile leads with. Each one is a link to the feed it
    counts, so a number is a door rather than a dead end. */

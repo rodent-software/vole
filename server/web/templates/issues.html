@@ -68,9 +68,9 @@
         {{range .Labels}}<span class="label">{{.}}</span>{{end}}
       </div>
     </td>
-    <td class="nowrap">{{template "avatar" (avataronly (user .Author))}}</td>
+    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
     <td class="nowrap">
-      {{if .Assignees}}<span class="avatar-stack">{{range .Assignees}}{{template "avatar" (avataronly (user .))}}{{end}}</span>{{else}}<span class="muted">—</span>{{end}}
+      {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a> {{else}}<span class="muted">—</span>{{end}}
     </td>
     <td class="muted">{{.Comments}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
@@ -170,7 +170,6 @@
     <article class="comment">
       <header class="comment-head">
         {{$u := user .Issue.Author}}
-        {{template "avatar" (useravatar $u)}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Issue.Created.Unix}}</span>
       </header>

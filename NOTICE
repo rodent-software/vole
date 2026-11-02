@@ -21,11 +21,6 @@ It includes the following third-party components:
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 
-  DiceBear avatar engine (server/web/static/dicebear-avatars.min.js,
-  built from scripts/avatars-entry.js)
-  MIT License. See server/web/static/dicebear.LICENSE. The Landscape style in
-  that bundle is part of Vole and carries this project's licence.
-
   Lexend font (server/web/static/fonts/lexend-*.woff2)
   SIL Open Font License 1.1. See server/web/static/fonts/OFL-Lexend.txt.
 

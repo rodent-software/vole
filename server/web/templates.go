@@ -31,11 +31,7 @@ package web
 // page with a blob to colour, and which imports a grammar only when a blob names
 // that language; confetti.browser.js (canvas-confetti 1.9.3, ISC, see
 // static/canvas-confetti.LICENSE) is fetched by app.js only on a page a landing
-// redirected to, so the rest of the instance never pays for it;
-// dicebear-avatars.min.js (DiceBear core 9.3.1, MIT, carrying Vole's own Landscape
-// style, built from scripts/avatars-entry.js) is loaded on every page because a
-// name can be anywhere, and app.js draws each avatar from the name in its data
-// attribute.
+// redirected to, so the rest of the instance never pays for it.
 
 import (
 	"bytes"

@@ -49,7 +49,7 @@
       <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{.CommentCount}} comment(s)</span></div>
     </td>
     <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
-    <td class="nowrap">{{template "avatar" (avataronly (user .Author))}}</td>
+    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
     <td class="muted">{{.Current}}/{{$.Required}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>
@@ -209,7 +209,6 @@
       <ul class="approval-list">
         {{range .Approvals}}
         <li>
-          {{template "avatar" (useravatar (user .Name))}}
           <span class="cname">{{.Name}}</span>
           <span class="muted">{{if .Counts}}current{{else if .Current}}no longer counts{{else}}stale{{end}}</span>
         </li>
@@ -439,7 +438,6 @@
     <article class="comment">
       <header class="comment-head">
         {{$u := user .Request.Author}}
-        {{template "avatar" (useravatar $u)}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Request.Created.Unix}}</span>
       </header>
