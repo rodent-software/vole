@@ -3,35 +3,33 @@ author: keenan
 created: 2026-11-02T01:26:32Z
 reply_to: ""
 ---
-Third take on the avatars, and this one actually uses DiceBear.
+Switched the avatars to **landscapes**.
 
-**What ships:** DiceBear's Shapes style, with the Everforest palette. The bundle
-is `@dicebear/core` 9.3.1 + `@dicebear/shapes` 9.4.2, built with esbuild and
-committed as `server/web/static/dicebear-avatars.min.js` (18KB, 5.5KB gzipped),
-the same way htmx, Prism and canvas-confetti are vendored. Source for the bundle
-is `scripts/avatars-entry.js`.
+One thing to know first: **DiceBear has no landscape style.** Its collection is
+people, robots and abstract marks. So the bundle now carries a Landscape style
+written against DiceBear's core API: the seeded PRNG, the option handling, the
+100×100 box and the circular mask are still DiceBear's (MIT), and the style is
+part of Vole under this project's licence. The Shapes licence file is gone with
+Shapes.
 
-**Why it is drawn in the browser:** DiceBear is a JavaScript library and Vole is
-a Go binary with no JavaScript runtime, so there are only two honest options —
-run JS in the page, or reimplement the library in Go. This takes the first. The
-server renders the account's initial on its ground, and the bundle replaces it
-with the mark once the page runs. A browser without scripts keeps the initial, so
-nothing on the page depends on the bundle; the seed is the account name, so the
-same person draws the same mark everywhere; and the ground is read from the
-element, so `vole.css` stays the only palette.
+The art is one idea:
 
-**What it costs:** one script on every page (5.5KB gzipped), and avatars that are
-decoration rather than server HTML. No request ever leaves the instance, nothing
-is stored, and no upload is accepted.
+- **The sky is the account's ground** — the same seven Everforest tones as before,
+  read from the element, so the fallback initial and the finished landscape share
+  a sky.
+- **Two or three hills**, each the sky a step darker, drawn as circles whose
+  centres sit below the box so only the ridge shows. Back to front with one step
+  of shade between them is what gives depth at 17px without an outline.
+- **A sun** from Everforest's cream, yellow or sunset orange, placed above the
+  highest ridge so it is never lost; a low ridge can swallow its foot like a
+  sunset.
 
-**Licences:** MIT for the library, CC0 1.0 for the Shapes design. The licence
-files sit beside the bundle, `NOTICE` inventories them, and
-`vole workflow run verify` (including the licence check) passes.
+The bundle is now **10KB (4KB gzipped)** and an avatar is ~470 bytes of SVG,
+down from 18KB and ~800 because Shapes was the bigger style. Everything else
+holds: no stored image, no upload, no request to an avatar service, the initial
+on the tone as the no-script fallback, and a unique clip-mask id per mark.
 
-Two details in the wrapper: each mark gets a unique clip-mask id, because SVG ids
-are document-wide and a directory page holds fifty of them; and DiceBear's
-embedded RDF metadata block is stripped, since it is identical for every avatar
-and its licence is already in `NOTICE`.
-
-The hand-drawn marks from the previous commits are gone. If a different DiceBear
-style is wanted later, it is one more package in the bundle plus a rebuild.
+`vole workflow run verify` passes, including the licence inventory (one DiceBear
+licence file now, since the style is ours). I previewed the bundle's actual
+output at 20px and 52px on both themes before pushing; at 20px it reads as a sun
+and a horizon, and the seven skies keep people distinguishable in a list.
