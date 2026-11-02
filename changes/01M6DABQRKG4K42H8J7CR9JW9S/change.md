@@ -1,6 +1,6 @@
 ---
 title: "Serialize metadata writes instead of retrying a lost race"
-state: open
+state: merged
 author: keenan
 base: main
 head: 122cbe4f62bf87a941538450584ba1b20444c135
@@ -8,6 +8,10 @@ head_ref: serialize-metadata-writes
 closes:
   - 01M6D9G8H6E0RCQ3AD5TMAGX34
 created: 2026-11-02T05:05:24Z
+merged_base: 4739664b94c4321b83a2650a3a2486ec090aed64
+merged_head: 122cbe4f62bf87a941538450584ba1b20444c135
+merged_by: keenan
+merged_at: 2026-11-02T17:02:09Z
 ---
 Closes #152.
 

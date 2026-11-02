@@ -1,6 +1,6 @@
 ---
 title: "P2: Serialize metadata writes so contention cannot drop an update"
-state: open
+state: closed
 author: keenan
 created: 2026-11-02T04:50:23Z
 labels:
