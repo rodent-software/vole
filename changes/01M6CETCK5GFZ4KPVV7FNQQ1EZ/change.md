@@ -1,6 +1,6 @@
 ---
 title: "Give every account a profile page and a directory of people"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4739664b94c4321b83a2650a3a2486ec090aed64
@@ -8,6 +8,10 @@ head_ref: profile-pages
 closes:
   - 01M6CET3H9FTT1VR07D6ZYKMEV
 created: 2026-11-01T21:04:04Z
+merged_base: 727df38613897e6ffd56e1df05a2f674174bf547
+merged_head: 4739664b94c4321b83a2650a3a2486ec090aed64
+merged_by: keenan
+merged_at: 2026-11-02T03:15:27Z
 ---
 Names are everywhere in the forge and none of them could be clicked. This adds
 `/u/<name>`, a directory at `/u`, and links from every name a credential

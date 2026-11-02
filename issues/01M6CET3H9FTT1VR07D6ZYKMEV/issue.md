@@ -1,6 +1,6 @@
 ---
 title: "Give every account a profile page and a directory of people"
-state: open
+state: closed
 author: keenan
 created: 2026-11-01T21:03:54Z
 labels:
