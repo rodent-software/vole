@@ -774,3 +774,17 @@ const copyText = (value, done) => {
   read();
   document.body.addEventListener('htmx:oobAfterSwap', read);
 })();
+
+// Avatars are drawn in the browser by DiceBear (static/dicebear-avatars.min.js).
+// The server renders each account's initial on its ground colour, and this swaps
+// the mark in once the page has the script: no script, no missing avatar, just
+// the letter the page has always shown. HTMX swaps bring new names with them, so
+// a replaced fragment is drawn too. The seed is the name in the attribute; the
+// ground is read from the element, which keeps vole.css the only palette.
+(() => {
+  const draw = (root) => {
+    if (window.VoleAvatars) window.VoleAvatars.renderAll(root);
+  };
+  draw(document);
+  document.body.addEventListener('htmx:afterSwap', (event) => draw(event.target));
+})();

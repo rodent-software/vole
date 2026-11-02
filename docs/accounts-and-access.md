@@ -29,11 +29,13 @@ commented on, and the repositories that work is in. Retiring an account keeps it
 page, marked as no longer active, because every closed issue and merged change
 still refers to the name.
 
-Every name is drawn a mark: a single curled stroke on one of seven earthy
-grounds, derived from the account name and nothing else, so the same person looks
-the same on every page and between visits. The instance stores no image, accepts
-no upload, and calls no avatar service. It is decoration, not an identifier; a
-name is what identifies an account.
+Every name is drawn an avatar from the account name, using DiceBear's Shapes
+style and the Everforest palette. The mark is drawn in the browser from a script
+embedded in the binary, so the same person looks the same on every page and
+between visits; the instance stores no image, accepts no upload, and makes no
+request to an avatar service. Until the script draws the mark the page shows the
+account's initial on its ground, which is also what a browser without scripts
+keeps. It is decoration, not an identifier; a name is what identifies an account.
 
 What a profile counts is not public. Every number and every event is limited to
 the repositories the reader may open, so two people can see different totals for

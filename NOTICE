@@ -21,6 +21,12 @@ It includes the following third-party components:
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 
+  DiceBear avatars (server/web/static/dicebear-avatars.min.js,
+  built from scripts/avatars-entry.js)
+  MIT License for the library, CC0 1.0 for the Shapes design. See
+  server/web/static/dicebear.LICENSE and
+  server/web/static/dicebear-shapes.LICENSE.
+
   Lexend font (server/web/static/fonts/lexend-*.woff2)
   SIL Open Font License 1.1. See server/web/static/fonts/OFL-Lexend.txt.
 
