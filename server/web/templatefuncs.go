@@ -52,6 +52,7 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"user":       w.userRef,
 		"avatar":     w.avatar,
 		"useravatar": w.avatarUser,
+		"avataronly": w.avatarOnly,
 		"nav":        w.repoNav,
 		"icon":       icon,
 		"fileicon":   fileIcon,

@@ -107,7 +107,7 @@ func TestAvatarRendersInTheChrome(t *testing.T) {
 	if !strings.Contains(body, `/static/dicebear-avatars.min.js`) {
 		t.Fatalf("the profile does not load the avatar bundle:\n%s", body)
 	}
-	if !strings.Contains(body, `aria-hidden="true" data-avatar="alice"`) {
+	if !strings.Contains(body, `data-avatar="alice" aria-hidden="true"`) {
 		t.Fatalf("the avatar is not hidden from assistive technology:\n%s", body)
 	}
 }
@@ -136,5 +136,38 @@ func TestAvatarAssetsAreEmbedded(t *testing.T) {
 	}
 	if !strings.Contains(string(core), "MIT License") {
 		t.Fatalf("dicebear.LICENSE does not read as MIT:\n%s", core)
+	}
+}
+
+// In an author or assignee cell the avatar is the whole content, so it stops
+// being decoration: it must not hide from assistive technology, and it needs the
+// name it stands for.
+func TestAvatarOnlyCarriesTheName(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	view := s.web.avatarOnly(s.web.userRef("alice"))
+	if view.Label != "alice" || view.Href != "/u/alice" {
+		t.Fatalf("avatarOnly = %+v", view)
+	}
+	var out bytes.Buffer
+	if err := s.web.Tmpl.ExecuteTemplate(&out, "avatar", view); err != nil {
+		t.Fatal(err)
+	}
+	markup := out.String()
+	if strings.Contains(markup, `aria-hidden`) || strings.Contains(markup, `tabindex="-1"`) {
+		t.Fatalf("an image-only avatar is hidden from assistive technology:\n%s", markup)
+	}
+	if !strings.Contains(markup, `aria-label="alice"`) {
+		t.Fatalf("the image-only avatar has no accessible name:\n%s", markup)
+	}
+
+	// A name that is not an account still needs a name, but no link.
+	stranger := s.web.avatarOnly(s.web.userRef("nobody"))
+	out.Reset()
+	if err := s.web.Tmpl.ExecuteTemplate(&out, "avatar", stranger); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `role="img" aria-label="nobody"`) {
+		t.Fatalf("an unknown name lost its label:\n%s", out.String())
 	}
 }

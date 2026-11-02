@@ -55,7 +55,7 @@
 <div class="panel">
 <table class="issue-list">
   <thead>
-    <tr><th>Status</th><th>Issue</th><th>Author</th><th>Replies</th><th>Age</th></tr>
+    <tr><th>Status</th><th>Issue</th><th>Author</th><th>Assignees</th><th>Replies</th><th>Age</th></tr>
   </thead>
   <tbody>
   {{range .Issues}}
@@ -66,10 +66,12 @@
       <div class="row-meta">
         <span class="sha">{{num .Number}}</span>
         {{range .Labels}}<span class="label">{{.}}</span>{{end}}
-        {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a>{{end}}
       </div>
     </td>
-    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
+    <td class="nowrap">{{template "avatar" (avataronly (user .Author))}}</td>
+    <td class="nowrap">
+      {{if .Assignees}}<span class="avatar-stack">{{range .Assignees}}{{template "avatar" (avataronly (user .))}}{{end}}</span>{{else}}<span class="muted">—</span>{{end}}
+    </td>
     <td class="muted">{{.Comments}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>

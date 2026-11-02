@@ -35,6 +35,10 @@ type avatarView struct {
 	// Initial is the fallback letter, shown until the mark is drawn.
 	Initial string
 	Href    string
+	// Label is set when the avatar is the only content of its element, as in a
+	// table cell. It is decoration beside a printed name, but it is the name
+	// there, so it has to say so to a screen reader.
+	Label string
 }
 
 // avatar is the avatar for a name, on its own.
@@ -45,6 +49,15 @@ func (w *Web) avatar(name string) avatarView { return portrait(name) }
 func (w *Web) avatarUser(ref userRef) avatarView {
 	v := portrait(ref.Name)
 	v.Href = ref.Href
+	return v
+}
+
+// avatarOnly is avatarUser for a place where the picture is the whole content,
+// such as an author cell in a table. It carries the name for a screen reader
+// instead of hiding itself the way a decorative avatar does.
+func (w *Web) avatarOnly(ref userRef) avatarView {
+	v := w.avatarUser(ref)
+	v.Label = ref.Name
 	return v
 }
 

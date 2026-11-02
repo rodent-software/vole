@@ -335,6 +335,9 @@ img { max-width: 100%; }
 .account-menu > summary:hover { background: var(--bg-hover); color: var(--fg); }
 .account-menu[open] > summary { background: var(--bg-raised); color: var(--fg); }
 .account-name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+/* The account menu shows the same mark as the rest of the page, a little smaller
+   than the default so the bar keeps its height. */
+.account-menu > summary .avatar { width: 18px; height: 18px; }
 .account-caret { display: inline-flex; color: var(--fg-faint); }
 .account-caret .icon { width: 12px; height: 12px; transform: rotate(90deg); transition: transform 0.12s ease; }
 .account-menu[open] .account-caret .icon { transform: rotate(-90deg); }
@@ -1880,6 +1883,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   color: var(--fg-faint);
 }
 .row-meta .label { margin-left: 0; }
+/* A column of people rather than a column of names: the avatars sit on one line
+   and wrap only when a list runs past the cell. */
+.avatar-stack { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than

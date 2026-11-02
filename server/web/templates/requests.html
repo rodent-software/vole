@@ -49,7 +49,7 @@
       <div class="row-meta"><span class="sha">{{num .Number}}</span><span>{{.CommentCount}} comment(s)</span></div>
     </td>
     <td><code>{{.Base}}</code> <span class="muted">←</span> {{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha">{{short .Head}}</span></td>
-    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
+    <td class="nowrap">{{template "avatar" (avataronly (user .Author))}}</td>
     <td class="muted">{{.Current}}/{{$.Required}}</td>
     <td class="muted nowrap">{{since .Created.Unix}}</td>
   </tr>
