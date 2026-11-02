@@ -1,6 +1,6 @@
 ---
 title: "P2: Repository secrets: an encrypted store, job-level delivery, and log masking"
-state: open
+state: closed
 author: keenan
 created: 2026-11-02T17:43:54Z
 labels:
