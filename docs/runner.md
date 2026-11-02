@@ -143,6 +143,20 @@ with the pinned event as `event.json`, plus `VOLE_EVENT`, `VOLE_EVENT_ACTION`, a
 `VOLE_EVENT_PATH`. The file is data for a step to read; a workflow cannot replace
 those variables through `env:`. See [Workflow reference § Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps).
 
+A job that declares `secrets:` gets the same directory, with a `secrets.env` beside
+the event. The runner writes one `export NAME='value'` line per secret, quotes it so
+a value keeps its line breaks, and sources the file before each step, so a secret is
+a variable in the step's shell and never an argument to the runtime. Values are at
+most 128 KiB each, are delivered only for the job that declared them, and a name the
+repository does not have leaves its variable unset with one line in the log. The
+value arrives over the SSH channel with the lease, is written `0600` in the job's
+directory, and is removed with it.
+
+**A runner can read every secret a repository's jobs declare.** That is what running
+the job means: the values arrive on the machine. The runner allowlist is the control
+that decides whose machine it is, not the container. See
+[Accounts and access § Roles](accounts-and-access.md#roles).
+
 The container's own filesystem is writable, and thrown away with the container:
 nothing a job writes there survives the run, and an unprivileged uid cannot write
 the image's root-owned paths anyway. What protects the machine is the mount set —

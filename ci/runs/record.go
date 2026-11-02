@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/core/id"
 	"github.com/rodent-software/vole/core/lfs"
 	"github.com/rodent-software/vole/metadata"
@@ -69,12 +70,22 @@ type Record struct {
 	ImageFile string
 	ImageSHA  string
 	Runtime   string
+	// Secrets are the secrets the job actually ran with, and which version of each.
+	// The value is never part of a record: this says which value a result used, not
+	// what it was.
+	Secrets []SecretRef
 	// LogSize is how many bytes the attempt's log holds. Zero means no log.
 	LogSize int64
 	// Steps are the steps that ran, in order.
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
+}
+
+// SecretRef names one secret an attempt ran with, and the version of its value.
+type SecretRef struct {
+	Name    string `json:"name"`
+	Version int    `json:"version"`
 }
 
 // Validate refuses a record that could not be stored as it stands. The runner will
@@ -123,6 +134,19 @@ func (r Record) Validate() error {
 		}
 		if step.LogSize > 0 {
 			previousEnd = step.LogOffset + step.LogSize
+		}
+	}
+	seenSecret := map[string]bool{}
+	for _, ref := range r.Secrets {
+		if err := ci.ValidateSecretName(ref.Name); err != nil {
+			return fmt.Errorf("runs: %w", err)
+		}
+		if seenSecret[ref.Name] {
+			return fmt.Errorf("runs: the record names %s twice", ref.Name)
+		}
+		seenSecret[ref.Name] = true
+		if ref.Version < 1 {
+			return fmt.Errorf("runs: secret %s has no version", ref.Name)
 		}
 	}
 	seen := map[string]bool{}

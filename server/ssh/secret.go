@@ -25,6 +25,7 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
+	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/forge/secret"
 )
 
@@ -151,4 +152,46 @@ func secretProblem(err error, secretName, repoName string) string {
 		return fmt.Sprintf("%s has no secret %s", repoName, secretName)
 	}
 	return err.Error()
+}
+
+// leaseSecrets resolves what a leased job declared. The queue row holds names, so
+// this is the one place a value leaves the store on its way to a job, and the store
+// records the read against the account holding the lease.
+//
+// A name the repository has no value for is not a failure. The job runs without
+// that variable and the runner says which one it went without, because a workflow
+// is allowed to have an optional secret and a required one is the step's
+// ${NAME:?}. A value that cannot be read for another reason — a database restored
+// beside a new key — is reported the same way, with the reason, so the job is not
+// stopped by an instance problem it cannot fix.
+func (s *Server) leaseSecrets(run *runs.Run, actor string) (map[string]runnerSecret, []runnerSecretIssue) {
+	if len(run.Secrets) == 0 {
+		return nil, nil
+	}
+	var store *secret.Store
+	if s.cfg.Instance != nil {
+		store = s.cfg.Instance.Secrets
+	}
+	meta, metaErr := s.cfg.Repos.Meta(run.Repo)
+	delivered := make(map[string]runnerSecret, len(run.Secrets))
+	var missing []runnerSecretIssue
+	for _, name := range run.Secrets {
+		switch {
+		case metaErr != nil:
+			missing = append(missing, runnerSecretIssue{Name: name, Reason: metaErr.Error()})
+		case store == nil:
+			missing = append(missing, runnerSecretIssue{Name: name, Reason: "this instance has no secret store"})
+		default:
+			value, version, err := store.Read(meta.ID, name, actor, "run="+run.ID)
+			switch {
+			case errors.Is(err, secret.ErrNotFound):
+				missing = append(missing, runnerSecretIssue{Name: name})
+			case err != nil:
+				missing = append(missing, runnerSecretIssue{Name: name, Reason: err.Error()})
+			default:
+				delivered[name] = runnerSecret{Version: version, Value: value}
+			}
+		}
+	}
+	return delivered, missing
 }

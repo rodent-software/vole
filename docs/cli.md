@@ -272,8 +272,10 @@ vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>]
             [--input name=value]...
 ```
 
-`workflow run` executes steps in the working tree, in the job's image, with no
-server or runner. It needs a container runtime; there is no host mode. Both it and
+`workflow run` executes steps in the working tree, in the job's image. It needs no
+runner, but it does read the secrets its jobs declare from the instance the
+checkout's `origin` names, using your key; a value it cannot read is left unset with
+a note. It needs a container runtime; there is no host mode. Both it and
 `vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). See
 [Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
 

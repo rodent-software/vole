@@ -117,6 +117,20 @@ type runnerLogChunk struct {
 	Data    []byte `json:"data"`
 }
 
+// runnerSecret is one delivered value and the version it came from, so the attempt
+// record can say which value ran without carrying it.
+type runnerSecret struct {
+	Version int    `json:"version"`
+	Value   string `json:"value"`
+}
+
+// runnerSecretIssue is a declared secret the repository could not supply. Reason is
+// empty when the reason is simply that nobody has stored that name.
+type runnerSecretIssue struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type runnerStep struct {
 	Name    string `json:"name"`
 	Run     string `json:"run"`
@@ -155,6 +169,12 @@ type runnerJob struct {
 	ImageSHA        string `json:"image_sha,omitempty"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
+	// Secrets are the values the job declared that this repository has, and Missing
+	// are the names it declared that it does not. A missing name is not a failure:
+	// the variable is left unset and the runner says so at the top of the log. The
+	// values travel here and nowhere else — the queue row holds the names only.
+	Secrets map[string]runnerSecret `json:"secrets,omitempty"`
+	Missing []runnerSecretIssue     `json:"missing_secrets,omitempty"`
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
@@ -292,6 +312,10 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
+			// The values are resolved here, at the moment the job is handed out, so
+			// the queue never holds one and a rotation between queueing and leasing
+			// delivers the value the job actually ran with.
+			secrets, missing := s.leaseSecrets(run, user)
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Attempt: run.Attempts, Branch: run.Branch,
 				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
@@ -300,7 +324,8 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA,
 				Env:      run.Env,
-				Tag:      run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
+				Secrets:  secrets, Missing: missing,
+				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {
 				ref := cfg.PagesRef

@@ -159,6 +159,33 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 
+	// The values are written into a file the step's shell sources and then into the
+	// step's environment, so the runner checks what it is about to write rather than
+	// trusting the instance to have checked it. A name that could not be a variable,
+	// or a value that no process environment can carry, is refused before the
+	// checkout exists.
+	for name, delivered := range job.Secrets {
+		if err := ci.ValidateSecretName(name); err != nil {
+			add("secret: %v", err)
+			continue
+		}
+		switch {
+		case ci.ReservedEnvName(name):
+			add("secret %s would replace a variable the runner sets", name)
+		case delivered.Version < 1:
+			add("secret %s has no version", name)
+		case strings.ContainsRune(delivered.Value, 0):
+			add("secret %s contains a NUL byte", name)
+		case len(name)+1+len(delivered.Value) > ci.MaxSecretBytes:
+			add("secret %s is larger than one environment variable can hold", name)
+		}
+	}
+	for _, issue := range job.Missing {
+		if ci.ValidateSecretName(issue.Name) != nil || strings.ContainsAny(issue.Reason, "\x00\r\n") {
+			add("missing secret %q is not a name the runner can report", issue.Name)
+		}
+	}
+
 	if len(problems) == 0 {
 		return nil
 	}

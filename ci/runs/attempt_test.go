@@ -169,3 +169,83 @@ func TestRecordAttemptRefusesALateFinishFromAStranger(t *testing.T) {
 		t.Fatalf("run = %+v, want the first attempt still queued", got)
 	}
 }
+
+func TestARecordNamesOnlyTheSecretsItRanWith(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	queued := run(mustID(t), "demo", now)
+	queued.Secrets = []string{"DEPLOY_KEY", "NOT_SET"}
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	if got := strings.Join(leased.Secrets, ","); got != "DEPLOY_KEY,NOT_SET" {
+		t.Fatalf("the lease does not carry the pinned names: %q", got)
+	}
+
+	// Fewer than declared is normal: NOT_SET was not stored, so the job ran without it.
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Secrets = []SecretRef{{Name: "DEPLOY_KEY", Version: 3}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("RecordAttempt = %v, %v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil {
+		t.Fatalf("attempt: %v", err)
+	}
+	if len(stored.Secrets) != 1 || stored.Secrets[0].Name != "DEPLOY_KEY" || stored.Secrets[0].Version != 3 {
+		t.Fatalf("stored secrets = %+v", stored.Secrets)
+	}
+
+	// A name the job never declared would let a runner claim it ran with a value it
+	// was not given.
+	second := freshLeased(t, s, now, "second")
+	bad := recordFor(second, "runner", 0, now)
+	bad.Secrets = []SecretRef{{Name: "OTHER_KEY", Version: 1}}
+	if _, err := s.RecordAttempt(second.ID, "runner", bad, now); err == nil {
+		t.Fatal("a record for a secret the job did not declare was stored")
+	} else if !strings.Contains(err.Error(), "was not a secret this run declared") {
+		t.Fatalf("error = %v", err)
+	}
+
+	// And a version has to be a version.
+	third := freshLeased(t, s, now, "third")
+	noVersion := recordFor(third, "runner", 0, now)
+	noVersion.Secrets = []SecretRef{{Name: "DEPLOY_KEY"}}
+	if _, err := s.RecordAttempt(third.ID, "runner", noVersion, now); err == nil {
+		t.Fatal("a secret with no version was stored")
+	}
+}
+
+// freshLeased queues and leases a run that is distinct from every other one in the
+// store. The queue's unique key is the commit, workflow and job, so a second run of
+// the same job has to name a different one.
+func freshLeased(t *testing.T, s *Store, now time.Time, job string) *Run {
+	t.Helper()
+	queued := run(mustID(t), "demo", now)
+	queued.Job = job
+	queued.SHA = strings.Repeat("c", 40)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	return leased
+}
+
+// mustID is a fresh run id for a test that builds a Run by hand.
+func mustID(t *testing.T) string {
+	t.Helper()
+	id, err := voleid.New(time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}

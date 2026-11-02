@@ -23,6 +23,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
 | Maximum step command size | 64 KiB |
+| Maximum secret value | 128 KiB (`NAME=value`, the kernel's environment limit) |
+| Maximum secret name | 64 bytes |
 | Maximum display name | 80 bytes |
 | Maximum description | 500 bytes |
 | Maximum path filters | 20 per list |
@@ -408,6 +410,7 @@ letter. At least one job is required.
 | `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
+| `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes. |
@@ -540,6 +543,52 @@ it. The job cache is the one that matters today: the runner mounts a directory a
 `npm_config_cache`) there is what makes the cache shared. See
 [Runners § Caching](../runner.md#caching).
 
+### `secrets`
+
+The repository secrets this job reads. Each entry is a name, never a value: the
+instance supplies the values when the job is leased, and the name is also the
+environment variable a step finds it in. One name may be written on its own:
+
+```yaml
+jobs:
+  deploy:
+    image: alpine:3.22
+    secrets: DEPLOY_KEY
+    steps:
+      - run: ./deploy.sh
+```
+
+or as a list:
+
+```yaml
+    secrets: [DEPLOY_KEY, REGISTRY_TOKEN]
+```
+
+Names are upper-case letters, digits and `_`, at most 64 bytes, starting with a
+letter. A name that repeats another entry is refused, and so is one the runner sets
+itself (`CI`, `VOLE_CI`, `HOME`, `TMPDIR`, `GIT_TERMINAL_PROMPT`, and the
+`VOLE_EVENT*` variables).
+
+A declared name the repository has no value for is not an error at push time and
+does not fail the job. The variable is left **unset** — a step can tell that apart
+from empty — and the runner writes one line to the log:
+
+```
+vole: DEPLOY_TOKEN is not set for this repository, so this job runs without it.
+```
+
+A step that requires one says so with the shell's own check:
+`: "${DEPLOY_TOKEN:?DEPLOY_TOKEN is not set}"`.
+
+A value is at most 128 KiB, the kernel's limit for one `NAME=value` string in a
+process environment, and it is not part of the workflow, of any container argument,
+or of any run record. A record names the version of each value the job ran with.
+
+The values reach the step through a file the runner writes into the run directory
+mounted at `/run/vole`, and the runner sources it before each step. There is no
+expressions layer: a value is a variable, and a step that builds a name at runtime
+reads the file itself.
+
 ### `steps`
 
 A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
@@ -634,7 +683,10 @@ It does not support:
 
 - a job graph: there is no `needs`, no job outputs, and no shared artifacts between jobs
 - a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
-- secrets, secret masking, or an audit trail for secret use
+- step-scoped secrets, expressions for building a secret name, or a value written
+  in the workflow file; secrets are job-scoped and the instance holds the values
+- masking of a value in a step's output: a step that prints a secret writes it to
+  the log, so a workflow is responsible for what its steps print
 - expressions or contexts (`${{ }}`); nothing outside the shell is interpolated
 - service containers, cache keys, or artifact downloads between jobs
 - job-level timeouts, concurrency groups, or cancel-in-progress
@@ -648,7 +700,9 @@ It does not support:
 Combined results for a commit under review are still produced automatically by the
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` ignores triggers and `runs-on`, publishes no artifacts,
-deploys no site, and has no event payload.
+deploys no site, and has no event payload. It reads the secrets its jobs declare from
+the instance the checkout's remote names, and leaves the variables unset — with a
+note — where it cannot.
 
 ## Validation and pinning
 

@@ -105,6 +105,9 @@ type Run struct {
 	// ReleaseArtifacts are the subset of the patterns that publish to the tag's
 	// release as well as being this run's outputs.
 	ReleaseArtifacts []string
+	// Secrets are the secret names the job declared, pinned when the run was queued.
+	// The values are not here: the lease resolves them, so the queue never holds one.
+	Secrets []string
 	// Env is the environment the job declared, pinned when the run was queued. It is
 	// delivered to the runner with the lease so a step sees exactly what the pushed
 	// workflow asked for, including a cache path the runner mounted but did not pick
@@ -143,7 +146,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -317,6 +320,7 @@ CREATE TABLE IF NOT EXISTS run_attempts (
   image_file   TEXT NOT NULL DEFAULT '',
   image_sha    TEXT NOT NULL DEFAULT '',
   runtime      TEXT NOT NULL DEFAULT '',
+  secrets      TEXT NOT NULL DEFAULT '[]',
   log_size     INTEGER NOT NULL DEFAULT 0,
   digest       TEXT NOT NULL,
   created      INTEGER NOT NULL,
@@ -412,6 +416,8 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
@@ -518,6 +524,10 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	secrets, err := json.Marshal(r.Secrets)
+	if err != nil {
+		return false, err
+	}
 	// The row and its labels are one fact: a run that exists with no labels would be
 	// leasable by a machine the job never asked for. Hence the transaction.
 	tx, err := s.db.Begin()
@@ -530,14 +540,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		 workflow_name, workflow_description, job, job_name, job_description,
 		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, env, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 artifacts, release_artifacts, pages_path, secrets, env, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, string(env), r.Status, r.Created.Unix())
+		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -1089,13 +1099,13 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	defer tx.Rollback()
 
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA string
-	var image, imageFile, imageSHA, status, leaseOwner string
+	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
 	var attempts int
 	err = tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
-		image, image_file, image_sha, status, lease_owner, attempts
+		image, image_file, image_sha, status, lease_owner, attempts, secrets
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA,
-			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts)
+			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("runs: no run %s", id)
 	}
@@ -1108,6 +1118,12 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 		id, rec.Attempt).Scan(&stored)
 	if storedErr != nil && !errors.Is(storedErr, sql.ErrNoRows) {
 		return false, storedErr
+	}
+	var runSecrets []string
+	if pinnedSecrets != "" {
+		if err := json.Unmarshal([]byte(pinnedSecrets), &runSecrets); err != nil {
+			return false, fmt.Errorf("runs: %s: bad secret list: %w", id, err)
+		}
 	}
 	already := storedErr == nil && stored == digest
 
@@ -1129,7 +1145,7 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 		return false, nil
 	}
 	if err := checkRecord(rec, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-		image, imageFile, imageSHA, owner); err != nil {
+		image, imageFile, imageSHA, owner, runSecrets); err != nil {
 		return false, err
 	}
 	if storedErr == nil && !already {
@@ -1138,15 +1154,19 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	}
 
 	if !already {
+		secrets, err := json.Marshal(rec.Secrets)
+		if err != nil {
+			return false, err
+		}
 		if _, err := tx.Exec(`INSERT INTO run_attempts
 			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-			 log_size, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 secrets, log_size, digest, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
 			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
 			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
-			rec.LogSize, digest, now.Unix()); err != nil {
+			string(secrets), rec.LogSize, digest, now.Unix()); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(`DELETE FROM run_steps WHERE run_id = ? AND attempt = ?`,
@@ -1234,7 +1254,7 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 // checkRecord keeps an attempt from describing a different job than the one the
 // queue handed out, or a different account than the one holding the lease.
 func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-	image, imageFile, imageSHA, owner string) error {
+	image, imageFile, imageSHA, owner string, secrets []string) error {
 	switch {
 	case rec.Repo != repoName:
 		return fmt.Errorf("runs: the record says it ran in %q, not %s", rec.Repo, repoName)
@@ -1256,6 +1276,17 @@ func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, ste
 	case image != "" && (rec.Image != image || rec.ImageFile != imageFile || rec.ImageSHA != imageSHA):
 		return fmt.Errorf("runs: the record describes a different image than the one queued")
 	}
+	// A record may name fewer secrets than the job declared — an absent one leaves
+	// the variable unset — but never one the job did not ask for.
+	pinned := make(map[string]bool, len(secrets))
+	for _, name := range secrets {
+		pinned[name] = true
+	}
+	for _, ref := range rec.Secrets {
+		if !pinned[ref.Name] {
+			return fmt.Errorf("runs: the record names %s, which was not a secret this run declared", ref.Name)
+		}
+	}
 	return nil
 }
 
@@ -1269,12 +1300,13 @@ func recordDigest(rec Record) string {
 func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	var rec Record
 	var finished int64
+	var secrets string
 	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 		exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-		log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
+		secrets, log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
 		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
 		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
-		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &rec.LogSize)
+		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &secrets, &rec.LogSize)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1284,6 +1316,11 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	rec.RunID = id
 	rec.Attempt = attempt
 	rec.Finished = time.Unix(finished, 0).UTC()
+	if secrets != "" {
+		if err := json.Unmarshal([]byte(secrets), &rec.Secrets); err != nil {
+			return nil, fmt.Errorf("runs: %s attempt %d: bad secret list: %w", id, attempt, err)
+		}
+	}
 	rows, err := s.db.Query(`SELECT name, started, finished, exit, log_offset, log_size
 		FROM run_steps WHERE run_id = ? AND attempt = ? ORDER BY number`, id, attempt)
 	if err != nil {
@@ -1744,12 +1781,12 @@ func scanRun(row scannable) (*Run, error) {
 	var steps, artifacts, releaseArtifacts string
 	var tagAnnotated int
 	var leaseUntil, created, started, finished int64
-	var env string
+	var env, secrets string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
 		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence,
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
-		&r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
+		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env, &r.HasLog); err != nil {
 		return nil, err
@@ -1757,6 +1794,11 @@ func scanRun(row scannable) (*Run, error) {
 	if env != "" {
 		if err := json.Unmarshal([]byte(env), &r.Env); err != nil {
 			return nil, fmt.Errorf("runs: %s: bad environment: %w", r.ID, err)
+		}
+	}
+	if secrets != "" {
+		if err := json.Unmarshal([]byte(secrets), &r.Secrets); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad secret list: %w", r.ID, err)
 		}
 	}
 	r.TagAnnotated = tagAnnotated != 0

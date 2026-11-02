@@ -216,6 +216,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				ImageDefinition:     job.ImageDefinition,
 				ImageSHA:            job.ImageSHA,
 				Artifacts:           artifactPaths(job),
+				Secrets:             job.Secrets,
 				Env:                 job.Env,
 				ReleaseArtifacts:    releasePaths(job),
 				PagesPath:           site,

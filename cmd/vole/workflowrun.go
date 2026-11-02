@@ -13,6 +13,7 @@ import (
 	"github.com/rodent-software/vole/ci"
 	jobcache "github.com/rodent-software/vole/ci/cache"
 	"github.com/rodent-software/vole/ci/container"
+	"github.com/rodent-software/vole/client"
 	"github.com/rodent-software/vole/internal/format"
 )
 
@@ -247,13 +248,39 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 			}
 		}()
 	}
+	// A local run sees the secrets the pushed job would see, read with the
+	// developer's own credential. What it cannot read is left unset with a note, the
+	// same answer a runner gives, because the alternative is a step that runs with a
+	// value nobody chose.
+	values, notes := localSecrets(root, target.job)
+	for _, note := range notes {
+		fmt.Fprintln(os.Stderr, "note: "+note)
+	}
+	secretsFile := ""
+	if len(values) > 0 {
+		runDir, err := os.MkdirTemp("", "vole-workflow-run-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(runDir)
+		env, err := container.SecretsEnv(values)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(runDir, "secrets.env"), env, 0o600); err != nil {
+			return err
+		}
+		mounts = append(mounts, container.Mount{Host: runDir, Path: "/run/vole"})
+		secretsFile = "/run/vole/secrets.env"
+	}
 	sandbox, err := container.Start(cfg, container.Spec{
-		Image:  image,
-		Name:   name,
-		Work:   root,
-		Labels: map[string]string{"vole.workflowrun": "1"},
-		Mounts: mounts,
-		Env:    target.job.Env,
+		Image:       image,
+		Name:        name,
+		Work:        root,
+		Labels:      map[string]string{"vole.workflowrun": "1"},
+		Mounts:      mounts,
+		Env:         target.job.Env,
+		SecretsFile: secretsFile,
 	})
 	if err != nil {
 		return err
@@ -267,6 +294,39 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 		}
 	}
 	return nil
+}
+
+// localSecrets reads the secrets a job declared, with the account the developer
+// pushes as. A tree with no remote, or an instance that cannot be reached, leaves
+// the variables unset and says which ones: a local run is for finding problems, and
+// a missing staging token is a note rather than a refused run.
+func localSecrets(root string, job ci.Job) (map[string]string, []string) {
+	if len(job.Secrets) == 0 {
+		return nil, nil
+	}
+	_, _, path, err := client.SSHTarget(root, "origin")
+	repoName := ""
+	if err == nil {
+		repoName = client.RepoNameFromPath(path)
+	}
+	if err != nil || repoName == "" {
+		notes := make([]string, 0, len(job.Secrets))
+		for _, name := range job.Secrets {
+			notes = append(notes, name+" is not set for this repository, so this job runs without it")
+		}
+		return nil, notes
+	}
+	values := make(map[string]string, len(job.Secrets))
+	var notes []string
+	for _, name := range job.Secrets {
+		value, err := client.GetSecret(root, "origin", repoName, name)
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s cannot be read (%v), so this job runs without it", name, err))
+			continue
+		}
+		values[name] = value
+	}
+	return values, notes
 }
 
 // localCache is the mount one local job gets, mirroring what a runner does: one

@@ -84,6 +84,12 @@ type runnerJob struct {
 	ImageSHA        string `json:"image_sha,omitempty"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
+	// Secrets are the declared secrets this repository has, and Missing are the
+	// names it declared that it does not. A missing one leaves its variable unset and
+	// gets a line in the log; it is not a failure, because a workflow is allowed an
+	// optional secret.
+	Secrets map[string]runnerSecret `json:"secrets,omitempty"`
+	Missing []runnerSecretIssue     `json:"missing_secrets,omitempty"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
 	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
@@ -94,6 +100,21 @@ type runnerJob struct {
 	ReleaseArtifacts []string `json:"release_artifacts,omitempty"`
 	// Pages is the site deploy this run performs, if any.
 	Pages *runnerPages `json:"pages,omitempty"`
+}
+
+// runnerSecret is one delivered value and the version it came from. The version is
+// what the attempt record reports, so a result says which value ran without
+// carrying it.
+type runnerSecret struct {
+	Version int    `json:"version"`
+	Value   string `json:"value"`
+}
+
+// runnerSecretIssue is a declared secret the instance could not supply. Reason is
+// empty when the only reason is that nobody has stored that name.
+type runnerSecretIssue struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type runnerPages struct {
@@ -518,6 +539,17 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
 	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.Runtime)
+	// A declared secret the repository does not have is not a failure: the variable
+	// is left unset and the log says which one, because a workflow is allowed an
+	// optional secret and a required one is ${NAME:?} in the step.
+	for _, issue := range job.Missing {
+		if issue.Reason != "" {
+			fmt.Fprintf(log, "vole: %s cannot be read (%s), so this job runs without it.\n",
+				issue.Name, issue.Reason)
+			continue
+		}
+		fmt.Fprintf(log, "vole: %s is not set for this repository, so this job runs without it.\n", issue.Name)
+	}
 
 	image, err := s.resolveImage(job, box, log, lease)
 	if err != nil {
@@ -528,23 +560,28 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	mounts := s.cacheFor(job)
-	// An event run gets its pinned payload as a mounted file, not as an interpolated
-	// command. The workflow reads it deliberately, and a large issue or comment body
-	// cannot make the environment argument oversized.
+	cacheMounts := s.cacheFor(job)
+	mounts := cacheMounts
+	// The run directory is mounted at /run/vole for the pinned event payload and for
+	// the job's secrets. Both arrive as files rather than as interpolated commands: a
+	// large issue body cannot make an argument oversized, and a secret never becomes
+	// an argument at all.
 	env := job.Env
-	if job.EventPayload != "" {
-		eventDir := filepath.Join(filepath.Dir(co.Work), "event-"+job.ID+"-"+fmt.Sprint(job.Attempt))
-		if err := os.MkdirAll(eventDir, 0o700); err != nil {
-			fail("cannot prepare the event payload: %s", err)
+	runDir := ""
+	if job.EventPayload != "" || len(job.Secrets) > 0 {
+		runDir = filepath.Join(filepath.Dir(co.Work), "run-"+job.ID+"-"+fmt.Sprint(job.Attempt))
+		if err := os.MkdirAll(runDir, 0o700); err != nil {
+			fail("cannot prepare the run directory: %s", err)
 			return
 		}
-		defer os.RemoveAll(eventDir)
-		if err := os.WriteFile(filepath.Join(eventDir, "event.json"), []byte(job.EventPayload), 0o600); err != nil {
+		defer os.RemoveAll(runDir)
+		mounts = append(mounts, container.Mount{Host: runDir, Path: "/run/vole"})
+	}
+	if job.EventPayload != "" {
+		if err := os.WriteFile(filepath.Join(runDir, "event.json"), []byte(job.EventPayload), 0o600); err != nil {
 			fail("cannot write the event payload: %s", err)
 			return
 		}
-		mounts = append(mounts, container.Mount{Host: eventDir, Path: "/run/vole"})
 		env = make(map[string]string, len(job.Env)+3)
 		for name, value := range job.Env {
 			env[name] = value
@@ -553,10 +590,25 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		env["VOLE_EVENT_ACTION"] = job.TriggerAction
 		env["VOLE_EVENT_PATH"] = "/run/vole/event.json"
 	}
+	secretsFile := ""
+	if len(job.Secrets) > 0 {
+		script, err := secretsScript(job.Secrets)
+		if err != nil {
+			fail("%s", err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(runDir, "secrets.env"), script, 0o600); err != nil {
+			fail("cannot prepare the secrets: %s", err)
+			return
+		}
+		secretsFile = "/run/vole/secrets.env"
+	}
 	if s.cacheRoot != "" {
 		defer func() {
 			if !s.cacheReuse {
-				for _, m := range mounts {
+				// Only the cache mounts: the run directory is the job's own and is
+				// removed by the defer above.
+				for _, m := range cacheMounts {
 					_ = os.RemoveAll(m.Host)
 				}
 				return
@@ -567,12 +619,13 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}()
 	}
 	sandbox, err := container.Start(box.Config, container.Spec{
-		Image:  image,
-		Name:   containerName(box, job),
-		Work:   co.Work,
-		Labels: box.labels(job),
-		Mounts: mounts,
-		Env:    env,
+		Image:       image,
+		Name:        containerName(box, job),
+		Work:        co.Work,
+		Labels:      box.labels(job),
+		Mounts:      mounts,
+		Env:         env,
+		SecretsFile: secretsFile,
 	})
 	if err != nil {
 		fail("%s", err)
@@ -701,6 +754,12 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
 	rec.Runtime = box.Runtime
+	// The record says which version of each secret the job ran with, never the value.
+	// The names are sorted so the same attempt reported twice produces the same bytes.
+	for name, delivered := range job.Secrets {
+		rec.Secrets = append(rec.Secrets, runs.SecretRef{Name: name, Version: delivered.Version})
+	}
+	sort.Slice(rec.Secrets, func(i, j int) bool { return rec.Secrets[i].Name < rec.Secrets[j].Name })
 	if streamErr == nil {
 		rec.LogSize = log.Len()
 	}
@@ -1063,4 +1122,15 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 			}
 		}
 	}
+}
+
+// secretsScript renders a job's delivered values as the file every step sources.
+// The rendering lives in ci/container because that is the package that sources it,
+// so a local run writes exactly the same file a runner does.
+func secretsScript(secrets map[string]runnerSecret) ([]byte, error) {
+	values := make(map[string]string, len(secrets))
+	for name, delivered := range secrets {
+		values[name] = delivered.Value
+	}
+	return container.SecretsEnv(values)
 }

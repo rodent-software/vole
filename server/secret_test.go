@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/forge/config"
 )
 
 // cliAs runs the built binary in dir with a chosen key and stdin, so a test can
@@ -232,5 +236,112 @@ func TestAMaintainerSeesTheSettingsTabForSecrets(t *testing.T) {
 	_, robinCookie := f.browserSession(t, robin.Name)
 	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", robinCookie); resp.StatusCode != 404 {
 		t.Fatalf("a non-maintainer's settings page = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestAJobReadsTheSecretsItDeclares(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A value with a newline in it, because a key is not one line and the file the
+	// step sources has to keep the line breaks exact.
+	value := "s3cret\nsecond line"
+	if _, err := f.srv.Secrets.Set(m.ID, "DEPLOY_TOKEN", value, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  deploy:
+    image: alpine:3.22
+    secrets: [DEPLOY_TOKEN, NOT_SET]
+    steps:
+      - run: printf 'length=%s newlines=%s missing=%s\n' "${#DEPLOY_TOKEN}" "$(printf %s "$DEPLOY_TOKEN" | wc -l)" "${NOT_SET-unset}"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+	done := f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+		t.Fatalf("run = %s (exit %d), log %d:\n%s", done.Status, done.ExitCode, code, body)
+	}
+	if len(done.Secrets) != 2 || done.Secrets[0] != "DEPLOY_TOKEN" || done.Secrets[1] != "NOT_SET" {
+		t.Fatalf("pinned secrets = %v", done.Secrets)
+	}
+
+	code, log := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	if code != 200 {
+		t.Fatalf("log = %d", code)
+	}
+	for _, want := range []string{
+		"length=18 newlines=1 missing=unset",
+		"NOT_SET is not set for this repository, so this job runs without it.",
+	} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("the log has no %q:\n%s", want, log)
+		}
+	}
+	// The value reaches the step and not the log: the step prints its length, never
+	// the value, and a run record names the version rather than the value.
+	if strings.Contains(log, "s3cret") || strings.Contains(log, "second line") {
+		t.Fatalf("the log holds a value:\n%s", log)
+	}
+
+	rec, err := f.srv.Runs.Attempt(done.ID, 1)
+	if err != nil || rec == nil {
+		t.Fatalf("attempt: %v", err)
+	}
+	if len(rec.Secrets) != 1 || rec.Secrets[0].Name != "DEPLOY_TOKEN" || rec.Secrets[0].Version != 1 {
+		t.Fatalf("the record names %+v", rec.Secrets)
+	}
+}
+
+func TestAJobWithoutItsSecretStillRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, workflowFile(`version: 1
+jobs:
+  deploy:
+    image: alpine:3.22
+    secrets: [DEPLOY_TOKEN]
+    steps:
+      - run: printf 'value=%s\n' "${DEPLOY_TOKEN-unset}"
+`))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+	done := f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("a job with an unset secret did not run: %s", done.Status)
+	}
+	_, log := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	if !strings.Contains(log, "value=unset") {
+		t.Fatalf("the variable was not left unset:\n%s", log)
+	}
+	if !strings.Contains(log, "DEPLOY_TOKEN is not set for this repository, so this job runs without it.") {
+		t.Fatalf("the log does not say the secret was missing:\n%s", log)
+	}
+	rec, err := f.srv.Runs.Attempt(done.ID, 1)
+	if err != nil || rec == nil {
+		t.Fatalf("attempt: %v", err)
+	}
+	if len(rec.Secrets) != 0 {
+		t.Fatalf("the record names secrets it did not run with: %+v", rec.Secrets)
 	}
 }

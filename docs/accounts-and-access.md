@@ -346,6 +346,12 @@ branch and chooses **Allow CI** there. The approval names the exact
 commit, so every new push waits again. Treat runner isolation as part of the trust decision before granting
 `contribute` on a public repository.
 
+Allowing CI also grants that commit the repository's secrets, if its workflow
+declares them. It is the same decision as letting the code run on a runner: the
+values arrive on the machine that runs it, and any step in that job can read the
+ones the job declared. A maintainer who would not hand a value to an outside patch
+should not approve a tip whose workflow asks for it.
+
 ## When rules are checked
 
 Every rule is checked before Vole accepts a push. If a push breaks a rule, none of

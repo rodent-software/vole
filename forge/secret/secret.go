@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +34,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/internal/audit"
 	"github.com/rodent-software/vole/internal/secure"
 )
@@ -46,19 +46,16 @@ const (
 	// MAX_ARG_STRLEN — 32 pages — which is the limit on a single string in a
 	// process's environment. A longer value could never reach a step, so refusing
 	// it here says why instead of failing deep inside a container.
-	MaxEntryBytes = 32 * 4096
+	MaxEntryBytes = ci.MaxSecretBytes
 	// formatVersion is the first byte of a sealed value. It names the cipher and
 	// the layout, so a later key or algorithm can be recognised without guessing.
 	formatVersion = 1
-	nameLimit     = 64
 )
 
 // ErrNotFound means the repository has no secret with that name. Callers decide
 // what it looks like: the CLI refuses the command, and a job runs without the
 // variable.
 var ErrNotFound = errors.New("secret: no such secret")
-
-var nameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 // Info is one secret's metadata. It never holds a value: the settings page and
 // `vole secret list` show what a secret is, not what it says.
@@ -127,16 +124,15 @@ CREATE TABLE IF NOT EXISTS secrets (
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// ValidateName reports why a name cannot be a secret. A name is an environment
-// variable's name, so a step reads it as $NAME with nothing to translate.
+// ValidateName reports why a name cannot be a secret. The rule lives in the ci
+// package because it is the workflow language's rule too: the store refuses a name
+// no workflow could declare, so a value that cannot be used is not stored.
 func ValidateName(name string) error {
-	switch {
-	case name == "":
-		return errors.New("a secret needs a name")
-	case len(name) > nameLimit:
-		return fmt.Errorf("%q is %d bytes; a secret name is at most %d", name, len(name), nameLimit)
-	case !nameRE.MatchString(name):
-		return fmt.Errorf("%q is not a secret name (upper-case letters, digits and _, starting with a letter)", name)
+	if err := ci.ValidateSecretName(name); err != nil {
+		return err
+	}
+	if ci.ReservedEnvName(name) {
+		return fmt.Errorf("%s is set by the runner, so it cannot be a secret", name)
 	}
 	return nil
 }

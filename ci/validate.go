@@ -9,11 +9,40 @@ package ci
 // copies from drifting apart.
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
 )
+
+// MaxSecretBytes is the most one secret may hold. It is the kernel's
+// MAX_ARG_STRLEN — 32 pages — which is the limit on a single string in a process's
+// environment. The limit is stated for the whole NAME=value pair, so a longer name
+// leaves less room for the value.
+const MaxSecretBytes = 32 * 4096
+
+// ValidateSecretName reports why name cannot be a secret. A secret's name is also
+// the variable a step reads it as, so it follows an environment variable's rule
+// with the case made explicit: one spelling, so a workflow that declares
+// deploy_key does not silently never match DEPLOY_KEY.
+func ValidateSecretName(name string) error {
+	switch {
+	case name == "":
+		return errors.New("a secret needs a name")
+	case len(name) > 64:
+		return fmt.Errorf("%q is %d bytes; a secret name is at most 64", name, len(name))
+	case !secretNameRE.MatchString(name):
+		return fmt.Errorf("%q is not a secret name (upper-case letters, digits and _, starting with a letter)", name)
+	}
+	return nil
+}
+
+// ReservedEnvName reports whether the runner sets a variable with this name
+// itself. A secret cannot replace one: the value would be sourced after the
+// runner's own, and the step would see a CI flag or a home directory the runner
+// never chose.
+func ReservedEnvName(name string) bool { return reservedEnv[name] }
 
 // ValidObjectID reports whether s is a git object id: 40 hexadecimal characters in
 // a SHA-1 repository, 64 in a SHA-256 one.

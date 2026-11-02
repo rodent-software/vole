@@ -88,6 +88,9 @@ var (
 	// dispatchInputRE is a name that can reach a shell as a variable when a step
 	// chooses to export the inputs it reads from the event payload.
 	dispatchInputRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
+	// secretNameRE is a secret's name and therefore the name of the variable a step
+	// reads it as. Upper case only, so one value has one spelling.
+	secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	// pathGlob allows the two wildcards a path filter needs and nothing that could
 	// be read as a revision or escape the tree.
 	pathGlob = regexp.MustCompile(`^[A-Za-z0-9*?\[\]!._/-]+$`)
@@ -171,6 +174,12 @@ type Job struct {
 	ImageDefinition string
 	// ImageSHA is the digest of ImageDefinition.
 	ImageSHA string
+	// Secrets are the repository secrets this job reads, by name. Each name is
+	// also the variable a step finds it in, and the workflow carries names only:
+	// the instance delivers the values when the job is leased. A declared name the
+	// repository has no value for leaves the variable unset, so a secret can be
+	// optional and a required one is ${NAME:?} in the step.
+	Secrets []string
 	// Env is the environment every step of this job runs with, on top of the
 	// image's own. It is where a job opts in to things the runner provides but does
 	// not decide for it, such as the cache mounted at /cache.
@@ -728,7 +737,37 @@ type rawJob struct {
 	ImageFile   string            `yaml:"image-file"`
 	Artifacts   []rawArtifact     `yaml:"artifacts"`
 	Pages       *rawPages         `yaml:"pages"`
+	Secrets     rawSecretNames    `yaml:"secrets"`
 	Env         map[string]string `yaml:"env"`
+}
+
+// rawSecretNames accepts one name or a list, the same way runs-on takes one label
+// or a list: `secrets: DEPLOY_KEY` when there is one is the obvious thing to write.
+// Only names are accepted here, so a value in a workflow file is a parse error
+// rather than a secret that quietly ends up in Git.
+type rawSecretNames []string
+
+func (s *rawSecretNames) UnmarshalYAML(node *yaml.Node) error {
+	if node.Tag == "!!null" {
+		return nil
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		var one string
+		if err := node.Decode(&one); err != nil {
+			return err
+		}
+		*s = []string{one}
+		return nil
+	case yaml.SequenceNode:
+		var list []string
+		if err := node.Decode(&list); err != nil {
+			return err
+		}
+		*s = list
+		return nil
+	}
+	return fmt.Errorf("secrets takes a name or a list of names (secrets: DEPLOY_KEY, or secrets: [DEPLOY_KEY, TOKEN])")
 }
 
 // rawLabels accepts both spellings of runs-on, because both are the obvious way to
@@ -1088,6 +1127,27 @@ func Parse(file string, content string) (*Workflow, []string) {
 				continue
 			}
 			job.Artifacts = append(job.Artifacts, Artifact{Path: p, Release: ar.Release})
+		}
+		// Secrets are names. The value is the instance's, not the workflow's, so a
+		// name that is not stored is not a push error: the job runs without that
+		// variable and its log says which one was missing.
+		seenSecrets := map[string]bool{}
+		for _, raw := range jr.Secrets {
+			name := strings.TrimSpace(raw)
+			if err := ValidateSecretName(name); err != nil {
+				bad("jobs.%s.secrets: %v", id, err)
+				continue
+			}
+			if reservedEnv[name] {
+				bad("jobs.%s.secrets: %s is set by the runner, so a secret cannot replace it", id, name)
+				continue
+			}
+			if seenSecrets[name] {
+				bad("jobs.%s.secrets: %s is listed twice", id, name)
+				continue
+			}
+			seenSecrets[name] = true
+			job.Secrets = append(job.Secrets, name)
 		}
 		// The job's own environment. The runner sets a small fixed set (CI,
 		// VOLE_CI, HOME, TMPDIR, GIT_TERMINAL_PROMPT) that the sandbox depends on,

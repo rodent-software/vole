@@ -481,3 +481,79 @@ func TestJobEnvironmentIsValidated(t *testing.T) {
 		t.Fatal("an oversized value was accepted")
 	}
 }
+
+func TestJobSecretsArePinnedByName(t *testing.T) {
+	t.Parallel()
+	body := `version: 1
+jobs:
+  deploy:
+    image: alpine:3.22
+    secrets: [DEPLOY_KEY, REGISTRY_TOKEN]
+    steps:
+      - run: ./deploy.sh
+  publish:
+    image: alpine:3.22
+    secrets: DEPLOY_KEY
+    steps:
+      - run: ./publish.sh
+`
+	wf, problems := Parse("w.yaml", body)
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	byID := map[string]Job{}
+	for _, job := range wf.Jobs {
+		byID[job.ID] = job
+	}
+	if got := strings.Join(byID["deploy"].Secrets, ","); got != "DEPLOY_KEY,REGISTRY_TOKEN" {
+		t.Fatalf("deploy secrets = %q", got)
+	}
+	// The one-name spelling is the obvious thing to write when there is one.
+	if got := strings.Join(byID["publish"].Secrets, ","); got != "DEPLOY_KEY" {
+		t.Fatalf("publish secrets = %q", got)
+	}
+}
+
+func TestJobSecretsAreValidated(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ secrets, want string }{
+		"lower case":    {`[deploy_key]`, "is not a secret name"},
+		"leading digit": {`[1KEY]`, "is not a secret name"},
+		"dash":          {`[DEPLOY-KEY]`, "is not a secret name"},
+		"reserved":      {`[HOME]`, "set by the runner"},
+		"repeated":      {`[KEY, KEY]`, "listed twice"},
+		"too long":      {`[` + strings.Repeat("A", 65) + `]`, "at most 64"},
+		"empty entry":   {`[""]`, "needs a name"},
+		// A mapping is the shape someone writes when they put the value in the file.
+		// It is refused by the decoder rather than by a rule of ours.
+		"a value not a name": {`[{key: value}]`, "cannot unmarshal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := "version: 1\njobs:\n  j:\n    image: alpine:3.22\n    secrets: " + tc.secrets +
+				"\n    steps:\n      - run: echo hi\n"
+			_, problems := Parse("w.yaml", body)
+			if len(problems) == 0 {
+				t.Fatalf("%s was accepted", tc.secrets)
+			}
+			if !strings.Contains(strings.Join(problems, "\n"), tc.want) {
+				t.Fatalf("problems = %v; want one mentioning %q", problems, tc.want)
+			}
+		})
+	}
+}
+
+func TestSecretNamesAreEnvironmentVariableNames(t *testing.T) {
+	t.Parallel()
+	if err := ValidateSecretName("DEPLOY_KEY_2"); err != nil {
+		t.Fatalf("a valid name was refused: %v", err)
+	}
+	for _, bad := range []string{"", "lower", "WITH-DASH", "1LEADING", strings.Repeat("A", 65)} {
+		if err := ValidateSecretName(bad); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+	if !ReservedEnvName("HOME") || ReservedEnvName("DEPLOY_KEY") {
+		t.Fatal("the runner's own variables are not distinguished")
+	}
+}

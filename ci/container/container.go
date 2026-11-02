@@ -139,6 +139,12 @@ type Spec struct {
 	// Env is the job's environment on top of the fixed set below. Names here cannot
 	// collide with the reserves: the workflow validator refuses those.
 	Env map[string]string
+	// SecretsFile, when set, is the path of a file inside the container holding
+	// `export NAME='value'` lines. Every step sources it before its own script, so a
+	// secret reaches the step's shell and never an argv: the runtime's own argument
+	// list is visible to every process on the host. It is a value the caller writes
+	// into the job tree, so the caller owns what is in it.
+	SecretsFile string
 }
 
 // ValidatePaths refuses a spec whose paths cannot be passed as `--volume`
@@ -150,6 +156,12 @@ func ValidatePaths(s Spec) error {
 	paths := []string{s.Work}
 	for _, m := range s.Mounts {
 		paths = append(paths, m.Host, m.Path)
+	}
+	if s.SecretsFile != "" {
+		if !strings.HasPrefix(s.SecretsFile, "/") {
+			return fmt.Errorf("the secrets file %q is not a path in the container", s.SecretsFile)
+		}
+		paths = append(paths, s.SecretsFile)
 	}
 	for _, p := range paths {
 		if p == "" {
@@ -235,11 +247,38 @@ func RunArgs(cfg Config, s Spec) []string {
 	)
 }
 
+// SecretsEnv renders the values a job runs with as the file a step sources. Each
+// line exports one variable, and the value is POSIX single-quoted, so a quote
+// becomes '\” and a newline stays a newline; nothing is interpolated and no value
+// is part of any command line. Names are sorted so the file is the same bytes for
+// the same values.
+func SecretsEnv(values map[string]string) ([]byte, error) {
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, name := range names {
+		value := values[name]
+		if strings.ContainsRune(value, 0) {
+			// A NUL would end the string the shell reads and turn the rest into a
+			// command, so it cannot be written even though the store refuses it.
+			return nil, fmt.Errorf("secret %s contains a NUL byte", name)
+		}
+		b.WriteString("export " + name + "='")
+		b.WriteString(strings.ReplaceAll(value, "'", `'\''`))
+		b.WriteString("'\n")
+	}
+	return []byte(b.String()), nil
+}
+
 // Container is one running container.
 type Container struct {
-	cfg  Config
-	name string
-	work string
+	cfg     Config
+	name    string
+	work    string
+	secrets string
 }
 
 // Start creates the container and waits for it to be running. A runtime that
@@ -249,7 +288,7 @@ func Start(cfg Config, s Spec) (*Container, error) {
 	if err := ValidatePaths(s); err != nil {
 		return nil, err
 	}
-	c := &Container{cfg: cfg, name: s.Name, work: s.Work}
+	c := &Container{cfg: cfg, name: s.Name, work: s.Work, secrets: s.SecretsFile}
 	cmd := exec.Command(cfg.Runtime, RunArgs(cfg, s)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -265,6 +304,13 @@ func Start(cfg Config, s Spec) (*Container, error) {
 // which is what gives it its own log, timeout and exit status while keeping the
 // filesystem and background processes shared with the steps around it.
 func (c *Container) Exec(ctx context.Context, script string) *exec.Cmd {
+	// A step's script is prefixed with the secrets file rather than handed the
+	// values, so each step's shell exports them and no value appears in the
+	// runtime's argument list. A step that shadows one of its own is the step's
+	// business: the file is its own environment.
+	if c.secrets != "" {
+		script = ". " + c.secrets + "\n" + script
+	}
 	cmd := exec.CommandContext(ctx, c.cfg.Runtime, "exec",
 		"-w", "/workspace", c.name, "/bin/sh", "-c", script)
 	// The runtime ignores the client's working directory, but keeping it at the job

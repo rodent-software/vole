@@ -250,6 +250,58 @@ push time. Everything else is the workflow's. This is how a job opts in to the
 cache the runner mounts at `/cache`, and how a job using a registry image gets it
 without an image definition.
 
+## Secrets
+
+A repository can keep the values its jobs need out of its code: a deploy key, a
+registry token, a staging password. They are stored encrypted on the instance and
+set by the people who maintain the repository:
+
+```sh
+vole secret set demo DEPLOY_TOKEN        # the value is read from stdin
+vole secret list demo
+```
+
+A job asks for one by name, and the name is also the variable a step reads:
+
+```yaml
+jobs:
+  deploy:
+    image: alpine:3.22
+    secrets: [DEPLOY_TOKEN]
+    steps:
+      - run: ./deploy.sh                 # reads $DEPLOY_TOKEN
+```
+
+Declaring the name is what makes it present. A job that does not list a secret
+does not receive it, so a repository's values are never ambient in its steps.
+
+A name the repository has no value for does not fail the job: the variable is left
+**unset**, not empty, and the log says which one it went without.
+
+```
+vole: DEPLOY_TOKEN is not set for this repository, so this job runs without it.
+```
+
+That is what makes an optional secret optional. When one is required, the step says
+so, and the reader gets the message its author wrote:
+
+```yaml
+    steps:
+      - run: |
+          : "${DEPLOY_TOKEN:?DEPLOY_TOKEN is not set}"
+          ./deploy.sh
+```
+
+A value is never copied into the workflow, into a container argument, or into a run
+record: the record names the version of each value the job ran with, so a result
+says which one it used. Values reach a step only as environment variables, and one
+is at most 128 KiB, which is as much as one environment variable can carry.
+
+Anybody who can run a runner for a repository can read the values its jobs declare,
+because that is the machine they arrive on. Secrets belong to the accounts that
+approve work and allow CI, and the settings page that lists them never shows one.
+See [Accounts and access](accounts-and-access.md#roles).
+
 ## Contributor branches
 
 A push to `refs/heads/contrib/<name>/...` queues no work by itself. Those
@@ -314,7 +366,10 @@ variables: the image's `env:` (or the step) decides whether `/cache` is used. Se
 
 A local run still ignores triggers and `runs-on`, publishes no artifacts,
 and deploys no site. It sets `CI=true` and `VOLE_CI=1`, gives each step its
-declared timeout, and reads no standard input. Jobs run in declaration order and
+declared timeout, and reads no standard input. It reads the secrets its jobs declare
+from the instance the checkout's remote names, with your own credential, so a job
+that deploys behaves the same here as it does on a runner. Where it cannot — no
+remote, or no value stored — the variable is unset and the note says which one. Jobs run in declaration order and
 share the working tree, so a later job sees files an earlier one wrote; a pushed
 run queues each job separately, starts it from a clean checkout, and has no
 ordering between jobs. A local run is not an event, so it sets no `VOLE_EVENT*`

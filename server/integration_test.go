@@ -45,6 +45,12 @@ var binPath string
 // and otherwise answers the runtime commands the agent uses.
 var fakeRuntimeDir string
 
+// fakeRuntimeState is where the fake runtime remembers the volumes a container was
+// started with, so exec can resolve a container path (/workspace, /run/vole) to the
+// host directory the agent actually wrote. Without it a step could not read the
+// files the runner prepares, and the tests that exercise them would prove nothing.
+var fakeRuntimeState string
+
 const fakeDocker = `#!/bin/sh
 # A Docker-shaped test runtime. It does not isolate anything; it runs the step in
 # the job tree so integration tests can exercise the runner without a daemon.
@@ -61,6 +67,34 @@ case "$cmd" in
     exit 0
     ;;
   run)
+    name=""
+    volumes=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --name)
+          name="$2"
+          shift 2
+          ;;
+        --volume)
+          volumes="$volumes$2"
+          volumes="$volumes
+"
+          shift 2
+          ;;
+        --*)
+          shift
+          ;;
+        -*)
+          shift
+          ;;
+        *)
+          shift
+          ;;
+      esac
+    done
+    if [ -n "$name" ] && [ -n "$FAKE_RUNTIME_STATE" ]; then
+      printf '%s' "$volumes" > "$FAKE_RUNTIME_STATE/$name"
+    fi
     exit 0
     ;;
   exec)
@@ -72,10 +106,21 @@ case "$cmd" in
         *) break ;;
       esac
     done
+    container="$1"
     [ $# -gt 0 ] && shift
     [ $# -gt 0 ] && shift
     [ $# -gt 0 ] && shift
     script="$1"
+    if [ -n "$FAKE_RUNTIME_STATE" ] && [ -f "$FAKE_RUNTIME_STATE/$container" ]; then
+      while IFS= read -r pair; do
+        [ -n "$pair" ] || continue
+        host="${pair%%:*}"
+        rest="${pair#*:}"
+        where="${rest%%:*}"
+        [ -n "$where" ] || continue
+        script=$(printf '%s' "$script" | sed "s|$where|$host|g")
+      done < "$FAKE_RUNTIME_STATE/$container"
+    fi
     CI=true VOLE_CI=1 HOME=/tmp GIT_TERMINAL_PROMPT=0 /bin/sh -c "$script"
     exit $?
     ;;
@@ -116,6 +161,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fakeRuntimeDir = filepath.Join(dir, "runtime")
+	fakeRuntimeState = filepath.Join(dir, "runtime-state")
+	if err := os.MkdirAll(fakeRuntimeState, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err := os.MkdirAll(fakeRuntimeDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -2759,7 +2809,8 @@ func (f *fixture) ciEnv() []string { return f.ciEnvFor(f.keyPath) }
 func (f *fixture) ciEnvFor(keyPath string) []string {
 	sshCmd := "ssh -i " + keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 	env := append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
-		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"FAKE_RUNTIME_STATE="+fakeRuntimeState)
 	// The runner requires an OCI runtime. Put the test script first so this package
 	// does not depend on Docker being installed or usable in a sandboxed test host.
 	for i, kv := range env {

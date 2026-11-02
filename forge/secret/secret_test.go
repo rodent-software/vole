@@ -220,6 +220,7 @@ func TestValuesThatCannotReachAStepAreRefused(t *testing.T) {
 		{"1LEADING", "x", "is not a secret name"},
 		{"NAME-WITH-DASH", "x", "is not a secret name"},
 		{strings.Repeat("A", 65), "x", "at most 64"},
+		{"HOME", "x", "set by the runner"},
 		{"NUL", "a\x00b", "NUL"},
 		{"BAD", string([]byte{0xff, 0xfe}), "UTF-8"},
 		{"HUGE", strings.Repeat("x", MaxEntryBytes), "at most"},

@@ -99,3 +99,56 @@ func TestJobWithTooManyStepsIsRefused(t *testing.T) {
 		t.Fatal("a job with too many steps was accepted")
 	}
 }
+
+func TestLeasedSecretsAreRevalidated(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		mutate func(*runnerJob)
+		want   string
+	}{
+		{"not a name", func(j *runnerJob) {
+			j.Secrets = map[string]runnerSecret{"lower": {Version: 1, Value: "x"}}
+		}, "not a secret name"},
+		{"would replace a runner variable", func(j *runnerJob) {
+			j.Secrets = map[string]runnerSecret{"HOME": {Version: 1, Value: "/tmp"}}
+		}, "variable the runner sets"},
+		{"no version", func(j *runnerJob) {
+			j.Secrets = map[string]runnerSecret{"KEY": {Value: "x"}}
+		}, "no version"},
+		{"nul byte", func(j *runnerJob) {
+			j.Secrets = map[string]runnerSecret{"KEY": {Version: 1, Value: "a\x00b"}}
+		}, "NUL"},
+		{"larger than one variable", func(j *runnerJob) {
+			j.Secrets = map[string]runnerSecret{"KEY": {Version: 1, Value: strings.Repeat("x", ci.MaxSecretBytes)}}
+		}, "larger than one environment variable"},
+		{"missing name is not a name", func(j *runnerJob) {
+			j.Missing = []runnerSecretIssue{{Name: "not a name"}}
+		}, "the runner can report"},
+		{"missing reason is two lines", func(j *runnerJob) {
+			j.Missing = []runnerSecretIssue{{Name: "KEY", Reason: "one\ntwo"}}
+		}, "the runner can report"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			job := goodJob(t)
+			c.mutate(job)
+			err := validateJob(job)
+			if err == nil {
+				t.Fatal("the job was accepted")
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error = %v; want one mentioning %q", err, c.want)
+			}
+		})
+	}
+
+	// A delivered value and a missing name are both normal.
+	job := goodJob(t)
+	job.Secrets = map[string]runnerSecret{"DEPLOY_KEY": {Version: 2, Value: "s3cret"}}
+	job.Missing = []runnerSecretIssue{{Name: "NOT_SET"}}
+	if err := validateJob(job); err != nil {
+		t.Fatalf("a valid job with secrets was refused: %v", err)
+	}
+}

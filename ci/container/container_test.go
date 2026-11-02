@@ -1,6 +1,8 @@
 package container
 
 import (
+	"context"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -153,5 +155,70 @@ func TestInvalidVolumePathsAreRefused(t *testing.T) {
 		Mounts: []Mount{{Host: "/var/cache/vole/demo", Path: "/cache"}},
 	}); err != nil {
 		t.Fatalf("a valid spec was refused: %v", err)
+	}
+}
+
+// A secret's value must reach the step's shell exactly, and must never be an
+// argument to the runtime. These two tests are the two halves of that: the file the
+// step sources, and the command line that sources it.
+func TestSecretsEnvIsQuotedForTheShell(t *testing.T) {
+	t.Parallel()
+	values := map[string]string{
+		"PLAIN":  "s3cret",
+		"MULTI":  "line one\nline two",
+		"QUOTES": "it's a 'value'",
+		"MONEY":  "$HOME `id` $(id)",
+	}
+	script, err := SecretsEnv(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Read them back through the same shell the steps use: a value that survives
+	// the round trip is one the step sees unchanged.
+	cmd := exec.Command("/bin/sh", "-c", string(script)+`
+printf '%s|%s|%s|%s' "$PLAIN" "$MULTI" "$QUOTES" "$MONEY"`)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the generated file did not run: %v\n%s", err, script)
+	}
+	want := "s3cret|line one\nline two|it's a 'value'|$HOME `id` $(id)"
+	if string(out) != want {
+		t.Fatalf("read back %q, want %q\n%s", out, want, script)
+	}
+
+	if _, err := SecretsEnv(map[string]string{"KEY": "a\x00b"}); err == nil {
+		t.Fatal("a value with a NUL byte was rendered")
+	}
+}
+
+func TestAStepSourcesTheSecretsFileFirst(t *testing.T) {
+	t.Parallel()
+	box := &Container{cfg: Config{Runtime: "docker"}, name: "job", work: t.TempDir(), secrets: "/run/vole/secrets.env"}
+	args := box.Exec(context.Background(), "echo hi").Args
+	script := args[len(args)-1]
+	if !strings.HasPrefix(script, ". /run/vole/secrets.env\necho hi") {
+		t.Fatalf("the step does not source the file first: %q", script)
+	}
+	// A value never becomes an argument, so no part of the command line carries one.
+	for _, arg := range args {
+		if strings.Contains(arg, "s3cret") {
+			t.Fatalf("a value reached the command line: %q", arg)
+		}
+	}
+
+	plain := (&Container{cfg: Config{Runtime: "docker"}, name: "job", work: t.TempDir()}).Exec(context.Background(), "echo hi")
+	if got := plain.Args[len(plain.Args)-1]; got != "echo hi" {
+		t.Fatalf("a job with no secrets had its script changed: %q", got)
+	}
+}
+
+func TestASecretsFileMustBeAContainerPath(t *testing.T) {
+	t.Parallel()
+	err := ValidatePaths(Spec{Work: "/work/job", SecretsFile: "secrets.env"})
+	if err == nil {
+		t.Fatal("a relative secrets path was accepted")
+	}
+	if err := ValidatePaths(Spec{Work: "/work/job", SecretsFile: "/run/vole/secrets.env"}); err != nil {
+		t.Fatalf("a container path was refused: %v", err)
 	}
 }
