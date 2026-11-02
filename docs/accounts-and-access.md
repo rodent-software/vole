@@ -30,8 +30,8 @@ page, marked as no longer active, because every closed issue and merged change
 still refers to the name.
 
 Every name is drawn a small landscape from the account name: the account's tone
-is the sky, the hills are steps darker than it, and the sun comes from the
-Everforest palette — or the moon, on a dark theme. DiceBear's engine draws it in the browser, with a style that
+is the sky, the hills take other tones from the same seven, and the sun comes
+from the Everforest palette — or the moon, on a dark theme. DiceBear's engine draws it in the browser, with a style that
 lives in this repository, from a script embedded in the binary. So the same
 person looks the same on every page and between visits; the instance stores no
 image, accepts no upload, and makes no request to an avatar service. Until the

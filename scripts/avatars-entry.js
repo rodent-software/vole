@@ -23,15 +23,24 @@ const moonColors = ["f0e6d2", "e7e8ea", "cdd6d5"];
 
 // Full daylight would wash out at 20px and read as a pastel dot; this is the
 // last hour of it. The mark is drawn in the 100-unit box DiceBear gives a style,
-// and the ground comes from the element so vole.css stays the only palette: the
-// sky is the account's tone and the hills are steps darker than it, which is what
-// makes a landscape read at 17px without an outline.
-const depth = [0.34, 0.5, 0.62];
+// and the palette comes from vole.css: the sky is the account's tone, the hills
+// take other tones from the same seven, and all of them are dark enough to read
+// at 17px without an outline.
+const depth = [0.4, 0.56, 0.68];
 
+// Hills are shaded toward the palette's darkest ground rather than toward black:
+// it darkens them and ties different hues together, so a clay sky with river
+// hills still reads as one landscape.
+const ink = "272e33";
 const shade = (hex, step) => {
-  const n = parseInt(hex, 16);
-  const channel = (v) => Math.round(v * (1 - step)).toString(16).padStart(2, "0");
-  return channel((n >> 16) & 255) + channel((n >> 8) & 255) + channel(n & 255);
+  const a = parseInt(hex, 16);
+  const b = parseInt(ink, 16);
+  const channel = (shift) => {
+    const va = (a >> shift) & 255;
+    const vb = (b >> shift) & 255;
+    return Math.round(va + (vb - va) * step).toString(16).padStart(2, "0");
+  };
+  return channel(16) + channel(8) + channel(0);
 };
 
 // DiceBear ships no landscape style, so this one is Vole's. It uses only the
@@ -49,6 +58,7 @@ const landscape = {
     type: "object",
     properties: {
       skyColor: { type: "array", items: { type: "string" }, default: ["6b7561"] },
+      palette: { type: "array", items: { type: "string" }, default: [] },
       discColor: { type: "array", items: { type: "string" }, default: sunColors },
       hillCount: { type: "array", items: { type: "integer", minimum: 2, maximum: 3 }, default: [2, 3] },
     },
@@ -59,6 +69,15 @@ const landscape = {
     const hills = prng.pick(options.hillCount ?? [2, 3], 2);
     const body = [`<rect width="100" height="100" fill="#${sky}"/>`];
 
+    // Hills take hues from the rest of the palette, never the sky's own, so every
+    // mark has at least two colours. Shuffling keeps the order stable per seed
+    // while making the pairing depend on the name rather than on the sky.
+    const ground = (options.palette ?? []).filter((c) => c && c !== sky);
+    for (let i = ground.length - 1; i > 0; i--) {
+      const j = prng.integer(0, i);
+      [ground[i], ground[j]] = [ground[j], ground[i]];
+    }
+
     // The sun or moon sits above the highest ridge: the tallest a hill may rise
     // is 66, so the highest a ridge can reach is y=34 and the disc never sets
     // behind it.
@@ -67,12 +86,14 @@ const landscape = {
     );
 
     // Each hill is a circle whose centre is below the box, so only the ridge
-    // shows. Drawing them back to front, each a step darker, gives the depth.
+    // shows. Back to front, each one is a palette hue shaded a step darker, so
+    // the depth reads without an outline.
     for (let i = 0; i < hills; i++) {
       const r = prng.integer(70, 130);
       const rise = prng.integer(40, 66) - i * prng.integer(5, 10);
+      const hue = ground.length ? ground[i % ground.length] : sky;
       body.push(
-        `<circle cx="${prng.integer(-20, 120)}" cy="${100 + r - rise}" r="${r}" fill="#${shade(sky, depth[i])}"/>`,
+        `<circle cx="${prng.integer(-20, 120)}" cy="${100 + r - rise}" r="${r}" fill="#${shade(hue, depth[i])}"/>`,
       );
     }
     return { attributes: { viewBox: "0 0 100 100" }, body: body.join("") };
@@ -89,6 +110,20 @@ const ground = (el) => {
     .slice(0, 3)
     .map((n) => n.toString(16).padStart(2, "0"))
     .join("");
+};
+
+// The seven grounds, read once from the root where vole.css keeps them. Reading
+// them keeps this file from carrying a second copy of the palette.
+let palette;
+const grounds = () => {
+  if (palette) return palette;
+  const css = getComputedStyle(document.documentElement);
+  palette = [];
+  for (let i = 1; i <= 7; i++) {
+    const value = css.getPropertyValue(`--av-c${i}`).trim();
+    if (/^#[0-9a-f]{6}$/i.test(value)) palette.push(value.slice(1));
+  }
+  return palette;
 };
 
 // The theme is on <html> and one of the six Everforest variants, because
@@ -108,6 +143,7 @@ const render = (el) => {
     clip: false,
     backgroundColor: [],
     skyColor: sky ? [sky] : undefined,
+    palette: grounds(),
     discColor: moonlit() ? moonColors : sunColors,
     hillCount: [2, 3],
   }).toString();

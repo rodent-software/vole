@@ -1182,13 +1182,26 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   line-height: 1;
   text-transform: uppercase;
 }
-.avatar.c1 { --av-bg: #6f8a5f; }
-.avatar.c2 { --av-bg: #a2734f; }
-.avatar.c3 { --av-bg: #a05f66; }
-.avatar.c4 { --av-bg: #5b7f92; }
-.avatar.c5 { --av-bg: #816a9b; }
-.avatar.c6 { --av-bg: #94843f; }
-.avatar.c7 { --av-bg: #7a6b5f; }
+/* The seven grounds are also the palette a landscape draws its hills from, so
+   they live on the root where the avatar bundle can read all seven. A tone picks
+   the sky; the hills take other tones, which is what makes every mark at least
+   two colours rather than one hue in shades. */
+:root {
+  --av-c1: #6f8a5f;
+  --av-c2: #a2734f;
+  --av-c3: #a05f66;
+  --av-c4: #5b7f92;
+  --av-c5: #816a9b;
+  --av-c6: #94843f;
+  --av-c7: #7a6b5f;
+}
+.avatar.c1 { --av-bg: var(--av-c1); }
+.avatar.c2 { --av-bg: var(--av-c2); }
+.avatar.c3 { --av-bg: var(--av-c3); }
+.avatar.c4 { --av-bg: var(--av-c4); }
+.avatar.c5 { --av-bg: var(--av-c5); }
+.avatar.c6 { --av-bg: var(--av-c6); }
+.avatar.c7 { --av-bg: var(--av-c7); }
 .avatar svg { display: block; width: 100%; height: 100%; }
 
 .lang { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; font-size: calc(13.2px * var(--font-scale)); }
