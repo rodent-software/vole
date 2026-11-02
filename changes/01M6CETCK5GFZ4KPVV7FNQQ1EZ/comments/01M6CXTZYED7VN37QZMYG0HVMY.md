@@ -3,40 +3,25 @@ author: keenan
 created: 2026-11-02T01:26:32Z
 reply_to: ""
 ---
-Added a second commit to this change: **every name now draws a vole portrait**.
+Reworked the avatars: the vole faces were too literal, so a name now gets **one
+abstract curled stroke** instead — a burrow turned in on itself, a fern frond, a
+shell, whichever you see. The picture never says which.
 
-The wordmark is already a vole's face, so the avatar is that idea at name scale.
-It replaces the initials everywhere the old avatar appeared — profiles, the
-directory, comment cards, inline review notes, approvals, and the contributor
-list — through one `avatar` partial, so there is a single picture of a name on
-every surface.
+- **One line, one palette.** A cream stroke with round caps on one of seven
+  earthy grounds, identical stroke language everywhere. It reads at 17px in an
+  inline review note and still looks deliberate at the profile's 52px.
+- **Quiet, not illustrated.** The variation is how far the curl winds (a hook up
+  to two turns), its tightness, direction, rotation, thickness and position, plus
+  the ground colour. Nothing in it depicts anything.
+- **Same derivation.** SHA-256 over the account name, nothing stored, no upload,
+  no avatar service. The markup is one `<path fill="none">`; the stylesheet owns
+  the stroke colour and the seven grounds, so the palette stays a theme decision.
 
-How it is built:
+I drew a few systems before settling on this one. A crescent was elegant but
+nearly identical between names; concentric arches read as rainbows or smiles;
+rings, mosaics, pebble clusters and tally marks read as icons. The curl was the
+only one that stayed abstract, stayed legible at 17px, and carried enough
+variation to tell people apart.
 
-- **Derived, never stored.** `server/web/avatar.go` hashes the account name with
-  SHA-256 and reads the bytes as independent traits: ear shape, eyes (open,
-  ringed, closed), whiskers, fur shade, a forehead blaze, and one of seven
-  grounds. The same name draws the same face on every page and between visits;
-  the instance keeps no image, accepts no upload, and calls no avatar service.
-- **Theme, not decoration added on top.** The seven grounds are the Everforest
-  accents pulled toward the page; the fur and features are the palette's own
-  cream and dark ground. The tones are deliberately identical in every
-  Everforest variant, so a person does not change colour with the theme.
-- **Inline SVG with the palette in the stylesheet.** No images, no fonts, no
-  requests, no CSP change; the SVG carries geometry and the sheet carries
-  colour.
-- **Two sizes, one picture.** It reads at 17px in an inline review note and at
-  52px on the profile. Two shapes were dropped because they failed at the small
-  size: a ground-coloured gap to separate the ears (the wordmark's trick — it
-  becomes noise) and cheek/brow markings (they become smudges). Ears and head
-  are one silhouette instead, and the blaze is the only marking left.
-
-The portrait is decoration: every call site prints the account name beside it,
-so the picture is `aria-hidden` and a linked avatar is `tabindex="-1"`. The name
-is never interpolated into the markup — the builder takes only integer traits —
-and a test holds that a hostile name cannot reach the SVG.
-
-Verification: `vole workflow run verify` passes again. New tests cover
-determinism, variation across names, tone range, well-formed XML, the
-no-user-text invariant, link-or-no-link by roster membership, and that the
-profile renders the portrait.
+`vole workflow run verify` passes. The avatar tests now also pin that the mark is
+one stroke: a single path, no second shape.
