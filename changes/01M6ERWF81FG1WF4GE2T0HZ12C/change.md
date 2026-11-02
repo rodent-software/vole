@@ -1,11 +1,15 @@
 ---
 title: "Let a job declare the secrets it reads"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4ac42680eca3181efc70099f65d6e2c9f45e9dd2
 head_ref: secrets-ci
 created: 2026-11-02T18:38:27Z
+merged_base: 0c40a1d3b48eb0ade37334f62ee526c371ecb61c
+merged_head: 4ac42680eca3181efc70099f65d6e2c9f45e9dd2
+merged_by: keenan
+merged_at: 2026-11-02T18:58:44Z
 ---
 Slice 2 of #154: `secrets:` in the workflow, delivery at lease time, and the missing-name warning.
 
