@@ -687,6 +687,48 @@ Only one job in a workflow may declare `pages`. The target branch is set by the
 instance (`pages_ref`), not by the workflow. The deploy is refused if the run is no
 longer the newest commit on its branch. See [Workflows § Publish a website](../workflows.md#publish-a-website).
 
+## Context and expressions
+
+A workflow file is not a template. There is no `${{ }}` and no substitution in a
+step's `run`: `env` values are literal, a step executes the shell it is given, and
+everything the run knows arrives as an environment variable, a declared secret, or
+the event file. A manual input is read from the event file like any other event
+data:
+
+```yaml
+on:
+  workflow-dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - run: |
+          environment="$(jq -r '.inputs.environment' "$VOLE_EVENT_PATH")"
+          [ "$environment" = production ] || exit 0
+          ./deploy.sh
+```
+
+`jq` is an example, not a dependency: the image is the dependency manifest, so
+install the JSON reader the step uses.
+
+This is a decision, not an unfinished feature:
+
+- The shell is already the expression language. A second one would mean two ways
+  to write the same comparison, with its own parser, type rules, functions, and
+  escaping, all validated on every push.
+- Event data is untrusted. A comment body, an issue title, or a manual input is
+  text someone else wrote; substituting it into `run` would turn data into code.
+  A file keeps it data, and the shell's quoting rules apply.
+- A secret is a value, not a name to build. It already arrives as an environment
+  variable; an expression would invite it into a command line or a log line.
+- The parts of a workflow that usually need expressions — `if`, `needs`, matrix
+  values, outputs — are not in the format. If they arrive, they can be typed
+  fields with their own small, checkable rules instead of a general language.
+
 ## What a workflow cannot express
 
 The format deliberately supports push and event triggers with jobs of shell steps.
@@ -696,7 +738,8 @@ It does not support:
 - a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
 - step-scoped secrets, expressions for building a secret name, or a value written
   in the workflow file; secrets are job-scoped and the instance holds the values
-- expressions or contexts (`${{ }}`); nothing outside the shell is interpolated
+- expressions or `${{ }}` contexts; the shell is the expression language and the
+  event file is the context. See [Context and expressions](#context-and-expressions).
 - service containers, cache keys, or artifact downloads between jobs
 - job-level timeouts, concurrency groups, or cancel-in-progress
 - workflow-level `env`, working directories, or shells; `env` is per job and every

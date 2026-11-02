@@ -111,6 +111,13 @@ data; do not interpolate it into a shell command. See
 [Workflow reference § Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps)
 for the fields.
 
+A workflow is not a template. There is no `${{ }}` and no substitution inside
+`run`: use `env` or a declared secret for a configuration value, and read the
+event file when a step needs something the event carries. The event is text
+someone else wrote, so it stays data instead of becoming part of a command. See
+[Workflow reference § Context and expressions](reference/workflow-reference.md#context-and-expressions)
+for the reasoning and an input example.
+
 ## Filtering an event
 
 A trigger can narrow an event to the cases a job cares about. This is how a coding
