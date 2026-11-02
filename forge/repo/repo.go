@@ -16,6 +16,7 @@ import (
 
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/secret"
 )
 
 const (
@@ -53,6 +54,9 @@ type Store struct {
 	// configuration the instance owns, keyed by account name, read on every push and
 	// every request (see the access package).
 	ACLs *access.Store
+	// Secrets is where the repository's sealed values live, keyed by the same stable
+	// id the rules use. A deleted repository takes its secrets with it.
+	Secrets *secret.Store
 }
 
 func New(root, binPath string, acls *access.Store) *Store {
@@ -272,8 +276,18 @@ func (s *Store) Delete(name, actor string) error {
 			return err
 		}
 	}
+	if s.Secrets != nil {
+		if err := s.Secrets.RecordRepoDelete(m.ID, actor); err != nil {
+			return err
+		}
+	}
 	if err := os.RemoveAll(m.Dir); err != nil {
 		return err
+	}
+	if s.Secrets != nil {
+		if err := s.Secrets.DeleteRepo(m.ID); err != nil {
+			return err
+		}
 	}
 	if s.ACLs != nil {
 		return s.ACLs.Delete(m.ID)

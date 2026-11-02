@@ -153,6 +153,11 @@ type Config struct {
 	// makes dev_login an explicit decision rather than a setting somebody copied
 	// from an example: without it, dev_login is refused at startup.
 	DevOnly bool `toml:"dev_only"`
+	// SecretsKey names the file holding the key that seals repository secrets.
+	// Empty means <data_dir>/secrets.key. It is a separate setting because the key
+	// can then be kept somewhere the data directory's backups do not reach, which
+	// is the difference between a backup of secrets and a backup of ciphertext.
+	SecretsKey string `toml:"secrets_key"`
 
 	// Path is the file Load was asked to read. Loaded reports whether it found a
 	// non-empty file there; false means the built-in defaults are in use, which
@@ -248,6 +253,22 @@ func (c *Config) UsersDB() string { return filepath.Join(c.DataDir, "users.db") 
 // AuditLog records privileged operations, including every roster change.
 func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
+
+// SecretsDB holds each repository's sealed secrets. It is a separate file from
+// the roster because it is the one database whose contents are encrypted, and a
+// copy of it without SecretsKeyPath is ciphertext.
+func (c *Config) SecretsDB() string { return filepath.Join(c.DataDir, "secrets.db") }
+
+// SecretsKeyPath is the AES-256 key that seals those values. It is created on
+// first use at 0600; losing it means losing every stored value, and restoring a
+// copy of the database beside a newly generated key is a restore that cannot read
+// what it restored.
+func (c *Config) SecretsKeyPath() string {
+	if path := strings.TrimSpace(c.SecretsKey); path != "" {
+		return path
+	}
+	return filepath.Join(c.DataDir, "secrets.key")
+}
 
 // RunsDB holds the CI queue and finished runs. It is authoritative for work that has
 // not happened yet — a queued or leased job exists only there — while the finished

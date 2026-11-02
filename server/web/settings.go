@@ -14,6 +14,7 @@ import (
 
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/secret"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -29,6 +30,18 @@ type settingsView struct {
 
 	RepoAdmin     bool
 	InstanceAdmin bool
+	// CanMaintain is who the secrets section is for: the accounts that approve
+	// work and allow CI own the credentials the repository's jobs use. It is also
+	// why a maintainer who is not an admin may open this page at all.
+	CanMaintain bool
+	// Secrets are the repository's secret names and versions. The page never holds
+	// a value.
+	Secrets       []secret.Info
+	SecretError   string
+	SavedSecret   string
+	DeletedSecret string
+	// SecretLimit is the most one value may hold, said in the form's help text.
+	SecretLimit int
 	// Access is the instance-admin half of the page, nil for a repository admin
 	// who is not an instance admin.
 	Access *accessView
@@ -39,6 +52,7 @@ type settingsContext struct {
 	acl           *access.ACL
 	pr            *principal
 	repoAdmin     bool
+	canMaintain   bool
 	instanceAdmin bool
 }
 
@@ -50,9 +64,19 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		DefaultBranch: ctx.m.DefaultBranch,
 		Public:        ctx.acl.Can("", access.Read),
 		RepoAdmin:     ctx.repoAdmin,
+		CanMaintain:   ctx.canMaintain,
 		InstanceAdmin: ctx.instanceAdmin,
 		Access:        w.accessView(r, ctx),
 	}
+	if ctx.canMaintain && w.Secrets != nil {
+		if infos, err := w.Secrets.List(ctx.m.ID); err == nil {
+			v.Secrets = infos
+		} else {
+			v.SecretError = "The secrets could not be read: " + err.Error()
+		}
+	}
+	v.SavedSecret = strings.TrimSpace(r.URL.Query().Get("secret_saved"))
+	v.DeletedSecret = strings.TrimSpace(r.URL.Query().Get("secret_deleted"))
 	if refs, err := ctx.m.Git().ListRefs("refs/heads/"); err == nil {
 		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 		for ref := range refs {
@@ -91,9 +115,10 @@ func (w *Web) settingsContext(rw http.ResponseWriter, r *http.Request) (*setting
 		acl:           acl,
 		pr:            pr,
 		repoAdmin:     canAdminister(acl, pr.account.Name),
+		canMaintain:   canMaintain(acl, pr.account.Name),
 		instanceAdmin: w.Ident != nil && w.Ident.IsAdmin(pr.account.Name),
 	}
-	if !ctx.repoAdmin && !ctx.instanceAdmin {
+	if !ctx.canMaintain && !ctx.instanceAdmin {
 		// Settings is an admin surface; a non-admin gets the same answer as a
 		// missing page rather than a reminder that the tab exists.
 		w.notFound(rw, r)

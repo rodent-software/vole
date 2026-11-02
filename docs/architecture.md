@@ -66,6 +66,7 @@ auditable.
 | CI logs | `data/logs/` | No; one file per attempt, back it up |
 | LFS files, build artifacts | `data/lfs/` | No; stored by content |
 | Privileged-action history | `data/audit.log` | It is the record; a privileged change that cannot be written there is refused |
+| Repository secrets | `data/secrets.db`, sealed under the key in `data/secrets.key` | No; back up both, and keep the key apart from the database |
 | SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
 
 Git holds the repository history. SQLite holds the account database, the CI queue
@@ -123,7 +124,7 @@ backup of a repository does not carry CI history.
 | Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local |
 | Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an instance-admin-issued enrollment link |
 | One program with separate serve and runner modes | Easy to deploy anywhere |
-| Keep the host key as the only secret | No signing key to manage or leak |
+| Two long-term secrets: the host key, and the key that seals repository secrets | A deploy key has to live somewhere, and a value in Git is a value in every clone |
 
 ## Using Vole as a library
 
@@ -135,7 +136,7 @@ parts of Vole without running the `vole` command.
 | `client` | Talks to an instance: metadata writes, identity lookups, file transfer, reviews, and site deploys |
 | `core/id`, `core/git`, `core/lfs` | Shared primitives and storage |
 | `forge` | Instance setup and administration |
-| `forge/config`, `forge/identity`, `forge/access`, `forge/repo`, `forge/index`, `forge/session` | Settings, accounts, permissions, repositories, search, and browser sessions |
+| `forge/config`, `forge/identity`, `forge/access`, `forge/repo`, `forge/index`, `forge/session`, `forge/secret` | Settings, accounts, permissions, repositories, search, browser sessions, and each repository's sealed secrets |
 | `metadata` | Issues, requests, releases, comments, approvals, and validation |
 | `ci` | Workflow validation and the job queue |
 | `ci/agent` | The embeddable runner: leasing, execution, and reporting |

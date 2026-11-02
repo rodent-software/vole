@@ -23,6 +23,7 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/secret"
 	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/internal/audit"
 	"github.com/rodent-software/vole/internal/secure"
@@ -41,6 +42,10 @@ type Instance struct {
 	LFS       *lfs.Store
 	Logs      *logs.Store
 	PageViews *pageview.Store
+	// Secrets holds each repository's sealed values. It is a separate database
+	// from the roster because it is the one whose contents are encrypted, and it is
+	// opened last because nothing else depends on it.
+	Secrets *secret.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
 	// Open, so a caller that logs startup can say so.
@@ -144,6 +149,26 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		return nil, fmt.Errorf("open page views: %w", err)
 	}
 
+	// Secrets are opened last because nothing else depends on them, and they are
+	// the one store whose failure an operator can act on: a key file that does not
+	// match the database is a restore that cannot read what it restored.
+	secrets, err := secret.Open(cfg.SecretsDB(), cfg.SecretsKeyPath())
+	if err != nil {
+		views.Close()
+		lk.Close()
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		sessions.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open secrets: %w", err)
+	}
+	secrets.AuditPath = cfg.AuditLog()
+	// The repository store deletes a repository's secrets with the repository, so
+	// it needs the store it deletes from. Wiring it here is what keeps a deleted
+	// repository from leaving values behind for a name that is created again.
+	rs.Secrets = secrets
+
 	return &Instance{
 		Cfg:          cfg,
 		Repos:        rs,
@@ -156,13 +181,15 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
 		Logs:         logs.New(cfg.LogsDir()),
 		PageViews:    views,
+		Secrets:      secrets,
 		ImportedACLs: imported,
 	}, nil
 }
 
 // TightenSecrets brings the modes of everything that holds a credential to what
-// they must be: the account database and its write-ahead files, the SSH host key,
-// the ACME account directory and the audit log. It runs after the stores are open
+// they must be: the account database and its write-ahead files, the sealed secret
+// store and its key, the SSH host key, the ACME account directory and the audit
+// log. It runs after the stores are open
 // because opening a store may create its file, and it reports what it changed so
 // the caller can say so — an upgraded instance silently changing modes is better
 // than one that leaves a private key readable, but it should not be silent.
@@ -179,6 +206,8 @@ func TightenSecrets(cfg *config.Config) ([]string, error) {
 		cfg.UsersDB(), cfg.UsersDB() + "-wal", cfg.UsersDB() + "-shm",
 		cfg.IndexDB(), cfg.IndexDB() + "-wal", cfg.IndexDB() + "-shm",
 		cfg.RunsDB(), cfg.RunsDB() + "-wal", cfg.RunsDB() + "-shm",
+		cfg.SecretsDB(), cfg.SecretsDB() + "-wal", cfg.SecretsDB() + "-shm",
+		cfg.SecretsKeyPath(),
 		cfg.AuditLog(),
 		cfg.SSHHostKey(),
 		cfg.ACMECachePath(),
@@ -214,6 +243,7 @@ func (i *Instance) Close() error {
 	}
 	var err error
 	for _, closeFn := range []func() error{
+		i.Secrets.Close,
 		i.PageViews.Close,
 		i.Locks.Close,
 		i.ACLs.Close,

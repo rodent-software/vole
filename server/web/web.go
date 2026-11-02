@@ -29,19 +29,23 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/secret"
 	"github.com/rodent-software/vole/forge/session"
 )
 
 type Web struct {
-	Repos      *repo.Store
-	Index      *index.Store
-	Ident      *identity.Store
-	Sessions   *session.Store
-	Runs       *runs.Store
-	Logs       *logs.Store
-	LFS        *lfs.Store
-	Locks      *lfs.LockStore
-	PageViews  *pageview.Store
+	Repos     *repo.Store
+	Index     *index.Store
+	Ident     *identity.Store
+	Sessions  *session.Store
+	Runs      *runs.Store
+	Logs      *logs.Store
+	LFS       *lfs.Store
+	Locks     *lfs.LockStore
+	PageViews *pageview.Store
+	// Secrets is the per-repository store the settings page writes to. The page
+	// never reads a value back: it shows names, versions and read times.
+	Secrets    *secret.Store
 	Cfg        *config.Config
 	Tmpl       *template.Template
 	Auth       *Auth

@@ -284,6 +284,10 @@ func (w *Web) statusConfig() *statusConfigView {
 	if strings.TrimSpace(cfg.ACMECacheDir) == "" {
 		acmeCacheNote = "derived from data_dir"
 	}
+	secretsKeyNote := "keep this out of a backup of data_dir"
+	if strings.TrimSpace(cfg.SecretsKey) == "" {
+		secretsKeyNote = "derived from data_dir; keep it out of the data backup"
+	}
 	pagesNote := ""
 	if strings.TrimSpace(cfg.PagesDomain) == "" {
 		pagesNote = "sites disabled"
@@ -353,6 +357,7 @@ func (w *Web) statusConfig() *statusConfigView {
 		}},
 		{Name: "Storage and push limits", Settings: []statusSetting{
 			configSetting("data_dir", cfg.DataDir, ""),
+			configSetting("secrets_key", cfg.SecretsKeyPath(), secretsKeyNote),
 			configSetting("max_blob_bytes", byteSetting(cfg.MaxBlobBytes), ""),
 			configSetting("receive_max_bytes", byteSetting(cfg.ReceiveMaxBytes), ""),
 			configSetting("lfs_object_max_bytes", byteSetting(cfg.LFSObjectMaxBytes), ""),

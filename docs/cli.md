@@ -25,6 +25,36 @@ Options follow Git's conventions: `--long value`, `--long=value`, `-o value`,
 end option parsing. Options may appear before or after arguments. `vole help
 <command>` and `vole <command> -h` print that command's usage.
 
+## Secrets
+
+A repository's secrets are the values its maintainers share, stored on the
+instance, encrypted, and never in the repository:
+
+```sh
+vole secret list <repo>
+vole secret set <repo> <NAME>                 # the value is read from stdin
+vole secret set <repo> <NAME> --from-file key.pem
+vole secret get <repo> <NAME>                 # the value, and nothing else
+vole secret rm <repo> <NAME>
+```
+
+`set` reads the value from standard input or a file and never from the command
+line: an argument is visible to every process on the host and lands in shell
+history. On a terminal it prompts without echoing; from a pipe it removes one
+trailing newline, so `echo "$TOKEN" | vole secret set demo DEPLOY_KEY` stores the
+token and not the line ending. `get` writes the value with no newline added, so it
+can be redirected to a file.
+
+`set` needs the maintainer role in that repository, and every read and change is
+recorded in `data/audit.log`. `list` shows names, versions, who last changed one,
+and when a value was last read — never a value. The same values appear on the
+repository's **Settings** tab, which is write-only: a saved value is not shown
+again.
+
+Names are upper-case letters, digits and `_`, so a name can be read as an
+environment variable. A value is limited to 128 KiB, the most one environment
+variable can carry.
+
 ## Instance
 
 ```sh

@@ -3,6 +3,7 @@ package client
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -148,7 +149,15 @@ func SSHTarget(gitDir, remote string) (host, port, path string, err error) {
 // RunSSH runs one of the instance's read-only verbs over the key the caller
 // already pushes with. No new endpoint, no second credential.
 func RunSSH(host, port, verb string) (string, error) {
+	return runSSH(host, port, verb, nil)
+}
+
+// runSSH is RunSSH with an optional stdin. The secret verbs carry their value
+// this way: an exec line is visible to every process on both hosts, and the
+// instance keeps the command it ran.
+func runSSH(host, port, verb string, stdin io.Reader) (string, error) {
 	cmd := SSHCommand(host, port, verb)
+	cmd.Stdin = stdin
 	var out, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
@@ -159,6 +168,9 @@ func RunSSH(host, port, verb string) (string, error) {
 		}
 		return "", fmt.Errorf("%s: %w: %s", host, err, strings.TrimSpace(stderr.String()))
 	}
+	// The output is returned as it arrived. A verb that answers with a value must
+	// not have a byte trimmed off it, and a verb that answers with lines has its
+	// whitespace handled by the caller that knows what the lines are.
 	return out.String(), nil
 }
 

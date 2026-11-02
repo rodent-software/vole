@@ -203,6 +203,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/locks", w.LocksPage)
 	mux.HandleFunc("GET /r/{name}/settings", w.SettingsPage)
 	mux.HandleFunc("POST /r/{name}/settings", w.SaveSettings)
+	mux.HandleFunc("POST /r/{name}/settings/secrets", w.SaveSecret)
+	mux.HandleFunc("POST /r/{name}/settings/secrets/delete", w.DeleteSecret)
 	mux.HandleFunc("POST /r/{name}/settings/access", w.SaveRepositoryAccess)
 	mux.HandleFunc("POST /r/{name}/settings/access/add", w.AddRepositoryAccess)
 	mux.HandleFunc("POST /r/{name}/settings/rename", w.RenameRepository)

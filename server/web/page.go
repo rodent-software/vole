@@ -34,6 +34,10 @@ type Page struct {
 	// CanAdmin reports whether the viewer may administer the repository named in
 	// the request path. The repository header uses it to show Settings.
 	CanAdmin bool
+	// CanMaintain reports whether the viewer holds the maintainer capability. The
+	// header shows Settings for a maintainer because that page holds the
+	// repository's secrets, and a maintainer is who owns them.
+	CanMaintain bool
 	// CloneURL and SSHURL are the two transports the repository header offers to
 	// copy. They are empty when the path does not name a repository.
 	CloneURL string
@@ -130,7 +134,7 @@ func (w *Web) userRef(name string) userRef {
 // Templates call it as
 // {{template "repohead" (nav .Page "issues")}}.
 func (w *Web) repoNav(p Page, tab string) repoNavData {
-	n := repoNavData{Name: p.RepoName, Tab: tab, Private: true, CanAdmin: p.CanAdmin,
+	n := repoNavData{Name: p.RepoName, Tab: tab, Private: true, CanAdmin: p.CanMaintain || p.CanAdmin,
 		CloneURL: p.CloneURL, SSHURL: p.SSHURL, Site: p.Site}
 	if p.RepoName == "" {
 		return n

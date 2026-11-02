@@ -78,6 +78,8 @@ Usage:
   vole change close|reopen <id>
   vole release create <tag> (-m <text> | -F <file|->)
   vole release attach <tag> <file>...
+  vole secret list <repository>
+  vole secret get|set|rm <repository> <name>
   vole pages deploy|status|unpublish [--branch <name>]
   vole whoami [--remote <name>]
   vole runner --remote ssh://git@host:port
@@ -131,6 +133,8 @@ func run(args []string) error {
 		return cmdHook(args[1:])
 	case "release":
 		return cmdRelease(args[1:])
+	case "secret", "secrets":
+		return cmdSecret(args[1:])
 	case "pages":
 		return cmdPages(args[1:])
 	case "gc":
@@ -157,7 +161,7 @@ func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "runner",
-		"release", "pages", "gc", "whoami":
+		"release", "secret", "secrets", "pages", "gc", "whoami":
 		return run([]string{name, "-h"})
 	}
 	return usagef("no help for %q; run 'vole help' for a list of commands", name)

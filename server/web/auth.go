@@ -447,6 +447,9 @@ func (w *Web) page(r *http.Request, title string) Page {
 							// Instance admins get the Settings tab for its access section,
 							// even when the repository has no role for them.
 							p.CanAdmin = p.InstanceAdmin || acl.Can(p.AccountName, access.Admin)
+							// A maintainer sees the tab for the repository's secrets,
+							// which are the credentials the jobs they approve will use.
+							p.CanMaintain = acl.CanTriage(p.AccountName)
 						}
 						if w.siteDeployed(m, acl) {
 							p.Site = w.siteURL(r, name)

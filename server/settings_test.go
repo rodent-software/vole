@@ -112,12 +112,20 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 		t.Fatalf("anonymous private settings = %d, want 404", code)
 	}
 
+	// A maintainer gets the page for its secrets section, and nothing else: the
+	// repository's own fields stay with its admins.
 	f.addWriter(t)
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
-	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie); resp.StatusCode != 404 {
-		t.Fatalf("maintainer settings = %d, want 404", resp.StatusCode)
+	resp, writerBody := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("maintainer settings = %d, want 200", resp.StatusCode)
 	}
-	resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
+	for _, adminOnly := range []string{"Default branch", "Visibility", "Danger zone"} {
+		if strings.Contains(writerBody, adminOnly) {
+			t.Fatalf("a maintainer was offered %q", adminOnly)
+		}
+	}
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"public"},
 	})
 	if resp.StatusCode != 404 {

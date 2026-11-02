@@ -173,8 +173,14 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	if resp, _ := f.browserGet(t, "/users", writerCookie); resp.StatusCode != 404 {
 		t.Fatalf("non-admin users page = %d, want 404", resp.StatusCode)
 	}
-	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie); resp.StatusCode != 404 {
-		t.Fatalf("maintainer settings = %d, want 404", resp.StatusCode)
+	// A maintainer may open the settings page for the repository's secrets, but the
+	// instance-admin half of it must not be there.
+	resp, maintainerBody := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	if resp.StatusCode != 200 || !strings.Contains(maintainerBody, `id="secrets"`) {
+		t.Fatalf("maintainer settings = %d", resp.StatusCode)
+	}
+	if strings.Contains(maintainerBody, `id="access"`) {
+		t.Fatal("a maintainer saw the instance-admin access section")
 	}
 	if _, body := f.browserGet(t, "/", writerCookie); strings.Contains(body, `href="/users"`) {
 		t.Fatal("non-admin sees the Users link")

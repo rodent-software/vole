@@ -20,6 +20,7 @@ import (
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
+	"github.com/rodent-software/vole/forge/secret"
 	"github.com/rodent-software/vole/forge/session"
 	"github.com/rodent-software/vole/internal/compress"
 	"github.com/rodent-software/vole/server/githttp"
@@ -40,13 +41,16 @@ type Server struct {
 	LFS       *lfs.Store
 	Locks     *lfs.LockStore
 	PageViews *pageview.Store
-	Pages     *pages.Server
-	Proxy     *githttp.Proxy
-	SSH       *ssh.Server
-	Web       *web.Web
-	Log       *slog.Logger
-	mux       *http.ServeMux
-	acme      *acmeSetup
+	// Secrets is the per-repository store behind the settings page and the
+	// `vole secret` verbs. Values never leave it except to a caller it has audited.
+	Secrets *secret.Store
+	Pages   *pages.Server
+	Proxy   *githttp.Proxy
+	SSH     *ssh.Server
+	Web     *web.Web
+	Log     *slog.Logger
+	mux     *http.ServeMux
+	acme    *acmeSetup
 	// metadataWake nudges the metadata event loop after a browser write. Pushes
 	// deliver the same information through the spool; this is the path a write made
 	// without a push uses.
@@ -145,6 +149,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
 	wp.PageViews = inst.PageViews
+	wp.Secrets = inst.Secrets
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if cfg.DevLogin != "" {
 		log.Warn("development login enabled", "account", cfg.DevLogin, "http_addr", cfg.HTTPAddr)
@@ -158,7 +163,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
 		Runs: inst.Runs, Index: inst.Index, acme: acme,
-		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews,
+		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 		metadataWake: make(chan struct{}, 1),
 	}

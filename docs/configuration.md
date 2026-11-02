@@ -43,6 +43,7 @@ vole admin account list
 | Setting | Default | What it does |
 |---|---:|---|
 | `data_dir` | `"./data"` | Where Vole keeps repositories, databases, stored files, and the audit log |
+| `secrets_key` | `<data_dir>/secrets.key` | The file holding the key that seals each repository's secrets. Point it somewhere a backup of `data_dir` does not reach, so a copy of the database is a copy of ciphertext |
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone; with `https_addr`, the ACME challenge and redirect address |
 | `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
@@ -323,6 +324,7 @@ connection intact.
 | `data/lfs/` | Stored large files and build artifacts. |
 | `data/logs/` | One file per CI attempt, streamed from the runner while the job runs. |
 | `data/audit.log` | A record of privileged actions: one tab-separated line per action, `timestamp`, `action`, `actor`, `subject`, `detail`. Created and kept at mode `0600`. See [Audit log](operations.md#audit-log). |
+| `data/secrets.db`, `data/secrets.key` | Each repository's secrets, sealed with AES-256-GCM under the key. Losing the key loses every stored value, and restoring the database beside a newly generated key reads nothing. |
 | `data/ssh_host_ed25519_key` | The SSH host key. It is the instance's long-term secret; browser credentials are public keys and session tokens are hashed. |
 | `data/acme/` | The ACME account key and issued TLS certificates, when automatic HTTPS is enabled. |
 

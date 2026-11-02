@@ -225,7 +225,7 @@ specific accounts.
 | `none` | No access |
 | `read` | Clone, fetch, and browse the repository |
 | `contribute` | Read, file issues and comments, push only `refs/heads/contrib/<name>/*`, and open change requests from those branches |
-| `maintain` | Everything the contribute role can do, plus push shared branches, triage issues, and approve change requests |
+| `maintain` | Everything the contribute role can do, plus push shared branches, triage issues, approve change requests, and manage the repository's secrets |
 | `admin` | Everything a maintainer can do, plus manage access, push protected branches, override locks, and repair metadata |
 
 Rules are edited with a compare-and-swap. A page or a command that read the rules
@@ -256,6 +256,12 @@ runner entry; use **Add account** below it to grant another account a
 repository-specific role. Access rules and review policy remain instance-admin
 operations: instance admins can edit them on the repository's **Settings** tab,
 or with `vole admin acl`.
+
+A maintainer who is not an admin also opens that tab, for one section: the
+repository's secrets. Values a repository keeps out of its code — a deploy key, a
+registry token, a staging password — belong to the accounts that approve work and allow CI,
+so the page shows them the names, versions and read times, and the form that sets
+them. It never shows a value; `vole secret get` prints one when somebody needs it.
 
 ## Changing access
 

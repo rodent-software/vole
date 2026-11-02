@@ -430,6 +430,14 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveWorkflowDispatch(ch, argv, user))
 		return
 	}
+	// Repository secrets are a server-side store, so the CLI asks the instance for
+	// them over the same key it pushes with: reading, writing and deleting are all
+	// maintainer capabilities, re-checked here rather than trusted from the client.
+	if len(argv) >= 1 && argv[0] == "vole-secret" {
+		req.Reply(true, nil)
+		exit(ch, s.serveSecret(ch, argv, user))
+		return
+	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Settings</h1>
-    <p class="page-sub">{{if .RepoAdmin}}How this repository appears and who may read it.{{else}}Access rules and review policy for this repository.{{end}}{{if and .RepoAdmin .InstanceAdmin}} Access rules and review policy are below.{{end}}</p>
+    <p class="page-sub">{{if .RepoAdmin}}How this repository appears and who may read it.{{else if .InstanceAdmin}}Access rules and review policy for this repository.{{else}}The values this repository's jobs read, kept out of the repository.{{end}}{{if and .RepoAdmin .InstanceAdmin}} Access rules and review policy are below.{{end}}</p>
   </div>
 </div>
 
@@ -113,6 +113,55 @@
   </div>
 </form>
 {{end}}
+{{end}}
+
+{{if .CanMaintain}}
+<h2 id="secrets">Secrets</h2>
+{{if .SecretError}}<div class="flash bad">{{.SecretError}}</div>{{end}}
+{{if .SavedSecret}}<div class="flash good">Saved {{.SavedSecret}}.</div>{{end}}
+{{if .DeletedSecret}}<div class="flash good">Deleted {{.DeletedSecret}}.</div>{{end}}
+<p class="muted">Values this repository keeps out of its code: a deploy key, a registry token, a staging password. A saved value is never shown again, here or on any page; <code>vole secret get</code> prints one when you need it. Every read and change is recorded.</p>
+
+{{if .Secrets}}
+<div class="panel">
+  <table class="acl">
+    <thead><tr><th>Name</th><th>Version</th><th>Changed</th><th>Last read</th><th></th></tr></thead>
+    <tbody>
+    {{range .Secrets}}
+    <tr>
+      <td><code>{{.Name}}</code></td>
+      <td class="muted">v{{.Version}}</td>
+      <td class="muted">{{who .UpdatedBy}} · {{since .Updated.Unix}}</td>
+      <td class="muted">{{if .LastRead.IsZero}}never{{else}}{{since .LastRead.Unix}}{{end}}</td>
+      <td>
+        <form class="inline" method="post" action="/r/{{$.Name}}/settings/secrets/delete">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="secret_name" value="{{.Name}}">
+          <button type="submit" class="danger">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="muted">No secrets yet.</p>
+{{end}}
+
+<form method="post" action="/r/{{.Name}}/settings/secrets" class="form-block">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="card form-card">
+    <label>Name
+      <input type="text" name="secret_name" required maxlength="64" autocomplete="off" spellcheck="false" placeholder="DEPLOY_KEY">
+    </label>
+    <label>Value
+      <textarea name="secret_value" rows="4" autocomplete="off" spellcheck="false" placeholder="Paste the value"></textarea>
+    </label>
+    <p class="muted">Upper-case letters, digits and <code>_</code>. Saving a name that already exists replaces its value and raises its version, so a job's record still says which one it used. One value is at most {{.SecretLimit}} bytes.</p>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "lock"}}Save secret</button></div>
+</form>
 {{end}}
 
 {{if .RepoAdmin}}

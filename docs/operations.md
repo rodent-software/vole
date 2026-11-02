@@ -54,6 +54,8 @@ vole admin account backup backup/users.db       # accounts, keys, sessions, rule
 sqlite3 data/runs.db ".backup 'backup/runs.db'" # CI history, queue, and approvals
 cp -a data/logs backup/                        # CI attempt logs
 cp data/ssh_host_ed25519_key backup/           # the SSH host key
+sqlite3 data/secrets.db ".backup 'backup/secrets.db'"  # sealed repository secrets
+cp data/secrets.key backup/                    # the key those secrets need
 cp -a data/acme backup/ 2>/dev/null            # TLS account key and certificates, if ACME is on
 cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 ```
@@ -62,6 +64,12 @@ cp data/audit.log backup/ 2>/dev/null          # history of admin actions
 `users.db` by hand can miss recent changes that have not been written to the main
 database file yet. Do the same for `runs.db` with SQLite's backup command; copying it
 by hand while the server is writing can miss WAL pages.
+
+Keep `data/secrets.key` apart from the copies of `data/`. A backup that holds both
+the database and its key is a backup of plaintext: the encryption protects a copy
+that loses the key, not one that keeps it. Restoring `data/secrets.db` beside a
+newly generated key reads nothing, and Vole says so rather than handing a job an
+empty value.
 
 If you lose the account database, you need to recreate accounts and re-enroll
 their passkeys. You do not lose repositories. The backup contains account metadata,
@@ -76,8 +84,9 @@ must be backed up with it.
 ## Restore an instance
 
 1. Restore `data/users.db`, `data/runs.db`, `data/logs/`,
-   `data/ssh_host_ed25519_key`, `data/audit.log`, and `data/acme/` if the instance
-   obtains its own TLS certificates.
+   `data/ssh_host_ed25519_key`, `data/audit.log`, `data/secrets.db` with the
+   `data/secrets.key` that sealed it, and `data/acme/` if the instance obtains its
+   own TLS certificates.
 2. Restore the repositories under `data/repos/` and the object store under
    `data/lfs/` if you keep CI artifacts.
 3. Run `vole admin index rebuild`.
@@ -149,9 +158,13 @@ it cannot restore CI history.
 
 ## Security notes
 
-- The SSH host key is the only long-term secret Vole stores. Keep it readable
-  only by the Vole user (`0600`). Browser session and enrollment tokens are
-  stored as hashes.
+- Two long-term secrets are stored: the SSH host key, and the key that seals
+  repository secrets. Keep both readable only by the Vole user (`0600`). Browser
+  session and enrollment tokens are stored as hashes.
+- Repository secrets are encrypted at rest, which protects a copy of `data/` that
+  leaves the host. It does not protect a host somebody already owns: file modes
+  are the boundary, and the default key location is beside the database. Anything
+  that can read the data directory can read the values.
 - Vole creates its own secrets at `0600` and its data directory at `0700`: the
   roster (`users.db`), the audit log, the SSH host key and the ACME account
   directory. It also tightens an existing instance on startup, and logs the paths
