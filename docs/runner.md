@@ -152,6 +152,14 @@ repository does not have leaves its variable unset with one line in the log. The
 value arrives over the SSH channel with the lease, is written `0600` in the job's
 directory, and is removed with it.
 
+Every delivered value is replaced with `***` in the log as the log is written, so
+the file the server stores never holds one, and a value split across two writes is
+still caught. The runner's own error text goes through the same mask. It is best
+effort: a re-encoded value (base64, hex, a URL escape) no longer matches, and a
+value shorter than 4 bytes is left alone because masking every occurrence of it
+would rewrite the log. A step that writes a secret into an artifact publishes it —
+the mask covers the log, not the files a job chooses to upload.
+
 **A runner can read every secret a repository's jobs declare.** That is what running
 the job means: the values arrive on the machine. The runner allowlist is the control
 that decides whose machine it is, not the container. See

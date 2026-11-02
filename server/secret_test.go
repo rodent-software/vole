@@ -262,6 +262,7 @@ jobs:
     secrets: [DEPLOY_TOKEN, NOT_SET]
     steps:
       - run: printf 'length=%s newlines=%s missing=%s\n' "${#DEPLOY_TOKEN}" "$(printf %s "$DEPLOY_TOKEN" | wc -l)" "${NOT_SET-unset}"
+      - run: printf 'echoed=%s\n' "$DEPLOY_TOKEN"
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
@@ -286,13 +287,16 @@ jobs:
 	for _, want := range []string{
 		"length=18 newlines=1 missing=unset",
 		"NOT_SET is not set for this repository, so this job runs without it.",
+		// The step prints the value on purpose: the log has to show the placeholder,
+		// including for the line break inside it.
+		"echoed=***",
 	} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("the log has no %q:\n%s", want, log)
 		}
 	}
-	// The value reaches the step and not the log: the step prints its length, never
-	// the value, and a run record names the version rather than the value.
+	// The value reaches the step and not the log, even when the step prints it, and a
+	// run record names the version rather than the value.
 	if strings.Contains(log, "s3cret") || strings.Contains(log, "second line") {
 		t.Fatalf("the log holds a value:\n%s", log)
 	}

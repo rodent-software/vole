@@ -31,6 +31,7 @@ import (
 	"github.com/rodent-software/vole/ci"
 	jobcache "github.com/rodent-software/vole/ci/cache"
 	"github.com/rodent-software/vole/ci/container"
+	"github.com/rodent-software/vole/ci/redact"
 	"github.com/rodent-software/vole/ci/runs"
 	"github.com/rodent-software/vole/client"
 	"github.com/rodent-software/vole/forge/access"
@@ -510,6 +511,13 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	defer log.Close()
+	// The values are masked as the log is written, so neither the file the streamer
+	// sends nor the instance's copy ever holds one. Errors the runner itself prints
+	// go through the same mask: an instance error or a runtime message is not
+	// supposed to contain a value, and this is what makes that true rather than
+	// assumed.
+	mask := redact.New(secretValues(job))
+	log.SetMask(mask)
 	s.stream = s.startLogStream(job, log)
 	defer func() {
 		s.stream.stop()
@@ -532,7 +540,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	fail := func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
+		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
 		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
@@ -645,6 +653,9 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		started := time.Now().UTC()
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
 		code, lost := s.execStep(job.ID, sandbox, step, lease, log)
+		// The mask holds back a few bytes so a value split across writes is caught;
+		// flushing here keeps this step's byte range its own.
+		log.Flush()
 		result := runs.StepResult{
 			Name: step.Name, Started: started, Finished: time.Now().UTC(), Exit: code,
 			LogOffset: logStart, LogSize: log.Len() - logStart,
@@ -1122,6 +1133,19 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 			}
 		}
 	}
+}
+
+// secretValues is what the log has to redact: the values this job was actually
+// given, not the names it asked for.
+func secretValues(job *runnerJob) []string {
+	if len(job.Secrets) == 0 {
+		return nil
+	}
+	values := make([]string, 0, len(job.Secrets))
+	for _, delivered := range job.Secrets {
+		values = append(values, delivered.Value)
+	}
+	return values
 }
 
 // secretsScript renders a job's delivered values as the file every step sources.

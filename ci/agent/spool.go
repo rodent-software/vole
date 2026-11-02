@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/rodent-software/vole/ci/logs"
+	"github.com/rodent-software/vole/ci/redact"
 )
 
 const (
@@ -48,6 +49,10 @@ type spool struct {
 	n     int64
 	limit int64
 	cut   bool
+	// mask removes the job's secret values as the log is written, so the file the
+	// streamer sends and the instance stores never holds one. It is set before the
+	// first step and before anything a step could print.
+	mask *redact.Mask
 }
 
 // newSpool opens a log file in the runner's temporary directory. A runner that
@@ -61,12 +66,29 @@ func newSpool(limit int64) (*spool, error) {
 	return &spool{f: f, limit: limit}, nil
 }
 
+// SetMask makes the log redact the job's secret values from everything written
+// after this call. It is called before the first step, so a step cannot print one.
+func (s *spool) SetMask(mask *redact.Mask) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mask = mask
+}
+
 // Write keeps at most limit bytes and reports the whole write as taken, so a
 // chatty process is not killed by a short write; the excess is dropped and noted.
+// A value is masked before the cap is counted, so the limit bounds what a reader
+// sees rather than what the step printed.
 func (s *spool) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.f == nil {
+		return len(p), nil
+	}
+	chunk := p
+	if s.mask != nil {
+		chunk = s.mask.Write(p)
+	}
+	if len(chunk) == 0 {
 		return len(p), nil
 	}
 	room := s.limit - s.n
@@ -74,7 +96,6 @@ func (s *spool) Write(p []byte) (int, error) {
 		s.cut = true
 		return len(p), nil
 	}
-	chunk := p
 	if int64(len(chunk)) > room {
 		chunk = chunk[:room]
 		s.cut = true
@@ -105,6 +126,30 @@ func (s *spool) Path() string {
 	return s.f.Name()
 }
 
+// Flush writes whatever the mask held back. The runner calls it at the end of each
+// step, so a step's byte range ends where its own output ended rather than carrying
+// a few held-back bytes into the next step's range.
+func (s *spool) Flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mask == nil || s.f == nil {
+		return
+	}
+	tail := s.mask.Flush()
+	room := s.limit - s.n
+	if room <= 0 || len(tail) == 0 {
+		return
+	}
+	if int64(len(tail)) > room {
+		tail = tail[:room]
+	}
+	// The file's own error surfaces at seal, which is where a caller can act on it;
+	// this tail is at most one value's worth of bytes.
+	if _, err := s.f.Write(tail); err == nil {
+		s.n += int64(len(tail))
+	}
+}
+
 // seal finishes the log: a truncated log gets the note explaining why it ends,
 // and the file is synced so the upload reads what was written.
 func (s *spool) seal() error {
@@ -112,6 +157,16 @@ func (s *spool) seal() error {
 	defer s.mu.Unlock()
 	if s.f == nil {
 		return nil
+	}
+	// The bytes the mask held back are written before the note, so a value split
+	// across the last two writes is still masked rather than lost.
+	if s.mask != nil {
+		if tail := s.mask.Flush(); len(tail) > 0 {
+			if _, err := s.f.Write(tail); err != nil {
+				return err
+			}
+			s.n += int64(len(tail))
+		}
 	}
 	if s.cut {
 		note := fmt.Sprintf(truncationNote, sizeLabel(s.limit))

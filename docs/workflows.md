@@ -297,6 +297,12 @@ record: the record names the version of each value the job ran with, so a result
 says which one it used. Values reach a step only as environment variables, and one
 is at most 128 KiB, which is as much as one environment variable can carry.
 
+A value is also replaced with `***` in the log as it is written, including one a
+step prints by accident. That is best effort: a re-encoded value is not caught, a
+value under four bytes is left alone, and an artifact or a site file is published
+exactly as the step wrote it. See
+[Workflow reference § secrets](reference/workflow-reference.md#secrets).
+
 Anybody who can run a runner for a repository can read the values its jobs declare,
 because that is the machine they arrive on. Secrets belong to the accounts that
 approve work and allow CI, and the settings page that lists them never shows one.

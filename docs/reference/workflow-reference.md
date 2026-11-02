@@ -589,6 +589,17 @@ mounted at `/run/vole`, and the runner sources it before each step. There is no
 expressions layer: a value is a variable, and a step that builds a name at runtime
 reads the file itself.
 
+The runner replaces each delivered value with `***` as the log is written, so a step
+that prints one by accident does not put it in the log the instance stores. This is
+best effort, and worth knowing exactly:
+
+- a value that has been re-encoded — base64, hex, a URL escape, one field of a
+  connection string — no longer matches, and is not masked;
+- a value shorter than 4 bytes is not masked at all, because replacing every
+  occurrence of `1` or `yes` would rewrite the log and protect nothing;
+- an artifact, a site file or a release attachment is stored as the step wrote it,
+  so a secret a step writes to a file it publishes is published.
+
 ### `steps`
 
 A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
@@ -685,8 +696,6 @@ It does not support:
 - a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
 - step-scoped secrets, expressions for building a secret name, or a value written
   in the workflow file; secrets are job-scoped and the instance holds the values
-- masking of a value in a step's output: a step that prints a secret writes it to
-  the log, so a workflow is responsible for what its steps print
 - expressions or contexts (`${{ }}`); nothing outside the shell is interpolated
 - service containers, cache keys, or artifact downloads between jobs
 - job-level timeouts, concurrency groups, or cancel-in-progress

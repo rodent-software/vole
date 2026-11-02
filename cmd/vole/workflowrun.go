@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/rodent-software/vole/ci"
 	jobcache "github.com/rodent-software/vole/ci/cache"
 	"github.com/rodent-software/vole/ci/container"
+	"github.com/rodent-software/vole/ci/redact"
 	"github.com/rodent-software/vole/client"
 	"github.com/rodent-software/vole/internal/format"
 )
@@ -256,6 +258,21 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 	for _, note := range notes {
 		fmt.Fprintln(os.Stderr, "note: "+note)
 	}
+	output := stepOutput{stdout: os.Stdout, stderr: os.Stderr}
+	if len(values) > 0 {
+		// The same redaction a runner applies to its log, so a step that prints a
+		// secret does not leave it in the terminal's scrollback either.
+		list := make([]string, 0, len(values))
+		for _, value := range values {
+			list = append(list, value)
+		}
+		stdout := redact.NewWriter(os.Stdout, list)
+		stderr := redact.NewWriter(os.Stderr, list)
+		output = stepOutput{stdout: stdout, stderr: stderr, flush: func() {
+			_ = stdout.Flush()
+			_ = stderr.Flush()
+		}}
+	}
 	secretsFile := ""
 	if len(values) > 0 {
 		runDir, err := os.MkdirTemp("", "vole-workflow-run-*")
@@ -289,7 +306,7 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 
 	for _, step := range target.job.Steps {
 		fmt.Fprintf(os.Stderr, "--- %s\n", step.Name)
-		if err := runStep(target.job.ID, step, sandbox); err != nil {
+		if err := runStep(target.job.ID, step, sandbox, output); err != nil {
 			return err
 		}
 	}
@@ -375,14 +392,25 @@ func resolveLocalImage(job ci.Job, cfg container.Config) (string, error) {
 // runStep applies the step's timeout and turns its exit status into the error the
 // command reports. Stdin is left unattached so a command that asks a question fails
 // instead of parking a build on a prompt.
-func runStep(jobID string, step ci.Step, sandbox *container.Container) error {
+// stepOutput is where a local step's output goes. A job with secrets masks the
+// values first; flush writes whatever the mask held back at the end of the step.
+type stepOutput struct {
+	stdout io.Writer
+	stderr io.Writer
+	flush  func()
+}
+
+func runStep(jobID string, step ci.Step, sandbox *container.Container, output stepOutput) error {
 	ctx, cancel := context.WithTimeout(context.Background(), step.Timeout)
 	defer cancel()
 
 	c := sandbox.Exec(ctx, step.Run)
-	c.Stdout = os.Stdout
-	c.Stderr = os.Stderr
+	c.Stdout = output.stdout
+	c.Stderr = output.stderr
 	err := c.Run()
+	if output.flush != nil {
+		output.flush()
+	}
 
 	if err == nil {
 		return nil
