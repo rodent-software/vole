@@ -2863,8 +2863,6 @@ textarea:focus-visible {
 
 /* ---------- profiles and the account directory ---------- */
 
-.profile-head { align-items: flex-start; }
-.profile-back { margin: 0 0 6px; font-size: calc(12.65px * var(--font-scale)); }
 .profile-joined { margin: 4px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 .profile-scope { margin: 8px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 
