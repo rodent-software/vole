@@ -41,11 +41,13 @@ annotations.
 
 ### 5. Deployment and policy — network landed, one item left plus limits
 
-- **Network: done and closed by #159.** A job declares `network: none | bridge`; a
-  `bridge` job is only leased to a runner that advertises it, `none` is enforced on
-  any runner, a local run applies the same rule, and the repo's own `verify` and
-  `release` now declare it. Two document claims were wrong and are fixed: a job could
-  not ask for a network before this, and the workflow format had no way to say it.
+- **Network: done, closed by #159 and in review as #160.** A job declares
+  `network: none | bridge`; a `bridge` job is only leased to a runner that advertises
+  it, `none` is enforced on any runner, and a local run applies the same rule. Two
+  document claims were wrong and are fixed: a job could not ask for a network before
+  this, and the workflow format had no way to say it. `verify` and `release` will
+  declare the field in a follow-up: the pre-receive validator is the running server
+  binary, so a workflow file cannot use a field that server does not know yet.
 - Still open: per-workflow or per-job permissions/tokens and OIDC (this is the one
   that blocks a coding agent from writing back with anything narrower than a
   long-lived repository secret); per-job CPU/memory/PID limits, which are the same
