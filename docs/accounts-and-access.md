@@ -31,12 +31,14 @@ still refers to the name.
 
 Every name is drawn a small landscape from the account name: the account's tone
 is the sky, the hills take other tones from the same seven, and the sun comes
-from the Everforest palette — or the moon, on a dark theme. DiceBear's engine draws it in the browser, with a style that
-lives in this repository, from a script embedded in the binary. So the same
-person looks the same on every page and between visits; the instance stores no
-image, accepts no upload, and makes no request to an avatar service. Until the
-script draws the mark the page shows the account's initial on the same sky, which
-is also what a browser without scripts keeps. It is decoration, not an
+from the Everforest palette — or the moon, on a dark theme. All of those colours
+are mixed from the active Everforest variant, so a mark matches the theme the
+reader chose and changes with it. DiceBear's engine draws it in the browser, with
+a style that lives in this repository, from a script embedded in the binary. So
+the same person looks the same on every page and between visits; the instance
+stores no image, accepts no upload, and makes no request to an avatar service.
+Until the script draws the mark the page shows the account's initial on the same
+sky, which is also what a browser without scripts keeps. It is decoration, not an
 identifier; a name is what identifies an account.
 
 What a profile counts is not public. Every number and every event is limited to

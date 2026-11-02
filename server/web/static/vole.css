@@ -1162,11 +1162,10 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 
 /* A name's avatar. The ground and the fallback letter are server-rendered here;
    the mark itself is drawn in the browser by DiceBear (see
-   server/web/avatar.go and scripts/avatars-entry.js). The seven grounds are the
-   Everforest accents pulled toward the page, identical in every Everforest
-   variant on purpose: a person who is moss green on one theme must not be clay on
-   another. The bundle reads the computed colour, so this sheet remains the only
-   palette. */
+   server/web/avatar.go and scripts/avatars-entry.js). The seven grounds are
+   declared per theme in everforest.css, mixed from the active variant's own
+   accents, so a mark matches the theme the reader chose. The bundle reads the
+   computed colours, so those two files remain the only palette. */
 .avatar {
   display: inline-grid;
   place-items: center;
@@ -1176,24 +1175,11 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   border-radius: 30%;
   overflow: hidden;
   background: var(--av-bg, #6b7561);
-  color: #f0e6d2;
+  color: var(--av-fg, #f0e6d2);
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
   line-height: 1;
   text-transform: uppercase;
-}
-/* The seven grounds are also the palette a landscape draws its hills from, so
-   they live on the root where the avatar bundle can read all seven. A tone picks
-   the sky; the hills take other tones, which is what makes every mark at least
-   two colours rather than one hue in shades. */
-:root {
-  --av-c1: #6f8a5f;
-  --av-c2: #a2734f;
-  --av-c3: #a05f66;
-  --av-c4: #5b7f92;
-  --av-c5: #816a9b;
-  --av-c6: #94843f;
-  --av-c7: #7a6b5f;
 }
 .avatar.c1 { --av-bg: var(--av-c1); }
 .avatar.c2 { --av-bg: var(--av-c2); }

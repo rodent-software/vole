@@ -167,6 +167,17 @@
   --syn-variable: var(--ef-fg);
   --syn-added: var(--ef-green);
   --syn-deleted: var(--ef-red);
+
+  /* A name's landscape. The disc is the moon on a dark theme, the ink is what the
+     hills are shaded toward, and the seven grounds are mixed below. */
+  --av-fg: var(--ef-fg);
+  --av-ink: var(--ef-bg0);
+  /* How much of the accent survives the mix into the panel colour. A dark
+     theme's panel is close to black, so it needs a high share to stay a colour. */
+  --av-tint: 80%;
+  --av-disc-1: var(--ef-fg);
+  --av-disc-2: var(--ef-grey2);
+  --av-disc-3: var(--ef-blue);
 }
 
 /* ---------- light tokens ---------- */
@@ -214,6 +225,33 @@
   --syn-variable: var(--ef-fg);
   --syn-added: var(--ef-green);
   --syn-deleted: var(--ef-red);
+
+  /* The same landscape on a light theme: the disc is the sun, and the ink the
+     hills are shaded toward is the dark foreground. */
+  --av-fg: var(--ef-fg);
+  --av-ink: var(--ef-fg);
+  /* A light theme's panel is already near white, so the accent needs less of the
+     mix to stay a colour and more of it would be a highlighter. */
+  --av-tint: 48%;
+  --av-disc-1: var(--ef-yellow);
+  --av-disc-2: var(--ef-orange);
+  --av-disc-3: var(--ef-red);
+}
+
+/* ---------- avatar palette ---------- */
+
+/* The seven grounds a name hashes to, mixed from the palette's own accents toward
+   the panel so a mark reads as land and sky rather than as a link. They follow the
+   active variant, which is why a mark changes with the theme like the rest of the
+   page. */
+:root[data-theme^="everforest-"] {
+  --av-c1: color-mix(in srgb, var(--ef-green) var(--av-tint), var(--ef-bg2));
+  --av-c2: color-mix(in srgb, var(--ef-orange) var(--av-tint), var(--ef-bg2));
+  --av-c3: color-mix(in srgb, var(--ef-red) var(--av-tint), var(--ef-bg2));
+  --av-c4: color-mix(in srgb, var(--ef-blue) var(--av-tint), var(--ef-bg2));
+  --av-c5: color-mix(in srgb, var(--ef-purple) var(--av-tint), var(--ef-bg2));
+  --av-c6: color-mix(in srgb, var(--ef-yellow) var(--av-tint), var(--ef-bg2));
+  --av-c7: color-mix(in srgb, var(--ef-aqua) var(--av-tint), var(--ef-bg2));
 }
 
 /* ---------- syntax highlighting ---------- */
