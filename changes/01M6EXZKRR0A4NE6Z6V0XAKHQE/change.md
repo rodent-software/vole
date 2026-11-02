@@ -3,7 +3,7 @@ title: "Say why workflows have no expression language"
 state: open
 author: keenan
 base: main
-head: 02b82b2048b45e158b0b39a4d42ac95f6631e2af
+head: 20388c505be8ab6c0ea25263e8e34857a5c3d4c2
 head_ref: ci/no-expressions
 created: 2026-11-02T20:07:32Z
 ---
