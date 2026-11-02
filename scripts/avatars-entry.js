@@ -88,9 +88,38 @@ const landscape = {
   },
 };
 
+// getComputedStyle serializes a resolved colour two ways: rgb()/rgba() for a
+// legacy sRGB value, and color(srgb r g b) with components in 0..1 when the value
+// came through color-mix(). Reading "the first three numbers" therefore splits
+// 0.571765 into 0 and 571765 and builds a six-digit-looking string that is not a
+// colour; the browser then paints the sky black. Parse both forms, and clamp,
+// because color() components are floats.
+const toHex = (value) => {
+  const text = value.trim();
+  const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(text);
+  if (srgb) {
+    return [1, 2, 3]
+      .map((i) => Math.round(Math.min(1, Math.max(0, parseFloat(srgb[i]))) * 255))
+      .map((n) => n.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  const legacy = /^rgba?\(([^)]+)\)/.exec(text);
+  if (legacy) {
+    const parts = legacy[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (parts.length >= 3) {
+      return parts
+        .slice(0, 3)
+        .map((n) => Math.round(Math.min(255, Math.max(0, n))))
+        .map((n) => n.toString(16).padStart(2, "0"))
+        .join("");
+    }
+  }
+  return "";
+};
+
 // A custom property can hold a color-mix(), and getComputedStyle reads that back
 // as text rather than as a colour. One hidden element resolves any of them to the
-// rgb the browser actually paints, so the palette follows the theme exactly.
+// colour the browser actually paints, so the palette follows the theme exactly.
 let probe;
 const resolve = (name) => {
   if (!probe) {
@@ -99,12 +128,7 @@ const resolve = (name) => {
     document.body.appendChild(probe);
   }
   probe.style.color = `var(${name})`;
-  const parts = (getComputedStyle(probe).color.match(/\d+/g) || []).map(Number);
-  if (parts.length < 3) return "";
-  return parts
-    .slice(0, 3)
-    .map((n) => n.toString(16).padStart(2, "0"))
-    .join("");
+  return toHex(getComputedStyle(probe).color);
 };
 
 // The palette follows the active Everforest variant, so it is resolved once per
@@ -130,14 +154,7 @@ const themePalette = () => {
 // The sky comes from the element, not from this file: vole.css and everforest.css
 // own the seven grounds, and reading the computed colour keeps the initial the
 // server renders and the finished landscape on the same sky.
-const ground = (el) => {
-  const parts = (getComputedStyle(el).backgroundColor.match(/\d+/g) || []).map(Number);
-  if (parts.length < 3) return "";
-  return parts
-    .slice(0, 3)
-    .map((n) => n.toString(16).padStart(2, "0"))
-    .join("");
-};
+const ground = (el) => toHex(getComputedStyle(el).backgroundColor);
 
 const render = (el) => {
   if (el.querySelector("svg")) return;
