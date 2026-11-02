@@ -3,7 +3,7 @@ title: "Give every account a profile page and a directory of people"
 state: open
 author: keenan
 base: main
-head: ca098f628ce251501444a286932ff388d52a543c
+head: 97f77001eed76cc287aeba532c4d670488121a18
 head_ref: profile-pages
 closes:
   - 01M6CET3H9FTT1VR07D6ZYKMEV
