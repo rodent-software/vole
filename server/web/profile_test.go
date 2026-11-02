@@ -7,6 +7,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -251,22 +252,110 @@ func TestPeopleListsEveryAccountAndFilters(t *testing.T) {
 	}
 }
 
-func TestRetiredAccountsSitApartInTheDirectory(t *testing.T) {
+// The directory is one table now, so a retired account is marked in its row and
+// the status chips are how a reader narrows the list to one kind.
+func TestRetiredAccountsAreMarkedAndFilterable(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	if _, err := s.ident.Retire("bob", "alice"); err != nil {
 		t.Fatal(err)
 	}
+
+	everyone := s.serve(t, nil, "/u").Body.String()
+	if !strings.Contains(everyone, `href="/u/bob"`) || !strings.Contains(everyone, `class="state retired"`) {
+		t.Fatalf("the retired account is not marked in the table:\n%s", everyone)
+	}
+
+	active := s.serve(t, nil, "/u?status=active").Body.String()
+	if strings.Contains(active, `href="/u/bob"`) {
+		t.Fatalf("the active filter kept a retired account:\n%s", active)
+	}
+	retired := s.serve(t, nil, "/u?status=retired").Body.String()
+	if !strings.Contains(retired, `href="/u/bob"`) || strings.Contains(retired, `href="/u/alice"`) {
+		t.Fatalf("the retired filter returned the wrong accounts:\n%s", retired)
+	}
+}
+
+// The header is the control: each column links to itself in the other direction,
+// and the current one is marked for a screen reader.
+func TestDirectorySortsByItsHeaders(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+
+	// Default is the name, A to Z. alice opened the fixture's issues; adam and bob
+	// have none, so a count order is a different question.
 	body := s.serve(t, nil, "/u").Body.String()
-	retired := strings.Index(body, "No longer active")
-	if retired < 0 {
-		t.Fatalf("the directory has no retired group:\n%s", body)
+	adam := strings.Index(body, `href="/u/adam"`)
+	alice := strings.Index(body, `href="/u/alice"`)
+	bob := strings.Index(body, `href="/u/bob"`)
+	if adam < 0 || alice < 0 || bob < 0 || !(adam < alice && alice < bob) {
+		t.Fatalf("the default order is not A to Z: adam=%d alice=%d bob=%d", adam, alice, bob)
 	}
-	if strings.Index(body, `href="/u/alice"`) > retired {
-		t.Fatalf("an active account is listed after the retired group:\n%s", body)
+	if !strings.Contains(body, `aria-sort="ascending"`) {
+		t.Fatalf("the active column is not marked:\n%s", body)
 	}
-	if strings.Index(body, `href="/u/bob"`) < retired {
-		t.Fatalf("a retired account is listed with the active ones:\n%s", body)
+	// A count column starts with the largest first when it is first chosen.
+	if !strings.Contains(body, "sort=issues") || !strings.Contains(body, "dir=desc") {
+		t.Fatalf("the Issues header does not ask for the largest first:\n%s", body)
+	}
+
+	ordered := s.serve(t, nil, "/u?sort=issues&dir=desc").Body.String()
+	if strings.Index(ordered, `href="/u/alice"`) > strings.Index(ordered, `href="/u/adam"`) {
+		t.Fatalf("the issues order does not put the only author first:\n%s", ordered)
+	}
+	if !strings.Contains(ordered, `aria-sort="descending"`) {
+		t.Fatalf("the issues order is not marked:\n%s", ordered)
+	}
+	// Clicking the same header again flips it.
+	if !strings.Contains(ordered, "dir=asc") {
+		t.Fatalf("the active header does not flip the direction:\n%s", ordered)
+	}
+	// A search keeps the order it was made in.
+	if !strings.Contains(ordered, `name="sort" value="issues"`) ||
+		!strings.Contains(ordered, `name="dir" value="desc"`) {
+		t.Fatalf("the search form drops the order:\n%s", ordered)
+	}
+}
+
+func TestParsePeopleSort(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		in, dir string
+		key     string
+		desc    bool
+	}{
+		{"", "", sortName, false},
+		{"name", "desc", sortName, true},
+		{"issues", "desc", sortIssues, true},
+		{"issues", "asc", sortIssues, false},
+		// A count starts with the largest first when no direction is given.
+		{"reviews", "", sortReviews, true},
+		{"joined", "", sortJoined, true},
+		// An unknown key or direction is the default rather than an error.
+		{"bogus", "sideways", sortName, false},
+	}
+	for _, c := range cases {
+		got := parsePeopleSort(c.in, c.dir)
+		if got.key != c.key || got.desc != c.desc {
+			t.Errorf("parsePeopleSort(%q, %q) = %+v", c.in, c.dir, got)
+		}
+	}
+}
+
+func TestSortPeopleFallsBackToTheName(t *testing.T) {
+	t.Parallel()
+	rows := []peopleRow{
+		{Name: "carol", Summary: index.ActorSummary{Issues: 2}},
+		{Name: "alice", Summary: index.ActorSummary{Issues: 2}},
+		{Name: "bob", Summary: index.ActorSummary{Issues: 1}},
+	}
+	sortPeople(rows, peopleSort{key: sortIssues, desc: true})
+	if rows[0].Name != "alice" || rows[1].Name != "carol" || rows[2].Name != "bob" {
+		t.Fatalf("sorted rows = %v", rows)
+	}
+	sortPeople(rows, peopleSort{key: sortName})
+	if rows[0].Name != "alice" || rows[1].Name != "bob" || rows[2].Name != "carol" {
+		t.Fatalf("name order = %v", rows)
 	}
 }
 
@@ -340,11 +429,16 @@ func TestProfileAndPeopleURLsKeepTheFilter(t *testing.T) {
 	if got := profileURL("alice", "reviews")(2); got != "/u/alice?page=2&type=reviews" {
 		t.Fatalf("filtered page = %q", got)
 	}
-	if got := peopleURL("")(1); got != "/u" {
+	// The default directory URL stays short.
+	if got := peopleURL("", "", peopleSort{key: sortName}, 1); got != "/u" {
 		t.Fatalf("directory first page = %q", got)
 	}
-	if got := peopleURL("ali")(2); got != "/u?page=2&q=ali" {
+	if got := peopleURL("ali", "", peopleSort{key: sortName}, 2); got != "/u?page=2&q=ali" {
 		t.Fatalf("searched page = %q", got)
+	}
+	// The search, the status and the order all survive a page link.
+	if got := peopleURL("a", "active", peopleSort{key: sortReviews, desc: true}, 2); got != "/u?dir=desc&page=2&q=a&sort=reviews&status=active" {
+		t.Fatalf("filtered and sorted page = %q", got)
 	}
 }
 
@@ -366,5 +460,34 @@ func TestUserRefLinksOnlyAccounts(t *testing.T) {
 	}
 	if empty := w.userRef(""); empty.Known || empty.Name != "" {
 		t.Fatalf("empty name = %+v", empty)
+	}
+}
+
+// A directory of a large project pages server-side, and the page link keeps the
+// question the reader asked: the order, the status and the search.
+func TestDirectoryPaginates(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	for i := 0; i < peoplePage+5; i++ {
+		if _, _, err := s.ident.CreateWithInvite(fmt.Sprintf("user-%03d", i), "setup", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := s.serve(t, nil, "/u").Body.String()
+	if got := strings.Count(first, `class="people-name"`); got != peoplePage {
+		t.Fatalf("first page shows %d rows, want %d", got, peoplePage)
+	}
+	if !strings.Contains(first, `href="/u?page=2"`) {
+		t.Fatalf("the first page has no link to the second:\n%s", first)
+	}
+
+	second := s.serve(t, nil, "/u?sort=joined&dir=desc&page=2").Body.String()
+	want := 3 + peoplePage + 5 - peoplePage // the fixture's accounts plus the extra ones
+	if got := strings.Count(second, `class="people-name"`); got != want {
+		t.Fatalf("second page shows %d rows, want %d", got, want)
+	}
+	if !strings.Contains(second, "sort=joined") || !strings.Contains(second, "dir=desc") {
+		t.Fatalf("a page link drops the order:\n%s", second)
 	}
 }

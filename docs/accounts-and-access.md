@@ -29,6 +29,12 @@ commented on, and the repositories that work is in. Retiring an account keeps it
 page, marked as no longer active, because every closed issue and merged change
 still refers to the name.
 
+The directory is a table of every account and its visible counts. Search it by
+name, narrow it to active or retired accounts, and order it from a column header
+— by name, repositories, issues, changes, reviews or joining date. The search, the
+filter, the order and the page are all in the URL, so a view can be linked and
+paging cannot change the question.
+
 What a profile counts is not public. Every number and every event is limited to
 the repositories the reader may open, so two people can see different totals for
 the same account, and a private repository's work contributes nothing to a

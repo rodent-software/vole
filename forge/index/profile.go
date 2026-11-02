@@ -64,21 +64,20 @@ type ActorSummary struct {
 	Reviews int
 }
 
-// ActorSummary answers for a whole page of names in one grouped query rather
-// than one query per row. Names with nothing visible are absent from the map,
-// which the directory renders as an account with no visible work, not as a zero
-// somebody should be embarrassed by.
-func (s *Store) ActorSummary(repoIDs, actors []string) (map[string]ActorSummary, error) {
+// ActorSummaries answers for every account with visible work in one grouped
+// query, rather than one query per name. It returns the whole map so a caller can
+// sort a directory by activity before it pages it: a page of names cannot be
+// sorted by a count it has not read. Accounts with nothing visible are absent,
+// which the directory renders as no activity, not as a zero somebody should be
+// embarrassed by.
+func (s *Store) ActorSummaries(repoIDs []string) (map[string]ActorSummary, error) {
 	out := map[string]ActorSummary{}
-	if len(repoIDs) == 0 || len(actors) == 0 {
+	if len(repoIDs) == 0 {
 		return out, nil
 	}
-	args := make([]any, 0, len(repoIDs)+len(actors))
+	args := make([]any, 0, len(repoIDs))
 	for _, id := range repoIDs {
 		args = append(args, id)
-	}
-	for _, name := range actors {
-		args = append(args, name)
 	}
 	rows, err := s.db.Query(
 		`SELECT actor,
@@ -88,7 +87,6 @@ func (s *Store) ActorSummary(repoIDs, actors []string) (map[string]ActorSummary,
 		        COALESCE(SUM(CASE WHEN type='approval' THEN 1 ELSE 0 END),0)
 		 FROM events
 		 WHERE repo_id IN (`+questionMarks(len(repoIDs))+`)
-		   AND actor IN (`+questionMarks(len(actors))+`)
 		 GROUP BY actor`, args...)
 	if err != nil {
 		return nil, err

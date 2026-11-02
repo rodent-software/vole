@@ -199,7 +199,7 @@ func TestActorEventsFollowTheKindTypeAndVisibility(t *testing.T) {
 	}
 }
 
-func TestActorSummaryAnswersForAPageOfNames(t *testing.T) {
+func TestActorSummariesAnswersForEveryone(t *testing.T) {
 	t.Parallel()
 	s, m, g := incrementalRepo(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -219,7 +219,7 @@ func TestActorSummaryAnswersForAPageOfNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sums, err := s.ActorSummary([]string{m.ID}, []string{"alice", "adam", "nobody"})
+	sums, err := s.ActorSummaries([]string{m.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,13 +229,11 @@ func TestActorSummaryAnswersForAPageOfNames(t *testing.T) {
 	if got := sums["adam"]; got.Issues != 1 {
 		t.Fatalf("adam = %+v, want 1 issue", got)
 	}
-	// A name with nothing visible is absent rather than zero, so the directory can
-	// say "nothing you can see yet" instead of "0".
-	if _, ok := sums["nobody"]; ok {
-		t.Fatalf("a name with no visible work was reported: %+v", sums["nobody"])
+	if len(sums) != 2 {
+		t.Fatalf("summaries = %+v, want only the two authors with visible work", sums)
 	}
 	// An empty repository set is not an error, it is an empty answer.
-	if sums, err = s.ActorSummary(nil, []string{"alice"}); err != nil || len(sums) != 0 {
+	if sums, err = s.ActorSummaries(nil); err != nil || len(sums) != 0 {
 		t.Fatalf("empty repository set = %v, %v", sums, err)
 	}
 }

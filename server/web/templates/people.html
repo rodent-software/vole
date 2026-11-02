@@ -7,63 +7,61 @@
   </div>
 </div>
 
-<form class="filters" method="get" action="/u">
-  <div class="filters-search">
-    <input type="search" name="q" value="{{.Query}}" placeholder="Find a name" aria-label="Find a name" autocomplete="off">
-    <button class="secondary" type="submit">{{icon "search"}}Search</button>
+{{/* The search, the status and the order are one row: the chips are links that
+     keep the search, and the form carries the status and order so a search does
+     not reset them. Everything is server-side, so a view can be linked. */}}
+<form class="filters" method="get" action="/u" role="search">
+  <div class="chips">
+    {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.Href}}">{{.Label}}</a>{{end}}
   </div>
-  {{if .Query}}<div class="filters-search"><a class="button secondary" href="/u">{{icon "x"}}Clear</a></div>{{end}}
+  {{if .Status}}<input type="hidden" name="status" value="{{.Status}}">{{end}}
+  {{if .Sort}}<input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}">{{end}}
+  <div class="filters-search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Search names" aria-label="Search names" autocomplete="off">
+    <button type="submit">{{icon "search"}}Search</button>
+    {{if .Filtered}}<a class="button secondary" href="/u">{{icon "x"}}Clear</a>{{end}}
+  </div>
 </form>
 
-{{if .Query}}<p class="muted">{{.Total}} {{if eq .Total 1}}person matches{{else}}people match{{end}} “{{.Query}}”.</p>{{end}}
-
-{{if or .Rows .Retired}}
-<p class="muted">Counts only include repositories you can read.</p>
-{{end}}
-
 {{if .Rows}}
-<ul class="people-list">
-  {{range .Rows}}
-  <li class="people-row">
-    <div class="people-body">
-      <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
-      <span class="people-summary">{{if .Summary.Repos}}{{.Summary.Repos}} {{if eq .Summary.Repos 1}}repository{{else}}repositories{{end}}{{if .Summary.Issues}} · {{.Summary.Issues}} {{if eq .Summary.Issues 1}}issue{{else}}issues{{end}}{{end}}{{if .Summary.Changes}} · {{.Summary.Changes}} {{if eq .Summary.Changes 1}}change{{else}}changes{{end}}{{end}}{{if .Summary.Reviews}} · {{.Summary.Reviews}} {{if eq .Summary.Reviews 1}}review{{else}}reviews{{end}}{{end}}{{else}}Nothing you can see yet{{end}}</span>
-    </div>
-    {{if and $.InstanceAdmin (ne .Role "none")}}<span class="label">{{.Role}}</span>{{end}}
-    <span class="muted people-joined">joined {{.Joined.Format "Jan 2006"}}</span>
-  </li>
-  {{end}}
-</ul>
-{{end}}
-
-{{if .Retired}}
-<div class="section-head"><h2>No longer active</h2></div>
-<ul class="people-list people-retired">
-  {{range .Retired}}
-  <li class="people-row">
-    <div class="people-body">
-      <a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>
-      <span class="people-summary">This account is no longer active; its history is kept.</span>
-    </div>
-    <span class="muted people-joined">joined {{.Joined.Format "Jan 2006"}}</span>
-  </li>
-  {{end}}
-</ul>
-{{end}}
-
-{{if not (or .Rows .Retired)}}
+<p class="muted user-scope">Counts only include repositories you can read.</p>
+<div class="panel">
+  <table class="user-list">
+    <thead>
+      <tr>
+        {{range .Columns}}
+        <th{{if .Numeric}} class="count"{{end}}{{if .Active}} aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}><a href="{{.Href}}">{{.Label}}{{if .Active}}<span class="sort-mark" aria-hidden="true">{{if .Desc}}↓{{else}}↑{{end}}</span>{{end}}</a></th>
+        {{end}}
+        {{if .ShowRole}}<th>Role</th>{{end}}
+      </tr>
+    </thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td><a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
+      <td class="count">{{.Summary.Repos}}</td>
+      <td class="count">{{.Summary.Issues}}</td>
+      <td class="count">{{.Summary.Changes}}</td>
+      <td class="count">{{.Summary.Reviews}}</td>
+      <td class="muted nowrap">{{.Joined.Format "Jan 2006"}}</td>
+      {{if $.ShowRole}}<td>{{if ne .Role "none"}}<span class="label">{{.Role}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{template "pager" .Pager}}
+{{else if .Filtered}}
 <div class="empty-state">
-  {{if .Filtered}}
-  <p>No one matches “{{.Query}}”.</p>
-  <p class="muted">Search looks at account names only.</p>
-  <p><a class="button secondary" href="/u">{{icon "x"}}Clear the search</a></p>
-  {{else}}
+  <p>No one matches this view.</p>
+  {{if .Query}}<p class="muted">No account name contains “{{.Query}}”.</p>{{else}}<p class="muted">No accounts have that status.</p>{{end}}
+  <p><a class="button secondary" href="/u">{{icon "x"}}Show everyone</a></p>
+</div>
+{{else}}
+<div class="empty-state">
   <p>No accounts yet.</p>
   <p class="muted">An instance admin creates the first one.</p>
-  {{end}}
 </div>
 {{end}}
-
-{{template "pager" .Pager}}
 {{template "footer" .}}
 {{end}}
