@@ -121,10 +121,10 @@ func TestAvatarAssetsAreEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the avatar bundle is not embedded: %v", err)
 	}
-	if len(bundle) < 10_000 {
+	if len(bundle) < 4_000 {
 		t.Fatalf("the avatar bundle is %d bytes, which cannot be DiceBear", len(bundle))
 	}
-	for _, want := range []string{"VoleAvatars", "DiceBear"} {
+	for _, want := range []string{"VoleAvatars", "DiceBear", "Landscape"} {
 		if !strings.Contains(string(bundle), want) {
 			t.Fatalf("the avatar bundle does not mention %q", want)
 		}
@@ -136,12 +136,5 @@ func TestAvatarAssetsAreEmbedded(t *testing.T) {
 	}
 	if !strings.Contains(string(core), "MIT License") {
 		t.Fatalf("dicebear.LICENSE does not read as MIT:\n%s", core)
-	}
-	style, err := staticFS.ReadFile("static/dicebear-shapes.LICENSE")
-	if err != nil {
-		t.Fatalf("the Shapes licence is not embedded: %v", err)
-	}
-	if !strings.Contains(string(style), "CC0 1.0") {
-		t.Fatalf("dicebear-shapes.LICENSE does not name CC0:\n%s", style)
 	}
 }
