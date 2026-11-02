@@ -48,16 +48,15 @@ field), and any queue priority for a bridge job that is waiting for a capable ru
 
 ## Acceptance criteria
 
-- A workflow with `network: bridge` is refused when no runner of this instance can
-  provide one? No — that cannot be known at push time; it waits in the queue, and the
-  runner's startup line and the run page say what it is waiting for.
+- `vole workflow check` accepts `none` and `bridge` and rejects any other value,
+  naming the field.
 - A `network: bridge` job is never leased to a runner started with
-  `--container-network none`, and a `network: none` job never gets a network from a
-  runner that could have given it one.
+  `--container-network none`. It waits, and the runner's startup line says what that
+  machine can provide.
+- A `network: none` job never gets a network, even from a runner that could give one.
 - A job that declares nothing behaves exactly as it did before this field existed.
-- A `vole workflow run` of a job that declares `network: bridge` fails with a message
-  naming `--container-network` when the run was started without it.
-- `vole workflow check` rejects any other value, naming the field.
+- `vole workflow run` of a `network: bridge` job fails with a message naming
+  `--container-network` when the run was started without one.
 
 ## Related
 
