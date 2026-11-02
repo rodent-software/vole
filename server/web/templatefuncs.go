@@ -44,20 +44,21 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"pathurl":  pathURL,
 		"urlquery": url.QueryEscape,
 
-		// Chrome. `who` renders an account name, `user` is the same name with the
-		// profile it belongs to, `nav` is the repository header's data,
+		// Chrome. `who` renders an account name and `user` the same name with the
+		// profile it belongs to. `avatar` is the face a name gets and `useravatar`
+		// that face linked to the profile; `nav` is the repository header's data,
 		// `icon`/`fileicon`/`fileclass` choose inline SVG and its colour.
-		"who":       w.who,
-		"user":      w.userRef,
-		"nav":       w.repoNav,
-		"icon":      icon,
-		"fileicon":  fileIcon,
-		"fileclass": lang.Class,
+		"who":        w.who,
+		"user":       w.userRef,
+		"avatar":     w.avatar,
+		"useravatar": w.avatarUser,
+		"nav":        w.repoNav,
+		"icon":       icon,
+		"fileicon":   fileIcon,
+		"fileclass":  lang.Class,
 
-		// People. `initial` and `tone` are the avatar helpers; the two pickers are
-		// the only widgets a page builds from data rather than a fragment.
-		"initial":     initial,
-		"tone":        tone,
+		// People. The two pickers are the only widgets a page builds from data
+		// rather than a fragment.
 		"tokenPicker": tokenPicker,
 		"rolePicker":  newRolePicker,
 

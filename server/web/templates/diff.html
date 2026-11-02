@@ -38,7 +38,7 @@
       {{range .Comments}}
       <div class="inline-note" id="inline-c-{{.ID}}">
         <div class="inline-note-head">
-          {{template "useravatar" (user .Author)}}
+          {{template "avatar" (useravatar (user .Author))}}
           <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
           <span class="muted">{{since .Created.Unix}}</span>
         </div>

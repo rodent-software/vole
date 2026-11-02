@@ -168,7 +168,7 @@
     <article class="comment">
       <header class="comment-head">
         {{$u := user .Issue.Author}}
-        {{template "useravatar" $u}}
+        {{template "avatar" (useravatar $u)}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Issue.Created.Unix}}</span>
       </header>

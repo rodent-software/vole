@@ -4,7 +4,7 @@
   <div class="page-head-main">
     <p class="profile-back"><a href="/u">← All people</a></p>
     <div class="profile-who">
-      <span class="avatar avatar-lg c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
+      {{template "avatar" (avatar .Name)}}
       <div>
         <h1>{{.Name}}</h1>
         <p class="page-sub">Issues, changes, and reviews from {{.Name}}.{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>

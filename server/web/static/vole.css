@@ -1082,7 +1082,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   color: var(--fg-muted);
   font-size: calc(12.65px * var(--font-scale));
 }
-.inline-note-head .avatar { width: 17px; height: 17px; font-size: calc(8.8px * var(--font-scale)); }
+.inline-note-head .avatar { width: 17px; height: 17px; }
 .inline-note-head .comment-author { color: var(--fg); font-size: calc(13.2px * var(--font-scale)); }
 .inline-note .comment-body {
   padding: 0;
@@ -1160,6 +1160,12 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .contributors .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13.75px * var(--font-scale)); }
 .contributors .muted { font-size: calc(12.65px * var(--font-scale)); }
 
+/* A name's portrait is a vole drawn from the name (see server/web/avatar.go).
+   The sheet owns the palette and the SVG owns the geometry, so the face follows
+   the theme: the seven grounds are the Everforest accents pulled toward the page,
+   and the fur and ink are the palette's own cream and dark ground. The tones are
+   the same in every Everforest variant on purpose; a person who is moss green on
+   one theme must not be clay on another. */
 .avatar {
   display: inline-grid;
   place-items: center;
@@ -1167,20 +1173,30 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  font-family: var(--font);
-  font-size: calc(11px * var(--font-scale));
-  font-weight: 600;
-  line-height: 1;
-  color: #fff;
-  background: #4b5563;
+  overflow: hidden;
+  background: var(--av-bg, #6b7561);
+  --av-fur: #f0e6d2;
+  --av-ink: #2d353b;
+  --av-mark: #d8c5a3;
 }
-.avatar.c1 { background: #5b67d8; }
-.avatar.c2 { background: #2f7d6d; }
-.avatar.c3 { background: #9a5b3c; }
-.avatar.c4 { background: #8a4b78; }
-.avatar.c5 { background: #3c6e9a; }
-.avatar.c6 { background: #7a6a2f; }
-.avatar.c7 { background: #5f5b6e; }
+.avatar.c1 { --av-bg: #6f8a5f; }
+.avatar.c2 { --av-bg: #a2734f; }
+.avatar.c3 { --av-bg: #a05f66; }
+.avatar.c4 { --av-bg: #5b7f92; }
+.avatar.c5 { --av-bg: #816a9b; }
+.avatar.c6 { --av-bg: #94843f; }
+.avatar.c7 { --av-bg: #7a6b5f; }
+.avatar svg { display: block; width: 100%; height: 100%; }
+.avatar .fur-2 { --av-fur: #e6d5b3; }
+.avatar .fur-3 { --av-fur: #f7f0de; }
+.avatar .av-fur { fill: var(--av-fur); }
+.avatar .av-head { fill: var(--av-fur); }
+.avatar .av-ink { fill: var(--av-ink); }
+.avatar .av-mark { fill: var(--av-mark); }
+.avatar .av-ring { fill: none; stroke: var(--av-ink); stroke-width: 1.1; }
+.avatar .av-nose { fill: var(--av-ink); stroke: var(--av-ink); stroke-width: 0.7; stroke-linejoin: round; }
+.avatar .av-line { fill: none; stroke: var(--av-ink); stroke-width: 0.95; stroke-linecap: round; stroke-linejoin: round; }
+.avatar .av-whisker { fill: none; stroke: var(--av-ink); stroke-width: 0.75; stroke-linecap: round; opacity: 0.8; }
 
 .lang { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; font-size: calc(13.2px * var(--font-scale)); }
 .lang .muted { font-size: calc(12.65px * var(--font-scale)); }
@@ -2892,7 +2908,7 @@ textarea:focus-visible {
 .profile-joined { margin: 4px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 .profile-scope { margin: 8px 0 0; font-size: calc(12.65px * var(--font-scale)); }
 
-.avatar-lg { width: 52px; height: 52px; font-size: calc(22px * var(--font-scale)); }
+.profile-who .avatar { width: 52px; height: 52px; }
 
 /* The four numbers a profile leads with. Each one is a link to the feed it
    counts, so a number is a door rather than a dead end. */

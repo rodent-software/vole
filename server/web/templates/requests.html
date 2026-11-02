@@ -209,7 +209,7 @@
       <ul class="approval-list">
         {{range .Approvals}}
         <li>
-          <span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>
+          {{template "avatar" (useravatar (user .Name))}}
           <span class="cname">{{.Name}}</span>
           <span class="muted">{{if .Counts}}current{{else if .Current}}no longer counts{{else}}stale{{end}}</span>
         </li>
@@ -439,7 +439,7 @@
     <article class="comment">
       <header class="comment-head">
         {{$u := user .Request.Author}}
-        {{template "useravatar" $u}}
+        {{template "avatar" (useravatar $u)}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="muted">opened this {{since .Request.Created.Unix}}</span>
       </header>

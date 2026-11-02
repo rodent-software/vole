@@ -1,8 +1,7 @@
 package web
 
-// Presentation helpers that no single surface owns: relative time, avatar
-// initials and colours, breadcrumbs, path validation, and the page control the
-// list pages share. Nothing here reads a store or decides anything about
+// Presentation helpers that no single surface owns: relative time, breadcrumbs,
+// path validation, and the page control the list pages share. Nothing here reads a store or decides anything about
 // access; a value it returns is only ever printed.
 
 import (
@@ -26,25 +25,6 @@ func humanSince(t int64) string {
 	default:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
-}
-
-// initial is the one-letter avatar label. Account names are authoritative, so the first
-// rune is enough; an empty name gets "?" rather than an empty circle.
-func initial(name string) string {
-	for _, r := range strings.TrimSpace(name) {
-		return strings.ToUpper(string(r))
-	}
-	return "?"
-}
-
-// tone picks one of the avatar colour classes deterministically, so a person
-// keeps the same colour on every page and between visits.
-func tone(name string) int {
-	var sum uint32
-	for _, r := range name {
-		sum = sum*31 + uint32(r)
-	}
-	return int(sum%7) + 1
 }
 
 func safePath(p string) bool {

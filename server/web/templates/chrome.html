@@ -176,7 +176,7 @@
      that leads to a 404. Use `who` instead where a link would be wrong: inside
      another link, inside a button, in an <option>, or in an attribute. */}}
 {{define "userlink"}}{{if .Known}}<a class="user" href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}
-{{define "useravatar"}}{{if .Known}}<a class="avatar c{{tone .Name}}" href="{{.Href}}" tabindex="-1" aria-hidden="true">{{initial .Name}}</a>{{else}}<span class="avatar c{{tone .Name}}" aria-hidden="true">{{initial .Name}}</span>{{end}}{{end}}
+{{define "avatar"}}{{if .Href}}<a class="avatar c{{.Tone}}" href="{{.Href}}" tabindex="-1" aria-hidden="true">{{.SVG}}</a>{{else}}<span class="avatar c{{.Tone}}" aria-hidden="true">{{.SVG}}</span>{{end}}{{end}}
 
 {{/* The command palette's initial state and the rows HTMX swaps in. The dialog
      shell above carries both, so they live beside the chrome that owns them. */}}

@@ -35,8 +35,6 @@ type languageShare struct {
 type contributorView struct {
 	Name    string
 	Commits int
-	Initial string
-	Tone    int
 }
 
 // overviewEntity is the small shape the overview's issue and change sections
@@ -131,9 +129,7 @@ func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) 
 				if list, err := w.Index.Contributors(e.ID, 8); err == nil {
 					contributors = make([]contributorView, 0, len(list))
 					for _, c := range list {
-						contributors = append(contributors, contributorView{
-							Name: c.Name, Commits: c.Commits, Initial: initial(c.Name), Tone: tone(c.Name),
-						})
+						contributors = append(contributors, contributorView{Name: c.Name, Commits: c.Commits})
 					}
 				}
 				if list, err := w.Index.Tags(e.ID, 5); err == nil {

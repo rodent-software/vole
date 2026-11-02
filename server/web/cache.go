@@ -99,9 +99,7 @@ func (w *Web) contributors(g *git.Repo, rev string) []contributorView {
 	}
 	list := make([]contributorView, 0, len(authors))
 	for _, c := range authors {
-		list = append(list, contributorView{
-			Name: c.Name, Commits: c.Commits, Initial: initial(c.Name), Tone: tone(c.Name),
-		})
+		list = append(list, contributorView{Name: c.Name, Commits: c.Commits})
 	}
 	w.commitAuthors.put(key, list)
 	return list
