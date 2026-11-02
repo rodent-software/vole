@@ -90,7 +90,7 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page := w.page(r, "People")
+	page := w.page(r, "Users")
 	page.NoIndex = true
 	view := peopleView{
 		Page: page, Query: query, Total: len(matched), Filtered: query != "", Pager: p,

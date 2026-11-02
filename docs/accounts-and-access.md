@@ -21,7 +21,7 @@ Names are never reused: because the account row outlives retirement, retiring
 someone keeps their name attached to them. An old reference can never silently
 point at a different person.
 
-## Profiles and the people directory
+## Profiles and the user directory
 
 Account names are public on an instance. `/u` lists everyone who has an account,
 and `/u/<name>` is that person's profile: what they have opened, reviewed and
