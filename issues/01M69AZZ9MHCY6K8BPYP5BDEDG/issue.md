@@ -55,7 +55,7 @@ The immediate user-visible gap is that a workflow has no name or description. Th
 ### 4. Inputs, state, and containers
 
 - [ ] Secrets: a store, injection at job or step scope, masking in logs, and an audit trail. This is the biggest blocker for deploy and publish jobs.
-- [ ] Expressions/contexts (`${{ }}`) or a smaller documented interpolation syntax; today nothing outside the shell is interpolated.
+- [x] Expressions/contexts (`${{ }}`) or a smaller documented interpolation syntax: rejected as a non-goal; the shell is the expression language and the event file is the context.
 - [ ] Service containers or sidecars, such as a database for tests.
 - [ ] Artifact download between jobs, plus artifact names and a retention setting.
 - [ ] Cache key, restore keys, and save policy. `/cache` is ambient today and keyed by repository, trust, and image.
