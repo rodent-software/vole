@@ -112,7 +112,12 @@ type Run struct {
 	// delivered to the runner with the lease so a step sees exactly what the pushed
 	// workflow asked for, including a cache path the runner mounted but did not pick
 	// for it.
-	Env        map[string]string
+	Env map[string]string
+	// Network is the isolation the job asked for with `network:`, pinned when the run
+	// was queued, or empty when the workflow did not say. A bridge run is only leased
+	// to a runner that can provide the network; an empty or none run is leased to any
+	// runner, and the runner decides what "empty" means for it.
+	Network    string
 	Status     string
 	Attempts   int
 	LeaseOwner string
@@ -146,7 +151,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, env,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, env,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -259,6 +264,7 @@ CREATE TABLE IF NOT EXISTS runs (
   image_definition TEXT NOT NULL DEFAULT '',
   image_sha        TEXT NOT NULL DEFAULT '',
   runtime          TEXT NOT NULL DEFAULT '',
+  network          TEXT NOT NULL DEFAULT '',
   env              TEXT NOT NULL DEFAULT '{}'
 );
 -- runs_once is created after the column migrations below: an older database gains
@@ -415,6 +421,7 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
@@ -540,14 +547,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		 workflow_name, workflow_description, job, job_name, job_description,
 		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, secrets, env, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 artifacts, release_artifacts, pages_path, secrets, env, network, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Status, r.Created.Unix())
+		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Network, r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -960,6 +967,11 @@ type LeaseRequest struct {
 	// machine a job needs never sees it — the job waits for the right one instead.
 	// Empty means an unlabelled runner, which only matches jobs that ask for nothing.
 	Labels []string
+	// Network is the network this runner can give: NetworkBridge when it was started
+	// able to provide one, otherwise NetworkNone. It is a capability rather than a
+	// setting, because the job is what decides: a bridge job is only leased to a
+	// runner that can bridge, and a job that asks for none gets none from either.
+	Network string
 	// MaxPerRepo bounds how many jobs one repository may have running at once; zero
 	// means no bound. A repository at its cap is skipped rather than blocking the
 	// lease, so the other repositories a runner may take are still served, and nil
@@ -1000,14 +1012,20 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 			labelCond = `AND NOT EXISTS (SELECT 1 FROM run_labels l WHERE l.run_id = r.id
 			              AND l.label NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(req.Labels)), ",") + `))`
 		}
+		// The network condition is a capability check, not a preference: a job that asked
+		// for the bridge cannot run in a container with no network, so it waits for a
+		// runner that has one instead of failing on a machine that never could. A run
+		// that asked for nothing, or for none, matches every runner — the runner knows
+		// its own default and withholds what the job asked it to withhold.
 		q := `SELECT r.id FROM runs r
 		      LEFT JOIN (SELECT repo, COUNT(*) AS n FROM runs WHERE status = ? GROUP BY repo) busy
 		        ON busy.repo = r.repo
 		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
 		        AND (? = 0 OR COALESCE(busy.n, 0) < ?)
 		        ` + labelCond + `
+		        AND (r.network <> 'bridge' OR ? = 'bridge')
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
-		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+4)
+		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+5)
 		sel = append(sel, StatusRunning, StatusQueued)
 		for _, repo := range req.Repos {
 			sel = append(sel, repo)
@@ -1016,6 +1034,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		for _, label := range req.Labels {
 			sel = append(sel, label)
 		}
+		sel = append(sel, req.Network)
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -1788,7 +1807,7 @@ func scanRun(row scannable) (*Run, error) {
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &env, &r.HasLog); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &env, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if env != "" {

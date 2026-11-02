@@ -424,6 +424,51 @@ jobs:
 	}
 }
 
+// network asks for the isolation a job needs. It is one of two values, and a value
+// no runner could satisfy fails the push rather than leaving the job queued behind an
+// error nobody sees. A job that says nothing keeps the pre-network behaviour.
+func TestJobNetworkIsParsedAndValidated(t *testing.T) {
+	t.Parallel()
+	// Saying nothing is not the same as saying none: the runner's own default applies.
+	wf, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if got := wf.Jobs[0].Network; got != "" {
+		t.Fatalf("network = %q, want empty for a job that does not ask", got)
+	}
+
+	for _, want := range []string{NetworkNone, NetworkBridge} {
+		wf, problems := Parse("ci.yaml", "version: 1\njobs:\n  build:\n    network: "+want+"\n"+
+			"    image: alpine:3.22\n    steps:\n      - run: true\n")
+		if len(problems) > 0 {
+			t.Fatalf("network %q: %v", want, problems)
+		}
+		if got := wf.Jobs[0].Network; got != want {
+			t.Fatalf("network = %q, want %q", got, want)
+		}
+	}
+
+	// Anything else is refused, and the message names the field so a typo is findable.
+	for _, bad := range []string{"Bridge", "host", "docker", "on"} {
+		src := "version: 1\njobs:\n  build:\n    network: " + bad + "\n" +
+			"    image: alpine:3.22\n    steps:\n      - run: true\n"
+		_, problems := Parse("ci.yaml", src)
+		if len(problems) == 0 {
+			t.Fatalf("network %s was accepted", bad)
+		}
+		if !strings.Contains(strings.Join(problems, " "), "network") {
+			t.Fatalf("the problem does not name network: %v", problems)
+		}
+	}
+}
+
 // TestJobEnvironment: a job's env is how it opts in to things the runner provides
 // but does not decide, such as the cache at /cache. It is validated like the image
 // definition's env, and it may not replace what the sandbox itself sets.

@@ -17,6 +17,7 @@ type workflowJobView struct {
 	Description string
 	Labels      []string
 	Image       string
+	Network     string
 	Steps       int
 	Artifacts   int
 	Pages       bool
@@ -82,7 +83,7 @@ func (w *Web) WorkflowsPage(rw http.ResponseWriter, r *http.Request) {
 			}
 			view.Jobs = append(view.Jobs, workflowJobView{
 				ID: job.ID, Name: job.Name, Description: job.Description,
-				Labels: job.Labels, Image: image,
+				Labels: job.Labels, Image: image, Network: job.Network,
 				Steps: len(job.Steps), Artifacts: len(job.Artifacts),
 				Pages: job.Pages != nil,
 				Last:  latest[wf.Path+"\x00"+job.ID],

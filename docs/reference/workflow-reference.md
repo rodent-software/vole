@@ -410,6 +410,7 @@ letter. At least one job is required.
 | `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
+| `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
@@ -509,6 +510,42 @@ with a letter or digit.
 
 See [Runners § Start a runner](../runner.md#start-a-runner) for how a machine
 advertises labels.
+
+### `network`
+
+Whether the job's container can reach anything outside it:
+
+```yaml
+jobs:
+  fetch:
+    image: golang:1.27-bookworm
+    network: bridge
+    steps:
+      - run: go mod download
+```
+
+`bridge` gives the container a network. `none` withholds it, and a step that tries
+to reach out then fails to resolve a host, which is the answer a job that does not
+need the network should get. Only these two values are accepted; there is no
+`host`, because a job that shares the runner's network is not isolated from it.
+
+The job decides, and the machine's own setting fills in only when the field is
+absent:
+
+| Job says | Runner can give bridge | Runner cannot |
+|---|---|---|
+| nothing | bridge, as the runner was started | none, as the runner was started |
+| `none` | none | none |
+| `bridge` | bridge | the job waits for a runner that can |
+
+A job that asks for `bridge` is only leased to a runner started with
+`--container-network bridge`, so it waits for a capable machine instead of running
+without the network it asked for. A job that asks for `none` gets none from either
+kind of runner, so the same workflow is isolated the same way everywhere.
+
+A `vole workflow run` applies the same rule: the job's request wins over the
+command line, and a `bridge` job is refused when the local run was started with
+`--container-network none`.
 
 ### `env`
 
@@ -700,7 +737,8 @@ It does not support:
 Combined results for a commit under review are still produced automatically by the
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` ignores triggers and `runs-on`, publishes no artifacts,
-deploys no site, and has no event payload. It reads the secrets its jobs declare from
+deploys no site, and has no event payload. It applies a job's `network:` request, so a
+`bridge` job needs `--container-network bridge` here too. It reads the secrets its jobs declare from
 the instance the checkout's remote names, and leaves the variables unset — with a
 note — where it cannot.
 
@@ -712,7 +750,9 @@ note — where it cannot.
 - The commit, workflow blob, image definition, display names, and descriptions are
   pinned when a run is queued. Later edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
-  A local run executes in the job's image and ignores `on.push` and `runs-on`.
+  A local run executes in the job's image and ignores `on.push` and `runs-on`; it does
+  apply the job's `network:`, and refuses a `bridge` job when the run was started with
+  `--container-network none`.
 
 ## Complete example
 

@@ -218,6 +218,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Artifacts:           artifactPaths(job),
 				Secrets:             job.Secrets,
 				Env:                 job.Env,
+				Network:             job.Network,
 				ReleaseArtifacts:    releasePaths(job),
 				PagesPath:           site,
 				Created:             time.Now().UTC(),

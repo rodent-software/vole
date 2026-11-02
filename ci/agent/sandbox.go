@@ -24,6 +24,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/container"
 )
 
@@ -61,6 +62,28 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 		id:     fmt.Sprintf("%x", sum[:6]),
 		pid:    os.Getpid(),
 	}, nil
+}
+
+// networkFor is the container settings for one job. A job that names a network gets
+// exactly that: `network: none` withholds the network even on a runner that could
+// give one, and `network: bridge` is refused here on a runner that cannot, because
+// running it without the network it asked for would fail later and less clearly than
+// saying so at the start. A job that names nothing gets the runner's own default,
+// which is what every workflow meant before the field existed.
+func (b runnerBox) networkFor(job *runnerJob) (container.Config, error) {
+	cfg := b.Config
+	if job.Network == "" {
+		return cfg, nil
+	}
+	if err := ci.ValidNetwork(job.Network); err != nil {
+		return cfg, fmt.Errorf("job %s: %w", job.ID, err)
+	}
+	if job.Network == ci.NetworkBridge && cfg.Network != ci.NetworkBridge {
+		return cfg, fmt.Errorf("job %s asks for network: bridge but this runner was started with "+
+			"--container-network %s, so it cannot provide one", job.ID, cfg.Network)
+	}
+	cfg.Network = job.Network
+	return cfg, nil
 }
 
 // labels are how a container says which runner and run it belongs to.

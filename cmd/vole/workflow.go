@@ -19,7 +19,8 @@ func workflowUsage() string {
                                            queue a manual run on the instance
           [--job <id>]...                 only jobs with this id
           [--container-runtime <name>]    docker (default), podman, or nerdctl
-          [--container-network <mode>]    bridge (default here), or none as a runner uses
+          [--container-network <mode>]    bridge (default here): what this run can give a
+                                          job whose workflow asks for a network
           [--container-pull <mode>]       missing (default), always, or never
           [--container-user <uid:gid>]    user to run as
           [--container-userns <mode>]     user namespace mode, e.g. keep-id

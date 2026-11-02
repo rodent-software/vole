@@ -742,6 +742,69 @@ func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
 	}
 }
 
+// A job that asks for the bridge only runs on a runner that can give one. The match is
+// a capability check rather than a preference: the job waits for a capable machine
+// instead of running without the network it asked for, and a job that asks for none or
+// says nothing is not held back by a machine that could have given it the network.
+func TestNetworkDecidesWhichRunnerMayTakeAJob(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	// The bridge job is older, so it would be handed out first if the queue ignored the
+	// request; the unspecified job is the control.
+	bridge := jobRun("1", "demo", "needs-network", now.Add(-2*time.Minute))
+	bridge.Network = "bridge"
+	if _, err := s.Enqueue(bridge, nil); err != nil {
+		t.Fatal(err)
+	}
+	silent := jobRun("2", "demo", "says-nothing", now.Add(-time.Minute))
+	if _, err := s.Enqueue(silent, nil); err != nil {
+		t.Fatal(err)
+	}
+	none := jobRun("3", "demo", "asks-for-none", now)
+	none.Network = "none"
+	if _, err := s.Enqueue(none, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A runner with no network takes the jobs that do not need one, and never the
+	// bridge job — even though it is the oldest.
+	first, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || first == nil {
+		t.Fatalf("a runner without a network found nothing: %v %v", first, err)
+	}
+	if first.ID != silent.ID {
+		t.Fatalf("a runner without a network took %q, want the job that asked for nothing", first.Job)
+	}
+	second, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || second == nil {
+		t.Fatalf("a runner without a network found nothing for the none job: %v %v", second, err)
+	}
+	if second.ID != none.ID {
+		t.Fatalf("a runner without a network took %q, want the job that asked for none", second.Job)
+	}
+	if left, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
+		t.Fatal(err)
+	} else if left != nil {
+		t.Fatalf("a runner without a network took %q, which asked for the bridge", left.Job)
+	}
+
+	// A runner that can provide the bridge takes it.
+	got, err := s.Lease(LeaseRequest{
+		Owner: "networked", Repos: []string{"demo"}, Network: "bridge", TTL: time.Minute,
+	}, now)
+	if err != nil || got == nil {
+		t.Fatalf("a runner that can bridge found nothing: %v %v", got, err)
+	}
+	if got.ID != bridge.ID {
+		t.Fatalf("a capable runner took %q, want the bridge job", got.Job)
+	}
+	if got.Network != "bridge" {
+		t.Fatalf("the leased run carries network %q, want bridge pinned with it", got.Network)
+	}
+}
+
 // A newer tip and a rebuild must not lose what a job asked for: labels are pinned at
 // enqueue, so a queued job whose workflow is edited afterwards still needs the machine
 // it was queued for.
