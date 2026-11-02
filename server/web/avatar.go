@@ -9,7 +9,7 @@ package web
 //   - The server renders the account's initial on one of seven Everforest grounds,
 //     exactly as every avatar looked before the marks existed. A browser without
 //     scripts, or one that has not run the bundle yet, shows a letter rather than
-//     an empty circle. The avatar is decoration; nothing about the page depends on
+//     an empty tile. The avatar is decoration; nothing about the page depends on
 //     it arriving.
 //   - The seed is the name, never an index or a session. The same account draws
 //     the same mark on every page and between visits, and the instance stores no
@@ -61,7 +61,7 @@ func portrait(name string) avatarView {
 }
 
 // initial is the fallback letter. Account names are authoritative, so the first
-// rune is enough; an empty name gets "?" rather than an empty circle.
+// rune is enough; an empty name gets "?" rather than an empty tile.
 func initial(name string) string {
 	for _, r := range strings.TrimSpace(name) {
 		return strings.ToUpper(string(r))

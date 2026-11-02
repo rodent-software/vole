@@ -15,9 +15,11 @@
  *  Then run `vole workflow run verify` so the licence inventory is checked. */
 import { createAvatar } from "@dicebear/core";
 
-// The sun, from the Everforest palette: cream, yellow, and the warm orange of a
-// low sunset.
+// The disc in the sky, from the Everforest palette. In a dark theme it is the
+// moon: pale cream, near-white and a cool grey. In a light theme it is the sun:
+// cream, yellow and the warm orange of a low sunset.
 const sunColors = ["f0e6d2", "dbbc7f", "e69875"];
+const moonColors = ["f0e6d2", "e7e8ea", "cdd6d5"];
 
 // Full daylight would wash out at 20px and read as a pastel dot; this is the
 // last hour of it. The mark is drawn in the 100-unit box DiceBear gives a style,
@@ -34,7 +36,7 @@ const shade = (hex, step) => {
 
 // DiceBear ships no landscape style, so this one is Vole's. It uses only the
 // engine's contract — a seeded prng, the declared options, and a body for the
-// 100×100 box — so seeding, the background, and the circular mask are still
+// 100×100 box — so seeding, the option handling and the viewBox are still
 // DiceBear's.
 const landscape = {
   meta: {
@@ -47,19 +49,21 @@ const landscape = {
     type: "object",
     properties: {
       skyColor: { type: "array", items: { type: "string" }, default: ["6b7561"] },
-      sunColor: { type: "array", items: { type: "string" }, default: sunColors },
+      discColor: { type: "array", items: { type: "string" }, default: sunColors },
       hillCount: { type: "array", items: { type: "integer", minimum: 2, maximum: 3 }, default: [2, 3] },
     },
   },
   create({ prng, options }) {
     const sky = prng.pick(options.skyColor ?? ["6b7561"], "6b7561");
-    const suns = options.sunColor ?? sunColors;
+    const discs = options.discColor ?? sunColors;
     const hills = prng.pick(options.hillCount ?? [2, 3], 2);
     const body = [`<rect width="100" height="100" fill="#${sky}"/>`];
 
-    // The sun sits above the highest ridge: the tallest a hill may rise is 66.
+    // The sun or moon sits above the highest ridge: the tallest a hill may rise
+    // is 66, so the highest a ridge can reach is y=34 and the disc never sets
+    // behind it.
     body.push(
-      `<circle cx="${prng.integer(16, 84)}" cy="${prng.integer(18, 32)}" r="${prng.integer(6, 10)}" fill="#${prng.pick(suns)}"/>`,
+      `<circle cx="${prng.integer(16, 84)}" cy="${prng.integer(18, 32)}" r="${prng.integer(6, 10)}" fill="#${prng.pick(discs)}"/>`,
     );
 
     // Each hill is a circle whose centre is below the box, so only the ridge
@@ -87,9 +91,9 @@ const ground = (el) => {
     .join("");
 };
 
-// SVG ids are document-wide, and DiceBear names its clip mask the same way for
-// every mark. A directory page holds fifty of them, so each gets its own id.
-let drawn = 0;
+// The theme is on <html> and one of the six Everforest variants, because
+// theme.js resolves "system" to a concrete one before the first paint.
+const moonlit = () => (document.documentElement.getAttribute("data-theme") || "").includes("dark");
 
 const render = (el) => {
   if (el.querySelector("svg")) return;
@@ -99,18 +103,20 @@ const render = (el) => {
   const svg = createAvatar(landscape, {
     seed,
     size: 40,
-    radius: 50,
+    // The rounded square is the element's border-radius. DiceBear's clip mask
+    // would be a circle, and it is also the one thing it puts an id on.
+    clip: false,
     backgroundColor: [],
     skyColor: sky ? [sky] : undefined,
-    sunColor: sunColors,
+    discColor: moonlit() ? moonColors : sunColors,
     hillCount: [2, 3],
   }).toString();
   // The RDF block names the style and its licence. It is identical for every
   // avatar, so repeating it fifty times on a directory page is weight without
-  // information; the licence is in NOTICE.
-  el.innerHTML = svg
-    .replace(/<metadata[\s\S]*?<\/metadata>/g, "")
-    .replace(/viewboxMask/g, `viewboxMask-${++drawn}`);
+  // information; the licence is in NOTICE. No viewBox mask either: the square
+  // picture is rounded by the element's border-radius, so a mark carries no id
+  // that fifty neighbours would have to share.
+  el.innerHTML = svg.replace(/<metadata[\s\S]*?<\/metadata>/g, "");
 };
 
 window.VoleAvatars = {

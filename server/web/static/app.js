@@ -787,4 +787,17 @@ const copyText = (value, done) => {
   };
   draw(document);
   document.body.addEventListener('htmx:afterSwap', (event) => draw(event.target));
+
+  // The disc in the sky is the moon on a dark theme and the sun on a light one,
+  // so a theme switch redraws the avatars in place. theme.js writes data-theme on
+  // <html>; watching it covers the account page's picker and the system following
+  // the operating system.
+  let theme = document.documentElement.getAttribute('data-theme');
+  new MutationObserver(() => {
+    const next = document.documentElement.getAttribute('data-theme');
+    if (next === theme) return;
+    theme = next;
+    document.querySelectorAll('[data-avatar]').forEach((el) => { el.innerHTML = ''; });
+    draw(document);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 })();

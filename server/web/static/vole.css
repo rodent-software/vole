@@ -1173,7 +1173,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: 30%;
   overflow: hidden;
   background: var(--av-bg, #6b7561);
   color: #f0e6d2;
