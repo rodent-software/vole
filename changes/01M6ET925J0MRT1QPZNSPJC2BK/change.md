@@ -1,11 +1,15 @@
 ---
 title: "Mask secret values in the log as it is written"
-state: open
+state: merged
 author: keenan
 base: main
 head: e82bbe7ddc584dc54ee57c7ce3b97f933c9e9886
 head_ref: secrets-mask
 created: 2026-11-02T19:02:48Z
+merged_base: 4ac42680eca3181efc70099f65d6e2c9f45e9dd2
+merged_head: e82bbe7ddc584dc54ee57c7ce3b97f933c9e9886
+merged_by: keenan
+merged_at: 2026-11-02T19:55:39Z
 ---
 Slice 3 of #154: mask the values a job was given in the log, and say where masking stops.
 
