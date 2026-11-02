@@ -1,11 +1,15 @@
 ---
 title: "Store repository secrets encrypted, with a CLI and a settings form"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0c40a1d3b48eb0ade37334f62ee526c371ecb61c
 head_ref: secrets-store
 created: 2026-11-02T18:03:24Z
+merged_base: 122cbe4f62bf87a941538450584ba1b20444c135
+merged_head: 0c40a1d3b48eb0ade37334f62ee526c371ecb61c
+merged_by: keenan
+merged_at: 2026-11-02T18:30:05Z
 ---
 Slice 1 of #154: the store, the CLI, and the settings form.
 
