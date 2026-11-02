@@ -677,6 +677,8 @@ func PostReceive(cfg Config) int {
 	if who == "" {
 		who = "unknown"
 	}
+	following := openFollower(cfg)
+	defer following.close()
 	sc := bufio.NewScanner(cfg.In)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -700,21 +702,27 @@ func PostReceive(cfg Config) int {
 		// ref update, because the new tip is the event; pre-receive could only guess.
 		// Nothing about this may fail the push, and a sync that does not happen leaves
 		// the previous (already reviewed) head in place rather than approving new work.
+		//
+		// A branch no open request follows is the common case by a long way, and the
+		// answer is one indexed row: leaving it out of this block would make every
+		// push read the metadata branch and queue behind every comment.
 		if strings.HasPrefix(ref, "refs/heads/") && ref != metadata.Ref &&
 			next != "" && next != git.ZeroSHA && actor != "" {
 			branch := strings.TrimPrefix(ref, "refs/heads/")
-			n, err := metadata.SyncBranchHead(git.Open(cfg.RepoDir), branch, next, actor)
-			switch {
-			case err != nil:
-				fmt.Fprintf(cfg.Out, "vole: could not move requests following %s: %v\n", branch, err)
-			case n > 0:
-				if err := auditLine(cfg.AuditPath, audit.Record{
-					Action:  "request.follow",
-					Actor:   actor,
-					Subject: repo,
-					Detail:  fmt.Sprintf("%s -> %s (%d request(s))", ref, shortOrNone(next), n),
-				}); err != nil {
-					fmt.Fprintf(cfg.Out, "vole: audit log write failed: %v\n", err)
+			if following.follows(branch) {
+				n, err := metadata.SyncBranchHead(git.Open(cfg.RepoDir), branch, next, actor)
+				switch {
+				case err != nil:
+					fmt.Fprintf(cfg.Out, "vole: could not move requests following %s: %v\n", branch, err)
+				case n > 0:
+					if err := auditLine(cfg.AuditPath, audit.Record{
+						Action:  "request.follow",
+						Actor:   actor,
+						Subject: repo,
+						Detail:  fmt.Sprintf("%s -> %s (%d request(s))", ref, shortOrNone(next), n),
+					}); err != nil {
+						fmt.Fprintf(cfg.Out, "vole: audit log write failed: %v\n", err)
+					}
 				}
 			}
 		}
@@ -774,6 +782,52 @@ func RefreshIndex(cfg Config) error {
 	}
 	// The authors of the history are the expensive walk; only a new tip needs it.
 	return store.RefreshContributors(m)
+}
+
+// requestsFollow reports whether any open change request follows branch, which is
+// the question post-receive asks before it reads the metadata branch to move a
+// request's head.
+//
+// Every doubt answers yes. A missing, unreadable, or stale index means the caller
+// does the work, because skipping the sync leaves a request naming an old head and
+// nothing repairs that afterwards; doing it unnecessarily costs one metadata commit
+// that changes nothing.
+type follower struct {
+	cfg   Config
+	store *index.Store
+	tried bool
+}
+
+// openFollower prepares the question a push asks once per branch it moved. The index
+// is opened at most once for the whole push, and not at all for a push that touched
+// no branch.
+func openFollower(cfg Config) *follower { return &follower{cfg: cfg} }
+
+func (f *follower) follows(branch string) bool {
+	if f.cfg.IndexDB == "" || f.cfg.RepoID == "" {
+		return true
+	}
+	if !f.tried {
+		f.tried = true
+		if store, err := index.Open(f.cfg.IndexDB); err == nil {
+			f.store = store
+		}
+	}
+	if f.store == nil {
+		return true
+	}
+	m := &repo.Meta{ID: f.cfg.RepoID, Dir: f.cfg.RepoDir}
+	follows, ok, err := f.store.RequestsFollowing(m, branch)
+	if err != nil || !ok {
+		return true
+	}
+	return follows
+}
+
+func (f *follower) close() {
+	if f.store != nil {
+		_ = f.store.Close()
+	}
 }
 
 // shortOrNone renders a sha for the log, naming the two states that are not a commit:

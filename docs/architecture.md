@@ -78,6 +78,20 @@ already did. Every read still checks the branch it was built from — reading th
 loose ref, which is a file, rather than starting a process — and repairs the rows
 if a hook did not run. `vole admin index rebuild` is the last resort.
 
+Writers of that branch take turns. A write reads the branch, decides, and moves the
+ref only if nobody else moved it first, so two people commenting at the same time
+cannot lose either comment; the price of that safety is that a writer which loses
+the race reads the branch again. Under load that price is the whole cost, so writers
+of one repository queue behind each other instead: the read, the decision, and the
+ref move happen while one writer holds the branch, and the compare-and-swap is left
+for a push or a hand-run git command that could not wait.
+
+A push only queues behind those writers when it has metadata to move. Most do not:
+a branch becomes interesting to a change request when one is opened from it, and
+post-receive asks the index which open requests follow the branch before it reads
+the metadata branch at all. A push to a branch nobody is proposing from therefore
+writes an audit line and nothing else.
+
 The `vole` branch contains:
 
 ```text

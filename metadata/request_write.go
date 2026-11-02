@@ -112,24 +112,6 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 	if err := validateRequestForWrite(r); err != nil {
 		return err
 	}
-	// A link is a promise that a merge closes the issue, so it has to name one. Doing
-	// this here rather than at the merge means a typo is refused while the author is
-	// still looking at it, instead of at the landing of a request they waited on.
-	if len(r.Closes) > 0 {
-		issues, err := LoadIssues(g, Ref)
-		if err != nil {
-			return err
-		}
-		known := make(map[string]bool, len(issues))
-		for _, iss := range issues {
-			known[iss.ID] = true
-		}
-		for _, id := range r.Closes {
-			if !known[id] {
-				return fmt.Errorf("requests: closes %s, and there is no such issue", id)
-			}
-		}
-	}
 	raw, err := renderRequest(r)
 	if err != nil {
 		return err
@@ -138,6 +120,13 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		if _, exists := files[base+requestName]; exists {
 			return fmt.Errorf("requests: %s already exists", r.ID)
+		}
+		// A link is a promise that a merge closes the issue, so it has to name one.
+		// Checking it against the tree this commit replaces means a typo is refused
+		// while the author is still looking at it, instead of at the landing of a
+		// request they waited on.
+		if err := issuesExist(files, r.Closes); err != nil {
+			return err
 		}
 		files[base+requestName] = raw
 		return nil
@@ -607,78 +596,72 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 // keeps its id and one `git log -p -- <path>` answers what it used to say; there
 // is no `edited` field, for the reason nothing else in this format has one.
 func EditRequestComment(g *git.Repo, requestID, commentID, body, actor string) (*Comment, error) {
-	c, path, err := findRequestComment(g, requestID, commentID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Deleted {
-		return nil, fmt.Errorf("requests: cannot edit a deleted comment")
-	}
-	c.Body = strings.TrimRight(body, "\n")
-	if err := validateComment(c); err != nil {
-		return nil, err
-	}
-	raw, err := RenderComment(c)
-	if err != nil {
-		return nil, err
-	}
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, ok := files[path]; !ok {
-			return fmt.Errorf("requests: no comment %s", commentID)
+	body = strings.TrimRight(body, "\n")
+	var out *Comment
+	path := RequestCommentPath(requestID, commentID)
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		r, err := loadFrom(files, requestID)
+		if err != nil {
+			return "", err
+		}
+		c, ok := commentOf(r.Comments, commentID)
+		if !ok {
+			return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+		}
+		if c.Deleted {
+			return "", fmt.Errorf("requests: cannot edit a deleted comment")
+		}
+		c.Body = body
+		if err := validateComment(c); err != nil {
+			return "", err
+		}
+		raw, err := RenderComment(c)
+		if err != nil {
+			return "", err
 		}
 		files[path] = raw
-		return nil
-	}, fmt.Sprintf("request: edit comment %s on %s", commentID, requestID), actorOr(actor, c.Author))
+		out = c
+		return actorOr(actor, c.Author), nil
+	}, fmt.Sprintf("request: edit comment %s on %s", commentID, requestID))
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	return out, nil
 }
 
 // DeleteComment replaces a comment with a tombstone. The text stays in history:
 // deleting is not redaction, which is an admin force-push. Replies keep the
 // parent they answer.
 func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Comment, error) {
-	c, path, err := findRequestComment(g, requestID, commentID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Deleted {
-		return nil, fmt.Errorf("requests: comment %s is already deleted", commentID)
-	}
-	c.Deleted = true
-	c.Body = ""
-	c.Anchor = nil
-	raw, err := RenderComment(c)
-	if err != nil {
-		return nil, err
-	}
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, ok := files[path]; !ok {
-			return fmt.Errorf("requests: no comment %s", commentID)
+	var out *Comment
+	path := RequestCommentPath(requestID, commentID)
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		r, err := loadFrom(files, requestID)
+		if err != nil {
+			return "", err
+		}
+		c, ok := commentOf(r.Comments, commentID)
+		if !ok {
+			return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+		}
+		if c.Deleted {
+			return "", fmt.Errorf("requests: comment %s is already deleted", commentID)
+		}
+		c.Deleted = true
+		c.Body = ""
+		c.Anchor = nil
+		raw, err := RenderComment(c)
+		if err != nil {
+			return "", err
 		}
 		files[path] = raw
-		return nil
-	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID), actorOr(actor, c.Author))
+		out = c
+		return actorOr(actor, c.Author), nil
+	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID))
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
-}
-
-// findComment locates one comment and the path it lives at.
-func findRequestComment(g *git.Repo, requestID, commentID string) (*Comment, string, error) {
-	r, err := GetRequest(g, requestID)
-	if err != nil {
-		return nil, "", err
-	}
-	for i := range r.Comments {
-		if r.Comments[i].ID == commentID {
-			c := r.Comments[i]
-			return &c, RequestCommentPath(requestID, commentID), nil
-		}
-	}
-	return nil, "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+	return out, nil
 }
 
 // loadFrom reads a request out of the tree map a commit is being built from, so
@@ -716,21 +699,6 @@ func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*R
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
 	}
-	if len(closes) > 0 {
-		issues, err := LoadIssues(g, Ref)
-		if err != nil {
-			return nil, err
-		}
-		known := make(map[string]bool, len(issues))
-		for _, iss := range issues {
-			known[iss.ID] = true
-		}
-		for _, want := range closes {
-			if !known[want] {
-				return nil, fmt.Errorf("requests: closes %s, and there is no such issue", want)
-			}
-		}
-	}
 	var out *Request
 	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
@@ -745,6 +713,12 @@ func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*R
 			out = r
 			return ErrNoChange
 		}
+		// The ids are checked against the issues tree this commit replaces, because a
+		// request may be linked long after it was opened, and a typo at that point
+		// would otherwise surface as an issue that quietly never closes.
+		if err := issuesExist(files, closes); err != nil {
+			return err
+		}
 		r.Closes = closes
 		raw, err := renderRequest(r)
 		if err != nil {
@@ -758,6 +732,27 @@ func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*R
 		return out, nil
 	}
 	return out, err
+}
+
+// issuesExist reports whether every issue a request promises to close is on the
+// branch the request is being written to. It reads the map the commit is built from,
+// so the promise is checked against the issues the writer is about to keep.
+func issuesExist(files map[string][]byte, closes []string) error {
+	if len(closes) == 0 {
+		return nil
+	}
+	known := make(map[string]bool, len(files))
+	for path := range files {
+		if id, ok := IssueIDFromPath(path); ok && !IsIssueCommentPath(path) {
+			known[id] = true
+		}
+	}
+	for _, id := range closes {
+		if !known[id] {
+			return fmt.Errorf("requests: closes %s, and there is no such issue", id)
+		}
+	}
+	return nil
 }
 
 func equalStrings(a, b []string) bool {

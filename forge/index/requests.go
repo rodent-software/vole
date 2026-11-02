@@ -10,9 +10,12 @@ package index
 // head, and a backlink has to find the request from the issue.
 
 import (
+	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
 
@@ -47,6 +50,40 @@ const requestSelect = `SELECT r.id, r.title, r.state, r.author, r.created, r.bas
 	             r.comments, COALESCE(n.number, 0)
 	      FROM requests r
 	      LEFT JOIN entity_numbers n ON n.repo_id = r.repo_id AND n.id = r.id`
+
+// RequestsFollowing reports whether an open request follows branch, and whether that
+// answer can be trusted.
+//
+// It exists so a push to a branch nobody is proposing from does not read the metadata
+// branch: the answer is one indexed row rather than the whole tree, and that push is
+// the common case by a wide margin. ok is false when the rows were built from a
+// different metadata commit than the branch is at now — a push that landed while the
+// index was behind, or a repository the index has not seen. A caller that must not
+// miss a follower reads that as "possibly", because a sync that does not happen is not
+// repaired by anything afterwards.
+func (s *Store) RequestsFollowing(m *repo.Meta, branch string) (follows, ok bool, err error) {
+	var stored string
+	if err := s.db.QueryRow(`SELECT issues_sha FROM repos WHERE id=?`, m.ID).Scan(&stored); err != nil {
+		return false, false, err
+	}
+	current, err := m.Git().RefCommit(metadata.Ref)
+	if err != nil {
+		return false, false, err
+	}
+	if stored != current {
+		return false, false, nil
+	}
+	var one int
+	err = s.db.QueryRow(`SELECT 1 FROM requests WHERE repo_id=? AND state='open' AND head_ref=? LIMIT 1`,
+		m.ID, branch).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, true, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, true, nil
+}
 
 // Requests returns a repo's indexed requests, open first and newest first within
 // each state. That is the order the list page shows, so paging does not have to

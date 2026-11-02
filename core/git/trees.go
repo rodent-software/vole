@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"math/rand/v2"
 	"strings"
+	"time"
 )
 
 // FlatTree reads every blob under commit as a path -> content map. Callers mutate
@@ -86,18 +88,57 @@ func WriteFlatTree(g *Repo, files map[string][]byte) (string, error) {
 }
 
 // CommitFiles applies mutate to the tree behind ref and moves the ref with a
-// compare-and-swap, retrying when another writer wins. It is the single write
-// path for metadata refs; a second implementation would eventually disagree
-// about ordering or retries, and that shows up as lost data.
+// compare-and-swap, attributing the commit to author. It is the single write path
+// for metadata refs; a second implementation would eventually disagree about
+// ordering or retries, and that shows up as lost data.
+//
+// CommitFilesBy is the same write for a caller whose author is only known once the
+// tree has been read.
+func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, message, author string) (string, error) {
+	return CommitFilesBy(g, ref, func(files map[string][]byte) (string, error) {
+		return author, mutate(files)
+	}, message)
+}
+
+// CommitFilesBy applies mutate to the tree behind ref and moves the ref with a
+// compare-and-swap. mutate returns the name to record as the commit's author along
+// with its change, because a caller with no account name of its own — a library, or
+// an edit made offline against a clone — has only the author the file already names,
+// and that is the one thing a caller would otherwise read the branch twice to learn.
+// Both the author and the bytes are worked out again on a retry, which is what makes
+// losing a compare-and-swap harmless.
 //
 // Only the files that changed are hashed, and only the directories on the way to
 // them are written again. A comment on a branch with ten thousand unrelated
 // files therefore costs one blob and one tree per path segment, not one process
 // per file in the repository.
-func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, message, author string) (string, error) {
+//
+// Writers of the same ref take turns: the whole read-modify-write runs under
+// lockWrites, so a write that arrives while another is in flight waits instead of
+// reading a tree it is about to lose. The compare-and-swap and its retry are kept
+// for the writers that went around the lock — a push that moved the ref, a
+// hand-run git command, a second host — which is why losing one is still safe and
+// still finishes.
+//
+// mutate must be a decision about the tree it is handed, not a replay of one read
+// earlier, and it must not call CommitFiles: one writer holds the lock at a time.
+func CommitFilesBy(g *Repo, ref string, mutate func(map[string][]byte) (string, error), message string) (string, error) {
+	unlock, err := g.lockWrites(ref)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+
 	const maxAttempts = 64
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			// The writer that beat us did not hold the lock, so waiting is the only
+			// way to let it finish writing its objects. Jittered so the writers that
+			// lost the same race do not line up again.
+			if err := g.pause(backoff(attempt)); err != nil {
+				return "", err
+			}
+		}
 		old, err := g.RevParseRaw(ref)
 		if err != nil {
 			return "", err
@@ -106,7 +147,8 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 		if err != nil {
 			return "", err
 		}
-		if err := mutate(files); err != nil {
+		author, err := mutate(files)
+		if err != nil {
 			return "", err
 		}
 		tree, err := writeChangedTree(g, entries, files)
@@ -124,9 +166,35 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 		if ok {
 			return commit, nil
 		}
-		lastErr = fmt.Errorf("%s: lost %d ref race(s)", ref, attempt+1)
 	}
-	return "", lastErr
+	return "", fmt.Errorf("%s: gave up after %d attempts because another writer kept moving the branch; try again",
+		ref, maxAttempts)
+}
+
+// backoff is how long to wait after losing attempt n: it doubles from a
+// millisecond to a quarter of a second and is jittered by up to half its length,
+// so writers that were refused together do not all come back together.
+func backoff(attempt int) time.Duration {
+	d := time.Millisecond << uint(min(attempt-2, 8))
+	half := d / 2
+	return half + time.Duration(rand.Int64N(int64(half)+1))
+}
+
+// pause waits between attempts without ignoring a cancelled request: a page that
+// has gone away should not keep a writer waiting for a ref.
+func (r *Repo) pause(d time.Duration) error {
+	if r.ctx == nil {
+		time.Sleep(d)
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	}
 }
 
 // writeChangedTree builds the tree for files, reusing the blob and subtree ids

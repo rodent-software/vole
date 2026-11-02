@@ -28,6 +28,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -177,6 +178,7 @@ func loadScenarios(t *testing.T, f *fixture, seed loadSeed) []scenario {
 		{name: "artifact", step: getStep(repo + "/releases/v1/artifacts/load-artifact.txt")},
 		{name: "artifact-range", step: getStepWith(repo+"/releases/v1/artifacts/load-artifact.txt", map[string]string{"Range": "bytes=0-1023"})},
 		{name: "site", step: siteStep(siteURL, seed.repo+"."+loadPagesDomain)},
+		{name: "comment", step: commentStep(t, f, f.writerID, repo+"/issues/"+seed.issueID)},
 	}
 }
 
@@ -215,6 +217,40 @@ func siteStep(url, host string) loadStep {
 		}
 		req.Host = host
 		resp, err := client.Do(req)
+		if err != nil {
+			return "error", err
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return strconv.Itoa(resp.StatusCode), nil
+	}
+}
+
+// commentStep is the only scenario that writes. Each request is one comment, and a
+// comment is one commit on the metadata branch every write in the instance shares, so
+// this is the scenario that measures what concurrency on that branch costs. The
+// redirect after a successful post is not followed: the write is the measurement, and
+// the page it lands on is the issue scenario.
+func commentStep(t *testing.T, f *fixture, accountID, issuePath string) loadStep {
+	t.Helper()
+	sess, err := f.srv.Sessions.Create(accountID, nil, "load")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := "__Host-vole_session=" + sess.Token
+	comment := &http.Client{
+		Timeout:       120 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return func(client *http.Client, worker int) (string, error) {
+		form := url.Values{"csrf": {sess.CSRF}, "body": {"load comment"}}
+		req, err := http.NewRequest(http.MethodPost, issuePath+"/comments", strings.NewReader(form.Encode()))
+		if err != nil {
+			return "error", err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Cookie", cookie)
+		resp, err := comment.Do(req)
 		if err != nil {
 			return "error", err
 		}

@@ -32,7 +32,7 @@ The build needs `sqlite_fts5` beside `libsqlite3` (see
 
 | Variable | Default | What it does |
 |---|---|---|
-| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `activity`, `instance-activity`, `home`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`. |
+| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `activity`, `instance-activity`, `home`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`, `comment`. |
 | `VOLE_LOAD_CONCURRENCY` | `4` | Workers driving the scenario in parallel. |
 | `VOLE_LOAD_DURATION` | `10s` | How long the workers keep going. |
 
@@ -57,6 +57,16 @@ fixture trusts the header on loopback), so the global `git_http_max_concurrent`
 is the limit that refuses rather than the per-client one. At the configured
 `git_http_max_concurrent` the run stays at `200`; above it, refusals arrive as
 `503` with `Retry-After`, and a clone caught by one reports the curl failure.
+
+## The one scenario that writes
+
+Every scenario above reads. `comment` posts a comment as the fixture's writer
+account, which is one commit on the metadata branch that every write in the instance
+shares: the issue, the change request, the approval, and the release pointer all move
+the same ref. It is the scenario to run after touching the write path, and the one
+where throughput should stay flat as workers are added while latency grows with the
+queue behind it — a rising error count or a falling throughput means writers are
+fighting over the branch instead of taking turns.
 
 ## What it reports
 

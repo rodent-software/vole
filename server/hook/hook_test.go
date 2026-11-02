@@ -13,6 +13,7 @@ import (
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/identity"
+	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -397,5 +398,195 @@ func TestNewChangeRequestRequiresALinkedIssueWhenConfigured(t *testing.T) {
 	}
 	if !strings.Contains(out, "requires at least one linked issue") {
 		t.Fatalf("the refusal does not explain the rule: %s", out)
+	}
+}
+
+// pushFixture is a repository with a metadata branch and an index that agrees with
+// it, which is what post-receive sees on a healthy instance.
+func pushFixture(t *testing.T) (*repo.Meta, string) {
+	t.Helper()
+	root := t.TempDir()
+	acls := testACLs(t, root)
+	st := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
+	m, err := st.Create("demo", "owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := m.Git()
+	tree, err := g.MkTree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := g.CommitTree(tree, "", "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	// The metadata branch starts one commit further along, so a tree walk in the
+	// trace names which of the two it read.
+	first, err := g.CommitTree(tree, base, "metadata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef(metadata.Ref, first); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "index.db")
+	store, err := index.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Upsert(m); err != nil {
+		t.Fatal(err)
+	}
+	// A full build, so the default branch summary is current too: post-receive
+	// refreshes it, and a fixture that left it empty would make that refresh read
+	// trees the test is counting.
+	if err := store.IndexRepo(m); err != nil {
+		t.Fatal(err)
+	}
+	return m, path
+}
+
+// followRequest opens a request that follows branch, which is the only reason a push
+// to that branch has metadata work to do.
+func followRequest(t *testing.T, m *repo.Meta, branch, head string) *metadata.Request {
+	t.Helper()
+	req, err := metadata.NewRequest("Land it", "", "keenan", "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = branch
+	if err := metadata.CreateRequest(m.Git(), req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+// A push to a branch no open request follows moves no metadata, so post-receive must
+// not read the branch or queue a commit behind the people writing in it. The index is
+// what makes the answer cheap; without one, the hook falls back to doing the work.
+func TestPostReceiveOnlySyncsBranchesARequestFollows(t *testing.T) {
+	m, indexDB := pushFixture(t)
+	head := "00112233445566778899aabbccddeeff00112233"
+	req := followRequest(t, m, "feature", head)
+	reindex(t, m, indexDB)
+
+	// Every child git logs its argv, so "was the metadata branch read?" is a question
+	// the test can answer rather than infer.
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	t.Setenv("GIT_TRACE", trace)
+
+	before, err := m.Git().RevParseRaw(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := func(branch, newTip string) {
+		t.Helper()
+		var out bytes.Buffer
+		code := PostReceive(Config{
+			Actor:   "keenan",
+			RepoDir: m.Dir,
+			RepoID:  m.ID,
+			IndexDB: indexDB,
+			Out:     &out,
+			In:      strings.NewReader(git.ZeroSHA + " " + newTip + " refs/heads/" + branch + "\n"),
+		})
+		if code != 0 {
+			t.Fatalf("post-receive exited %d: %s", code, out.String())
+		}
+	}
+	reads := func() int {
+		t.Helper()
+		data, err := os.ReadFile(trace)
+		if os.IsNotExist(err) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Count(data, []byte("ls-tree"))
+	}
+
+	// A branch nobody proposes from: nothing follows it, so the branch is not read.
+	push("other", head)
+	if n := reads(); n != 0 {
+		t.Fatalf("a push to an unfollowed branch read the metadata tree %d time(s)", n)
+	}
+	if after, err := m.Git().RevParseRaw(metadata.Ref); err != nil || after != before {
+		t.Fatalf("a push to an unfollowed branch moved %s: %s -> %s (%v)", metadata.Ref, before, after, err)
+	}
+
+	// The branch a request follows is read, and the push moves that request's head.
+	if err := os.Remove(trace); err != nil {
+		t.Fatal(err)
+	}
+	next := "ffeeddccbbaa99887766554433221100ffeeddcc"
+	push("feature", next)
+	if n := reads(); n == 0 {
+		t.Fatal("a push to a followed branch did not read the metadata tree")
+	}
+	if after, err := m.Git().RevParseRaw(metadata.Ref); err != nil || after == before {
+		t.Fatalf("a push to a followed branch did not move %s", metadata.Ref)
+	}
+	synced, err := metadata.GetRequest(m.Git(), req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if synced.Head != next {
+		t.Fatalf("the request follows %s, want %s", synced.Head, next)
+	}
+}
+
+// reindex brings the fixture's index up to the metadata branch, the way a web write
+// would have: without it the hook correctly decides it cannot answer from a stale
+// index and reads the branch.
+func reindex(t *testing.T, m *repo.Meta, path string) {
+	t.Helper()
+	store, err := index.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With no index to ask, the hook cannot rule a follower out, so it has to read the
+// branch: the sync is worth more than the read.
+func TestPostReceiveSyncsWithoutAnIndex(t *testing.T) {
+	t.Parallel()
+	m, _ := pushFixture(t)
+	head := "00112233445566778899aabbccddeeff00112233"
+	req := followRequest(t, m, "feature", head)
+	before, err := m.Git().RevParseRaw(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := "ffeeddccbbaa99887766554433221100ffeeddcc"
+	var out bytes.Buffer
+	code := PostReceive(Config{
+		Actor:   "keenan",
+		RepoDir: m.Dir,
+		RepoID:  m.ID,
+		Out:     &out,
+		In:      strings.NewReader(git.ZeroSHA + " " + next + " refs/heads/feature\n"),
+	})
+	if code != 0 {
+		t.Fatalf("post-receive exited %d: %s", code, out.String())
+	}
+	if after, err := m.Git().RevParseRaw(metadata.Ref); err != nil || after == before {
+		t.Fatalf("%s did not move: %s -> %s (%v)", metadata.Ref, before, after, err)
+	}
+	got, err := metadata.GetRequest(m.Git(), req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != next {
+		t.Fatalf("the request follows %s, want %s", got.Head, next)
 	}
 }

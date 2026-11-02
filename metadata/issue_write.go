@@ -89,84 +89,63 @@ func SetIssueState(g *git.Repo, id, state, actor string) (*Issue, error) {
 }
 
 func updateIssue(g *git.Repo, id string, mutate func(*Issue) error, actor, message string) (*Issue, error) {
-	list, err := LoadIssues(g, Ref)
-	if err != nil {
-		return nil, err
-	}
-	var target *Issue
-	for _, iss := range list {
-		if iss.ID == id {
-			target = iss
-			break
+	var out *Issue
+	base := fmt.Sprintf("%s/%s/", IssuesDir, id)
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		iss, err := loadIssueFrom(files, id)
+		if err != nil {
+			return "", err
 		}
-	}
-	if target == nil {
-		return nil, fmt.Errorf("issues: no issue %s", id)
-	}
-	if err := mutate(target); err != nil {
-		if errors.Is(err, ErrNoChange) {
-			return nil, ErrNoChange
+		if err := mutate(iss); err != nil {
+			return "", err
 		}
-		return nil, err
-	}
-	if err := validateIssueForWrite(target); err != nil {
-		return nil, err
-	}
-	raw, err := renderIssue(target)
-	if err != nil {
-		return nil, err
-	}
-	base := fmt.Sprintf("%s/%s/", IssuesDir, target.ID)
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if err := validateIssueForWrite(iss); err != nil {
+			return "", err
+		}
+		raw, err := renderIssue(iss)
+		if err != nil {
+			return "", err
+		}
 		files[base+issueName] = raw
-		return nil
-	}, message, actorOr(actor, target.Author))
+		out = iss
+		return actorOr(actor, iss.Author), nil
+	}, message)
 	if err != nil {
 		return nil, err
 	}
-	return target, nil
+	return out, nil
 }
 
 // AddComment appends a comment file to an existing issue.
 func AddIssueComment(g *git.Repo, id string, c *Comment, actor string) error {
-	list, err := LoadIssues(g, Ref)
-	if err != nil {
-		return err
-	}
-	var target *Issue
-	for _, iss := range list {
-		if iss.ID == id {
-			target = iss
-			break
+	path := IssueCommentPath(id, c.ID)
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		iss, err := loadIssueFrom(files, id)
+		if err != nil {
+			return "", err
 		}
-	}
-	if target == nil {
-		return fmt.Errorf("issues: no issue %s", id)
-	}
-	if prob := checkCommentReply(target.Comments, c); prob != "" {
-		return fmt.Errorf("issues: %s", prob)
-	}
-	if strings.TrimSpace(c.Author) == "" {
-		c.Author = actor
-	}
-	if strings.TrimSpace(c.Author) == "" {
-		return fmt.Errorf("issues: comment needs an author")
-	}
-	if c.Created.IsZero() {
-		c.Created = time.Now().UTC()
-	}
-	raw, err := RenderComment(c)
-	if err != nil {
-		return err
-	}
-	path := fmt.Sprintf("%s/%s/%s/%s.md", IssuesDir, id, commentsDir, c.ID)
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		if prob := checkCommentReply(iss.Comments, c); prob != "" {
+			return "", fmt.Errorf("issues: %s", prob)
+		}
+		if strings.TrimSpace(c.Author) == "" {
+			c.Author = actor
+		}
+		if strings.TrimSpace(c.Author) == "" {
+			return "", fmt.Errorf("issues: comment needs an author")
+		}
+		if c.Created.IsZero() {
+			c.Created = time.Now().UTC()
+		}
+		raw, err := RenderComment(c)
+		if err != nil {
+			return "", err
+		}
 		if _, exists := files[path]; exists {
-			return fmt.Errorf("issues: comment %s already exists", c.ID)
+			return "", fmt.Errorf("issues: comment %s already exists", c.ID)
 		}
 		files[path] = raw
-		return nil
-	}, fmt.Sprintf("issue: comment on %s", id), c.Author)
+		return c.Author, nil
+	}, fmt.Sprintf("issue: comment on %s", id))
 	return err
 }
 
@@ -180,13 +159,6 @@ func AddIssueComment(g *git.Repo, id string, c *Comment, actor string) error {
 // Only the named author (or an admin, audited) may change someone else's comment,
 // and that rule belongs at the push boundary where the account is known.
 func EditIssueComment(g *git.Repo, issueID, commentID, body, actor string) (*Comment, error) {
-	c, path, err := findIssueComment(g, issueID, commentID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Deleted {
-		return nil, fmt.Errorf("issues: cannot edit a deleted comment")
-	}
 	body = strings.TrimRight(body, "\n")
 	if strings.TrimSpace(body) == "" {
 		return nil, fmt.Errorf("issues: a comment needs a body")
@@ -194,75 +166,111 @@ func EditIssueComment(g *git.Repo, issueID, commentID, body, actor string) (*Com
 	if problems := bodyProblems("comment", body); len(problems) > 0 {
 		return nil, fmt.Errorf("issues: %s", problems[0])
 	}
-	c.Body = body
-	raw, err := RenderComment(c)
-	if err != nil {
-		return nil, err
-	}
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, ok := files[path]; !ok {
-			return fmt.Errorf("issues: no comment %s", commentID)
+	path := IssueCommentPath(issueID, commentID)
+	var out *Comment
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		c, err := loadIssueComment(files, issueID, commentID)
+		if err != nil {
+			return "", err
+		}
+		if c.Deleted {
+			return "", fmt.Errorf("issues: cannot edit a deleted comment")
+		}
+		c.Body = body
+		raw, err := RenderComment(c)
+		if err != nil {
+			return "", err
 		}
 		files[path] = raw
-		return nil
-	}, fmt.Sprintf("issue: edit comment %s on %s", commentID, issueID), actorOr(actor, c.Author))
+		out = c
+		return actorOr(actor, c.Author), nil
+	}, fmt.Sprintf("issue: edit comment %s on %s", commentID, issueID))
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	return out, nil
 }
 
 // DeleteComment replaces a comment with a tombstone. The text stays in history —
 // deleting is not redaction, which is still an admin force-push — and the marker
 // remains so replies keep the parent they answer.
 func DeleteIssueComment(g *git.Repo, issueID, commentID, actor string) (*Comment, error) {
-	c, path, err := findIssueComment(g, issueID, commentID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Deleted {
-		return nil, fmt.Errorf("issues: comment %s is already deleted", commentID)
-	}
-	c.Deleted = true
-	c.Body = ""
-	c.Anchor = nil
-	raw, err := RenderComment(c)
-	if err != nil {
-		return nil, err
-	}
-	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, ok := files[path]; !ok {
-			return fmt.Errorf("issues: no comment %s", commentID)
+	path := IssueCommentPath(issueID, commentID)
+	var out *Comment
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		c, err := loadIssueComment(files, issueID, commentID)
+		if err != nil {
+			return "", err
+		}
+		if c.Deleted {
+			return "", fmt.Errorf("issues: comment %s is already deleted", commentID)
+		}
+		c.Deleted = true
+		c.Body = ""
+		c.Anchor = nil
+		raw, err := RenderComment(c)
+		if err != nil {
+			return "", err
 		}
 		files[path] = raw
-		return nil
-	}, fmt.Sprintf("issue: delete comment %s on %s", commentID, issueID), actorOr(actor, c.Author))
+		out = c
+		return actorOr(actor, c.Author), nil
+	}, fmt.Sprintf("issue: delete comment %s on %s", commentID, issueID))
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// loadIssueFrom reads one issue and its comments out of the tree a commit is being
+// built from. A write decides against the tip it is about to replace, so a change
+// that landed since the page was drawn is visible instead of being overwritten, and
+// the branch is read once rather than once for the decision and once for the commit.
+func loadIssueFrom(files map[string][]byte, id string) (*Issue, error) {
+	prefix := IssuesDir + "/" + id + "/"
+	contents := make(map[string]string)
+	for path, raw := range files {
+		if strings.HasPrefix(path, prefix) {
+			contents[path] = string(raw)
+		}
+	}
+	list, err := ParseIssues(contents)
+	if err != nil {
+		if ve, ok := err.(*ValidationError); ok {
+			return nil, fmt.Errorf("issues: the metadata tree is invalid: %s", ve.Problems[0])
+		}
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, fmt.Errorf("issues: no issue %s", id)
+	}
+	return list[0], nil
+}
+
+// loadIssueComment is loadIssueFrom for a write that names one comment.
+func loadIssueComment(files map[string][]byte, issueID, commentID string) (*Comment, error) {
+	iss, err := loadIssueFrom(files, issueID)
+	if err != nil {
+		return nil, err
+	}
+	c, ok := commentOf(iss.Comments, commentID)
+	if !ok {
+		return nil, fmt.Errorf("issues: no comment %s on %s", commentID, issueID)
 	}
 	return c, nil
 }
 
-// findComment locates one comment on the branch and returns it with the path it
-// lives at, which is the file the edit or delete rewrites.
-func findIssueComment(g *git.Repo, issueID, commentID string) (*Comment, string, error) {
-	list, err := LoadIssues(g, Ref)
-	if err != nil {
-		return nil, "", err
-	}
-	for _, iss := range list {
-		if iss.ID != issueID {
-			continue
+// commentOf finds one comment by id and returns a copy, so the write can change it
+// without touching the tree it was parsed from. Issues and change requests keep
+// their discussion in the same shape, so both find it the same way.
+func commentOf(list []Comment, id string) (*Comment, bool) {
+	for i := range list {
+		if list[i].ID == id {
+			c := list[i]
+			return &c, true
 		}
-		for i := range iss.Comments {
-			if iss.Comments[i].ID == commentID {
-				c := iss.Comments[i]
-				return &c, IssueCommentPath(issueID, commentID), nil
-			}
-		}
-		return nil, "", fmt.Errorf("issues: no comment %s on %s", commentID, issueID)
 	}
-	return nil, "", fmt.Errorf("issues: no issue %s", issueID)
+	return nil, false
 }
 
 // RenderComment writes a comment as frontmatter plus body. Exported because a

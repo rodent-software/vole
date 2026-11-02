@@ -292,3 +292,53 @@ func TestEnsureIndexesReleaseArtifacts(t *testing.T) {
 		t.Fatalf("artifacts(v2.0.0) = %+v, %v", list, err)
 	}
 }
+
+// A push asks whether any open request follows the branch it moved. The answer has
+// to be trustworthy or absent: a stale index must say "ask the branch" rather than
+// "nobody follows this", because a skipped sync is not repaired afterwards.
+func TestRequestsFollowingOnlyAnswersForTheBranchItIndexed(t *testing.T) {
+	t.Parallel()
+	s, m, g := incrementalRepo(t)
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	followed := createIndexedRequest(t, g, "Follows feature", now, nil)
+	if _, err := metadata.SetRequestHead(g, followed.ID, requestHead, "feature", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	createIndexedRequest(t, g, "Pinned to a commit", now.Add(time.Minute), nil)
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+
+	follows, ok, err := s.RequestsFollowing(m, "feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !follows || !ok {
+		t.Fatalf("feature = follows %v, known %v; want both true", follows, ok)
+	}
+	follows, ok, err = s.RequestsFollowing(m, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if follows || !ok {
+		t.Fatalf("other = follows %v, known %v; want a known no", follows, ok)
+	}
+
+	// A closed request stops following its branch.
+	if _, err := metadata.SetRequestState(g, followed.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	if follows, ok, err = s.RequestsFollowing(m, "feature"); err != nil || follows || !ok {
+		t.Fatalf("closed request: follows %v, known %v, err %v", follows, ok, err)
+	}
+
+	// The branch moves and the index is behind: the question is no longer answerable,
+	// so the caller has to look.
+	createIndexedIssue(t, g, "Moved on", now.Add(2*time.Minute), nil, nil)
+	if follows, ok, err = s.RequestsFollowing(m, "feature"); err != nil || ok {
+		t.Fatalf("stale index answered: follows %v, known %v, err %v", follows, ok, err)
+	}
+}

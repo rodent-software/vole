@@ -196,6 +196,9 @@ CREATE TABLE IF NOT EXISTS requests (
   comments    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, id)
 );
+-- A push asks whether any open request follows the branch it moved, so that a
+-- branch nobody is proposing from costs nothing.
+CREATE INDEX IF NOT EXISTS requests_head_ref ON requests(repo_id, head_ref);
 CREATE TABLE IF NOT EXISTS request_closes (
   repo_id    TEXT NOT NULL,
   request_id TEXT NOT NULL,
