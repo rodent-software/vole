@@ -1160,12 +1160,12 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .contributors .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13.75px * var(--font-scale)); }
 .contributors .muted { font-size: calc(12.65px * var(--font-scale)); }
 
-/* A name's portrait is a vole drawn from the name (see server/web/avatar.go).
-   The sheet owns the palette and the SVG owns the geometry, so the face follows
-   the theme: the seven grounds are the Everforest accents pulled toward the page,
-   and the fur and ink are the palette's own cream and dark ground. The tones are
-   the same in every Everforest variant on purpose; a person who is moss green on
-   one theme must not be clay on another. */
+/* A name's mark is a curled stroke derived from the name (see
+   server/web/avatar.go). The sheet owns the palette and the SVG owns the
+   geometry: seven Everforest grounds pulled toward the page, one cream line, and
+   the same stroke language for everyone. The tones are identical in every
+   Everforest variant on purpose; a person who is moss green on one theme must not
+   be clay on another. */
 .avatar {
   display: inline-grid;
   place-items: center;
@@ -1175,9 +1175,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   border-radius: 50%;
   overflow: hidden;
   background: var(--av-bg, #6b7561);
-  --av-fur: #f0e6d2;
-  --av-ink: #2d353b;
-  --av-mark: #d8c5a3;
+  --av-mark: #f0e6d2;
 }
 .avatar.c1 { --av-bg: #6f8a5f; }
 .avatar.c2 { --av-bg: #a2734f; }
@@ -1187,16 +1185,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .avatar.c6 { --av-bg: #94843f; }
 .avatar.c7 { --av-bg: #7a6b5f; }
 .avatar svg { display: block; width: 100%; height: 100%; }
-.avatar .fur-2 { --av-fur: #e6d5b3; }
-.avatar .fur-3 { --av-fur: #f7f0de; }
-.avatar .av-fur { fill: var(--av-fur); }
-.avatar .av-head { fill: var(--av-fur); }
-.avatar .av-ink { fill: var(--av-ink); }
-.avatar .av-mark { fill: var(--av-mark); }
-.avatar .av-ring { fill: none; stroke: var(--av-ink); stroke-width: 1.1; }
-.avatar .av-nose { fill: var(--av-ink); stroke: var(--av-ink); stroke-width: 0.7; stroke-linejoin: round; }
-.avatar .av-line { fill: none; stroke: var(--av-ink); stroke-width: 0.95; stroke-linecap: round; stroke-linejoin: round; }
-.avatar .av-whisker { fill: none; stroke: var(--av-ink); stroke-width: 0.75; stroke-linecap: round; opacity: 0.8; }
+.avatar .av-mark { fill: none; stroke: var(--av-mark); stroke-linecap: round; stroke-linejoin: round; }
 
 .lang { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; font-size: calc(13.2px * var(--font-scale)); }
 .lang .muted { font-size: calc(12.65px * var(--font-scale)); }

@@ -1,9 +1,9 @@
 package web
 
-// The portrait is a deterministic function of the name, and the markup is built
-// from geometry rather than from the name. These tests hold both: the same name
-// draws the same face, different names draw different faces, and a name cannot
-// put anything into the SVG.
+// The mark is a deterministic function of the name, and the markup is built from
+// geometry rather than from the name. These tests hold both: the same name draws
+// the same mark, different names draw different marks, and a name cannot put
+// anything into the SVG.
 
 import (
 	"encoding/xml"
@@ -32,7 +32,7 @@ func TestAvatarIsStableForAName(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		again := portrait("alice")
 		if again.Tone != first.Tone || again.SVG != first.SVG {
-			t.Fatalf("portrait of alice changed between calls:\n%s\n%s", first.SVG, again.SVG)
+			t.Fatalf("mark for alice changed between calls:\n%s\n%s", first.SVG, again.SVG)
 		}
 	}
 	if portrait("alice").Tone != portrait("alice").Tone {
@@ -41,7 +41,7 @@ func TestAvatarIsStableForAName(t *testing.T) {
 	// A name is not case-folded into another account's face by accident: the
 	// canonical account name is what the caller passes, and that is what varies.
 	if portrait("alice").SVG == portrait("bob").SVG && portrait("alice").Tone == portrait("bob").Tone {
-		t.Fatal("two names drew the same portrait")
+		t.Fatal("two names drew the same mark")
 	}
 }
 
@@ -72,7 +72,7 @@ func TestAvatarToneIsInRange(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		name := "account-" + string(rune('a'+i%26)) + string(rune('a'+i/26))
 		if tone := portrait(name).Tone; tone < 1 || tone > 7 {
-			t.Fatalf("portrait(%q).Tone = %d, want 1..7", name, tone)
+			t.Fatalf("mark for %q has tone %d, want 1..7", name, tone)
 		}
 	}
 }
@@ -101,16 +101,16 @@ func TestAvatarLinkedOnlyWhenTheNameIsAnAccount(t *testing.T) {
 
 	plain := s.web.avatar("alice")
 	if plain.Href != "" {
-		t.Fatalf("a bare portrait has an href: %+v", plain)
+		t.Fatalf("a bare mark has an href: %+v", plain)
 	}
 	linked := s.web.avatarUser(s.web.userRef("alice"))
 	if linked.Href != "/u/alice" {
-		t.Fatalf("linked portrait href = %q", linked.Href)
+		t.Fatalf("linked mark href = %q", linked.Href)
 	}
 	// A name that is not an account still gets a face, but no link to a 404.
 	stranger := s.web.avatarUser(s.web.userRef("nobody"))
 	if stranger.Href != "" || stranger.SVG == "" {
-		t.Fatalf("unknown account portrait = %+v", stranger)
+		t.Fatalf("unknown account mark = %+v", stranger)
 	}
 }
 
@@ -119,14 +119,33 @@ func TestAvatarRendersInTheChrome(t *testing.T) {
 	s := newSite(t)
 	body := s.serve(t, nil, "/u/alice").Body.String()
 	if !strings.Contains(body, `<svg class="vole-avatar`) {
-		t.Fatalf("the profile does not render a portrait:\n%s", body)
+		t.Fatalf("the profile does not render a mark:\n%s", body)
 	}
 	// The portrait is decoration: the account name is beside it, so it is hidden
 	// from assistive technology and skipped by Tab.
 	if !strings.Contains(body, `aria-hidden="true"`) {
-		t.Fatalf("the profile portrait is not hidden from assistive technology:\n%s", body)
+		t.Fatalf("the profile mark is not hidden from assistive technology:\n%s", body)
 	}
 	if strings.Contains(body, `class="avatar c7"`) && !strings.Contains(body, "<svg") {
-		t.Fatalf("an avatar rendered without its portrait:\n%s", body)
+		t.Fatalf("an avatar rendered without its mark:\n%s", body)
+	}
+}
+
+// The mark is one stroke: no fills, no second shape. That is what keeps it quiet
+// beside a name and legible at 17px, so a later change that adds a second element
+// has to say so here.
+func TestAvatarIsOneStroke(t *testing.T) {
+	t.Parallel()
+	markup := string(portrait("alice").SVG)
+	if got := strings.Count(markup, "<path"); got != 1 {
+		t.Fatalf("the mark has %d paths, want 1:\n%s", got, markup)
+	}
+	for _, unwanted := range []string{"<circle", "<ellipse", "<rect", "<polygon"} {
+		if strings.Contains(markup, unwanted) {
+			t.Fatalf("the mark carries %s:\n%s", unwanted, markup)
+		}
+	}
+	if !strings.Contains(markup, `fill="none"`) {
+		t.Fatalf("the mark does not say it is a stroke, so it would be filled without the sheet:\n%s", markup)
 	}
 }
