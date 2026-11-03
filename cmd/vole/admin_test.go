@@ -172,3 +172,38 @@ func TestConfigMayAppearBeforeTheSubcommand(t *testing.T) {
 		t.Fatalf("VOLE_CONFIG did not choose the second instance:\n%s", out)
 	}
 }
+
+// A bot account is created with --bot. It has no browser sign-in, so the keyless
+// form — which would otherwise mint an enrollment link — is refused instead of
+// creating an account nobody can act as.
+func TestAccountCreateCanMakeABot(t *testing.T) {
+	cfg := newInstance(t, "alice")
+	key := writePublicKey(t)
+
+	var createErr error
+	captureStdout(t, func() error {
+		createErr = cmdAccount([]string{"create", "coding-agent", "--bot", "--key", key, "--config", cfg})
+		return createErr
+	})
+	if createErr != nil {
+		t.Fatalf("create bot: %v", createErr)
+	}
+	out := captureStdout(t, func() error {
+		return cmdAccount([]string{"show", "coding-agent", "--config", cfg})
+	})
+	if !strings.Contains(out, "coding-agent") {
+		t.Fatalf("show does not name the bot:\n%s", out)
+	}
+
+	// No key: refused, because the alternative is an enrollment link a bot can never
+	// use. The message names what to pass.
+	_, noKeyErr := captureStderrErr(t, func() error {
+		return cmdAccount([]string{"create", "other-bot", "--bot", "--config", cfg})
+	})
+	if noKeyErr == nil {
+		t.Fatal("a bot was created without a key")
+	}
+	if !strings.Contains(noKeyErr.Error(), "--key") {
+		t.Fatalf("error = %v, want it to name --key", noKeyErr)
+	}
+}

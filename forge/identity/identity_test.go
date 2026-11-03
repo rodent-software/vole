@@ -508,6 +508,11 @@ INSERT INTO lfs_locks(id, repo_id, path, owner, locked_at) VALUES('lock-1', 'rep
 	if a.Name != "wilbur" || !a.Admin || len(a.Keys) != 1 {
 		t.Fatalf("upgraded account = %+v", a)
 	}
+	// An account that predates the kind column is a person: defaulting an upgrade
+	// to bot would turn every operator into an automation that cannot sign in.
+	if a.Kind != KindPerson || a.Bot() {
+		t.Fatalf("upgraded account kind = %q, want %q", a.Kind, KindPerson)
+	}
 	if name, ok := s.Lookup(a.Keys[0].Fingerprint); !ok || name != "wilbur" {
 		t.Fatalf("upgraded key resolves to %q,%v", name, ok)
 	}
@@ -749,5 +754,69 @@ func TestMutationsFailWhenTheLogCannotBeWritten(t *testing.T) {
 	}
 	if _, err := s.Find("eve"); err == nil {
 		t.Fatal("the account was created anyway")
+	}
+}
+
+// A bot is an account with no browser: it can hold a repository role and a key, it
+// cannot be given a passkey or an enrollment link, and it cannot be an instance
+// admin. The kind is fixed at creation, like the name.
+func TestBotAccountsHaveNoBrowser(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, _ := pubLine(t)
+
+	bot, err := s.CreateBot("coding-agent", access.Contribute, line, "admin")
+	if err != nil {
+		t.Fatalf("create bot: %v", err)
+	}
+	if !bot.Bot() || bot.Kind != KindBot {
+		t.Fatalf("kind = %q, want %q", bot.Kind, KindBot)
+	}
+	// The roster carries the kind, so every reader of Snapshot sees it without a
+	// second lookup.
+	if got := s.Snapshot().ByName["coding-agent"]; got == nil || !got.Bot() {
+		t.Fatalf("the roster lost the kind: %+v", got)
+	}
+	// A person is unchanged: the default is what an upgrade gives every existing
+	// account.
+	person := mustCreate(t, s, "alice")
+	if person.Bot() || person.Kind != KindPerson {
+		t.Fatalf("a person became %q", person.Kind)
+	}
+
+	// No passkey, no invite link: a bot has no browser to sign in from, so a
+	// browser credential would be a secret nobody can use.
+	cred := testCredential(t, "phone")
+	if err := s.AddCredential("coding-agent", cred, "admin"); err == nil {
+		t.Fatal("a bot account was given a passkey")
+	}
+	if _, err := s.Invite("coding-agent", "admin", 0); err == nil {
+		t.Fatal("a bot account was given an enrollment link")
+	}
+
+	// An instance admin reaches every repository; a bot's role is a repository
+	// grant, so admin is refused at creation and when changing the role later.
+	if _, err := s.CreateBot("admin-bot", access.Admin, "", "admin"); err == nil {
+		t.Fatal("a bot account was created as an instance admin")
+	}
+	if _, err := s.SetInstanceRole("coding-agent", access.Admin, "admin"); err == nil {
+		t.Fatal("a bot account was promoted to instance admin")
+	}
+}
+
+// A bot with a repository role is otherwise an ordinary account: it can be
+// assigned, mentioned, and found by name.
+func TestABotIsAnAccount(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	if _, err := s.CreateBot("coding-agent", access.None, "", "admin"); err != nil {
+		t.Fatalf("create bot without a key: %v", err)
+	}
+	got, err := s.Find("coding-agent")
+	if err != nil || got == nil || !got.Bot() {
+		t.Fatalf("find bot: %+v %v", got, err)
+	}
+	if len(got.Keys) != 0 {
+		t.Fatalf("a keyless bot has keys: %v", got.Keys)
 	}
 }

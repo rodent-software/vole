@@ -2,8 +2,8 @@
 {{template "header" .}}
 <div class="page-head">
   <div class="page-head-main">
-    <h1>{{.Name}}</h1>
-    <p class="page-sub">Issues, changes, and reviews from {{.Name}}.{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
+    <h1>{{.Name}}{{if .Bot}} <span class="state">bot</span>{{end}}</h1>
+    <p class="page-sub">{{if .Bot}}An automation account: its issues, changes, and reviews.{{else}}Issues, changes, and reviews from {{.Name}}.{{end}}{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
     <p class="muted profile-joined">Joined {{.Joined.Format "January 2006"}}{{if and .ShowRole (ne .Role "none")}} · {{.Role}}{{end}}</p>
   </div>
 </div>
