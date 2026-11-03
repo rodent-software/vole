@@ -3,7 +3,7 @@ title: "Give a job a credential for the bot it acts as"
 state: open
 author: keenan
 base: main
-head: 83f846e3dc0277e8237e6daf3e832069a80ba25b
+head: 6e1fca5115b709d31eeb51864b187d79aa104e5f
 head_ref: 01M6FFY0BARR9YDQ3KK64VQ0MG-run-credential
 closes:
   - 01M6FFY0BARR9YDQ3KK64VQ0MG
