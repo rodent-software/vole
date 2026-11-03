@@ -61,7 +61,7 @@ clone without giving the machine write access.
 
 The `--key` is long-lived: it authenticates the runner process for as long as the
 account is active. It is not the credential a job uses. A workflow job that names
-a bot with `bot:` still gets a key minted for that run, scoped to the repository
+a bot with `acts-as:` still gets a key minted for that run, scoped to the repository
 and the run, and gone when the run ends; that key cannot lease work. Keep one key
 per runner machine, readable only by the runner user, so a host you stop trusting
 is revoked by removing that key or retiring the account.

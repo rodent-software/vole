@@ -540,15 +540,15 @@ jobs:
 	}
 }
 
-// bot names the account a job acts as. The name is checked at push and the account
-// itself when the job is leased, because a roster changes without a push.
-func TestJobBotIsParsedAndValidated(t *testing.T) {
+// acts-as names the bot account a job acts as. The name is checked at push and the
+// account itself when the job is leased, because a roster changes without a push.
+func TestJobActsAsIsParsedAndValidated(t *testing.T) {
 	t.Parallel()
 	wf, problems := Parse("ci.yaml", `version: 1
 jobs:
   agent:
     image: alpine:3.22
-    bot: coding-agent
+    acts-as: coding-agent
     steps:
       - run: true
 `)
@@ -556,16 +556,21 @@ jobs:
 		t.Fatalf("problems: %v", problems)
 	}
 	if got := wf.Jobs[0].Bot; got != "coding-agent" {
-		t.Fatalf("bot = %q", got)
+		t.Fatalf("acts-as = %q", got)
 	}
 	for _, bad := range []string{"Coding-Agent", "a", "not an account", "bot!"} {
-		src := "version: 1\njobs:\n  agent:\n    image: alpine:3.22\n    bot: " + strconv.Quote(bad) +
+		src := "version: 1\njobs:\n  agent:\n    image: alpine:3.22\n    acts-as: " + strconv.Quote(bad) +
 			"\n    steps:\n      - run: true\n"
 		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
-			t.Fatalf("bot %q was accepted", bad)
-		} else if !strings.Contains(strings.Join(problems, " "), "bot") {
-			t.Fatalf("the problem does not name bot: %v", problems)
+			t.Fatalf("acts-as %q was accepted", bad)
+		} else if !strings.Contains(strings.Join(problems, " "), "acts-as") {
+			t.Fatalf("the problem does not name acts-as: %v", problems)
 		}
+	}
+	// The field was named `bot` before the account kind had a label of its own, so
+	// the old spelling is rejected rather than quietly accepted: one key, one way.
+	if _, problems := Parse("ci.yaml", "version: 1\njobs:\n  agent:\n    image: alpine:3.22\n    bot: coding-agent\n    steps:\n      - run: true\n"); len(problems) == 0 {
+		t.Fatal("the old bot key was accepted")
 	}
 	// A workflow cannot replace the variables that point at the credential.
 	src := `version: 1

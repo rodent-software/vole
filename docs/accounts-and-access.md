@@ -52,8 +52,8 @@ counts when it is not the author. Granting a role is the trust decision, and the
 audit log and every approval name the bot.
 
 A workflow can act as a bot without holding a long-lived key. A job that names the
-account with `bot:` is given a credential when it is leased: a key generated for that
-run, written into the job, and gone when the run ends. The key may do what the
+account with `acts-as:` is given a credential when it is leased: a key generated for
+that run, written into the job, and gone when the run ends. The key may do what the
 account may do: discuss, file an issue, manage an item it wrote, open a change from a
 branch it may push, triage and approve when the role allows it, and push the branches
 the role allows. It cannot reach an admin surface, read repository secrets, or lease
@@ -62,7 +62,7 @@ work, because those are not repository writes.
 The credential is not the account's key, and it does not widen the role: a
 `contribute` bot's job still opens changes in its own namespace, and a job cannot
 approve unless its account can. See
-[Workflow reference § bot](reference/workflow-reference.md#bot). A bot may also hold an
+[Workflow reference § acts-as](reference/workflow-reference.md#acts-as). A bot may also hold an
 ordinary key, provisioned the way a person's is, for an automation that is not a
 workflow run. A CI runner is that case: the runner process uses the bot's ordinary
 key to lease work, while the jobs it runs still get a credential for the run. See

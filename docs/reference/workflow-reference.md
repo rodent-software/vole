@@ -412,7 +412,7 @@ letter. At least one job is required.
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
-| `bot` | account name | no | none | A bot account the job acts as, with a credential for that run. |
+| `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
@@ -647,7 +647,7 @@ best effort, and worth knowing exactly:
 - an artifact, a site file or a release attachment is stored as the step wrote it,
   so a secret a step writes to a file it publishes is published.
 
-### `bot`
+### `acts-as`
 
 The bot account the job acts as:
 
@@ -655,7 +655,7 @@ The bot account the job acts as:
 jobs:
   triage:
     image-file: agent
-    bot: coding-agent
+    acts-as: coding-agent
     steps:
       - run: vole issue comment "$ISSUE" --reply-to "$COMMENT" -F reply.md
 ```
@@ -689,7 +689,7 @@ does not need to know it exists:
 | `VOLE_KNOWN_HOSTS` | The known_hosts file with this instance's host key. |
 
 These four are set by the runner and cannot be replaced by the workflow's `env:`,
-the same rule as `CI` and `HOME`. A job that names no `bot` gets none of them and no
+the same rule as `CI` and `HOME`. A job that names no `acts-as` gets none of them and no
 credential, which is what every workflow had before this field existed.
 
 ### `timeout`

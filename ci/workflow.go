@@ -820,7 +820,7 @@ type rawJob struct {
 	RunsOn      rawLabels         `yaml:"runs-on"`
 	Network     string            `yaml:"network"`
 	Timeout     string            `yaml:"timeout"`
-	Bot         string            `yaml:"bot"`
+	ActsAs      string            `yaml:"acts-as"`
 	Image       string            `yaml:"image"`
 	ImageFile   string            `yaml:"image-file"`
 	Artifacts   []rawArtifact     `yaml:"artifacts"`
@@ -1181,15 +1181,15 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Network = network
 			}
 		}
-		// bot names the account the job acts as. The name is checked here so a typo
-		// fails the push; whether it is a bot account, is active, and may act in this
-		// repository is checked when the job is leased, because a roster changes
-		// without a push.
-		if bot := strings.TrimSpace(jr.Bot); bot != "" {
-			if !accountRE.MatchString(bot) {
-				bad("jobs.%s.bot: %q is not an account name (2-32 characters: lowercase letters, digits, - and _)", id, bot)
+		// acts-as names the bot account the job acts as. The name is checked here so
+		// a typo fails the push; whether it is a bot account, is active, and may act
+		// in this repository is checked when the job is leased, because a roster
+		// changes without a push.
+		if actsAs := strings.TrimSpace(jr.ActsAs); actsAs != "" {
+			if !accountRE.MatchString(actsAs) {
+				bad("jobs.%s.acts-as: %q is not an account name (2-32 characters: lowercase letters, digits, - and _)", id, actsAs)
 			} else {
-				job.Bot = bot
+				job.Bot = actsAs
 			}
 		}
 		// A job budget is the clock its steps share. It is optional: without one each

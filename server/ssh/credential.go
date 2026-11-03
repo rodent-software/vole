@@ -2,12 +2,12 @@ package ssh
 
 // The key a job acts with.
 //
-// A workflow that names `bot: <account>` gets a credential for that account when the
-// job is leased: an ed25519 pair generated here, the public half stored in the queue
-// with the run, repository and expiry, and the private half sent on the lease
-// channel. The runner writes it into the job's run directory, so a step's `git push`
-// or `vole issue comment` authenticates as the account without the repository
-// holding a long-lived key.
+// A workflow that names `acts-as: <account>` gets a credential for that account
+// when the job is leased: an ed25519 pair generated here, the public half stored in
+// the queue with the run, repository and expiry, and the private half sent on the
+// lease channel. The runner writes it into the job's run directory, so a step's
+// `git push` or `vole issue comment` authenticates as the account without the
+// repository holding a long-lived key.
 //
 // Two checks decide whether the job can have it: the account must exist, be active,
 // and be a bot account. The role it may act with is not decided here — the hook
