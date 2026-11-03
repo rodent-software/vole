@@ -153,13 +153,16 @@
       · opened by {{template "userlink" (user .Issue.Author)}} {{since .Issue.Created.Unix}}
     </p>
   </div>
-  {{if .CanClose}}
+  {{if or .CanEdit .CanClose}}
   <div class="page-head-actions">
+    {{if .CanEdit}}<a class="button secondary" href="/r/{{.Name}}/issues/{{.Issue.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
+    {{if .CanClose}}
     <form method="post" action="/r/{{.Name}}/issues/{{.Issue.ID}}/state">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="state" value="{{if eq .Issue.State "open"}}closed{{else}}open{{end}}">
       <button class="{{if eq .Issue.State "open"}}danger{{else}}secondary{{end}}" type="submit">{{if eq .Issue.State "open"}}{{icon "circle-x"}}Close{{else}}{{icon "rotate-ccw"}}Reopen{{end}}</button>
     </form>
+    {{end}}
   </div>
   {{end}}
 </div>

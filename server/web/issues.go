@@ -147,6 +147,7 @@ type issueSidebarView struct {
 	Number           int
 	CanClose         bool
 	CanDiscuss       bool
+	CanEdit          bool
 	CanEditLabels    bool
 	CanEditAssignees bool
 	AllLabels        []string
@@ -179,6 +180,7 @@ func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, e
 		Number:           number,
 		CanClose:         canManage,
 		CanDiscuss:       w.canDiscuss(r, acl),
+		CanEdit:          canManage,
 		CanEditLabels:    canManage,
 		CanEditAssignees: canManage,
 		AllLabels:        labels,

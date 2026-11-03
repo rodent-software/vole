@@ -125,6 +125,10 @@ type requestSidebarView struct {
 	Current      int
 	CanApprove   bool
 	CanClose     bool
+	// CanEdit is the title and description control. It is the author's or a
+	// maintainer's, the same rule as the writer and the push boundary; unlike the
+	// target it does not depend on the request still being open.
+	CanEdit bool
 	// CanEditIssues is the add and remove controls. Only an open request may be
 	// relinked, and only by its author or a maintainer, matching `change update`.
 	CanEditIssues bool
@@ -357,6 +361,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
+		CanEdit:       canClose,
 		CanEditIssues: req.Open() && canClose,
 		CanRetarget:   canRetarget,
 		CanMerge:      mergeable, MergePending: mergePending, MergeArmed: mergeArmed,

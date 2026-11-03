@@ -141,6 +141,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/issues/new", w.NewIssuePage)
 	mux.HandleFunc("POST /r/{name}/issues", w.CreateIssue)
 	mux.HandleFunc("GET /r/{name}/issues/{id}", w.IssueView)
+	mux.HandleFunc("GET /r/{name}/issues/{id}/edit", w.IssueEditPage)
+	mux.HandleFunc("POST /r/{name}/issues/{id}/edit", w.UpdateIssueDetails)
 	// One alias route for both kinds. `#42` in a body may name an issue or a
 	// change request, and the index is what knows which.
 	mux.HandleFunc("GET /r/{name}/n/{num}", w.NumberAlias)
@@ -157,6 +159,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/requests/new", w.NewChangePage)
 	mux.HandleFunc("POST /r/{name}/requests", w.CreateChangeRequest)
 	mux.HandleFunc("GET /r/{name}/requests/{id}", w.RequestView)
+	mux.HandleFunc("GET /r/{name}/requests/{id}/edit", w.RequestEditPage)
+	mux.HandleFunc("POST /r/{name}/requests/{id}/edit", w.UpdateRequestDetails)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/files", w.RequestFiles)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/files/{path...}", w.RequestFiles)
 	mux.HandleFunc("GET /r/{name}/requests/{id}/runs", w.RequestRuns)

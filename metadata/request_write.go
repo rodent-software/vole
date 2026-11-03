@@ -151,6 +151,43 @@ func GetRequest(g *git.Repo, id string) (*Request, error) {
 	return req, nil
 }
 
+// SetRequestDetails replaces the title and description of a request. The prose is
+// not what an approval names — that is the base and head — so correcting it does
+// not start the review over, and it stays possible after the request is closed or
+// merged, when a record with a typo is still worth fixing. The writer validates the
+// whole record, so an edit cannot leave a request the reader would refuse.
+func SetRequestDetails(g *git.Repo, id, title, body, actor string) (*Request, error) {
+	title = strings.TrimSpace(title)
+	var out *Request
+	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.Title == title && r.Description == body {
+			out = r
+			return ErrNoChange
+		}
+		r.Title = title
+		r.Description = body
+		if err := validateRequestForWrite(r); err != nil {
+			return err
+		}
+		raw, err := renderRequest(r)
+		if err != nil {
+			return err
+		}
+		files[base+requestName] = raw
+		out = r
+		return nil
+	}, fmt.Sprintf("request: update %s", id), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	return out, err
+}
+
 // SetRequestHead repoints an open request at a commit and, optionally, at the
 // branch it should follow. A non-empty headRef makes the request follow that
 // branch, so the next push moves the head again; an empty one pins it to head.

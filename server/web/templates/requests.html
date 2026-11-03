@@ -378,7 +378,7 @@
 {{end}}
 
 {{define "request_actions"}}
-{{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
+{{if or .CanApprove .CanClose .CanEdit .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{with .ContributorCI}}{{if .CanAllow}}
   <form method="post" action="/r/{{$.Name}}/ci/allow">
@@ -388,6 +388,7 @@
     <button class="warn" type="submit">{{icon "play"}}Allow CI</button>
   </form>
   {{end}}{{end}}
+  {{if .CanEdit}}<a class="button secondary" href="/r/{{.Name}}/requests/{{.Request.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
   {{if .CanApprove}}
   <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

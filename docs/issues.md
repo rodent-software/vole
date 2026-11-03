@@ -99,6 +99,10 @@ same metadata writer the CLI uses, so it is the same file on the same branch. A
 contributor can use this form or the CLI; pre-receive asks the same capabilities the
 form does, so neither offers more than the other.
 
+The issue's author or a maintainer can correct its title and description with
+**Edit** on the issue page. The discussion, labels, and assignees are left alone,
+and the edit is an ordinary metadata commit like the one the CLI writes.
+
 ## Using the CLI
 
 ```sh

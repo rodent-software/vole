@@ -1,0 +1,29 @@
+{{define "issue_edit"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "issues")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Edit issue</h1>
+    <p class="page-sub">Correct the title or the description. The discussion stays as it is.</p>
+  </div>
+</div>
+
+<form method="post" action="/r/{{.Name}}/issues/{{.ID}}/edit" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    <label>Title
+      <input type="text" name="title" required maxlength="200" value="{{.Title}}" autofocus>
+    </label>
+    <label>Description
+      <textarea name="body" placeholder="What happened? What did you expect?">{{.Description}}</textarea>
+    </label>
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/issues/{{.ID}}">{{icon "x"}}Cancel</a>
+    <button type="submit">{{icon "check"}}Save changes</button>
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}

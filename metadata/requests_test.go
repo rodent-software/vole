@@ -881,6 +881,53 @@ func TestSetRequestClosesEditsAnOpenRequest(t *testing.T) {
 	}
 }
 
+// The prose is not what a review names, so correcting it does not start the
+// review over and is not limited to an open request. The writer still validates the
+// record it is about to store.
+func TestSetRequestDetailsEditsTitleAndBody(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("First draft", "why\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := SetRequestDetails(g, req.ID, "  Better title  ", "clearer why\n", "keenan")
+	if err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if got.Title != "Better title" || got.Description != "clearer why\n" {
+		t.Fatalf("edited request = %q / %q", got.Title, got.Description)
+	}
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Title != "Better title" || strings.TrimSpace(stored.Description) != "clearer why" {
+		t.Fatalf("stored request = %q / %q", stored.Title, stored.Description)
+	}
+
+	// An edit that changes nothing is not a commit.
+	tip, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetRequestDetails(g, req.ID, "Better title", "clearer why\n", "keenan"); err != nil {
+		t.Fatalf("repeat edit: %v", err)
+	}
+	if next, _ := g.RevParse(Ref); next != tip {
+		t.Fatal("an edit that changed nothing moved the branch")
+	}
+
+	if _, err := SetRequestDetails(g, req.ID, " ", "clearer why\n", "keenan"); err == nil {
+		t.Fatal("a blank title was accepted")
+	}
+}
+
 func mustTree(t *testing.T, g *git.Repo) string {
 	t.Helper()
 	tree, err := g.MkTree(nil)

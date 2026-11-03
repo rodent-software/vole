@@ -31,6 +31,11 @@ fixed at creation. CI for a branch under `refs/heads/contrib/` is held until a
 maintainer allows the exact tip from the repository page; a shared branch runs CI
 when it is pushed.
 
+The change's author or a maintainer can correct its title and description with
+**Edit** on the request page. The prose is not what an approval names — the base and
+head are — so the review and its approvals stay as they are, and a closed or merged
+record can be corrected too.
+
 A maintainer can open a request from a shared branch with the CLI:
 
 ```sh

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,6 +62,133 @@ func TestIssueCanBeClosedAndReopenedInTheBrowser(t *testing.T) {
 	if _, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+id, cookie); !strings.Contains(page, "Close</button>") ||
 		!strings.Contains(page, `class="danger"`) {
 		t.Fatalf("reopened issue does not offer a close:\n%s", page)
+	}
+}
+
+// The browser could file, triage, discuss and close an issue or a change, but it
+// could not correct what one said. The two edit pages are the missing half: the
+// author and a maintainer may rewrite the title and description, and nobody else
+// may, on either surface.
+func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"readme.md": "v1\nfeature\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	// An issue: the page offers Edit, the form carries what the issue says, and
+	// saving returns to the issue with the new prose.
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"First draft"}, "body": {"original body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
+	}
+	issueID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/issues/")
+	if issueID == "" {
+		t.Fatalf("no issue id in %q", resp.Header.Get("Location"))
+	}
+	_, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
+	if !strings.Contains(page, "/issues/"+issueID+"/edit") || !strings.Contains(page, "Edit</a>") {
+		t.Fatalf("the issue page offers no edit:\n%s", page)
+	}
+	resp, form := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/issues/`+issueID+`/edit"`) ||
+		!strings.Contains(form, `value="First draft"`) || !strings.Contains(form, "original body") {
+		t.Fatalf("issue edit page = %d:\n%s", resp.StatusCode, form)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Corrected issue"}, "body": {"corrected issue body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit issue: %d\n%s", resp.StatusCode, body)
+	}
+	iss, err := index.LoadIssue(mustRepo(t, f), issueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iss.Title != "Corrected issue" || strings.TrimSpace(iss.Description) != "corrected issue body" {
+		t.Fatalf("edited issue = %q / %q", iss.Title, iss.Description)
+	}
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie); !strings.Contains(page, "Corrected issue") ||
+		!strings.Contains(page, "corrected issue body") {
+		t.Fatalf("the issue page does not show the edit:\n%s", page)
+	}
+
+	// A change: same controls, and the same writer.
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"First change draft"}, "body": {"original change body\n"},
+		"base": {"main"}, "head": {"feature"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	changeID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	if changeID == "" {
+		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
+	}
+	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie)
+	if !strings.Contains(page, "/requests/"+changeID+"/edit") || !strings.Contains(page, "Edit</a>") {
+		t.Fatalf("the change page offers no edit:\n%s", page)
+	}
+	resp, form = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/requests/`+changeID+`/edit"`) ||
+		!strings.Contains(form, `value="First change draft"`) || !strings.Contains(form, "original change body") {
+		t.Fatalf("change edit page = %d:\n%s", resp.StatusCode, form)
+	}
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"Corrected change"}, "body": {"corrected change body\n"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit change: %d\n%s", resp.StatusCode, body)
+	}
+	req, err := metadata.GetRequest(mustRepo(t, f).Git(), changeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Title != "Corrected change" || strings.TrimSpace(req.Description) != "corrected change body" {
+		t.Fatalf("edited change = %q / %q", req.Title, req.Description)
+	}
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie); !strings.Contains(page, "Corrected change") ||
+		!strings.Contains(page, "corrected change body") {
+		t.Fatalf("the change page does not show the edit:\n%s", page)
+	}
+
+	// Somebody who is neither the author nor a maintainer may open neither form
+	// and may not post either edit.
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_stranger"))
+	stranger, err := f.srv.Identity.Create("stranger", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	strangerSess, strangerCookie := f.browserSession(t, stranger.Name)
+	for _, path := range []string{
+		"/r/" + f.repo + "/issues/" + issueID + "/edit",
+		"/r/" + f.repo + "/requests/" + changeID + "/edit",
+	} {
+		if resp, _ := f.browserGet(t, path, strangerCookie); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("stranger got %d from %s, want 403", resp.StatusCode, path)
+		}
+	}
+	for _, path := range []string{
+		"/r/" + f.repo + "/issues/" + issueID + "/edit",
+		"/r/" + f.repo + "/requests/" + changeID + "/edit",
+	} {
+		resp, _ := f.browserPost(t, path, strangerCookie, url.Values{
+			"csrf": {strangerSess.CSRF}, "title": {"Not mine"}, "body": {"not mine\n"},
+		})
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("stranger's edit of %s = %d, want 403", path, resp.StatusCode)
+		}
 	}
 }
 

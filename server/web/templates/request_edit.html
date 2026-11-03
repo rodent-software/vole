@@ -1,0 +1,29 @@
+{{define "request_edit"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "requests")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Edit change</h1>
+    <p class="page-sub">Correct the title or the description. Reviews and approvals stay as they are.</p>
+  </div>
+</div>
+
+<form method="post" action="/r/{{.Name}}/requests/{{.ID}}/edit" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    <label>Title
+      <input type="text" name="title" required maxlength="200" value="{{.Title}}" autofocus>
+    </label>
+    <label>Description
+      <textarea name="body" placeholder="Why should this land?">{{.Description}}</textarea>
+    </label>
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/r/{{.Name}}/requests/{{.ID}}">{{icon "x"}}Cancel</a>
+    <button type="submit">{{icon "check"}}Save changes</button>
+  </div>
+</form>
+{{template "footer" .}}
+{{end}}
