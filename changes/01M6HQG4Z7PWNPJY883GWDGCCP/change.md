@@ -1,11 +1,15 @@
 ---
 title: "Lead an issue or change page with its number"
-state: open
+state: merged
 author: keenan
 base: main
 head: de84c32b49652afb50e5b71d8bf842a4871ec7ec
 head_ref: web/number-before-title
 created: 2026-11-03T22:11:58Z
+merged_base: eec0e60344bf5686fc278ba5a8415dc0777ba9e2
+merged_head: de84c32b49652afb50e5b71d8bf842a4871ec7ec
+merged_by: keenan
+merged_at: 2026-11-03T22:14:25Z
 ---
 The `#42` alias sat in the subtitle on an issue or change page while the heading
 showed the title alone. The document title led with the repository, so a browser
