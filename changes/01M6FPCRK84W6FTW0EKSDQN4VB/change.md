@@ -2,7 +2,7 @@
 title: "Let the CLI do what the browser does for the same account"
 state: open
 author: keenan
-base: 01M6FFY0BARR9YDQ3KK64VQ0MG-run-credential
+base: main
 head: 7e0b5950c190caf11089e1aaac10f18678074fed
 head_ref: 01M6FPC4VHC4QF2ZQHG347QT9Z-transport-parity
 created: 2026-11-03T03:14:09Z
