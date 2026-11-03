@@ -324,6 +324,19 @@ func MergeChange(gitDir, remote, id string) (string, error) {
 // maintainer capability, records the audit line, and says which of the two happened.
 // The id is the 26-character one the run page shows in its URL.
 func CancelRun(gitDir, remote, runID string) (string, error) {
+	return runVerb(gitDir, remote, runID, "vole-run-cancel")
+}
+
+// RerunRun queues a finished run again with the same pinned job. Attempts keep their
+// history; the run is a rerun of the job it already named, not a new row. The server
+// checks the maintainer capability and records the audit line.
+func RerunRun(gitDir, remote, runID string) (string, error) {
+	return runVerb(gitDir, remote, runID, "vole-run-rerun")
+}
+
+// runVerb resolves the instance and repository for one run-management verb and runs
+// it. The caller has already decided which verb; this is only the wire.
+func runVerb(gitDir, remote, runID, verb string) (string, error) {
 	runID = strings.ToUpper(strings.TrimSpace(runID))
 	if !voleid.Valid(runID) {
 		return "", fmt.Errorf("%q is not a run id; use the 26-character id from the run page", runID)
@@ -335,7 +348,7 @@ func CancelRun(gitDir, remote, runID string) (string, error) {
 	if RepoNameFromPath(path) == "" {
 		return "", fmt.Errorf("%s does not name a repository", remote)
 	}
-	out, err := RunSSH(host, port, "vole-run-cancel "+quoteSSHArg(path)+" "+quoteSSHArg(runID))
+	out, err := RunSSH(host, port, verb+" "+quoteSSHArg(path)+" "+quoteSSHArg(runID))
 	if err != nil {
 		return "", err
 	}

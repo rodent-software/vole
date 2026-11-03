@@ -86,6 +86,6 @@ func (w *Web) Rerun(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "only a finished run can be rerun", http.StatusBadRequest)
 		return
 	}
-	w.audit("web.run.rerun", accountID, m.Name, run.ID)
+	w.audit("run.rerun", accountID, m.Name, run.ID)
 	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }

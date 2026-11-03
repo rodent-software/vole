@@ -262,6 +262,7 @@ vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--la
             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
             [--cache-size <size>] [--no-cache]
 vole run cancel <id> [--remote <name|url>]
+vole run rerun <id> [--remote <name|url>]
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
 vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
@@ -288,9 +289,10 @@ a maintainer or instance admin may dispatch.
 
 `run cancel` is the CLI counterpart of the cancel button on a run page. It takes the
 26-character id in that page's URL: a queued run is canceled outright, and a running
-one is asked to stop, with its runner stopping at the next heartbeat. Only a
-maintainer or instance admin may cancel, and `data/audit.log` records the account, the
-repository, and the run.
+one is asked to stop, with its runner stopping at the next heartbeat. `run rerun`
+queues a finished run again with the same pinned job. Only a maintainer or instance
+admin may do either, and `data/audit.log` records the account, the repository, and the
+run (`run.cancel` or `run.rerun`).
 
 ## Internal
 

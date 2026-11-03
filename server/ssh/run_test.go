@@ -1,9 +1,10 @@
 package ssh
 
-// A stop request reaches a running runner on its next heartbeat and nowhere else.
-// These tests speak the runner protocol over a real SSH channel, because the reply
-// is the contract: a runner stops when the server says so, and the attempt it sends
-// back keeps the canceled status.
+// The run actions the browser offers are also CLI verbs, and both go through the
+// same rules. These tests speak the runner protocol and the run-management verbs
+// over real SSH channels: a stop request reaches a running runner on its next
+// heartbeat, the stopped attempt keeps the canceled status, and a finished run can
+// be queued again.
 
 import (
 	"os"
@@ -121,7 +122,7 @@ func TestTheCLIWillNotCancelAsAReader(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a reader canceled a run: %s", out)
 	}
-	if !strings.Contains(string(out), "may not cancel runs") {
+	if !strings.Contains(string(out), "may not manage runs") {
 		t.Fatalf("refusal = %q, want the missing capability", out)
 	}
 	got, err := h.runs.Get(run.ID)
@@ -130,5 +131,81 @@ func TestTheCLIWillNotCancelAsAReader(t *testing.T) {
 	}
 	if got.CancelRequested {
 		t.Fatalf("a reader's cancel was applied: %+v", got)
+	}
+}
+
+// Rerun is the other action on a run page, and the CLI offers it with the same
+// rule: a finished run is queued again with the job it already pinned, and the
+// history of the attempt is kept.
+func TestTheCLIRerunsAFinishedRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, _ := h.leaseRun(t, runner, "build")
+	if ok, err := h.runs.Finish(run.ID, h.writerID, 1, time.Now().UTC()); err != nil || !ok {
+		t.Fatalf("finish = %t, %v", ok, err)
+	}
+
+	client := h.dial(t, h.keyPath)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput("vole-run-rerun /demo.git " + run.ID)
+	if err != nil {
+		t.Fatalf("rerun: %v: %s", err, out)
+	}
+	if !strings.Contains(string(out), "queued") {
+		t.Fatalf("rerun said %q, want a queued outcome", out)
+	}
+
+	got, err := h.runs.Get(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusQueued || got.Attempts != run.Attempts {
+		t.Fatalf("run after the CLI rerun = %+v, want queued at the same attempt", got)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(h.dir, "audit.log"))
+	if err != nil {
+		t.Fatalf("reading the audit log: %v", err)
+	}
+	audit := string(raw)
+	for _, want := range []string{"run.rerun", h.writerID, h.repoName, run.ID} {
+		if !strings.Contains(audit, want) {
+			t.Fatalf("audit log does not name %q:\n%s", want, audit)
+		}
+	}
+}
+
+// A run that has not finished cannot be rerun: that would run the same job twice,
+// not queue it again.
+func TestTheCLIWillNotRerunARunningRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, _ := h.leaseRun(t, runner, "build")
+
+	client := h.dial(t, h.keyPath)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput("vole-run-rerun /demo.git " + run.ID)
+	if err == nil {
+		t.Fatalf("a running run was rerun: %s", out)
+	}
+	if !strings.Contains(string(out), "only a finished run can be rerun") {
+		t.Fatalf("refusal = %q, want the finished-run rule", out)
+	}
+	got, err := h.runs.Get(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusRunning {
+		t.Fatalf("a refused rerun changed the run: %+v", got)
 	}
 }

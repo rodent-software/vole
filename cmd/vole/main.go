@@ -84,6 +84,7 @@ Usage:
   vole whoami [--remote <name>]
   vole runner --remote ssh://git@host:port
   vole run cancel <id> [--remote <name|url>]
+  vole run rerun <id> [--remote <name|url>]
   vole workflow check [--dir path]
   vole workflow list [--dir path]
   vole workflow run [--dir path] [workflow]... [--job id]...
