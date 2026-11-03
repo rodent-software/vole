@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,22 @@ import (
 
 var binPath string
 
+// binaryBuildArgs returns the tags this test binary was built with, so the
+// binary it starts is built the same way; `go test -tags sqlite_fts5` does not
+// pass its tags on to a `go build` the test runs.
+func binaryBuildArgs() []string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "-tags" && setting.Value != "" {
+			return []string{"-tags", setting.Value}
+		}
+	}
+	return nil
+}
+
 // TestMain builds the real binary: installed hooks exec it, so a stub would let
 // every policy test pass for the wrong reason.
 func TestMain(m *testing.M) {
@@ -35,7 +52,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binPath = filepath.Join(dir, "vole")
-	build := exec.Command("go", "build", "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	args := append([]string{"build"}, binaryBuildArgs()...)
+	args = append(args, "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	build := exec.Command("go", args...)
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build vole:", err)

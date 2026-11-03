@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -133,6 +134,23 @@ case "$cmd" in
 esac
 `
 
+// binaryBuildArgs returns the tags this test binary was built with, so the
+// binary it starts is built the same way. `go test -tags sqlite_fts5` passes its
+// tags to the test binary but not to a `go build` it runs; without this the
+// child has no FTS5 and a test that rebuilds the index fails.
+func binaryBuildArgs() []string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "-tags" && setting.Value != "" {
+			return []string{"-tags", setting.Value}
+		}
+	}
+	return nil
+}
+
 // Every test here calls t.Parallel(). These are integration tests: each one starts a
 // server, pushes over SSH and runs `git` subprocesses, so it spends almost all of its
 // time waiting on child processes and almost none of it on CPU. Serially that is ~150
@@ -154,7 +172,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binPath = filepath.Join(dir, "vole")
-	build := exec.Command("go", "build", "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	args := append([]string{"build"}, binaryBuildArgs()...)
+	args = append(args, "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	build := exec.Command("go", args...)
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build vole:", err)
