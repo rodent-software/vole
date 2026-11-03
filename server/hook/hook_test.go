@@ -153,7 +153,6 @@ func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
 		"refs/heads/main",
 		"refs/heads/contrib/someone-else/topic",
 		"refs/heads/contrib/contributor",
-		"refs/heads/vole",
 		"refs/tags/contrib/contributor/v1",
 	} {
 		code, out := f.run("contributor", ref, 0)
@@ -163,6 +162,13 @@ func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
 		if !strings.Contains(out, "the contribute role may only push branches under refs/heads/contrib/contributor/") {
 			t.Fatalf("%s: unclear rejection: %s", ref, out)
 		}
+	}
+	// The issues branch is not a namespace rule: a contributor may write it. This push
+	// would create it, which is a maintainer's act, and that is the refusal it gets.
+	if code, out := f.run("contributor", "refs/heads/vole", 0); code == 0 {
+		t.Fatal("a contributor created the issues branch")
+	} else if !strings.Contains(out, "creating the issues branch needs a maintainer") {
+		t.Fatalf("unclear rejection: %s", out)
 	}
 }
 

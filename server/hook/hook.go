@@ -153,11 +153,9 @@ func PreReceive(cfg Config) int {
 	}
 
 	// A session opened with a run credential acts for one job, in one repository,
-	// until that job ends. The role is still the account's; the credential only
-	// changes what a push to the issues branch may contain, because writing there
-	// otherwise requires maintain — a grant that is about vouching for everything,
-	// which a job cannot do.
-	var cred *runs.RunCredential
+	// until that job ends. The role is still the account's and the per-path rules below
+	// are the same ones a key gets; what the credential adds is the binding: this
+	// repository, and no other.
 	if keyID := strings.TrimSpace(cfg.KeyID); keyID != "" {
 		found, err := lookupRunCredential(cfg, keyID)
 		if err != nil {
@@ -173,7 +171,6 @@ func PreReceive(cfg Config) int {
 				reject(cfg.Out, "this job's credential is for %s, not %s", found.Repo, m.Name)
 				return 1
 			}
-			cred = found
 		}
 	}
 
@@ -219,9 +216,9 @@ func PreReceive(cfg Config) int {
 		// access. The check is here rather than at the role gate because the gate
 		// only knows that the account may push something.
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
-			!(cred != nil && c.ref == metadata.Ref) {
+			c.ref != metadata.Ref {
 			problems = append(problems, fmt.Sprintf(
-				"%s: the contribute role may only push branches under %s (role: %s)",
+				"%s: the contribute role may only push branches under %s and the issues branch (role: %s)",
 				c.ref, access.ContributorBranchPrefix(actor), role))
 			continue
 		}
@@ -429,11 +426,10 @@ func PreReceive(cfg Config) int {
 			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out, m.Name) {
 				problems = append(problems, prob)
 			}
-			// A job acting with a run credential may write to the issues branch with the
-			// capabilities its account has, and nothing more.
-			if cred != nil {
-				problems = append(problems, scopedMetadata(g, c, a, actor)...)
-			}
+			// What this push may write there is the account's capabilities, per path.
+			// The browser applies the same rules one action at a time, and the two
+			// transports have to keep offering the same account the same things.
+			problems = append(problems, writableMetadata(g, c, a, actor)...)
 		}
 	}
 

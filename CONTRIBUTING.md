@@ -50,9 +50,11 @@ order in the `vole` branch's history, so an admin redaction that rewrites that
 history renumbers what came after it. The 8-character prefixes shown by
 `%(shortid)` can also collide: they are mostly timestamp.
 
-The CLI writes the `vole` metadata branch directly, so issue and comment writes
-need `maintain` access. A contributor without that role files issues and
-comments in the browser instead.
+The CLI writes the `vole` metadata branch directly, and the push boundary applies
+the same per-path rules the browser's forms do: an account that may discuss files
+an issue and comments, an author manages the item it wrote, and a maintainer
+triages any of them. A contributor can therefore use the CLI as well as the
+browser.
 
 File an issue with a body file for multiline Markdown:
 
@@ -126,9 +128,10 @@ Important differences from a GitHub-style forge:
 
 - The `vole` metadata branch is maintained by Vole. Do not hand-edit it or
   force-push it.
-- A contributor may only push under `refs/heads/contrib/<account>/`.
-  Contributors use the web to open change requests; the CLI `change new`
-  writes the metadata branch directly and needs `maintain`.
+- A contributor may push under `refs/heads/contrib/<account>/`, and may write the
+  `vole` metadata branch with the same capabilities it has in the browser: file
+  issues and comments, manage its own items, and open a change from its own
+  branch. It cannot approve, triage somebody else's item, or write a release.
 - Protected branches require an approved change request naming the exact head
   commit. A request that follows a branch names that branch's current tip, and a
   push to the branch moves it. CI checks may also be required. Do not try to

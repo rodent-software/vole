@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rodent-software/vole/ci/runs"
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -81,16 +82,23 @@ func (s *scopedFixture) metadataTip() string {
 // have supplied. It pushes everything since before the writer ran.
 func (s *scopedFixture) push(after func()) (int, string) {
 	s.t.Helper()
+	return s.pushAs(s.bot, s.credFP, after)
+}
+
+// pushAs is the same push by any account, with or without a run credential. An empty
+// keyID is an ordinary key session, which is how the browser's rules and the CLI's
+// are compared.
+func (s *scopedFixture) pushAs(actor, keyID string, after func()) (int, string) {
+	s.t.Helper()
 	before := s.metadataTip()
 	after()
 	s.head = s.metadataTip()
-	cfg := Config{
-		Actor:        s.bot,
-		KeyID:        s.credFP,
+	code, out := s.runFrom(Config{
+		Actor:        actor,
+		KeyID:        keyID,
 		RunsDB:       s.runsDB,
 		MaxBlobBytes: 1 << 20,
-	}
-	code, out := s.runFrom(cfg, before, metadata.Ref)
+	}, before, metadata.Ref)
 	return code, out
 }
 
@@ -307,14 +315,11 @@ func TestACredentialIsBoundToItsRepository(t *testing.T) {
 	}
 }
 
-// An expired row is not a credential at all, so the session falls back to being an
-// ordinary contribute account, which may not push the issues branch.
-func TestAnExpiredCredentialWritesNothing(t *testing.T) {
+// An expired row is not a credential: the session is the account's own, and it may do
+// exactly what a key session may do — no more, because expiry is not a grant.
+func TestAnExpiredCredentialIsJustTheAccount(t *testing.T) {
 	t.Parallel()
 	s := newScopedFixture(t)
-	// Write a row that is already spent by writing it with a future expiry and then
-	// moving the clock: RunCredential compares against the time it is given, and the
-	// hook passes the wall clock, so the row is written already expired.
 	store, err := runs.Open(s.runsDB)
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +331,7 @@ func TestAnExpiredCredentialWritesNothing(t *testing.T) {
 	if cred, err := store.RunCredential(s.credFP, time.Now()); err != nil || cred != nil {
 		t.Fatalf("an expired credential still resolves: %+v %v", cred, err)
 	}
+	// What the role allows still works...
 	cm, err := metadata.NewIssueComment("hello", s.bot, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -335,10 +341,223 @@ func TestAnExpiredCredentialWritesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if code == 0 {
-		t.Fatal("an expired credential still wrote to the issues branch")
+	if code != 0 {
+		t.Fatalf("an expired credential lost the account's own capability: %s", out)
 	}
-	if !strings.Contains(out, "contribute role may only push branches under") {
+	// ...and what it does not allow is still refused: nobody else's issue.
+	theirs, err := metadata.NewIssue("Their thing", "body", "writer", nil, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(s.m.Git(), theirs, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	code, out = s.push(func() {
+		if _, err := metadata.UpdateIssue(s.m.Git(), theirs.ID, func(i *metadata.Issue) error {
+			i.State = "closed"
+			return nil
+		}, s.bot); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("an expired credential triaged somebody else's issue")
+	}
+	if !strings.Contains(out, "may not change an issue filed by writer") {
 		t.Fatalf("refusal does not explain the role: %s", out)
+	}
+}
+
+// The browser and the CLI have to offer the same account the same actions. These are
+// the push-path half: a contributor's key may file an issue, comment, manage the item
+// it wrote, and open a change from its own branch, which is what the browser's forms
+// let the same account do.
+
+func TestAContributorKeyMayComment(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	cm, err := metadata.NewIssueComment("Working on it.", "contributor", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("contributor", "", func() {
+		if err := metadata.AddIssueComment(s.m.Git(), s.issueID, cm, "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not comment with its key: %s", out)
+	}
+}
+
+func TestAContributorKeyMayFileAnIssue(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	iss, err := metadata.NewIssue("A new thing", "body", "contributor", []string{"bug"}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("contributor", "", func() {
+		if err := metadata.CreateIssue(s.m.Git(), iss, "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not file an issue: %s", out)
+	}
+
+	// The author is this account, as the browser fills it in from the session.
+	s = newScopedFixture(t)
+	theirs, err := metadata.NewIssue("A new thing", "body", "writer", nil, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out = s.pushAs("contributor", "", func() {
+		if err := metadata.CreateIssue(s.m.Git(), theirs, "writer"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor filed an issue under another account")
+	}
+	if !strings.Contains(out, "this push files the issue as contributor") {
+		t.Fatalf("refusal does not explain the author: %s", out)
+	}
+}
+
+func TestAContributorKeyManagesTheIssueItFiled(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	iss, err := metadata.NewIssue("Mine", "body", "contributor", nil, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateIssue(s.m.Git(), iss, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("contributor", "", func() {
+		if _, err := metadata.UpdateIssue(s.m.Git(), iss.ID, func(i *metadata.Issue) error {
+			i.State = "closed"
+			i.Labels = []string{"wontfix"}
+			return nil
+		}, "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not close its own issue: %s", out)
+	}
+}
+
+func TestAContributorKeyOpensAChangeForItsBranch(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Mine", "body", "contributor", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "contrib/contributor/fix"
+	code, out := s.pushAs("contributor", "", func() {
+		if err := metadata.CreateRequest(s.m.Git(), req, "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not open a change from its own branch: %s", out)
+	}
+
+	// Somebody else's branch is not its to propose, with a key or a credential.
+	other, err := metadata.NewRequest("Mine", "body", "contributor", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.HeadRef = "contrib/writer/fix"
+	code, out = s.pushAs("contributor", "", func() {
+		if err := metadata.CreateRequest(s.m.Git(), other, "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor proposed a branch it cannot push")
+	}
+	if !strings.Contains(out, "may only propose a branch under") {
+		t.Fatalf("refusal does not explain the namespace: %s", out)
+	}
+}
+
+func TestAContributorKeyCannotApprove(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Theirs", "body", "writer", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(s.m.Git(), req, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("contributor", "", func() {
+		if _, err := metadata.ApproveRequest(s.m.Git(), req.ID, "contributor", req.Base, req.Head, time.Now(), "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor approved a change")
+	}
+	if !strings.Contains(out, "may not approve changes here") {
+		t.Fatalf("refusal does not explain the role: %s", out)
+	}
+}
+
+// A maintainer keeps everything a maintainer has, and gains the one rule the browser
+// applies to everyone: a review is somebody else's judgement.
+func TestAMaintainerKeyApprovesSomebodyElsesChange(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Mine", "body", "contributor", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "contrib/contributor/fix"
+	if err := metadata.CreateRequest(s.m.Git(), req, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("writer", "", func() {
+		if _, err := metadata.ApproveRequest(s.m.Git(), req.ID, "writer", req.Base, req.Head, time.Now(), "writer"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a maintainer could not approve somebody else's change: %s", out)
+	}
+}
+
+func TestAMaintainerCannotApproveItsOwnChange(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Mine", "body", "writer", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(s.m.Git(), req, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	// The metadata writer refuses self-approval too, so this is written by hand: the
+	// hook is the boundary for a push that did not come from the CLI.
+	path := metadata.RequestsDir + "/" + req.ID + "/approvals/writer.md"
+	raw := []byte("---\nbase: main\nhead: " + s.head + "\ncreated: " +
+		time.Now().UTC().Format(time.RFC3339) + "\n---\n")
+	code, out := s.pushAs("writer", "", func() {
+		if _, err := git.CommitFiles(s.m.Git(), metadata.Ref, func(files map[string][]byte) error {
+			files[path] = raw
+			return nil
+		}, "hand-written approval", "writer"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a maintainer approved its own change")
+	}
+	if !strings.Contains(out, "cannot approve their own request") {
+		t.Fatalf("refusal does not explain self-approval: %s", out)
 	}
 }

@@ -27,12 +27,14 @@ There is no password database. The browser performs a WebAuthn ceremony, Vole
 stores only the credential's public half, and the resulting session is an opaque
 token whose hash alone is in `users.db`.
 
-Browser writes are deliberately narrow: file or comment on an issue, open a
-change request from a branch the account may push, and approve a change request.
-An untrusted contributor's Git writes are confined to
-`refs/heads/contrib/<name>/`; the pre-receive gate enforces the namespace,
-and CI for that branch does not run until a maintainer allows the exact tip. They are built by the same metadata writers the CLI uses, so
-the file format and its validation do not fork. A change request opened from a
+There are two ways to write metadata, and they offer the same account the same
+actions: a browser session, where each form asks for one capability, and a push,
+where pre-receive asks the same capabilities path by path. Both are built on the
+same metadata writers, so the file format and its validation do not fork. An
+untrusted contributor's Git writes are confined to `refs/heads/contrib/<name>/`,
+and the `vole` branch it may also write is checked the same way the browser's
+forms are; CI for a contributor branch does not run until a maintainer allows the
+exact tip. A change request opened from a
 branch follows it: after an accepted push, the server records the new tip as the
 request's head, so approvals of the old tip stop counting. Everything else still
 changes by pushing over SSH. Approvals, comments, and CI results belong to the

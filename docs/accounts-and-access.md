@@ -362,19 +362,25 @@ vole admin acl runners add demo ci-runner-1
 ## Contributors and their branches
 
 The `contribute` role is for open-source repositories that accept outside patches.
-A contributor can read, file issues and comments, and open a change request from
-the browser. Their Git writes are confined to a branch folder named after their
-account name:
+A contributor can read, file issues and comments, manage the items it wrote, and
+open a change request from a branch it may push — through the CLI or the browser,
+which apply the same rules. Their Git writes are confined to a branch folder named
+after their account name:
 
 ```text
 refs/heads/contrib/<name>/<branch>
 ```
 
 For example, account `alice` may push `refs/heads/contrib/alice/fix-docs`. They
-cannot push `refs/heads/main`, another account's folder, tags, or the `vole`
-metadata branch. The pre-receive hook checks the namespace, and rebasing or
-deleting a branch inside their own folder is allowed because it is not shared
-history.
+cannot push `refs/heads/main`, another account's folder, or tags. The pre-receive
+hook checks the namespace, and rebasing or deleting a branch inside their own
+folder is allowed because it is not shared history.
+
+They may also write `refs/heads/vole`, the issues branch, because that is where a
+comment, an issue, or a change request lives. What the push may contain is the
+same list the browser offers: a comment, an issue, a change request from their own
+branch, or a change to an item they wrote. Pre-receive refuses anything else, so
+the two transports cannot disagree about what a contributor may do.
 
 The namespace is the account name, so a ref says whose work it is without a
 lookup. It is also why names are fixed at creation: renaming an account would

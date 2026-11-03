@@ -84,8 +84,10 @@ git commit -m "issue: docs page blank"
 git push origin vole
 ```
 
-Vole checks the file when you push. If someone else pushed first, the CLI puts
-your change on top of theirs and tries again.
+Vole checks the file when you push. The `author` field must be the account you push
+as unless you hold `maintain`, which is the one place the browser is stricter than a
+push: a contributor writes as itself. If someone else pushed first, the CLI puts your
+change on top of theirs and tries again.
 
 ## From the browser
 
@@ -93,7 +95,9 @@ When browser sign-in is enabled (see [Accounts and access](accounts-and-access.m
 a signed-in contributor or maintainer can open an issue or comment from the
 repository's issue page. The author is the account whose passkey opened the
 session; the form cannot choose a different name. The change is written with the
-same metadata writer the CLI uses, so it is the same file on the same branch.
+same metadata writer the CLI uses, so it is the same file on the same branch. A
+contributor can use this form or the CLI; pre-receive asks the same capabilities the
+form does, so neither offers more than the other.
 
 ## Using the CLI
 

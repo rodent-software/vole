@@ -1,17 +1,16 @@
 package hook
 
-// What a job may write.
+// What a session may write to the issues branch.
 //
-// A run credential authenticates as the account the job acts as, but it is not that
-// account's key: it exists for one job, in one repository, until the run ends. The
-// role still decides what the account may do — the credential does not widen it — and
-// this file is the one place that turns a metadata diff into that decision.
+// There are two ways to write there: the browser, one action at a time through a
+// handler that asks the account's capability, and a push, which is this file. They
+// have to offer the same actions for the same account, so both ask the ACL the same
+// questions — CanDiscuss, CanOpenRequest, CanTriage, CanApprove — and this is the
+// push boundary's half of that: a whole diff, checked path by path.
 //
-// The rule is the browser's write surface, moved to the push boundary. The browser
-// already lets a contributor comment, open a change from a branch they may push, and
-// lets an eligible approver approve; everything else it does is a maintainer action.
-// A job gets the same list and no more, which is what makes it safe to hand a bot a
-// key without handing it the role that used to be the only way to write metadata.
+// Before this existed, "writing the issues branch requires maintain" stood in for the
+// per-path rules, which is why only the browser could offer a contributor an issue or
+// a comment. The rules were always expressible; they just had not been asked here.
 
 import (
 	"fmt"
@@ -49,27 +48,27 @@ func lookupRunCredential(cfg Config, fingerprint string) (*runs.RunCredential, e
 	return store.RunCredential(fingerprint, time.Now().UTC())
 }
 
-// scopedMetadata reports what a push to the issues branch may not contain when it
-// came from a run credential.
+// writableMetadata reports what a push to the issues branch may not contain. It is
+// called for every session, key or run credential: the credential changes how a job
+// authenticates, not what the account may do.
 //
-// The rule is the account's capabilities, asked the way the browser asks them. A
-// credential does not make the account stronger or weaker: a maintainer may do what a
-// maintainer may do, a contributor may file issues, comment, open a change from a
-// branch it could push, and manage the items it wrote, and an account that may approve
-// may approve. The credential replaces exactly one requirement — that writing the
-// issues branch at all needs maintain — and adds no rule of its own.
-func scopedMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []string {
+// A maintainer may do what a maintainer may do, which is every write the branch
+// carries; the one rule that applies to everybody is that an approval must be
+// somebody else's. A contributor may discuss, file an issue, manage the item it wrote,
+// and open a change from a branch it could have pushed, which is exactly what the
+// browser offers the same account.
+func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []string {
 	if c.old == "" || c.old == git.ZeroSHA {
-		return []string{"a job cannot create the issues branch; it must already exist"}
-	}
-	// Triaging other people's items covers every write the issues branch carries, so a
-	// maintainer needs nothing further: what a key may do, a credential may do.
-	if acl.CanTriage(actor) {
-		return nil
+		// Nothing to compare against: the branch does not exist yet, and creating it is
+		// a maintainer's act, exactly as creating it from the browser is.
+		if acl.CanTriage(actor) {
+			return nil
+		}
+		return []string{"creating the issues branch needs a maintainer; it must already exist"}
 	}
 	status, err := g.DiffStatus(c.old, c.new)
 	if err != nil {
-		return []string{"cannot check what this job's push writes: " + err.Error()}
+		return []string{"cannot check what this push writes: " + err.Error()}
 	}
 	paths := make([]string, 0, len(status))
 	for path := range status {
@@ -80,6 +79,24 @@ func scopedMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []stri
 	var problems []string
 	for _, path := range paths {
 		change := status[path]
+		// An approval is an account's statement about its own review, whether it arrives
+		// through the browser or a push. approvalOwnership already requires the file to
+		// name the actor, and ValidateRequests already refuses one that approves its
+		// author's own change; what this adds is the eligibility the browser's approve
+		// button asks for, which the push boundary used to get for free from "writing the
+		// issues branch requires maintain".
+		if metadata.ApprovalPath(path) != "" {
+			if change == "A" && !acl.CanApprove(actor) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not approve changes here", path, actor))
+			}
+			continue
+		}
+		// Everything else on the branch is a maintainer's to write: triage covers
+		// issues, changes, and the files they carry.
+		if acl.CanTriage(actor) {
+			continue
+		}
 		switch {
 		case metadata.IsIssueCommentPath(path), metadata.IsRequestCommentPath(path):
 			// Adding a comment is discussing. Changing or removing one is the author's,
@@ -99,15 +116,28 @@ func scopedMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []stri
 			}
 			if author != actor {
 				problems = append(problems, fmt.Sprintf(
-					"%s: a job writes as %s, and this comment says %s", path, actor, author))
+					"%s: this push writes as %s, and this comment says %s", path, actor, author))
 			}
 		case isIssueFile(path):
 			id, _ := metadata.IssueIDFromPath(path)
+			if change == "D" {
+				// An issue is closed, not removed; the browser offers no delete, and
+				// neither does the CLI.
+				problems = append(problems, fmt.Sprintf("%s: an issue cannot be removed", path))
+				continue
+			}
 			if change == "A" {
-				// Filing an issue is part of discussing.
+				// Filing an issue is part of discussing, and the author is this push:
+				// the browser fills that field in from the session, so a push has to
+				// put the same name there.
 				if !acl.CanDiscuss(actor) {
 					problems = append(problems, fmt.Sprintf(
 						"%s: %s may not file an issue in this repository", path, actor))
+					continue
+				}
+				if author, ok := authorAt(g, c.new, path); !ok || author != actor {
+					problems = append(problems, fmt.Sprintf(
+						"%s: this push files the issue as %s", path, actor))
 				}
 				continue
 			}
@@ -152,7 +182,7 @@ func scopedMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []stri
 			}
 			if req.Author != actor {
 				problems = append(problems, fmt.Sprintf(
-					"%s: a job opens a change as %s, and this one says %s", path, actor, req.Author))
+					"%s: this push opens a change as %s, and this one says %s", path, actor, req.Author))
 			}
 			// A contributor proposes a branch it could have pushed itself. A bare
 			// commit is the maintainer form, and a contributor has no business
@@ -166,17 +196,9 @@ func scopedMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []stri
 					"%s: %s may only propose a branch under %s",
 					path, actor, access.ContributorBranchPrefix(actor)))
 			}
-		case metadata.ApprovalPath(path) != "":
-			// approvalOwnership already requires the file to name the actor; this is
-			// the eligibility the browser checks, which the push boundary used to get
-			// for free from "writing the issues branch requires maintain".
-			if !acl.CanApprove(actor) {
-				problems = append(problems, fmt.Sprintf(
-					"%s: %s may not approve changes here", path, actor))
-			}
 		default:
 			problems = append(problems, fmt.Sprintf(
-				"%s: a job may write a comment, an issue, a change request, or an approval", path))
+				"%s: a contributor may write a comment, an issue, or a change request", path))
 		}
 	}
 	return problems

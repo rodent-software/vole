@@ -15,12 +15,13 @@ requests/<ulid>/approvals/<account-name>.md # one approval per account
 
 ## Opening and landing a request
 
-A contributor opens a request from the web after pushing a branch under
-`refs/heads/contrib/<name>/`. The **Open change request** form on the
-repository's change-request page lists their namespaced branches; the browser
-builds the request from the branch's current commit. A contributor cannot name an
-arbitrary commit or another account's branch. The namespace is the account name,
-which is fixed at creation. CI
+A contributor opens a request after pushing a branch under
+`refs/heads/contrib/<name>/`, from the web or with `vole change new`. The
+**Open change request** form on the repository's change-request page lists their
+namespaced branches; the CLI is checked the same way by pre-receive, which reads
+the branch the request names. A contributor cannot name an arbitrary commit or
+another account's branch. The namespace is the account name, which is fixed at
+creation. CI
 for that commit is held until a maintainer allows the exact tip from the
 repository page.
 
