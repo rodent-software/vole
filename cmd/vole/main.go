@@ -83,6 +83,7 @@ Usage:
   vole pages deploy|status|unpublish [--branch <name>]
   vole whoami [--remote <name>]
   vole runner --remote ssh://git@host:port
+  vole run cancel <id> [--remote <name|url>]
   vole workflow check [--dir path]
   vole workflow list [--dir path]
   vole workflow run [--dir path] [workflow]... [--job id]...
@@ -129,6 +130,8 @@ func run(args []string) error {
 		return cmdWorkflow(args[1:])
 	case "runner":
 		return cmdRunner(args[1:])
+	case "run":
+		return cmdRun(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
 	case "release":
@@ -160,7 +163,7 @@ func run(args []string) error {
 func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
-		"change", "request", "requests", "cr", "workflow", "runner",
+		"change", "request", "requests", "cr", "workflow", "runner", "run",
 		"release", "secret", "secrets", "pages", "gc", "whoami":
 		return run([]string{name, "-h"})
 	}

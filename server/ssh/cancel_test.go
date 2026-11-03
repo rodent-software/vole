@@ -6,6 +6,9 @@ package ssh
 // back keeps the canceled status.
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,5 +52,83 @@ func TestAHeartbeatCarriesTheStopRequest(t *testing.T) {
 	}
 	if got.Status != runs.StatusCanceled || !got.CancelRequested || got.CancelActor != "maintainer" {
 		t.Fatalf("run after the stopped attempt = %+v", got)
+	}
+}
+
+// The CLI cancel asks the instance, not a clone: the queue and the access rules are
+// both server-side. It is the same action the browser offers, over the key the
+// account pushes with, and it writes the same audit record.
+func TestTheCLICancelsARunningRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, job := h.leaseRun(t, runner, "build")
+
+	client := h.dial(t, h.keyPath)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput("vole-run-cancel /demo.git " + run.ID)
+	if err != nil {
+		t.Fatalf("cancel: %v: %s", err, out)
+	}
+	if !strings.Contains(string(out), "stop") {
+		t.Fatalf("cancel said %q, want the runner's next-heartbeat outcome", out)
+	}
+
+	got, err := h.runs.Get(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusRunning || !got.CancelRequested || got.CancelActor != h.writerID {
+		t.Fatalf("run after the CLI cancel = %+v", got)
+	}
+
+	// The runner learns from the reply it already asks for.
+	if rep := runner.call(runnerRequest{Op: "heartbeat", Run: job.ID}); !rep.OK || rep.Cancel != h.writerID {
+		t.Fatalf("heartbeat after the CLI cancel = %+v", rep)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(h.dir, "audit.log"))
+	if err != nil {
+		t.Fatalf("reading the audit log: %v", err)
+	}
+	audit := string(raw)
+	for _, want := range []string{"run.cancel", h.writerID, h.repoName, run.ID} {
+		if !strings.Contains(audit, want) {
+			t.Fatalf("audit log does not name %q:\n%s", want, audit)
+		}
+	}
+}
+
+// Canceling is a maintainer capability, and the CLI asks the same rule the page
+// does: a reader may look at a run and may not stop it.
+func TestTheCLIWillNotCancelAsAReader(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, _ := h.leaseRun(t, runner, "build")
+
+	client := h.dial(t, h.roKey)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput("vole-run-cancel /demo.git " + run.ID)
+	if err == nil {
+		t.Fatalf("a reader canceled a run: %s", out)
+	}
+	if !strings.Contains(string(out), "may not cancel runs") {
+		t.Fatalf("refusal = %q, want the missing capability", out)
+	}
+	got, err := h.runs.Get(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CancelRequested {
+		t.Fatalf("a reader's cancel was applied: %+v", got)
 	}
 }

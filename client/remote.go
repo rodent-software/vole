@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+
+	voleid "github.com/rodent-software/vole/core/id"
 )
 
 // HostKeys is how this process verifies the SSH host key of the instance it talks
@@ -311,6 +313,29 @@ func MergeChange(gitDir, remote, id string) (string, error) {
 	// server's own repository-path check accepts for the git verbs. One check, one
 	// shape, so a name that would be refused on a push is refused here too.
 	out, err := RunSSH(host, port, "vole-change-merge "+path+" "+id)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// CancelRun cancels one queued run, or asks a running one to stop. The queue lives
+// on the instance, so the CLI asks over the key it pushes with; the server checks the
+// maintainer capability, records the audit line, and says which of the two happened.
+// The id is the 26-character one the run page shows in its URL.
+func CancelRun(gitDir, remote, runID string) (string, error) {
+	runID = strings.ToUpper(strings.TrimSpace(runID))
+	if !voleid.Valid(runID) {
+		return "", fmt.Errorf("%q is not a run id; use the 26-character id from the run page", runID)
+	}
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return "", err
+	}
+	if RepoNameFromPath(path) == "" {
+		return "", fmt.Errorf("%s does not name a repository", remote)
+	}
+	out, err := RunSSH(host, port, "vole-run-cancel "+quoteSSHArg(path)+" "+quoteSSHArg(runID))
 	if err != nil {
 		return "", err
 	}

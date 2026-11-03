@@ -454,6 +454,14 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveChangeStatus(ch, argv, user, remote))
 		return
 	}
+	// Canceling a run is a write to the repository's CI queue, not to a ref. The verb
+	// is the CLI counterpart of the browser's cancel button, and the handler asks the
+	// same maintainer capability before it touches the queue.
+	if len(argv) >= 1 && argv[0] == "vole-run-cancel" {
+		req.Reply(true, nil)
+		exit(ch, s.serveRunCancel(ch, argv, user))
+		return
+	}
 	// A manual workflow run is a write to the repository's CI queue, not to a ref.
 	// The verb is the CLI counterpart of the browser's Run workflow form; the
 	// dispatcher re-checks the maintainer capability before it queues anything.
@@ -511,7 +519,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status and vole-workflow-dispatch are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-cancel and vole-workflow-dispatch are available")
 		return
 	}
 	verb := argv[0]

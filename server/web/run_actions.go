@@ -64,7 +64,7 @@ func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "this run has already finished; nothing was canceled", http.StatusBadRequest)
 		return
 	}
-	w.audit("web.run.cancel", accountID, m.Name, run.ID)
+	w.audit("run.cancel", accountID, m.Name, run.ID)
 	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }
 

@@ -137,6 +137,7 @@ func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 		LFS:         objects,
 		Log:         log,
 		HostKeyPath: filepath.Join(dir, "host_key"),
+		AuditPath:   filepath.Join(dir, "audit.log"),
 	}
 	if tweak != nil {
 		tweak(&cfg)
