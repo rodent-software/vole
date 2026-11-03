@@ -1,11 +1,15 @@
 ---
 title: "Let the CLI do what the browser does for the same account"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7e0b5950c190caf11089e1aaac10f18678074fed
 head_ref: 01M6FPC4VHC4QF2ZQHG347QT9Z-transport-parity
 created: 2026-11-03T03:14:09Z
+merged_base: 6e1fca5115b709d31eeb51864b187d79aa104e5f
+merged_head: 7e0b5950c190caf11089e1aaac10f18678074fed
+merged_by: keenan
+merged_at: 2026-11-03T03:18:39Z
 ---
 ## What
 
