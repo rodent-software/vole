@@ -1,6 +1,6 @@
 ---
 title: "P3: Managed bot accounts and per-run credentials"
-state: open
+state: closed
 author: keenan
 created: 2026-11-03T01:21:14Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Give a job a credential for the bot it acts as"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6e1fca5115b709d31eeb51864b187d79aa104e5f
@@ -8,6 +8,10 @@ head_ref: 01M6FFY0BARR9YDQ3KK64VQ0MG-run-credential
 closes:
   - 01M6FFY0BARR9YDQ3KK64VQ0MG
 created: 2026-11-03T02:47:23Z
+merged_base: 446542e60de36fab871bb5e0733522f091161972
+merged_head: 6e1fca5115b709d31eeb51864b187d79aa104e5f
+merged_by: keenan
+merged_at: 2026-11-03T03:16:43Z
 ---
 ## What
 
