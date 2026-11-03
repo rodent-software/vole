@@ -210,6 +210,52 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	}
 }
 
+// A runner's account is a bot. The admin API creates one the same way the local
+// CLI does: --bot with a public key. The keyless form is refused because the
+// enrollment link a keyless account would get is a secret a bot cannot use.
+func TestRemoteAdminCreatesBots(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_ci_runner"))
+	out, errOut, err := f.adminSSH(f.keyPath, []byte(pub), "account", "create", "ci-runner", "--bot", "--role", "read")
+	if err != nil {
+		t.Fatalf("remote bot create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	a, err := f.srv.Identity.Find("ci-runner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Bot() || len(a.Keys) != 1 || a.Role != access.Read {
+		t.Fatalf("remote bot = %+v", a)
+	}
+
+	// An enrollment link is the keyless path, and a bot has no browser to use it.
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "create", "keyless-bot", "--bot", "--no-key")
+	if err == nil {
+		t.Fatalf("a bot was created with an enrollment link: %s%s", out, errOut)
+	}
+	if !strings.Contains(out+errOut, "needs a key") {
+		t.Fatalf("refusal did not explain the key requirement:\nstdout: %s\nstderr: %s", out, errOut)
+	}
+	if a, err := f.srv.Identity.Find("keyless-bot"); err == nil && a != nil {
+		t.Fatal("the refused bot was created anyway")
+	}
+
+	// A bot cannot hold instance admin, so the create fails rather than making a
+	// machine that reaches every repository.
+	out, errOut, err = f.adminSSH(f.keyPath, []byte(pub), "account", "create", "admin-bot", "--bot", "--role", "admin")
+	if err == nil {
+		t.Fatalf("a bot was created as an instance admin: %s%s", out, errOut)
+	}
+	if a, err := f.srv.Identity.Find("admin-bot"); err == nil && a != nil {
+		t.Fatal("the refused admin bot was created anyway")
+	}
+}
+
 func TestAdminCLIForwardsToRemote(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -257,6 +303,25 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	}
 	if a, err := f.srv.Identity.Find("alice"); err != nil || len(a.Keys) != 2 {
 		t.Fatalf("alice's keys did not land: %+v, %v", a, err)
+	}
+
+	// The client reads --key locally and still forwards --bot, so a runner on
+	// another machine can be given an account without a local instance.
+	botPub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_cli_ci_runner"))
+	botPubPath := filepath.Join(f.cfg.DataDir, "id_cli_ci_runner.pub")
+	if err := os.WriteFile(botPubPath, []byte(botPub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "account", "create", "ci-runner", "--bot", "--key", botPubPath)
+	cmd.Env = append(cmd.Environ(),
+		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	)
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("remote bot create via the CLI: %v", err)
+	}
+	if a, err := f.srv.Identity.Find("ci-runner"); err != nil || !a.Bot() || len(a.Keys) != 1 {
+		t.Fatalf("the remotely created bot = %+v, %v", a, err)
 	}
 }
 

@@ -178,16 +178,27 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 	case "create":
 		f, err := parseAdminFlags(args,
 			adminFlagSpec{long: "no-key", boolean: true},
+			adminFlagSpec{long: "bot", boolean: true},
 			adminFlagSpec{long: "role"})
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(f.rest) != 1 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin account create [--no-key] [--role <role>] <name> (public key on stdin unless --no-key)"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin account create [--no-key] [--bot] [--role <role>] <name> (public key on stdin unless --no-key)"}
 		}
 		role, err := access.ParseRole(f.one("role"))
 		if err != nil {
 			return nil, nil, err
+		}
+		// A bot has no browser sign-in, so an invitation would be a secret it could
+		// never use. The local CLI refuses this too; refuse it here rather than
+		// create an account nobody can act as.
+		if f.has("bot") && f.has("no-key") {
+			return nil, nil, &adminUsageError{msg: "a bot account has no browser sign-in, so it needs a key: send a public key on stdin instead of passing --no-key"}
+		}
+		create := s.cfg.Identity.CreateWithRole
+		if f.has("bot") {
+			create = s.cfg.Identity.CreateBot
 		}
 		if f.has("no-key") {
 			a, inv, err := s.cfg.Identity.CreateWithInviteRole(f.rest[0], role, actor, 0)
@@ -204,7 +215,7 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 		if err != nil {
 			return nil, nil, err
 		}
-		a, err := s.cfg.Identity.CreateWithRole(f.rest[0], role, key, actor)
+		a, err := create(f.rest[0], role, key, actor)
 		if err != nil {
 			return nil, nil, err
 		}

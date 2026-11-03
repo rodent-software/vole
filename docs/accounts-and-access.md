@@ -64,7 +64,9 @@ The credential is not the account's key, and it does not widen the role: a
 approve unless its account can. See
 [Workflow reference § bot](reference/workflow-reference.md#bot). A bot may also hold an
 ordinary key, provisioned the way a person's is, for an automation that is not a
-workflow run.
+workflow run. A CI runner is that case: the runner process uses the bot's ordinary
+key to lease work, while the jobs it runs still get a credential for the run. See
+[Runners § The runner's account](runner.md#the-runners-account).
 
 Retiring a bot revokes it immediately: its key stops resolving, and a queued job it
 was a runner for is no longer owed. Its name stays attached to its history, like

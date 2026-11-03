@@ -30,6 +30,42 @@ vole runner --remote ssh://git@host:2222 --repos demo --repos docs
 - `--once` leases one job and exits, which is useful for a runner that is
   scheduled per job.
 
+## The runner's account
+
+A runner connects as an account, and that account is the runner's identity: it is
+what the repository's runner allowlist names, what the audit log records, and what
+the server checks before it hands over a job. For a machine nobody signs in to,
+make the account a bot:
+
+```sh
+vole admin account create ci-runner-1 --bot --key ci-runner-1.pub
+vole admin acl runners add demo ci-runner-1
+vole admin acl set-role demo ci-runner-1 read   # private repositories only
+```
+
+From another machine, name the instance; the key file is read where the command
+runs:
+
+```sh
+vole admin --remote ssh://git@host:2222 account create ci-runner-1 --bot --key ci-runner-1.pub
+```
+
+A bot has no browser sign-in, so its key cannot be turned into a web session, and
+it cannot be an instance admin. That second part matters for a runner: admins
+count as trusted reporters even when a repository's allowlist does not name them,
+so an admin account would make every result count and quietly bypass the list. A
+named runner needs no repository role for its result to count — the allowlist is
+that decision — but the build still has to clone the code, and a private
+repository grants no read role by default. The `set-role ... read` line covers the
+clone without giving the machine write access.
+
+The `--key` is long-lived: it authenticates the runner process for as long as the
+account is active. It is not the credential a job uses. A workflow job that names
+a bot with `bot:` still gets a key minted for that run, scoped to the repository
+and the run, and gone when the run ends; that key cannot lease work. Keep one key
+per runner machine, readable only by the runner user, so a host you stop trusting
+is revoked by removing that key or retiring the account.
+
 ## Host key verification
 
 A runner executes repository code, so the instance it trusts is a security

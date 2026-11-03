@@ -14,7 +14,7 @@ const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>
 
 Server management:
   init [--dir <path>]
-  account create [--key <file|->] [--role <role>] <name>
+  account create [--key <file|->] [--role <role>] [--bot] <name>
                                        create an account, with a key or a passkey invite
   account invite <name>             print a fresh one-time enrollment link
   account credentials|rm-credential <name> [credential-id]

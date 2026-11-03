@@ -114,10 +114,12 @@ vole whoami [--remote <name>]
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
-link. `--role` sets the account's instance-wide role; it applies to public
-repositories, while `admin` applies to every repository. `account role` changes it
-later. `account invite` issues a fresh link for an existing account. `account backup`
-writes a file on the host, so it is local-only.
+link. `--bot` creates an automation account instead: it has no browser sign-in and
+cannot be an instance admin, so it must be created with a key. `--role` sets the
+account's instance-wide role; it applies to public repositories, while `admin`
+applies to every repository. `account role` changes it later. `account invite`
+issues a fresh link for an existing account. `account backup` writes a file on the
+host, so it is local-only.
 
 The account name is the only identifier an account has. It cannot be changed: it
 is the folder a contributor's branches live under, so it is fixed at creation and
