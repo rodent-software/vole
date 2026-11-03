@@ -1,11 +1,15 @@
 ---
 title: "Answer whoami --role from the repository's rules"
-state: open
+state: merged
 author: keenan
 base: main
 head: eec0e60344bf5686fc278ba5a8415dc0777ba9e2
 head_ref: whoami-role
 created: 2026-11-03T20:28:07Z
+merged_base: f422c24f3da7435829feef44444dbce884db3789
+merged_head: eec0e60344bf5686fc278ba5a8415dc0777ba9e2
+merged_by: keenan
+merged_at: 2026-11-03T20:41:06Z
 ---
 ## Why
 
