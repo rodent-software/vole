@@ -394,8 +394,9 @@ cannot name a commit they did not push. A maintainer can approve the request, an
 landing it still goes through the same protected-branch gate.
 
 The CLI's `vole issue new`, `vole issue comment` and `vole change new` write the
-metadata branch directly, so those commands need `maintain`. Contributors use the
-web for those actions.
+metadata branch directly. Pre-receive checks the same per-path rules as the
+browser, so a `contribute` account can use those commands too: it may file an
+issue, comment, and open a change from a branch in its own namespace.
 
 Contributor branches are ordinary branches except for one rule: CI does not run
 for them automatically. A maintainer or admin opens the change request for the

@@ -122,8 +122,8 @@ issues a fresh link for an existing account. `account backup` writes a file on t
 host, so it is local-only.
 
 The account name is the only identifier an account has. It cannot be changed: it
-is the folder a contributor's branches live under, so it is fixed at creation and
-never reissued.
+is the folder a `contribute` account's branches live under, so it is fixed at
+creation and never reissued.
 
 ### Repositories
 
