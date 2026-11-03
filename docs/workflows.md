@@ -530,9 +530,10 @@ instance (`pages_ref`), not by the workflow.
 
 ## What happens to a queued workflow
 
-Pushing again cancels queued runs for the commit it replaced. It never cancels a
-run that is already in progress. Finished runs are stored in `data/runs.db`, not on
-the repository's `vole` branch.
+Pushing again cancels queued runs for the commit it replaced. It never stops a run
+that is already in progress; a maintainer can stop that one from its page, and the
+runner stops at its next heartbeat. The attempt that comes back is kept as canceled.
+Finished runs are stored in `data/runs.db`, not on the repository's `vole` branch.
 
 For what happens when a runner disappears, how work is requeued, and how finished
 history is rebuilt, see [Runners § Scheduling and the queue](runner.md#scheduling-and-the-queue).

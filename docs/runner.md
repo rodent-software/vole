@@ -362,8 +362,11 @@ How the queue behaves:
 - A push normally reaches the queue in under a second. Every 30 seconds Vole also
   compares each branch and tag with the last tip it queued, so a missed
   notification still produces a run.
-- Pushing again cancels queued runs for the commit it replaced. It never cancels a
-  run that is already in progress.
+- Pushing again cancels queued runs for the commit it replaced. It never stops a run
+  that is already in progress. A maintainer can stop one from its page: the queue
+  records the request, the runner sees it on its next heartbeat, stops the container,
+  and reports the partial attempt. The run stays `canceled` rather than becoming a
+  failure, and its page says who asked.
 - If a runner disappears, its job is requeued. After five attempts the job fails
   instead of cycling forever.
 - Deleting `data/runs.db` loses CI history and attempts that were in flight. Current

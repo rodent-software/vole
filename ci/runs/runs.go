@@ -126,15 +126,23 @@ type Run struct {
 	// Bot is the account the job acts as, pinned when the run was queued, or empty.
 	// The run is issued a credential for it at lease time, so a step can write as
 	// that account without holding a long-lived key.
-	Bot        string
-	Status     string
-	Attempts   int
-	LeaseOwner string
-	LeaseUntil time.Time
-	Created    time.Time
-	Started    time.Time
-	Finished   time.Time
-	ExitCode   int
+	Bot string
+	// CancelRequested says a maintainer asked a running job to stop. The queue keeps
+	// the lease because the runner still holds it, and the marker is what the runner
+	// sees on its next heartbeat. The marker survives the finish, so the run page can
+	// tell a run stopped while it was running from one canceled in the queue.
+	CancelRequested bool
+	// CancelActor names the account that asked, for a queued cancel as well. The page
+	// says who stopped the run; the audit log records the same decision.
+	CancelActor string
+	Status      string
+	Attempts    int
+	LeaseOwner  string
+	LeaseUntil  time.Time
+	Created     time.Time
+	Started     time.Time
+	Finished    time.Time
+	ExitCode    int
 	// OS and Arch are the machine that ran the newest attempt, mirrored from its
 	// record so a page needs no tree walk. Empty for runs recorded before the
 	// machine was recorded.
@@ -160,7 +168,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -276,7 +284,9 @@ CREATE TABLE IF NOT EXISTS runs (
   network          TEXT NOT NULL DEFAULT '',
   timeout          TEXT NOT NULL DEFAULT '',
   bot              TEXT NOT NULL DEFAULT '',
-  env              TEXT NOT NULL DEFAULT '{}'
+  env              TEXT NOT NULL DEFAULT '{}',
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  cancel_actor     TEXT NOT NULL DEFAULT ''
 );
 -- runs_once is created after the column migrations below: an older database gains
 -- the occurrence column there, and the key has to be rebuilt to include it.
@@ -450,6 +460,8 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE runs ADD COLUMN cancel_actor TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
@@ -635,13 +647,13 @@ func (s *Store) RenameRepo(oldName, newName string) error {
 	return tx.Commit()
 }
 
-// CancelQueued retires one waiting run. Running work is not interrupted: the
-// runner holding the lease has already started, and the queue cannot stop a
-// process it does not own.
-func (s *Store) CancelQueued(id, repo string, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+// CancelQueued retires one waiting run and records who asked. Running work is not
+// interrupted here: see CancelRunning, which asks the runner to stop.
+func (s *Store) CancelQueued(id, repo, actor string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0,
+		cancel_requested = 0, cancel_actor = ?
 		WHERE id = ? AND repo = ? AND status = ?`,
-		StatusCanceled, now.Unix(), id, repo, StatusQueued)
+		StatusCanceled, now.Unix(), actor, id, repo, StatusQueued)
 	if err != nil {
 		return false, fmt.Errorf("runs: cancel %s: %w", id, err)
 	}
@@ -652,13 +664,33 @@ func (s *Store) CancelQueued(id, repo string, now time.Time) (bool, error) {
 	return n > 0, nil
 }
 
+// CancelRunning asks a running job to stop. The queue cannot kill a process it does
+// not own, so it marks the row and leaves the lease alone: the runner still holds
+// it, and a row that forgot its owner could not accept the attempt the runner is
+// about to report. The runner learns on its next heartbeat, stops the container, and
+// sends the partial attempt. RecordAttempt keeps the result canceled rather than
+// mapping the runner's exit code to failed.
+func (s *Store) CancelRunning(id, repo, actor string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE runs SET cancel_requested = 1, cancel_actor = ?
+		WHERE id = ? AND repo = ? AND status = ?`,
+		actor, id, repo, StatusRunning)
+	if err != nil {
+		return false, fmt.Errorf("runs: cancel running %s: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("runs: cancel running %s: %w", id, err)
+	}
+	return n > 0, nil
+}
+
 // Requeue puts a finished run back on the queue as another attempt. It is a
 // rerun of the same pinned job, not a new row: the unique index keeps one run per
 // (repo, ref, sha, workflow, job), and attempts already have their own logs and
 // attestations. Attempts is left alone so the cap still applies.
 func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
-		exit_code = -1, lease_owner = '', lease_until = 0
+		exit_code = -1, lease_owner = '', lease_until = 0, cancel_requested = 0, cancel_actor = ''
 		WHERE id = ? AND repo = ? AND status IN (?, ?, ?)`,
 		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled)
 	if err != nil {
@@ -1083,33 +1115,48 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 	return nil, nil
 }
 
-// Heartbeat extends a lease and appends output. It reports false when the lease is
-// gone, which tells the runner to stop working: another runner may already have
-// the job.
-// Heartbeat extends a lease. It carries no output: a log is not streamed, because
-// streaming would make the server the author of bytes the runner produced. The
-// runner uploads its log to the object store when the job ends.
-func (s *Store) Heartbeat(id, owner string, ttl time.Duration, now time.Time) (bool, error) {
+// Heartbeat extends a lease and reports a stop request. It carries no output: a log
+// is not streamed, because streaming would make the server the author of bytes the
+// runner produced; the runner uploads its log when the job ends. held=false means the
+// lease is gone, so the runner must stop: another runner may already have the job.
+// cancelBy names the account that asked the run to stop, empty when nobody has, so
+// the runner can say in the log why it is stopping.
+func (s *Store) Heartbeat(id, owner string, ttl time.Duration, now time.Time) (held bool, cancelBy string, err error) {
 	res, err := s.db.Exec(`UPDATE runs SET lease_until = ?
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
 		now.Add(ttl).Unix(), id, owner, StatusRunning)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, "", err
+	}
+	var requested int
+	var actor string
+	if err := s.db.QueryRow(`SELECT cancel_requested, cancel_actor FROM runs WHERE id = ?`, id).
+		Scan(&requested, &actor); err != nil {
+		return false, "", err
+	}
+	if requested == 0 {
+		return true, "", nil
+	}
+	return true, actor, nil
 }
 
 // Finish records the outcome. A runner whose lease was taken over cannot finish
-// the run; its result is reported as ignored.
+// the run; its result is reported as ignored. A run that was asked to stop keeps the
+// canceled status: the exit code describes how the process ended, not the decision a
+// maintainer made.
 func (s *Store) Finish(id, owner string, exit int, now time.Time) (bool, error) {
 	status := StatusSuccess
 	if exit != 0 {
 		status = StatusFailed
 	}
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?, lease_owner = ''
+	res, err := s.db.Exec(`UPDATE runs SET status = CASE WHEN cancel_requested = 1 THEN ? ELSE ? END,
+		exit_code = ?, finished = ?, lease_owner = ''
 		WHERE id = ? AND lease_owner = ? AND status = ?`,
-		status, exit, now.Unix(), id, owner, StatusRunning)
+		StatusCanceled, status, exit, now.Unix(), id, owner, StatusRunning)
 	if err != nil {
 		return false, err
 	}
@@ -1146,12 +1193,13 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA string
 	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
-	var attempts int
+	var attempts, cancelRequested int
 	err = tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
-		image, image_file, image_sha, status, lease_owner, attempts, secrets
+		image, image_file, image_sha, status, lease_owner, attempts, secrets, cancel_requested
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA,
-			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets)
+			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets,
+			&cancelRequested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("runs: no run %s", id)
 	}
@@ -1197,6 +1245,13 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	if storedErr == nil && !already {
 		return false, fmt.Errorf("runs: %s attempt %d already has a different record",
 			id, rec.Attempt)
+	}
+	// A stop request outlives the attempt: the runner's exit code says how the process
+	// ended, and the run's status says that a maintainer stopped it. Mapping the exit
+	// code here would turn a canceled run into a failed one, which is the wrong promise.
+	result := StatusOf(rec.Exit)
+	if cancelRequested != 0 {
+		result = StatusCanceled
 	}
 
 	if !already {
@@ -1274,7 +1329,7 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
 		runtime = ?
 		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)`,
-		StatusOf(rec.Exit), rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
+		result, rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
 		rec.ImageFile, rec.ImageSHA, rec.Runtime, id, rec.Attempt, owner,
 		StatusRunning, StatusQueued)
 	if err != nil {
@@ -1604,34 +1659,44 @@ func (s *Store) ArtifactOIDs() (map[string][]string, error) {
 }
 
 // RequeueExpired returns jobs whose runner went away to the queue. A job that
-// keeps dying is failed instead of cycling forever.
+// keeps dying is failed instead of cycling forever. A job that was asked to stop and
+// whose runner died first becomes canceled rather than leasable again: the decision
+// was made, and running it a second time would undo it.
 //
 // The owner is kept on a requeued row. The attempt may still be running, and if it
 // finishes before another runner takes the job, its record is the real result.
 // Keeping the name is what lets RecordAttempt and RecordLogSize tell that runner
 // apart from a stranger; Lease replaces it and increments attempts, which closes
 // the window for good.
-func (s *Store) RequeueExpired(now time.Time) (requeued, failed int, err error) {
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, lease_until = 0
+func (s *Store) RequeueExpired(now time.Time) (requeued, canceled, failed int, err error) {
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+		WHERE status = ? AND lease_until < ? AND cancel_requested = 1`,
+		StatusCanceled, now.Unix(), StatusRunning, now.Unix())
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	n, _ := res.RowsAffected()
+	stopped := int(n)
+	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_until = 0
 		WHERE status = ? AND lease_until < ? AND attempts < ?`,
 		StatusQueued, StatusRunning, now.Unix(), MaxAttempts)
 	if err != nil {
-		return 0, 0, err
+		return 0, stopped, 0, err
 	}
 	back, _ := res.RowsAffected()
 	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_owner = '', lease_until = 0, finished = ?
 		WHERE status = ? AND lease_until < ? AND attempts >= ?`,
 		StatusFailed, now.Unix(), StatusRunning, now.Unix(), MaxAttempts)
 	if err != nil {
-		return 0, 0, err
+		return int(back), stopped, 0, err
 	}
-	n, _ := res.RowsAffected()
+	n, _ = res.RowsAffected()
 	if back > 0 {
 		// A requeued job is work somebody can pick up right now, and the runner that
 		// died is not around to poll for it.
 		s.notify()
 	}
-	return int(back), int(n), nil
+	return int(back), stopped, int(n), nil
 }
 
 // Get returns one run.
@@ -1825,7 +1890,7 @@ func (s *Store) Held(id, owner string) (bool, error) {
 func scanRun(row scannable) (*Run, error) {
 	var r Run
 	var steps, artifacts, releaseArtifacts string
-	var tagAnnotated int
+	var tagAnnotated, cancelRequested int
 	var leaseUntil, created, started, finished int64
 	var env, secrets string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
@@ -1834,7 +1899,8 @@ func scanRun(row scannable) (*Run, error) {
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env, &r.HasLog); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
+		&cancelRequested, &r.CancelActor, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if env != "" {
@@ -1848,6 +1914,7 @@ func scanRun(row scannable) (*Run, error) {
 		}
 	}
 	r.TagAnnotated = tagAnnotated != 0
+	r.CancelRequested = cancelRequested != 0
 	if releaseArtifacts != "" {
 		if err := json.Unmarshal([]byte(releaseArtifacts), &r.ReleaseArtifacts); err != nil {
 			return nil, fmt.Errorf("runs: %s: bad release artifact list: %w", r.ID, err)

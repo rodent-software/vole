@@ -358,7 +358,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-a", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.Heartbeat("1", "runner-b", time.Minute, now); err != nil || ok {
+	if ok, _, err := s.Heartbeat("1", "runner-b", time.Minute, now); err != nil || ok {
 		t.Fatalf("a stranger extended the lease: ok=%v err=%v", ok, err)
 	}
 	if ok, err := s.Finish("1", "runner-b", 0, now); err != nil || ok {
@@ -367,7 +367,7 @@ func TestHeartbeatAndFinishNeedTheLease(t *testing.T) {
 	if ok, err := s.RecordLogSize("1", "runner-b", 1, 12, now); err != nil || ok {
 		t.Fatalf("a stranger recorded a log: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.Heartbeat("1", "runner-a", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
+	if ok, _, err := s.Heartbeat("1", "runner-a", time.Minute, now.Add(30*time.Second)); err != nil || !ok {
 		t.Fatalf("the owner could not heartbeat: ok=%v err=%v", ok, err)
 	}
 	if ok, err := s.Finish("1", "runner-a", 3, now.Add(time.Minute)); err != nil || !ok {
@@ -445,7 +445,7 @@ func TestLogsAreRecordedPerAttempt(t *testing.T) {
 		t.Fatalf("recording attempt 1: %v %v", ok, err)
 	}
 	// The runner dies; the job goes back and a second attempt runs.
-	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
+	if _, _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute)); err != nil {
@@ -503,11 +503,11 @@ func TestExpiredLeaseIsRequeued(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Before expiry nothing happens.
-	if back, failed, err := s.RequeueExpired(now.Add(30 * time.Second)); err != nil || back != 0 || failed != 0 {
-		t.Fatalf("requeued %d, failed %d, err %v", back, failed, err)
+	if back, stopped, failed, err := s.RequeueExpired(now.Add(30 * time.Second)); err != nil || back != 0 || failed != 0 {
+		t.Fatalf("requeued %d, stopped %d, failed %d, err %v", back, stopped, failed, err)
 	}
 	// After expiry the job is queued again.
-	if back, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil || back != 1 {
+	if back, _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil || back != 1 {
 		t.Fatalf("requeued %d, err %v", back, err)
 	}
 	again, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now.Add(2*time.Minute))
@@ -534,7 +534,7 @@ func TestRunThatKeepsDyingIsFailed(t *testing.T) {
 		if err != nil || leased == nil {
 			t.Fatalf("lease %d: %v %v", i, leased, err)
 		}
-		if _, _, err := s.RequeueExpired(at.Add(10 * time.Minute)); err != nil {
+		if _, _, _, err := s.RequeueExpired(at.Add(10 * time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -943,7 +943,7 @@ func TestCancelQueuedOnlyTouchesWaitingWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, err := s.CancelQueued("1", "demo", now)
+	ok, err := s.CancelQueued("1", "demo", "maintainer", now)
 	if err != nil || !ok {
 		t.Fatalf("cancel queued = %t, %v", ok, err)
 	}
@@ -951,16 +951,139 @@ func TestCancelQueuedOnlyTouchesWaitingWork(t *testing.T) {
 	if err != nil || got.Status != StatusCanceled || got.Finished.IsZero() {
 		t.Fatalf("canceled run = %+v, %v", got, err)
 	}
-	if ok, _ := s.CancelQueued("1", "demo", now); ok {
+	if got.CancelActor != "maintainer" || got.CancelRequested {
+		t.Fatalf("a queued cancel = %+v, want the account and no stop request", got)
+	}
+	if ok, _ := s.CancelQueued("1", "demo", "maintainer", now); ok {
 		t.Fatal("a canceled run was canceled twice")
 	}
-	if ok, _ := s.CancelQueued("2", "demo", now); ok {
+	if ok, _ := s.CancelQueued("2", "demo", "maintainer", now); ok {
 		t.Fatal("a running run was canceled")
 	}
 
 	labels, err := s.Labels("1")
 	if err != nil || strings.Join(labels, ",") != "amd64,linux" {
 		t.Fatalf("labels = %v, %v", labels, err)
+	}
+}
+
+// A running run is not retired by the click: the runner holds the lease and the
+// queue cannot kill a process it does not own. The request is a marker the runner
+// sees on its next heartbeat, and the attempt it reports keeps the canceled status.
+func TestCancelRunningAsksTheRunnerToStop(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner-a")
+
+	ok, err := s.CancelRunning(leased.ID, "demo", "maintainer", now)
+	if err != nil || !ok {
+		t.Fatalf("cancel running = %t, %v", ok, err)
+	}
+	run, err := s.Get(leased.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != StatusRunning || run.LeaseOwner != "runner-a" {
+		t.Fatalf("the click took the lease away: %+v", run)
+	}
+	if !run.CancelRequested || run.CancelActor != "maintainer" {
+		t.Fatalf("stop request = %+v, want the marker and the account", run)
+	}
+
+	// The runner asks whether it still holds the job; the same reply says somebody
+	// asked it to stop.
+	held, cancelBy, err := s.Heartbeat(leased.ID, "runner-a", time.Minute, now.Add(time.Second))
+	if err != nil || !held || cancelBy != "maintainer" {
+		t.Fatalf("heartbeat = held %t, cancel by %q, %v", held, cancelBy, err)
+	}
+
+	// The attempt is stored, partial log and step timings included, and the exit code
+	// the runner reports does not turn the run into a failure.
+	rec := recordFor(leased, "runner-a", 1, now.Add(2*time.Second))
+	if ok, err := s.RecordAttempt(leased.ID, "runner-a", rec, now.Add(2*time.Second)); err != nil || !ok {
+		t.Fatalf("recording the stopped attempt = %t, %v", ok, err)
+	}
+	run, err = s.Get(leased.ID)
+	if err != nil || run.Status != StatusCanceled || !run.CancelRequested || run.CancelActor != "maintainer" {
+		t.Fatalf("stopped run = %+v, %v", run, err)
+	}
+	if stored, err := s.Attempt(leased.ID, rec.Attempt); err != nil || stored == nil || stored.Exit != 1 {
+		t.Fatalf("the stopped attempt was not kept: %+v, %v", stored, err)
+	}
+	if held, _, err := s.Heartbeat(leased.ID, "runner-a", time.Minute, now.Add(3*time.Second)); err != nil || held {
+		t.Fatalf("a finished run still held its lease: %t, %v", held, err)
+	}
+}
+
+// Finish is the simpler path a caller may use instead of a record, and it makes the
+// same promise: the decision to stop outranks the exit code.
+func TestFinishKeepsAStoppedRunCanceled(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner-a")
+
+	if ok, err := s.CancelRunning(leased.ID, "demo", "maintainer", now); err != nil || !ok {
+		t.Fatalf("cancel running = %t, %v", ok, err)
+	}
+	if ok, err := s.Finish(leased.ID, "runner-a", 1, now.Add(time.Second)); err != nil || !ok {
+		t.Fatalf("finish = %t, %v", ok, err)
+	}
+	run, err := s.Get(leased.ID)
+	if err != nil || run.Status != StatusCanceled || run.ExitCode != 1 {
+		t.Fatalf("finished run = %+v, %v", run, err)
+	}
+}
+
+// A runner that dies after the stop request never reports, so the expiry sweep is
+// what answers the request. The run becomes canceled rather than leasable again.
+func TestAStopRequestOutlivesItsRunner(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner-a")
+
+	if ok, err := s.CancelRunning(leased.ID, "demo", "maintainer", now); err != nil || !ok {
+		t.Fatalf("cancel running = %t, %v", ok, err)
+	}
+	// Before the lease expires the runner may still report, so the request waits.
+	if back, stopped, failed, err := s.RequeueExpired(now.Add(30 * time.Second)); err != nil || back != 0 || stopped != 0 || failed != 0 {
+		t.Fatalf("requeued %d, stopped %d, failed %d, %v", back, stopped, failed, err)
+	}
+	back, stopped, failed, err := s.RequeueExpired(now.Add(2 * time.Minute))
+	if err != nil || back != 0 || stopped != 1 || failed != 0 {
+		t.Fatalf("requeued %d, stopped %d, failed %d, %v", back, stopped, failed, err)
+	}
+	run, err := s.Get(leased.ID)
+	if err != nil || run.Status != StatusCanceled || run.CancelActor != "maintainer" {
+		t.Fatalf("run after the sweep = %+v, %v", run, err)
+	}
+	if again, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute}, now.Add(2*time.Minute)); err != nil || again != nil {
+		t.Fatalf("a canceled run was leased again: %+v, %v", again, err)
+	}
+}
+
+// A rerun is a new decision: the stop request from the old attempt does not follow it.
+func TestRequeueClearsAStopRequest(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner-a")
+
+	if ok, err := s.CancelRunning(leased.ID, "demo", "maintainer", now); err != nil || !ok {
+		t.Fatalf("cancel running = %t, %v", ok, err)
+	}
+	rec := recordFor(leased, "runner-a", 1, now.Add(time.Second))
+	if ok, err := s.RecordAttempt(leased.ID, "runner-a", rec, now.Add(time.Second)); err != nil || !ok {
+		t.Fatalf("record = %t, %v", ok, err)
+	}
+	if ok, err := s.Requeue(leased.ID, "demo", now.Add(2*time.Second)); err != nil || !ok {
+		t.Fatalf("requeue = %t, %v", ok, err)
+	}
+	run, err := s.Get(leased.ID)
+	if err != nil || run.Status != StatusQueued || run.CancelRequested || run.CancelActor != "" {
+		t.Fatalf("requeued run = %+v, %v", run, err)
 	}
 }
 
@@ -1019,7 +1142,7 @@ func TestLateLogChunkSurvivesARequeue(t *testing.T) {
 	if ok, err := s.RecordLogSize("1", "runner-a", 1, 100, now); err != nil || !ok {
 		t.Fatalf("recording attempt 1: %v %v", ok, err)
 	}
-	if _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
+	if _, _, _, err := s.RequeueExpired(now.Add(2 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 

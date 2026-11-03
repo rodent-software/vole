@@ -66,9 +66,12 @@ func (s *runnerSession) resolveImage(job *runnerJob, box runnerBox, log io.Write
 	ctx, cancel := context.WithTimeout(context.Background(), imageBuildTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, box.Runtime, args...)
-	code, lost := s.runCommand(ctx, cmd, job.ID, lease, nil, log)
+	code, lost, canceled := s.runCommand(ctx, cmd, job.ID, lease, nil, log)
 	if lost {
 		return "", errLeaseLost
+	}
+	if canceled {
+		return "", errCanceled
 	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return "", fmt.Errorf("building image-file %q timed out after %s", job.ImageFile, imageBuildTimeout)

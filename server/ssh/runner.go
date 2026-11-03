@@ -243,6 +243,10 @@ type runnerReply struct {
 	Repos []string `json:"repos,omitempty"`
 	// LogSize is how much of the log the server has after a log chunk.
 	LogSize int64 `json:"log_size,omitempty"`
+	// Cancel names the account that asked this running job to stop. It rides the
+	// heartbeat reply, so stopping a run needs no new traffic and a runner too old to
+	// know the field ignores it. Empty means nobody has asked.
+	Cancel string `json:"cancel,omitempty"`
 }
 
 // serveRunner answers one runner session until it disconnects.
@@ -437,14 +441,17 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 
 		case "heartbeat":
 			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
-			// here too, so a long build does not make its runner look gone.
+			// here too, so a long build does not make its runner look gone. A stop request
+			// rides the same reply rather than a new message: the runner already asks this
+			// question every few seconds, and a runner that does not know the field keeps
+			// working exactly as before.
 			_ = cfg.Runs.TouchSession(sessionID, user, nil, time.Now().UTC())
-			ok, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
+			held, cancelBy, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
 				continue
 			}
-			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: ok})
+			_ = enc.Encode(runnerReply{Op: "heartbeat", OK: held, Cancel: cancelBy})
 
 		case "finish":
 			// The result arrives here, not on the metadata branch. The record is

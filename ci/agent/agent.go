@@ -48,6 +48,10 @@ const leaseWait = 25 * time.Second
 // preparing its environment. There is nothing to report in that case.
 var errLeaseLost = errors.New("lease lost")
 
+// errCanceled means a maintainer asked this run to stop. The attempt is still worth
+// reporting: a canceled run has a story, and the partial log and step timings are it.
+var errCanceled = errors.New("run canceled")
+
 type runnerStep struct {
 	Name    string `json:"name"`
 	Run     string `json:"run"`
@@ -202,6 +206,10 @@ type runnerReply struct {
 	Repos []string `json:"repos,omitempty"`
 	// LogSize is how much of the log the server has after a log chunk.
 	LogSize int64 `json:"log_size,omitempty"`
+	// Cancel names the account that asked this run to stop. It rides the heartbeat
+	// reply: empty means keep going, and a server that does not send it is one this
+	// runner keeps working against, exactly as before.
+	Cancel string `json:"cancel,omitempty"`
 }
 
 // Options configure one runner process.
@@ -614,6 +622,12 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while building %s; stopping\n", job.Image)
 			return
 		}
+		if errors.Is(err, errCanceled) {
+			// The build was stopped on a heartbeat, and the log already says why. The
+			// attempt still has a story: report it with the work that did happen.
+			s.finish(remote, co, job, log, 1, nil, nil, nil, box)
+			return
+		}
 		fail("%s", err)
 		return
 	}
@@ -732,14 +746,14 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
 		own, _ := time.ParseDuration(step.Timeout)
 		limit := ci.StepLimit(ci.BudgetLeft(deadline, time.Now()), own)
-		code, lost := 0, false
+		code, lost, canceled := 0, false, false
 		if limit <= 0 {
 			// The budget is spent, so the step must not start. Reporting it as a failed
 			// step keeps the record the same shape as any other failure.
 			fmt.Fprintf(log, "\nthe job's %s budget ran out before this step\n", job.Timeout)
 			code = 1
 		} else {
-			code, lost = s.execStep(job.ID, sandbox, step, limit, lease, log)
+			code, lost, canceled = s.execStep(job.ID, sandbox, step, limit, lease, log)
 		}
 		// The mask holds back a few bytes so a value split across writes is caught;
 		// flushing here keeps this step's byte range its own.
@@ -751,6 +765,16 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		if lost {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while running %q; stopping\n", step.Name)
 			return // no finish: the queue already gave it to somebody else
+		}
+		if canceled {
+			// The heartbeat said a maintainer asked the run to stop, and runCommand
+			// already wrote the line to the log. Keep the partial attempt: the log and
+			// the timings are what a reader asks for first after "what had it done".
+			steps = append(steps, result)
+			sandbox.Stop()
+			sandbox = nil
+			s.finish(remote, co, job, log, code, steps, nil, nil, box)
+			return
 		}
 		if code != 0 {
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
@@ -1149,37 +1173,42 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 }
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
-// code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, limit time.Duration, lease time.Duration, out io.Writer) (int, bool) {
+// code, whether the lease was lost, and whether a maintainer asked the run to stop.
+func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, limit time.Duration, lease time.Duration, out io.Writer) (int, bool, bool) {
 	// limit is already resolved: the step's own timeout, or what is left of the job's
 	// budget. The caller never passes zero.
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	cmd := sandbox.Exec(ctx, step.Run)
-	code, lost := s.runCommand(ctx, cmd, runID, lease, sandbox.Stop, out)
+	code, lost, canceled := s.runCommand(ctx, cmd, runID, lease, sandbox.Stop, out)
+	if canceled {
+		return code, false, true
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		// The heartbeat will have extended the lease this far; report the timeout as
 		// a failure rather than leaving the job hanging.
 		// What is left of a budget is rarely a round number; a reader wants the promise,
 		// not the microseconds the bookkeeping cost.
 		fmt.Fprintf(out, "\nstep timed out after %s\n", limit.Round(time.Millisecond))
-		return 1, lost
+		return 1, lost, false
 	}
-	return code, lost
+	return code, lost, false
 }
 
 // runCommand starts one host-side command and heartbeats while it runs. It is used
 // for docker exec and for building a custom image; onTimeout is what closes the
-// sandbox when the command runs out of time.
-func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func(), out io.Writer) (int, bool) {
+// sandbox when the command runs out of time. A stop request from the server rides a
+// heartbeat, so the command is killed the same way a timeout kills it; the difference
+// is that the caller reports the partial attempt instead of a failure.
+func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func(), out io.Writer) (code int, lost bool, canceled bool) {
 	// Own process group: a command that spawns children must not outlive its timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = out, out
 
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(out, "cannot start: %v\n", err)
-		return 1, false
+		return 1, false, false
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -1191,33 +1220,41 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 
+	stop := func() {
+		if onTimeout != nil {
+			onTimeout()
+		}
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		// Wait for the copy goroutines before the caller closes the log.
+		<-done
+	}
+
 	for {
 		select {
 		case err := <-done:
 			if err == nil {
-				return 0, false
+				return 0, false, false
 			}
 			var ee *exec.ExitError
 			if errors.As(err, &ee) {
-				return ee.ExitCode(), false
+				return ee.ExitCode(), false, false
 			}
 			fmt.Fprintf(out, "\n%v\n", err)
-			return 1, false
+			return 1, false, false
 		case <-ctx.Done():
-			if onTimeout != nil {
-				onTimeout()
-			}
-			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			}
-			// Wait for the copy goroutines before the caller closes the log.
-			<-done
-			return 1, false
+			stop()
+			return 1, false, false
 		case <-tick.C:
-			// The lease is the only thing a heartbeat carries.
 			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
 			if err != nil || !rep.OK {
-				return 1, true
+				return 1, true, false
+			}
+			if rep.Cancel != "" {
+				fmt.Fprintf(out, "\nthe run was canceled by %s; stopping\n", rep.Cancel)
+				stop()
+				return 1, false, true
 			}
 		}
 	}

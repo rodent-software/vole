@@ -127,3 +127,68 @@ jobs:
 		t.Fatalf("cancel without CSRF = %d, want 403", resp.StatusCode)
 	}
 }
+
+// A running run is stopped from the page by asking its runner. The page says who
+// asked while the runner is still working, and says the run was stopped rather than
+// failed once the attempt comes back.
+func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	const id = "01M5R8XR12EZ5WYJDM0F1928D2"
+	now := time.Now().UTC()
+	run := runs.Run{
+		ID: id, Repo: f.repo, Ref: "refs/heads/main", Branch: "main",
+		SHA: strings.Repeat("a", 40), Workflow: ".vole/workflows/ci.yaml",
+		WorkflowSHA: strings.Repeat("b", 40), StepsSHA: strings.Repeat("c", 40),
+		Job: "test", Status: runs.StatusQueued, Created: now,
+		Steps: []runs.Step{{Name: "build", Run: "go build ./...", Timeout: "1m0s"}},
+	}
+	if _, err := f.srv.Runs.Enqueue(run, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := f.srv.Runs.Lease(runs.LeaseRequest{
+		Owner: f.ownerID, Repos: []string{f.repo}, TTL: time.Hour,
+	}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease = %+v, %v", leased, err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Stop running run") {
+		t.Fatalf("running run page = %d:\n%s", resp.StatusCode, body)
+	}
+
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+id+"/cancel", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != 303 {
+		t.Fatalf("stop running run = %d", resp.StatusCode)
+	}
+	got, err := f.srv.Runs.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusRunning || !got.CancelRequested || got.CancelActor != f.ownerID {
+		t.Fatalf("run after the request = %+v", got)
+	}
+
+	// The page says the stop is on its way, and does not offer the button again.
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Stopping") ||
+		!strings.Contains(body, f.ownerID) || strings.Contains(body, "Stop running run") {
+		t.Fatalf("page while stopping = %d:\n%s", resp.StatusCode, body)
+	}
+
+	// The runner stops and reports. The exit code is nonzero because the process was
+	// killed, and the page still says the run was canceled rather than failed.
+	if ok, err := f.srv.Runs.Finish(id, f.ownerID, 1, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("finish = %t, %v", ok, err)
+	}
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "canceled") ||
+		!strings.Contains(body, "Stopped while running") || !strings.Contains(body, f.ownerID) {
+		t.Fatalf("page after the stop = %d:\n%s", resp.StatusCode, body)
+	}
+}

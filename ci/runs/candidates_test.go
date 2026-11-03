@@ -82,7 +82,7 @@ func TestHasPendingTracksQueuedWork(t *testing.T) {
 	if pending, err := s.HasPending("demo", r.SHA); err != nil || !pending {
 		t.Fatalf("HasPending = %t, %v; want true", pending, err)
 	}
-	if ok, err := s.CancelQueued(r.ID, "demo", now); err != nil || !ok {
+	if ok, err := s.CancelQueued(r.ID, "demo", "maintainer", now); err != nil || !ok {
 		t.Fatalf("cancel = %t, %v", ok, err)
 	}
 	if pending, err := s.HasPending("demo", r.SHA); err != nil || pending {

@@ -456,14 +456,14 @@ func (s *Server) watchLeases(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			back, failed, err := s.Runs.RequeueExpired(time.Now().UTC())
+			back, stopped, failed, err := s.Runs.RequeueExpired(time.Now().UTC())
 			if err != nil {
 				s.Log.Warn("ci: cannot requeue expired leases", "err", err)
 				continue
 			}
-			if back > 0 || failed > 0 {
-				s.Log.Warn(fmt.Sprintf("ci: %d job(s) returned to the queue, %d failed after %d attempts",
-					back, failed, runs.MaxAttempts))
+			if back > 0 || stopped > 0 || failed > 0 {
+				s.Log.Warn(fmt.Sprintf("ci: %d job(s) returned to the queue, %d canceled while stopped, %d failed after %d attempts",
+					back, stopped, failed, runs.MaxAttempts))
 			}
 			// A run whose runner disappeared never sends a finish, so the key it was
 			// given is ended by its expiry. Sweeping here keeps the rows bounded and

@@ -1,7 +1,9 @@
 package web
 
-// CI actions on one run: cancel a queued job, or enqueue the same pinned job
-// again. A running job is not interrupted; the queue does not own the process.
+// CI actions on one run: cancel it while it waits, ask a running job to stop, or
+// enqueue the same pinned job again. A running job is stopped by its runner at the
+// next heartbeat; the queue cannot kill a process it does not own, but it can say
+// that a maintainer asked.
 
 import (
 	"net/http"
@@ -38,13 +40,28 @@ func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	canceled, err := w.Runs.CancelQueued(run.ID, m.Name, time.Now().UTC())
+	now := time.Now().UTC()
+	var canceled bool
+	var err error
+	switch run.Status {
+	case runs.StatusQueued:
+		// Waiting work is retired outright: no runner has it, so nothing needs to be
+		// asked to stop.
+		canceled, err = w.Runs.CancelQueued(run.ID, m.Name, accountID, now)
+	case runs.StatusRunning:
+		// The runner holds the lease and learns about this on its next heartbeat. The
+		// run is not canceled yet: it becomes canceled when the attempt comes back.
+		canceled, err = w.Runs.CancelRunning(run.ID, m.Name, accountID, now)
+	default:
+		http.Error(rw, "only a queued or running run can be canceled", http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		w.serverError(rw, r, "cannot cancel the run: "+err.Error())
 		return
 	}
 	if !canceled {
-		http.Error(rw, "only a queued run can be canceled", http.StatusBadRequest)
+		http.Error(rw, "this run has already finished; nothing was canceled", http.StatusBadRequest)
 		return
 	}
 	w.audit("web.run.cancel", accountID, m.Name, run.ID)

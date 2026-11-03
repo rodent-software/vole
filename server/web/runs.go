@@ -147,6 +147,12 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 			status, label := "success", "ok"
 			if step.Exit != 0 {
 				status, label = "failed", fmt.Sprintf("exit %d", step.Exit)
+				if run.Status == runs.StatusCanceled {
+					// A stop request kills the step that was running. Calling that a failed
+					// step would blame the workflow for a decision a maintainer made, so the
+					// row says the step was stopped.
+					status, label = "canceled", "stopped"
+				}
 			}
 			v := runStepView{
 				Number: i + 1, Name: step.Name, Status: status,
@@ -311,7 +317,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Signer:      signer,
 		Counts:      counts,
 		CountsWhy:   countsWhy,
-		CanCancel:   canManage && run.Status == runs.StatusQueued,
+		CanCancel:   canManage && (run.Status == runs.StatusQueued || (run.Status == runs.StatusRunning && !run.CancelRequested)),
 		CanRerun:    canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
 	}, 0)
 }

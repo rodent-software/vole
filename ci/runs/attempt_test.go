@@ -104,7 +104,7 @@ func TestRecordAttemptAcceptsALateFinishBeforeAnotherLease(t *testing.T) {
 	s := newStore(t)
 	leased := leasedRun(t, s, "demo", "runner-a")
 	at := time.Now().UTC().Add(2 * time.Minute)
-	if back, _, err := s.RequeueExpired(at); err != nil || back != 1 {
+	if back, _, _, err := s.RequeueExpired(at); err != nil || back != 1 {
 		t.Fatalf("requeued %d, err %v", back, err)
 	}
 	rec := recordFor(leased, "runner-a", 0, at)
@@ -131,7 +131,7 @@ func TestRecordAttemptRefusesALateFinishAfterAnotherLease(t *testing.T) {
 	s := newStore(t)
 	leased := leasedRun(t, s, "demo", "runner-a")
 	at := time.Now().UTC().Add(2 * time.Minute)
-	if _, _, err := s.RequeueExpired(at); err != nil {
+	if _, _, _, err := s.RequeueExpired(at); err != nil {
 		t.Fatal(err)
 	}
 	again, err := s.Lease(LeaseRequest{Owner: "runner-b", Repos: []string{"demo"}, TTL: time.Minute}, at)
@@ -158,7 +158,7 @@ func TestRecordAttemptRefusesALateFinishFromAStranger(t *testing.T) {
 	s := newStore(t)
 	leased := leasedRun(t, s, "demo", "runner-a")
 	at := time.Now().UTC().Add(2 * time.Minute)
-	if _, _, err := s.RequeueExpired(at); err != nil {
+	if _, _, _, err := s.RequeueExpired(at); err != nil {
 		t.Fatal(err)
 	}
 	rec := recordFor(leased, "runner-b", 0, at)

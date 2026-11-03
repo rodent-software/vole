@@ -19,7 +19,7 @@
   <div class="page-head-actions">
     {{if .CanCancel}}<form class="inline" method="post" action="/r/{{.Name}}/runs/{{.Run.ID}}/cancel">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="warn">{{icon "circle-x"}}Cancel queued run</button>
+      <button type="submit" class="warn">{{icon "circle-x"}}{{if eq .Run.Status "running"}}Stop running run{{else}}Cancel queued run{{end}}</button>
     </form>{{end}}
     {{if .CanRerun}}<form class="inline" method="post" action="/r/{{.Name}}/runs/{{.Run.ID}}/rerun">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -57,6 +57,11 @@
   </div>
 </div>
 
+{{if eq .Run.Status "canceled"}}
+<p class="muted">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}.</p>
+{{else if and (eq .Run.Status "running") .Run.CancelRequested}}
+<p class="muted">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat.</p>
+{{end}}
 {{if .Run.Bot}}<p class="muted">acted as <strong>{{.Run.Bot}}</strong> with a credential for this run</p>{{end}}
 {{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}{{if .Run.Image}} · in {{if .Run.ImageFile}}image-file <code>{{.Run.ImageFile}}</code> ({{short .Run.ImageSHA}}){{else}}<code>{{.Run.Image}}</code>{{end}} via {{.Run.Runtime}}{{end}}{{if .Run.Network}} · {{if eq .Run.Network "none"}}no network{{else}}network {{.Run.Network}}{{end}}{{end}}</p>{{end}}
 {{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong> · the instance accepted this result from that account's runner connection, and logged it</p>{{end}}
