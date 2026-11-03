@@ -1,11 +1,15 @@
 ---
 title: "Remove the merge confetti and canvas-confetti"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8032d15aa32facad8f21fad931187520ee81c02b
 head_ref: contrib/keenan/remove-merge-confetti
 created: 2026-11-03T18:47:21Z
+merged_base: ac541b268df7626894acdb3405a886a0f0d7cc4a
+merged_head: 8032d15aa32facad8f21fad931187520ee81c02b
+merged_by: keenan
+merged_at: 2026-11-03T18:48:50Z
 ---
 ## Why
 
