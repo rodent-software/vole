@@ -110,7 +110,7 @@ vole admin account revoke-admin <name>
 vole admin account show <name>
 vole admin account list
 vole admin account backup <path>
-vole whoami [--remote <name>]
+vole whoami [--remote <name>] [--role]
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
@@ -124,6 +124,12 @@ host, so it is local-only.
 The account name is the only identifier an account has. It cannot be changed: it
 is the folder a `contribute` account's branches live under, so it is fixed at
 creation and never reissued.
+
+`vole whoami` prints the account name. With `--role` it prints the effective role
+on the repository named by the remote: the repository's default and per-account
+rules, with the account's instance-wide role applied where the repository is
+public. A private repository the account cannot read is reported as not found,
+the same as a fetch.
 
 ### Repositories
 

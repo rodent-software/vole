@@ -453,10 +453,17 @@ func (f *fixture) get(path string) (int, string) {
 // a developer's own identity cannot change what a test sees.
 func (f *fixture) cli(dir string, args ...string) (string, string, error) {
 	f.t.Helper()
+	return f.cliWithKey(f.keyPath, dir, args...)
+}
+
+// cliWithKey is cli for another account. The key is what the instance resolves,
+// so a test can ask a different role the same question.
+func (f *fixture) cliWithKey(key, dir string, args ...string) (string, string, error) {
+	f.t.Helper()
 	cmd := exec.Command(binPath, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"GIT_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_SSH_COMMAND=ssh -i "+key+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"USER=keenan")
 	var out, errb bytes.Buffer
@@ -1128,6 +1135,62 @@ func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
 	// The typed name is gone: a name you can type is a name you can get wrong.
 	if _, errs, err := f.cli(clone, "issue", "new", "--title", "x", "--author", "wilbur"); err == nil {
 		t.Fatalf("--author is still accepted: %s", errs)
+	}
+}
+
+// TestWhoAmIRoleAnswersFromTheInstance checks the explicit role query. The role
+// is per repository, so the answer comes from the ACL behind the remote, not from
+// the account's instance role alone. A private repository the key cannot read
+// gives the same answer as a clone: not found.
+func TestWhoAmIRoleAnswersFromTheInstance(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	work := workRepo(t, map[string]string{"readme.md": "hi\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %s", errs)
+	}
+
+	out, errs, err := f.cli(clone, "whoami", "--role")
+	if err != nil {
+		t.Fatalf("whoami --role: %v\n%s", err, errs)
+	}
+	if got := strings.TrimSpace(out); got != "admin" {
+		t.Fatalf("whoami --role = %q, want admin for the repository owner", got)
+	}
+
+	writerKey := f.addWriter(t)
+	out, errs, err = f.cliWithKey(writerKey, clone, "whoami", "--role")
+	if err != nil {
+		t.Fatalf("writer whoami --role: %v\n%s", err, errs)
+	}
+	if got := strings.TrimSpace(out); got != "maintain" {
+		t.Fatalf("writer whoami --role = %q, want maintain", got)
+	}
+
+	// A stranger on a private repository learns nothing about it, just like a
+	// fetch that the read rule refuses.
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_stranger"))
+	if _, err := f.srv.Identity.Create("stranger", pub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.cliWithKey(priv, clone, "whoami", "--role"); err == nil {
+		t.Fatalf("a stranger read a private repository's role: %s", errs)
+	} else if !strings.Contains(errs, "not found") {
+		t.Fatalf("the refusal does not hide the private repository: %s", errs)
+	}
+
+	// Published, the repository's default role is the account's role.
+	f.publish(f.repo)
+	out, errs, err = f.cliWithKey(priv, clone, "whoami", "--role")
+	if err != nil {
+		t.Fatalf("stranger whoami --role on a public repository: %v\n%s", err, errs)
+	}
+	if got := strings.TrimSpace(out); got != "read" {
+		t.Fatalf("stranger whoami --role = %q, want read after publishing", got)
 	}
 }
 

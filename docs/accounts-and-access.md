@@ -217,6 +217,12 @@ To see which account the current remote's key belongs to:
 vole whoami
 ```
 
+To see the role that account holds on the repository named by the remote:
+
+```sh
+vole whoami --role
+```
+
 ## Remote administration
 
 By default, server management commands run on the host. To use them from another

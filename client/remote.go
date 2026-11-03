@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	voleid "github.com/rodent-software/vole/core/id"
+	"github.com/rodent-software/vole/core/role"
 )
 
 // HostKeys is how this process verifies the SSH host key of the instance it talks
@@ -248,6 +249,33 @@ func AskIdentity(gitDir, remote string) (*Actor, error) {
 		a.URL = strings.TrimRight(f[1], "/")
 	}
 	return a, nil
+}
+
+// AskRole asks the instance for the effective role the key holds on the
+// repository named by remote. The default whoami answer stays the account name
+// alone; this is the explicit query for the role that decides where the account
+// may push and whether it may approve.
+func AskRole(gitDir, remote string) (role.Role, error) {
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return role.None, err
+	}
+	if RepoNameFromPath(path) == "" {
+		return role.None, fmt.Errorf("%s does not name a repository", remote)
+	}
+	out, err := RunSSH(host, port, "vole-whoami "+quoteSSHArg(path))
+	if err != nil {
+		return role.None, err
+	}
+	fields := strings.Split(strings.TrimSpace(out), "\t")
+	if len(fields) < 3 {
+		return role.None, fmt.Errorf("whoami: the instance did not answer with a role; it may be older than this client")
+	}
+	r, err := role.Parse(fields[2])
+	if err != nil {
+		return role.None, fmt.Errorf("whoami: %w", err)
+	}
+	return r, nil
 }
 
 // ResolveActor asks the instance who the pushing key is, falling back to the name

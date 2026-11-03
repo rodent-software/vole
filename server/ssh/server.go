@@ -411,7 +411,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	if credErr != nil {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
-	if cred != nil && !(len(argv) == 1 && argv[0] == "vole-whoami") &&
+	if cred != nil && !(len(argv) >= 1 && argv[0] == "vole-whoami" && len(argv) <= 2) &&
 		!(len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack")) {
 		refuse("a job credential may only push, fetch, and ask who it is")
 		return
@@ -517,10 +517,24 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	// not exist. The second field is where a browser reads this instance, empty
 	// when the operator has not set public_url — the caller that asks "who am I"
 	// is usually the same one that wants to print a link to what it just wrote.
-	if len(argv) == 1 && argv[0] == "vole-whoami" {
+	// With a repository it also answers the effective role there, which is the
+	// question `vole whoami --role` asks.
+	if len(argv) >= 1 && argv[0] == "vole-whoami" && len(argv) <= 2 {
+		repoArg := ""
+		if len(argv) == 2 {
+			name, ok := repoName(argv[1])
+			if !ok {
+				refuse("invalid repository path")
+				return
+			}
+			if cred != nil && cred.Repo != name {
+				refuse("this job's credential is for %q, not %q", cred.Repo, name)
+				return
+			}
+			repoArg = argv[1]
+		}
 		req.Reply(true, nil)
-		fmt.Fprintf(ch, "%s\t%s\n", user, s.cfg.PublicURL)
-		exit(ch, 0)
+		exit(ch, s.serveWhoAmI(ch, user, repoArg))
 		return
 	}
 	if len(argv) != 2 {

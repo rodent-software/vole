@@ -81,7 +81,7 @@ Usage:
   vole secret list <repository>
   vole secret get|set|rm <repository> <name>
   vole pages deploy|status|unpublish [--branch <name>]
-  vole whoami [--remote <name>]
+  vole whoami [--remote <name>] [--role]
   vole runner --remote ssh://git@host:port
   vole run cancel <id> [--remote <name|url>]
   vole run rerun <id> [--remote <name|url>]

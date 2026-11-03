@@ -23,6 +23,8 @@ git remote -v
 - `vole whoami` must print the account your SSH key resolves to. If it fails,
   do not fall back to a name from `git config`; ask for credentials or the
   correct instance.
+- `vole whoami --role` prints your effective role on the repository named by
+  `origin`; use it before choosing a branch.
 - Private repositories return `404` to anonymous web visitors. The CLI is the
   write surface; the browser may have passkey login disabled.
 

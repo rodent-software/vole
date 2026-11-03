@@ -109,11 +109,13 @@ git clone ssh://git@127.0.0.1:2222/demo.git     # read and write, using your key
 git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
 ```
 
-To check which account your key belongs to:
+To check which account your key belongs to, and the role it holds on this
+repository:
 
 ```sh
 cd demo
 vole whoami
+vole whoami --role
 ```
 
 Try creating an issue:
