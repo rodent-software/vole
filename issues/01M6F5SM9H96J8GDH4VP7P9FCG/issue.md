@@ -1,6 +1,6 @@
 ---
 title: "P2: A job can declare the network it needs"
-state: open
+state: closed
 author: keenan
 created: 2026-11-02T22:24:05Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Let a job declare the network it needs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0b9b10f693fcd7bd28554cf96fa592422739e3d5
@@ -8,6 +8,10 @@ head_ref: 01M6F5SM9H96J8GDH4VP7P9FCG-job-network
 closes:
   - 01M6F5SM9H96J8GDH4VP7P9FCG
 created: 2026-11-02T22:25:38Z
+merged_base: 390e3404503477342ae434ef92e9ceb2729b7218
+merged_head: 2bc0ae74b95c20066d4e1f8edd2446297277e458
+merged_by: keenan
+merged_at: 2026-11-03T00:26:29Z
 ---
 ## What
 
