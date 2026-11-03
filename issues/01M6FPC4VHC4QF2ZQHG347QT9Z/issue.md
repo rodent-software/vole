@@ -1,6 +1,6 @@
 ---
 title: "P2: The CLI and the browser offer the same account the same actions"
-state: open
+state: closed
 author: keenan
 created: 2026-11-03T03:13:49Z
 labels:
