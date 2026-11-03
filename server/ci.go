@@ -220,6 +220,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Env:                 job.Env,
 				Network:             job.Network,
 				Timeout:             durationText(job.Timeout),
+				Bot:                 job.Bot,
 				ReleaseArtifacts:    releasePaths(job),
 				PagesPath:           site,
 				Created:             time.Now().UTC(),
@@ -463,6 +464,14 @@ func (s *Server) watchLeases(ctx context.Context) {
 			if back > 0 || failed > 0 {
 				s.Log.Warn(fmt.Sprintf("ci: %d job(s) returned to the queue, %d failed after %d attempts",
 					back, failed, runs.MaxAttempts))
+			}
+			// A run whose runner disappeared never sends a finish, so the key it was
+			// given is ended by its expiry. Sweeping here keeps the rows bounded and
+			// means a credential that is refused is not still sitting in the table.
+			if dropped, err := s.Runs.ExpiredCredentials(time.Now().UTC()); err != nil {
+				s.Log.Warn("ci: cannot sweep expired run credentials", "err", err)
+			} else if dropped > 0 {
+				s.Log.Info("ci: swept expired run credentials", "credentials", dropped)
 			}
 			// Presence is not history: a runner that was killed leaves a row nothing
 			// will ever refresh, so it is forgotten rather than shown as connected.

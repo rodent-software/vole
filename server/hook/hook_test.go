@@ -105,6 +105,20 @@ func (f *fixture) runWith(cfg Config, ref string) (int, string) {
 	return PreReceive(cfg), out.String()
 }
 
+// runFrom is a push that starts at an existing metadata commit, which is what a job's
+// write looks like: the branch is already there and the push adds to it.
+func (f *fixture) runFrom(cfg Config, old, ref string) (int, string) {
+	f.t.Helper()
+	cfg.RepoDir = f.m.Dir
+	if cfg.UsersDB == "" {
+		cfg.UsersDB = f.usersDB
+	}
+	var out bytes.Buffer
+	cfg.In = strings.NewReader(old + " " + f.head + " " + ref + "\n")
+	cfg.Out = &out
+	return PreReceive(cfg), out.String()
+}
+
 func (f *fixture) setACL(mut func(*access.ACL)) {
 	f.t.Helper()
 	a, err := f.m.ACL()

@@ -116,6 +116,13 @@ var (
 		"GIT_TERMINAL_PROMPT": true,
 		"HOME":                true,
 		"TMPDIR":              true,
+		// Set by the runner for a job that acts as a bot, and never by a workflow:
+		// they name the run and point git at the credential, and a workflow that
+		// could replace them could redirect the push.
+		"VOLE_RUN_ID":      true,
+		"VOLE_REPO":        true,
+		"VOLE_SSH_COMMAND": true,
+		"VOLE_KNOWN_HOSTS": true,
 	}
 )
 
@@ -234,6 +241,12 @@ type Job struct {
 	// step that declares none runs with whatever is left. Zero keeps the behaviour a
 	// workflow had before the field: each step is bounded only by its own timeout.
 	Timeout time.Duration
+	// Bot names an account the job acts as, or is empty. The account must be a bot
+	// account, and the instance issues the run a credential for it, so a step can
+	// comment, open a change, or push a branch as that account without a long-lived
+	// key in a repository secret. The workflow carries the name only; the credential
+	// is minted when the job is leased and dies with the run.
+	Bot string
 	// Image is the image the job runs in. It is either a registry reference from
 	// `image:` or `file:<name>` for a definition under .vole/images.
 	Image string
@@ -807,6 +820,7 @@ type rawJob struct {
 	RunsOn      rawLabels         `yaml:"runs-on"`
 	Network     string            `yaml:"network"`
 	Timeout     string            `yaml:"timeout"`
+	Bot         string            `yaml:"bot"`
 	Image       string            `yaml:"image"`
 	ImageFile   string            `yaml:"image-file"`
 	Artifacts   []rawArtifact     `yaml:"artifacts"`
@@ -1165,6 +1179,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 				bad("jobs.%s.network: %v", id, err)
 			} else {
 				job.Network = network
+			}
+		}
+		// bot names the account the job acts as. The name is checked here so a typo
+		// fails the push; whether it is a bot account, is active, and may act in this
+		// repository is checked when the job is leased, because a roster changes
+		// without a push.
+		if bot := strings.TrimSpace(jr.Bot); bot != "" {
+			if !accountRE.MatchString(bot) {
+				bad("jobs.%s.bot: %q is not an account name (2-32 characters: lowercase letters, digits, - and _)", id, bot)
+			} else {
+				job.Bot = bot
 			}
 		}
 		// A job budget is the clock its steps share. It is optional: without one each

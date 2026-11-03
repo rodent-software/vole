@@ -26,8 +26,12 @@ import (
 )
 
 type Config struct {
-	RepoDir      string
-	Actor        string
+	RepoDir string
+	Actor   string
+	// KeyID is the fingerprint the session authenticated with. It is not the account:
+	// it is what tells a run credential apart from the account's own key, because a
+	// credential may write less than the account it acts as.
+	KeyID        string
 	MaxBlobBytes int64
 	// UsersDB, when set, is the roster database, read here for access rules and
 	// file locks. Attribution itself is the Actor name resolved at the handshake.
@@ -148,6 +152,31 @@ func PreReceive(cfg Config) int {
 		return 1
 	}
 
+	// A session opened with a run credential acts for one job, in one repository,
+	// until that job ends. The role is still the account's; the credential only
+	// changes what a push to the issues branch may contain, because writing there
+	// otherwise requires maintain — a grant that is about vouching for everything,
+	// which a job cannot do.
+	var cred *runs.RunCredential
+	if keyID := strings.TrimSpace(cfg.KeyID); keyID != "" {
+		found, err := lookupRunCredential(cfg, keyID)
+		if err != nil {
+			reject(cfg.Out, "cannot read this job's credential: %v", err)
+			return 1
+		}
+		if found != nil {
+			switch {
+			case found.Account != actor:
+				reject(cfg.Out, "this job's credential is for %s, not %s", found.Account, actor)
+				return 1
+			case found.Repo != m.Name:
+				reject(cfg.Out, "this job's credential is for %s, not %s", found.Repo, m.Name)
+				return 1
+			}
+			cred = found
+		}
+	}
+
 	changes, err := readChanges(cfg.In)
 	if err != nil {
 		reject(cfg.Out, "cannot read ref updates: %v", err)
@@ -189,7 +218,8 @@ func PreReceive(cfg Config) int {
 		// else — metadata, shared branches, tags — belongs to write or admin
 		// access. The check is here rather than at the role gate because the gate
 		// only knows that the account may push something.
-		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) {
+		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
+			!(cred != nil && c.ref == metadata.Ref) {
 			problems = append(problems, fmt.Sprintf(
 				"%s: the contribute role may only push branches under %s (role: %s)",
 				c.ref, access.ContributorBranchPrefix(actor), role))
@@ -398,6 +428,11 @@ func PreReceive(cfg Config) int {
 			// the one that was validated when it landed.
 			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out, m.Name) {
 				problems = append(problems, prob)
+			}
+			// A job acting with a run credential may write to the issues branch with the
+			// capabilities its account has, and nothing more.
+			if cred != nil {
+				problems = append(problems, scopedMetadata(g, c, a, actor)...)
 			}
 		}
 	}

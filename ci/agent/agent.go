@@ -85,6 +85,16 @@ type runnerJob struct {
 	// The runner starts the clock with the first step and cuts every later step short
 	// when the budget runs out.
 	Timeout string `json:"timeout,omitempty"`
+	// Bot is the account this job acts as, and Credential is the key it may act with.
+	// The key is written into the run directory and is valid until the run ends.
+	Bot        string            `json:"bot,omitempty"`
+	Credential *runnerCredential `json:"credential,omitempty"`
+	// CredentialError means the job asked for an account it cannot act as. The runner
+	// fails the job before the container starts rather than running it without a key.
+	CredentialError string `json:"credential_error,omitempty"`
+	// HostKey is the instance's public host key line, so the job can verify the host
+	// it pushes to without scanning it.
+	HostKey string `json:"host_key,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -109,6 +119,12 @@ type runnerJob struct {
 	ReleaseArtifacts []string `json:"release_artifacts,omitempty"`
 	// Pages is the site deploy this run performs, if any.
 	Pages *runnerPages `json:"pages,omitempty"`
+}
+
+// runnerCredential is the private half of a run's key, delivered once.
+type runnerCredential struct {
+	PrivateKey  string `json:"private_key"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 // runnerSecret is one delivered value and the version it came from. The version is
@@ -564,6 +580,12 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fmt.Fprintf(log, "\n%s\n", msg)
 		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
 	}
+	// A job that asked to act as an account it cannot act as is broken as written, not
+	// degraded: fail it before the image is pulled and say why.
+	if job.CredentialError != "" {
+		fail("%s", job.CredentialError)
+		return
+	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
 	// The job's network request is resolved before anything runs, so a runner that was
 	// handed a job it cannot isolate refuses it instead of leaking the network into a
@@ -603,7 +625,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	// an argument at all.
 	env := job.Env
 	runDir := ""
-	if job.EventPayload != "" || len(job.Secrets) > 0 {
+	if job.EventPayload != "" || len(job.Secrets) > 0 || job.Credential != nil {
 		runDir = filepath.Join(filepath.Dir(co.Work), "run-"+job.ID+"-"+fmt.Sprint(job.Attempt))
 		if err := os.MkdirAll(runDir, 0o700); err != nil {
 			fail("cannot prepare the run directory: %s", err)
@@ -637,6 +659,29 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			return
 		}
 		secretsFile = "/run/vole/secrets.env"
+	}
+	if job.Credential != nil {
+		// The key is a file, not a value in the environment, so `git push` finds it by
+		// path and no step has to interpolate it. The known_hosts entry comes from the
+		// lease: the job cannot scan the host without trusting whatever answers.
+		if env, err = withCredentialEnv(env, remote, job); err != nil {
+			fail("%s", err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(runDir, "id_bot"), []byte(job.Credential.PrivateKey), 0o600); err != nil {
+			fail("cannot write the run credential: %s", err)
+			return
+		}
+		known, err := knownHostsLine(remote, job.HostKey)
+		if err != nil {
+			fail("%s", err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(runDir, "known_hosts"), []byte(known), 0o644); err != nil {
+			fail("cannot write the known_hosts entry: %s", err)
+			return
+		}
+		fmt.Fprintf(log, "acting as %s for this run\n", job.Bot)
 	}
 	if s.cacheRoot != "" {
 		defer func() {
@@ -1181,12 +1226,14 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 // secretValues is what the log has to redact: the values this job was actually
 // given, not the names it asked for.
 func secretValues(job *runnerJob) []string {
-	if len(job.Secrets) == 0 {
-		return nil
-	}
-	values := make([]string, 0, len(job.Secrets))
+	values := make([]string, 0, len(job.Secrets)+1)
 	for _, delivered := range job.Secrets {
 		values = append(values, delivered.Value)
+	}
+	// The run credential is a secret in the same sense: short-lived and scoped, but a
+	// step that cats the key should not leave it in the log the instance keeps.
+	if job.Credential != nil && job.Credential.PrivateKey != "" {
+		values = append(values, job.Credential.PrivateKey)
 	}
 	return values
 }

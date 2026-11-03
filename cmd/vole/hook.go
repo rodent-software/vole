@@ -45,6 +45,7 @@ func cmdHook(args []string) error {
 	code := hook.PreReceive(hook.Config{
 		RepoDir:            dir,
 		Actor:              os.Getenv("VOLE_ACTOR"),
+		KeyID:              os.Getenv("VOLE_KEY_ID"),
 		MaxBlobBytes:       maxBlob,
 		MaxRefs:            int(envInt("VOLE_MAX_REFS")),
 		MaxMetadataEntries: int(envInt("VOLE_MAX_METADATA_ENTRIES")),

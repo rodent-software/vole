@@ -157,12 +157,22 @@ on:
   issue:
     types: [opened, assigned]
     assigned-to: [coding-agent]
+    author:
+      role: maintain
   comment:
     types: [created]
     mentioned: [coding-agent]
     replied-to: [coding-agent]
     author:
       role: maintain
+jobs:
+  agent:
+    image-file: agent
+    network: bridge
+    timeout: 2h
+    bot: coding-agent
+    steps:
+      - run: run-the-session
 ```
 
 `mentioned` matches an `@coding-agent` in the issue, comment, or change body.
@@ -178,8 +188,17 @@ not start it again. Mentions inside code samples are ignored. See
 for the exact rules.
 
 The job acts as an account, so the account it uses should be a bot: it has no
-browser sign-in and is shown as a bot wherever its name appears. See
-[Accounts and access § Bot accounts](accounts-and-access.md#bot-accounts).
+browser sign-in and is shown as a bot wherever its name appears. `bot:` names it, and
+the instance gives the job a credential for that account when it is leased — one
+run's key, written into the job, gone when the run ends — so a comment or a change it
+writes is attributable and needs no long-lived key in a repository secret. The
+account's role still decides what it may do. See
+[Accounts and access § Bot accounts](accounts-and-access.md#bot-accounts) and
+[Workflow reference § bot](reference/workflow-reference.md#bot).
+
+`network: bridge` is there because the session calls a model; `timeout` because a
+session can run longer than the ten-minute step default. A job that runs unattended
+should have both.
 
 A comment body is still untrusted text. If the job can write — comment, push a
 branch, or open a change — use `author.role: maintain` or `author.name` to limit who

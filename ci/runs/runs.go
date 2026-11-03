@@ -122,7 +122,11 @@ type Run struct {
 	// queued, or empty when the job does not budget one. It is the clock the steps
 	// share: an edit to the workflow after enqueue cannot lengthen or shorten a
 	// queued job's budget.
-	Timeout    string
+	Timeout string
+	// Bot is the account the job acts as, pinned when the run was queued, or empty.
+	// The run is issued a credential for it at lease time, so a step can write as
+	// that account without holding a long-lived key.
+	Bot        string
 	Status     string
 	Attempts   int
 	LeaseOwner string
@@ -156,7 +160,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, env,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -271,6 +275,7 @@ CREATE TABLE IF NOT EXISTS runs (
   runtime          TEXT NOT NULL DEFAULT '',
   network          TEXT NOT NULL DEFAULT '',
   timeout          TEXT NOT NULL DEFAULT '',
+  bot              TEXT NOT NULL DEFAULT '',
   env              TEXT NOT NULL DEFAULT '{}'
 );
 -- runs_once is created after the column migrations below: an older database gains
@@ -284,6 +289,20 @@ CREATE TABLE IF NOT EXISTS run_labels (
   PRIMARY KEY (run_id, label)
 );
 CREATE INDEX IF NOT EXISTS run_labels_label ON run_labels(label);
+-- run_credentials is the key a job may act with while it runs: one row per run, the
+-- account it acts as, and when it stops being accepted. It holds the public half
+-- only; the private half is delivered with the lease and never stored. A row is
+-- deleted when the run finishes, and an expired row is refused as well, because a
+-- runner that dies never sends a finish.
+CREATE TABLE IF NOT EXISTS run_credentials (
+  fingerprint TEXT PRIMARY KEY,
+  account     TEXT NOT NULL,
+  repo        TEXT NOT NULL,
+  run_id      TEXT NOT NULL,
+  created     INTEGER NOT NULL,
+  expires     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_credentials_run ON run_credentials(run_id);
 CREATE TABLE IF NOT EXISTS run_artifacts (
   run_id TEXT NOT NULL,
   name   TEXT NOT NULL,
@@ -429,6 +448,7 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
 		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
@@ -554,14 +574,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		 workflow_name, workflow_description, job, job_name, job_description,
 		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, secrets, env, network, timeout, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 artifacts, release_artifacts, pages_path, secrets, env, network, timeout, bot, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Network, r.Timeout, r.Status, r.Created.Unix())
+		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -1814,7 +1834,7 @@ func scanRun(row scannable) (*Run, error) {
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &env, &r.HasLog); err != nil {
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if env != "" {

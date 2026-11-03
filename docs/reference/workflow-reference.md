@@ -413,6 +413,7 @@ letter. At least one job is required.
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
+| `bot` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
@@ -580,7 +581,10 @@ jobs:
 
 `CI`, `VOLE_CI`, `GIT_TERMINAL_PROMPT`, `HOME` and `TMPDIR` are set by the runner and
 cannot be replaced: the sandbox depends on them, so the push that tries is refused
-rather than silently disagreeing with it.
+rather than silently disagreeing with it. `VOLE_RUN_ID`, `VOLE_REPO`,
+`VOLE_SSH_COMMAND` and `VOLE_KNOWN_HOSTS` are reserved for the same reason: they point
+a job at its credential, and a workflow that could rewrite them could redirect the
+push.
 
 This is how a job opts in to something the runner provides but does not decide for
 it. The job cache is the one that matters today: the runner mounts a directory at
@@ -644,6 +648,51 @@ best effort, and worth knowing exactly:
   occurrence of `1` or `yes` would rewrite the log and protect nothing;
 - an artifact, a site file or a release attachment is stored as the step wrote it,
   so a secret a step writes to a file it publishes is published.
+
+### `bot`
+
+The bot account the job acts as:
+
+```yaml
+jobs:
+  triage:
+    image-file: agent
+    bot: coding-agent
+    steps:
+      - run: vole issue comment "$ISSUE" --reply-to "$COMMENT" -F reply.md
+```
+
+The account must be a bot account (see
+[Accounts and access § Bot accounts](../accounts-and-access.md#bot-accounts)), and
+the instance issues the run a credential for it when the job is leased: a key
+generated for that run, written into the job, and gone when the run ends. The job
+inherits the account's role, so nothing here grants more than that account may do.
+
+Two things change, and only two:
+
+- writing to the issues branch no longer requires `maintain`. What a job may write
+  there is what its account may do, asked the same way the browser asks: an account
+  that may discuss files an issue and comments, an author manages the item it wrote,
+  a maintainer triages any of them, and an account that may approve may approve. The
+  credential adds no rule of its own; it removes the one requirement that made every
+  metadata write a maintainer's act;
+- the job can push to the instance without a long-lived key in a repository secret.
+  The key is valid for this run, and a job whose account is retired or whose key has
+  expired writes nothing.
+
+The credential is a file, not a variable, and the runner points git at it, so a step
+does not need to know it exists:
+
+| Variable | Value |
+|---|---|
+| `VOLE_RUN_ID` | The run this job is executing. |
+| `VOLE_REPO` | The repository, as the instance names it. |
+| `VOLE_SSH_COMMAND` | The ssh command that uses the run's key and known_hosts file. |
+| `VOLE_KNOWN_HOSTS` | The known_hosts file with this instance's host key. |
+
+These four are set by the runner and cannot be replaced by the workflow's `env:`,
+the same rule as `CI` and `HOME`. A job that names no `bot` gets none of them and no
+credential, which is what every workflow had before this field existed.
 
 ### `timeout`
 

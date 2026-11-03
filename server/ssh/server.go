@@ -128,6 +128,10 @@ type Server struct {
 	// also the wait.
 	conns    chan struct{}
 	gitSlots chan struct{}
+	// hostKey is this instance's public host key as one authorized_keys line. It
+	// travels with a lease so a job that acts as a bot can write the known_hosts
+	// entry it needs without trusting whatever answers a scan.
+	hostKey string
 
 	// refused throttles the "listener is full" warning. A flood is exactly when the
 	// log must not become the next unbounded resource.
@@ -179,6 +183,7 @@ func New(cfg Config) (*Server, error) {
 		cfg:      cfg,
 		conns:    make(chan struct{}, cfg.maxConnections()),
 		gitSlots: make(chan struct{}, cfg.maxGitProcesses()),
+		hostKey:  strings.TrimSpace(string(xssh.MarshalAuthorizedKey(signer.PublicKey()))),
 	}
 	s.sshCfg = &xssh.ServerConfig{
 		ServerVersion: serverVersion,
@@ -186,14 +191,27 @@ func New(cfg Config) (*Server, error) {
 		PublicKeyCallback: func(c xssh.ConnMetadata, key xssh.PublicKey) (*xssh.Permissions, error) {
 			fp := xssh.FingerprintSHA256(key)
 			name, ok := cfg.Identity.Lookup(fp)
+			scoped := false
+			if !ok && cfg.Runs != nil {
+				// A run credential is a key for one job. It resolves to the account the
+				// job acts as, but the session it opens is marked, because a job may do
+				// less than its account: it may write as that account, not administer it.
+				cred, err := cfg.Runs.RunCredential(fp, time.Now().UTC())
+				if err == nil && cred != nil {
+					if acct := cfg.Identity.Snapshot().ByName[cred.Account]; acct != nil && acct.Active() {
+						name, ok, scoped = cred.Account, true, true
+					}
+				}
+			}
 			if !ok {
 				cfg.Log.Warn("ssh: unknown key", "fingerprint", fp, "remote", c.RemoteAddr().String())
 				return nil, fmt.Errorf("key not registered")
 			}
-			return &xssh.Permissions{Extensions: map[string]string{
-				"user":        name,
-				"fingerprint": fp,
-			}}, nil
+			ext := map[string]string{"user": name, "fingerprint": fp}
+			if scoped {
+				ext["credential"] = fp
+			}
+			return &xssh.Permissions{Extensions: ext}, nil
 		},
 	}
 	s.sshCfg.AddHostKey(signer)
@@ -384,6 +402,20 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		refuse("malformed command")
 		return
 	}
+	// A run credential is a key for one job, and the job may do less than its account:
+	// push and fetch for its own repository, and ask who it is. Every other verb —
+	// administering the instance, reading secrets, leasing work, landing a change — is
+	// an account capability, and a credential that could reach them would be a
+	// long-lived key with extra steps.
+	cred, credErr := s.cfg.Runs.RunCredential(fp, time.Now().UTC())
+	if credErr != nil {
+		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
+	}
+	if cred != nil && !(len(argv) == 1 && argv[0] == "vole-whoami") &&
+		!(len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack")) {
+		refuse("a job credential may only push, fetch, and ask who it is")
+		return
+	}
 	// The CI runner is the one non-git verb. It reuses the same key identity rather
 	// than introducing a token, and it is a stream: the runner leases jobs and
 	// reports results over this channel.
@@ -495,6 +527,12 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 
+	// A credential names one repository. Anything else is a job reaching outside the
+	// work it was given, even if its account could reach further.
+	if cred != nil && cred.Repo != name {
+		refuse("this job's credential is for %q, not %q", cred.Repo, name)
+		return
+	}
 	m, err := s.cfg.Repos.Open(name)
 	if err != nil {
 		refuse("repository %q not found", name)

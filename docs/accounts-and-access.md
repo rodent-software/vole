@@ -51,10 +51,20 @@ CI immediately, it receives the secrets its workflows declare, and its approval
 counts when it is not the author. Granting a role is the trust decision, and the
 audit log and every approval name the bot.
 
-A bot acts by holding a key, like a person. A short-lived credential that the
-instance issues for one run and revokes when it ends is not available yet, so a
-workflow that acts as a bot today holds the account's key in a repository secret,
-with the exposure that implies: any job that declares the secret can read it.
+A workflow can act as a bot without holding a long-lived key. A job that names the
+account with `bot:` is given a credential when it is leased: a key generated for that
+run, written into the job, and gone when the run ends. The key may do what the
+account may do: discuss, file an issue, manage an item it wrote, open a change from a
+branch it may push, triage and approve when the role allows it, and push the branches
+the role allows. It cannot reach an admin surface, read repository secrets, or lease
+work, because those are not repository writes.
+
+The credential is not the account's key, and it does not widen the role: a
+`contribute` bot's job still opens changes in its own namespace, and a job cannot
+approve unless its account can. See
+[Workflow reference § bot](reference/workflow-reference.md#bot). A bot may also hold an
+ordinary key, provisioned the way a person's is, for an automation that is not a
+workflow run.
 
 Retiring a bot revokes it immediately: its key stops resolving, and a queued job it
 was a runner for is no longer owed. Its name stays attached to its history, like

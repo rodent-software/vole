@@ -540,6 +540,48 @@ jobs:
 	}
 }
 
+// bot names the account a job acts as. The name is checked at push and the account
+// itself when the job is leased, because a roster changes without a push.
+func TestJobBotIsParsedAndValidated(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse("ci.yaml", `version: 1
+jobs:
+  agent:
+    image: alpine:3.22
+    bot: coding-agent
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if got := wf.Jobs[0].Bot; got != "coding-agent" {
+		t.Fatalf("bot = %q", got)
+	}
+	for _, bad := range []string{"Coding-Agent", "a", "not an account", "bot!"} {
+		src := "version: 1\njobs:\n  agent:\n    image: alpine:3.22\n    bot: " + strconv.Quote(bad) +
+			"\n    steps:\n      - run: true\n"
+		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+			t.Fatalf("bot %q was accepted", bad)
+		} else if !strings.Contains(strings.Join(problems, " "), "bot") {
+			t.Fatalf("the problem does not name bot: %v", problems)
+		}
+	}
+	// A workflow cannot replace the variables that point at the credential.
+	src := `version: 1
+jobs:
+  agent:
+    image: alpine:3.22
+    env:
+      VOLE_SSH_COMMAND: ssh -i /tmp/other
+    steps:
+      - run: true
+`
+	if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+		t.Fatal("a workflow replaced a credential variable")
+	}
+}
+
 // StepLimit is the one rule the runner and a local run share, so it is checked on
 // its own rather than through either of them.
 func TestStepLimit(t *testing.T) {

@@ -123,6 +123,13 @@ type runnerLogChunk struct {
 	Data    []byte `json:"data"`
 }
 
+// runnerCredential is the private half of a run's key. It is delivered once, written
+// into the job's run directory, and never stored by the instance.
+type runnerCredential struct {
+	PrivateKey  string `json:"private_key"`
+	Fingerprint string `json:"fingerprint"`
+}
+
 // runnerSecret is one delivered value and the version it came from, so the attempt
 // record can say which value ran without carrying it.
 type runnerSecret struct {
@@ -171,6 +178,18 @@ type runnerJob struct {
 	// workflow did not say. The runner applies it to the container it starts, so a job
 	// that asks for none gets none even on a machine that could provide a bridge.
 	Network string `json:"network,omitempty"`
+	// Bot is the account this job acts as, and Credential is the key it may do it with.
+	// The private half is here and nowhere else: the queue holds the public half and
+	// the account name, so a credential can be refused the moment the run ends.
+	Bot        string            `json:"bot,omitempty"`
+	Credential *runnerCredential `json:"credential,omitempty"`
+	// CredentialError says the job asked to act as an account it cannot have. The
+	// runner fails the job with this line rather than running it without the key,
+	// because a step that cannot write is a broken job, not a degraded one.
+	CredentialError string `json:"credential_error,omitempty"`
+	// HostKey is where to find the instance when the job pushes, paired with the
+	// credential above.
+	HostKey string `json:"host_key,omitempty"`
 	// Timeout is the job's budget as a duration string, or empty when it has none.
 	Timeout string `json:"timeout,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
@@ -351,6 +370,19 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			for _, st := range run.Steps {
 				job.Steps = append(job.Steps, runnerStep{Name: st.Name, Run: st.Run, Timeout: st.Timeout})
 			}
+			// A job that acts as a bot gets a key for this run only. The account and
+			// the repository are pinned in the row, so the hook can refuse a write that
+			// the account's role would not allow and the key stops working when the run
+			// ends. A bot that cannot be used fails the job here rather than at its
+			// first push, which is a much better place to learn it.
+			if run.Bot != "" {
+				cred, hostKey, reason := s.mintCredential(run, now)
+				if reason != "" {
+					job.CredentialError = reason
+				} else {
+					job.Bot, job.Credential, job.HostKey = run.Bot, cred, hostKey
+				}
+			}
 			cfg.Log.Info("runner leased a job", "user", user, "repo", run.Repo,
 				"job", run.Job, "sha", run.SHA[:8], "run", run.ID, "attempt", run.Attempts)
 			_ = cfg.Runs.SessionWorking(sessionID, run.Repo, run.ID, time.Now().UTC())
@@ -483,6 +515,11 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
+			}
+			// The run is over, so the key it could act with is over too. The expiry would
+			// catch it eventually; this is the part that does not wait.
+			if err := cfg.Runs.DropRunCredentials(run.ID); err != nil {
+				cfg.Log.Warn("runner: cannot drop the run credential", "run", run.ID, "err", err)
 			}
 			cfg.Log.Info("run finished", "user", user, "run", run.ID, "exit", req.Record.Exit,
 				"signer", req.Record.Signer, "recorded", ok)
