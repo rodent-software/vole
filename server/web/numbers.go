@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
@@ -40,6 +41,22 @@ func numberLabel(number int) string {
 		return "#?"
 	}
 	return "#" + strconv.Itoa(number)
+}
+
+// numberedTitle names a page from the part the reader asked for to the place it
+// lives: the number and title first, then a section when the page is a tab of
+// the item, then the repository. The chrome appends the instance name, so a
+// browser tab or a bookmark reads most specific first. An empty section or
+// repository is left out rather than rendered as a dangling separator.
+func numberedTitle(number int, title, section, repo string) string {
+	parts := []string{numberLabel(number) + " " + title}
+	if section != "" {
+		parts = append(parts, section)
+	}
+	if repo != "" {
+		parts = append(parts, repo)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // resolveCloses turns `42` and `#42` in a Closes field into the issue's ULID, the

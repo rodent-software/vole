@@ -162,7 +162,10 @@ type issuePageView struct {
 	Backlinks   []git.Commit
 }
 
-func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, title, errMsg string) issueSidebarView {
+// issueSidebar is the data the issue page and its HTMX fragments share. The
+// document title is built here because the number it leads with is read from the
+// index beside the labels; a fragment that replaces one section keeps it.
+func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, errMsg string) issueSidebarView {
 	acl, _ := m.ACL()
 	canManage := canTriage(acl, w.accountName(r), iss.Author)
 	_ = w.ensureIndex(memoOf(r), m)
@@ -170,7 +173,7 @@ func (w *Web) issueSidebar(r *http.Request, m *repo.Meta, iss *metadata.Issue, t
 	assignable := mergeNames(w.assignableAccounts(m), iss.Assignees)
 	number, _, _ := w.Index.Number(m.ID, iss.ID)
 	return issueSidebarView{
-		Page:             w.page(r, title),
+		Page:             w.page(r, numberedTitle(number, iss.Title, "", m.Name)),
 		Name:             m.Name,
 		Issue:            iss,
 		Number:           number,
@@ -218,7 +221,7 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	sidebar := w.issueSidebar(r, m, iss, m.Name+" · "+iss.Title, "")
+	sidebar := w.issueSidebar(r, m, iss, "")
 	w.render(rw, "issue", issuePageView{
 		issueSidebarView: sidebar,
 		Description:      w.renderMarkdown(m.Name, iss.Description),

@@ -191,7 +191,7 @@ func (v requestSidebarView) withLanding(l requestLandingView) requestSidebarView
 // replacement for the sidebar: a write can update the status regions without
 // loading or throwing away an issue search or a target picker.
 func (w *Web) requestLiveWrite(r *http.Request, m *repo.Meta, req *metadata.Request, errMsg string) requestSidebarView {
-	v := w.requestStatus(r, m, req, "", errMsg).withLanding(w.requestLanding(m, req))
+	v := w.requestStatus(r, m, req, errMsg).withLanding(w.requestLanding(m, req))
 	v.Live = true
 	return v
 }
@@ -211,7 +211,7 @@ type requestPageView struct {
 // which controls exist. It deliberately leaves out the stateful regions — the
 // branch picker, the linked-issue list, and the issue numbering — so a poll does
 // not load the data only an editor needs.
-func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
+func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request, errMsg string) requestSidebarView {
 	acl, _ := m.ACL()
 	approvals := make([]requestApproval, 0, len(req.Approvals))
 	current := 0
@@ -354,7 +354,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		}
 	}
 	return requestSidebarView{
-		Page: w.page(r, title), Name: m.Name, Request: req,
+		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanEditIssues: req.Open() && canClose,
@@ -371,9 +371,11 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 
 // requestSidebar adds the stateful regions to requestStatus: the branch picker's
 // options, the change number, and the linked-issue rows. Only a full page or a
-// write that belongs to one of those regions needs them.
-func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, title, errMsg string) requestSidebarView {
-	v := w.requestStatus(r, m, req, title, errMsg)
+// write that belongs to one of those regions needs them. The section names the
+// tab the page is showing, and is empty for the conversation, so the document
+// title leads with the change and then names where the reader is.
+func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Request, section, errMsg string) requestSidebarView {
+	v := w.requestStatus(r, m, req, errMsg)
 	if v.CanRetarget {
 		acl, _ := m.ACL()
 		who := w.accountName(r)
@@ -383,6 +385,7 @@ func (w *Web) requestSidebar(r *http.Request, m *repo.Meta, req *metadata.Reques
 	}
 	nums := w.entityNumbers(memoOf(r), m)
 	v.Number = nums[req.ID]
+	v.Title = numberedTitle(v.Number, req.Title, section, m.Name)
 	v.LinkedIssues = w.requestLinkedIssues(memoOf(r), m, req, nums)
 	return v
 }
@@ -588,7 +591,7 @@ func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	view := w.requestStatus(r, m, req, "", "").withLanding(w.requestLanding(m, req))
+	view := w.requestStatus(r, m, req, "").withLanding(w.requestLanding(m, req))
 	view.Live = true
 	w.render(rw, "request_live", view, 0)
 }
@@ -640,7 +643,7 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	}
 
 	comments := w.requestComments(m, req)
-	sidebar := w.requestSidebar(r, m, req, m.Name+" · "+req.Title, errMsg).
+	sidebar := w.requestSidebar(r, m, req, "", errMsg).
 		withLanding(w.landingFrom(m, req, w.reviewDiff(m, req)))
 	if r.URL.Query().Get("merging") == "1" {
 		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."

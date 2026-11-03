@@ -1749,6 +1749,13 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   margin: 0 0 4px;
 }
 .page-head-main { min-width: 0; }
+/* The `#42` alias leads a page heading, the way it leads a row in a list: the
+   number is what a reader quotes, and the title is what they are looking for. */
+.page-num {
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  margin-right: 7px;
+}
 .page-head-actions {
   display: flex;
   flex-wrap: wrap;

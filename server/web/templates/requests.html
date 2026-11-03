@@ -357,10 +357,9 @@
 {{define "request_head"}}
 <div class="page-head">
   <div class="page-head-main">
-    <h1>{{.Request.Title}}</h1>
+    <h1><span class="page-num">{{num .Number}}</span>{{.Request.Title}}</h1>
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
-      · <span class="sha">{{num .Number}}</span>
       · by {{template "userlink" (user .Request.Author)}} {{since .Request.Created.Unix}}
       {{if eq .Request.State "merged"}}
       · merged into <code>{{.Request.Base}}</code> at <span class="sha">{{short .Request.MergedHead}}</span>

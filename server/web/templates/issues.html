@@ -147,10 +147,9 @@
 
 <div class="page-head">
   <div class="page-head-main">
-    <h1>{{.Issue.Title}}</h1>
+    <h1><span class="page-num">{{num .Number}}</span>{{.Issue.Title}}</h1>
     <p class="page-sub">
       <span class="state {{.Issue.State}}">{{.Issue.State}}</span>
-      · <span class="sha">{{num .Number}}</span>
       · opened by {{template "userlink" (user .Issue.Author)}} {{since .Issue.Created.Unix}}
     </p>
   </div>

@@ -85,7 +85,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 	// A rejected write re-renders the sidebar section the control belongs to, so
 	// the reason appears beside it instead of replacing the page with text.
 	labelsView := func(msg string) (string, any) {
-		return "issue_labels", w.issueSidebar(r, m, iss, "", msg)
+		return "issue_labels", w.issueSidebar(r, m, iss, msg)
 	}
 	labels := normalizeLabelSet(r.PostForm["label"])
 	updated, err := metadata.UpdateIssue(m.Git(), id, func(iss *metadata.Issue) error {
@@ -104,7 +104,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		if updated == nil {
 			updated = iss
 		}
-		w.render(rw, "issue_labels", w.issueSidebar(r, m, updated, "", ""), 0)
+		w.render(rw, "issue_labels", w.issueSidebar(r, m, updated, ""), 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
@@ -129,7 +129,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	assigneesView := func(msg string) (string, any) {
-		return "issue_assignees", w.issueSidebar(r, m, iss, "", msg)
+		return "issue_assignees", w.issueSidebar(r, m, iss, msg)
 	}
 	assignees := metadata.NormalizeAssignees(r.PostForm["assignee"])
 	// A current assignee may have lost access since being assigned. Keep them in
@@ -156,7 +156,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		if updated == nil {
 			updated = iss
 		}
-		w.render(rw, "issue_assignees", w.issueSidebar(r, m, updated, "", ""), 0)
+		w.render(rw, "issue_assignees", w.issueSidebar(r, m, updated, ""), 0)
 		return
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
