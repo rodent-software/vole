@@ -1,11 +1,15 @@
 ---
 title: "Let an account be a bot"
-state: open
+state: merged
 author: keenan
 base: main
 head: 29a795b9d5b79cf5c8f2b7f3b4f6572f7cdff444
 head_ref: 01M6FFY0BARR9YDQ3KK64VQ0MG-bot-accounts
 created: 2026-11-03T01:27:05Z
+merged_base: 467ddf8d12e114b20074a46c6a6ad4358b588be1
+merged_head: 446542e60de36fab871bb5e0733522f091161972
+merged_by: keenan
+merged_at: 2026-11-03T02:38:30Z
 ---
 ## What
 
