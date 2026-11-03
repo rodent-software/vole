@@ -1,11 +1,15 @@
 ---
 title: "Document where each role may push a change branch"
-state: open
+state: merged
 author: keenan
 base: main
 head: a781cd9b72583eb0a18d875c879cc76873572e5e
 head_ref: docs/role-branch-namespace
 created: 2026-11-03T18:50:43Z
+merged_base: ade5c28b4c5236c2786825eaf723d0752dd1e0a9
+merged_head: f422c24f3da7435829feef44444dbce884db3789
+merged_by: keenan
+merged_at: 2026-11-03T18:53:20Z
 ---
 ## Why
 
