@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/rodent-software/vole/ci/runs"
 )
 
-func TestWorkflowListAndRunActions(t *testing.T) {
+func TestRunPageLinksWorkflowAndProvidesRunActions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -50,6 +51,13 @@ jobs:
 			t.Fatalf("run page does not show %q:\n%s", want, body)
 		}
 	}
+	workflowURL := "/r/" + f.repo + "/blob/" + pushed.SHA + "/.vole/workflows/ci.yaml"
+	if !strings.Contains(body, `href="`+workflowURL+`"`) {
+		t.Fatalf("run page does not link the workflow definition at %s:\n%s", workflowURL, body)
+	}
+	if code, _ := f.get("/r/" + f.repo + "/workflows"); code != http.StatusNotFound {
+		t.Fatalf("the removed workflows page = %d, want 404", code)
+	}
 
 	enqueue := func(id, status string) {
 		run := runs.Run{
@@ -67,19 +75,6 @@ jobs:
 		}
 	}
 	enqueue("01M5R8XR12EZ5WYJDM0F1928D1", runs.StatusQueued)
-
-	code, body = f.get("/r/" + f.repo + "/workflows")
-	if code != 200 {
-		t.Fatalf("workflows page = %d", code)
-	}
-	for _, want := range []string{
-		"Verify main", "Build and test every push.", ".vole/workflows/ci.yaml",
-		"Unit tests", "Runs the test suite.", "test", "alpine:3.22", "any runner", "queued",
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("workflows page does not show %q:\n%s", want, body)
-		}
-	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)

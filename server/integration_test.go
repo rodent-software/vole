@@ -2900,6 +2900,25 @@ jobs:
 	if body != string(stored) {
 		t.Fatalf("the served log differs from %s", logPath)
 	}
+	dlReq, dlErr := http.NewRequest(http.MethodGet, f.http.URL+"/r/"+f.repo+"/runs/"+done.ID+"/log?download=1", nil)
+	if dlErr != nil {
+		t.Fatal(dlErr)
+	}
+	dlResp, dlErr := http.DefaultClient.Do(dlReq)
+	if dlErr != nil {
+		t.Fatal(dlErr)
+	}
+	downloaded, dlErr := io.ReadAll(dlResp.Body)
+	dlResp.Body.Close()
+	if dlErr != nil {
+		t.Fatal(dlErr)
+	}
+	if cd := dlResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") || !strings.Contains(cd, done.ID) {
+		t.Fatalf("downloaded log Content-Disposition = %q", cd)
+	}
+	if string(downloaded) != string(stored) {
+		t.Fatalf("the downloaded log differs from %s", logPath)
+	}
 
 	// The result is stored in the database, not on the branch: the record names this
 	// job, its log and its outcome, and the queue records who reported it. Attribution
@@ -2949,9 +2968,14 @@ jobs:
 		t.Fatalf("range request = %d, Content-Range %q", resp.StatusCode, resp.Header.Get("Content-Range"))
 	}
 	// Attribution is the boundary's, and the page says who it accepted the result from.
+	// A finished run shows each step once; the whole log is a download, not a second
+	// copy of every step's output in an accordion above them.
 	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
-		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") {
-		t.Fatalf("the run page does not show the result, the step, or its log link:\n%s", page)
+		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") ||
+		!strings.Contains(page, "Download full log") || !strings.Contains(page, "download=1") {
+		t.Fatalf("the run page does not show the result, the step log, or the full-log download:\n%s", page)
+	} else if strings.Contains(page, "data-log-stream") {
+		t.Fatalf("the finished run page still shows the full live log viewer:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)

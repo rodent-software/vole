@@ -29,8 +29,8 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 		"Name": "demo", "State": "", "Total": 148, "Success": 148,
 		"CanAdmin": false, "CloneURL": "https://example.test/demo.git", "SSHURL": "ssh://git@example.test/demo.git", "Site": "",
 		"Runs": []*runs.Run{
-			{ID: "first", Job: "build", Workflow: "ci.yaml", Branch: "main", SHA: "1111111111", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second), HasLog: true},
-			{ID: "second", Job: "lint", Workflow: "ci.yaml", Branch: "main", SHA: "2222222222", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second)},
+			{ID: "first", Job: "build", JobName: "Build", Workflow: "ci.yaml", WorkflowName: "Verify", Branch: "main", SHA: "1111111111", Trigger: "push", TriggerAction: "pushed", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second), HasLog: true},
+			{ID: "second", Job: "verify", JobName: "verify", Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main", SHA: "2222222222", Trigger: "change_request", TriggerAction: "opened", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second)},
 		},
 		"Pager": newPager(148, listPageSize, 2, func(n int) string {
 			return fmt.Sprintf("/r/demo/runs?page=%d", n)
@@ -52,6 +52,14 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	}
 	if strings.Contains(body, `/runs/second/log`) {
 		t.Fatal("a run without a log should not link to one")
+	}
+	for _, want := range []string{"pushed to main", "opened change", "Verify"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the runs list does not show what started the run (%q):\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `verify</a> <span class="muted">verify</span>`) {
+		t.Fatalf("the runs list repeats the job and workflow names:\n%s", body)
 	}
 	if !strings.Contains(body, "Showing 26–50 of 148") || !strings.Contains(body, "page 2 of 6") {
 		t.Fatalf("the runs list did not render its pager:\n%s", body)

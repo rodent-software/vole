@@ -189,6 +189,75 @@ func (r *Run) WorkflowTitle() string {
 	return r.Workflow
 }
 
+// TriggerTitle is what started the run, in the words a reader uses for the same
+// action in the activity feed. A push says where it went; an event says what
+// happened to the issue, change, or comment. A run from before triggers were
+// pinned has none.
+func (r *Run) TriggerTitle() string {
+	switch r.Trigger {
+	case "":
+		return ""
+	case "push":
+		if r.TriggerAction == "combined" {
+			return "combined result"
+		}
+		switch {
+		case r.Tag != "":
+			return "pushed tag " + r.Tag
+		case r.Branch != "":
+			return "pushed to " + r.Branch
+		default:
+			return "pushed"
+		}
+	case "change_request":
+		switch r.TriggerAction {
+		case "opened":
+			return "opened change"
+		case "updated":
+			return "updated change"
+		case "ready":
+			return "marked change ready"
+		case "closed":
+			return "closed change"
+		case "merged":
+			return "merged change"
+		}
+	case "issue":
+		switch r.TriggerAction {
+		case "opened":
+			return "opened issue"
+		case "edited":
+			return "edited issue"
+		case "assigned":
+			return "assigned issue"
+		case "closed":
+			return "closed issue"
+		case "reopened":
+			return "reopened issue"
+		}
+	case "comment":
+		switch r.TriggerAction {
+		case "created":
+			return "commented"
+		case "edited":
+			return "edited a comment"
+		case "deleted":
+			return "deleted a comment"
+		}
+	case "schedule":
+		return "scheduled"
+	case "workflow_dispatch":
+		return "started manually"
+	}
+	// An event this binary does not know about still says what it was rather than
+	// disappearing from the row.
+	title := strings.ReplaceAll(strings.TrimSpace(r.Trigger), "_", " ")
+	if action := strings.ReplaceAll(strings.TrimSpace(r.TriggerAction), "_", " "); action != "" {
+		title += " " + action
+	}
+	return title
+}
+
 // Duration is the wall-clock time from the first lease to the finish. A queued run
 // has no duration yet; a running one is measured to now so a page can show that it
 // is still going rather than a stale zero.

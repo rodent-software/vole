@@ -6,8 +6,8 @@
     <h1>Run · {{.Run.JobTitle}}</h1>
     <p class="page-sub">
       <span class="status {{.Run.Status}}">{{.Run.Status}}</span>
-      {{if .Run.Trigger}}· {{.Run.Trigger}}{{if .Run.TriggerAction}} {{.Run.TriggerAction}}{{end}}{{end}}
-      · {{.Run.WorkflowTitle}}
+      {{if .Run.TriggerTitle}}· {{.Run.TriggerTitle}}{{end}}
+      {{if ne .Run.JobTitle .Run.WorkflowTitle}}· {{.Run.WorkflowTitle}}{{end}}
       · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}}
       at <a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
       · attempt {{.Run.Attempts}}
@@ -55,6 +55,11 @@
     <strong><a class="sha" href="/r/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
     <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
   </div>
+  <div class="card">
+    <span class="run-summary-label">{{icon "file-code"}}Workflow</span>
+    <strong><a href="/r/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
+    <span class="status-note"><code>{{.Run.Workflow}}</code></span>
+  </div>
 </div>
 
 {{if eq .Run.Status "canceled"}}
@@ -67,21 +72,23 @@
 {{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong> · the instance accepted this result from that account's runner connection, and logged it</p>{{end}}
 {{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
 
-<h2>{{icon "terminal"}}Logs</h2>
+<h2 class="with-more"><span>{{icon "terminal"}}Logs</span>{{if .HasLog}} <a class="more" href="/r/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</h2>
 {{if .HasLog}}
 {{if gt (len .Logs) 1}}<div class="run-logbar">
   {{range .Logs}}<a class="chip" href="/r/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}
 </div>{{end}}
 <div class="card run-log-card">
-  <details class="run-log run-log-live" {{if .Live}}open{{end}}>
+  {{if .Live}}
+  <details class="run-log run-log-live" open>
     <summary>
       {{icon "terminal"}}<span class="run-log-title">Job output</span>
-      <span class="run-log-meta">attempt {{.LogAttempt}} · <span class="run-log-state">{{if .Live}}live{{else}}complete{{end}}</span></span>
+      <span class="run-log-meta">attempt {{.LogAttempt}} · <span class="run-log-state">live</span></span>
     </summary>
     <pre class="run-log-text" data-log-stream
          data-log-url="/r/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}"
-         data-log-final="{{if .Live}}0{{else}}1{{end}}"></pre>
+         data-log-final="0"></pre>
   </details>
+  {{end}}
   {{range .Steps}}
   <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .LogURL}} hx-get="{{.LogURL}}" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent"{{end}}>
     <summary>

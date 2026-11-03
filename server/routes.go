@@ -186,10 +186,9 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /r/{name}/releases/{tag}/artifacts/{artifact}", w.ReleaseArtifact)
 
-	// CI: the run list, the workflow list, and one run with its log and
-	// artifacts. Cancel and rerun are the only writes.
+	// CI: the run list and one run with its log and artifacts. Cancel and rerun
+	// are the only writes.
 	mux.HandleFunc("GET /r/{name}/runs", w.RunsPage)
-	mux.HandleFunc("GET /r/{name}/workflows", w.WorkflowsPage)
 	mux.HandleFunc("GET /r/{name}/workflows/dispatch", w.WorkflowDispatchPage)
 	mux.HandleFunc("POST /r/{name}/workflows/dispatch", w.WorkflowDispatch)
 	mux.HandleFunc("GET /r/{name}/runs/{id}", w.RunPage)

@@ -42,7 +42,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
-| `name` | string | no | the workflow file's base name | Display name on the workflows and run pages. |
+| `name` | string | no | the workflow file's base name | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the workflow is for. |
 | `on` | mapping | no | — | Trigger configuration. |
 | `on.push.branches` | list of strings | no | `["*"]` for a workflow with no other trigger | Branch patterns that trigger the workflow. |
@@ -76,7 +76,7 @@ version: 1
 
 A display name for the workflow. The file path stays the identity — it is what a
 run records and what `vole workflow run` selects — while `name` is what a reader
-sees on the workflows and run pages:
+sees on a run page:
 
 ```yaml
 name: Verify main
@@ -90,8 +90,8 @@ metadata; two workflows may share a name.
 
 ### `description`
 
-A one-line summary of what the workflow is for, shown under its name on the
-workflows page and on each run page:
+A one-line summary of what the workflow is for, shown under its name on each
+run page:
 
 ```yaml
 description: Build, test and lint every push to main.
@@ -335,8 +335,7 @@ a server that was not running for a slot does not replay it later.
 
 ### `on.workflow-dispatch`
 
-Marks a workflow as runnable by hand. The browser shows a **Run workflow** button
-on the workflows page, and the CLI has `vole workflow dispatch`.
+Marks a workflow as runnable by hand. The CLI has `vole workflow dispatch`.
 
 ```yaml
 on:
@@ -406,7 +405,7 @@ letter. At least one job is required.
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `name` | string | no | the job ID | Display name on the workflows and run pages. |
+| `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
 | `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
@@ -425,8 +424,7 @@ neither, is an error.
 
 ### `name`
 
-A display name for the job, shown on the workflows page and on the run page in
-place of the job ID:
+A display name for the job, shown on the run page in place of the job ID:
 
 ```yaml
 jobs:

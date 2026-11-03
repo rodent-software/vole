@@ -37,10 +37,10 @@ jobs:
 ```
 
 `name` and `description` say what the workflow is for; the file path stays its
-identity. When `name` is absent, the workflows page shows the file's base name
-(`verify.yaml` becomes `verify`). A job's `name` is shown in place of its ID on the
-workflows and run pages. These fields are display metadata: they do not change
-what runs, and two workflows may share a name.
+identity. When `name` is absent, a run shows the file's base name (`verify.yaml`
+becomes `verify`). A job's `name` is shown in place of its ID on the run page.
+These fields are display metadata: they do not change what runs, and two
+workflows may share a name.
 
 Every job must name the environment it runs in, with exactly one of `image:` or
 `image-file:`. A workflow that names neither fails the push that introduced it.
@@ -209,8 +209,8 @@ the agent's instructions from the repository, never from the event body.
 
 ## Manual runs
 
-A workflow with `on.workflow-dispatch` gets a **Run workflow** button on the
-workflows page. Maintainers and instance admins can also start one from a clone:
+A workflow with `on.workflow-dispatch` can be started by hand. Maintainers and
+instance admins can start one from a clone:
 
 ```sh
 vole workflow dispatch --workflow .vole/workflows/deploy.yaml \

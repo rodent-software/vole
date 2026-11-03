@@ -7,9 +7,6 @@
     <h1>Runs</h1>
     <p class="page-sub">{{.Total}} run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
   </div>
-  <div class="page-head-actions">
-    <a class="button secondary" href="/r/{{.Name}}/workflows">{{icon "list"}}Workflows</a>
-  </div>
 </div>
 
 <div class="chips">
@@ -24,14 +21,14 @@
 <div class="panel">
 <table>
   <thead>
-    <tr><th>Status</th><th>Job</th><th>Ref</th><th>Commit</th><th>Attempt</th><th>Duration</th><th>Queued</th><th></th></tr>
+    <tr><th>Status</th><th>Job</th><th>Triggered by</th><th>Commit</th><th>Attempt</th><th>Duration</th><th>Queued</th><th></th></tr>
   </thead>
   <tbody>
   {{range .Runs}}
   <tr>
     <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
-    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a> <span class="muted">{{.WorkflowTitle}}</span></td>
-    <td class="muted">{{if .Tag}}tag {{.Tag}}{{else}}{{.Branch}}{{end}}</td>
+    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
+    <td class="muted">{{.TriggerTitle}}</td>
     <td class="sha">{{short .SHA}}</td>
     <td class="muted">{{.Attempts}}</td>
     <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>

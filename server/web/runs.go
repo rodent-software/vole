@@ -23,8 +23,9 @@ import (
 // The response is the runner's archived text, streamed from the object store rather
 // than read into the page. ?attempt=N opens one attempt and ?step=N opens one step's
 // byte range inside that attempt, which is what lets the page show a step log without
-// downloading the whole build. http.ServeContent adds Range support, so a huge log can
-// be resumed or partially fetched.
+// downloading the whole build. ?download=1 sends the same bytes as an attachment.
+// http.ServeContent adds Range support, so a huge log can be resumed or partially
+// fetched.
 func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -121,6 +122,10 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	}
 	if final {
 		rw.Header().Set("X-Log-Final", "1")
+	}
+	if r.URL.Query().Get("download") == "1" {
+		rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q",
+			releaseSafe(m.Name)+"-"+run.ID+"-attempt-"+strconv.Itoa(attempt)+".log"))
 	}
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.Header().Set("X-Content-Type-Options", "nosniff")

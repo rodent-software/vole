@@ -27,6 +27,34 @@ func run(id, repo string, created time.Time) Run {
 	}
 }
 
+func TestTriggerTitleNamesWhatStartedTheRun(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		run   Run
+		title string
+	}{
+		{"push", Run{Trigger: "push", TriggerAction: "pushed", Branch: "main"}, "pushed to main"},
+		{"tag", Run{Trigger: "push", TriggerAction: "pushed", Tag: "v1.0.0"}, "pushed tag v1.0.0"},
+		{"combined", Run{Trigger: "push", TriggerAction: "combined", Branch: "main"}, "combined result"},
+		{"change opened", Run{Trigger: "change_request", TriggerAction: "opened"}, "opened change"},
+		{"change ready", Run{Trigger: "change_request", TriggerAction: "ready"}, "marked change ready"},
+		{"issue assigned", Run{Trigger: "issue", TriggerAction: "assigned"}, "assigned issue"},
+		{"comment", Run{Trigger: "comment", TriggerAction: "created"}, "commented"},
+		{"schedule", Run{Trigger: "schedule", TriggerAction: "scheduled"}, "scheduled"},
+		{"manual", Run{Trigger: "workflow_dispatch", TriggerAction: "dispatched"}, "started manually"},
+		{"unknown", Run{Trigger: "custom_event", TriggerAction: "did_thing"}, "custom event did thing"},
+		{"old run", Run{}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.run.TriggerTitle(); got != tc.title {
+				t.Fatalf("TriggerTitle() = %q, want %q", got, tc.title)
+			}
+		})
+	}
+}
+
 // A parked lease is woken by a queue write, not by asking again: the channel closes
 // after the row is committed, so the waiter that loses the race still sees the work.
 func TestQueuingWorkWakesTheParked(t *testing.T) {

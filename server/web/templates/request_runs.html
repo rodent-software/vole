@@ -21,7 +21,7 @@
         {{range .Runs}}
         <tr>
           <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
-          <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a> <span class="muted">{{.WorkflowTitle}}</span></td>
+          <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
           <td class="muted">{{.Attempts}}</td>
           <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="muted nowrap">{{since .Created.Unix}}</td>

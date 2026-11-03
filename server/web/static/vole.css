@@ -1605,8 +1605,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- run detail ---------- */
 
-/* A run's summary is four facts, not a paragraph: how long it took, how long it
-   waited, what it ran on, and which commit it tested. */
+/* A run's summary is a row of facts, not a paragraph: how long it took, how
+   long it waited, what it ran on, which commit it tested, and the workflow
+   definition it ran. */
 .run-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
