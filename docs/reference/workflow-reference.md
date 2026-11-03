@@ -529,6 +529,12 @@ to reach out then fails to resolve a host, which is the answer a job that does n
 need the network should get. Only these two values are accepted; there is no
 `host`, because a job that shares the runner's network is not isolated from it.
 
+Both names are the modes every supported runtime takes for `--network`, so the same
+workflow means the same thing on Docker, rootless Podman, and nerdctl. What the
+network is underneath differs — Docker's own bridge, Podman's userspace stack,
+nerdctl's CNI bridge — and that is the machine's business: the field says whether a
+job may reach out, not how the runner provides the route.
+
 The job decides, and the machine's own setting fills in only when the field is
 absent:
 
