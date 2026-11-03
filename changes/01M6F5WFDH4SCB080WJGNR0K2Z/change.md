@@ -3,7 +3,7 @@ title: "Let a job declare the network it needs"
 state: open
 author: keenan
 base: main
-head: 629fdd87ba637a5b9ea6bfa9960b40445d979911
+head: 0b9b10f693fcd7bd28554cf96fa592422739e3d5
 head_ref: 01M6F5SM9H96J8GDH4VP7P9FCG-job-network
 closes:
   - 01M6F5SM9H96J8GDH4VP7P9FCG
