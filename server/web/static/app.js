@@ -503,66 +503,6 @@ const copyText = (value, done) => {
   });
 })();
 
-// Landing a change request is the end of the review loop, so the page it lands on
-// gets one burst of confetti. The library is a separate 25 KB asset and is fetched
-// only on the redirect that carries ?merged=1: no other page pays for it, and a
-// reload, bookmark or shared link is an ordinary visit because the flag is dropped
-// from the address as soon as it has been read.
-//
-// The burst is drawn by an instance created with useWorker:false, not by the
-// library's default export. The default export opts into a Web Worker built from
-// a blob: URL, and this page's CSP (default-src 'self', no worker-src) blocks that
-// worker — but the library hands its canvas to the worker anyway, transferring it
-// with transferControlToOffscreen, and then draws nothing: the canvas is present
-// and permanently empty, with no error to see. An instance that draws on the main
-// thread costs a few hundred particles for a few seconds, which is nothing, and
-// needs no CSP change.
-//
-// The volley is the library's "fireworks" preset, cut from fifteen seconds to just
-// over one, because the page this lands on is one you are about to read. Every
-// particle is thrown in from the left or right edge of the viewport: nothing opens
-// in the middle of the page, so the celebration frames the content instead of
-// covering it. The count steps down with the clock, which keeps it to roughly five
-// hundred particles in total.
-(() => {
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has('merged')) return;
-  params.delete('merged');
-  const rest = params.toString();
-  window.history.replaceState(null, '',
-    window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
-
-  const script = document.createElement('script');
-  script.src = '/static/confetti.browser.js';
-  script.onload = () => {
-    if (typeof window.confetti !== 'function') return;
-    const burst = window.confetti.create(null, { resize: true, useWorker: false });
-    const look = {
-      startVelocity: 30,
-      spread: 180,
-      ticks: 400,
-      gravity: 0.5,
-      decay: 0.92,
-      scalar: 1.2,
-      disableForReducedMotion: true,
-    };
-
-    // The "fireworks" volley, from the two side edges only, tapering as the clock
-    // runs out.
-    const volleyMs = 1200;
-    const end = Date.now() + volleyMs;
-    (function frame() {
-      const left = end - Date.now();
-      if (left <= 0) return;
-      const particleCount = 60 * (left / volleyMs);
-      burst({ ...look, particleCount, angle: 60, spread: 55, origin: { x: 0 } });
-      burst({ ...look, particleCount, angle: 120, spread: 55, origin: { x: 1 } });
-      setTimeout(frame, 250);
-    })();
-  };
-  document.head.appendChild(script);
-})();
-
 // Live CI job output. The server serves the attempt's file from a byte offset and
 // says when the log is final; the page asks again only while the job is running.
 // Chunks are decoded with a streaming TextDecoder because a multi-byte character

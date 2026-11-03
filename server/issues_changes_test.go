@@ -1101,11 +1101,9 @@ func TestCommentEditAndDeleteFromTheWeb(t *testing.T) {
 	}
 }
 
-// Landing is the one write that comes back with a flag on it, because the page it
-// lands on has to know the difference between "you just merged this" and "you are
-// reading this". The flag belongs to the redirect only: the request page renders
-// exactly the same with it present.
-func TestMergingRedirectsWithTheCelebrationFlag(t *testing.T) {
+// Landing redirects to the request page, which now reads as merged. The redirect
+// carries no flag: the page shows the merged state from the request itself.
+func TestLandingRedirectsToTheRequestPage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -1131,12 +1129,12 @@ func TestMergingRedirectsWithTheCelebrationFlag(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("merge = %d, want 303:\n%s", resp.StatusCode, body)
 	}
-	want := "/r/" + f.repo + "/requests/" + reqID + "?merged=1"
+	want := "/r/" + f.repo + "/requests/" + reqID
 	if got := resp.Header.Get("Location"); got != want {
 		t.Fatalf("merge redirect = %q, want %q", got, want)
 	}
 
-	// The page the flag points at is the ordinary merged view, not a special case.
+	// The page it points at is the ordinary merged view, not a special case.
 	resp, page := f.browserGet(t, want, cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("landing page = %d", resp.StatusCode)

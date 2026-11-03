@@ -15,7 +15,7 @@ failure, not a pass: unknown is not permission.
 Vendored browser assets have no metadata at all, so `NOTICE` is their inventory.
 Every license file beside an asset must be named there, and every license file
 `NOTICE` names must exist. Checking one direction only lets a new asset in
-unnoticed, which is how the confetti library arrived.
+unnoticed.
 """
 
 import json

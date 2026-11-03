@@ -635,10 +635,8 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: merge left the request tree invalid: %v", problems)
 	}
-	// The parameter is how the page knows a landing just happened rather than a
-	// reader arriving: it is what makes a one-off celebration possible without
-	// replaying it on every visit, reload or shared link.
-	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id+"?merged=1", http.StatusSeeOther)
+	// The redirect shows the request page, which now reads as merged.
+	http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
 }
 
 // armMerge records "merge when ready" and answers the click. The intent is a wait,

@@ -15,9 +15,6 @@ It includes the following third-party components:
   server/web/static/prism-manifest.js, server/web/static/prism-languages/)
   MIT License. See server/web/static/prism.LICENSE.
 
-  canvas-confetti (server/web/static/confetti.browser.js)
-  ISC License. See server/web/static/canvas-confetti.LICENSE.
-
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 
