@@ -3,7 +3,7 @@ title: "Let a job budget its whole run"
 state: open
 author: keenan
 base: main
-head: 490f36ff75a7b9338ad21e2072fa615772c09831
+head: e7aa0785cb69ace8c1338cc0b924113ea52a7abb
 head_ref: 01M6FD3KEDBMRM45HK0MCM1TTJ-job-timeout
 closes:
   - 01M6FD3KEDBMRM45HK0MCM1TTJ
