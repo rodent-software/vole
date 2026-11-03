@@ -1,6 +1,6 @@
 ---
 title: "Let a job budget its whole run"
-state: open
+state: merged
 author: keenan
 base: main
 head: e7aa0785cb69ace8c1338cc0b924113ea52a7abb
@@ -8,6 +8,10 @@ head_ref: 01M6FD3KEDBMRM45HK0MCM1TTJ-job-timeout
 closes:
   - 01M6FD3KEDBMRM45HK0MCM1TTJ
 created: 2026-11-03T00:32:14Z
+merged_base: 2bc0ae74b95c20066d4e1f8edd2446297277e458
+merged_head: e7aa0785cb69ace8c1338cc0b924113ea52a7abb
+merged_by: keenan
+merged_at: 2026-11-03T00:36:40Z
 ---
 ## What
 

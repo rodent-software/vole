@@ -1,6 +1,6 @@
 ---
 title: "P2: A job can budget its whole run"
-state: open
+state: closed
 author: keenan
 created: 2026-11-03T00:31:52Z
 labels:
