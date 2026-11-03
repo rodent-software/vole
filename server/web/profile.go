@@ -78,6 +78,7 @@ type profileRepoRow struct {
 type profileView struct {
 	Page
 	Name     string
+	Bot      bool
 	Active   bool
 	Joined   time.Time
 	ShowRole bool
@@ -137,7 +138,7 @@ func (w *Web) ProfilePage(rw http.ResponseWriter, r *http.Request) {
 	}
 	page.NoIndex = true
 	view := profileView{
-		Page: page, Name: acct.Name, Active: acct.Active(), Joined: acct.Created,
+		Page: page, Name: acct.Name, Bot: acct.Bot(), Active: acct.Active(), Joined: acct.Created,
 		Stats: stats, Repos: repos, Type: filter.query, Events: events, Pager: pages,
 	}
 	// The instance role is a targeting list rather than a description of

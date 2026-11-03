@@ -21,6 +21,45 @@ Names are never reused: because the account row outlives retirement, retiring
 someone keeps their name attached to them. An old reference can never silently
 point at a different person.
 
+## Bot accounts
+
+An automation can have an account of its own, so the work it does is attributable
+to it and it can be assigned an issue or named in a comment like anyone else. A bot
+is created by an instance admin with the repository role it should have:
+
+```sh
+vole admin account create coding-agent --bot --key agent.pub --role contribute
+```
+
+The kind is fixed at creation, like the name. A bot differs from a person in three
+ways, and only three:
+
+- **No browser sign-in.** A bot cannot be given a passkey or an enrollment link,
+  because it has no browser, and a link it could never use is a secret in the roster
+  for no reason. `account invite` and adding a passkey are refused for a bot.
+- **No instance admin.** A bot is a repository automation, and the Admin role reaches
+  every repository and every instance surface, so it is refused when the account is
+  created and when its role is changed later.
+- **It is shown as a bot** in the user directory and on its profile, so a reader
+  knows a machine wrote what they are reading.
+
+Everything else is the same, and deliberately so: a bot is subject to the rules of
+whatever role it holds. A `contribute` bot may push only
+`refs/heads/contrib/<name>/`, and CI on that tip waits for a maintainer to allow it,
+exactly as for a person. A `maintain` bot may push shared branches, its pushes run
+CI immediately, it receives the secrets its workflows declare, and its approval
+counts when it is not the author. Granting a role is the trust decision, and the
+audit log and every approval name the bot.
+
+A bot acts by holding a key, like a person. A short-lived credential that the
+instance issues for one run and revokes when it ends is not available yet, so a
+workflow that acts as a bot today holds the account's key in a repository secret,
+with the exposure that implies: any job that declares the secret can read it.
+
+Retiring a bot revokes it immediately: its key stops resolving, and a queued job it
+was a runner for is no longer owed. Its name stays attached to its history, like
+anyone else's.
+
 ## Profiles and the user directory
 
 Account names are public on an instance. `/u` lists everyone who has an account,

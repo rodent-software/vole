@@ -16,7 +16,7 @@ import (
 // the shortest useful summary in adminUsage; this is what `-h` expands.
 const accountUsage = `usage: vole admin account <command> [options] [args]
 
-  create [--key <file|->] [--role <role>] <name>
+  create [--key <file|->] [--role <role>] [--bot] <name>
   invite <name>
   role <name> <none|read|contribute|maintain|admin>
   credentials <name>
@@ -31,7 +31,7 @@ const accountUsage = `usage: vole admin account <command> [options] [args]
   list
   backup <path>`
 
-const accountUsageCreate = "usage: vole admin account create [--key <file|->] [--role <none|read|contribute|maintain|admin>] <name>"
+const accountUsageCreate = "usage: vole admin account create [--key <file|->] [--role <none|read|contribute|maintain|admin>] [--bot] <name>"
 
 // readKeyInput reads one authorized_keys line from a file, or from stdin when
 // src is empty or "-".
@@ -77,7 +77,7 @@ func cmdAccount(args []string) error {
 	sub := args[0]
 	f, err := parseFlags(args[1:], configFlag(),
 		flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true},
-		flagSpec{long: "role"})
+		flagSpec{long: "role"}, flagSpec{long: "bot", boolean: true})
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func cmdAccount(args []string) error {
 		return nil
 	}
 	accountFlags := map[string][]string{
-		"create":          {"config", "key", "role"},
+		"create":          {"config", "key", "role", "bot"},
 		"invite":          {"config"},
 		"role":            {"config"},
 		"credentials":     {"config"},
@@ -138,13 +138,20 @@ func cmdAccount(args []string) error {
 		if err != nil {
 			return err
 		}
+		// A bot and a person are created the same way except for one thing: a bot
+		// has no browser sign-in, so it can never be given an enrollment link. The
+		// create functions have the same shape, so the kind picks which one.
+		create := st.Identity.CreateWithRole
+		if f.has("bot") {
+			create = st.Identity.CreateBot
+		}
 		if !f.given("key") && !stdinIsTerminal() {
 			key, err := readKeyInput("")
 			if err != nil {
 				return err
 			}
 			if strings.TrimSpace(key) != "" {
-				a, err := st.Identity.CreateWithRole(f.rest[0], role, key, actor)
+				a, err := create(f.rest[0], role, key, actor)
 				if err != nil {
 					return err
 				}
@@ -156,6 +163,12 @@ func cmdAccount(args []string) error {
 			}
 		}
 		if !f.given("key") {
+			if f.has("bot") {
+				// An enrollment link is the only way a keyless account gets in, and
+				// a bot cannot use one. Refuse rather than create an account nobody
+				// can act as.
+				return usageErr{msg: "a bot account has no browser sign-in, so it needs a key: pass --key <file|->"}
+			}
 			// No key means a browser-only account: create it with a one-time
 			// enrollment link so the name is never claimed by an account that has
 			// no way in.
@@ -171,7 +184,7 @@ func cmdAccount(args []string) error {
 		if err != nil {
 			return err
 		}
-		a, err := st.Identity.CreateWithRole(f.rest[0], role, key, actor)
+		a, err := create(f.rest[0], role, key, actor)
 		if err != nil {
 			return err
 		}

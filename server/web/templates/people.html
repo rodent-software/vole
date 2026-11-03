@@ -38,7 +38,7 @@
     <tbody>
     {{range .Rows}}
     <tr>
-      <td><a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
+      <td><a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>{{if .Bot}} <span class="state">bot</span>{{end}}{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
       <td class="count">{{.Summary.Repos}}</td>
       <td class="count">{{.Summary.Issues}}</td>
       <td class="count">{{.Summary.Changes}}</td>

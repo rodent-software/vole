@@ -102,7 +102,8 @@ func (s *Store) CreatePasskeyWithRole(name string, role access.Role, cred Creden
 	}
 	now := time.Now().UTC()
 	err := s.mutate("identity.create", actor, name, name+" passkey role="+role.String(), func(tx *sql.Tx) error {
-		if err := createAccount(tx, name, role, now, nil, nil); err != nil {
+		// A passkey is a browser credential, and a bot has no browser sign-in.
+		if err := createAccount(tx, name, KindPerson, role, now, nil, nil); err != nil {
 			return err
 		}
 		return insertCredential(tx, name, cred, now)
@@ -135,7 +136,7 @@ func (s *Store) CreateWithInviteRole(name string, role access.Role, actor string
 	inv := &Invite{Token: token, Expires: now.Add(inviteTTL(ttl))}
 	pending := &pendingInvite{tokenHash: tokenHash, expires: inv.Expires, createdBy: actor}
 	err = s.mutate("identity.create", actor, name, name+" invite role="+role.String(), func(tx *sql.Tx) error {
-		return createAccount(tx, name, role, now, nil, pending)
+		return createAccount(tx, name, KindPerson, role, now, nil, pending)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -164,6 +165,11 @@ func (s *Store) Invite(name, actor string, ttl time.Duration) (*Invite, error) {
 		}
 		if !a.Active() {
 			return fmt.Errorf("identity: %s is retired", a.Name)
+		}
+		// A bot has no browser sign-in, so an enrollment link would be a credential
+		// nobody can use and a secret in the roster for no reason.
+		if a.Bot() {
+			return fmt.Errorf("identity: %s is a bot account; it signs in with a key, not a browser", a.Name)
 		}
 		// One live link per account. Marking the old ones used rather than
 		// deleting them leaves an audit trail without leaving a usable secret.
@@ -215,6 +221,10 @@ func (s *Store) AcceptInvite(token string, cred Credential, actor string) (*Acco
 	account, err := s.InviteAccount(token)
 	if err != nil {
 		return nil, err
+	}
+	if account.Bot() {
+		// No link should exist for a bot; refuse rather than spend one if one does.
+		return nil, fmt.Errorf("identity: %s is a bot account; it signs in with a key, not a browser", account.Name)
 	}
 	token = strings.TrimSpace(token)
 	now := time.Now().UTC()
@@ -276,6 +286,9 @@ func (s *Store) AddCredential(name string, cred Credential, actor string) error 
 		a, err := findTx(tx, name)
 		if err != nil {
 			return err
+		}
+		if a.Bot() {
+			return fmt.Errorf("identity: %s is a bot account; it has no browser sign-in", a.Name)
 		}
 		if !a.Active() {
 			return fmt.Errorf("identity: %s is retired", a.Name)

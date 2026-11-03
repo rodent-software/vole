@@ -35,6 +35,7 @@ const peoplePage = 50
 // profile reads, so a row and the page it opens tell the same story.
 type peopleRow struct {
 	Name    string
+	Bot     bool
 	Active  bool
 	Joined  time.Time
 	Role    string // rendered only for an instance admin
@@ -256,7 +257,7 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 	rows := make([]peopleRow, 0, len(matched))
 	for _, acct := range matched {
 		row := peopleRow{
-			Name: acct.Name, Active: acct.Active(), Joined: acct.Created,
+			Name: acct.Name, Bot: acct.Bot(), Active: acct.Active(), Joined: acct.Created,
 			Summary: summaries[acct.Name],
 		}
 		if page.InstanceAdmin {

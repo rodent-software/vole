@@ -53,7 +53,7 @@ Usage:
   vole serve [--config path]
   vole admin [--remote <name|url>] [--json] <command>...
       init [--dir <path>]
-      account create [--key <file|->] [--role <role>] <name>
+      account create [--key <file|->] [--role <role>] [--bot] <name>
       account invite|credentials|rm-credential|sessions
       account revoke-sessions [--all | <name>]
       account add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup

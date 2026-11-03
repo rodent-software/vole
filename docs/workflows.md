@@ -177,6 +177,10 @@ not start it again. Mentions inside code samples are ignored. See
 [Workflow reference § Event filters](reference/workflow-reference.md#event-filters)
 for the exact rules.
 
+The job acts as an account, so the account it uses should be a bot: it has no
+browser sign-in and is shown as a bot wherever its name appears. See
+[Accounts and access § Bot accounts](accounts-and-access.md#bot-accounts).
+
 A comment body is still untrusted text. If the job can write — comment, push a
 branch, or open a change — use `author.role: maintain` or `author.name` to limit who can
 start it, or rely on assignment, which requires triage. Read the agent's

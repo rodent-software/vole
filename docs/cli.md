@@ -95,7 +95,7 @@ and the pre-admin aliases (`vole account`, `vole user`, `vole repo`, `vole acl`,
 The `account` commands manage accounts.
 
 ```sh
-vole admin account create [--key <file|->] [--role <role>] <name>
+vole admin account create [--key <file|->] [--role <role>] [--bot] <name>
 vole admin account invite <name>
 vole admin account credentials <name>
 vole admin account rm-credential <name> <credential-id>

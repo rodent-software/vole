@@ -71,8 +71,30 @@ type Key struct {
 	Comment     string `json:"comment,omitempty"`
 }
 
+// Kinds of account. A bot is an automation identity: it holds repository roles and
+// keys like a person, but it has no browser sign-in and cannot be an instance admin,
+// because nothing it does needs either. The kind is fixed at creation for the same
+// reason the name is — branches, audit lines and access rules already refer to the
+// account — and there is no command that changes one.
+const (
+	KindPerson = "person"
+	KindBot    = "bot"
+)
+
+// ValidKind reports whether a value is an account kind.
+func ValidKind(kind string) error {
+	switch kind {
+	case KindPerson, KindBot:
+		return nil
+	}
+	return fmt.Errorf("%q is not an account kind; use %q or %q", kind, KindPerson, KindBot)
+}
+
 type Account struct {
-	Name   string // fixed at creation; contributor branches are named after it
+	Name string // fixed at creation; contributor branches are named after it
+	// Kind is KindPerson or KindBot, fixed at creation. An account read from a
+	// roster that predates the column is a person.
+	Kind   string
 	Status string // active | retired
 	Keys   []Key
 	// Role is the account's instance-wide role. It applies to public
@@ -85,6 +107,10 @@ type Account struct {
 }
 
 func (a *Account) Active() bool { return a.Status == "active" }
+
+// Bot reports whether this account is an automation identity. A zero Kind is a
+// person: every roster before the column existed held people.
+func (a *Account) Bot() bool { return a.Kind == KindBot }
 
 // Snapshot is an immutable view of the roster, swapped atomically so the SSH
 // auth callback stays a map lookup.
@@ -119,6 +145,7 @@ type Store struct {
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
   name          TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL DEFAULT 'person' CHECK (kind IN ('person','bot')),
   status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
   created       INTEGER NOT NULL,
   instance_role TEXT NOT NULL DEFAULT 'none'
@@ -199,6 +226,9 @@ func Init(path string) error {
 	}
 	if err := migrateInstanceRoles(db); err != nil {
 		return fmt.Errorf("identity: migrate instance roles: %w", err)
+	}
+	if err := migrateAccountKind(db); err != nil {
+		return fmt.Errorf("identity: migrate account kind: %w", err)
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("identity: create roster: %w", err)
@@ -363,6 +393,25 @@ CREATE INDEX sessions_expiry ON sessions(expires);`); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// migrateAccountKind adds the kind column to a roster that predates bots. Every
+// existing account is a person, which is the default: a column that defaulted to
+// anything else would turn every operator into an automation on upgrade.
+func migrateAccountKind(db *sql.DB) error {
+	hasUsers, err := tableExists(db, "users")
+	if err != nil || !hasUsers {
+		return err
+	}
+	hasKind, err := columnExists(db, "users", "kind")
+	if err != nil {
+		return err
+	}
+	if hasKind {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'person'`)
+	return err
 }
 
 // migrateInstanceRoles turns the old instance_admins table into the instance_role
@@ -581,6 +630,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
+	if err := migrateAccountKind(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
@@ -632,7 +685,7 @@ func (s *Store) load() (*Snapshot, error) {
 		ByKey:  map[string]string{},
 		ByName: map[string]*Account{},
 	}
-	rows, err := s.db.Query(`SELECT name, status, created, instance_role FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, kind, status, created, instance_role FROM users ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
@@ -641,8 +694,14 @@ func (s *Store) load() (*Snapshot, error) {
 		var a Account
 		var status, role string
 		var created int64
-		if err := rows.Scan(&a.Name, &status, &created, &role); err != nil {
+		if err := rows.Scan(&a.Name, &a.Kind, &status, &created, &role); err != nil {
 			return nil, fmt.Errorf("identity: read roster: %w", err)
+		}
+		if a.Kind == "" {
+			a.Kind = KindPerson
+		}
+		if err := ValidKind(a.Kind); err != nil {
+			return nil, fmt.Errorf("identity: account %s: %w", a.Name, err)
 		}
 		if err := ValidateName(a.Name); err != nil {
 			return nil, fmt.Errorf("identity: account %s: %w", a.Name, err)
@@ -747,6 +806,9 @@ func (s *Store) setInstanceRole(name string, role access.Role, actor, action, de
 		}
 		if !a.Active() {
 			return fmt.Errorf("identity: %s is retired", a.Name)
+		}
+		if a.Bot() && role.AtLeast(access.Admin) {
+			return fmt.Errorf("identity: %s is a bot account and cannot be an instance admin", a.Name)
 		}
 		if a.Role.AtLeast(access.Admin) && role < access.Admin {
 			var activeAdmins int
@@ -882,7 +944,42 @@ func (s *Store) CreateWithRole(name string, role access.Role, authorizedKey, act
 	}
 	now := time.Now().UTC()
 	err = s.mutate("identity.create", actor, name, name+" "+key.Fingerprint+" role="+role.String(), func(tx *sql.Tx) error {
-		return createAccount(tx, name, role, now, &key, nil)
+		return createAccount(tx, name, KindPerson, role, now, &key, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Find(name)
+}
+
+// CreateBot creates an automation account: an identity that can be assigned work,
+// mentioned, and attributed, but cannot sign in to the browser. The role is the
+// account's instance-wide standing, and the same rule as for a person applies: a
+// bot may not be an instance admin. Repository roles are granted separately, by the
+// admin who decides what this automation may do.
+//
+// A bot may be created without a key. That account cannot act until one is added or
+// until the instance issues it a per-run credential, which is the point: a key is a
+// long-lived grant and a per-run credential is not.
+func (s *Store) CreateBot(name string, role access.Role, authorizedKey, actor string) (*Account, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	var key *Key
+	if strings.TrimSpace(authorizedKey) != "" {
+		parsed, err := parseKey(authorizedKey)
+		if err != nil {
+			return nil, err
+		}
+		key = &parsed
+	}
+	now := time.Now().UTC()
+	detail := "kind=bot role=" + role.String()
+	if key != nil {
+		detail = key.Fingerprint + " " + detail
+	}
+	err := s.mutate("identity.create-bot", actor, name, detail, func(tx *sql.Tx) error {
+		return createAccount(tx, name, KindBot, role, now, key, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -898,9 +995,18 @@ type pendingInvite struct {
 	createdBy string
 }
 
-func createAccount(tx *sql.Tx, name string, role access.Role, now time.Time, key *Key, invite *pendingInvite) error {
+func createAccount(tx *sql.Tx, name, kind string, role access.Role, now time.Time, key *Key, invite *pendingInvite) error {
 	if role < access.None || role > access.Admin {
 		return fmt.Errorf("identity: invalid role %d", role)
+	}
+	if err := ValidKind(kind); err != nil {
+		return fmt.Errorf("identity: %w", err)
+	}
+	// An instance admin reaches every repository and every admin surface; a bot
+	// exists to act in repositories, so admin is not a role it may hold. Repository
+	// roles are unaffected: a bot may be a maintainer of one repository.
+	if kind == KindBot && role.AtLeast(access.Admin) {
+		return fmt.Errorf("identity: %s would be an instance admin; a bot account cannot hold that role", name)
 	}
 	if owner, err := nameOwner(tx, name); err != nil {
 		return err
@@ -914,8 +1020,8 @@ func createAccount(tx *sql.Tx, name string, role access.Role, now time.Time, key
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO users(name, status, created, instance_role) VALUES(?, 'active', ?, ?)`,
-		name, now.Unix(), role.String()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO users(name, kind, status, created, instance_role) VALUES(?, ?, 'active', ?, ?)`,
+		name, kind, now.Unix(), role.String()); err != nil {
 		return fmt.Errorf("identity: create %s: %w", name, err)
 	}
 	if key != nil {
@@ -1104,13 +1210,16 @@ func findTx(tx *sql.Tx, name string) (*Account, error) {
 	var a Account
 	var created int64
 	var role string
-	err := tx.QueryRow(`SELECT name, status, created, instance_role FROM users WHERE name=?`, name).
-		Scan(&a.Name, &a.Status, &created, &role)
+	err := tx.QueryRow(`SELECT name, kind, status, created, instance_role FROM users WHERE name=?`, name).
+		Scan(&a.Name, &a.Kind, &a.Status, &created, &role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("identity: no account %q", name)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
+	}
+	if a.Kind == "" {
+		a.Kind = KindPerson
 	}
 	r, err := access.ParseRole(role)
 	if err != nil {
