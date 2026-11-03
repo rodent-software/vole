@@ -1,6 +1,6 @@
 ---
 title: "Name the job's bot account with acts-as"
-state: open
+state: merged
 author: keenan
 base: main
 head: ac541b268df7626894acdb3405a886a0f0d7cc4a
@@ -8,6 +8,10 @@ head_ref: contrib/keenan/workflow-acts-as
 closes:
   - 01M6HB6C5CESZN3XBCPHTN3YX8
 created: 2026-11-03T18:37:45Z
+merged_base: 57dc79afa8097830de03fc2fc2c19561470b6d36
+merged_head: ac541b268df7626894acdb3405a886a0f0d7cc4a
+merged_by: keenan
+merged_at: 2026-11-03T18:42:59Z
 ---
 Closes #173.
 
