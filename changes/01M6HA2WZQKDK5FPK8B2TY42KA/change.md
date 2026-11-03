@@ -1,11 +1,15 @@
 ---
 title: "Let remote admin create a bot account"
-state: open
+state: merged
 author: keenan
 base: main
 head: 338a19dd7e42c2bf42c206318197f4b53c3e9fd7
 head_ref: bot-runner-account
 created: 2026-11-03T18:17:32Z
+merged_base: 70291860685b74018f96a47686e5e6160e11f14f
+merged_head: 338a19dd7e42c2bf42c206318197f4b53c3e9fd7
+merged_by: keenan
+merged_at: 2026-11-03T18:20:01Z
 ---
 Remote administration could not create a bot. `vole admin --remote ... account
 create` advertised `--bot` in its help, but the server's admin command only knew
