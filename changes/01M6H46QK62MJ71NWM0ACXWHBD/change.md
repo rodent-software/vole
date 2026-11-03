@@ -3,7 +3,7 @@ title: "Stop a run that is already going"
 state: open
 author: keenan
 base: main
-head: 0c14f0789af1ab0c43f99043acd7507eec4956e4
+head: deb024d49d894a5a51b1a5bdc07e66c672f113ab
 head_ref: 01M6FD3TM3JZMY15SB3FFTCWQC-cancel-running
 closes:
   - 01M6FD3TM3JZMY15SB3FFTCWQC
