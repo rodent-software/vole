@@ -213,6 +213,21 @@ without the network it needs. The runner advertises this with every lease, the s
 way it advertises `--label`, and the job's request is pinned with the run when it is
 queued.
 
+A runner can be started with `--container-network bridge` and nothing breaks; that
+is a policy choice for a machine whose owner trusts everything it builds. What no
+runner can do is take the choice away from the job, and this is why. A job runs code
+from the repository, including a contributor branch a maintainer approved for
+reasons that had nothing to do with network access. With a network, that code
+reaches whatever the machine can reach: the instance handing out the work, since a
+deployed instance listens beyond loopback, the other services on that host, and
+anything on the internet to send out what the job can read. With no network the only
+things it can touch are the job tree and the container itself, both of which are
+discarded, so a job that declares a secret and does not need to reach anything
+cannot send it anywhere. No network also keeps a build honest: a job that fetches
+its dependencies at run time builds whatever the remote serves that day, while a
+closed job builds what its image carries, which is the image the run pinned by
+digest.
+
 ## Caching
 
 A job starts with an empty container, so without help every run downloads its
