@@ -1,11 +1,15 @@
 ---
 title: "Build the test binary with the test run's tags"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9c188795215ebff279f076b1493f494a837fedb4
 head_ref: contrib/keenan/server-test-build-tags
 created: 2026-11-03T18:48:30Z
+merged_base: 8032d15aa32facad8f21fad931187520ee81c02b
+merged_head: ade5c28b4c5236c2786825eaf723d0752dd1e0a9
+merged_by: keenan
+merged_at: 2026-11-03T18:51:04Z
 ---
 ## Why
 
