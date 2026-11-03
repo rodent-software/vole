@@ -1,6 +1,6 @@
 ---
 title: "Edit issue and change descriptions in the browser"
-state: open
+state: closed
 author: keenan
 created: 2026-11-03T22:32:16Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Edit issue and change descriptions in the browser"
-state: open
+state: merged
 author: keenan
 base: main
 head: a4e7a99a9ecf697586abdb884351a722fc25a864
@@ -8,6 +8,10 @@ head_ref: web/edit-descriptions
 closes:
   - 01M6HRNAMPWS1YHXNRQ52MTSFC
 created: 2026-11-03T22:35:28Z
+merged_base: de84c32b49652afb50e5b71d8bf842a4871ec7ec
+merged_head: a4e7a99a9ecf697586abdb884351a722fc25a864
+merged_by: keenan
+merged_at: 2026-11-03T22:38:35Z
 ---
 ## Why
 
