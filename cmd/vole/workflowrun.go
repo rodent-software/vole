@@ -82,6 +82,8 @@ func cmdWorkflowRun(dir string, f *flags) error {
 // here, not none: CI's own runner needs the network to fetch modules, and a local
 // run that cannot build is not the run CI performs. The isolation a pushed job
 // needs is still the same container, so nothing about how a step executes differs.
+// This is only the default: a job that declares network: decides for itself, which
+// localNetwork applies per job.
 func localContainerConfig(f *flags) (container.Config, error) {
 	network := f.one("container-network")
 	if network == "" {
@@ -94,6 +96,26 @@ func localContainerConfig(f *flags) (container.Config, error) {
 		User:    f.one("container-user"),
 		Userns:  f.one("container-userns"),
 	})
+}
+
+// localNetwork applies the job's `network:` to a local run the way a runner applies
+// it to a pushed one: the job decides, and the default only fills in for a job that
+// says nothing. A job that asks for the bridge is refused here when this run was
+// started without one, because a local run that silently has less than CI does is
+// the difference this command exists to remove.
+func localNetwork(cfg container.Config, job ci.Job) (container.Config, error) {
+	if job.Network == "" {
+		return cfg, nil
+	}
+	if err := ci.ValidNetwork(job.Network); err != nil {
+		return cfg, fmt.Errorf("%s.network: %w", job.ID, err)
+	}
+	if job.Network == ci.NetworkBridge && cfg.Network != ci.NetworkBridge {
+		return cfg, fmt.Errorf("%s asks for network: bridge, but this run was started with "+
+			"--container-network %s; run it again with --container-network bridge", job.ID, cfg.Network)
+	}
+	cfg.Network = job.Network
+	return cfg, nil
 }
 
 // localCacheRoot is where a local run keeps the caches it shares between runs. It
@@ -237,6 +259,10 @@ func runWorkflowJobs(root string, targets []workflowJob, cfg container.Config, c
 // working tree is bound into the container, so the run sees uncommitted edits and
 // leaves its outputs where the steps would have put them.
 func runJobInContainer(root string, target workflowJob, cfg container.Config, cacheRoot string, cacheReuse bool) error {
+	cfg, err := localNetwork(cfg, target.job)
+	if err != nil {
+		return err
+	}
 	image, err := resolveLocalImage(target.job, cfg)
 	if err != nil {
 		return err

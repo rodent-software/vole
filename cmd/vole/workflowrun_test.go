@@ -52,7 +52,8 @@ run)
 			shift 2
 			;;
 		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
-		--label|--workdir|--user|--userns|--tmpfs|--network|--pull|--stop-timeout|--pids-limit|--memory|--cpus|--entrypoint|--security-opt|--cap-drop) shift 2 ;;
+		--network) printf '%s\n' "$2" >> "$state/network.$name"; shift 2 ;;
+		--label|--workdir|--user|--userns|--tmpfs|--pull|--stop-timeout|--pids-limit|--memory|--cpus|--entrypoint|--security-opt|--cap-drop) shift 2 ;;
 		*) shift ;;
 		esac
 	done
@@ -622,6 +623,53 @@ jobs:
 		if !strings.Contains(env, want) {
 			t.Fatalf("step environment does not contain %q:\n%s", want, env)
 		}
+	}
+}
+
+// TestWorkflowRunAppliesTheJobsNetwork: the job decides the isolation, so a local run
+// gives a job exactly what it asked for rather than what the command line would have
+// given it. A job that asks for none gets none even though a local run defaults to
+// bridge; a job that asks for bridge is refused when the run was started without one,
+// because a local run that silently has less than CI does is the difference this
+// command exists to remove.
+func TestWorkflowRunAppliesTheJobsNetwork(t *testing.T) {
+	state := fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  closed:
+    image: alpine:3.22
+    network: none
+    steps:
+      - run: printf 'ok\n' > closed.txt
+  open:
+    image: alpine:3.22
+    network: bridge
+    steps:
+      - run: printf 'ok\n' > open.txt
+`)
+	if _, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	for job, want := range map[string]string{"closed": "none", "open": "bridge"} {
+		name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), job)
+		if got := strings.TrimSpace(readTestFile(t, filepath.Join(state, "network."+name))); got != want {
+			t.Fatalf("%s ran with network %q, want %q", job, got, want)
+		}
+	}
+
+	// The same workflow on a run that cannot provide a bridge: the job that asks for
+	// one stops the run with a message that says what to do about it.
+	_, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root, "--container-network", "none"})
+	})
+	if err == nil {
+		t.Fatal("a bridge job ran on a local run started with --container-network none")
+	}
+	if !strings.Contains(err.Error(), "network: bridge") {
+		t.Fatalf("error = %q, want it to name the network request", err)
 	}
 }
 

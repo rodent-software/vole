@@ -98,8 +98,10 @@ instance or kept on the runner, so each of those channels has a bound:
   branch cannot seed the cache another contributor's branch builds from. A
   protected branch never shares a cache with a contributor branch.
 - **Container.** `--container-memory`, `--container-cpus` and `--container-pids`
-  pass the runtime's own limits; `--container-network none` (the default) means a
-  step with no network. The runtime's storage driver, not Vole, is what bounds the
+  pass the runtime's own limits. `--container-network` is what this machine can
+  offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
+  it gets, so a bridge runner can still run a job that asks for none. See
+  [Network](#network). The runtime's storage driver, not Vole, is what bounds the
   container's writable layer, so size it on the host.
 
 ## Images and image builds
@@ -114,8 +116,9 @@ was queued. It renders the definition to a Dockerfile, builds it with the
 configured OCI runtime, and tags the result by the definition digest. A later job
 with the same definition reuses that tag.
 
-The image build uses the runtime's own default network. `--container-network`
-applies to the job container, not to the image build.
+The image build uses the runtime's own default network, so a base image and its
+`run:` commands can fetch packages. The job's own network request applies to the job
+container, not to the build.
 
 An image definition is code. Its build runs on the runner through the OCI
 builder, so approving a contributor tip that changes a definition also approves
@@ -131,7 +134,8 @@ one.
 
 Container defaults are intentionally closed:
 
-- no network (`--container-network none`); add `bridge` only when a job needs it;
+- no network unless the job asks for one with `network: bridge`, or the runner was
+  started with it and the job says nothing;
 - no capabilities, `no-new-privileges`, and no host mounts except the job tree;
 - no Docker socket, SSH agent, or host environment;
 - `/tmp` is a writable, executable tmpfs (compilers write their output there and
@@ -197,6 +201,40 @@ the runtime's mapping (container root is the runner user) or use a runtime with
 
 The run record names the image, the definition digest when there is one, and the
 runtime, so the run page says what actually executed.
+
+## Network
+
+`--container-network` says what this machine can give a job: `none` (the default) or
+`bridge`. It is a capability, not a setting for every job. The job's `network:`
+decides what the container gets, and the runner applies it:
+
+| Job says | This runner says `bridge` | This runner says `none` |
+|---|---|---|
+| nothing | bridge | none |
+| `none` | none | none |
+| `bridge` | bridge | the runner never receives the job |
+
+So a machine with a network is not a machine that hands it to every build. A job
+that asks for none is isolated on either kind of runner, and a job that asks for
+bridge waits in the queue for a runner that advertises one instead of running
+without the network it needs. The runner advertises this with every lease, the same
+way it advertises `--label`, and the job's request is pinned with the run when it is
+queued.
+
+A runner can be started with `--container-network bridge` and nothing breaks; that
+is a policy choice for a machine whose owner trusts everything it builds. What no
+runner can do is take the choice away from the job, and this is why. A job runs code
+from the repository, including a contributor branch a maintainer approved for
+reasons that had nothing to do with network access. With a network, that code
+reaches whatever the machine can reach: the instance handing out the work, since a
+deployed instance listens beyond loopback, the other services on that host, and
+anything on the internet to send out what the job can read. With no network the only
+things it can touch are the job tree and the container itself, both of which are
+discarded, so a job that declares a secret and does not need to reach anything
+cannot send it anywhere. No network also keeps a build honest: a job that fetches
+its dependencies at run time builds whatever the remote serves that day, while a
+closed job builds what its image carries, which is the image the run pinned by
+digest.
 
 ## Caching
 

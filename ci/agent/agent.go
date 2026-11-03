@@ -77,6 +77,10 @@ type runnerJob struct {
 	Trigger       string `json:"trigger,omitempty"`
 	TriggerAction string `json:"trigger_action,omitempty"`
 	EventPayload  string `json:"event_payload,omitempty"`
+	// Network is the isolation the job asked for with `network:`, or empty when the
+	// workflow did not say. The runner applies it to the container it starts, so the
+	// job's request decides and the machine's default is what an unspecified job gets.
+	Network string `json:"network,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -153,6 +157,10 @@ type runnerRequest struct {
 	// Labels are what this machine is, sent with every lease so the server can match
 	// them against the runs-on a job asked for.
 	Labels []string `json:"labels,omitempty"`
+	// Network is the network this machine can give, sent with every lease so the
+	// server can match it against a job's `network:`. A runner started without
+	// --container-network bridge says none, which is the truth: it cannot provide one.
+	Network string `json:"network,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do"; the server caps it. It is what makes an idle runner cost a parked channel
 	// rather than a query every couple of seconds.
@@ -300,6 +308,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	sess.name = who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
+	sess.network = box.Network
 	sess.cacheRoot, sess.cacheMax, sess.cacheReuse = cacheRoot, cacheMax, !opts.NoCache
 	if opts.NoCache {
 		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, emptied after every job\n", cacheRoot)
@@ -319,7 +328,7 @@ func Run(ctx context.Context, opts Options) error {
 		// queued, not on a fixed beat, so an idle pool costs one open channel per
 		// runner instead of a query every couple of seconds. A one-shot runner asks
 		// once and leaves.
-		req := runnerRequest{Op: "lease", Repos: sess.repos, Labels: sess.labels}
+		req := runnerRequest{Op: "lease", Repos: sess.repos, Labels: sess.labels, Network: sess.network}
 		if !opts.Once {
 			req.Wait = int(leaseWait.Seconds())
 		}
@@ -393,6 +402,9 @@ type runnerSession struct {
 	// carries every label the job asked for, so an unlabelled runner only sees jobs
 	// that ask for nothing.
 	labels []string
+	// network is the network this runner can give, sent with every lease so the server
+	// only hands it a job whose `network:` it can satisfy.
+	network string
 }
 
 // describe is the one line a runner prints when it starts work, because "why is
@@ -406,6 +418,9 @@ func (s *runnerSession) describe(name string) string {
 	}
 	if len(s.repos) > 0 {
 		out += ", only in " + strings.Join(s.repos, ", ")
+	}
+	if s.network == ci.NetworkBridge {
+		out += ", able to give a job the network"
 	}
 	return out + "; waiting for work"
 }
@@ -546,7 +561,15 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
 	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
-	fmt.Fprintf(log, "environment: %s via %s\n", job.Image, box.Runtime)
+	// The job's network request is resolved before anything runs, so a runner that was
+	// handed a job it cannot isolate refuses it instead of leaking the network into a
+	// job that asked for none, or starving a job that asked for one.
+	boxConfig, err := box.networkFor(job)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
+	fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.Runtime, boxConfig.Network)
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
 	// optional secret and a required one is ${NAME:?} in the step.
@@ -626,7 +649,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			}
 		}()
 	}
-	sandbox, err := container.Start(box.Config, container.Spec{
+	sandbox, err := container.Start(boxConfig, container.Spec{
 		Image:       image,
 		Name:        containerName(box, job),
 		Work:        co.Work,

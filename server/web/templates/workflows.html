@@ -41,7 +41,8 @@
           {{if .Description}}<div class="muted">{{.Description}}</div>{{end}}
         </td>
         <td class="muted">{{if .Labels}}{{join .Labels ", "}}{{else}}any runner{{end}}</td>
-        <td>{{if .Image}}<code>{{.Image}}</code>{{else}}<span class="muted">none</span>{{end}}</td>
+        <td>{{if .Image}}<code>{{.Image}}</code>{{else}}<span class="muted">none</span>{{end}}
+          {{if .Network}}<div class="muted">{{if eq .Network "none"}}no network{{else}}network {{.Network}}{{end}}</div>{{end}}</td>
         <td class="muted">{{.Steps}}</td>
         <td class="muted">{{.Artifacts}} artifact(s){{if .Pages}} · site{{end}}</td>
         <td>

@@ -64,6 +64,12 @@ const (
 	// MaxFilterAccounts bounds one event filter. A filter naming more accounts than
 	// this is describing a roster, which is not what an event trigger is for.
 	MaxFilterAccounts = 10
+	// NetworkNone and NetworkBridge are the isolation a job may ask for with
+	// `network:`. There are two because the container has one switch: a job has the
+	// network or it does not. "host" is not a third value, because a job that shares
+	// the runner's network is not a container any more.
+	NetworkNone   = "none"
+	NetworkBridge = "bridge"
 	// MaxEventPayloadBytes bounds the event JSON pinned with a run. It is read as
 	// data from a mounted file, never interpolated into a step.
 	MaxEventPayloadBytes = 64 << 10
@@ -130,6 +136,18 @@ func ValidLabel(s string) error {
 	return nil
 }
 
+// ValidNetwork reports whether s is a network mode a job may ask for. It is
+// exported for the same reason ValidLabel is: the runner checks the pinned job it
+// was handed, and the local run applies the job's request, so all three callers
+// have to agree on what the two values mean.
+func ValidNetwork(s string) error {
+	switch s {
+	case NetworkNone, NetworkBridge:
+		return nil
+	}
+	return fmt.Errorf("%q is not a network mode; use %q or %q", s, NetworkNone, NetworkBridge)
+}
+
 type Step struct {
 	Name    string
 	Run     string
@@ -162,6 +180,14 @@ type Job struct {
 	// had before targeting existed. A job is only leased to a runner carrying every
 	// label here, so this is a filter on machines, not a preference among them.
 	Labels []string
+	// Network is the isolation the job asks for with `network:`, or empty when the
+	// workflow does not say. Empty is not "no network": it is "whatever the runner
+	// was started with", which is what every workflow meant before this field existed.
+	// A job that asks for NetworkBridge is only leased to a runner that was started
+	// able to provide it; a job that asks for NetworkNone gets none even from a runner
+	// that could provide bridge. The job decides, so the same workflow behaves the same
+	// way on every runner.
+	Network string
 	// Image is the image the job runs in. It is either a registry reference from
 	// `image:` or `file:<name>` for a definition under .vole/images.
 	Image string
@@ -733,6 +759,7 @@ type rawJob struct {
 	Description string            `yaml:"description"`
 	Steps       []rawStep         `yaml:"steps"`
 	RunsOn      rawLabels         `yaml:"runs-on"`
+	Network     string            `yaml:"network"`
 	Image       string            `yaml:"image"`
 	ImageFile   string            `yaml:"image-file"`
 	Artifacts   []rawArtifact     `yaml:"artifacts"`
@@ -1081,6 +1108,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 			}
 			seenLabels[label] = true
 			job.Labels = append(job.Labels, label)
+		}
+		// network is a request, not a machine: a job that needs to reach something
+		// outside the container says so, and the queue only hands it to a runner that
+		// can keep the promise. It is validated here for the same reason runs-on is: a
+		// value no runner can satisfy would leave the job queued forever.
+		if network := strings.TrimSpace(jr.Network); network != "" {
+			if err := ValidNetwork(network); err != nil {
+				bad("jobs.%s.network: %v", id, err)
+			} else {
+				job.Network = network
+			}
 		}
 		for i, sr := range jr.Steps {
 			where := fmt.Sprintf("jobs.%s.steps[%d]", id, i)

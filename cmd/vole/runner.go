@@ -63,8 +63,11 @@ Container execution:
   network, not --container-network.
 
   --container-runtime  docker (default), podman, or nerdctl.
-  --container-network  none (default) or bridge. A job that needs the network
-           must ask for bridge; the image is expected to contain its dependencies.
+  --container-network  none (default) or bridge: what this machine can give a job.
+           A job's own network: decides what it gets, so a bridge runner can still
+           run a job that asks for none, and a job that asks for bridge waits for a
+           runner that can provide one. The image is expected to contain its
+           dependencies.
   --container-pull     missing (default), always, or never.
   --container-user     uid:gid the steps run as (default: this user).
   --container-userns   user namespace mode passed to the runtime. Defaults to

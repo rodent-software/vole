@@ -65,6 +65,15 @@ executes the selected jobs in that order.
 can run anywhere. See [Runners § Start a runner](runner.md#start-a-runner) for what the
 labels mean on the machine.
 
+A job's network is closed by default: the container gets whatever the runner can
+offer, and a runner with no network is the normal case. `network: bridge` asks for
+one, which a job that downloads dependencies needs, and only a runner that can
+provide it takes the job. `network: none` withholds it, so a job that should not
+reach out fails to resolve a host instead of quietly succeeding, even on a machine
+that could have given it a network. Declaring the field makes the job behave the
+same way everywhere instead of depending on which runner picked it up. See
+[Workflow reference § network](reference/workflow-reference.md#network).
+
 When a push starts a job, Vole remembers the exact commit, the exact workflow
 file, and the exact image definition. Editing any of them later does not change a
 job that is already queued.
@@ -378,7 +387,8 @@ variables: the image's `env:` (or the step) decides whether `/cache` is used. Se
 `--no-cache` empties it after every job.
 
 A local run still ignores triggers and `runs-on`, publishes no artifacts,
-and deploys no site. It sets `CI=true` and `VOLE_CI=1`, gives each step its
+and deploys no site. It does apply the job's `network:` request, so a `bridge` job
+needs `--container-network bridge` here too (the default). It sets `CI=true` and `VOLE_CI=1`, gives each step its
 declared timeout, and reads no standard input. It reads the secrets its jobs declare
 from the instance the checkout's remote names, with your own credential, so a job
 that deploys behaves the same here as it does on a runner. Where it cannot — no

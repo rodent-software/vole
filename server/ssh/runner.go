@@ -97,6 +97,12 @@ type runnerRequest struct {
 	// a permission: a runner that claims a label it does not have only hurts itself,
 	// which is why this is a client claim where --repos is server-enforced.
 	Labels []string `json:"labels,omitempty"`
+	// Network is the network this machine can give, derived from --container-network.
+	// A job that declares `network: bridge` is only leased to a runner that says it can
+	// provide one, so the job waits for a capable machine instead of running without
+	// the network it asked for. A runner that claims more than it can give only fails
+	// its own jobs, which is the same trade as a label.
+	Network string `json:"network,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
 	// run the job it was started for, not to wait for the next one.
@@ -161,6 +167,10 @@ type runnerJob struct {
 	Trigger       string `json:"trigger,omitempty"`
 	TriggerAction string `json:"trigger_action,omitempty"`
 	EventPayload  string `json:"event_payload,omitempty"`
+	// Network is the isolation the job asked for with `network:`, or empty when the
+	// workflow did not say. The runner applies it to the container it starts, so a job
+	// that asks for none gets none even on a machine that could provide a bridge.
+	Network string `json:"network,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA is its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -278,7 +288,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
 			lease := runs.LeaseRequest{
-				Owner: owner, Repos: want, Labels: req.Labels,
+				Owner: owner, Repos: want, Labels: req.Labels, Network: req.Network,
 				TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
 			}
 			run, err := cfg.Runs.Lease(lease, now)
@@ -323,6 +333,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA,
+				Network:  run.Network,
 				Env:      run.Env,
 				Secrets:  secrets, Missing: missing,
 				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
