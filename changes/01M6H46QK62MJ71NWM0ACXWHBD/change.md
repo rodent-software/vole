@@ -1,6 +1,6 @@
 ---
 title: "Stop a run that is already going"
-state: open
+state: merged
 author: keenan
 base: main
 head: 70291860685b74018f96a47686e5e6160e11f14f
@@ -8,6 +8,10 @@ head_ref: 01M6FD3TM3JZMY15SB3FFTCWQC-cancel-running
 closes:
   - 01M6FD3TM3JZMY15SB3FFTCWQC
 created: 2026-11-03T16:34:46Z
+merged_base: 7e0b5950c190caf11089e1aaac10f18678074fed
+merged_head: 70291860685b74018f96a47686e5e6160e11f14f
+merged_by: keenan
+merged_at: 2026-11-03T16:57:38Z
 ---
 ## What
 

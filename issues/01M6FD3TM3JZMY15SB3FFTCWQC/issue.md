@@ -1,6 +1,6 @@
 ---
 title: "P2: Cancel a run that is already going"
-state: open
+state: closed
 author: keenan
 created: 2026-11-03T00:31:59Z
 labels:
