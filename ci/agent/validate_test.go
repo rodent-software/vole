@@ -71,6 +71,9 @@ func TestJobFieldsAreRevalidated(t *testing.T) {
 		{"step times out for a week", func(j *runnerJob) {
 			j.Steps = []runnerStep{{Name: "x", Run: "true", Timeout: "168h"}}
 		}, "timeout"},
+		{"job budget is not a duration", func(j *runnerJob) { j.Timeout = "2 hours" }, "timeout"},
+		{"job budget is negative", func(j *runnerJob) { j.Timeout = "-5m" }, "timeout"},
+		{"job budget is a week", func(j *runnerJob) { j.Timeout = "168h" }, "timeout"},
 		{"env value is two lines", func(j *runnerJob) { j.Env = map[string]string{"A": "1\n2"} }, "env.A"},
 		{"env name is not a name", func(j *runnerJob) { j.Env = map[string]string{"A B": "1"} }, "variable name"},
 		{"workflow name is empty", func(j *runnerJob) { j.Workflow = "" }, "workflow"},

@@ -65,6 +65,24 @@ executes the selected jobs in that order.
 can run anywhere. See [Runners § Start a runner](runner.md#start-a-runner) for what the
 labels mean on the machine.
 
+A job can budget its whole run instead of each step separately. `timeout:` on a job
+is the clock its steps share, so one long step is one number to write:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    timeout: 2h
+    steps:
+      - run: go test ./...
+```
+
+A step with no timeout of its own runs with what is left of the budget, and a budget
+that runs out stops the job at the next step. Without the field, each step keeps its
+own cap and the job has no total. See
+[Workflow reference § timeout](reference/workflow-reference.md#timeout), which
+also says why the image build is not part of the budget.
+
 A job's network is closed by default: the container gets whatever the runner can
 offer, and a runner with no network is the normal case. `network: bridge` asks for
 one, which a job that downloads dependencies needs, and only a runner that can
@@ -388,15 +406,17 @@ variables: the image's `env:` (or the step) decides whether `/cache` is used. Se
 
 A local run still ignores triggers and `runs-on`, publishes no artifacts,
 and deploys no site. It does apply the job's `network:` request, so a `bridge` job
-needs `--container-network bridge` here too (the default). It sets `CI=true` and `VOLE_CI=1`, gives each step its
-declared timeout, and reads no standard input. It reads the secrets its jobs declare
-from the instance the checkout's remote names, with your own credential, so a job
-that deploys behaves the same here as it does on a runner. Where it cannot — no
-remote, or no value stored — the variable is unset and the note says which one. Jobs run in declaration order and
-share the working tree, so a later job sees files an earlier one wrote; a pushed
-run queues each job separately, starts it from a clean checkout, and has no
-ordering between jobs. A local run is not an event, so it sets no `VOLE_EVENT*`
-variables and has no event payload.
+needs `--container-network bridge` here too (the default), and it spends the job's
+`timeout:` the way a runner does. It sets `CI=true` and `VOLE_CI=1`, gives each step
+whatever the job's budget and its own timeout leave it, and reads no standard input.
+It reads the secrets its jobs declare from the instance the checkout's remote names,
+with your own credential, so a job that deploys behaves the same here as it does on
+a runner. Where it cannot — no remote, or no value stored — the variable is unset
+and the note says which one. Jobs run in declaration order and share the working
+tree, so a later job sees files an earlier one wrote; a pushed run queues each job
+separately, starts it from a clean checkout, and has no ordering between jobs. A
+local run is not an event, so it sets no `VOLE_EVENT*` variables and has no event
+payload.
 
 ## Artifacts
 

@@ -73,10 +73,13 @@ const (
 	// MaxEventPayloadBytes bounds the event JSON pinned with a run. It is read as
 	// data from a mounted file, never interpolated into a step.
 	MaxEventPayloadBytes = 64 << 10
-	// DefaultTimeout applies to a step that does not set one. A hung step must not
-	// hold a runner forever.
+	// DefaultTimeout applies to a step that does not set one and whose job has no
+	// budget of its own. A hung step must not hold a runner forever.
 	DefaultTimeout = 10 * time.Minute
-	MaxTimeout     = time.Hour
+	// MaxTimeout bounds what a step may ask for and what a job may budget. A step
+	// that declares nothing inside a job with a budget inherits it, so this is also
+	// the longest a single step can effectively run.
+	MaxTimeout = 4 * time.Hour
 	// Version is the only schema this binary understands.
 	Version = 1
 )
@@ -149,9 +152,46 @@ func ValidNetwork(s string) error {
 }
 
 type Step struct {
-	Name    string
-	Run     string
+	Name string
+	Run  string
+	// Timeout is the step's own `timeout:`, or zero when it declares none. Zero is
+	// not "no limit": StepLimit decides what an undeclared step gets, which is the
+	// job's remaining budget or DefaultTimeout.
 	Timeout time.Duration
+}
+
+// StepLimit is how long one step may run, given what is left of its job's budget
+// and the step's own timeout. left is negative when the job declares no budget.
+//
+// A step that declares a timeout gets it, unless the job's budget runs out first. A
+// step that declares nothing gets whatever is left of the budget, so a job that
+// says `timeout: 2h` is enough for a single long step, and falls back to
+// DefaultTimeout when the job has no budget. A result of zero means the budget is
+// spent: the step must not start, and the job has failed.
+func BudgetLeft(deadline, now time.Time) time.Duration {
+	if deadline.IsZero() {
+		return -1
+	}
+	if left := deadline.Sub(now); left > 0 {
+		return left
+	}
+	return 0
+}
+
+func StepLimit(left, own time.Duration) time.Duration {
+	if left < 0 {
+		if own > 0 {
+			return own
+		}
+		return DefaultTimeout
+	}
+	if left <= 0 {
+		return 0
+	}
+	if own > 0 && own < left {
+		return own
+	}
+	return left
 }
 
 // Artifact declares an output of a job: a path pattern whose matches are uploaded
@@ -188,6 +228,12 @@ type Job struct {
 	// that could provide bridge. The job decides, so the same workflow behaves the same
 	// way on every runner.
 	Network string
+	// Timeout is the wall clock the job's steps share, from `timeout:`, or zero when
+	// the job does not budget one. It is spent by the steps in order: a step that
+	// declares its own timeout is still cut short when the budget ends first, and a
+	// step that declares none runs with whatever is left. Zero keeps the behaviour a
+	// workflow had before the field: each step is bounded only by its own timeout.
+	Timeout time.Duration
 	// Image is the image the job runs in. It is either a registry reference from
 	// `image:` or `file:<name>` for a definition under .vole/images.
 	Image string
@@ -760,6 +806,7 @@ type rawJob struct {
 	Steps       []rawStep         `yaml:"steps"`
 	RunsOn      rawLabels         `yaml:"runs-on"`
 	Network     string            `yaml:"network"`
+	Timeout     string            `yaml:"timeout"`
 	Image       string            `yaml:"image"`
 	ImageFile   string            `yaml:"image-file"`
 	Artifacts   []rawArtifact     `yaml:"artifacts"`
@@ -1120,6 +1167,21 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Network = network
 			}
 		}
+		// A job budget is the clock its steps share. It is optional: without one each
+		// step is still bounded, which is how every workflow worked before the field.
+		if raw := strings.TrimSpace(jr.Timeout); raw != "" {
+			d, err := time.ParseDuration(raw)
+			switch {
+			case err != nil:
+				bad("jobs.%s.timeout: %q is not a duration (try 90s, 10m, 2h)", id, raw)
+			case d <= 0:
+				bad("jobs.%s.timeout: must be positive", id)
+			case d > MaxTimeout:
+				bad("jobs.%s.timeout: %s exceeds the %s limit", id, d, MaxTimeout)
+			default:
+				job.Timeout = d
+			}
+		}
 		for i, sr := range jr.Steps {
 			where := fmt.Sprintf("jobs.%s.steps[%d]", id, i)
 			run := strings.TrimSpace(sr.Run)
@@ -1130,7 +1192,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 			if len(sr.Run) > MaxStepBytes {
 				bad("%s: run is %d bytes, limit %d", where, len(sr.Run), MaxStepBytes)
 			}
-			step := Step{Name: strings.TrimSpace(sr.Name), Run: run, Timeout: DefaultTimeout}
+			step := Step{Name: strings.TrimSpace(sr.Name), Run: run}
 			if sr.Timeout != "" {
 				d, err := time.ParseDuration(sr.Timeout)
 				switch {
@@ -1140,6 +1202,10 @@ func Parse(file string, content string) (*Workflow, []string) {
 					bad("%s.timeout: must be positive", where)
 				case d > MaxTimeout:
 					bad("%s.timeout: %s exceeds the %s limit", where, d, MaxTimeout)
+				case job.Timeout > 0 && d > job.Timeout:
+					// The job's budget would end first, so the step could never use the
+					// timeout it asked for. That is a mistake, not a preference.
+					bad("%s.timeout: %s is longer than the job's timeout %s", where, d, job.Timeout)
 				default:
 					step.Timeout = d
 				}

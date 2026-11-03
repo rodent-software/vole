@@ -805,6 +805,37 @@ func TestNetworkDecidesWhichRunnerMayTakeAJob(t *testing.T) {
 	}
 }
 
+// A job's budget is pinned with the run like its steps and its labels: a workflow
+// edited after the push must not lengthen or shorten what is already queued.
+func TestTimeoutIsPinnedAtEnqueue(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := jobRun("1", "demo", "budgeted", now)
+	r.Timeout = "2h"
+	if _, err := s.Enqueue(r, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Re-reading gives the pinned budget back, and a job that declares none reads as
+	// empty rather than as a zero timeout.
+	got, err := s.Get("1")
+	if err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	}
+	if got.Timeout != "2h" {
+		t.Fatalf("timeout = %q, want 2h", got.Timeout)
+	}
+	plain := jobRun("2", "demo", "plain", now)
+	if _, err := s.Enqueue(plain, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Get("2"); err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	} else if got.Timeout != "" {
+		t.Fatalf("timeout = %q, want none", got.Timeout)
+	}
+}
+
 // A newer tip and a rebuild must not lose what a job asked for: labels are pinned at
 // enqueue, so a queued job whose workflow is edited afterwards still needs the machine
 // it was queued for.

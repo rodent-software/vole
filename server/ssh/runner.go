@@ -171,6 +171,8 @@ type runnerJob struct {
 	// workflow did not say. The runner applies it to the container it starts, so a job
 	// that asks for none gets none even on a machine that could provide a bridge.
 	Network string `json:"network,omitempty"`
+	// Timeout is the job's budget as a duration string, or empty when it has none.
+	Timeout string `json:"timeout,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA is its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -334,6 +336,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA,
 				Network:  run.Network,
+				Timeout:  run.Timeout,
 				Env:      run.Env,
 				Secrets:  secrets, Missing: missing,
 				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,

@@ -33,8 +33,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum schedules | 5 |
 | Maximum manual inputs | 10 |
 | Maximum event payload | 64 KiB |
-| Default step timeout | 10 minutes |
-| Maximum step timeout | 1 hour |
+| Default step timeout | 10 minutes, when the job has no budget |
+| Maximum step timeout | 4 hours |
+| Maximum job timeout | 4 hours |
 
 ## Top-level fields
 
@@ -413,6 +414,7 @@ letter. At least one job is required.
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
+| `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
@@ -643,6 +645,44 @@ best effort, and worth knowing exactly:
 - an artifact, a site file or a release attachment is stored as the step wrote it,
   so a secret a step writes to a file it publishes is published.
 
+### `timeout`
+
+A wall-clock budget for the job's steps, instead of a cap on each step separately:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    timeout: 2h
+    steps:
+      - run: go test ./...
+      - run: go vet ./...
+```
+
+The budget starts with the first step and is spent in order. A step that declares its
+own `timeout:` is still cut short when the budget ends first, and a step that declares
+none runs with whatever is left, so one long step is enough to say:
+
+```yaml
+jobs:
+  agent:
+    image-file: agent
+    timeout: 4h
+    steps:
+      - run: run-the-session
+```
+
+When the budget is spent before a step starts, that step does not run and the job
+fails, with one line in the log saying so. The field is optional: without it each step
+is bounded by its own timeout, which is how a workflow worked before the field
+existed.
+
+The image build is not part of the budget. It has its own cap, so a slow pull cannot
+eat the time the steps were given.
+
+`timeout` is at most 4 hours, and a step whose own timeout is longer than the job's is
+refused at push time: the budget would end first, so the step could never use it.
+
 ### `steps`
 
 A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
@@ -657,7 +697,7 @@ container and filesystem with the other steps in the same job.
 |---|---|---|---|---|
 | `name` | string | no | first line of `run` | Display name in the log. |
 | `run` | string | yes | — | Shell command executed with `/bin/sh -c`. |
-| `timeout` | duration string | no | `10m` | Maximum time for this step. |
+| `timeout` | duration string | no | the job's remaining budget, or `10m` | Maximum time for this step. |
 
 ```yaml
 steps:
@@ -671,7 +711,11 @@ trimmed; when omitted it is derived from the first line of `run`, shortened to 6
 characters.
 
 `timeout` uses Go duration syntax (`90s`, `10m`, `1h`). It must be positive and no
-more than `1h`. When a step times out, the job fails and its container is stopped.
+more than 4 hours, and it may not be longer than the job's own `timeout` when that is
+declared. When a step times out, the job fails and its container is stopped.
+
+A step that declares no timeout of its own runs with the rest of the job's budget,
+or 10 minutes when the job has no budget. See the job's [`timeout`](#timeout), which is the budget the step runs inside.
 
 ### `artifacts`
 
@@ -784,7 +828,7 @@ It does not support:
 - expressions or `${{ }}` contexts; the shell is the expression language and the
   event file is the context. See [Context and expressions](#context-and-expressions).
 - service containers, cache keys, or artifact downloads between jobs
-- job-level timeouts, concurrency groups, or cancel-in-progress
+- concurrency groups, or cancel-in-progress
 - workflow-level `env`, working directories, or shells; `env` is per job and every
   step runs through `/bin/sh -c` in the checkout
 - reusable workflows or composite actions (`uses:`); shell in an image is the

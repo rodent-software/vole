@@ -43,8 +43,13 @@ func TestValidWorkflowParses(t *testing.T) {
 	if got := len(wf.Jobs[0].Steps); got != 2 {
 		t.Fatalf("steps = %d, want 2", got)
 	}
-	if wf.Jobs[0].Steps[0].Timeout != DefaultTimeout {
-		t.Fatalf("default timeout = %s", wf.Jobs[0].Steps[0].Timeout)
+	// A step that declares no timeout keeps no number of its own: what it gets is
+	// decided when it runs, from the job's budget or DefaultTimeout.
+	if wf.Jobs[0].Steps[0].Timeout != 0 {
+		t.Fatalf("an undeclared step timeout = %s, want zero", wf.Jobs[0].Steps[0].Timeout)
+	}
+	if got := StepLimit(-1, wf.Jobs[0].Steps[0].Timeout); got != DefaultTimeout {
+		t.Fatalf("an undeclared step runs for %s, want %s", got, DefaultTimeout)
 	}
 	if wf.Jobs[0].Steps[1].Timeout != 20*time.Minute {
 		t.Fatalf("explicit timeout = %s", wf.Jobs[0].Steps[1].Timeout)
@@ -466,6 +471,119 @@ jobs:
 		if !strings.Contains(strings.Join(problems, " "), "network") {
 			t.Fatalf("the problem does not name network: %v", problems)
 		}
+	}
+}
+
+// A job's timeout is the clock its steps share. It is optional, bounded, and a step
+// that asks for longer than the job can give is a mistake worth naming at push time
+// rather than discovering when the budget runs out.
+func TestJobTimeoutIsParsedAndValidated(t *testing.T) {
+	t.Parallel()
+	// Saying nothing keeps the old behaviour: each step is bounded on its own.
+	wf, problems := Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if got := wf.Jobs[0].Timeout; got != 0 {
+		t.Fatalf("timeout = %s, want none for a job that does not budget one", got)
+	}
+
+	wf, problems = Parse("ci.yaml", `version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    timeout: 90m
+    steps:
+      - run: true
+        timeout: 20m
+`)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if got := wf.Jobs[0].Timeout; got != 90*time.Minute {
+		t.Fatalf("timeout = %s, want 1h30m", got)
+	}
+
+	// A budget no runner would honour, or one that is not a duration, fails the push.
+	for _, bad := range []string{"0", "-5m", "5h", "soon", "1"} {
+		src := "version: 1\njobs:\n  build:\n    image: alpine:3.22\n    timeout: " +
+			strconv.Quote(bad) + "\n    steps:\n      - run: true\n"
+		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
+			t.Fatalf("job timeout %q was accepted", bad)
+		} else if !strings.Contains(strings.Join(problems, " "), "timeout") {
+			t.Fatalf("the problem does not name the timeout: %v", problems)
+		}
+	}
+
+	// A step that asks for more time than the job has could never use it.
+	src := `version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    timeout: 30m
+    steps:
+      - run: true
+        timeout: 45m
+`
+	_, problems = Parse("ci.yaml", src)
+	if len(problems) == 0 {
+		t.Fatal("a step budget longer than the job's was accepted")
+	}
+	if !strings.Contains(strings.Join(problems, " "), "longer than the job's timeout") {
+		t.Fatalf("the problem does not explain the budget: %v", problems)
+	}
+}
+
+// StepLimit is the one rule the runner and a local run share, so it is checked on
+// its own rather than through either of them.
+func TestStepLimit(t *testing.T) {
+	t.Parallel()
+	// left is -1 when the job has no budget.
+	cases := []struct {
+		name string
+		left string
+		own  time.Duration
+		want time.Duration
+	}{
+		{"no job budget, no step timeout", "none", 0, DefaultTimeout},
+		{"no job budget, step timeout", "none", 20 * time.Minute, 20 * time.Minute},
+		{"budget larger than the step", "2h", 20 * time.Minute, 20 * time.Minute},
+		{"step does not declare one", "2h", 0, 2 * time.Hour},
+		{"budget smaller than the step", "10m", 20 * time.Minute, 10 * time.Minute},
+		{"budget spent", "spent", 20 * time.Minute, 0},
+		{"budget spent, no step timeout", "spent", 0, 0},
+	}
+	for _, c := range cases {
+		left := time.Duration(-1)
+		switch c.left {
+		case "spent":
+			left = 0
+		case "2h":
+			left = 2 * time.Hour
+		case "10m":
+			left = 10 * time.Minute
+		}
+		if got := StepLimit(left, c.own); got != c.want {
+			t.Fatalf("%s: StepLimit(%s, %s) = %s, want %s", c.name, c.left, c.own, got, c.want)
+		}
+	}
+
+	// A deadline in the past is spent, not unlimited, and no deadline is -1.
+	now := time.Now()
+	if got := BudgetLeft(now.Add(-time.Second), now); got != 0 {
+		t.Fatalf("a past deadline left %s, want 0", got)
+	}
+	if got := BudgetLeft(time.Time{}, now); got != -1 {
+		t.Fatalf("no deadline left %s, want -1", got)
+	}
+	if got := BudgetLeft(now.Add(time.Minute), now); got <= 0 || got > time.Minute {
+		t.Fatalf("a minute left = %s", got)
 	}
 }
 

@@ -330,9 +330,23 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 	}
 	defer sandbox.Stop()
 
+	// The job's budget starts with its first step, the way a runner spends it: an
+	// image build has its own cap and does not come out of this clock.
+	var deadline time.Time
+	if target.job.Timeout > 0 {
+		deadline = time.Now().Add(target.job.Timeout)
+	}
 	for _, step := range target.job.Steps {
 		fmt.Fprintf(os.Stderr, "--- %s\n", step.Name)
-		if err := runStep(target.job.ID, step, sandbox, output); err != nil {
+		limit := ci.StepLimit(ci.BudgetLeft(deadline, time.Now()), step.Timeout)
+		if limit <= 0 {
+			fmt.Fprintf(os.Stderr, "the job's %s budget ran out before step %q\n", target.job.Timeout, step.Name)
+			return localExitError{
+				code: 1,
+				msg:  fmt.Sprintf("job %q ran out of its %s budget at step %q", target.job.ID, target.job.Timeout, step.Name),
+			}
+		}
+		if err := runStep(target.job.ID, step, sandbox, limit, output); err != nil {
 			return err
 		}
 	}
@@ -415,9 +429,6 @@ func resolveLocalImage(job ci.Job, cfg container.Config) (string, error) {
 	return tag, nil
 }
 
-// runStep applies the step's timeout and turns its exit status into the error the
-// command reports. Stdin is left unattached so a command that asks a question fails
-// instead of parking a build on a prompt.
 // stepOutput is where a local step's output goes. A job with secrets masks the
 // values first; flush writes whatever the mask held back at the end of the step.
 type stepOutput struct {
@@ -426,8 +437,12 @@ type stepOutput struct {
 	flush  func()
 }
 
-func runStep(jobID string, step ci.Step, sandbox *container.Container, output stepOutput) error {
-	ctx, cancel := context.WithTimeout(context.Background(), step.Timeout)
+// runStep applies the step's limit and turns its exit status into the error the
+// command reports. limit is what is left of the job's budget or the step's own
+// timeout, already resolved by StepLimit. Stdin is left unattached so a command that
+// asks a question fails instead of parking a build on a prompt.
+func runStep(jobID string, step ci.Step, sandbox *container.Container, limit time.Duration, output stepOutput) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	c := sandbox.Exec(ctx, step.Run)
@@ -442,7 +457,7 @@ func runStep(jobID string, step ci.Step, sandbox *container.Container, output st
 		return nil
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		fmt.Fprintf(os.Stderr, "step %q timed out after %s\n", step.Name, step.Timeout)
+		fmt.Fprintf(os.Stderr, "step %q timed out after %s\n", step.Name, limit.Round(time.Millisecond))
 		return localExitError{
 			code: 1,
 			msg:  fmt.Sprintf("job %q timed out at step %q", jobID, step.Name),

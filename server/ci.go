@@ -219,6 +219,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Secrets:             job.Secrets,
 				Env:                 job.Env,
 				Network:             job.Network,
+				Timeout:             durationText(job.Timeout),
 				ReleaseArtifacts:    releasePaths(job),
 				PagesPath:           site,
 				Created:             time.Now().UTC(),
@@ -409,9 +410,19 @@ func steps(job ci.Job) []runs.Step {
 	for _, st := range job.Steps {
 		// The step list is pinned at enqueue time, so editing the workflow after the
 		// push cannot change what an already-queued run executes.
-		out = append(out, runs.Step{Name: st.Name, Run: st.Run, Timeout: st.Timeout.String()})
+		out = append(out, runs.Step{Name: st.Name, Run: st.Run, Timeout: durationText(st.Timeout)})
 	}
 	return out
+}
+
+// durationText is how a pinned timeout is stored: empty when nothing was declared,
+// otherwise the duration the reader wrote. Empty is what the runner reads as "no
+// opinion", which is different from a timeout of zero.
+func durationText(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return d.String()
 }
 
 // artifactPaths pins the declared patterns into the queued run, next to the pinned

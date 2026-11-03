@@ -78,6 +78,12 @@ func validateJob(job *runnerJob) error {
 	if job.TriggerAction != "" && (len(job.TriggerAction) > 64 || strings.ContainsAny(job.TriggerAction, "\x00\r\n")) {
 		add("trigger action %q is not one line of text", job.TriggerAction)
 	}
+	if job.Timeout != "" {
+		d, err := time.ParseDuration(job.Timeout)
+		if err != nil || d <= 0 || d > ci.MaxTimeout {
+			add("timeout %q is not a duration between 0 and %s", job.Timeout, ci.MaxTimeout)
+		}
+	}
 	if job.EventPayload != "" {
 		switch {
 		case len(job.EventPayload) > ci.MaxEventPayloadBytes:

@@ -390,6 +390,64 @@ jobs:
 	}
 }
 
+// TestWorkflowRunSharesAJobBudget: a job's `timeout:` is the clock its steps share,
+// so a step that declares no timeout of its own inherits it. Without the budget this
+// step would fall back to the ten-minute default and the run would pass.
+func TestWorkflowRunSharesAJobBudget(t *testing.T) {
+	fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  slow:
+    image: alpine:3.22
+    timeout: 300ms
+    steps:
+      - name: wait
+        run: sleep 5
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatalf("a job that spent its budget did not fail the command:\n%s", stderr)
+	}
+	var ec interface{ ExitCode() int }
+	if !errors.As(err, &ec) || ec.ExitCode() != 1 {
+		t.Fatalf("error = %v, want exit status 1", err)
+	}
+	if !strings.Contains(stderr, "timed out after 300ms") {
+		t.Fatalf("output does not mention the job budget:\n%s", stderr)
+	}
+}
+
+// A job budget is shared, not per step: the second step gets what the first left,
+// and a job whose budget is spent before a step stops instead of running on the
+// step's own default.
+func TestWorkflowRunStopsWhenTheJobBudgetIsSpent(t *testing.T) {
+	fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  slow:
+    image: alpine:3.22
+    timeout: 300ms
+    steps:
+      - name: wait
+        run: sleep 5
+      - name: unreachable
+        run: printf 'ran\n' > ran.txt
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatalf("a job that spent its budget did not fail the command:\n%s", stderr)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "ran.txt")); statErr == nil {
+		t.Fatal("a step ran after the job's budget was spent")
+	}
+}
+
 func TestWorkflowRunUnknownSelection(t *testing.T) {
 	root := selectionFixture(t)
 

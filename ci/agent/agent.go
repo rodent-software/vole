@@ -81,6 +81,10 @@ type runnerJob struct {
 	// workflow did not say. The runner applies it to the container it starts, so the
 	// job's request decides and the machine's default is what an unspecified job gets.
 	Network string `json:"network,omitempty"`
+	// Timeout is the job's budget as a duration string, or empty when it has none.
+	// The runner starts the clock with the first step and cuts every later step short
+	// when the budget runs out.
+	Timeout string `json:"timeout,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
@@ -669,13 +673,29 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	}()
 
 	steps := make([]runs.StepResult, 0, len(job.Steps))
+	// The job's budget starts with its first step. An image build has its own cap, so a
+	// slow pull must not eat the time the steps were given.
+	var deadline time.Time
+	if d, err := time.ParseDuration(job.Timeout); err == nil && d > 0 {
+		deadline = time.Now().Add(d)
+	}
 	for _, step := range job.Steps {
 		// The step's section of the log starts at its header, so a reader can open
 		// one step without holding the image build that ran before it.
 		logStart := log.Len()
 		started := time.Now().UTC()
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
-		code, lost := s.execStep(job.ID, sandbox, step, lease, log)
+		own, _ := time.ParseDuration(step.Timeout)
+		limit := ci.StepLimit(ci.BudgetLeft(deadline, time.Now()), own)
+		code, lost := 0, false
+		if limit <= 0 {
+			// The budget is spent, so the step must not start. Reporting it as a failed
+			// step keeps the record the same shape as any other failure.
+			fmt.Fprintf(log, "\nthe job's %s budget ran out before this step\n", job.Timeout)
+			code = 1
+		} else {
+			code, lost = s.execStep(job.ID, sandbox, step, limit, lease, log)
+		}
 		// The mask holds back a few bytes so a value split across writes is caught;
 		// flushing here keeps this step's byte range its own.
 		log.Flush()
@@ -1085,12 +1105,10 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, the output produced, and whether the lease was lost.
-func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, lease time.Duration, out io.Writer) (int, bool) {
-	timeout := 10 * time.Minute
-	if d, err := time.ParseDuration(step.Timeout); err == nil && d > 0 {
-		timeout = d
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, limit time.Duration, lease time.Duration, out io.Writer) (int, bool) {
+	// limit is already resolved: the step's own timeout, or what is left of the job's
+	// budget. The caller never passes zero.
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	cmd := sandbox.Exec(ctx, step.Run)
@@ -1098,7 +1116,9 @@ func (s *runnerSession) execStep(runID string, sandbox *container.Container, ste
 	if ctx.Err() == context.DeadlineExceeded {
 		// The heartbeat will have extended the lease this far; report the timeout as
 		// a failure rather than leaving the job hanging.
-		fmt.Fprintf(out, "\nstep timed out after %s\n", timeout)
+		// What is left of a budget is rarely a round number; a reader wants the promise,
+		// not the microseconds the bookkeeping cost.
+		fmt.Fprintf(out, "\nstep timed out after %s\n", limit.Round(time.Millisecond))
 		return 1, lost
 	}
 	return code, lost
