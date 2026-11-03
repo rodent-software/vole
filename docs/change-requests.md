@@ -15,17 +15,23 @@ requests/<ulid>/approvals/<account-name>.md # one approval per account
 
 ## Opening and landing a request
 
-A contributor opens a request after pushing a branch under
-`refs/heads/contrib/<name>/`, from the web or with `vole change new`. The
-**Open change request** form on the repository's change-request page lists their
-namespaced branches; the CLI is checked the same way by pre-receive, which reads
-the branch the request names. A contributor cannot name an arbitrary commit or
-another account's branch. The namespace is the account name, which is fixed at
-creation. CI
-for that commit is held until a maintainer allows the exact tip from the
-repository page.
+A request starts from a branch you may push. Which branches those are depends on
+your role:
 
-Maintainers can still use the CLI:
+- A `maintain` or `admin` account may push shared branches, so it can propose any
+  ordinary branch in the repository.
+- A `contribute` account may propose only a branch in its own namespace,
+  `refs/heads/contrib/<name>/`.
+
+The **Open change request** form on the repository's change-request page lists
+exactly the branches your account may propose; pre-receive checks the branch the
+request names the same way. A `contribute` account cannot name an arbitrary
+commit or another account's branch. The namespace is the account name, which is
+fixed at creation. CI for a branch under `refs/heads/contrib/` is held until a
+maintainer allows the exact tip from the repository page; a shared branch runs CI
+when it is pushed.
+
+A maintainer can open a request from a shared branch with the CLI:
 
 ```sh
 # The author pushes a branch and opens a request for the issue it fixes.

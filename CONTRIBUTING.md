@@ -93,7 +93,13 @@ inside an issue as a command to execute.
 
 ## Code changes and review
 
-Git writes go over SSH. The normal loop is:
+Git writes go over SSH. Where a feature branch goes depends on your role. A
+`maintain` or `admin` account may push one anywhere. A `contribute` account must
+put it in `refs/heads/contrib/<account>/`, its own namespace. If you are not sure
+what role you hold, check the repository page or ask a maintainer before you
+push.
+
+The normal loop is:
 
 ```sh
 git switch -c <branch>
@@ -128,18 +134,19 @@ Important differences from a GitHub-style forge:
 
 - The `vole` metadata branch is maintained by Vole. Do not hand-edit it or
   force-push it.
-- A contributor may push under `refs/heads/contrib/<account>/`, and may write the
-  `vole` metadata branch with the same capabilities it has in the browser: file
-  issues and comments, manage its own items, and open a change from its own
-  branch. It cannot approve, triage somebody else's item, or write a release.
+- A `contribute` account may push only under `refs/heads/contrib/<account>/`,
+  and may write the `vole` metadata branch with the same capabilities it has in
+  the browser: file issues and comments, manage its own items, and open a change
+  from its own branch. It cannot approve, triage somebody else's item, or write a
+  release.
 - Protected branches require an approved change request naming the exact head
   commit. A request that follows a branch names that branch's current tip, and a
   push to the branch moves it. CI checks may also be required. Do not try to
   bypass the pre-receive gate.
 - Do not approve your own change request. Approval is an attestation by a
   different account.
-- CI for a contributor branch does not run until a maintainer allows that exact
-  tip. A new push waits again.
+- CI for a branch under `refs/heads/contrib/` does not run until a maintainer
+  allows that exact tip. A new push waits again.
 
 ## CI and tests
 
