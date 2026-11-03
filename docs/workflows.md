@@ -160,9 +160,11 @@ not start it again. Mentions inside code samples are ignored. See
 for the exact rules.
 
 A comment body is still untrusted text. If the job can write — comment, push a
-branch, or open a change — use `author.role: maintain` or `author.name` to limit who can
-start it, or rely on assignment, which requires triage. Read the agent's
-instructions from the repository, never from the event body.
+branch, or open a change — use `author.role: maintain` or `author.name` to limit who
+can start it. Assignment is not a substitute for that filter: whoever opened an
+issue may assign it, so `assigned-to` alone lets a contributor whose issue it is
+start the job. Combine the two when only a maintainer should be able to ask. Read
+the agent's instructions from the repository, never from the event body.
 
 ## Manual runs
 
