@@ -1,11 +1,15 @@
 ---
 title: "Declare the network the repository's workflows need"
-state: open
+state: merged
 author: keenan
 base: main
 head: 029e1b9313ad7579c7c7a7b25993d2d9832893de
 head_ref: ci/declare-network
 created: 2026-11-04T20:47:00Z
+merged_base: c1929d2fceb5e9e65204d5eef907d0781b9a5391
+merged_head: 029e1b9313ad7579c7c7a7b25993d2d9832893de
+merged_by: keenan
+merged_at: 2026-11-04T20:48:26Z
 ---
 Both repository workflows need a network: `verify` fetches modules for the build,
 vet, license scan, vulnerability scan, packaging, and tests; `release` fetches the
