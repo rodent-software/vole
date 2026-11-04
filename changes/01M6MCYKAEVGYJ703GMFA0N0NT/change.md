@@ -3,7 +3,7 @@ title: "Sort the issue list by when it last moved"
 state: open
 author: keenan
 base: main
-head: db4081ec934ddd9a7ce123b4d3cf6d6ea43a4537
+head: c67173ca550b5e3f969a23cdf1a8c96b9d6b8b3d
 head_ref: web/issues-table-updated
 closes:
   - 01M6MCPAF9EAD0CWA9E0AZRCMK
