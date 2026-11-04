@@ -1,11 +1,15 @@
 ---
 title: "Show real accounts as repository contributors"
-state: open
+state: merged
 author: keenan
 base: main
 head: a32a859a08276681497be390d6f7195098a97ab4
 head_ref: web/account-contributors
 created: 2026-11-04T22:22:14Z
+merged_base: 802e0e52533746522b3e65b953e5cc0141aa70b9
+merged_head: a32a859a08276681497be390d6f7195098a97ab4
+merged_by: keenan
+merged_at: 2026-11-04T22:29:37Z
 ---
 ## Why
 
