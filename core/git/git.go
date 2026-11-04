@@ -451,20 +451,56 @@ func (r *Repo) CommitTree(tree, parent, msg string) (string, error) {
 // One `git log` answers for a whole subtree, so a record's attestation costs one
 // process for all of them rather than one per file.
 func (r *Repo) LastTouchedByPath(rev, dir string) (map[string]string, error) {
-	out, errs, err := r.run(nil, "log", "--format=%x00%H", "--name-only", rev, "--", dir)
+	return r.touchedByPath(rev, dir, "%H")
+}
+
+// TouchTimes is LastTouchedByPath for the question a list asks: when was each
+// path under dir last changed? Rev may be a commit range, so an incremental
+// reader only walks the commits it has not seen.
+//
+// The metadata format deliberately has no `updated` field — the commit that
+// changed a file already carries the time, and writing it back would add a
+// changed line to every edit. This is how the index turns one `git log` into a
+// per-file time, rather than one process per entity.
+func (r *Repo) TouchTimes(rev, dir string) (map[string]int64, error) {
+	touched, err := r.touchedByPath(rev, dir, "%at")
+	if err != nil {
+		return nil, err
+	}
+	if len(touched) == 0 {
+		return nil, nil
+	}
+	times := make(map[string]int64, len(touched))
+	for path, when := range touched {
+		t, err := strconv.ParseInt(when, 10, 64)
+		if err != nil {
+			continue
+		}
+		times[path] = t
+	}
+	return times, nil
+}
+
+// touchedByPath attributes every path under dir reachable from rev to the newest
+// commit that touched it, reading the commit field named by format.
+func (r *Repo) touchedByPath(rev, dir, format string) (map[string]string, error) {
+	if rev == "" || rev == ZeroSHA {
+		return nil, nil
+	}
+	out, errs, err := r.run(nil, "log", "--format=%x00"+format, "--name-only", rev, "--", dir)
 	if err != nil {
 		return nil, fmt.Errorf("log %s: %w: %s", dir, err, errs)
 	}
 	touched := map[string]string{}
-	// Each record starts with a NUL and the commit id, so paths that share a commit
-	// are attributed without guessing where one commit's list ends.
+	// Each record starts with a NUL and the commit field, so paths that share a
+	// commit are attributed without guessing where one commit's list ends.
 	for _, chunk := range bytes.Split(out, []byte{0})[1:] {
 		lines := strings.Split(strings.TrimSpace(string(chunk)), "\n")
 		if len(lines) == 0 {
 			continue
 		}
-		sha := strings.TrimSpace(lines[0])
-		if sha == "" {
+		value := strings.TrimSpace(lines[0])
+		if value == "" {
 			continue
 		}
 		for _, line := range lines[1:] {
@@ -473,7 +509,7 @@ func (r *Repo) LastTouchedByPath(rev, dir string) (map[string]string, error) {
 				continue
 			}
 			if _, seen := touched[path]; !seen {
-				touched[path] = sha
+				touched[path] = value
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -13,12 +14,22 @@ import (
 // insertIssue writes the row and filter tables for one issue. The caller decides
 // whether it is replacing an existing issue, so this stays one shape used by the
 // full rebuild and the incremental refresh alike.
-func insertIssue(tx execer, repoID string, iss *metadata.Issue) error {
+//
+// updated is when the branch last touched the issue directory. It is passed in
+// rather than read from the issue, which has no such field: the commit that
+// changed the file carries the time.
+func insertIssue(tx execer, repoID string, iss *metadata.Issue, updated int64) error {
+	// An issue nobody has touched since it was filed still had one moment of
+	// activity. A commit dated before its own frontmatter is a fixture or a skewed
+	// clock, and reporting an update older than the opening would read as a bug.
+	if created := iss.Created.Unix(); updated < created {
+		updated = created
+	}
 	if _, err := tx.Exec(
-		`INSERT INTO issues(repo_id, id, title, state, author, created, labels, assignees, comments, body)
-		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO issues(repo_id, id, title, state, author, created, updated, labels, assignees, comments, body)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		repoID, iss.ID, iss.Title, iss.State, iss.Author,
-		iss.Created.Unix(), strings.Join(iss.Labels, "\x1f"), strings.Join(iss.Assignees, "\x1f"),
+		iss.Created.Unix(), updated, strings.Join(iss.Labels, "\x1f"), strings.Join(iss.Assignees, "\x1f"),
 		len(iss.Comments), iss.Description,
 	); err != nil {
 		return err
@@ -103,7 +114,8 @@ func addNumbers(tx *sql.Tx, repoID string, additions []metadata.Entity) error {
 	return nil
 }
 
-// Issues returns a repo's indexed issues, newest first.
+// unixTime turns a stored epoch second back into a time. Zero stays the zero
+// time so a row the index has not filled in reads as absent rather than 1970.
 func unixTime(sec int64) time.Time {
 	if sec == 0 {
 		return time.Time{}
@@ -122,13 +134,37 @@ type Filter struct {
 	Limit int
 }
 
+// issueTouchTimes maps the paths one `git log` touched to the issues they belong
+// to, keeping the newest commit time per issue. rev may be a commit range, so an
+// incremental refresh only reads the commits it has not applied.
+func issueTouchTimes(g *git.Repo, rev string) (map[string]int64, error) {
+	touched, err := g.TouchTimes(rev, metadata.IssuesDir)
+	if err != nil {
+		return nil, err
+	}
+	times := make(map[string]int64, len(touched))
+	for path, when := range touched {
+		id, ok := metadata.IssueIDFromPath(path)
+		if !ok {
+			continue
+		}
+		if when > times[id] {
+			times[id] = when
+		}
+	}
+	return times, nil
+}
+
 // issueSelect is the row every issue list scans: the indexed issue with its
 // `#42` alias from the numbering table.
-const issueSelect = `SELECT i.id, i.title, i.state, i.author, i.created, i.labels, i.assignees, i.comments,
+const issueSelect = `SELECT i.id, i.title, i.state, i.author, i.created, i.updated, i.labels, i.assignees, i.comments,
 	             COALESCE(n.number, 0)
 	      FROM issues i
 	      LEFT JOIN entity_numbers n ON n.repo_id = i.repo_id AND n.id = i.id`
 
+// Issues returns a repo's indexed issues, most recently updated first. That is
+// the order every list shows by default: an issue queue is read for what moved,
+// not for what was filed last.
 func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 	q := issueSelect + `
 	      WHERE i.repo_id=?`
@@ -150,7 +186,7 @@ func (s *Store) Issues(repoID string, f Filter) ([]IssueRow, error) {
 		like := "%" + term + "%"
 		args = append(args, like, like)
 	}
-	q += ` ORDER BY i.id DESC`
+	q += ` ORDER BY i.updated DESC, i.id DESC`
 	if f.Limit > 0 {
 		q += ` LIMIT ?`
 		args = append(args, f.Limit)
@@ -208,12 +244,13 @@ func scanIssueRows(rows *sql.Rows) ([]IssueRow, error) {
 	var out []IssueRow
 	for rows.Next() {
 		var r IssueRow
-		var created int64
+		var created, updated int64
 		var labels, assignees string
-		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &labels, &assignees, &r.Comments, &r.Number); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &updated, &labels, &assignees, &r.Comments, &r.Number); err != nil {
 			return nil, err
 		}
 		r.Created = unixTime(created)
+		r.Updated = unixTime(updated)
 		if labels != "" {
 			r.Labels = strings.Split(labels, "\x1f")
 		}

@@ -301,3 +301,105 @@ func TestEnsureDerivesNewNumbersFromTheRangeOnly(t *testing.T) {
 		t.Fatal("no numbering git call was traced; the test did not observe the refresh")
 	}
 }
+
+// TestEnsureDatesAnIssueFromItsNewestChange pins what the issues list sorts by.
+// The metadata branch has no updated field, so the date comes from the commits:
+// a comment, an edit, or an edit reverted inside the refreshed range all move it,
+// and a full rebuild derives the same value as the incremental refresh.
+func TestEnsureDatesAnIssueFromItsNewestChange(t *testing.T) {
+	s, m, g := incrementalRepo(t)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// The commit dates are the fixture; the branch's own commits would otherwise
+	// all land in the same second and the test could not tell them apart.
+	at := func(offset time.Duration) {
+		t.Helper()
+		date := fmt.Sprintf("%d +0000", base.Add(offset).Unix())
+		t.Setenv("GIT_AUTHOR_DATE", date)
+		t.Setenv("GIT_COMMITTER_DATE", date)
+	}
+	rowOf := func(t *testing.T, id string) IssueRow {
+		t.Helper()
+		rows, err := s.Issues(m.ID, Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ID == id {
+				return row
+			}
+		}
+		t.Fatalf("no indexed row for %s", id)
+		return IssueRow{}
+	}
+
+	at(time.Hour)
+	first := createIndexedIssue(t, g, "First", base.Add(time.Hour), nil, nil)
+	at(2 * time.Hour)
+	second := createIndexedIssue(t, g, "Second", base.Add(2*time.Hour), nil, nil)
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowOf(t, first.ID).Updated; !got.Equal(base.Add(time.Hour)) {
+		t.Fatalf("a fresh issue updated = %v, want its opening commit %v", got, base.Add(time.Hour))
+	}
+
+	// A comment is activity: the issue it is on becomes the most recently updated
+	// one, even though the other issue was filed later.
+	at(3 * time.Hour)
+	comment, err := metadata.NewIssueComment("A comment", "keenan", base.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.AddIssueComment(g, first.ID, comment, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowOf(t, first.ID).Updated; !got.Equal(base.Add(3 * time.Hour)) {
+		t.Fatalf("updated after a comment = %v, want %v", got, base.Add(3*time.Hour))
+	}
+	if got := rowOf(t, second.ID).Updated; !got.Equal(base.Add(2 * time.Hour)) {
+		t.Fatalf("the untouched issue updated = %v, want %v", got, base.Add(2*time.Hour))
+	}
+	rows, err := s.Issues(m.ID, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].ID != first.ID {
+		t.Fatalf("default order = %+v, want the commented issue first", rows)
+	}
+
+	// Two edits that cancel out leave the tree where it started. The tree diff
+	// sees nothing; the commits still happened, and the list has to say so.
+	at(4 * time.Hour)
+	if _, err := metadata.UpdateIssue(g, first.ID, func(iss *metadata.Issue) error {
+		iss.Labels = []string{"cli"}
+		return nil
+	}, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	at(5 * time.Hour)
+	if _, err := metadata.UpdateIssue(g, first.ID, func(iss *metadata.Issue) error {
+		iss.Labels = nil
+		return nil
+	}, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	incremental := rowOf(t, first.ID).Updated
+	if !incremental.Equal(base.Add(5 * time.Hour)) {
+		t.Fatalf("updated after an edit and its revert = %v, want %v", incremental, base.Add(5*time.Hour))
+	}
+
+	// A rebuild walks the whole branch. It must land on the same date, or the two
+	// ways of filling the index would disagree about the same repository.
+	if err := s.IndexRepo(m); err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt := rowOf(t, first.ID).Updated; !rebuilt.Equal(incremental) {
+		t.Fatalf("rebuilt updated = %v, incremental = %v", rebuilt, incremental)
+	}
+}

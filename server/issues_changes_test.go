@@ -9,10 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rodent-software/vole/forge/index"
 	"github.com/rodent-software/vole/metadata"
@@ -1415,5 +1417,65 @@ func TestRepoTabCountsPollOutOfBand(t *testing.T) {
 	// cannot be used to discover private repositories.
 	if resp, _ := f.htmxGet(t, "/r/no-such-repo/counts", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("counts for an unknown repository = %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestIssueListShowsActivityColumnsAndSortsByUpdated: the list is read for what
+// moved, so the row carries the opening under the title, labels in their own
+// column, people as people, and the time of the last edit or comment.
+func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	f.addWriter(t) // wilbur, so an assignee is a real profile link
+	const olderID = "01M5JR2JK29KKMAA1T9MDNTPC1"
+	const newerID = "01M5JR2JK29KKMAA1T9MDNTPC2"
+	files := map[string]string{
+		"issues/" + olderID + "/issue.md": issueFile("Older issue", "keenan", "open", "2026-10-20T10:00:00Z", []string{"bug"}, "body\n", "wilbur"),
+		"issues/" + newerID + "/issue.md": issueFile("Newer issue", "keenan", "open", "2026-10-22T10:00:00Z", nil, "body\n"),
+	}
+	work := f.issuesRepo(t, files)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push issues: %v\n%s", err, errs)
+	}
+
+	// Edit the older issue in a commit of its own, dated after the first push.
+	// Creation order and the ULID both put the newer issue first, so only sorting
+	// by activity can move the edited one to the top.
+	edited := issueFile("Older issue, edited", "keenan", "open", "2026-10-20T10:00:00Z", []string{"bug"}, "body\n", "wilbur")
+	if err := os.WriteFile(filepath.Join(work, "issues", olderID, "issue.md"), []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatalf("add the edit: %v: %s", err, errs)
+	}
+	later := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+	if _, errs, err := f.git(work, "commit", "-qm", "edit the older issue", "--date", later); err != nil {
+		t.Fatalf("commit the edit: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push the edit: %v\n%s", err, errs)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/issues")
+	if code != http.StatusOK {
+		t.Fatalf("issue list: %d\n%s", code, body)
+	}
+	for _, want := range []string{
+		"<th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Replies</th><th>Updated</th>",
+		`<span class="label">bug</span>`,
+		`opened by <a class="user" href="/u/keenan">keenan</a>`,
+		`<a class="user" href="/u/wilbur">wilbur</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("issue list is missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "<th>Age</th>") || strings.Contains(body, "<th>Author</th>") {
+		t.Fatalf("issue list still has the replaced columns:\n%s", body)
+	}
+	editedAt, otherAt := strings.Index(body, "Older issue, edited"), strings.Index(body, "Newer issue")
+	if editedAt < 0 || otherAt < 0 || editedAt > otherAt {
+		t.Fatalf("issue list is not ordered by updated: edited at %d, other at %d\n%s", editedAt, otherAt, body)
 	}
 }

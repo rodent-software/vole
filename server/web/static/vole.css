@@ -1863,7 +1863,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   font-size: calc(12.65px * var(--font-scale));
   color: var(--fg-faint);
 }
-.row-meta .label { margin-left: 0; }
 
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than

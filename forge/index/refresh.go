@@ -98,6 +98,12 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err != nil {
 		return err
 	}
+	// One `git log` dates every issue's last activity. The branch has no updated
+	// field to read, and a process per issue would make a rebuild cost the queue.
+	touchTimes, err := issueTouchTimes(g, commit)
+	if err != nil {
+		return err
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -121,7 +127,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		}
 	}
 	for _, iss := range issues {
-		if err := insertIssue(tx, m.ID, iss); err != nil {
+		if err := insertIssue(tx, m.ID, iss, touchTimes[iss.ID]); err != nil {
 			return err
 		}
 		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {
@@ -214,6 +220,17 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		}
 	}
 
+	// The commits also date each issue's last activity, which is what the list
+	// sorts by. They name every issue the range touched, including one edited and
+	// then edited back: the tree diff cannot see those, but the issue still moved.
+	touchTimes, err := issueTouchTimes(g, from+".."+to)
+	if err != nil {
+		return err
+	}
+	for id := range touchTimes {
+		issueIDs[id] = true
+	}
+
 	// Read every changed entity before opening the write transaction. `to` is a
 	// commit, so a concurrent push cannot make the rows describe two tree states.
 	issues := make(map[string]*metadata.Issue, len(issueIDs))
@@ -278,7 +295,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := deleteIssue(tx, m.ID, iss.ID); err != nil {
 			return err
 		}
-		if err := insertIssue(tx, m.ID, iss); err != nil {
+		if err := insertIssue(tx, m.ID, iss, touchTimes[iss.ID]); err != nil {
 			return err
 		}
 		if err := replaceComments(tx, m.ID, commentKindIssue, iss.ID, iss.Title, iss.Comments); err != nil {

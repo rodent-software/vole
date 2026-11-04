@@ -57,10 +57,15 @@ func (w *Web) Issues(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot read issues: "+err.Error())
 		return
 	}
-	// Open first, then newest first within each state.
+	// Most recently updated first, so the list answers "what moved?" rather than
+	// "what was filed last?". When both states are shown the open issues stay on
+	// top: a closed issue somebody edited is not the queue the reader came for.
 	sort.SliceStable(rows, func(i, j int) bool {
 		if (rows[i].State == "open") != (rows[j].State == "open") {
 			return rows[i].State == "open"
+		}
+		if !rows[i].Updated.Equal(rows[j].Updated) {
+			return rows[i].Updated.After(rows[j].Updated)
 		}
 		return rows[i].ID > rows[j].ID
 	})

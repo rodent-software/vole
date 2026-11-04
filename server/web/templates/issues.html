@@ -55,7 +55,7 @@
 <div class="panel">
 <table class="issue-list">
   <thead>
-    <tr><th>Status</th><th>Issue</th><th>Author</th><th>Assignees</th><th>Replies</th><th>Age</th></tr>
+    <tr><th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Replies</th><th>Updated</th></tr>
   </thead>
   <tbody>
   {{range .Issues}}
@@ -65,15 +65,13 @@
       <a class="row-title" href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>
       <div class="row-meta">
         <span class="sha">{{num .Number}}</span>
-        {{range .Labels}}<span class="label">{{.}}</span>{{end}}
+        <span>opened by {{template "userlink" (user .Author)}} {{since .Created.Unix}}</span>
       </div>
     </td>
-    <td class="muted nowrap">{{template "userlink" (user .Author)}}</td>
-    <td class="nowrap">
-      {{range .Assignees}}<a class="label" href="/r/{{$.Name}}/issues?assignee={{urlquery .}}">@{{.}}</a> {{else}}<span class="muted">—</span>{{end}}
-    </td>
+    <td><div class="label-row">{{range .Labels}}<span class="label">{{.}}</span>{{else}}<span class="muted">—</span>{{end}}</div></td>
+    <td class="nowrap">{{range $i, $a := .Assignees}}{{if $i}}, {{end}}{{template "userlink" (user $a)}}{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="muted">{{.Comments}}</td>
-    <td class="muted nowrap">{{since .Created.Unix}}</td>
+    <td class="muted nowrap">{{since .Updated.Unix}}</td>
   </tr>
   {{end}}
   </tbody>

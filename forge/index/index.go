@@ -135,10 +135,12 @@ CREATE TABLE IF NOT EXISTS issues (
 	// Assignees are denormalised onto the row the way labels are: the list page
 	// shows them without a join, and the filter table below is what queries use.
 	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN assignees TEXT NOT NULL DEFAULT ''`)
-	// The metadata format dropped its updated field (the commit carries the
-	// time), so the index has no column for it either. The index is derived: if
-	// this fails on some older file the table is rebuilt from the repos.
-	_, _ = db.Exec(`ALTER TABLE issues DROP COLUMN updated`)
+	// updated is when the metadata branch last touched the issue: an edit, a
+	// comment, or a state change. The branch keeps no such field — the commit
+	// carries the time — so the index derives it from `git log` and stores it,
+	// which is what lets the list sort by activity without walking history per
+	// page. The index is derived: a stale value is repaired by a rebuild.
+	_, _ = db.Exec(`ALTER TABLE issues ADD COLUMN updated INTEGER NOT NULL DEFAULT 0`)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS issue_labels (
   repo_id  TEXT NOT NULL,
@@ -328,7 +330,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 12
+const schemaVersion = 13
 
 func (s *Store) migrate() error {
 	var v int
@@ -375,6 +377,11 @@ type IssueRow struct {
 	Labels    []string
 	Assignees []string
 	Comments  int
+	// Updated is when the metadata branch last touched the issue: the newest
+	// commit over its directory, which covers an edit, a comment, a label change,
+	// and a close or reopen. It is at least Created, so a freshly filed issue
+	// reads as just updated rather than as never touched.
+	Updated time.Time
 	// Number is the `#42` alias from entity_numbers, or 0 when the branch has not
 	// been indexed yet. It is a display alias; ID remains the identity.
 	Number int
