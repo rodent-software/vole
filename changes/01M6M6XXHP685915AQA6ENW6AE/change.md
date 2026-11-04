@@ -1,6 +1,6 @@
 ---
 title: "Edit issue and change details in place"
-state: open
+state: merged
 author: keenan
 base: main
 head: 802e0e52533746522b3e65b953e5cc0141aa70b9
@@ -8,6 +8,10 @@ head_ref: web/inline-details-edit
 closes:
   - 01M6M6PY0NWQ813CKSQBBW03ZK
 created: 2026-11-04T21:20:06Z
+merged_base: 90f1ab59b21594c67213835c2cc3449d514fc2af
+merged_head: 802e0e52533746522b3e65b953e5cc0141aa70b9
+merged_by: keenan
+merged_at: 2026-11-04T21:45:31Z
 ---
 ## What
 

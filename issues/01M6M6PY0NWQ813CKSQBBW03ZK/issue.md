@@ -1,6 +1,6 @@
 ---
 title: "Edit issue and change details in place"
-state: open
+state: closed
 author: keenan
 created: 2026-11-04T21:16:17Z
 labels:
