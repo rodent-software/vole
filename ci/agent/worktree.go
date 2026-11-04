@@ -7,6 +7,10 @@ package agent
 // site pushes use the trusted cache, which is never mounted into the container. The
 // job tree is a clone of that cache with its own .git, so builds that use Git history
 // still work, and a poisoned hook dies with the job.
+//
+// The cache is what saves the network: it is fetched once and then kept, so a later
+// job for the same revision is a local copy and nothing more. Bounding it, and
+// reclaiming what no job can reach, is gitcache.go.
 
 import (
 	"fmt"
@@ -32,10 +36,23 @@ type checkout struct {
 	// GitDir is the trusted cache's git directory. It is used only by the runner
 	// process, never mounted into the job, and survives between jobs.
 	GitDir string
+	// Cache and Repo name the trusted cache the job may write to after its steps:
+	// the site and the release pointers are pushed from it, so those writes take
+	// its lock. See lockCache.
+	Cache string
+	Repo  string
 }
 
 func (c checkout) cleanup() {
 	_ = os.RemoveAll(c.Work)
+}
+
+// lock takes the trusted cache's lock for the writes a job makes after its steps.
+// The cache is shared with every other runner process using the same --dir, and
+// those writes add objects and move refs; a repack or a deletion in another process
+// must not run underneath them.
+func (c checkout) lock() (func(), error) {
+	return lockCache(c.Cache, c.Repo)
 }
 
 // cleanupJobTrees removes job trees left by a crashed runner. It is age-based so a
@@ -61,12 +78,24 @@ func cleanupJobTrees(cache string) {
 // prepareWorktree fetches the exact commit into the trusted cache, then makes a
 // disposable clone for the job. The cache is updated but never checked out for the
 // job; its .git is what a release push uses.
+//
+// The whole preparation holds the repository's lock. It fetches into the clone and
+// then copies out of it, so a repack or a deletion in another runner process — which
+// take the same lock — cannot pull the object store out from under the copy. The
+// lock is per repository, so jobs for different repositories never wait for each
+// other.
 func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (checkout, error) {
 	cloneURL, err := client.RepoURL(remote, repo)
 	if err != nil {
 		return checkout{}, err
 	}
 	cacheDir := filepath.Join(cache, repo)
+
+	unlock, err := lockCache(cache, repo)
+	if err != nil {
+		return checkout{}, err
+	}
+	defer unlock()
 
 	_, gitErr := os.Stat(filepath.Join(cacheDir, ".git"))
 	_, markerErr := os.Stat(filepath.Join(cacheDir, cacheMarker))
@@ -77,19 +106,27 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		if err := os.MkdirAll(filepath.Dir(cacheDir), 0o755); err != nil {
 			return checkout{}, err
 		}
-		cmd := exec.Command("git", "clone", "--quiet", cloneURL, cacheDir)
+		// Nothing reads the cache's working tree: the record and the site are
+		// written with plumbing, and the job gets a clone of its own. Checking it out
+		// would only spend the disk, twice.
+		cmd := exec.Command("git", "clone", "--quiet", "--no-checkout", cloneURL, cacheDir)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return checkout{}, fmt.Errorf("git clone: %v: %s", err, out)
 		}
 	} else {
+		// The branch fetch is the delta and nothing else: the history the cache holds
+		// is already here. It is not skipped when the revision is cached, because a
+		// job's checkout carries these refs as origin/*, and a step that compares
+		// against origin/main must see the branch as it is now, not as it was the last
+		// time this cache fetched.
 		cmd := exec.Command("git", "-C", cacheDir, "fetch", "--quiet", "--prune", "--tags",
 			"origin", "+refs/heads/*:refs/remotes/origin/*")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return checkout{}, fmt.Errorf("git fetch: %v: %s", err, out)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, cacheMarker), []byte("1\n"), 0o644); err != nil {
-		return checkout{}, fmt.Errorf("mark the trusted cache: %w", err)
+	if err := touchCache(cacheDir); err != nil {
+		return checkout{}, err
 	}
 
 	if !hasCommit(cacheDir, sha) {
@@ -150,7 +187,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 			return checkout{}, fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, out)
 		}
 	}
-	return checkout{Work: jobDir, GitDir: gitDir}, nil
+	return checkout{Work: jobDir, GitDir: gitDir, Cache: cache, Repo: repo}, nil
 }
 
 func hasCommit(dir, sha string) bool {

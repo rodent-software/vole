@@ -132,7 +132,9 @@ instance or kept on the runner, so each of those channels has a bound:
   evicting whole namespaces. Each repository gets its own namespace, and each
   contributor account gets its own inside a repository, so one contributor's
   branch cannot seed the cache another contributor's branch builds from. A
-  protected branch never shares a cache with a contributor branch.
+  protected branch never shares a cache with a contributor branch. The saved
+  checkouts jobs clone from are bounded separately; see
+  [Saved checkouts](#saved-checkouts).
 - **Container.** `--container-memory`, `--container-cpus` and `--container-pids`
   pass the runtime's own limits. `--container-network` is what this machine can
   offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
@@ -165,8 +167,9 @@ that build. Prefer rootless Podman, and pin the base image by digest.
 One container is created per job and removed afterward. The workflow's steps run
 inside it, but the runner process stays on the host: the SSH key, the trusted Git
 cache, and the finish channel are never exposed to the job. Each job gets a fresh
-clone, so a job cannot leave a Git hook or a modified checkout behind for the next
-one.
+clone of the runner's saved copy of the repository (see
+[Saved checkouts](#saved-checkouts)), so a job cannot leave a Git hook or a modified
+checkout behind for the next one.
 
 Container defaults are intentionally closed:
 
@@ -330,6 +333,28 @@ a build rather than a download. `--cache-size` caps the total (5G by default) an
 the runner trims at startup and after each job. `--no-cache` keeps nothing
 between jobs: the directory is still mounted — an image that points at `/cache`
 has to work either way — but it is emptied after every job.
+
+## Saved checkouts
+
+The first job for a repository downloads it once, and the runner keeps that copy
+under `--dir`. A later job clones from the copy and fetches only the commits it does
+not have — usually none at all — so history crosses the network once instead of once
+per run. The copy is never mounted into a job: the workflow gets a clone with its own
+`.git`, which is why a hook it writes still dies with the job.
+
+Two things keep the copies from filling the disk:
+
+- **Repacking.** A copy that is most of the cap is repacked. That drops history no
+  branch or tag can reach any more: commits from a force-push or a deleted branch,
+  and a commit a job once pinned by id. Nothing a job can still ask for is touched,
+  so the next job for the same revision is still a local copy with no download.
+- **Deleting.** When the cap is still reached, the copy nobody has built from in the
+  longest time is deleted, whole. The next job for that repository downloads it
+  again, which is why it is the last resort rather than the first.
+
+`--git-cache-size` caps all saved checkouts together (10G by default; `0` keeps
+every one). A copy another runner process is using is passed over, and the
+repository this runner is about to build is never the one deleted.
 
 ## Who can run jobs and report results
 

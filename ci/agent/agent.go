@@ -252,6 +252,12 @@ type Options struct {
 	NoCache bool
 	// CacheMaxBytes caps that cache. Zero means the default; see ci/cache.
 	CacheMaxBytes int64
+
+	// GitCacheMaxBytes caps the saved checkouts of the repositories this runner has
+	// built. A job clones from the saved checkout instead of downloading the history
+	// again, so the cap trades disk for network. Negative means the default, and zero
+	// keeps every checkout; see DefaultGitCacheBytes and gitcache.go.
+	GitCacheMaxBytes int64
 }
 
 // Run leases and executes CI jobs until the connection fails, the context ends,
@@ -282,6 +288,14 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	cleanupJobTrees(cache)
 	cleanupStaleContainers(box)
+	// Bound the saved checkouts before work starts, the same way the job cache is
+	// bound below: a runner whose disk filled up while it was not watching should
+	// not start by failing a job.
+	gitCacheMax := opts.GitCacheMaxBytes
+	if gitCacheMax < 0 {
+		gitCacheMax = DefaultGitCacheBytes
+	}
+	maintainTrustedCaches(cache, gitCacheMax, "")
 
 	// The directory is mounted whether or not it is reused: an image that sets
 	// GOCACHE=/cache/go-build must work under --no-cache too, and a non-root job
@@ -396,8 +410,13 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		sess.run(opts.Remote, cache, rep.Run, lease, box)
 		if opts.Once {
+			// This process is done; the next one bounds the cache at startup instead,
+			// before it leases anything.
 			return nil
 		}
+		// Tidy between jobs, never during one: the checkout this runner just used is
+		// the one the next job is most likely to want, so it is passed over as active.
+		maintainTrustedCaches(cache, gitCacheMax, rep.Run.Repo)
 	}
 }
 
@@ -950,6 +969,14 @@ func publishReleases(remote string, co checkout, job *runnerJob, rel []runnerArt
 	if err != nil {
 		return err
 	}
+	// Opening the branch fetches into the trusted cache and the write adds objects to
+	// it. Hold the cache's lock so a repack or a deletion in another runner process
+	// cannot move the object store while this reads and writes it.
+	unlock, err := co.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	c, err := client.OpenBranch(co.GitDir, url, strings.TrimPrefix(metadata.Ref, "refs/heads/"), "vole-runner")
 	if err != nil {
 		return err
@@ -1048,6 +1075,14 @@ func publishSite(remote string, co checkout, job *runnerJob, log io.Writer) erro
 	if err != nil {
 		return err
 	}
+	// The snapshot is committed and pushed from the trusted cache, which this runner
+	// shares with any other process given the same --dir. Take its lock, as the
+	// release push and the maintenance pass do.
+	unlock, err := co.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	tip, err := client.LSRemote(co.GitDir, url, "refs/heads/"+job.Branch)
 	if err != nil {
 		return fmt.Errorf("check %s before deploying the site: %w", job.Branch, err)

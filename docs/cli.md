@@ -268,7 +268,7 @@ vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--la
             [--container-runtime <name>] [--container-network none|bridge]
             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
-            [--cache-size <size>] [--no-cache]
+            [--cache-size <size>] [--git-cache-size <size>] [--no-cache]
 vole run cancel <id> [--remote <name|url>]
 vole run rerun <id> [--remote <name|url>]
 vole workflow check [--dir <path>]
@@ -287,7 +287,10 @@ runner, but it does read the secrets its jobs declare from the instance the
 checkout's `origin` names, using your key; a value it cannot read is left unset with
 a note, and the values it did read are masked in the output. It needs a container
 runtime; there is no host mode. Both it and
-`vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). See
+`vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). A
+runner also keeps a copy of every repository it builds and clones each job from it,
+so the history crosses the network once rather than once per run (see
+[Runners § Saved checkouts](runner.md#saved-checkouts)). See
 [Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
 
 `workflow dispatch` queues a manual run on the instance instead. The workflow must
