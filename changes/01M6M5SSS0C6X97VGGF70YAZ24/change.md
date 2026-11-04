@@ -1,6 +1,6 @@
 ---
 title: "Let instance admins create bot accounts from the web UI"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8c72543b9ef4ac728740a6f0b3a649f9c3102e7a
@@ -8,6 +8,10 @@ head_ref: web-create-bot
 closes:
   - 01M6M5KNDSZC30S02BG5P7ZGGF
 created: 2026-11-04T21:00:23Z
+merged_base: 029e1b9313ad7579c7c7a7b25993d2d9832893de
+merged_head: 90f1ab59b21594c67213835c2cc3449d514fc2af
+merged_by: keenan
+merged_at: 2026-11-04T21:04:55Z
 ---
 ## What
 

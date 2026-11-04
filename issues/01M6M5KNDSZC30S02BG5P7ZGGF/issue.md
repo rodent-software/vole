@@ -1,6 +1,6 @@
 ---
 title: "Let an instance admin create a bot account from the web UI"
-state: open
+state: closed
 author: keenan
 created: 2026-11-04T20:57:02Z
 labels:
