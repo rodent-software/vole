@@ -43,7 +43,9 @@ func TestPrepareWorktreeSeparatesTrustedCacheFromJobTree(t *testing.T) {
 	// for the upload-pack request and fails the protocol probe so Git falls back to
 	// the ordinary transport.
 	ssh := filepath.Join(tmp, "ssh")
+	calls := filepath.Join(tmp, "ssh-calls")
 	script := "#!/bin/sh\n" +
+		"echo \"$*\" >> \"$VOLE_TEST_SSH_LOG\"\n" +
 		"for a in \"$@\"; do\n" +
 		"  case \"$a\" in\n" +
 		"    *git-upload-pack*) exec git-upload-pack \"$VOLE_TEST_REPO\" ;;\n" +
@@ -56,6 +58,7 @@ func TestPrepareWorktreeSeparatesTrustedCacheFromJobTree(t *testing.T) {
 	t.Setenv("GIT_SSH_COMMAND", ssh)
 	t.Setenv("GIT_SSH_VARIANT", "ssh")
 	t.Setenv("VOLE_TEST_REPO", remote)
+	t.Setenv("VOLE_TEST_SSH_LOG", calls)
 
 	co, err := prepareWorktree("ssh://git@example.invalid", cache, "demo", sha, "run1", 1)
 	if err != nil {
@@ -91,6 +94,47 @@ func TestPrepareWorktreeSeparatesTrustedCacheFromJobTree(t *testing.T) {
 	if strings.TrimSpace(out) != "" {
 		t.Fatalf("temporary job refs were left in the cache:\n%s", out)
 	}
+
+	// Nothing reads the cache's working tree, so the first clone does not write one:
+	// that disk is spent on the job tree instead.
+	if _, err := os.Stat(filepath.Join(cache, "demo", "file")); !os.IsNotExist(err) {
+		t.Fatalf("the trusted cache has a working tree: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "demo", lastUsedStamp)); err != nil {
+		t.Fatalf("the cache does not record that a job used it: %v", err)
+	}
+
+	// A revision the cache already holds costs one fetch for the branches, and no
+	// download of history: that is what keeping the clone is for, and the branch
+	// fetch is what keeps the job's origin/* refs honest.
+	sentinel := filepath.Join(cache, "demo", ".vole-test-sentinel")
+	if err := os.WriteFile(sentinel, []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := sshCalls(t, calls)
+	again, err := prepareWorktree("ssh://git@example.invalid", cache, "demo", sha, "run2", 1)
+	if err != nil {
+		t.Fatalf("prepareWorktree for a cached revision: %v", err)
+	}
+	defer again.cleanup()
+	if got := sshCalls(t, calls); got != before+1 {
+		t.Fatalf("a cached revision made %d SSH call(s), want one branch fetch", got-before)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("the cache was rebuilt instead of reused: %v", err)
+	}
+	if got := strings.TrimSpace(mustGit(t, again.Work, "rev-parse", "HEAD")); got != sha {
+		t.Fatalf("the second job tree is at %s, want %s", got, sha)
+	}
+}
+
+func sshCalls(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "\n")
 }
 
 func mustGit(t *testing.T, dir string, args ...string) string {

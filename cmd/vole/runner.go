@@ -19,7 +19,7 @@ func runnerUsage() string {
                      [--container-network none|bridge] [--container-pull missing|always|never]
                      [--container-user uid:gid] [--container-userns mode]
                      [--container-memory size] [--container-cpus n] [--container-pids n]
-                     [--cache-size size] [--no-cache]
+                     [--cache-size size] [--git-cache-size size] [--no-cache]
                      [--known-hosts path | --insecure-host-key]
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
@@ -85,7 +85,19 @@ Job cache:
 
   --cache-size  cap for the cache (default 5G). Whole namespaces are evicted,
            least recently written first, so a cache is never left half-deleted.
-  --no-cache    mount the same directory but empty it after every job.`
+  --no-cache    mount the same directory but empty it after every job.
+
+Saved checkouts:
+  The first job for a repository clones it once into --dir and keeps that clone, so
+  a later job clones from disk and only commits it does not have cross the network.
+  The clone is never mounted into a job: the workflow's checkout is a copy with its
+  own .git, so a hook or a changed config dies with the job.
+
+  --git-cache-size  cap for the saved checkouts (default 10G). A checkout that is
+           most of the cap is repacked first, which drops history no branch or tag
+           can reach any more and costs nothing to re-download; when the cap is
+           still reached, the least recently used repository's checkout is deleted
+           and its next job downloads it again. 0 keeps every saved checkout.`
 }
 
 func cmdRunner(args []string) error {
@@ -96,7 +108,8 @@ func cmdRunner(args []string) error {
 		flagSpec{long: "container-user"}, flagSpec{long: "container-userns"},
 		flagSpec{long: "container-memory"},
 		flagSpec{long: "container-cpus"}, flagSpec{long: "container-pids"},
-		flagSpec{long: "cache-size"}, flagSpec{long: "no-cache", boolean: true},
+		flagSpec{long: "cache-size"}, flagSpec{long: "git-cache-size"},
+		flagSpec{long: "no-cache", boolean: true},
 		flagSpec{long: "once", boolean: true},
 		flagSpec{long: "known-hosts"}, flagSpec{long: "insecure-host-key", boolean: true})
 	if err != nil {
@@ -121,6 +134,17 @@ func cmdRunner(args []string) error {
 		cacheMax, err = jobcache.ParseSize(raw)
 		if err != nil {
 			return usagef("--cache-size %v", err)
+		}
+	}
+	// A saved checkout is worth more than a job cache and costs less to make: it is
+	// kept by default, and only a size the operator names takes it away. -1 means the
+	// agent's default, 0 means keep every checkout.
+	gitCacheMax := int64(-1)
+	if raw := f.one("git-cache-size"); raw != "" {
+		if strings.TrimSpace(raw) == "0" {
+			gitCacheMax = 0
+		} else if gitCacheMax, err = jobcache.ParseSize(raw); err != nil {
+			return usagef("--git-cache-size %v", err)
 		}
 	}
 	// Host-key policy for this runner and every git child it starts. The explicit
@@ -154,5 +178,6 @@ func cmdRunner(args []string) error {
 		ContainerPIDs:    pids,
 		NoCache:          f.has("no-cache"),
 		CacheMaxBytes:    cacheMax,
+		GitCacheMaxBytes: gitCacheMax,
 	})
 }
