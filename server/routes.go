@@ -99,6 +99,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /repos", w.CreateAdminRepo)
 	mux.HandleFunc("GET /users", w.AdminUsersPage)
 	mux.HandleFunc("POST /users", w.CreateAdminUser)
+	mux.HandleFunc("POST /users/bots", w.CreateAdminBot)
 	mux.HandleFunc("GET /users/{name}", w.AdminUserPage)
 	mux.HandleFunc("POST /users/{name}/role", w.SetAdminUserRole)
 	mux.HandleFunc("POST /users/{name}/retire", w.RetireAdminUser)

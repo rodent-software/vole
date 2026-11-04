@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	sess, cookie := f.browserSession(t, f.ownerID)
 
 	resp, body := f.browserGet(t, "/users", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Create an account") || !strings.Contains(body, "keenan") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "Invite a person") || !strings.Contains(body, "keenan") {
 		t.Fatalf("users page = %d:\n%s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, `href="/users" aria-current="page"`) {
@@ -158,6 +159,95 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	// CSRF is checked before any mutation.
 	if resp, _ := f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{"role": {"admin"}}); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
+	}
+}
+
+// A bot has no browser sign-in, so its first credential is an SSH key. The
+// Accounts page collects one and creates the same account the CLI would, with the
+// same kind, role, and audit line.
+func TestAdminCreatesBotAccount(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/users", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Create a bot account") || !strings.Contains(body, `action="/users/bots"`) {
+		t.Fatalf("users page has no bot form (%d):\n%s", resp.StatusCode, body)
+	}
+
+	botKey, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_bot"))
+	form := url.Values{
+		"csrf": {sess.CSRF}, "name": {"ci-runner"}, "role": {"contribute"}, "key": {botKey},
+	}
+	resp, body = f.browserPost(t, "/users/bots", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/users/ci-runner" {
+		t.Fatalf("create bot = %d %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	acct, err := f.srv.Identity.Find("ci-runner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !acct.Bot() || acct.Role != access.Contribute || len(acct.Keys) != 1 || acct.Keys[0].Line != botKey {
+		t.Fatalf("created bot = %+v", acct)
+	}
+	if _, list := f.browserGet(t, "/users", cookie); !strings.Contains(list, `<a href="/users/ci-runner">ci-runner</a> <span class="state">bot</span>`) {
+		t.Fatalf("the account list does not mark the bot:\n%s", list)
+	}
+
+	// The page that manages the bot says what it is and offers only actions a bot
+	// can use: no enrollment link, and no instance-admin role.
+	resp, body = f.browserGet(t, "/users/ci-runner", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "ssh-ed25519") {
+		t.Fatalf("bot page = %d:\n%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, `<span class="state">bot</span>`) {
+		t.Fatalf("bot page does not mark the account as a bot:\n%s", body)
+	}
+	if strings.Contains(body, "New enrollment link") {
+		t.Fatalf("bot page offers an enrollment link:\n%s", body)
+	}
+	if strings.Contains(body, `value="admin"`) {
+		t.Fatalf("bot role picker offers instance admin:\n%s", body)
+	}
+
+	// A bot without a key has no way in, so the form refuses instead of creating
+	// an account nobody can act as.
+	form.Set("name", "keyless-bot")
+	form.Del("key")
+	resp, body = f.browserPost(t, "/users/bots", cookie, form)
+	if resp.StatusCode != 400 || !strings.Contains(body, "Paste a public key for the bot") {
+		t.Fatalf("keyless bot = %d:\n%s", resp.StatusCode, body)
+	}
+	if _, err := f.srv.Identity.Find("keyless-bot"); err == nil {
+		t.Fatal("the keyless bot was created anyway")
+	}
+
+	// The hidden admin option is not what refuses this; the identity rule is.
+	adminKey, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_admin_bot"))
+	form.Set("name", "admin-bot")
+	form.Set("role", "admin")
+	form.Set("key", adminKey)
+	resp, body = f.browserPost(t, "/users/bots", cookie, form)
+	if resp.StatusCode != 400 || !strings.Contains(body, "cannot hold that role") {
+		t.Fatalf("admin bot = %d:\n%s", resp.StatusCode, body)
+	}
+	if _, err := f.srv.Identity.Find("admin-bot"); err == nil {
+		t.Fatal("the admin bot was created anyway")
+	}
+
+	// Instance-admin endpoints hide themselves from everybody else.
+	f.addWriter(t)
+	writerSess, writerCookie := f.browserSession(t, f.writerID)
+	form.Set("name", "writer-bot")
+	form.Set("role", "none")
+	resp, _ = f.browserPost(t, "/users/bots", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "name": {"writer-bot"}, "role": {"none"}, "key": {adminKey},
+	})
+	if resp.StatusCode != 404 {
+		t.Fatalf("non-admin create bot = %d, want 404", resp.StatusCode)
 	}
 }
 

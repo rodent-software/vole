@@ -31,6 +31,10 @@ is created by an instance admin with the repository role it should have:
 vole admin account create coding-agent --bot --key agent.pub --role contribute
 ```
 
+An instance admin can do the same from the **Create a bot account** form on the
+Accounts page: name the account, paste its public key, and choose a role. A bot
+cannot be given the instance-admin role in either place.
+
 The kind is fixed at creation, like the name. A bot differs from a person in three
 ways, and only three:
 

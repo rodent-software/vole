@@ -3,7 +3,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Accounts</h1>
-    <p class="page-sub">Enrollment links, keys, sessions, and instance roles. New accounts start with an enrollment link, never a pasted SSH key.</p>
+    <p class="page-sub">Invite people, set their role, and set up automation accounts.</p>
   </div>
 </div>
 
@@ -16,7 +16,7 @@
     {{range .Users}}
     <tr>
       <td>
-        <a href="/users/{{.Account.Name}}">{{.Account.Name}}</a>
+        <a href="/users/{{.Account.Name}}">{{.Account.Name}}</a>{{if .Account.Bot}} <span class="state">bot</span>{{end}}
       </td>
       <td><span class="state {{.Account.Status}}">{{.Account.Status}}</span></td>
       <td>{{if .Account.Admin}}<span class="label">instance admin</span>{{else}}<span class="muted">{{.Account.Role}}</span>{{end}}</td>
@@ -29,7 +29,8 @@
   </table>
 </div>
 
-<h2>Create an account</h2>
+<h2>Invite a person</h2>
+<p class="muted">Send them a one-time link: they choose a passkey, then can add an SSH key.</p>
 <form method="post" action="/users" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
@@ -40,6 +41,21 @@
   </div>
   <div class="form-actions"><button type="submit">{{icon "user"}}Create account</button></div>
 </form>
+
+<h2>Create a bot account</h2>
+<p class="muted">For a runner or another automation. It acts with the SSH key you paste here and cannot sign in to the browser or become an instance admin.</p>
+<form method="post" action="/users/bots" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Account name
+      <input type="text" name="name" required maxlength="63" autocomplete="off" placeholder="lowercase-name">
+    </label>
+    <label for="bot-public-key">SSH public key</label>
+    <textarea id="bot-public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea>
+    {{template "role-picker" (rolePicker "role" "none" "Instance role" "Instance roles apply to public repositories. A bot cannot be an instance admin." "bot" false)}}
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "terminal"}}Create bot</button></div>
+</form>
 {{template "footer" .}}
 {{end}}
 
@@ -47,19 +63,21 @@
 {{template "header" .}}
 <div class="page-head">
   <div class="page-head-main">
-    <h1>{{.Account.Name}}</h1>
+    <h1>{{.Account.Name}}{{if .Account.Bot}} <span class="state">bot</span>{{end}}</h1>
     <p class="page-sub">
       <span class="state {{.Account.Status}}">{{.Account.Status}}</span>
       · instance role {{.Account.Role}}
       · created {{since .Account.Created.Unix}}
     </p>
   </div>
+  {{if not .Account.Bot}}
   <div class="page-head-actions">
     <form class="inline" method="post" action="/users/{{.Account.Name}}/invite">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit" class="secondary">{{icon "external-link"}}New enrollment link</button>
     </form>
   </div>
+  {{end}}
 </div>
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
@@ -69,7 +87,7 @@
 <form method="post" action="/users/{{.Account.Name}}/role" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
-    {{template "role-picker" (rolePicker "role" $role (printf "Role for %s" .Account.Name) "Instance roles apply to public repositories. A repository-specific role can grant more on one repository. admin is the exception: it applies to every repository, private ones included." "instance" false)}}
+    {{template "role-picker" (rolePicker "role" $role (printf "Role for %s" .Account.Name) .RoleHelp .RoleScope false)}}
   </div>
   <div class="form-actions">
     <button type="submit">{{icon "check"}}Save role</button>
@@ -99,6 +117,8 @@
     </tbody>
   </table>
 </div>
+{{else if .Account.Bot}}
+<p class="muted">No SSH keys. This bot cannot act until a key is added.</p>
 {{else}}
 <p class="muted">No SSH keys. This account can sign in with a passkey only.</p>
 {{end}}

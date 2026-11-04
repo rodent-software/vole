@@ -30,7 +30,11 @@ type adminUserView struct {
 	Page
 	Account  *identity.Account
 	Sessions []session.Session
-	Error    string
+	// RoleScope and RoleHelp keep the role picker honest for a bot: it may hold
+	// an instance role, but not the instance-admin role.
+	RoleScope string
+	RoleHelp  string
+	Error     string
 }
 
 type adminInviteView struct {
@@ -57,7 +61,15 @@ func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
 }
 
 func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {
-	v := adminUserView{Page: w.page(r, acct.Name), Account: acct, Error: msg}
+	v := adminUserView{
+		Page: w.page(r, acct.Name), Account: acct, Error: msg,
+		RoleScope: "instance",
+		RoleHelp:  "Instance roles apply to public repositories. A repository-specific role can grant more on one repository. admin is the exception: it applies to every repository, private ones included.",
+	}
+	if acct.Bot() {
+		v.RoleScope = "bot"
+		v.RoleHelp = "Instance roles apply to public repositories. A repository-specific role can grant more on one repository. A bot cannot be an instance admin."
+	}
 	if w.Sessions != nil {
 		v.Sessions, _ = w.Sessions.List(acct.Name)
 	}
@@ -117,6 +129,34 @@ func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.noStore(rw)
 	w.render(rw, "admin_invite", w.adminInviteView(r, acct, inv), 0)
+}
+
+// CreateAdminBot creates an automation account. A bot has no browser sign-in, so
+// an enrollment link would be a secret it could never use: the form collects the
+// SSH key it acts with instead. The identity layer records the same audit line
+// the CLI does, with the kind and the role.
+func (w *Web) CreateAdminBot(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.beginAdminPost(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	role, err := access.ParseRole(r.PostFormValue("role"))
+	if err != nil {
+		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		return
+	}
+	key := strings.TrimSpace(r.PostFormValue("key"))
+	if key == "" {
+		w.render(rw, "admin_users", w.adminUsersView(r, "Paste a public key for the bot. A bot signs in with a key, not a browser."), http.StatusBadRequest)
+		return
+	}
+	acct, err := w.Ident.CreateBot(name, role, key, pr.account.Name)
+	if err != nil {
+		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) AdminUserPage(rw http.ResponseWriter, r *http.Request) {
