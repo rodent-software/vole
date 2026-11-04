@@ -152,7 +152,11 @@ type issueSidebarView struct {
 	CanEditAssignees bool
 	AllLabels        []string
 	Assignable       []string
-	Error            string
+	// Details is the in-place edit state. A full page leaves it zero; an HTMX
+	// edit response fills it so the title and description come back in the mode
+	// the reader left them in.
+	Details detailsEdit
+	Error   string
 }
 
 // issuePageView is the full issue page: the sidebar plus the conversation.

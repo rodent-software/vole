@@ -2078,12 +2078,42 @@ article.comment.deleted {
 .comment-menu-list form { margin: 0; }
 .comment-menu-list .menu-danger { color: var(--bad); }
 .comment-menu-list .menu-danger:hover { background: var(--bad-soft); }
-.comment-edit-form { padding: 10px 14px 12px; }
-.comment-edit-form[hidden] { display: none; }
-.comment-edit-form textarea { min-height: 6rem; max-width: none; }
-.comment-edit-form .form-actions { margin-top: 8px; }
+.comment-edit-form, .details-edit-form { padding: 10px 14px 12px; }
+.comment-edit-form[hidden], .details-edit-form[hidden] { display: none; }
+.comment-edit-form textarea, .details-edit-form textarea { min-height: 7rem; max-width: none; }
+.comment-edit-form .form-actions, .details-edit-form .form-actions { margin-top: 8px; }
 article.comment.editing > .comment-body,
 article.comment.editing > .comment-snippet { display: none; }
+
+/* The heading is one row: the number stays put, the title sits beside it, and
+   the pencil opens a title-only form that takes the title's place. */
+.details-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin: 0 0 4px; }
+.details-title .page-num { flex: 0 0 auto; margin-right: 0; }
+.details-title-view { min-width: 0; margin: 0; }
+.details-title-view[hidden], .title-edit-form[hidden], .title-edit-toggle[hidden] { display: none; }
+.title-edit-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius);
+  color: var(--fg-faint);
+}
+.title-edit-toggle:hover { background: var(--bg-hover); color: var(--accent); text-decoration: none; }
+.title-edit-toggle .icon { width: 14px; height: 14px; }
+.title-edit-form { display: flex; align-items: center; flex: 1 1 18rem; gap: 6px; min-width: 0; }
+.title-edit-form .details-title-input { flex: 1 1 auto; min-width: 8rem; }
+.title-edit-form button { flex: 0 0 auto; }
+.details-title-input {
+  width: 100%;
+  max-width: none;
+  font-family: var(--font);
+  font-size: calc(19.8px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+}
 
 /* A thread keeps its root visible and lets the replies fold away. */
 .thread-replies { margin: 0 0 10px 26px; }

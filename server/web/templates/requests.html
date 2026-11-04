@@ -354,10 +354,26 @@
 </tr>
 {{end}}
 
-{{define "request_head"}}
-<div class="page-head">
+{{define "request_title_head"}}
+<div class="page-head" id="request-head">
   <div class="page-head-main">
-    <h1><span class="page-num">{{num .Number}}</span>{{.Request.Title}}</h1>
+    <div class="details-title">
+      <span class="page-num">{{num .Number}}</span>
+      <h1 class="details-title-view" data-details-title-view{{if .Details.Title.Active}} hidden{{end}}>{{.Request.Title}}</h1>
+      {{if .CanEdit}}
+      <a class="title-edit-toggle" href="/r/{{.Name}}/requests/{{.Request.ID}}/edit"{{if .Details.Inline}} data-title-edit{{end}}{{if .Details.Title.Active}} hidden{{end}} aria-label="Edit title" title="Edit title">{{icon "pencil"}}</a>
+      {{if .Details.Inline}}
+      <form class="title-edit-form" data-title-edit-form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/edit" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/edit" hx-target="#request-head" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Title.Active}} hidden{{end}}>
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="field" value="title">
+        <input class="details-title-input" type="text" name="title" required maxlength="200" aria-label="Title" value="{{if .Details.Title.Active}}{{.Details.Title.Value}}{{else}}{{.Request.Title}}{{end}}" data-title-edit-input{{if .Details.Title.Active}} autofocus{{end}}>
+        <button class="secondary" type="button" data-title-edit-cancel>Cancel</button>
+        <button type="submit">{{icon "check"}}Save</button>
+      </form>
+      {{end}}
+      {{end}}
+    </div>
+    {{if .Details.Title.Error}}<p class="error">{{.Details.Title.Error}}</p>{{end}}
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
       · by {{template "userlink" (user .Request.Author)}} {{since .Request.Created.Unix}}
@@ -370,6 +386,10 @@
   {{template "request_actions" .}}
   {{template "request_merge_note" .}}
 </div>
+{{end}}
+
+{{define "request_head"}}
+{{template "request_title_head" .}}
 {{template "request_alert" .}}
 {{end}}
 
@@ -378,7 +398,7 @@
 {{end}}
 
 {{define "request_actions"}}
-{{if or .CanApprove .CanClose .CanEdit .CanMerge .MergeArmed .ContributorCI .Live}}
+{{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{with .ContributorCI}}{{if .CanAllow}}
   <form method="post" action="/r/{{$.Name}}/ci/allow">
@@ -388,7 +408,6 @@
     <button class="warn" type="submit">{{icon "play"}}Allow CI</button>
   </form>
   {{end}}{{end}}
-  {{if .CanEdit}}<a class="button secondary" href="/r/{{.Name}}/requests/{{.Request.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
   {{if .CanApprove}}
   <form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -427,6 +446,38 @@
 </nav>
 {{end}}
 
+{{define "request_description"}}
+<article class="comment{{if .Details.Description.Active}} editing{{end}}" id="request-description">
+  <header class="comment-head">
+    {{$u := user .Request.Author}}
+    <span class="comment-author">{{template "userlink" $u}}</span>
+    <span class="muted">opened this {{since .Request.Created.Unix}}</span>
+    <div class="comment-menu" data-comment-menu>
+      <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Description actions">&#8943;</button>
+      <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
+        <button type="button" role="menuitem" data-copy-query="{{urlquery .Request.Description}}">Copy text</button>
+        {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
+      </div>
+    </div>
+  </header>
+  <div class="comment-body md">
+    {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
+  </div>
+  {{if .CanEdit}}
+  <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/r/{{.Name}}/requests/{{.Request.ID}}/edit" hx-post="/r/{{.Name}}/requests/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Description.Active}} hidden{{end}}>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="field" value="body">
+    {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
+    <textarea name="body" data-autosize aria-label="Description">{{if .Details.Description.Active}}{{.Details.Description.Value}}{{else}}{{.Request.Description}}{{end}}</textarea>
+    <div class="form-actions">
+      <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
+      <button type="submit">{{icon "check"}}Save</button>
+    </div>
+  </form>
+  {{end}}
+</article>
+{{end}}
+
 {{define "request"}}
 {{template "header" .}}
 {{template "repohead" (nav .Page "requests")}}
@@ -435,16 +486,7 @@
 
 <div class="thread">
   <div class="thread-main">
-    <article class="comment">
-      <header class="comment-head">
-        {{$u := user .Request.Author}}
-        <span class="comment-author">{{template "userlink" $u}}</span>
-        <span class="muted">opened this {{since .Request.Created.Unix}}</span>
-      </header>
-      <div class="comment-body md">
-        {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
-      </div>
-    </article>
+    {{template "request_description" .}}
 
     {{template "comment_thread" .Thread}}
   </div>

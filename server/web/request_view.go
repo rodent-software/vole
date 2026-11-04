@@ -179,7 +179,11 @@ type requestSidebarView struct {
 	// one poll can update several places without replacing a form or a picker.
 	Live          bool
 	ContributorCI *requestCI
-	Error         string
+	// Details is the in-place edit state. A full page leaves it zero; an HTMX
+	// edit response fills it so the title and description come back in the mode
+	// the reader left them in.
+	Details detailsEdit
+	Error   string
 }
 
 // withLanding returns the same sidebar with the landing facts a full page or a
@@ -650,6 +654,7 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	comments := w.requestComments(m, req)
 	sidebar := w.requestSidebar(r, m, req, "", errMsg).
 		withLanding(w.landingFrom(m, req, w.reviewDiff(m, req)))
+	sidebar.Details.Inline = true
 	if r.URL.Query().Get("merging") == "1" {
 		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."
 	}

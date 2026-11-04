@@ -66,9 +66,10 @@ func TestIssueCanBeClosedAndReopenedInTheBrowser(t *testing.T) {
 }
 
 // The browser could file, triage, discuss and close an issue or a change, but it
-// could not correct what one said. The two edit pages are the missing half: the
-// author and a maintainer may rewrite the title and description, and nobody else
-// may, on either surface.
+// could not correct what one said. The edit controls are the missing half: the
+// author and a maintainer may rewrite the title and description in place, and
+// nobody else may, on either surface. The standalone edit page stays as the
+// no-JavaScript fallback.
 func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -98,8 +99,11 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 		t.Fatalf("no issue id in %q", resp.Header.Get("Location"))
 	}
 	_, page := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID, cookie)
-	if !strings.Contains(page, "/issues/"+issueID+"/edit") || !strings.Contains(page, "Edit</a>") {
-		t.Fatalf("the issue page offers no edit:\n%s", page)
+	if !strings.Contains(page, "data-title-edit") || !strings.Contains(page, "data-title-edit-form") ||
+		!strings.Contains(page, `data-comment-menu`) || !strings.Contains(page, "Copy text") ||
+		!strings.Contains(page, "data-comment-edit") || !strings.Contains(page, `name="field" value="title"`) ||
+		!strings.Contains(page, `name="field" value="body"`) || !strings.Contains(page, "data-autosize") {
+		t.Fatalf("the issue page offers no in-place title and description controls:\n%s", page)
 	}
 	resp, form := f.browserGet(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/issues/`+issueID+`/edit"`) ||
@@ -124,6 +128,47 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 		t.Fatalf("the issue page does not show the edit:\n%s", page)
 	}
 
+	// The title pencil posts only the title. Its response is the heading, not the
+	// description, so a description draft is left alone.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"title"}, "title": {"In-place issue"},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, `id="issue-head"`) || !strings.Contains(body, "In-place issue") ||
+		strings.Contains(body, `id="issue-description"`) {
+		t.Fatalf("issue inline title edit = %d:\n%s", resp.StatusCode, body)
+	}
+	if iss, err = index.LoadIssue(mustRepo(t, f), issueID); err != nil ||
+		iss.Title != "In-place issue" || strings.TrimSpace(iss.Description) != "corrected issue body" {
+		t.Fatalf("inline issue title edit = %+v, %v", iss, err)
+	}
+
+	// The description menu posts only the description, and comes back as the
+	// description card with the title untouched.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"body"}, "body": {"in-place issue body\n"},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, `id="issue-description"`) || !strings.Contains(body, "in-place issue body") ||
+		strings.Contains(body, `id="issue-head"`) {
+		t.Fatalf("issue inline description edit = %d:\n%s", resp.StatusCode, body)
+	}
+	if iss, err = index.LoadIssue(mustRepo(t, f), issueID); err != nil ||
+		iss.Title != "In-place issue" || strings.TrimSpace(iss.Description) != "in-place issue body" {
+		t.Fatalf("inline issue description edit = %+v, %v", iss, err)
+	}
+
+	// A refused title keeps the title form open with what was typed; the
+	// description card is not part of the response.
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/issues/"+issueID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"title"}, "title": {""},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "an issue needs a title") ||
+		!strings.Contains(body, `data-title-edit-form`) || !strings.Contains(body, `autofocus`) ||
+		strings.Contains(body, `id="issue-description"`) {
+		t.Fatalf("refused inline issue title edit = %d:\n%s", resp.StatusCode, body)
+	}
+
 	// A change: same controls, and the same writer.
 	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"First change draft"}, "body": {"original change body\n"},
@@ -137,8 +182,17 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
 	}
 	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie)
-	if !strings.Contains(page, "/requests/"+changeID+"/edit") || !strings.Contains(page, "Edit</a>") {
-		t.Fatalf("the change page offers no edit:\n%s", page)
+	if !strings.Contains(page, "data-title-edit") || !strings.Contains(page, "data-title-edit-form") ||
+		!strings.Contains(page, `data-comment-menu`) || !strings.Contains(page, "Copy text") ||
+		!strings.Contains(page, "data-comment-edit") || !strings.Contains(page, `name="field" value="title"`) ||
+		!strings.Contains(page, `name="field" value="body"`) || !strings.Contains(page, "data-autosize") {
+		t.Fatalf("the change page offers no in-place title and description controls:\n%s", page)
+	}
+	// The Files tab reuses the change head but has no description form there, so
+	// its title pencil must keep the ordinary link to the standalone page.
+	if _, files := f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID+"/files", cookie); !strings.Contains(files, "/requests/"+changeID+"/edit") ||
+		strings.Contains(files, "data-title-edit") {
+		t.Fatalf("the Files tab does not link to the edit page:\n%s", files)
 	}
 	resp, form = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/requests/`+changeID+`/edit"`) ||
@@ -161,6 +215,39 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie); !strings.Contains(page, "Corrected change") ||
 		!strings.Contains(page, "corrected change body") {
 		t.Fatalf("the change page does not show the edit:\n%s", page)
+	}
+
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"title"}, "title": {"In-place change"},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, `id="request-head"`) || !strings.Contains(body, "In-place change") ||
+		strings.Contains(body, `id="request-description"`) || strings.Contains(body, `id="request-alert"`) {
+		t.Fatalf("change inline title edit = %d:\n%s", resp.StatusCode, body)
+	}
+	if req, err = metadata.GetRequest(mustRepo(t, f).Git(), changeID); err != nil ||
+		req.Title != "In-place change" || strings.TrimSpace(req.Description) != "corrected change body" {
+		t.Fatalf("inline change title edit = %+v, %v", req, err)
+	}
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"body"}, "body": {"in-place change body\n"},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, `id="request-description"`) || !strings.Contains(body, "in-place change body") ||
+		strings.Contains(body, `id="request-head"`) {
+		t.Fatalf("change inline description edit = %d:\n%s", resp.StatusCode, body)
+	}
+	if req, err = metadata.GetRequest(mustRepo(t, f).Git(), changeID); err != nil ||
+		req.Title != "In-place change" || strings.TrimSpace(req.Description) != "in-place change body" {
+		t.Fatalf("inline change description edit = %+v, %v", req, err)
+	}
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+		"csrf": {sess.CSRF}, "field": {"title"}, "title": {""},
+	})
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
+		!strings.Contains(body, "a change needs a title") || !strings.Contains(body, `data-title-edit-form`) ||
+		!strings.Contains(body, `autofocus`) || strings.Contains(body, `id="request-description"`) {
+		t.Fatalf("refused inline change title edit = %d:\n%s", resp.StatusCode, body)
 	}
 
 	// Somebody who is neither the author nor a maintainer may open neither form

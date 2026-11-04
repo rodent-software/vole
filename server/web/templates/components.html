@@ -87,7 +87,7 @@
       <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
       <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
         {{if .CanReply}}<button type="button" role="menuitem" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}">Reply</button>{{end}}
-        <button type="button" role="menuitem" data-copy="{{.Source}}">Copy text</button>
+        <button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>
         <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
         {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
         {{if .CanDelete}}
@@ -115,7 +115,7 @@
   {{if .CanEdit}}
   <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <textarea name="body" required>{{.Source}}</textarea>
+    <textarea name="body" required data-autosize>{{.Source}}</textarea>
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">Save</button>

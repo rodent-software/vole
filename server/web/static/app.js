@@ -19,11 +19,44 @@ const copyText = (value, done) => {
   finish();
 };
 
+// fitTextarea gives a prefilled edit field the height of its content. The field
+// stays resizable: this only picks the starting height, and typing grows it again.
+const fitTextarea = (area) => {
+  if (!area || area.hidden || area.offsetParent === null) return;
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight}px`;
+};
+
+(() => {
+  const init = (scope = document) => {
+    if (scope instanceof Element && scope.matches('[data-autosize]')) fitTextarea(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-autosize]').forEach(fitTextarea);
+    }
+  };
+  document.addEventListener('input', (event) => {
+    const area = event.target.closest && event.target.closest('[data-autosize]');
+    if (area) fitTextarea(area);
+  });
+  init();
+  document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
+})();
+
 (() => {
   document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-copy]');
+    const button = event.target.closest('[data-copy], [data-copy-query]');
     if (!button) return;
-    const value = button.getAttribute('data-copy');
+    let value = button.getAttribute('data-copy');
+    const query = button.getAttribute('data-copy-query');
+    if (query !== null) {
+      // Prose is query-escaped on the way into the attribute, so a script URL in
+      // an issue or comment cannot appear verbatim in the page.
+      try {
+        value = decodeURIComponent(query.replace(/\+/g, ' '));
+      } catch (_) {
+        value = query;
+      }
+    }
     if (!value) return;
     event.preventDefault();
     copyText(value, () => {
@@ -405,7 +438,10 @@ const copyText = (value, done) => {
           article.classList.add('editing');
           form.hidden = false;
           const textarea = form.querySelector('textarea');
-          if (textarea) textarea.focus();
+          if (textarea) {
+            fitTextarea(textarea);
+            textarea.focus();
+          }
         }
       } else if (item.hasAttribute('data-copy-link')) {
         const id = item.getAttribute('data-copy-link');
@@ -431,6 +467,42 @@ const copyText = (value, done) => {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeMenus();
+  });
+})();
+
+// The issue or change title: the pencil beside the heading swaps it for a
+// title-only form. The description has its own comment-style menu and form, so
+// this is deliberately only the heading.
+(() => {
+  const parts = () => ({
+    view: document.querySelector('[data-details-title-view]'),
+    toggle: document.querySelector('[data-title-edit]'),
+    form: document.querySelector('[data-title-edit-form]'),
+    input: document.querySelector('[data-title-edit-input]'),
+  });
+  const set = (open) => {
+    const p = parts();
+    if (!p.form) return;
+    if (p.view) p.view.hidden = open;
+    if (p.toggle) p.toggle.hidden = open;
+    p.form.hidden = !open;
+    if (open && p.input) p.input.focus();
+  };
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-title-edit]')) {
+      event.preventDefault();
+      set(true);
+      return;
+    }
+    if (event.target.closest('[data-title-edit-cancel]')) {
+      event.preventDefault();
+      set(false);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const p = parts();
+    if (p.form && !p.form.hidden) set(false);
   });
 })();
 
