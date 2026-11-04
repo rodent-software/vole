@@ -50,6 +50,15 @@ type Step struct {
 	Timeout string `json:"timeout"`
 }
 
+// Service is one container started beside a job. It is pinned with the run like
+// the steps and the environment: a workflow edited after enqueue must not change
+// which containers an already-queued job asks the runner to start.
+type Service struct {
+	ID    string            `json:"id"`
+	Image string            `json:"image"`
+	Env   map[string]string `json:"env,omitempty"`
+}
+
 // Artifact is one file a finished run published. The bytes live in the object
 // store; the record on the metadata branch names them with a pointer, and this
 // row mirrors the newest attempt so a download needs no tree walk.
@@ -113,6 +122,10 @@ type Run struct {
 	// workflow asked for, including a cache path the runner mounted but did not pick
 	// for it.
 	Env map[string]string
+	// Services are the containers the job asked to run beside it, pinned when the run
+	// was queued. A job with services also names `network: bridge`; the runner gives
+	// the job and its services one network for the attempt.
+	Services []Service
 	// Network is the isolation the job asked for with `network:`, pinned when the run
 	// was queued, or empty when the workflow did not say. A bridge run is only leased
 	// to a runner that can provide the network; an empty or none run is leased to any
@@ -168,7 +181,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -354,6 +367,7 @@ CREATE TABLE IF NOT EXISTS runs (
   timeout          TEXT NOT NULL DEFAULT '',
   bot              TEXT NOT NULL DEFAULT '',
   env              TEXT NOT NULL DEFAULT '{}',
+  services         TEXT NOT NULL DEFAULT '[]',
   cancel_requested INTEGER NOT NULL DEFAULT 0,
   cancel_actor     TEXT NOT NULL DEFAULT ''
 );
@@ -529,6 +543,7 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE runs ADD COLUMN services TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE runs ADD COLUMN cancel_actor TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
@@ -643,6 +658,10 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	services, err := json.Marshal(r.Services)
+	if err != nil {
+		return false, err
+	}
 	// The row and its labels are one fact: a run that exists with no labels would be
 	// leasable by a machine the job never asked for. Hence the transaction.
 	tx, err := s.db.Begin()
@@ -655,14 +674,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		 workflow_name, workflow_description, job, job_name, job_description,
 		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, secrets, env, network, timeout, bot, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 artifacts, release_artifacts, pages_path, secrets, services, env, network, timeout, bot, status, created)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
+		string(arts), string(rel), r.PagesPath, string(secrets), string(services), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -1961,12 +1980,12 @@ func scanRun(row scannable) (*Run, error) {
 	var steps, artifacts, releaseArtifacts string
 	var tagAnnotated, cancelRequested int
 	var leaseUntil, created, started, finished int64
-	var env, secrets string
+	var env, secrets, services string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
 		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence,
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
-		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
+		&secrets, &services, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
 		&cancelRequested, &r.CancelActor, &r.HasLog); err != nil {
@@ -1980,6 +1999,11 @@ func scanRun(row scannable) (*Run, error) {
 	if secrets != "" {
 		if err := json.Unmarshal([]byte(secrets), &r.Secrets); err != nil {
 			return nil, fmt.Errorf("runs: %s: bad secret list: %w", r.ID, err)
+		}
+	}
+	if services != "" {
+		if err := json.Unmarshal([]byte(services), &r.Services); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad service list: %w", r.ID, err)
 		}
 	}
 	r.TagAnnotated = tagAnnotated != 0

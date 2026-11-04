@@ -64,7 +64,9 @@ jobs:
 			ID: id, Repo: f.repo, Ref: "refs/heads/main", Branch: "main",
 			SHA: strings.Repeat("a", 40), Workflow: ".vole/workflows/ci.yaml",
 			WorkflowSHA: "bbbb", Job: "test", Status: status, Created: time.Now().UTC(),
-			Steps: []runs.Step{{Name: "build", Run: "go build ./...", Timeout: "1m0s"}},
+			Network:  "bridge",
+			Steps:    []runs.Step{{Name: "build", Run: "go build ./...", Timeout: "1m0s"}},
+			Services: []runs.Service{{ID: "db", Image: "postgres:17"}},
 		}
 		if status == runs.StatusSuccess {
 			run.Finished = time.Now().UTC()
@@ -80,6 +82,9 @@ jobs:
 	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Cancel queued run") || strings.Contains(body, ">Rerun<") {
 		t.Fatalf("queued run actions = %d:\n%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "db") || !strings.Contains(body, "postgres:17") {
+		t.Fatalf("queued run page does not show its services:\n%s", body)
 	}
 
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/cancel", cookie,

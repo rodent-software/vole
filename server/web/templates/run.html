@@ -49,6 +49,7 @@
     <span class="run-summary-label">{{icon "server"}}Environment</span>
     {{if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
     <span class="status-note">{{if .Run.Image}}<code>{{if .Run.ImageFile}}{{.Run.ImageFile}}{{else}}{{.Run.Image}}{{end}}</code>{{if .Run.Runtime}} via {{.Run.Runtime}}{{end}}{{else}}no image recorded{{end}}</span>
+    {{if .Run.Services}}<span class="status-note">services: {{range $i, $s := .Run.Services}}{{if $i}}, {{end}}{{$s.ID}} · <code>{{$s.Image}}</code>{{end}}</span>{{end}}
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</span>

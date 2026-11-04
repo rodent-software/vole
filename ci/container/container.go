@@ -22,6 +22,7 @@ package container
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -30,10 +31,16 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rodent-software/vole/ci"
 )
+
+// MaxServiceLogBytes bounds one service's output in an attempt log. A database
+// that fails to start says why at the end; the tail is what the reader needs,
+// and the cap keeps three services from crowding out the steps.
+const MaxServiceLogBytes = 256 << 10
 
 // KeepAlive is PID 1's command. Steps run with exec, so the container has to stay
 // up between them. `/bin/sh` is also what the steps need, which keeps the
@@ -376,4 +383,233 @@ func Build(ctx context.Context, cfg Config, definition, tag string, out io.Write
 		return fmt.Errorf("building image %s produced no image", tag)
 	}
 	return nil
+}
+
+// ServiceSpec is one server container started beside a job: a database, a queue,
+// or another process the steps reach by name. It has no job tree and no secrets
+// file, and it runs the image's own command rather than a keepalive shell.
+type ServiceSpec struct {
+	// Name is the container's name on the runtime. It is unique to this attempt.
+	Name string
+	// Alias is the name the job's network resolves to this container. It is the
+	// service's declared name, so a step connects to `db:5432`.
+	Alias  string
+	Image  string
+	Env    map[string]string
+	Labels map[string]string
+}
+
+// ServiceRunArgs is the argument list for a service container. It is the same
+// isolation as RunArgs where that makes sense: the job's user, capabilities
+// dropped, no-new-privileges, a tmpfs /tmp, the runtime's resource limits, and the
+// network the job was given. What is absent is the point: no workspace mount, no
+// cache mount, no secrets file, and no entrypoint override.
+func ServiceRunArgs(cfg Config, s ServiceSpec) []string {
+	args := []string{
+		"run", "-d",
+		"--name", s.Name,
+	}
+	keys := make([]string, 0, len(s.Labels))
+	for k := range s.Labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--label", k+"="+s.Labels[k])
+	}
+	args = append(args, "--user", cfg.User)
+	if cfg.Userns != "" {
+		args = append(args, "--userns", cfg.Userns)
+	}
+	if s.Alias != "" {
+		args = append(args, "--network-alias", s.Alias)
+	}
+	names := make([]string, 0, len(s.Env))
+	for name := range s.Env {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		args = append(args, "--env", name+"="+s.Env[name])
+	}
+	args = append(args,
+		"--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		"--init",
+		"--stop-timeout", "5",
+		"--network", cfg.Network,
+		"--pull", cfg.Pull,
+	)
+	if cfg.PIDs > 0 {
+		args = append(args, "--pids-limit", strconv.Itoa(cfg.PIDs))
+	}
+	if cfg.Memory != "" {
+		args = append(args, "--memory", cfg.Memory)
+	}
+	if cfg.CPUs != "" {
+		args = append(args, "--cpus", cfg.CPUs)
+	}
+	return append(args, s.Image)
+}
+
+// StartService creates a service container and waits for the runtime to report it
+// started. The container is not removed with --rm: the runner reads its log before
+// removing it, and a killed runner's leftovers are found by their labels.
+func StartService(cfg Config, s ServiceSpec) (*Container, error) {
+	c := &Container{cfg: cfg, name: s.Name}
+	cmd := exec.Command(cfg.Runtime, ServiceRunArgs(cfg, s)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = exec.Command(cfg.Runtime, "rm", "-f", s.Name).Run()
+		return nil, fmt.Errorf("%s could not start service %s: %w: %s",
+			cfg.Runtime, s.Alias, err, strings.TrimSpace(stderr.String()))
+	}
+	return c, nil
+}
+
+// Running reports whether the runtime still has the container up. A service that
+// exited before the steps begin is a failed job, not a connection error later.
+func (c *Container) Running(ctx context.Context) (bool, error) {
+	out, err := exec.CommandContext(ctx, c.cfg.Runtime, "inspect",
+		"--format", "{{.State.Running}}", c.name).Output()
+	if err != nil {
+		return false, fmt.Errorf("%s inspect %s: %w", c.cfg.Runtime, c.name, err)
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "true", "running":
+		return true, nil
+	}
+	return false, nil
+}
+
+// Logs reads the container's output, keeping the last max bytes. A service that
+// failed usually says why at the end, so the tail is the useful part; max also
+// bounds what one service can add to an attempt log. A non-zero runtime exit with
+// output is not an error here: the output is what the caller wanted.
+func (c *Container) Logs(ctx context.Context, max int64) ([]byte, error) {
+	if max <= 0 {
+		max = 256 << 10
+	}
+	tail := &tailBuffer{max: max}
+	cmd := exec.CommandContext(ctx, c.cfg.Runtime, "logs", c.name)
+	cmd.Stdout = tail
+	cmd.Stderr = tail
+	err := cmd.Run()
+	data := tail.Bytes()
+	if err != nil && len(data) == 0 {
+		return nil, fmt.Errorf("%s logs %s: %w", c.cfg.Runtime, c.name, err)
+	}
+	return data, nil
+}
+
+// tailBuffer keeps the last max bytes written to it. The runtime's stdout and
+// stderr are copied by two goroutines, so the writes are serialized here; without
+// the lock the two streams would race and corrupt the tail.
+type tailBuffer struct {
+	mu   sync.Mutex
+	max  int64
+	data []byte
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if int64(len(p)) >= b.max {
+		b.data = append(b.data[:0], p[int64(len(p))-b.max:]...)
+		return len(p), nil
+	}
+	b.data = append(b.data, p...)
+	if int64(len(b.data)) > b.max {
+		b.data = append(b.data[:0], b.data[int64(len(b.data))-b.max:]...)
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) Bytes() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]byte(nil), b.data...)
+}
+
+// Network is one user-defined network created for an attempt. The job and its
+// services are its only members, so service names resolve inside it and nowhere
+// else.
+type Network struct {
+	cfg  Config
+	name string
+}
+
+// CreateNetwork makes the per-attempt network. The labels are the same runner and
+// run labels a container carries, so a killed runner's network is found the same
+// way its containers are.
+func CreateNetwork(ctx context.Context, cfg Config, name string, labels map[string]string) (*Network, error) {
+	args := []string{"network", "create"}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--label", k+"="+labels[k])
+	}
+	args = append(args, name)
+	cmd := exec.CommandContext(ctx, cfg.Runtime, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("%s could not create network %s: %w: %s",
+			cfg.Runtime, name, err, strings.TrimSpace(stderr.String()))
+	}
+	return &Network{cfg: cfg, name: name}, nil
+}
+
+// Name is what the job container and its services pass as their network.
+func (n *Network) Name() string { return n.name }
+
+// Remove deletes the network. It is best effort on a path that is already failing:
+// a network with a container still attached cannot be removed, and the container
+// cleanup is what runs first.
+func (n *Network) Remove(ctx context.Context) error {
+	return RemoveNetwork(ctx, n.cfg, n.name)
+}
+
+// RemoveNetwork deletes a network by name. Cleanup after a killed runner knows the
+// name from the label listing but has no Network value, so the name is the handle.
+func RemoveNetwork(ctx context.Context, cfg Config, name string) error {
+	return exec.CommandContext(ctx, cfg.Runtime, "network", "rm", name).Run()
+}
+
+// ListNetworks returns the networks carrying one label. It is a list rather than a
+// count so the caller can inspect each one's owner before removing it.
+func ListNetworks(ctx context.Context, cfg Config, label string) ([]string, error) {
+	out, err := exec.CommandContext(ctx, cfg.Runtime, "network", "ls",
+		"--filter", "label="+label, "--format", "{{.Name}}").Output()
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// NetworkLabels reads a network's labels, which say which runner and process
+// created it. Parsing JSON rather than a template keeps the result the same across
+// the three supported runtimes.
+func NetworkLabels(ctx context.Context, cfg Config, name string) (map[string]string, error) {
+	out, err := exec.CommandContext(ctx, cfg.Runtime, "network", "inspect",
+		"--format", "{{json .Labels}}", name).Output()
+	if err != nil {
+		return nil, err
+	}
+	var labels map[string]string
+	if err := json.Unmarshal(out, &labels); err != nil {
+		return nil, err
+	}
+	return labels, nil
 }

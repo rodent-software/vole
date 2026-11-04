@@ -222,3 +222,77 @@ func TestASecretsFileMustBeAContainerPath(t *testing.T) {
 		t.Fatalf("a container path was refused: %v", err)
 	}
 }
+
+// A service gets the job's isolation and nothing of the job's data: no workspace,
+// no cache, no secrets file, and no entrypoint override, so the image's own command
+// is what runs.
+func TestServiceRunArgsAreClosed(t *testing.T) {
+	t.Parallel()
+	cfg := Config{
+		Runtime: "podman",
+		Network: "vole-runner1-run1-1-net",
+		Pull:    "missing",
+		User:    "1000:1000",
+		Userns:  "keep-id",
+		Memory:  "2g",
+		CPUs:    "2",
+		PIDs:    512,
+	}
+	args := strings.Join(ServiceRunArgs(cfg, ServiceSpec{
+		Name:   "vole-runner1-run1-1-svc-db",
+		Alias:  "db",
+		Image:  "postgres:17@sha256:abc",
+		Env:    map[string]string{"POSTGRES_PASSWORD": "test"},
+		Labels: map[string]string{"vole.runner.id": "runner1"},
+	}), " ")
+
+	for _, want := range []string{
+		"run -d",
+		"--name vole-runner1-run1-1-svc-db",
+		"--label vole.runner.id=runner1",
+		"--user 1000:1000",
+		"--userns keep-id",
+		"--network-alias db",
+		"--env POSTGRES_PASSWORD=test",
+		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--cap-drop ALL",
+		"--security-opt no-new-privileges",
+		"--network vole-runner1-run1-1-net",
+		"--pull missing",
+		"--pids-limit 512",
+		"--memory 2g",
+		"--cpus 2",
+		"postgres:17@sha256:abc",
+	} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("service arguments do not contain %q:\n%s", want, args)
+		}
+	}
+	for _, unwanted := range []string{
+		"--rm",
+		"--workdir",
+		"--volume",
+		"--entrypoint",
+		"--cap-add",
+		"--privileged",
+		"/workspace",
+	} {
+		if strings.Contains(args, unwanted) {
+			t.Fatalf("service arguments contain %q:\n%s", unwanted, args)
+		}
+	}
+}
+
+func TestTailBufferKeepsTheEnd(t *testing.T) {
+	t.Parallel()
+	b := &tailBuffer{max: 5}
+	_, _ = b.Write([]byte("1234"))
+	_, _ = b.Write([]byte("5678"))
+	if got := string(b.Bytes()); got != "45678" {
+		t.Fatalf("tail = %q, want 45678", got)
+	}
+	_, _ = b.Write([]byte("abcdefgh"))
+	if got := string(b.Bytes()); got != "defgh" {
+		t.Fatalf("tail after a long write = %q, want defgh", got)
+	}
+}

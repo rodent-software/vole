@@ -767,3 +767,74 @@ func TestSecretNamesAreEnvironmentVariableNames(t *testing.T) {
 		t.Fatal("the runner's own variables are not distinguished")
 	}
 }
+
+func TestServicesParseInNameOrder(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/x.yaml", `version: 1
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    network: bridge
+    services:
+      cache:
+        image: redis:8
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          PGDATA: /tmp/pgdata
+    steps:
+      - run: go test ./...
+`)
+	if len(problems) > 0 {
+		t.Fatalf("rejected: %v", problems)
+	}
+	svcs := wf.Jobs[0].Services
+	if len(svcs) != 2 || svcs[0].ID != "cache" || svcs[1].ID != "db" {
+		t.Fatalf("services = %+v, want cache then db", svcs)
+	}
+	if svcs[1].Image != "postgres:17" || svcs[1].Env["PGDATA"] != "/tmp/pgdata" {
+		t.Fatalf("db = %+v", svcs[1])
+	}
+}
+
+func TestServiceProblemsAreRefused(t *testing.T) {
+	t.Parallel()
+	base := `version: 1
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    network: bridge
+    services:
+      db:
+        image: postgres:17
+    steps:
+      - run: echo hi
+`
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"no network", strings.Replace(base, "    network: bridge\n", "", 1), "need network: bridge"},
+		{"network none", strings.Replace(base, "network: bridge", "network: none", 1), "need network: bridge"},
+		{"no image", strings.Replace(base, "        image: postgres:17\n", "", 1), "image is required"},
+		{"image file", strings.Replace(base, "image: postgres:17", "image: file:db", 1), "reserved for image-file"},
+		{"bad name", strings.Replace(base, "      db:", "      DB:", 1), "service name is"},
+		{"bad env name", strings.Replace(base, "    steps:", "        env:\n          BAD NAME: x\n    steps:", 1), "not a variable name"},
+		{"multiline env", strings.Replace(base, "    steps:", "        env:\n          X: \"one\\ntwo\"\n    steps:", 1), "one line"},
+		{"unknown key", strings.Replace(base, "        image: postgres:17", "        image: postgres:17\n        ports: [5432]", 1), "not a known key"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Parse(".vole/workflows/x.yaml", tc.src)
+			if len(problems) == 0 {
+				t.Fatalf("accepted invalid services:\n%s", tc.src)
+			}
+			joined := strings.Join(problems, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems do not mention %q:\n%s", tc.want, joined)
+			}
+		})
+	}
+}

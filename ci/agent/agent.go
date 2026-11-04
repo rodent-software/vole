@@ -107,6 +107,10 @@ type runnerJob struct {
 	ImageSHA        string `json:"image_sha,omitempty"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
+	// Services are the containers started beside the job, in declaration order. A job
+	// with services asked for network: bridge, and the runner gives the job and its
+	// services one network for this attempt.
+	Services []runnerService `json:"services,omitempty"`
 	// Secrets are the declared secrets this repository has, and Missing are the
 	// names it declared that it does not. A missing one leaves its variable unset and
 	// gets a line in the log; it is not a failure, because a workflow is allowed an
@@ -129,6 +133,13 @@ type runnerJob struct {
 type runnerCredential struct {
 	PrivateKey  string `json:"private_key"`
 	Fingerprint string `json:"fingerprint"`
+}
+
+// runnerService is one container the job asked to run beside it.
+type runnerService struct {
+	ID    string            `json:"id"`
+	Image string            `json:"image"`
+	Env   map[string]string `json:"env,omitempty"`
 }
 
 // runnerSecret is one delivered value and the version it came from. The version is
@@ -288,6 +299,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	cleanupJobTrees(cache)
 	cleanupStaleContainers(box)
+	cleanupStaleNetworks(box)
 	// Bound the saved checkouts before work starts, the same way the job cache is
 	// bound below: a runner whose disk filled up while it was not watching should
 	// not start by failing a job.
@@ -601,7 +613,10 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
 		return
 	}
+	jobBox := &jobSandbox{}
+	defer jobBox.Stop()
 	fail := func(format string, args ...any) {
+		jobBox.StopWithLogs(log)
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
@@ -649,6 +664,52 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		fail("%s", err)
 		return
+	}
+	// Services are containers beside the job on a network of their own. They start
+	// after the image is resolved so a slow build does not leave a database running,
+	// and before the job so their names resolve for the first step.
+	if len(job.Services) > 0 {
+		netName := serviceNetworkName(box, job)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		net, err := container.CreateNetwork(ctx, box.Config, netName, box.labels(job))
+		cancel()
+		if err != nil {
+			fail("%s", err)
+			return
+		}
+		jobBox.network = net
+		serviceConfig := boxConfig
+		serviceConfig.Network = netName
+		boxConfig.Network = netName
+		ids := make([]string, 0, len(job.Services))
+		for _, svc := range job.Services {
+			c, err := container.StartService(serviceConfig, container.ServiceSpec{
+				Name:   serviceContainerName(box, job, svc.ID),
+				Alias:  svc.ID,
+				Image:  svc.Image,
+				Env:    svc.Env,
+				Labels: box.labels(job),
+			})
+			if err != nil {
+				fail("%s", err)
+				return
+			}
+			jobBox.services = append(jobBox.services, c)
+			jobBox.serviceIDs = append(jobBox.serviceIDs, svc.ID)
+			ids = append(ids, svc.ID+" ("+svc.Image+")")
+		}
+		fmt.Fprintf(log, "services: %s\n", strings.Join(ids, ", "))
+		for i, c := range jobBox.services {
+			running, err := c.Running(context.Background())
+			if err != nil {
+				fail("service %s: %s", job.Services[i].ID, err)
+				return
+			}
+			if !running {
+				fail("service %s exited before the steps started", job.Services[i].ID)
+				return
+			}
+		}
 	}
 	cacheMounts := s.cacheFor(job)
 	mounts := cacheMounts
@@ -744,11 +805,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	defer func() {
-		if sandbox != nil {
-			sandbox.Stop()
-		}
-	}()
+	jobBox.job = sandbox
 
 	steps := make([]runs.StepResult, 0, len(job.Steps))
 	// The job's budget starts with its first step. An image build has its own cap, so a
@@ -790,8 +847,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			// already wrote the line to the log. Keep the partial attempt: the log and
 			// the timings are what a reader asks for first after "what had it done".
 			steps = append(steps, result)
-			sandbox.Stop()
-			sandbox = nil
+			jobBox.StopWithLogs(log)
 			s.finish(remote, co, job, log, code, steps, nil, nil, box)
 			return
 		}
@@ -800,8 +856,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			result.LogSize = log.Len() - logStart
 			result.Finished = time.Now().UTC()
 			steps = append(steps, result)
-			sandbox.Stop()
-			sandbox = nil
+			jobBox.StopWithLogs(log)
 			s.finish(remote, co, job, log, code, steps, nil, nil, box)
 			return
 		}
@@ -810,8 +865,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	// The steps are done. Stop the container before reading artifacts or deploying a
 	// site, so a process the workflow left in the background cannot change the files
 	// while the runner is publishing them.
-	sandbox.Stop()
-	sandbox = nil
+	jobBox.StopJob()
 	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {
 		fail("%s", err)

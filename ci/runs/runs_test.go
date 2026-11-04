@@ -1239,3 +1239,51 @@ func TestDrainStopsNewLeasesAndLetsARunningJobFinish(t *testing.T) {
 		t.Fatalf("Running = %d, %v after the job finished; want 0", n, err)
 	}
 }
+
+// Services are queue state, like the steps and the environment: a workflow edited
+// after the push must not change what an already-queued job starts.
+func TestServicesArePinnedWithTheRun(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	r := run("1", "demo", now)
+	r.Network = "bridge"
+	r.Services = []Service{{
+		ID:    "db",
+		Image: "postgres:17",
+		Env:   map[string]string{"POSTGRES_PASSWORD": "test"},
+	}}
+	if _, err := s.Enqueue(r, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []*Run{
+		mustGet(t, s, "1"),
+		mustLease(t, s, now),
+	} {
+		if got.Network != "bridge" || len(got.Services) != 1 {
+			t.Fatalf("run = %+v, want bridge and one service", got)
+		}
+		svc := got.Services[0]
+		if svc.ID != "db" || svc.Image != "postgres:17" || svc.Env["POSTGRES_PASSWORD"] != "test" {
+			t.Fatalf("service = %+v", svc)
+		}
+	}
+}
+
+func mustGet(t *testing.T, s *Store, id string) *Run {
+	t.Helper()
+	got, err := s.Get(id)
+	if err != nil || got == nil {
+		t.Fatalf("get %s: %v %v", id, got, err)
+	}
+	return got
+}
+
+func mustLease(t *testing.T, s *Store, now time.Time) *Run {
+	t.Helper()
+	got, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, Network: "bridge", TTL: time.Minute}, now)
+	if err != nil || got == nil {
+		t.Fatalf("lease: %v %v", got, err)
+	}
+	return got
+}

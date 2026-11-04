@@ -80,6 +80,38 @@ exec)
 		exit $code
 	fi
 	;;
+network)
+	sub="$1"; shift
+	case "$sub" in
+	create)
+		name=
+		while [ $# -gt 0 ]; do
+			case "$1" in
+			--label) shift 2 ;;
+			*) name="$1"; shift ;;
+			esac
+		done
+		printf 'network create %s\n' "$name" >> "$state/calls"
+		;;
+	rm)
+		printf 'network rm %s\n' "$1" >> "$state/calls"
+		;;
+	esac
+	;;
+inspect)
+	for last in "$@"; do :; done
+	case "$last" in
+	*-svc-crash) printf 'false\n' ;;
+	*) printf 'true\n' ;;
+	esac
+	;;
+logs)
+	printf 'service log for %s\n' "$1"
+	;;
+rm)
+	for last in "$@"; do :; done
+	printf 'rm %s\n' "$last" >> "$state/calls"
+	;;
 image)
 	tag="${2:-}"
 	m=$(printf '%s' "$tag" | tr '/:' '__')
@@ -763,5 +795,116 @@ jobs:
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
 		t.Fatalf("built.txt = %q", got)
+	}
+}
+
+func TestWorkflowRunStartsServicesOnAPrivateNetwork(t *testing.T) {
+	state := fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  test:
+    image: alpine:3.22
+    network: bridge
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+    steps:
+      - run: printf 'ok\n' > ran.txt
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	lines := strings.Split(runtimeCalls(t, state), "\n")
+	find := func(pred func(string) bool) int {
+		for i, line := range lines {
+			if pred(line) {
+				return i
+			}
+		}
+		return -1
+	}
+	create := find(func(s string) bool { return strings.HasPrefix(s, "network create ") })
+	service := find(func(s string) bool { return strings.Contains(s, "-svc-db") })
+	job := find(func(s string) bool {
+		return strings.HasPrefix(s, "run vole-workflow-run-") && !strings.Contains(s, "-svc-")
+	})
+	exec := find(func(s string) bool { return strings.HasPrefix(s, "exec ") })
+	remove := find(func(s string) bool { return strings.HasPrefix(s, "network rm ") })
+	if create < 0 || service < 0 || job < 0 || exec < 0 || remove < 0 {
+		t.Fatalf("calls do not show the service lifecycle:\n%s", strings.Join(lines, "\n"))
+	}
+	if !(create < service && service < job && job < exec && exec < remove) {
+		t.Fatalf("wrong service lifecycle order:\n%s", strings.Join(lines, "\n"))
+	}
+	netName := strings.TrimPrefix(lines[create], "network create ")
+	serviceName := strings.TrimPrefix(lines[service], "run ")
+	jobName := strings.TrimPrefix(lines[job], "run ")
+	for _, name := range []string{serviceName, jobName} {
+		if got := strings.TrimSpace(readTestFile(t, filepath.Join(state, "network."+name))); got != netName {
+			t.Fatalf("%s network = %q, want %q", name, got, netName)
+		}
+	}
+}
+
+func TestWorkflowRunAddsServiceLogsOnFailure(t *testing.T) {
+	fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  test:
+    image: alpine:3.22
+    network: bridge
+    services:
+      db:
+        image: postgres:17
+    steps:
+      - run: exit 7
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatal("a failing step succeeded")
+	}
+	for _, want := range []string{"=== service db ===", "service log for"} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("failure output does not mention %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestWorkflowRunFailsWhenAServiceExitsEarly(t *testing.T) {
+	fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  test:
+    image: alpine:3.22
+    network: bridge
+    services:
+      crash:
+        image: postgres:17
+    steps:
+      - run: true
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatal("a job whose service exited before the steps was accepted")
+	}
+	if !strings.Contains(err.Error(), "service crash exited") {
+		t.Fatalf("error = %v, want it to name the exited service", err)
+	}
+	for _, want := range []string{"=== service crash ===", "service log for"} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("output does not mention %q:\n%s", want, stderr)
+		}
 	}
 }

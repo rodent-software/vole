@@ -104,6 +104,9 @@ func localContainerConfig(f *flags) (container.Config, error) {
 // started without one, because a local run that silently has less than CI does is
 // the difference this command exists to remove.
 func localNetwork(cfg container.Config, job ci.Job) (container.Config, error) {
+	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
+		return cfg, fmt.Errorf("%s declares services but not network: bridge", job.ID)
+	}
 	if job.Network == "" {
 		return cfg, nil
 	}
@@ -267,6 +270,72 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 	if err != nil {
 		return err
 	}
+	// A local run starts the same service containers on the same kind of private
+	// network a runner would, so the answer here is the answer CI gives. The job
+	// stops before the services; a failed run keeps their output in the terminal.
+	var localNetworkValue *container.Network
+	var localServices []*container.Container
+	var localServiceIDs []string
+	succeeded := false
+	if len(target.job.Services) > 0 {
+		netName := fmt.Sprintf("vole-workflow-run-%d-%s-net", os.Getpid(), strings.ToLower(target.job.ID))
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		network, err := container.CreateNetwork(ctx, cfg, netName, map[string]string{"vole.workflowrun": "1"})
+		cancel()
+		if err != nil {
+			return err
+		}
+		localNetworkValue = network
+		cfg.Network = netName
+		defer func() {
+			if !succeeded {
+				for i, svc := range localServices {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					data, logErr := svc.Logs(ctx, container.MaxServiceLogBytes)
+					cancel()
+					if logErr != nil || len(data) == 0 {
+						continue
+					}
+					fmt.Fprintf(os.Stderr, "\n=== service %s ===\n", localServiceIDs[i])
+					_, _ = os.Stderr.Write(data)
+					if data[len(data)-1] != '\n' {
+						fmt.Fprintln(os.Stderr)
+					}
+				}
+			}
+			for _, svc := range localServices {
+				svc.Stop()
+			}
+			if localNetworkValue != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_ = localNetworkValue.Remove(ctx)
+				cancel()
+			}
+		}()
+		for _, svc := range target.job.Services {
+			c, err := container.StartService(cfg, container.ServiceSpec{
+				Name:   fmt.Sprintf("vole-workflow-run-%d-%s-svc-%s", os.Getpid(), strings.ToLower(target.job.ID), svc.ID),
+				Alias:  svc.ID,
+				Image:  svc.Image,
+				Env:    svc.Env,
+				Labels: map[string]string{"vole.workflowrun": "1"},
+			})
+			if err != nil {
+				return err
+			}
+			localServices = append(localServices, c)
+			localServiceIDs = append(localServiceIDs, svc.ID)
+		}
+		for i, c := range localServices {
+			running, err := c.Running(context.Background())
+			if err != nil {
+				return fmt.Errorf("service %s: %w", target.job.Services[i].ID, err)
+			}
+			if !running {
+				return fmt.Errorf("service %s exited before the steps started", target.job.Services[i].ID)
+			}
+		}
+	}
 	name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), strings.ToLower(target.job.ID))
 	mounts := localCache(cacheRoot, root, target.job)
 	if !cacheReuse {
@@ -350,6 +419,7 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 			return err
 		}
 	}
+	succeeded = true
 	return nil
 }
 

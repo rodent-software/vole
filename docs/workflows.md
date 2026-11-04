@@ -309,6 +309,46 @@ push time. Everything else is the workflow's. This is how a job opts in to the
 cache the runner mounts at `/cache`, and how a job using a registry image gets it
 without an image definition.
 
+## Services
+
+A job can start a database, a queue, or another server beside it and reach it by
+name. The job has to ask for a network too, because the service is reached over it:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    network: bridge
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          PGDATA: /tmp/pgdata
+    steps:
+      - run: |
+          DATABASE_URL=postgres://postgres:test@db:5432/postgres go test ./...
+```
+
+The service's name is its hostname on a private network the runner creates for the
+attempt. The job and its services are the only members, so `db:5432` is the address
+a step uses. The service is a container, not a job: it has no steps, no checkout,
+no secrets, and no files from the runner. At most three may run beside one job.
+
+The runner starts them after the image is ready and before the first step. A service
+that exits before the steps start fails the job. There is no health check, so a step
+that needs a server to accept connections waits for it, as a postgres test waits with
+`pg_isready`. When the job fails, times out, or is canceled, the end of each
+service's output is added to the log under `=== service db ===`; a passing run drops
+it. The job, the services, and the network are removed together, and a killed
+runner's leftovers are cleaned up by its next start.
+
+A service image must run as the job's uid, and `/tmp` is writable. The postgres
+example points `PGDATA` at `/tmp` for that reason. A database image that insists on
+starting as root does not work here; use one that can run unprivileged or publish a
+custom image. The runner's memory, CPU, and PID flags apply to each container, so a
+job with services can use more than one container's share.
+
 ## Secrets
 
 A repository can keep the values its jobs need out of its code: a deploy key, a
@@ -431,7 +471,8 @@ variables: the image's `env:` (or the step) decides whether `/cache` is used. Se
 
 A local run still ignores triggers and `runs-on`, publishes no artifacts,
 and deploys no site. It does apply the job's `network:` request, so a `bridge` job
-needs `--container-network bridge` here too (the default), and it spends the job's
+needs `--container-network bridge` here too (the default), and it starts the job's
+services on the same kind of private network a runner would. It spends the job's
 `timeout:` the way a runner does. It sets `CI=true` and `VOLE_CI=1`, gives each step
 whatever the job's budget and its own timeout leave it, and reads no standard input.
 It reads the secrets its jobs declare from the instance the checkout's remote names,

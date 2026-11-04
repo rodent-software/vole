@@ -16,13 +16,16 @@ package agent
 // a local run and a pushed run cannot disagree about how a step executes.
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/rodent-software/vole/ci"
 	"github.com/rodent-software/vole/ci/container"
@@ -72,6 +75,13 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 // which is what every workflow meant before the field existed.
 func (b runnerBox) networkFor(job *runnerJob) (container.Config, error) {
 	cfg := b.Config
+	// A service is reached over the job's network. A job that declares one without
+	// asking for bridge would otherwise get a network its workflow never requested,
+	// or wait forever on a runner whose default is none, so it is refused here as
+	// well as at push time.
+	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
+		return cfg, fmt.Errorf("job %s declares services but not network: bridge", job.ID)
+	}
 	if job.Network == "" {
 		return cfg, nil
 	}
@@ -132,4 +142,94 @@ func cleanupStaleContainers(cfg runnerBox) {
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
+}
+
+// jobSandbox is the job container, the services started beside it, and the network
+// they share. Stop is idempotent: the failure paths stop early so the service logs
+// can go into the attempt, and the deferred call still runs.
+type jobSandbox struct {
+	job        *container.Container
+	services   []*container.Container
+	serviceIDs []string
+	network    *container.Network
+}
+
+func (s *jobSandbox) Stop() { s.StopWithLogs(nil) }
+
+// StopJob stops the job container and leaves the services and network for the
+// caller's final Stop. The job is stopped before artifacts and a site are read so a
+// background step cannot change the tree while it is being published; a service
+// does not touch that tree, and keeping it up means a publish failure can still
+// attach its output.
+func (s *jobSandbox) StopJob() {
+	if s.job != nil {
+		s.job.Stop()
+		s.job = nil
+	}
+}
+
+// StopWithLogs stops the job, then the services, then removes the network. When w
+// is not nil, each service's last output is written under its own heading first:
+// a job that failed after a database refused to start should not make the reader
+// find the database's log in a second place.
+func (s *jobSandbox) StopWithLogs(w io.Writer) {
+	s.StopJob()
+	if w != nil {
+		for i, svc := range s.services {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			data, err := svc.Logs(ctx, container.MaxServiceLogBytes)
+			cancel()
+			if err != nil || len(data) == 0 {
+				continue
+			}
+			fmt.Fprintf(w, "\n=== service %s ===\n", s.serviceIDs[i])
+			_, _ = w.Write(data)
+			if data[len(data)-1] != '\n' {
+				fmt.Fprintln(w)
+			}
+		}
+	}
+	for _, svc := range s.services {
+		svc.Stop()
+	}
+	s.services, s.serviceIDs = nil, nil
+	if s.network != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		_ = s.network.Remove(ctx)
+		cancel()
+		s.network = nil
+	}
+}
+
+// serviceNetworkName is the per-attempt network the job and its services join.
+// The attempt is part of the name because two attempts of the same run must not
+// share a network.
+func serviceNetworkName(box runnerBox, job *runnerJob) string {
+	return fmt.Sprintf("vole-%s-%s-%d-net", box.id, strings.ToLower(job.ID), job.Attempt)
+}
+
+func serviceContainerName(box runnerBox, job *runnerJob, id string) string {
+	return fmt.Sprintf("vole-%s-%s-%d-svc-%s", box.id, strings.ToLower(job.ID), job.Attempt, id)
+}
+
+// cleanupStaleNetworks removes networks a killed runner left behind. It runs after
+// cleanupStaleContainers, because a network with a member cannot be removed.
+func cleanupStaleNetworks(cfg runnerBox) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	names, err := container.ListNetworks(ctx, cfg.Config, "vole.runner.id="+cfg.id)
+	if err != nil {
+		return // the first job will report a runtime problem with more context
+	}
+	for _, name := range names {
+		labels, err := container.NetworkLabels(ctx, cfg.Config, name)
+		if err != nil {
+			continue
+		}
+		pid, _ := strconv.Atoi(labels["vole.runner.pid"])
+		if pid > 0 && processAlive(pid) {
+			continue // another runner using the same cache is still working
+		}
+		_ = container.RemoveNetwork(ctx, cfg.Config, name)
+	}
 }

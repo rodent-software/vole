@@ -150,6 +150,12 @@ type runnerStep struct {
 	Timeout string `json:"timeout"`
 }
 
+type runnerService struct {
+	ID    string            `json:"id"`
+	Image string            `json:"image"`
+	Env   map[string]string `json:"env,omitempty"`
+}
+
 type runnerJob struct {
 	ID   string `json:"id"`
 	Repo string `json:"repo"`
@@ -200,6 +206,9 @@ type runnerJob struct {
 	ImageSHA        string `json:"image_sha,omitempty"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
+	// Services are the containers the job asked to run beside it, pinned when the
+	// run was queued. The runner gives the job and these one network for the attempt.
+	Services []runnerService `json:"services,omitempty"`
 	// Secrets are the values the job declared that this repository has, and Missing
 	// are the names it declared that it does not. A missing name is not a failure:
 	// the variable is left unset and the runner says so at the top of the log. The
@@ -373,6 +382,9 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			}
 			for _, st := range run.Steps {
 				job.Steps = append(job.Steps, runnerStep{Name: st.Name, Run: st.Run, Timeout: st.Timeout})
+			}
+			for _, svc := range run.Services {
+				job.Services = append(job.Services, runnerService{ID: svc.ID, Image: svc.Image, Env: svc.Env})
 			}
 			// A job that acts as a bot gets a key for this run only. The account and
 			// the repository are pinned in the row, so the hook can refuse a write that

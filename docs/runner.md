@@ -164,12 +164,21 @@ that build. Prefer rootless Podman, and pin the base image by digest.
 
 ## How a job runs
 
-One container is created per job and removed afterward. The workflow's steps run
-inside it, but the runner process stays on the host: the SSH key, the trusted Git
-cache, and the finish channel are never exposed to the job. Each job gets a fresh
+One container is created for the job, plus one for each service the job declares;
+all are removed afterward. The workflow's steps run inside the job container, but
+the runner process stays on the host: the SSH key, the trusted Git cache, and the
+finish channel are never exposed to the job. Each job gets a fresh
 clone of the runner's saved copy of the repository (see
 [Saved checkouts](#saved-checkouts)), so a job cannot leave a Git hook or a modified
 checkout behind for the next one.
+
+A service is a second container on a private user-defined network created for the
+attempt. It gets the job's user, capabilities, and resource limits, but no job tree,
+no cache, and no secrets. Its declared name is the network alias a step connects to.
+The runner starts services after the image is ready and before the first step,
+fails the job if one is not running, and adds the end of their output to a failed
+attempt's log. Services, the job, and the network are removed together; a killed
+runner finds its leftovers by label on the next start.
 
 Container defaults are intentionally closed:
 
@@ -256,7 +265,10 @@ decides what the container gets, and the runner applies it:
 So a machine with a network is not a machine that hands it to every build. A job
 that asks for none is isolated on either kind of runner, and a job that asks for
 bridge waits in the queue for a runner that advertises one instead of running
-without the network it needs. The runner advertises this with every lease, the same
+without the network it needs. A bridge job that declares services gets a
+user-defined network for that attempt rather than the runtime's default bridge; the
+job and its services are its only members, so the service names resolve there and
+nowhere else. The runner advertises this with every lease, the same
 way it advertises `--label`, and the job's request is pinned with the run when it is
 queued.
 

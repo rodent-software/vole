@@ -165,6 +165,41 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 
+	if len(job.Services) > ci.MaxServices {
+		add("%d services, limit %d", len(job.Services), ci.MaxServices)
+	}
+	seenServices := map[string]bool{}
+	for i, svc := range job.Services {
+		where := fmt.Sprintf("services[%d]", i)
+		if err := ci.ValidServiceName(svc.ID); err != nil {
+			add("%s: %v", where, err)
+			continue
+		}
+		if seenServices[svc.ID] {
+			add("%s: service %q is listed twice", where, svc.ID)
+			continue
+		}
+		seenServices[svc.ID] = true
+		if err := ci.ValidImageRef(svc.Image); err != nil {
+			add("%s.image: %v", where, err)
+		}
+		if len(svc.Env) > ci.MaxEnv {
+			add("%s: %d environment variables, limit %d", where, len(svc.Env), ci.MaxEnv)
+		}
+		for name, value := range svc.Env {
+			if !ci.ValidEnvName(name) {
+				add("%s.env: %q is not a variable name", where, name)
+				continue
+			}
+			if len(value) > ci.MaxEnvValue || strings.ContainsAny(value, "\r\n\x00") {
+				add("%s.env.%s: the value is too long or not one line", where, name)
+			}
+		}
+	}
+	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
+		add("services need network: bridge")
+	}
+
 	// The values are written into a file the step's shell sources and then into the
 	// step's environment, so the runner checks what it is about to write rather than
 	// trusting the instance to have checked it. A name that could not be a variable,

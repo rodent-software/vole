@@ -411,6 +411,7 @@ letter. At least one job is required.
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
+| `services` | mapping | no | none | Containers started beside the job, reached by name. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
@@ -553,6 +554,62 @@ kind of runner, so the same workflow is isolated the same way everywhere.
 A `vole workflow run` applies the same rule: the job's request wins over the
 command line, and a `bridge` job is refused when the local run was started with
 `--container-network none`.
+
+### `services`
+
+Containers started beside the job, for the servers a test or a build talks to:
+
+```yaml
+jobs:
+  test:
+    image: golang:1.27-bookworm
+    network: bridge
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          PGDATA: /tmp/pgdata
+    steps:
+      - run: |
+          DATABASE_URL=postgres://postgres:test@db:5432/postgres go test ./...
+```
+
+A service is a container, not a job: it has no steps, no checkout, no secrets, and
+no host mount, and it runs the image's own command. The service's name is its
+hostname on a private network the runner creates for the attempt. The job and its
+services are the only members, so `db:5432` is the address a step uses and two
+services may listen on the same port.
+
+**A job with services must also declare `network: bridge`.** Without it the service
+could only be reached by giving the job a network the workflow did not ask for,
+which is the promise `network: none` exists to keep. A push that declares services
+with `none` or with no `network:` is refused. A bridge job is already only leased to
+a runner that advertises bridge, so no new runner capability is involved.
+
+The runner starts the services after the job image is resolved and before the first
+step. A service that is not running when the steps are about to start fails the job.
+There is no health check: a step that needs a server to accept connections waits for
+it, as `pg_isready` does in a postgres test. When the attempt fails, times out, or is
+canceled, the last 256 KiB of each service's output is added to the log under
+`=== service db ===`; a successful run does not carry it. The job stops first, then
+the services, then the network. A runner killed mid-job leaves all three behind, and
+its next start removes them by label.
+
+| Constraint | Value |
+|---|---|
+| Maximum services per job | 3 |
+| Service name | `^[a-z][a-z0-9-]{0,31}$`, and the hostname a step uses |
+| Image | A registry reference, not `image-file:`. Pin it by digest for reproducibility. |
+| Environment | At most 64 entries; the same name, value, and one-line rules as a job's `env` |
+| Secrets | Not available to a service. A test credential is a literal in the workflow; a real one is for the job. |
+| Isolation | The job's user, user namespace, capabilities, and resource limits; `/tmp` is a writable tmpfs |
+
+The service image must run as the job's uid. A database image that expects to start
+as root is not supported by this field; use an image that can run unprivileged, or
+point its data directory at `/tmp` as the postgres example does. The resource flags
+on `vole runner` apply to each container, so a job with services can use more than
+one container's limit.
 
 ### `env`
 
@@ -874,7 +931,7 @@ It does not support:
   in the workflow file; secrets are job-scoped and the instance holds the values
 - expressions or `${{ }}` contexts; the shell is the expression language and the
   event file is the context. See [Context and expressions](#context-and-expressions).
-- service containers, cache keys, or artifact downloads between jobs
+- cache keys, or artifact downloads between jobs
 - concurrency groups, or cancel-in-progress
 - workflow-level `env`, working directories, or shells; `env` is per job and every
   step runs through `/bin/sh -c` in the checkout
@@ -887,17 +944,19 @@ Combined results for a commit under review are still produced automatically by t
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` ignores triggers and `runs-on`, publishes no artifacts,
 deploys no site, and has no event payload. It applies a job's `network:` request, so a
-`bridge` job needs `--container-network bridge` here too. It reads the secrets its jobs declare from
-the instance the checkout's remote names, and leaves the variables unset — with a
-note — where it cannot.
+`bridge` job needs `--container-network bridge` here too, and it starts the job's
+services on the same kind of private network a runner would. It reads the secrets its
+jobs declare from the instance the checkout's remote names, and leaves the variables
+unset — with a note — where it cannot.
 
 ## Validation and pinning
 
 - The whole file is validated before a push is accepted.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
-- The commit, workflow blob, image definition, display names, and descriptions are
-  pinned when a run is queued. Later edits do not change that run.
+- The commit, workflow blob, image definition, display names, descriptions, steps,
+  environment, services, and artifact patterns are pinned when a run is queued. Later
+  edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and ignores `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with
