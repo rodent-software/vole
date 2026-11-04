@@ -1,6 +1,6 @@
 ---
 title: "Let a job start service containers beside it"
-state: open
+state: merged
 author: keenan
 base: main
 head: c1929d2fceb5e9e65204d5eef907d0781b9a5391
@@ -8,6 +8,10 @@ head_ref: 01M6KRDM90ZPWP3K3DTSJPFMKY-services
 closes:
   - 01M6KRDM90ZPWP3K3DTSJPFMKY
 created: 2026-11-04T17:23:19Z
+merged_base: 1d06b008c5e41b4540c0f92569a5b8ac8290a814
+merged_head: c1929d2fceb5e9e65204d5eef907d0781b9a5391
+merged_by: keenan
+merged_at: 2026-11-04T17:26:00Z
 ---
 A test that needs a database, a queue, or another server has had to bring it into
 the job image, along with its client and a startup script. A workflow could not use

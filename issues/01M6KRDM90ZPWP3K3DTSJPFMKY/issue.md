@@ -1,6 +1,6 @@
 ---
 title: "P2: A job can start service containers beside it"
-state: open
+state: closed
 author: keenan
 created: 2026-11-04T17:06:32Z
 labels:
