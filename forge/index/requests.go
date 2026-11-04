@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/metadata"
 )
@@ -22,11 +23,15 @@ import (
 // RequestRow is one indexed request. Comments is a count: the rows themselves
 // are in the comments table.
 type RequestRow struct {
-	ID           string
-	Title        string
-	State        string
-	Author       string
-	Created      time.Time
+	ID      string
+	Title   string
+	State   string
+	Author  string
+	Created time.Time
+	// Updated is when the metadata branch last touched the request: an edit of
+	// its body or target, a comment, or an approval. The branch keeps no such
+	// field, so the index dates it from the commits, exactly like an issue.
+	Updated      time.Time
 	Base         string
 	Head         string
 	HeadRef      string
@@ -46,7 +51,7 @@ type RequestFilter struct {
 	Limit int
 }
 
-const requestSelect = `SELECT r.id, r.title, r.state, r.author, r.created, r.base, r.head, r.head_ref,
+const requestSelect = `SELECT r.id, r.title, r.state, r.author, r.created, r.updated, r.base, r.head, r.head_ref,
 	             r.comments, COALESCE(n.number, 0)
 	      FROM requests r
 	      LEFT JOIN entity_numbers n ON n.repo_id = r.repo_id AND n.id = r.id`
@@ -85,9 +90,10 @@ func (s *Store) RequestsFollowing(m *repo.Meta, branch string) (follows, ok bool
 	return true, true, nil
 }
 
-// Requests returns a repo's indexed requests, open first and newest first within
-// each state. That is the order the list page shows, so paging does not have to
-// re-sort what the database already ordered.
+// Requests returns a repo's indexed requests, most recently updated first within
+// each state, with open ones ahead of merged and closed. That is the order the
+// list page shows, so paging does not have to re-sort what the database already
+// ordered.
 func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 	q := requestSelect + `
 	      WHERE r.repo_id=?`
@@ -101,7 +107,7 @@ func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 		q += ` AND (r.title LIKE ? OR r.body LIKE ? OR r.author LIKE ?)`
 		args = append(args, like, like, like)
 	}
-	q += ` ORDER BY CASE WHEN r.state='open' THEN 0 ELSE 1 END, r.id DESC`
+	q += ` ORDER BY CASE WHEN r.state='open' THEN 0 ELSE 1 END, r.updated DESC, r.id DESC`
 	if f.Limit > 0 {
 		q += ` LIMIT ?`
 		args = append(args, f.Limit)
@@ -115,15 +121,37 @@ func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 	var out []RequestRow
 	for rows.Next() {
 		var r RequestRow
-		var created int64
-		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &r.Base,
+		var created, updated int64
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.Author, &created, &updated, &r.Base,
 			&r.Head, &r.HeadRef, &r.CommentCount, &r.Number); err != nil {
 			return nil, err
 		}
 		r.Created = unixTime(created)
+		r.Updated = unixTime(updated)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// requestTouchTimes maps the paths one `git log` touched to the requests they
+// belong to, keeping the newest commit time per request. rev may be a commit
+// range, so an incremental refresh only reads the commits it has not applied.
+func requestTouchTimes(g *git.Repo, rev string) (map[string]int64, error) {
+	touched, err := g.TouchTimes(rev, metadata.RequestsDir)
+	if err != nil {
+		return nil, err
+	}
+	times := make(map[string]int64, len(touched))
+	for path, when := range touched {
+		id, ok := metadata.RequestIDFromPath(path)
+		if !ok {
+			continue
+		}
+		if when > times[id] {
+			times[id] = when
+		}
+	}
+	return times, nil
 }
 
 // RequestCount returns the requests in one state. An empty state, or "all",
@@ -239,12 +267,19 @@ func (s *Store) Closes(repoID, issueID string) ([]string, error) {
 // insertRequest writes the row and its sets. The caller decides whether it
 // replaces an existing request, so this stays one shape for the rebuild and the
 // incremental refresh alike.
-func insertRequest(tx execer, repoID string, req *metadata.Request) error {
+//
+// updated is when the branch last touched the request directory, passed in
+// because the request has no such field: the commit that changed it carries the
+// time.
+func insertRequest(tx execer, repoID string, req *metadata.Request, updated int64) error {
+	if created := unixOrZero(req.Created); updated < created {
+		updated = created
+	}
 	if _, err := tx.Exec(
-		`INSERT INTO requests(repo_id, id, title, state, author, created, base, head, head_ref,
+		`INSERT INTO requests(repo_id, id, title, state, author, created, updated, base, head, head_ref,
 		                     merged_base, merged_head, merged_by, merged_at, body, comments)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		repoID, req.ID, req.Title, req.State, req.Author, unixOrZero(req.Created),
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		repoID, req.ID, req.Title, req.State, req.Author, unixOrZero(req.Created), updated,
 		req.Base, req.Head, req.HeadRef, req.MergedBase, req.MergedHead, req.MergedBy,
 		unixOrZero(req.MergedAt), req.Description, len(req.Comments),
 	); err != nil {

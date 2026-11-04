@@ -98,9 +98,14 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err != nil {
 		return err
 	}
-	// One `git log` dates every issue's last activity. The branch has no updated
-	// field to read, and a process per issue would make a rebuild cost the queue.
+	// One `git log` dates every issue's and request's last activity. The branch has
+	// no updated field to read, and a process per entity would make a rebuild cost
+	// the queue.
 	touchTimes, err := issueTouchTimes(g, commit)
+	if err != nil {
+		return err
+	}
+	requestTimes, err := requestTouchTimes(g, commit)
 	if err != nil {
 		return err
 	}
@@ -138,7 +143,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		}
 	}
 	for _, req := range requests {
-		if err := insertRequest(tx, m.ID, req); err != nil {
+		if err := insertRequest(tx, m.ID, req, requestTimes[req.ID]); err != nil {
 			return err
 		}
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
@@ -220,15 +225,23 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		}
 	}
 
-	// The commits also date each issue's last activity, which is what the list
-	// sorts by. They name every issue the range touched, including one edited and
-	// then edited back: the tree diff cannot see those, but the issue still moved.
+	// The commits also date each entity's last activity, which is what the lists
+	// sort by. They name every issue and request the range touched, including one
+	// edited and then edited back: the tree diff cannot see those, but the entity
+	// still moved.
 	touchTimes, err := issueTouchTimes(g, from+".."+to)
 	if err != nil {
 		return err
 	}
 	for id := range touchTimes {
 		issueIDs[id] = true
+	}
+	requestTimes, err := requestTouchTimes(g, from+".."+to)
+	if err != nil {
+		return err
+	}
+	for id := range requestTimes {
+		requestIDs[id] = true
 	}
 
 	// Read every changed entity before opening the write transaction. `to` is a
@@ -324,7 +337,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := deleteRequest(tx, m.ID, req.ID); err != nil {
 			return err
 		}
-		if err := insertRequest(tx, m.ID, req); err != nil {
+		if err := insertRequest(tx, m.ID, req, requestTimes[req.ID]); err != nil {
 			return err
 		}
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {

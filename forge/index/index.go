@@ -298,6 +298,10 @@ CREATE INDEX IF NOT EXISTS events_actor ON events(actor, at DESC, id DESC);`); e
 		db.Close()
 		return nil, err
 	}
+	// updated is when the metadata branch last touched the request, derived from
+	// the commits that changed its directory. It is the same disposable shape as
+	// an issue's: a stale value is repaired by a rebuild.
+	_, _ = db.Exec(`ALTER TABLE requests ADD COLUMN updated INTEGER NOT NULL DEFAULT 0`)
 	// search is the universal search surface: one row for every issue, change
 	// request and comment, with the text FTS5 tokenizes. The first four columns are
 	// UNINDEXED because they identify the result rather than match it; title and
@@ -330,7 +334,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 13
+const schemaVersion = 14
 
 func (s *Store) migrate() error {
 	var v int

@@ -403,3 +403,88 @@ func TestEnsureDatesAnIssueFromItsNewestChange(t *testing.T) {
 		t.Fatalf("rebuilt updated = %v, incremental = %v", rebuilt, incremental)
 	}
 }
+
+// TestEnsureDatesARequestFromItsNewestChange is the request half of the list's
+// activity sort. A comment or an approval moves the date; the incremental refresh
+// and a full rebuild derive the same one.
+func TestEnsureDatesARequestFromItsNewestChange(t *testing.T) {
+	s, m, g := incrementalRepo(t)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	at := func(offset time.Duration) {
+		t.Helper()
+		date := fmt.Sprintf("%d +0000", base.Add(offset).Unix())
+		t.Setenv("GIT_AUTHOR_DATE", date)
+		t.Setenv("GIT_COMMITTER_DATE", date)
+	}
+
+	at(time.Hour)
+	first := createIndexedRequest(t, g, "First change", base.Add(time.Hour), nil)
+	at(2 * time.Hour)
+	second := createIndexedRequest(t, g, "Second change", base.Add(2*time.Hour), nil)
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	rowOf := func(t *testing.T, id string) RequestRow {
+		t.Helper()
+		rows, err := s.Requests(m.ID, RequestFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ID == id {
+				return row
+			}
+		}
+		t.Fatalf("no indexed row for %s", id)
+		return RequestRow{}
+	}
+	if got := rowOf(t, first.ID).Updated; !got.Equal(base.Add(time.Hour)) {
+		t.Fatalf("a fresh request updated = %v, want its opening commit %v", got, base.Add(time.Hour))
+	}
+
+	// A comment moves the date, and the commented change takes the first row.
+	at(3 * time.Hour)
+	comment, err := metadata.NewRequestComment("A review note", "wilbur", base.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.AddRequestComment(g, first.ID, comment, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowOf(t, first.ID).Updated; !got.Equal(base.Add(3 * time.Hour)) {
+		t.Fatalf("updated after a comment = %v, want %v", got, base.Add(3*time.Hour))
+	}
+	if got := rowOf(t, second.ID).Updated; !got.Equal(base.Add(2 * time.Hour)) {
+		t.Fatalf("the untouched request updated = %v, want %v", got, base.Add(2*time.Hour))
+	}
+	rows, err := s.Requests(m.ID, RequestFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].ID != first.ID {
+		t.Fatalf("default order = %+v, want the commented change first", rows)
+	}
+
+	// An approval is activity too: it changes the request's directory.
+	at(4 * time.Hour)
+	if _, err := metadata.ApproveRequest(g, first.ID, "wilbur", "main", requestHead, base.Add(4*time.Hour), "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	incremental := rowOf(t, first.ID).Updated
+	if !incremental.Equal(base.Add(4 * time.Hour)) {
+		t.Fatalf("updated after an approval = %v, want %v", incremental, base.Add(4*time.Hour))
+	}
+
+	if err := s.IndexRepo(m); err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt := rowOf(t, first.ID).Updated; !rebuilt.Equal(incremental) {
+		t.Fatalf("rebuilt updated = %v, incremental = %v", rebuilt, incremental)
+	}
+}

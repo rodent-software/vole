@@ -472,6 +472,9 @@ CREATE TABLE IF NOT EXISTS run_attempt_artifacts (
 );
 CREATE INDEX IF NOT EXISTS runs_state ON runs(status, lease_until);
 CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, created DESC);
+-- A change list asks for the newest run per job for every head it shows, so the
+-- lookup is by repository and commit rather than by repository alone.
+CREATE INDEX IF NOT EXISTS runs_repo_sha ON runs(repo, sha, created);
 -- ref_cursors is the last tip of a ref whose work was queued. It is what lets the
 -- server ask the refs what is owed instead of trusting a spool file it may never
 -- have written: the ref is the durable statement that a commit is live, and a tip
@@ -1796,20 +1799,46 @@ func (s *Store) Get(id string) (*Run, error) {
 // ForSHA returns the newest run per (workflow, job) for a commit, so a gate can
 // ask "did every job pass for this exact sha".
 func (s *Store) ForSHA(repo, sha string) (map[string]*Run, error) {
+	all, err := s.ForSHAs(repo, []string{sha})
+	if err != nil {
+		return nil, err
+	}
+	return all[sha], nil
+}
+
+// ForSHAs is ForSHA for a list: one query for every commit under review, keyed by
+// commit. A page of change requests asks about every head at once instead of once
+// per row.
+func (s *Store) ForSHAs(repo string, shas []string) (map[string]map[string]*Run, error) {
+	out := map[string]map[string]*Run{}
+	if len(shas) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(shas)+1)
+	args = append(args, repo)
+	for _, sha := range shas {
+		args = append(args, sha)
+	}
 	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs
-		WHERE repo = ? AND sha = ? AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%') ORDER BY created`, repo, sha)
+		WHERE repo = ? AND sha IN (?`+strings.Repeat(",?", len(shas)-1)+`)
+		  AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%')
+		ORDER BY created`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]*Run{}
 	for rows.Next() {
 		r, err := scanRun(rows)
 		if err != nil {
 			return nil, err
 		}
+		byKey := out[r.SHA]
+		if byKey == nil {
+			byKey = map[string]*Run{}
+			out[r.SHA] = byKey
+		}
 		// Later runs win: a retried job's newest attempt decides.
-		out[r.Workflow+"\x00"+r.Job] = r
+		byKey[r.Workflow+"\x00"+r.Job] = r
 	}
 	return out, rows.Err()
 }

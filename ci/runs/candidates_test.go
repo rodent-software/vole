@@ -89,3 +89,38 @@ func TestHasPendingTracksQueuedWork(t *testing.T) {
 		t.Fatalf("HasPending after cancel = %t, %v; want false", pending, err)
 	}
 }
+
+// TestForSHAsAnswersForAPageOfCommits: the change list asks about every head it
+// shows in one query, and gets the same per-commit answer ForSHA gives.
+func TestForSHAsAnswersForAPageOfCommits(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	first := run("1", "demo", now)
+	first.SHA = "1111111111111111111111111111111111111111"
+	second := run("2", "demo", now)
+	second.SHA = "2222222222222222222222222222222222222222"
+	second.Job = "lint"
+
+	for _, r := range []Run{first, second} {
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ForSHAs("demo", []string{first.SHA, second.SHA, "3333333333333333333333333333333333333333"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("ForSHAs = %d commits, want 2", len(got))
+	}
+	if r := got[first.SHA][Key(first.Workflow, first.Job)]; r == nil || r.ID != first.ID {
+		t.Fatalf("first commit = %+v, want run %s", got[first.SHA], first.ID)
+	}
+	if r := got[second.SHA][Key(second.Workflow, second.Job)]; r == nil || r.ID != second.ID {
+		t.Fatalf("second commit = %+v, want run %s", got[second.SHA], second.ID)
+	}
+	if _, ok := got["3333333333333333333333333333333333333333"]; ok {
+		t.Fatal("ForSHAs invented a commit nobody ran")
+	}
+}

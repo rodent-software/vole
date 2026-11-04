@@ -257,6 +257,25 @@ A merged request keeps showing the change it landed. The mark records
 head is in the base and a diff of the two is empty. That is what the Files tab
 diffs when the request is already merged.
 
+## The change list
+
+The change list shows one status per row, so the queue can be read without
+opening every change:
+
+- **Waiting on CI approval** — a contributor branch at this commit has not been
+  allowed by a maintainer yet.
+- **Waiting on CI jobs** — checks for the commit are queued or running.
+- **CI failed** — a check failed; pushing a fix starts a new review.
+- **Waiting for review** — fewer current approvals than the base branch requires.
+- **Merge conflict** — the branch no longer merges into its base cleanly.
+- **Ready to merge** — the required approvals are in (or none are required) and
+  the commit's checks passed.
+- **Merged**, **Closed** — the change landed, or was closed without landing.
+
+The list also shows when each change was last updated: the newest commit that
+touched its directory, which covers an edit, a comment, and an approval. It sorts
+by that, so the change that moved most recently is first.
+
 ## Review comments
 
 ```sh

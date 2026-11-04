@@ -520,8 +520,8 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 	if !strings.Contains(body, "Already landed") || strings.Contains(body, "Still open") {
 		t.Fatalf("the Merged filter did not narrow to merged requests:\n%s", body)
 	}
-	if !strings.Contains(body, `class="state merged"`) {
-		t.Fatalf("the merged row has no merged state mark:\n%s", body)
+	if !strings.Contains(body, `class="change-status merged"`) {
+		t.Fatalf("the merged row has no merged status mark:\n%s", body)
 	}
 	for _, want := range []string{
 		`>Merged <span class="chip-count">1</span>`,

@@ -36,9 +36,12 @@ type requestRow struct {
 	Head         string
 	HeadRef      string
 	Created      time.Time
+	Updated      time.Time
 	CommentCount int
 	Number       int
 	Current      int
+	Required     int
+	Status       changeStatus
 }
 
 // requestFormData is shared by the list page's New change button and the
@@ -176,6 +179,11 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 			return nil, counts, err
 		}
 		rows := make([]requestRow, 0, len(list))
+		acl, _ := m.ACL()
+		required := 0
+		if acl != nil {
+			required = acl.RequiredApprovals()
+		}
 		for _, req := range list {
 			switch req.State {
 			case "open":
@@ -189,10 +197,17 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 			if query != "" && !strings.Contains(strings.ToLower(req.Title+"\n"+req.Description+"\n"+req.Author), strings.ToLower(query)) {
 				continue
 			}
+			current := 0
+			for _, a := range req.Approvals {
+				if a.Head == req.Head && a.Base == req.Base && acl != nil && acl.EligibleApprover(a.Principal) {
+					current++
+				}
+			}
 			rows = append(rows, requestRow{
 				ID: req.ID, Title: req.Title, State: req.State, Author: req.Author,
 				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef, Created: req.Created,
-				CommentCount: len(req.Comments),
+				Updated: req.Created, CommentCount: len(req.Comments),
+				Current: current, Required: required,
 			})
 		}
 		counts[2] = len(list) - counts[0] - counts[1]
@@ -201,8 +216,12 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 			if (rows[i].State == "open") != (rows[j].State == "open") {
 				return rows[i].State == "open"
 			}
+			if !rows[i].Updated.Equal(rows[j].Updated) {
+				return rows[i].Updated.After(rows[j].Updated)
+			}
 			return rows[i].ID > rows[j].ID
 		})
+		w.decorateChangeStatuses(m, rows)
 		return rows, counts, nil
 	}
 
@@ -227,6 +246,10 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 		return nil, counts, err
 	}
 	acl, _ := m.ACL()
+	required := 0
+	if acl != nil {
+		required = acl.RequiredApprovals()
+	}
 	rows := make([]requestRow, 0, len(list))
 	for _, row := range list {
 		current := 0
@@ -238,9 +261,11 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 		rows = append(rows, requestRow{
 			ID: row.ID, Title: row.Title, State: row.State, Author: row.Author,
 			Base: row.Base, Head: row.Head, HeadRef: row.HeadRef, Created: row.Created,
-			CommentCount: row.CommentCount, Number: row.Number, Current: current,
+			Updated: row.Updated, CommentCount: row.CommentCount, Number: row.Number,
+			Current: current, Required: required,
 		})
 	}
+	w.decorateChangeStatuses(m, rows)
 	return rows, counts, nil
 }
 

@@ -1864,6 +1864,25 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   color: var(--fg-faint);
 }
 
+/* The one word a change list says about where a change is. The icon carries the
+   colour, the label the meaning, and the title attribute the reason. */
+.change-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12.65px * var(--font-scale));
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.change-status .icon { width: 13px; height: 13px; flex: 0 0 auto; }
+.change-status.merged { color: var(--merged); }
+.change-status.ready { color: var(--good); }
+.change-status.failed,
+.change-status.conflict { color: var(--bad); }
+.change-status.waiting,
+.change-status.review { color: var(--warn); }
+.change-status.closed { color: var(--fg-faint); }
+
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than
    the body it came from. */

@@ -1482,3 +1482,75 @@ func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
 		t.Fatalf("issue list is not ordered by updated: edited at %d, other at %d\n%s", editedAt, otherAt, body)
 	}
 }
+
+// TestChangeListShowsOneStatus: the list answers "where is this change?" in one
+// column, from the approvals and checks the repository already has, and carries
+// the author and opening under the title like the issue list does.
+func TestChangeListShowsOneStatus(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.addWriter(t) // wilbur, so the approved change is not approved by its author
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %v\n%s", err, errs)
+	}
+	m := mustRepo(t, f)
+	a, _ := m.ACL()
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	first, firstHead := f.cloneWithChange(t, map[string]string{"a.txt": "1\n"}, "change one")
+	if _, errs, err := f.git(first, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature-one"); err != nil {
+		t.Fatalf("feature one push: %v\n%s", err, errs)
+	}
+	second, secondHead := f.cloneWithChange(t, map[string]string{"b.txt": "1\n"}, "change two")
+	if _, errs, err := f.git(second, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature-two"); err != nil {
+		t.Fatalf("feature two push: %v\n%s", err, errs)
+	}
+
+	const reviewID = "01M5JR2JK29KKMAA1T9MDNTR02"
+	const approvedID = "01M5JR2JK29KKMAA1T9MDNTR03"
+	const mergedID = "01M5JR2JK29KKMAA1T9MDNTR04"
+	const closedID = "01M5JR2JK29KKMAA1T9MDNTR05"
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"requests/" + reviewID + "/request.md":                                     requestFileTitled("Needs a review", "main", firstHead, "keenan", "body\n"),
+		"requests/" + approvedID + "/request.md":                                   requestFileTitled("Approved change", "main", secondHead, "wilbur", "body\n"),
+		"requests/" + approvedID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", secondHead),
+		"requests/" + mergedID + "/request.md":                                     requestFileMerged("Landed change", "main", secondHead, "wilbur", "keenan", nil),
+		"requests/" + closedID + "/request.md":                                     requestFileState("Dropped change", "main", firstHead, "wilbur", "closed", "body\n"),
+	}, "changes"); err != nil {
+		t.Fatalf("changes push: %v", err)
+	}
+
+	code, body := f.get("/r/" + f.repo + "/requests?state=all")
+	if code != http.StatusOK {
+		t.Fatalf("change list: %d\n%s", code, body)
+	}
+	for _, want := range []string{
+		"<th>Status</th><th>Change</th><th>Base ← Head</th><th>Updated</th>",
+		`class="change-status review"`,
+		`title="0 of 1 required approvals."`,
+		"Waiting for review",
+		`class="change-status ready"`,
+		"Ready to merge",
+		`class="change-status merged"`,
+		"Merged",
+		`class="change-status closed"`,
+		"Closed",
+		`opened by <a class="user" href="/u/keenan">keenan</a>`,
+		`opened by <a class="user" href="/u/wilbur">wilbur</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("change list is missing %q:\n%s", want, body)
+		}
+	}
+	for _, gone := range []string{"<th>Author</th>", "<th>Approvals</th>", "<th>Age</th>", "<th>Replies</th>"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("change list still has %s:\n%s", gone, body)
+		}
+	}
+}
