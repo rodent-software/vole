@@ -129,6 +129,10 @@ func (w *Web) Requests(rw http.ResponseWriter, r *http.Request) {
 	}).forSwap("Change pages", "#change-list")
 	from, to := pg.rows()
 	rows = rows[from:to]
+	// Status is worked out for the page, not for everything the filter matched:
+	// a ready row costs a merge, and a repository with hundreds of changes should
+	// not pay for the ones nobody is looking at.
+	w.decorateChangeStatuses(m, rows)
 	form := w.requestForm(r, m)
 
 	acl, _ := m.ACL()
@@ -221,7 +225,6 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 			}
 			return rows[i].ID > rows[j].ID
 		})
-		w.decorateChangeStatuses(m, rows)
 		return rows, counts, nil
 	}
 
@@ -265,7 +268,6 @@ func (w *Web) requestList(r *http.Request, m *repo.Meta, state, query string) ([
 			Current: current, Required: required,
 		})
 	}
-	w.decorateChangeStatuses(m, rows)
 	return rows, counts, nil
 }
 
