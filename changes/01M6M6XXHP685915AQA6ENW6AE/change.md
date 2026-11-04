@@ -3,7 +3,7 @@ title: "Edit issue and change details in place"
 state: open
 author: keenan
 base: main
-head: 0bca3434542603afa075c430cb4d5c633a1023d2
+head: 6719d64f177d2b1651f95cabcec8b6f2e8b8984c
 head_ref: web/inline-details-edit
 closes:
   - 01M6M6PY0NWQ813CKSQBBW03ZK
