@@ -3,11 +3,11 @@ package web
 // Answers that cannot change while a commit id stays the same.
 //
 // The overview summarises a repository by walking its history: how many commits
-// it has, who wrote them, and what it is made of. Those are properties of the
-// commit graph, and a commit is content-addressed — its ancestors are part of
-// its identity — so remembering them by commit id is not a stale-data risk. It
-// is a cheaper second read of the same bytes, which matters because a
-// repository page is read far more often than its history is written.
+// it has and what it is made of. Those are properties of the commit graph, and a
+// commit is content-addressed — its ancestors are part of its identity — so
+// remembering them by commit id is not a stale-data risk. It is a cheaper second
+// read of the same bytes, which matters because a repository page is read far
+// more often than its history is written.
 //
 // The cache belongs to the process, not to an account or a request: the values
 // depend on nothing about the viewer. It is bounded and evicts oldest-first, so
@@ -80,29 +80,6 @@ func (w *Web) countCommits(g *git.Repo, rev string) (int, error) {
 	}
 	w.commitCounts.put(key, n)
 	return n, nil
-}
-
-// contributors returns the authors of rev's history. `shortlog` walks every
-// commit, which is the single most expensive read on the overview page and one
-// whose answer never changes for a given commit.
-func (w *Web) contributors(g *git.Repo, rev string) []contributorView {
-	if rev == "" {
-		return nil
-	}
-	key := commitKey(g.Dir, rev)
-	if list, ok := w.commitAuthors.get(key); ok {
-		return list
-	}
-	authors, err := g.Contributors(rev)
-	if err != nil {
-		return nil
-	}
-	list := make([]contributorView, 0, len(authors))
-	for _, c := range authors {
-		list = append(list, contributorView{Name: c.Name, Commits: c.Commits})
-	}
-	w.commitAuthors.put(key, list)
-	return list
 }
 
 // The README is the overview's largest read that is not a count: a cat-file

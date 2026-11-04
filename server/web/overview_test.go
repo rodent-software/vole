@@ -5,6 +5,26 @@ import (
 	"time"
 )
 
+func TestContributorStatsOmitZeroCounts(t *testing.T) {
+	view := contributorView{Merged: 1, Fixed: 2, Reviews: 1}
+	got := view.Stats()
+	if len(got) != 3 {
+		t.Fatalf("Stats() = %+v, want three non-zero counts", got)
+	}
+	if got[0].Icon != "git-merge" || got[0].Count != 1 || got[0].Label != "1 change merged" {
+		t.Fatalf("first stat = %+v", got[0])
+	}
+	if got[1].Icon != "circle-check" || got[1].Label != "2 issues fixed" {
+		t.Fatalf("second stat = %+v", got[1])
+	}
+	if got[2].Icon != "check" || got[2].Label != "1 review" {
+		t.Fatalf("third stat = %+v", got[2])
+	}
+	if len((contributorView{}).Stats()) != 0 {
+		t.Fatal("an account with no counts still renders a mark")
+	}
+}
+
 func TestNewestOverviewSortsAndLimits(t *testing.T) {
 	base := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	list := []overviewEntity{

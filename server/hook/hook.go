@@ -804,15 +804,8 @@ func RefreshIndex(cfg Config) error {
 	// The default branch tip, its tree and its newest commits are what the
 	// landing and overview pages show. RefreshHead compares the tip first, so a
 	// metadata or tag push does not walk the tree or the history.
-	changed, err := store.RefreshHead(m)
-	if err != nil {
-		return err
-	}
-	if !changed {
-		return nil
-	}
-	// The authors of the history are the expensive walk; only a new tip needs it.
-	return store.RefreshContributors(m)
+	_, err = store.RefreshHead(m)
+	return err
 }
 
 // requestsFollow reports whether any open change request follows branch, which is

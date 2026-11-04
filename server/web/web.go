@@ -93,7 +93,6 @@ type Web struct {
 	// the commit graph, so they cannot go stale while the id stays the same; see
 	// cache.go.
 	commitCounts    commitCache[int]
-	commitAuthors   commitCache[[]contributorView]
 	commitLanguages commitCache[[]languageShare]
 	readmes         readmeCache
 

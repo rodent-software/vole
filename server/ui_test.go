@@ -538,6 +538,60 @@ func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
 	}
 }
 
+func TestOverviewContributorsAreAccountsNotCommitAuthors(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	f.addWriter(t) // wilbur
+
+	const (
+		keenanIssue = "01M5JR2JK29KKMAA1T9MDNTP11"
+		wilburIssue = "01M5JR2JK29KKMAA1T9MDNTP12"
+		changeID    = "01M5JR2JK29KKMAA1T9MDNTR11"
+	)
+	head := strings.Repeat("a", 40)
+	issues := f.issuesRepo(t, map[string]string{
+		"issues/" + keenanIssue + "/issue.md": issueFile(
+			"Reported by keenan", "keenan", "open", "2026-10-22T21:00:00Z", nil, ""),
+		"issues/" + wilburIssue + "/issue.md": issueFile(
+			"Reported by wilbur", "wilbur", "open", "2026-10-22T21:01:00Z", nil, ""),
+	})
+	if _, errs, err := f.git(issues, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
+		t.Fatalf("push issues: %v\n%s", err, errs)
+	}
+
+	// Wilbur's change closes both reports and carries keenan's approval of the
+	// exact head that merged.
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"issues/" + keenanIssue + "/issue.md": issueFile(
+			"Reported by keenan", "keenan", "closed", "2026-10-22T21:00:00Z", nil, ""),
+		"issues/" + wilburIssue + "/issue.md": issueFile(
+			"Reported by wilbur", "wilbur", "closed", "2026-10-22T21:01:00Z", nil, ""),
+		"requests/" + changeID + "/request.md": requestFileMerged(
+			"Fix both reports", "main", head, "wilbur", "keenan",
+			[]string{keenanIssue, wilburIssue}),
+		"requests/" + changeID + "/approvals/keenan.md": approvalFile("main", head),
+	}, "merge wilbur's change"); err != nil {
+		t.Fatalf("push merged change: %v", err)
+	}
+
+	code, body := f.get("/r/" + f.repo)
+	if code != 200 {
+		t.Fatalf("overview = %d", code)
+	}
+	for _, want := range []string{
+		"Contributors",
+		`href="/u/wilbur"`,
+		`data-tip="1 change merged"`, `data-tip="2 issues fixed"`, `data-tip="1 issue reported"`,
+		`href="/u/keenan"`, `data-tip="1 review"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("overview does not show %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestCodeBrowserTreeAndFragments(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

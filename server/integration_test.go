@@ -2317,6 +2317,29 @@ func requestMeta(base, head, author string) string {
 	return requestFile(base, head, author, "")
 }
 
+// requestFileMerged renders a request that already landed, for a fixture that
+// needs a merged change without running the landing flow. The merged head is the
+// same commit as the reviewed head, which is the fast-forward shape.
+func requestFileMerged(title, base, head, author, mergedBy string, closes []string) string {
+	d := metadata.NewDoc()
+	d.Text("title", title)
+	d.Word("state", "merged")
+	d.Word("author", author)
+	d.Word("base", base)
+	d.Word("head", head)
+	d.Word("created", "2026-10-22T22:00:00Z")
+	d.List("closes", closes)
+	d.Word("merged_base", head)
+	d.Word("merged_head", head)
+	d.Word("merged_by", mergedBy)
+	d.Word("merged_at", "2026-10-23T22:00:00Z")
+	out, err := d.Bytes("")
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
 func approvalFile(base, head string) string {
 	d := metadata.NewDoc()
 	d.Word("base", base)

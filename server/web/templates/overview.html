@@ -120,13 +120,15 @@ git push -u origin {{.Ref}}</pre>
       <ul class="contributors">
         {{range .Contributors}}
         <li>
-          <span class="cname">{{.Name}}</span>
-          <span class="muted">{{.Commits}}</span>
+          <span class="cname">{{template "userlink" (user .Name)}}{{if .Bot}} <span class="state">bot</span>{{end}}</span>
+          <span class="contributor-stats">
+            {{range .Stats}}<span class="contrib-stat" tabindex="0" role="img" aria-label="{{.Label}}" data-tip="{{.Label}}">{{icon .Icon}}{{.Count}}</span>{{end}}
+          </span>
         </li>
         {{end}}
       </ul>
       {{else}}
-      <p class="muted">No commits yet.</p>
+      <p class="muted">No contributions yet.</p>
       {{end}}
     </section>
 

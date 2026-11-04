@@ -158,13 +158,11 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	// The metadata rebuild is a good moment to recompute everything the overview
-	// reads from git: the head and its tree, the tags, and the contributors. A
-	// failure leaves a section empty, not a broken index; the next push or
-	// rebuild fills it.
+	// The metadata rebuild is a good moment to recompute what the overview reads
+	// from git: the head and its tree, and the tags. A failure leaves a section
+	// empty, not a broken index; the next push or rebuild fills it.
 	_, _ = s.RefreshHead(m)
 	_ = s.RefreshTags(m)
-	_ = s.RefreshContributors(m)
 	return nil
 }
 

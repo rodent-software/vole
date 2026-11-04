@@ -57,44 +57,6 @@ func TestRefreshHeadStoresRecentCommitsAndLanguages(t *testing.T) {
 	}
 }
 
-func TestRefreshContributorsStoresAuthors(t *testing.T) {
-	t.Parallel()
-	s, m, g := incrementalRepo(t)
-	m.DefaultBranch = "main"
-	if _, err := git.CommitFiles(g, "refs/heads/main", func(f map[string][]byte) error {
-		f["main.go"] = []byte("package main\n")
-		return nil
-	}, "first", "keenan"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := git.CommitFiles(g, "refs/heads/main", func(f map[string][]byte) error {
-		f["main.go"] = []byte("package main // two\n")
-		return nil
-	}, "second", "ada"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RefreshHead(m); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.RefreshContributors(m); err != nil {
-		t.Fatal(err)
-	}
-	list, err := s.Contributors(m.ID, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 {
-		t.Fatalf("contributors = %+v, want two authors", list)
-	}
-	commits := map[string]int{}
-	for _, c := range list {
-		commits[c.Name] = c.Commits
-	}
-	if commits["ada"] != 1 || commits["keenan"] != 1 {
-		t.Fatalf("contributors = %+v", list)
-	}
-}
-
 func TestRefreshTagsStoresTagsAndReleaseEvents(t *testing.T) {
 	t.Parallel()
 	s, m, g := incrementalRepo(t)

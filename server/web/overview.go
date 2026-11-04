@@ -32,10 +32,59 @@ type languageShare struct {
 	Percent int
 }
 
+// contributorView is one account in the overview's short list. The counts are
+// the repository's own, so the same account can rank differently in another
+// repository.
 type contributorView struct {
-	Name    string
-	Commits int
+	Name     string
+	Merged   int
+	Fixed    int
+	Reported int
+	Reviews  int
+	Bot      bool
 }
+
+func (c contributorView) total() int { return c.Merged + c.Fixed + c.Reported + c.Reviews }
+
+// contributorStat is one icon beside an account's name. The label is the whole
+// sentence the icon stands for, shown as a tooltip and read by assistive tech;
+// a zero count is left out rather than drawn as an empty mark.
+type contributorStat struct {
+	Icon  string
+	Count int
+	Label string
+}
+
+// Stats returns the counts that are not zero, in the order the section explains
+// them. The labels name the outcome, not the record behind it, and each count is
+// pluralised on its own so "1 issue reported" does not read like a schema dump.
+func (c contributorView) Stats() []contributorStat {
+	all := []contributorStat{
+		{Icon: "git-merge", Count: c.Merged, Label: countLabel(c.Merged, "change merged", "changes merged")},
+		{Icon: "circle-check", Count: c.Fixed, Label: countLabel(c.Fixed, "issue fixed", "issues fixed")},
+		{Icon: "circle-dot", Count: c.Reported, Label: countLabel(c.Reported, "issue reported", "issues reported")},
+		{Icon: "check", Count: c.Reviews, Label: countLabel(c.Reviews, "review", "reviews")},
+	}
+	out := all[:0]
+	for _, stat := range all {
+		if stat.Count > 0 {
+			out = append(out, stat)
+		}
+	}
+	return out
+}
+
+func countLabel(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// overviewContributorLimit is how many accounts the sidebar names. The list is
+// a pointer to the work, not a directory of everybody who ever touched the
+// repository.
+const overviewContributorLimit = 8
 
 // overviewEntity is the small shape the overview's issue and change sections
 // need: enough to link, title, name the author and say how old it is. The list
@@ -64,14 +113,16 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	// a packed ref, and the answer is what the index's summary is checked against.
 	commit, _ := g.RefCommit("refs/heads/" + ref)
 
-	commits, languages, contributors, tags := w.overviewSummaries(memoOf(r), m, commit)
+	memo := memoOf(r)
+	commits, languages, tags := w.overviewSummaries(memo, m, commit)
+	contributors := w.overviewContributors(memo, m)
 
 	var recentRuns []*runs.Run
 	if w.Runs != nil {
 		recentRuns, _ = w.Runs.Recent(m.Name, 5)
 	}
 
-	recentIssues, recentRequests := w.overviewRecent(memoOf(r), m)
+	recentIssues, recentRequests := w.overviewRecent(memo, m)
 
 	readme, readmeName := w.readmeAt(m, ref, commit)
 
@@ -107,12 +158,12 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 }
 
 // overviewSummaries returns the parts of the overview that describe the default
-// branch: its newest commits, its languages, its authors, and the repository's
-// tags. When the index has the summary for this exact tip they are rows; when it
-// does not (no index, or a tip the push hook has not recorded) they are read from
-// git, which is the fallback that keeps the page correct.
+// branch: its newest commits, its languages, and the repository's tags. When the
+// index has the summary for this exact tip they are rows; when it does not (no
+// index, or a tip the push hook has not recorded) they are read from git, which
+// is the fallback that keeps the page correct.
 func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) (
-	commits []git.Commit, languages []languageShare, contributors []contributorView, tags []git.Tag) {
+	commits []git.Commit, languages []languageShare, tags []git.Tag) {
 	g := m.Git()
 	if w.Index != nil {
 		if err := w.ensureIndex(memo, m); err == nil {
@@ -126,12 +177,6 @@ func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) 
 				if shares, err := w.Index.Languages(e.ID); err == nil {
 					languages = languageShares(shares)
 				}
-				if list, err := w.Index.Contributors(e.ID, 8); err == nil {
-					contributors = make([]contributorView, 0, len(list))
-					for _, c := range list {
-						contributors = append(contributors, contributorView{Name: c.Name, Commits: c.Commits})
-					}
-				}
 				if list, err := w.Index.Tags(e.ID, 5); err == nil {
 					tags = make([]git.Tag, 0, len(list))
 					for _, t := range list {
@@ -142,9 +187,9 @@ func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) 
 					}
 				}
 				// A repository with commits has at least one of each; an empty
-				// section means the summary was written without it (a tree walk or
-				// a shortlog that failed), so read that part from git rather than
-				// leave the page blank until the next push.
+				// section means the summary was written without it (a tree walk
+				// that failed), so read that part from git rather than leave the
+				// page blank until the next push.
 				if commit != "" {
 					if len(commits) == 0 {
 						commits, _ = g.Log(commit, 5)
@@ -152,14 +197,8 @@ func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) 
 					if len(languages) == 0 {
 						languages = w.languages(g, commit)
 					}
-					if len(contributors) == 0 {
-						contributors = w.contributors(g, commit)
-						if len(contributors) > 8 {
-							contributors = contributors[:8]
-						}
-					}
 				}
-				return commits, languages, contributors, tags
+				return commits, languages, tags
 			}
 		}
 	}
@@ -173,11 +212,69 @@ func (w *Web) overviewSummaries(memo *requestMemo, m *repo.Meta, commit string) 
 		}
 		tags = list
 	}
-	contributors = w.contributors(g, commit)
-	if len(contributors) > 8 {
-		contributors = contributors[:8]
+	return commits, languages, tags
+}
+
+// overviewContributors ranks the accounts whose work the metadata branch
+// records: changes that merged, issues those changes fixed, issues the account
+// reported that were fixed, and reviews that named the merged head. Commit
+// authors are deliberately absent: a git name is text somebody typed, not an
+// account, and there is no field that joins the two.
+func (w *Web) overviewContributors(memo *requestMemo, m *repo.Meta) []contributorView {
+	if w.Index == nil {
+		return nil
 	}
-	return commits, languages, contributors, tags
+	if err := w.ensureIndex(memo, m); err != nil {
+		return nil
+	}
+	sums, err := w.Index.ContributorSummaries(m.ID)
+	if err != nil {
+		return nil
+	}
+	list := make([]contributorView, 0, len(sums))
+	for name, sum := range sums {
+		view := contributorView{
+			Name: name, Merged: sum.Merged, Fixed: sum.Fixed,
+			Reported: sum.Reported, Reviews: sum.Reviews,
+		}
+		if w.Ident != nil {
+			// A name in metadata that the roster does not know is not an
+			// account. It can be left behind by a rewrite or a hand-edited
+			// branch, and the page should not present it as a person.
+			acct, err := w.Ident.Find(name)
+			if err != nil {
+				continue
+			}
+			view.Name = acct.Name
+			view.Bot = acct.Bot()
+		}
+		if view.total() == 0 {
+			continue
+		}
+		list = append(list, view)
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if a, b := list[i].total(), list[j].total(); a != b {
+			return a > b
+		}
+		if list[i].Merged != list[j].Merged {
+			return list[i].Merged > list[j].Merged
+		}
+		if list[i].Fixed != list[j].Fixed {
+			return list[i].Fixed > list[j].Fixed
+		}
+		if list[i].Reported != list[j].Reported {
+			return list[i].Reported > list[j].Reported
+		}
+		if list[i].Reviews != list[j].Reviews {
+			return list[i].Reviews > list[j].Reviews
+		}
+		return list[i].Name < list[j].Name
+	})
+	if len(list) > overviewContributorLimit {
+		list = list[:overviewContributorLimit]
+	}
+	return list
 }
 
 // overviewRecent returns the newest open issues and change requests for the

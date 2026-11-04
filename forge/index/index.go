@@ -101,13 +101,6 @@ CREATE TABLE IF NOT EXISTS repo_commits (
   when_at INTEGER NOT NULL,
   PRIMARY KEY (repo_id, pos)
 );
-CREATE TABLE IF NOT EXISTS repo_contributors (
-  repo_id TEXT NOT NULL,
-  pos     INTEGER NOT NULL,
-  name    TEXT NOT NULL,
-  commits INTEGER NOT NULL,
-  PRIMARY KEY (repo_id, pos)
-);
 CREATE TABLE IF NOT EXISTS repo_tags (
   repo_id   TEXT NOT NULL,
   name      TEXT NOT NULL,
@@ -335,7 +328,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 11
+const schemaVersion = 12
 
 func (s *Store) migrate() error {
 	var v int
@@ -359,7 +352,7 @@ DELETE FROM state_changes;
 DELETE FROM events;
 DELETE FROM repo_languages;
 DELETE FROM repo_commits;
-DELETE FROM repo_contributors;
+DROP TABLE IF EXISTS repo_contributors;
 DELETE FROM repo_tags;
 DELETE FROM search;
 UPDATE repos SET issues_sha = '', events_count = 0,
@@ -409,7 +402,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
 		"request_approvals", "comments", "artifacts", "state_changes", "events", "search", "entity_numbers",
-		"repo_languages", "repo_commits", "repo_contributors", "repo_tags",
+		"repo_languages", "repo_commits", "repo_tags",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return 0, err
@@ -457,7 +450,7 @@ func (s *Store) Remove(id string) error {
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
 		"request_approvals", "comments", "artifacts", "state_changes", "events", "search",
-		"entity_numbers", "repo_languages", "repo_commits", "repo_contributors", "repo_tags",
+		"entity_numbers", "repo_languages", "repo_commits", "repo_tags",
 	} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE repo_id=?`, id); err != nil {
 			return err

@@ -1,11 +1,11 @@
 package index
 
 // The overview's stored summaries: the default branch's recent commits, the
-// languages it is mostly made of, its authors, and the repository's tags.
+// languages it is mostly made of, and the repository's tags.
 //
-// All four change when a ref moves, so they are written then (see RefreshHead,
-// RefreshContributors and RefreshTags) and read as rows. A repository page then
-// has no reason to walk the tree or the history.
+// All three change when a ref moves, so they are written then (see RefreshHead
+// and RefreshTags) and read as rows. A repository page then has no reason to
+// walk the tree or the history.
 
 import "github.com/rodent-software/vole/internal/lang"
 
@@ -14,11 +14,6 @@ type CommitRow struct {
 	Subject string
 	Author  string
 	When    int64
-}
-
-type ContributorRow struct {
-	Name    string
-	Commits int
 }
 
 // TagRow is one entry of refs/tags, peeled to the commit it names.
@@ -72,30 +67,6 @@ func (s *Store) Languages(repoID string) ([]lang.Share, error) {
 			return nil, err
 		}
 		out = append(out, sh)
-	}
-	return out, rows.Err()
-}
-
-// Contributors returns the authors of the default branch, most commits first.
-func (s *Store) Contributors(repoID string, n int) ([]ContributorRow, error) {
-	q := `SELECT name, commits FROM repo_contributors WHERE repo_id=? ORDER BY pos`
-	args := []any{repoID}
-	if n > 0 {
-		q += ` LIMIT ?`
-		args = append(args, n)
-	}
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ContributorRow
-	for rows.Next() {
-		var c ContributorRow
-		if err := rows.Scan(&c.Name, &c.Commits); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
 	}
 	return out, rows.Err()
 }

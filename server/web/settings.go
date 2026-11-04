@@ -226,8 +226,6 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 			if branch != oldBranch {
 				if _, err := w.Index.RefreshHead(m); err != nil && w.Logger != nil {
 					w.Logger("web: refresh head for %s: %v", m.Name, err)
-				} else if err := w.Index.RefreshContributors(m); err != nil && w.Logger != nil {
-					w.Logger("web: refresh contributors for %s: %v", m.Name, err)
 				}
 			}
 		}
