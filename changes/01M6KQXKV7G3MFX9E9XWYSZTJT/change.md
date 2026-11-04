@@ -1,11 +1,15 @@
 ---
 title: "Bound and reclaim the runner's saved checkouts"
-state: open
+state: merged
 author: keenan
 base: main
 head: f594f1a16f6f8a8a3ee2867a44249b72a2c76c96
 head_ref: runner/saved-checkouts
 created: 2026-11-04T16:57:48Z
+merged_base: a4e7a99a9ecf697586abdb884351a722fc25a864
+merged_head: 5d7417fe451b85bd6f0f83438745daffa548eb9e
+merged_by: keenan
+merged_at: 2026-11-04T16:59:54Z
 ---
 The runner already downloaded a repository once and cloned every job from that
 copy, but nothing bounded the copies and nothing reclaimed what they no longer
