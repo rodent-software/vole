@@ -4,9 +4,8 @@
 # This is the single entry point for CI and for people: `vole workflow run verify`
 # executes these same steps in your working tree.
 #
-# A job container has no network unless the runner was started with
-# `--container-network bridge`, and `go build` fetches modules, so the runner that
-# takes this job needs that flag.
+# `go build` fetches modules, so the job declares network: bridge. It is only
+# leased to a runner started with `--container-network bridge`.
 #
 # Every branch is in scope, including contributor branches, which only reach a
 # runner once a maintainer allows the exact tip. The metadata and pages branches
@@ -18,6 +17,7 @@ on:
 jobs:
   verify:
     image-file: verify
+    network: bridge
     steps:
       - name: format
         run: |
