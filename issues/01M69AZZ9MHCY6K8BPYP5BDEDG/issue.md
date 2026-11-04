@@ -1,6 +1,6 @@
 ---
 title: "P2: Workflow format gaps: triggers, job graph, secrets, services, and metadata"
-state: open
+state: closed
 author: keenan
 created: 2026-10-31T15:59:29Z
 labels:
