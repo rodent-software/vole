@@ -20,6 +20,20 @@ var instanceRoleOptions = []roleOption{
 	{"admin", "admin", "full admin on every repository, including private ones"},
 }
 
+// botRoleOptions is the instance-role list without admin. It is derived so a
+// wording change to an instance role reaches both pickers.
+var botRoleOptions = withoutAdminRole(instanceRoleOptions)
+
+func withoutAdminRole(options []roleOption) []roleOption {
+	kept := make([]roleOption, 0, len(options))
+	for _, opt := range options {
+		if opt.Value != "admin" {
+			kept = append(kept, opt)
+		}
+	}
+	return kept
+}
+
 var repoRoleOptions = []roleOption{
 	{"none", "none", "no repository-specific entry"},
 	{"read", "read", "clone, fetch, and browse"},
@@ -39,12 +53,17 @@ type rolePickerData struct {
 
 // newRolePicker is the one role-selection control. scope chooses the wording:
 // instance roles apply to public repositories, while repository roles describe
-// what the entry grants in one repository. compact is for table rows, where the
-// descriptions live in the radio's accessible label rather than on screen.
+// what the entry grants in one repository. A bot may hold an instance role but
+// cannot be an instance admin, so its scope leaves that option out. compact is
+// for table rows, where the descriptions live in the radio's accessible label
+// rather than on screen.
 func newRolePicker(name, selected, legend, help, scope string, compact bool) rolePickerData {
 	options := instanceRoleOptions
-	if scope == "repo" {
+	switch scope {
+	case "repo":
 		options = repoRoleOptions
+	case "bot":
+		options = botRoleOptions
 	}
 	return rolePickerData{
 		Name: name, Selected: selected, Legend: legend, Help: help,
