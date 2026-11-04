@@ -1431,8 +1431,9 @@ func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
 	const olderID = "01M5JR2JK29KKMAA1T9MDNTPC1"
 	const newerID = "01M5JR2JK29KKMAA1T9MDNTPC2"
 	files := map[string]string{
-		"issues/" + olderID + "/issue.md": issueFile("Older issue", "keenan", "open", "2026-10-20T10:00:00Z", []string{"bug"}, "body\n", "wilbur"),
-		"issues/" + newerID + "/issue.md": issueFile("Newer issue", "keenan", "open", "2026-10-22T10:00:00Z", nil, "body\n"),
+		"issues/" + olderID + "/issue.md":                               issueFile("Older issue", "keenan", "open", "2026-10-20T10:00:00Z", []string{"bug"}, "body\n", "wilbur"),
+		"issues/" + olderID + "/comments/01M5JR2JK29KKMAA1T9MDNTPK1.md": commentFile("keenan", "2026-10-21T10:00:00Z", "a note\n"),
+		"issues/" + newerID + "/issue.md":                               issueFile("Newer issue", "keenan", "open", "2026-10-22T10:00:00Z", nil, "body\n"),
 	}
 	work := f.issuesRepo(t, files)
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
@@ -1462,7 +1463,8 @@ func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
 		t.Fatalf("issue list: %d\n%s", code, body)
 	}
 	for _, want := range []string{
-		"<th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Replies</th><th>Updated</th>",
+		"<th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Updated</th>",
+		`<span>1 comment</span>`,
 		`<span class="label">bug</span>`,
 		`opened by <a class="user" href="/u/keenan">keenan</a>`,
 		`<a class="user" href="/u/wilbur">wilbur</a>`,
@@ -1471,7 +1473,8 @@ func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
 			t.Fatalf("issue list is missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "<th>Age</th>") || strings.Contains(body, "<th>Author</th>") {
+	if strings.Contains(body, "<th>Age</th>") || strings.Contains(body, "<th>Author</th>") ||
+		strings.Contains(body, "<th>Replies</th>") {
 		t.Fatalf("issue list still has the replaced columns:\n%s", body)
 	}
 	editedAt, otherAt := strings.Index(body, "Older issue, edited"), strings.Index(body, "Newer issue")
