@@ -533,8 +533,16 @@ instance (`pages_ref`), not by the workflow.
 Pushing again cancels queued runs for the commit it replaced. It never stops a run
 that is already in progress; a maintainer can stop that one from its page or with
 `vole run cancel <id>`, and the runner stops at its next heartbeat. The attempt that
-comes back is kept as canceled. Finished runs are stored in `data/runs.db`, not on the
-repository's `vole` branch.
+comes back is kept as canceled.
 
+A run can have more than one attempt. Each time a runner starts the job it records a
+new attempt, and a runner that disappears hands the job back for another one. After
+five attempts the run fails instead of cycling. A finished run can be queued again
+with **Rerun** on its page or `vole run rerun <id>`; that is another attempt of the
+same pinned workflow, image, and secrets, not a new run. A queued or running run
+cannot be rerun. The run page lists each attempt's log, and the log URL takes
+`?attempt=N`.
+
+Finished runs are stored in `data/runs.db`, not on the repository's `vole` branch.
 For what happens when a runner disappears, how work is requeued, and how finished
 history is rebuilt, see [Runners § Scheduling and the queue](runner.md#scheduling-and-the-queue).
