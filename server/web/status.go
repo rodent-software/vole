@@ -122,6 +122,12 @@ func (w *Web) fillStatusView(view *adminPageView) {
 		} else {
 			view.Views.Disabled = true
 		}
+
+		// The overview is the whole admin surface at a glance, so it repeats the
+		// head of the other tabs rather than making the reader visit each one.
+		view.AccountSummary = w.accountSummary()
+		view.RecentAudit = w.recentAudit()
+		view.ConfigWarnings = w.configWarnings()
 	}
 	if tab == "storage" || tab == "overview" {
 		if w.Cfg != nil {
@@ -153,6 +159,32 @@ func (w *Web) fillStatusView(view *adminPageView) {
 	if tab == "configuration" && w.Cfg != nil {
 		view.Config = w.statusConfig()
 	}
+}
+
+// configWarnings collects the configuration settings worth a second look: a
+// development-only switch, or a browser that cannot sign anyone in. The full
+// configuration tab lists every value; this is only what would surprise an
+// operator reading the overview.
+func (w *Web) configWarnings() []statusSetting {
+	var out []statusSetting
+	if w.Auth == nil || !w.Auth.Enabled() {
+		note := ""
+		if w.Auth != nil {
+			note = w.Auth.Disabled
+		}
+		out = append(out, statusSetting{Key: "browser sign-in", Value: "disabled", Note: note, Warn: true})
+	}
+	if w.Cfg == nil {
+		return out
+	}
+	for _, group := range w.statusConfig().Groups {
+		for _, setting := range group.Settings {
+			if setting.Warn {
+				out = append(out, setting)
+			}
+		}
+	}
+	return out
 }
 
 func (w *Web) instanceStats() (storage.Stats, error, statusLFSView) {

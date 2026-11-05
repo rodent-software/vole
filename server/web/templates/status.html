@@ -30,6 +30,73 @@
 
 <p class="muted status-inventory">{{.Accounts}} account(s) · {{.Repos}} repository(s) · {{.Queued}} queued · {{.Running}} running · {{.Runners}} runner(s)</p>
 
+<h2>Accounts</h2>
+<div class="status-grid">
+  <div class="card">
+    <span class="muted">Active people</span>
+    <strong>{{.AccountSummary.People}}</strong>
+    <span class="status-note">can sign in or push</span>
+  </div>
+  <div class="card">
+    <span class="muted">Bots</span>
+    <strong>{{.AccountSummary.Bots}}</strong>
+    <span class="status-note">automation identities</span>
+  </div>
+  <div class="card">
+    <span class="muted">Instance admins</span>
+    <strong>{{.AccountSummary.Admins}}</strong>
+    <span class="status-note">can act everywhere</span>
+  </div>
+  <div class="card">
+    <span class="muted">Retired</span>
+    <strong>{{.AccountSummary.Retired}}</strong>
+    <span class="status-note">names kept, access removed</span>
+  </div>
+</div>
+<p class="muted"><a href="/admin?tab=accounts">Manage accounts</a></p>
+
+<h2>Recent admin activity</h2>
+{{if .RecentAudit.Err}}<div class="flash bad">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}
+{{if .RecentAudit.Entries}}
+<div class="panel">
+<table>
+  <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Subject</th><th>Detail</th></tr></thead>
+  <tbody>
+  {{range .RecentAudit.Entries}}
+  <tr>
+    <td class="nowrap" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
+    <td><code>{{.Action}}</code></td>
+    <td>{{template "userlink" (user .Actor)}}</td>
+    <td>{{.Subject}}</td>
+    <td class="muted audit-detail">{{.Detail}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p class="muted"><a href="/admin?tab=audit">Read the full audit log</a></p>
+{{else if not .RecentAudit.Err}}
+<p class="muted">No privileged actions have been recorded yet.</p>
+{{end}}
+
+{{if .ConfigWarnings}}
+<h2>Configuration attention</h2>
+<div class="panel">
+<table>
+  <thead><tr><th>Setting</th><th>Why it matters</th></tr></thead>
+  <tbody>
+  {{range .ConfigWarnings}}
+  <tr>
+    <td><code>{{.Key}}</code> <span class="muted">= {{.Value}}</span></td>
+    <td class="muted">{{if .Note}}{{.Note}}{{else}}review this setting{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p class="muted"><a href="/admin?tab=configuration">See every effective setting</a></p>
+{{end}}
+
 <h2>Page views</h2>
 {{if .Views.Disabled}}
 <p class="muted">Page-view tracking is not wired on this instance.</p>

@@ -27,18 +27,19 @@ func TestAdminOverviewSummarizesTheInstance(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("status page = %d:\n%s", code, body)
 	}
-	for _, want := range []string{"Overview", "Storage", "Runners", "Configuration", "Storage used", "Free space", "LFS objects", "Page views", "Unique users", "Today (UTC)"} {
+	for _, want := range []string{
+		"Overview", "Storage", "Runners", "Configuration", "Storage used", "Free space",
+		"LFS objects", "Page views", "Unique users", "Today (UTC)",
+		"Accounts", "Active people", "Recent admin activity", "Read the full audit log",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("status overview does not show %q:\n%s", want, body)
 		}
 	}
-	for _, gone := range []string{"Service health", "All core services are responding", "identity", "Runners and queue", "Instance and access"} {
+	for _, gone := range []string{"Service health", "All core services are responding", "Runners and queue", "Instance and access"} {
 		if strings.Contains(body, gone) {
-			t.Fatalf("status overview shows content from another tab or removed health text %q:\n%s", gone, body)
+			t.Fatalf("status overview shows a section heading that belongs to another tab %q:\n%s", gone, body)
 		}
-	}
-	if strings.Contains(body, f.repo) {
-		t.Fatalf("status page named a repository:\n%s", body)
 	}
 }
 

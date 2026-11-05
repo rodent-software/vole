@@ -41,23 +41,31 @@ type auditPageView struct {
 	Err      string
 }
 
+// adminOverviewAudit is how many recent records the overview shows before it
+// hands the reader to the full log. It is a glance, not a second audit page.
+const adminOverviewAudit = 6
+
+// adminAuditSummary is the overview's short look at the log.
+type adminAuditSummary struct {
+	Entries []auditEntryView
+	Err     string
+}
+
+func (w *Web) auditPath() string {
+	if w.Cfg == nil {
+		return ""
+	}
+	return w.Cfg.AuditLog()
+}
+
 func (w *Web) auditView(r *http.Request) auditPageView {
 	v := auditPageView{Page: auditPageNumber(r.URL.Query().Get("page"))}
-	path := ""
-	if w.Cfg != nil {
-		path = w.Cfg.AuditLog()
-	}
-	entries, older, err := audit.Tail(path, (v.Page-1)*auditPerPage, auditPerPage)
+	entries, older, err := audit.Tail(w.auditPath(), (v.Page-1)*auditPerPage, auditPerPage)
 	if err != nil {
 		v.Err = err.Error()
 		return v
 	}
-	for _, e := range entries {
-		v.Entries = append(v.Entries, auditEntryView{
-			Time: e.Time, Action: e.Action, Actor: e.Actor,
-			Subject: e.Subject, Detail: e.Detail,
-		})
-	}
+	v.Entries = auditEntryViews(entries)
 	v.HasOlder = older
 	v.HasNewer = v.Page > 1
 	if v.HasNewer {
@@ -67,6 +75,28 @@ func (w *Web) auditView(r *http.Request) auditPageView {
 		v.OlderURL = auditURL(v.Page + 1)
 	}
 	return v
+}
+
+func (w *Web) recentAudit() adminAuditSummary {
+	var v adminAuditSummary
+	entries, _, err := audit.Tail(w.auditPath(), 0, adminOverviewAudit)
+	if err != nil {
+		v.Err = err.Error()
+		return v
+	}
+	v.Entries = auditEntryViews(entries)
+	return v
+}
+
+func auditEntryViews(entries []audit.Entry) []auditEntryView {
+	views := make([]auditEntryView, 0, len(entries))
+	for _, e := range entries {
+		views = append(views, auditEntryView{
+			Time: e.Time, Action: e.Action, Actor: e.Actor,
+			Subject: e.Subject, Detail: e.Detail,
+		})
+	}
+	return views
 }
 
 func auditPageNumber(raw string) int {

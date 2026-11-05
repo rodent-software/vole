@@ -65,9 +65,49 @@ type adminPageView struct {
 
 	// Accounts.
 	Users []adminUserRow
+	// AccountSummary is the overview's counts, derived from the same roster the
+	// Accounts tab lists.
+	AccountSummary adminAccountSummary
 
 	// Audit log.
-	Audit auditPageView
+	Audit       auditPageView
+	RecentAudit adminAuditSummary
+
+	// Configuration attention: the warnings from the configuration tab, repeated
+	// on the overview so a development setting is visible without a click.
+	ConfigWarnings []statusSetting
+}
+
+// adminAccountSummary is the roster at a glance: who can act, and who has been
+// retired. A retired account keeps its name, so it is counted separately rather
+// than hidden.
+type adminAccountSummary struct {
+	People  int
+	Bots    int
+	Admins  int
+	Retired int
+}
+
+func (w *Web) accountSummary() adminAccountSummary {
+	var s adminAccountSummary
+	if w.Ident == nil {
+		return s
+	}
+	for _, a := range w.Ident.All() {
+		if !a.Active() {
+			s.Retired++
+			continue
+		}
+		if a.Bot() {
+			s.Bots++
+		} else {
+			s.People++
+		}
+		if a.Admin {
+			s.Admins++
+		}
+	}
+	return s
 }
 
 // AdminPage is the instance-admin surface. The gate runs before anything is

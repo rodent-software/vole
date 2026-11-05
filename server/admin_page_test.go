@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/forge/access"
+	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/internal/audit"
 )
 
@@ -201,5 +204,114 @@ func TestAdminAuditLogEscapesDetailAndIsNotCached(t *testing.T) {
 	}
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("audit log Cache-Control = %q, want no-store", got)
+	}
+}
+
+// cardValue reads the <strong> value that follows a card's muted label. The
+// overview repeats counts as cards, so a test has to look past the label to say
+// which number belongs to it.
+func cardValue(body, label string) string {
+	idx := strings.Index(body, label)
+	if idx < 0 {
+		return ""
+	}
+	rest := body[idx:]
+	start := strings.Index(rest, "<strong>")
+	if start < 0 {
+		return ""
+	}
+	rest = rest[start+len("<strong>"):]
+	end := strings.Index(rest, "</strong>")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+func TestAdminOverviewSummarizesAccountsAndRecentActivity(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.addWriter(t)
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_bot"))
+	if _, err := f.srv.Identity.CreateBot("ci", access.Contribute, pub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.Identity.Retire(f.writerID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+	seedAudit(t, f.cfg.AuditLog(), 8, "overview")
+
+	resp, body := f.browserGet(t, "/admin", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
+	}
+	for label, want := range map[string]string{
+		"Active people":   "1",
+		"Bots":            "1",
+		"Instance admins": "1",
+		"Retired":         "1",
+	} {
+		if got := cardValue(body, label); got != want {
+			t.Errorf("%s = %q, want %q:\n%s", label, got, want, body)
+		}
+	}
+	// The overview shows the newest few records, not the whole log.
+	for _, want := range []string{"overview-7", "overview-2", "Read the full audit log"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the overview does not show %q:\n%s", want, body)
+		}
+	}
+	for _, gone := range []string{"overview-1", "overview-0"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("the overview reached past its recent-activity limit: %q:\n%s", gone, body)
+		}
+	}
+}
+
+func TestAdminOverviewShowsConfigurationWarnings(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.DevOnly = true
+		c.DevLogin = "keenan"
+	})
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/admin", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		"Configuration attention", "dev_only", "dev_login", "browser sign-in",
+		"See every effective setting",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the overview does not show the configuration warning %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestAdminOverviewOmitsConfigurationAttentionWhenClean(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.PublicURL = "https://forge.example.com"
+	})
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/admin", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "Configuration attention") {
+		t.Fatalf("a clean configuration still shows a warnings section:\n%s", body)
 	}
 }
