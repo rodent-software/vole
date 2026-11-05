@@ -1,12 +1,13 @@
 package web
 
-// The status page reports how much disk the instance uses, what the LFS pool
-// contains, and whether people are reading it. It exposes counts and sizes, never
-// repository contents; /healthz remains the separate liveness probe.
+// The status tabs on the Admin page report how much disk the instance uses, what
+// the LFS pool contains, and whether people are reading it. They expose counts and
+// sizes, never repository contents; /healthz remains the separate liveness probe.
 
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -78,30 +79,21 @@ type statusCache struct {
 	lfs        statusLFSView
 }
 
-func (w *Web) StatusPage(rw http.ResponseWriter, r *http.Request) {
-	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
-		return
+// StatusRedirect keeps old links working: the status tabs now live on the Admin
+// page, and the tab name is preserved so a bookmark lands on the same section.
+func (w *Web) StatusRedirect(rw http.ResponseWriter, r *http.Request) {
+	target := "/admin"
+	if tab := adminTabFrom(r.URL.Query().Get("tab")); tab != "overview" {
+		target += "?tab=" + url.QueryEscape(tab)
 	}
-	tab := statusTab(r.URL.Query().Get("tab"))
-	view := struct {
-		Page
-		Tab            string
-		Accounts       int
-		Repos          int
-		Queued         int
-		Running        int
-		Runners        int
-		Started        time.Time
-		Storage        statusStorageView
-		LFS            statusLFSView
-		Views          statusViewsView
-		RunnerErr      string
-		RunnerSessions []runnerView
-		RunnerQueue    []queueView
-		RunnerWindow   string
-		Config         *statusConfigView
-	}{Page: w.page(r, "Status"), Tab: tab, Started: w.Started}
+	http.Redirect(rw, r, target, http.StatusMovedPermanently)
+}
 
+// fillStatusView reads the instance state the status tabs show. It is a method on
+// the Admin view because those tabs are sections of that page, not a page of
+// their own; each branch reads only what its tab renders.
+func (w *Web) fillStatusView(view *adminPageView) {
+	tab := view.Tab
 	if tab == "overview" {
 		if w.Ident != nil {
 			view.Accounts = w.Ident.Snapshot().Count
@@ -160,16 +152,6 @@ func (w *Web) StatusPage(rw http.ResponseWriter, r *http.Request) {
 	// never edited here.
 	if tab == "configuration" && w.Cfg != nil {
 		view.Config = w.statusConfig()
-	}
-	w.render(rw, "status", view, 0)
-}
-
-func statusTab(raw string) string {
-	switch raw {
-	case "storage", "runners", "configuration":
-		return raw
-	default:
-		return "overview"
 	}
 }
 

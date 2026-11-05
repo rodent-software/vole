@@ -182,7 +182,7 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	if strings.Contains(maintainerBody, `id="access"`) {
 		t.Fatal("a maintainer saw the instance-admin access section")
 	}
-	if _, body := f.browserGet(t, "/", writerCookie); strings.Contains(body, `href="/users"`) {
+	if _, body := f.browserGet(t, "/", writerCookie); strings.Contains(body, `href="/admin"`) {
 		t.Fatal("non-admin sees the Users link")
 	}
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", writerCookie, url.Values{
@@ -207,7 +207,7 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 			t.Fatalf("instance admin does not see %q:\n%s", want, body)
 		}
 	}
-	if _, home := f.browserGet(t, "/", writerCookie); !strings.Contains(home, `href="/users"`) {
+	if _, home := f.browserGet(t, "/", writerCookie); !strings.Contains(home, `href="/admin"`) {
 		t.Fatal("instance admin does not see the Users link")
 	}
 

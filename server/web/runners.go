@@ -1,6 +1,6 @@
 package web
 
-// Runner presence and queue depth for the admin status page.
+// Runner presence and queue depth for the Admin page's Runners tab.
 //
 // A runner is not an entity the forge stores: it is an SSH channel that leases jobs,
 // authenticated by a key. So this is built from two derived facts in the queue — the

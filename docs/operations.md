@@ -39,6 +39,11 @@ timestamp	action	actor	subject	detail
   start when the log cannot be opened for append, which turns a silent, long-lived
   gap into a startup failure with a path in it.
 
+An instance admin can read the log in the browser at **Admin → Audit log**. The
+page shows one record per row, newest first, and pages back through the file. It
+is a read-only view: it never edits, truncates, or rewrites a line, and a record
+it cannot parse is skipped rather than hidden from the rest of the page.
+
 Ship the file off the host — a read-only mount, a log shipper, or a periodic
 `rsync` of an append-only copy — and alert on the absence of expected lines
 as well as on the presence of unexpected ones. Local append-only storage is not

@@ -6,7 +6,7 @@ people can push, or serve websites.
 
 There is no control panel. One TOML file is the whole configuration. An
 instance admin can see the effective values and the file they came from on the
-Status page, but that page is read-only.
+Admin page's Configuration tab, but that page is read-only.
 
 ## A minimal config
 

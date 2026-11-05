@@ -1,0 +1,21 @@
+{{define "admin"}}
+{{template "header" .}}
+<div class="page-head status-head">
+  <div class="page-head-main">
+    <h1>Admin</h1>
+    <p class="page-sub">How this instance is doing, who can use it, and a record of the changes that needed an admin. Uptime counted from {{since .Started.Unix}}.</p>
+  </div>
+</div>
+
+<nav class="tabs status-tabs" aria-label="Admin">
+  {{$tab := .Tab}}
+  {{range .Tabs}}
+  <a class="{{if eq .Key $tab}}active{{end}}" href="/admin{{if ne .Key "overview"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+  {{end}}
+</nav>
+
+{{if eq .Tab "accounts"}}{{template "accounts_body" .}}{{end}}
+{{if eq .Tab "audit"}}{{template "audit_body" .}}{{end}}
+{{if or (eq .Tab "overview") (eq .Tab "storage") (eq .Tab "runners") (eq .Tab "configuration")}}{{template "status_body" .}}{{end}}
+{{template "footer" .}}
+{{end}}

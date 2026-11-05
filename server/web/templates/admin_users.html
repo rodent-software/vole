@@ -1,12 +1,4 @@
-{{define "admin_users"}}
-{{template "header" .}}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>Accounts</h1>
-    <p class="page-sub">Invite people, set their role, and set up automation accounts.</p>
-  </div>
-</div>
-
+{{define "accounts_body"}}
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
 <div class="panel">
@@ -56,7 +48,6 @@
   </div>
   <div class="form-actions"><button type="submit">{{icon "terminal"}}Create bot</button></div>
 </form>
-{{template "footer" .}}
 {{end}}
 
 {{define "admin_user"}}

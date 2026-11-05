@@ -246,12 +246,14 @@ change settings, and manage access without a repository-specific entry. SSH Git
 and SSH LFS use the key's account for this check; anonymous HTTP clone has no
 identity, so a private repository still answers `404` there.
 
-Instance admins also get an **Accounts** page in the top navigation. It covers
-accounts: create an account from an enrollment link, set its instance-wide role
-(including `admin`), retire an account, start a fresh enrollment link, and
-inspect or revoke SSH keys and browser sessions. Repository creation is a **New repository** action
-on the home page, and per-repository access rules live on that repository's
-**Settings** tab, visible there to instance admins.
+Instance admins also get an **Admin** page in the top navigation. Its tabs cover
+the instance's overview, storage, runners, and effective configuration; the
+accounts roster, where an admin creates an account from an enrollment link, sets
+its instance-wide role (including `admin`), retires an account, starts a fresh
+enrollment link, and inspects or revokes SSH keys and browser sessions; and the
+audit log. Repository creation is a **New repository** action on the home page,
+and per-repository access rules live on that repository's **Settings** tab,
+visible there to instance admins.
 
 The first instance admin must be granted on the host. Instance admin is the
 instance-wide `admin` role, so `vole admin account role alice admin` and
@@ -429,7 +431,8 @@ capability and use the same metadata writers and validation as the CLI.
 That includes protected branches, approvals, required checks, file size limits,
 locks, issue formatting, and the CI runner allowlist. Privileged actions — such as
 an admin force-push, a lock override, an account change, or a merge through review —
-are written to `data/audit.log`.
+are written to `data/audit.log` and can be read by an instance admin at
+**Admin → Audit log**.
 
 For the reasoning behind this design, see
 [Architecture](architecture.md#trust-a-credential-resolves-to-an-account). For file locks, see

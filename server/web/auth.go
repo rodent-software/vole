@@ -186,14 +186,14 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 }
 
 // recordPageView counts a successfully rendered HTML page. Static files, Git
-// traffic, redirects, HTMX fragments and the status page itself are excluded, so
+// traffic, redirects, HTMX fragments and the admin surface itself are excluded, so
 // the metric follows reading rather than polling or asset loads. It is
 // best-effort: analytics must never turn a page into an error.
 func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
 	if w.PageViews == nil || r.Method != http.MethodGet || sw.status != http.StatusOK {
 		return
 	}
-	if r.Header.Get("HX-Request") == "true" || r.URL.Path == "/status" {
+	if r.Header.Get("HX-Request") == "true" || adminPath(r.URL.Path) {
 		return
 	}
 	if !strings.HasPrefix(sw.Header().Get("Content-Type"), "text/html") {
@@ -206,6 +206,13 @@ func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
 	if err := w.PageViews.Record(account, time.Now().UTC()); err != nil && w.Logger != nil {
 		w.Logger("page view: %v", err)
 	}
+}
+
+// adminPath reports whether a path belongs to the instance-admin surface. Those
+// pages are read by the same few people watching the instance, so counting them
+// would measure administration rather than readership.
+func adminPath(path string) bool {
+	return path == "/admin" || path == "/status" || path == "/users" || strings.HasPrefix(path, "/users/")
 }
 
 // sessionFromCookie returns the first valid session cookie and the name it came

@@ -17,14 +17,14 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/users", cookie)
+	resp, body := f.browserGet(t, "/admin?tab=accounts", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Invite a person") || !strings.Contains(body, "keenan") {
 		t.Fatalf("users page = %d:\n%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `href="/users" aria-current="page"`) {
+	if !strings.Contains(body, `href="/admin?tab=accounts" aria-current="page"`) {
 		t.Fatalf("users page is missing the active top-nav link:\n%s", body)
 	}
-	if _, home := f.browserGet(t, "/", cookie); !strings.Contains(home, `href="/users"`) {
+	if _, home := f.browserGet(t, "/", cookie); !strings.Contains(home, `href="/admin"`) {
 		t.Fatal("the top navigation does not link to Users for an instance admin")
 	}
 
@@ -145,7 +145,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	resp, _ = f.browserPost(t, "/users/"+writer.Name+"/retire", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wilbur"},
 	})
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/users" {
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/admin?tab=accounts" {
 		t.Fatalf("retire = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	writer, err = f.srv.Identity.Find(writer.Name)
@@ -173,7 +173,7 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/users", cookie)
+	resp, body := f.browserGet(t, "/admin?tab=accounts", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Create a bot account") || !strings.Contains(body, `action="/users/bots"`) {
 		t.Fatalf("users page has no bot form (%d):\n%s", resp.StatusCode, body)
 	}
@@ -193,7 +193,7 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	if !acct.Bot() || acct.Role != access.Contribute || len(acct.Keys) != 1 || acct.Keys[0].Line != botKey {
 		t.Fatalf("created bot = %+v", acct)
 	}
-	if _, list := f.browserGet(t, "/users", cookie); !strings.Contains(list, `<a href="/users/ci-runner">ci-runner</a> <span class="state">bot</span>`) {
+	if _, list := f.browserGet(t, "/admin?tab=accounts", cookie); !strings.Contains(list, `<a href="/users/ci-runner">ci-runner</a> <span class="state">bot</span>`) {
 		t.Fatalf("the account list does not mark the bot:\n%s", list)
 	}
 

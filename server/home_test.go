@@ -58,7 +58,7 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Projects</a>`, `>Repositories</a>`, `href="/runners"`, `href="/status"`} {
+	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Projects</a>`, `>Repositories</a>`, `href="/runners"`, `href="/admin"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("home still has %q:\n%s", unwanted, body)
 		}
@@ -71,7 +71,7 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 			t.Fatalf("signed-in top bar is missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `href="/status"`) {
+	if strings.Contains(body, `href="/admin"`) {
 		t.Fatalf("non-admin sees the Status link:\n%s", body)
 	}
 
@@ -79,7 +79,7 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, body = f.browserGet(t, "/", cookie)
-	if !strings.Contains(body, `href="/status"`) {
+	if !strings.Contains(body, `href="/admin"`) {
 		t.Fatalf("instance admin does not see the Status link:\n%s", body)
 	}
 }

@@ -70,7 +70,7 @@ type Web struct {
 	DeleteRepo func(name, actor string) error
 	Logger     func(format string, args ...any)
 
-	// Started is the process start, shown on the status page as uptime.
+	// Started is the process start, shown on the Admin page as uptime.
 	Started time.Time
 
 	// sem bounds archive streams; see releases.go.
@@ -86,7 +86,7 @@ type Web struct {
 	devSess    *session.Session
 	devMu      sync.Mutex
 
-	// statusCache holds the last filesystem walk shown on the status page.
+	// statusCache holds the last filesystem walk shown on the Admin page.
 	statusCache statusCache
 
 	// History summaries, keyed by repository and commit. They are properties of

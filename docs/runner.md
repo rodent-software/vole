@@ -424,9 +424,9 @@ All runners share one pool. An idle runner waits for work instead of asking
 repeatedly, and Vole gives the next job to the repository with the least work in
 progress. Set `max_jobs_per_repo` when you need a hard limit per repository.
 
-The instance-admin **Status** page at `/status?tab=runners` shows who is connected,
-what each runner is building, and how much work is queued. The old `/runners`
-URL redirects there.
+The instance-admin **Admin** page at `/admin?tab=runners` shows who is connected,
+what each runner is building, and how much work is queued. The old `/runners` URL
+redirects there.
 
 How the queue behaves:
 

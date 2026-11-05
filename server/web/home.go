@@ -361,7 +361,7 @@ func sortCards(cards []repoCard) {
 }
 
 // homeVitals is the public front-door summary. Runner presence is deliberately
-// absent: the status page is the instance-admin surface for that.
+// absent: the Admin page is the instance-admin surface for that.
 func (w *Web) homeVitals(r *http.Request, entries []index.Entry, events []activityEvent) homeVitals {
 	v := homeVitals{Repos: len(entries)}
 	if len(events) > 0 {

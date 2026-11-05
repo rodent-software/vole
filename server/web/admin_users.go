@@ -20,12 +20,6 @@ type adminUserRow struct {
 	Sessions int
 }
 
-type adminUsersView struct {
-	Page
-	Users []adminUserRow
-	Error string
-}
-
 type adminUserView struct {
 	Page
 	Account  *identity.Account
@@ -45,7 +39,10 @@ type adminInviteView struct {
 	BrowserLogin bool
 }
 
-func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
+// adminUserRows is the roster table on the Accounts tab. The session count is a
+// read of each account's sessions, so it follows the same rule the account page
+// does: a failure shows zero rather than failing the roster.
+func (w *Web) adminUserRows() []adminUserRow {
 	accounts := w.Ident.All()
 	rows := make([]adminUserRow, 0, len(accounts))
 	for _, acct := range accounts {
@@ -57,7 +54,7 @@ func (w *Web) adminUsersView(r *http.Request, msg string) adminUsersView {
 		}
 		rows = append(rows, row)
 	}
-	return adminUsersView{Page: w.page(r, "Accounts"), Users: rows, Error: msg}
+	return rows
 }
 
 func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {
@@ -105,11 +102,14 @@ func (w *Web) adminUserPost(rw http.ResponseWriter, r *http.Request) (*identity.
 	return acct, pr, true
 }
 
+// AdminUsersPage keeps the old roster URL working. The roster is the Accounts tab
+// on the Admin page now; the gate still runs here so an anonymous visitor is sent
+// to login and a non-admin still gets the same 404 a missing page gets.
 func (w *Web) AdminUsersPage(rw http.ResponseWriter, r *http.Request) {
 	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
 		return
 	}
-	w.render(rw, "admin_users", w.adminUsersView(r, ""), 0)
+	http.Redirect(rw, r, "/admin?tab=accounts", http.StatusMovedPermanently)
 }
 
 func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -119,12 +119,12 @@ func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	role, err := access.ParseRole(r.PostFormValue("role"))
 	if err != nil {
-		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		w.renderAdminTab(rw, r, "accounts", err.Error(), http.StatusBadRequest)
 		return
 	}
 	acct, inv, err := w.Ident.CreateWithInviteRole(name, role, w.accountName(r), 0)
 	if err != nil {
-		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		w.renderAdminTab(rw, r, "accounts", err.Error(), http.StatusBadRequest)
 		return
 	}
 	w.noStore(rw)
@@ -143,17 +143,17 @@ func (w *Web) CreateAdminBot(rw http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	role, err := access.ParseRole(r.PostFormValue("role"))
 	if err != nil {
-		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		w.renderAdminTab(rw, r, "accounts", err.Error(), http.StatusBadRequest)
 		return
 	}
 	key := strings.TrimSpace(r.PostFormValue("key"))
 	if key == "" {
-		w.render(rw, "admin_users", w.adminUsersView(r, "Paste a public key for the bot. A bot signs in with a key, not a browser."), http.StatusBadRequest)
+		w.renderAdminTab(rw, r, "accounts", "Paste a public key for the bot. A bot signs in with a key, not a browser.", http.StatusBadRequest)
 		return
 	}
 	acct, err := w.Ident.CreateBot(name, role, key, pr.account.Name)
 	if err != nil {
-		w.render(rw, "admin_users", w.adminUsersView(r, err.Error()), http.StatusBadRequest)
+		w.renderAdminTab(rw, r, "accounts", err.Error(), http.StatusBadRequest)
 		return
 	}
 	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
@@ -201,7 +201,7 @@ func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/users", http.StatusSeeOther)
+	http.Redirect(rw, r, "/admin?tab=accounts", http.StatusSeeOther)
 }
 
 func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {

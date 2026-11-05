@@ -24,7 +24,7 @@ func queuedRun(id, repo, job string, created time.Time) runs.Run {
 	}
 }
 
-func TestStatusPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
+func TestAdminRunnersTabShowsAHeldJobAndTheQueueDepth(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -47,9 +47,9 @@ func TestStatusPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/status?tab=runners")
+	code, body := f.adminGet(t, "/admin?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
+		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
 	for _, want := range []string{
 		"keenan",                      // the account the key resolved to
@@ -73,7 +73,7 @@ func TestStatusPageShowsTheRunnerHoldingAJobAndTheQueueDepth(t *testing.T) {
 // A repository at its per-repository cap is the case where a waiting job has a
 // reason, and the page is where that reason has to be readable: "7 waiting, 4 running"
 // is a mystery, "4 of 4 (at the cap)" is not.
-func TestStatusPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
+func TestAdminRunnersTabSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.MaxJobsPerRepo = 1 })
 	f.publish(f.repo)
@@ -93,23 +93,23 @@ func TestStatusPageSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/status?tab=runners")
+	code, body := f.adminGet(t, "/admin?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
+		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
 	if !strings.Contains(body, "1 of 1") || !strings.Contains(body, "at the cap") {
 		t.Fatalf("the page does not say the repository is at its cap of 1:\n%s", body)
 	}
 }
 
-func TestRunnersRedirectsToStatus(t *testing.T) {
+func TestRunnersRedirectsToAdmin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	resp, _ := f.browserGet(t, "/runners", "")
 	if resp.StatusCode != http.StatusMovedPermanently {
 		t.Fatalf("GET /runners = %d, want a redirect", resp.StatusCode)
 	}
-	if got := resp.Header.Get("Location"); got != "/status?tab=runners" {
+	if got := resp.Header.Get("Location"); got != "/admin?tab=runners" {
 		t.Fatalf("GET /runners redirected to %q", got)
 	}
 }
@@ -117,7 +117,7 @@ func TestRunnersRedirectsToStatus(t *testing.T) {
 // A job waiting for a machine that is not connected is invisible from the queue side:
 // the depth says one is waiting, and nothing says why nobody took it. The runner's own
 // labels are the missing half, so the page shows them next to the agent.
-func TestStatusPageShowsWhatEachRunnerTakes(t *testing.T) {
+func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -130,9 +130,9 @@ func TestStatusPageShowsWhatEachRunnerTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/status?tab=runners")
+	code, body := f.adminGet(t, "/admin?tab=runners")
 	if code != 200 {
-		t.Fatalf("GET /status?tab=runners = %d\n%s", code, body)
+		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
 	if !strings.Contains(body, "linux, arm64") {
 		t.Fatalf("the page does not show the labels a runner carries:\n%s", body)

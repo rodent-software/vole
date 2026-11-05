@@ -31,7 +31,7 @@
     <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
     <a class="{{if eq .Section "people"}}active{{end}}" href="/u"{{if eq .Section "people"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>
-    {{if .InstanceAdmin}}<a class="{{if eq .Section "users"}}active{{end}}" href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
+    {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
   </nav>
   <div class="topsearch" role="search">
     <button type="button" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
@@ -50,7 +50,6 @@
       </summary>
       <div class="account-pop">
         <a href="/account">{{icon "user"}}Account</a>
-        {{if .InstanceAdmin}}<a href="/status">{{icon "info"}}Status</a>{{end}}
         <div class="account-sep"></div>
         <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Sign out</button></form>
       </div>

@@ -38,8 +38,8 @@ func (s *Server) assetRoutes(mux *http.ServeMux) {
 }
 
 // globalRoutes are the destinations that are not scoped to a repository:
-// the repository list, the instance feed, the admin status page, and the probes
-// a reverse proxy or a monitor calls.
+// the repository list, the instance feed, the redirects to the Admin page, and the
+// probes a reverse proxy or a monitor calls.
 func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
@@ -53,15 +53,17 @@ func (s *Server) globalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /u/{$}", w.PeoplePage)
 	mux.HandleFunc("GET /u/{name}", w.ProfilePage)
 	mux.HandleFunc("GET /search/palette", w.SearchPalette)
-	mux.HandleFunc("GET /status", w.StatusPage)
+	// The status tabs moved onto the Admin page; old links redirect to the tab they
+	// named so a bookmark lands where it used to.
+	mux.HandleFunc("GET /status", w.StatusRedirect)
 	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain")
 		fmt.Fprint(rw, "ok\n")
 	})
-	// Runner presence moved to the status page's Runners tab; the old URL is
+	// Runner presence moved to the Admin page's Runners tab; the old URL is
 	// linked from notes and scripts, so it redirects rather than 404s.
 	mux.HandleFunc("GET /runners", func(rw http.ResponseWriter, r *http.Request) {
-		http.Redirect(rw, r, "/status?tab=runners", http.StatusMovedPermanently)
+		http.Redirect(rw, r, "/admin?tab=runners", http.StatusMovedPermanently)
 	})
 }
 
@@ -95,8 +97,11 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 // admin role itself; hiding a link is presentation, never authorization.
 func (s *Server) adminRoutes(mux *http.ServeMux) {
 	w := s.Web
+	mux.HandleFunc("GET /admin", w.AdminPage)
 	mux.HandleFunc("GET /repos/new", w.AdminNewRepoPage)
 	mux.HandleFunc("POST /repos", w.CreateAdminRepo)
+	// The roster is the Accounts tab now; /users stays as the URL the account
+	// detail pages are still below.
 	mux.HandleFunc("GET /users", w.AdminUsersPage)
 	mux.HandleFunc("POST /users", w.CreateAdminUser)
 	mux.HandleFunc("POST /users/bots", w.CreateAdminBot)

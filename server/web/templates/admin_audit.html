@@ -1,0 +1,40 @@
+{{define "audit_body"}}
+<h2 id="audit">Audit log</h2>
+<p class="muted">
+  Every privileged action on this instance, newest first: account and key changes,
+  access rules, forced pushes and lock releases, admin commands, and browser writes.
+  This page only reads the log. The server appends to it, but anyone who can write
+  the data directory can edit it, so keep a copy off the host as well.
+</p>
+
+{{if .Audit.Err}}<div class="flash bad">The audit log could not be read: {{.Audit.Err}}</div>{{end}}
+
+{{if .Audit.Entries}}
+<div class="panel">
+<table>
+  <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Subject</th><th>Detail</th></tr></thead>
+  <tbody>
+  {{range .Audit.Entries}}
+  <tr>
+    <td class="nowrap" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
+    <td><code>{{.Action}}</code></td>
+    <td>{{template "userlink" (user .Actor)}}</td>
+    <td>{{.Subject}}</td>
+    <td class="muted audit-detail">{{.Detail}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if not .Audit.Err}}
+<p class="muted">{{if gt .Audit.Page 1}}No entries on this page.{{else}}No privileged actions have been recorded yet.{{end}}</p>
+{{end}}
+
+{{if or .Audit.HasNewer .Audit.HasOlder}}
+<nav class="pager" aria-label="Audit log pages">
+  {{if .Audit.HasNewer}}<a class="button secondary" href="{{.Audit.NewerURL}}">Newer</a>{{else}}<span></span>{{end}}
+  <span class="muted">Page {{.Audit.Page}}</span>
+  {{if .Audit.HasOlder}}<a class="button secondary" href="{{.Audit.OlderURL}}">Older</a>{{else}}<span></span>{{end}}
+</nav>
+{{end}}
+{{end}}

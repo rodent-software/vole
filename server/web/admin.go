@@ -1,13 +1,109 @@
 package web
 
-// Instance administration is split across the surfaces it belongs to: accounts
-// live on their own Accounts page in the top navigation, and a repository's access
-// rules are part of that repository's Settings page. An instance admin has the
-// Admin role on every repository, so they can administer Settings there too.
+// Instance administration is one page with a tab for each part of it: how the
+// instance is doing, what it stores, which runners are connected, the effective
+// configuration, the accounts roster, and the audit log. A repository's access
+// rules stay on that repository's Settings page, because they belong to the
+// repository; an instance admin has the Admin role there too.
 
 import (
 	"net/http"
+	"time"
 )
+
+// adminTab is one destination in the Admin page's tab row. The key is the value
+// of ?tab= and, apart from the default, the URL the tab links to.
+type adminTab struct {
+	Key   string
+	Label string
+	Icon  string
+}
+
+// adminTabs is the tab order: the instance's state first, then the people, then
+// the record of what they did.
+var adminTabs = []adminTab{
+	{Key: "overview", Label: "Overview", Icon: "layout-dashboard"},
+	{Key: "storage", Label: "Storage", Icon: "hard-drive"},
+	{Key: "runners", Label: "Runners", Icon: "server"},
+	{Key: "configuration", Label: "Configuration", Icon: "sliders-horizontal"},
+	{Key: "accounts", Label: "Accounts", Icon: "users"},
+	{Key: "audit", Label: "Audit log", Icon: "history"},
+}
+
+func adminTabFrom(raw string) string {
+	for _, t := range adminTabs {
+		if t.Key == raw {
+			return t.Key
+		}
+	}
+	return "overview"
+}
+
+// adminPageView is the whole Admin page. Every tab reads the fields it needs and
+// leaves the rest at zero, so one template can own the header, the tab row and
+// the footer while each tab stays a section of its own.
+type adminPageView struct {
+	Page
+	Tab  string
+	Tabs []adminTab
+
+	// Overview, storage, runners, and configuration.
+	Accounts       int
+	Repos          int
+	Queued         int
+	Running        int
+	Runners        int
+	Started        time.Time
+	Storage        statusStorageView
+	LFS            statusLFSView
+	Views          statusViewsView
+	RunnerErr      string
+	RunnerSessions []runnerView
+	RunnerQueue    []queueView
+	RunnerWindow   string
+	Config         *statusConfigView
+
+	// Accounts.
+	Users []adminUserRow
+
+	// Audit log.
+	Audit auditPageView
+}
+
+// AdminPage is the instance-admin surface. The gate runs before anything is
+// read, so a non-admin cannot use the tab a request names to learn what exists.
+func (w *Web) AdminPage(rw http.ResponseWriter, r *http.Request) {
+	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
+		return
+	}
+	tab := adminTabFrom(r.URL.Query().Get("tab"))
+	if tab == "audit" {
+		w.noStore(rw)
+	}
+	w.render(rw, "admin", w.adminView(r, tab, ""), 0)
+}
+
+// adminView fills the fields the current tab renders. A message is the result of
+// a form POST that failed on this tab.
+func (w *Web) adminView(r *http.Request, tab, msg string) adminPageView {
+	v := adminPageView{Page: w.page(r, "Admin"), Tab: tab, Tabs: adminTabs, Started: w.Started}
+	v.Page.Error = msg
+	switch tab {
+	case "accounts":
+		v.Users = w.adminUserRows()
+	case "audit":
+		v.Audit = w.auditView(r)
+	default:
+		w.fillStatusView(&v)
+	}
+	return v
+}
+
+// renderAdminTab answers a write that failed on a tab. It renders the page the
+// form came from with the error, rather than redirecting and losing the message.
+func (w *Web) renderAdminTab(rw http.ResponseWriter, r *http.Request, tab, msg string, status int) {
+	w.render(rw, "admin", w.adminView(r, tab, msg), status)
+}
 
 // requireInstanceAdmin redirects an anonymous visitor to login and hides the
 // admin surface from an authenticated non-admin.

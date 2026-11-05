@@ -47,13 +47,14 @@ func TestPageSection(t *testing.T) {
 		"/r/demo/issues": "repos",
 		"/activity":      "activity",
 		"/repos/new":     "repos",
-		"/users":         "users",
-		"/users/keenan":  "users",
+		"/users":         "admin",
+		"/users/keenan":  "admin",
+		"/admin":         "admin",
 		"/u":             "people",
 		"/u/keenan":      "people",
 		"/account":       "account",
 		"/login":         "",
-		"/status":        "",
+		"/status":        "admin",
 	}
 	for path, want := range cases {
 		if got := pageSection(path); got != want {
