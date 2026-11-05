@@ -1,6 +1,6 @@
 ---
 title: "P2: Move followed change requests when a landing moves the branch"
-state: open
+state: closed
 author: keenan
 created: 2026-11-05T00:29:38Z
 labels:

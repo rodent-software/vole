@@ -1,6 +1,6 @@
 ---
 title: "Move followed requests when a landing moves the branch"
-state: open
+state: merged
 author: keenan
 base: main
 head: e535ca55547e47705590df49b2ea571dc7b3fa61
@@ -8,6 +8,10 @@ head_ref: web/landing-moves-followers
 closes:
   - 01M6MHRYHVKVAH4RMX1S6G2DC4
 created: 2026-11-05T00:30:39Z
+merged_base: 6813339b80d1e54e171e110f115ace68bba608a9
+merged_head: af018ce8ff82836679f9ef1255e661534712457c
+merged_by: keenan
+merged_at: 2026-11-05T00:32:18Z
 ---
 A landing moves its base branch without running the Git hooks, so the open
 requests that follow that branch kept the pre-merge tip. This makes the landing
