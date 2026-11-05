@@ -29,14 +29,17 @@ func TestAdminOverviewSummarizesTheInstance(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Overview", "Storage", "Runners", "Configuration", "Storage used", "Free space",
-		"LFS objects", "Page views", "Unique users", "Today (UTC)",
-		"Accounts", "Active people", "Recent admin activity", "Read the full audit log",
+		"Users", "Repositories", "Page views", "Today (UTC)",
+		"Recent admin activity", "Read the full audit log",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("status overview does not show %q:\n%s", want, body)
 		}
 	}
-	for _, gone := range []string{"Service health", "All core services are responding", "Runners and queue", "Instance and access"} {
+	for _, gone := range []string{
+		"Service health", "All core services are responding", "Runners and queue",
+		"Instance and access", "LFS objects", "Active people", "Instance admins", "Retired",
+	} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("status overview shows a section heading that belongs to another tab %q:\n%s", gone, body)
 		}

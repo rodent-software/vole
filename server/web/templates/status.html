@@ -12,48 +12,23 @@
     {{if .Storage.DiskErr}}<span class="status-note bad">unavailable</span>{{else}}<span class="status-note">available of {{bytes .Storage.Disk.Total}}</span>{{end}}
   </div>
   <div class="card">
-    <span class="muted">LFS objects</span>
-    <strong>{{bytes .LFS.Total.Bytes}}</strong>
-    <span class="status-note">{{.LFS.Total.Objects}} object(s)</span>
+    <span class="muted">Users</span>
+    <strong>{{.Accounts}}</strong>
+    <span class="status-note">{{.AccountSummary.UsersNote}}</span>
+  </div>
+  <div class="card">
+    <span class="muted">Repositories</span>
+    <strong>{{.Repos}}</strong>
+    <span class="status-note">hosted here</span>
   </div>
   <div class="card">
     <span class="muted">Page views</span>
     <strong>{{if .Views.Disabled}}—{{else}}{{.Views.Month.Views}}{{end}}</strong>
     <span class="status-note">{{if .Views.Disabled}}not recorded{{else}}last 30 days{{end}}</span>
   </div>
-  <div class="card">
-    <span class="muted">Unique users</span>
-    <strong>{{if .Views.Disabled}}—{{else}}{{.Views.Month.Users}}{{end}}</strong>
-    <span class="status-note">{{if .Views.Disabled}}not recorded{{else}}signed in, last 30 days{{end}}</span>
-  </div>
 </div>
 
-<p class="muted status-inventory">{{.Accounts}} account(s) · {{.Repos}} repository(s) · {{.Queued}} queued · {{.Running}} running · {{.Runners}} runner(s)</p>
-
-<h2>Accounts</h2>
-<div class="status-grid">
-  <div class="card">
-    <span class="muted">Active people</span>
-    <strong>{{.AccountSummary.People}}</strong>
-    <span class="status-note">can sign in or push</span>
-  </div>
-  <div class="card">
-    <span class="muted">Bots</span>
-    <strong>{{.AccountSummary.Bots}}</strong>
-    <span class="status-note">automation identities</span>
-  </div>
-  <div class="card">
-    <span class="muted">Instance admins</span>
-    <strong>{{.AccountSummary.Admins}}</strong>
-    <span class="status-note">can act everywhere</span>
-  </div>
-  <div class="card">
-    <span class="muted">Retired</span>
-    <strong>{{.AccountSummary.Retired}}</strong>
-    <span class="status-note">names kept, access removed</span>
-  </div>
-</div>
-<p class="muted"><a href="/admin?tab=accounts">Manage accounts</a></p>
+<p class="muted status-inventory">{{.Queued}} queued · {{.Running}} running · {{.Runners}} runner(s)</p>
 
 <h2>Recent admin activity</h2>
 {{if .RecentAudit.Err}}<div class="flash bad">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}

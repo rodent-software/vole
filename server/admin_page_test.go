@@ -211,7 +211,8 @@ func TestAdminAuditLogEscapesDetailAndIsNotCached(t *testing.T) {
 // overview repeats counts as cards, so a test has to look past the label to say
 // which number belongs to it.
 func cardValue(body, label string) string {
-	idx := strings.Index(body, label)
+	marker := `<span class="muted">` + label + `</span>`
+	idx := strings.Index(body, marker)
 	if idx < 0 {
 		return ""
 	}
@@ -249,14 +250,17 @@ func TestAdminOverviewSummarizesAccountsAndRecentActivity(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
 	}
-	for label, want := range map[string]string{
-		"Active people":   "1",
-		"Bots":            "1",
-		"Instance admins": "1",
-		"Retired":         "1",
-	} {
-		if got := cardValue(body, label); got != want {
-			t.Errorf("%s = %q, want %q:\n%s", label, got, want, body)
+	// The row is one card per metric now: active accounts, repositories, and the
+	// account mix as a note rather than four separate cards.
+	if got := cardValue(body, "Users"); got != "2" {
+		t.Errorf("Users = %q, want the two active accounts:\n%s", got, body)
+	}
+	if got := cardValue(body, "Repositories"); got != "1" {
+		t.Errorf("Repositories = %q, want 1:\n%s", got, body)
+	}
+	for _, want := range []string{"1 person", "1 bot", "1 admin", "1 retired"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the Users card does not describe the roster with %q:\n%s", want, body)
 		}
 	}
 	// The overview shows the newest few records, not the whole log.

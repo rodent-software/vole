@@ -8,6 +8,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -108,6 +109,23 @@ func (w *Web) accountSummary() adminAccountSummary {
 		}
 	}
 	return s
+}
+
+// UsersNote is the Users card's one-line breakdown. Zero counts are left out,
+// so a clean instance reads as "3 people" rather than a row of zeros, and each
+// number is spelled for its count.
+func (s adminAccountSummary) UsersNote() string {
+	parts := []string{countLabel(s.People, "person", "people")}
+	if s.Bots > 0 {
+		parts = append(parts, countLabel(s.Bots, "bot", "bots"))
+	}
+	if s.Admins > 0 {
+		parts = append(parts, countLabel(s.Admins, "admin", "admins"))
+	}
+	if s.Retired > 0 {
+		parts = append(parts, countLabel(s.Retired, "retired", "retired"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // AdminPage is the instance-admin surface. The gate runs before anything is
