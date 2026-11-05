@@ -3,7 +3,7 @@ title: "One Admin page for status, accounts, and the audit log"
 state: open
 author: keenan
 base: main
-head: 9a2a270b91085170678db617a3fae6873df2fd61
+head: f11854fe81dcdd66f94306f04355014a46c0d88a
 head_ref: web/admin-page
 closes:
   - 01M6MK0NNZ2XR1D5TQKNWYT4HN
