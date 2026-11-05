@@ -40,11 +40,12 @@
 <div class="panel">
 <table class="change-list">
   <thead>
-    <tr><th>Change</th><th>Status</th><th>Base</th><th>Head</th><th>Updated</th></tr>
+    <tr><th>Status</th><th>Change</th><th>Base</th><th>Head</th><th>Updated</th></tr>
   </thead>
   <tbody>
   {{range .Rows}}
   <tr>
+    <td class="fit">{{template "change_status" .Status}}</td>
     <td>
       <a class="row-title" href="/r/{{$.Name}}/requests/{{.ID}}">{{.Title}}</a>
       <div class="row-meta">
@@ -53,7 +54,6 @@
         {{if .CommentCount}}<span>{{.CommentCount}} comment{{if ne .CommentCount 1}}s{{end}}</span>{{end}}
       </div>
     </td>
-    <td class="fit">{{template "change_status" .Status}}</td>
     <td><code>{{.Base}}</code></td>
     <td>{{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code>{{else}}<span class="muted">pinned to</span> <span class="sha" title="this change does not follow a branch; it names one commit">{{short .Head}}</span>{{end}}</td>
     <td class="muted nowrap">{{since .Updated.Unix}}</td>

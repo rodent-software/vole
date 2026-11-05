@@ -1533,7 +1533,7 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 		t.Fatalf("change list: %d\n%s", code, body)
 	}
 	for _, want := range []string{
-		"<th>Change</th><th>Status</th><th>Base</th><th>Head</th><th>Updated</th>",
+		"<th>Status</th><th>Change</th><th>Base</th><th>Head</th><th>Updated</th>",
 		`<code>main</code>`,
 		`pinned to</span> <span class="sha"`,
 		`title="the branch this request follows">feature-one</code>`,
