@@ -1,6 +1,6 @@
 ---
 title: "One Admin page for status, accounts, and the audit log"
-state: open
+state: merged
 author: keenan
 base: main
 head: ea21f923d1fabe3a633e3dc4713ca18d211dbfcb
@@ -8,6 +8,10 @@ head_ref: web/admin-page
 closes:
   - 01M6MK0NNZ2XR1D5TQKNWYT4HN
 created: 2026-11-05T00:51:33Z
+merged_base: af018ce8ff82836679f9ef1255e661534712457c
+merged_head: ea21f923d1fabe3a633e3dc4713ca18d211dbfcb
+merged_by: keenan
+merged_at: 2026-11-05T01:32:26Z
 ---
 ## Why
 

@@ -1,6 +1,6 @@
 ---
 title: "One Admin page for status, accounts, and the audit log"
-state: open
+state: closed
 author: keenan
 created: 2026-11-05T00:51:19Z
 labels:
