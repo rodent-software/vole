@@ -1,6 +1,6 @@
 ---
 title: "P2: Rework the issues table around activity"
-state: open
+state: closed
 author: keenan
 created: 2026-11-04T23:00:49Z
 labels:
