@@ -3,7 +3,7 @@ title: "Say what each change is waiting for in the list"
 state: open
 author: keenan
 base: web/issues-table-updated
-head: b6af0843a469496912df6f8be441676fd55b38d5
+head: 5899ae2509658fd78ff308ab259e6c32b53c83fe
 head_ref: web/change-list-status
 closes:
   - 01M6MDWWK1HYHV6322VTJVA71Q
