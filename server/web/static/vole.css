@@ -1864,9 +1864,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   color: var(--fg-faint);
 }
 
-/* The one word a change list says about where a change is. The icon carries the
-   colour, the label the meaning, and the title attribute the reason. */
-.change-status {
+/* The one word a list says about where a row is: a change's waiting state, or an
+   issue's open/closed. The icon carries the colour, the label the meaning, and,
+   where there is one, the title attribute the reason. */
+.row-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1874,14 +1875,15 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   color: var(--fg-muted);
   white-space: nowrap;
 }
-.change-status .icon { width: 13px; height: 13px; flex: 0 0 auto; }
-.change-status.merged { color: var(--merged); }
-.change-status.ready { color: var(--good); }
-.change-status.failed,
-.change-status.conflict { color: var(--bad); }
-.change-status.waiting,
-.change-status.review { color: var(--warn); }
-.change-status.closed { color: var(--fg-faint); }
+.row-status .icon { width: 13px; height: 13px; flex: 0 0 auto; }
+.row-status.open,
+.row-status.ready { color: var(--good); }
+.row-status.merged { color: var(--merged); }
+.row-status.failed,
+.row-status.conflict { color: var(--bad); }
+.row-status.waiting,
+.row-status.review { color: var(--warn); }
+.row-status.closed { color: var(--fg-faint); }
 
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than

@@ -903,6 +903,11 @@ func TestIssueAndChangeListsReturnFragmentsForHtmx(t *testing.T) {
 	if !strings.Contains(body, "Closed thing") || strings.Contains(body, "Open thing") {
 		t.Fatalf("issues fragment did not apply the state filter:\n%s", body)
 	}
+	// The list uses the same status shape as the change list, not the state pill
+	// the page headers still use.
+	if !strings.Contains(body, `class="row-status closed"`) || strings.Contains(body, `class="state closed"`) {
+		t.Fatalf("the closed issue does not use the list status style:\n%s", body)
+	}
 	if !strings.Contains(body, `hx-target="#issue-list"`) {
 		t.Fatal("issues fragment lost its HTMX target")
 	}
@@ -1464,6 +1469,8 @@ func TestIssueListShowsActivityColumnsAndSortsByUpdated(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Updated</th>",
+		`<span class="row-status open">`,
+		`>Open</span>`,
 		`<span>1 comment</span>`,
 		`<span class="label">bug</span>`,
 		`opened by <a class="user" href="/u/keenan">keenan</a>`,
@@ -1537,14 +1544,14 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 		`<code>main</code>`,
 		`pinned to</span> <span class="sha"`,
 		`title="the branch this request follows">feature-one</code>`,
-		`class="change-status review"`,
+		`class="row-status review"`,
 		`title="0 of 1 required approvals."`,
 		"Waiting for review",
-		`class="change-status ready"`,
+		`class="row-status ready"`,
 		"Ready to merge",
-		`class="change-status merged"`,
+		`class="row-status merged"`,
 		"Merged",
-		`class="change-status closed"`,
+		`class="row-status closed"`,
 		"Closed",
 		`opened by <a class="user" href="/u/keenan">keenan</a>`,
 		`opened by <a class="user" href="/u/wilbur">wilbur</a>`,

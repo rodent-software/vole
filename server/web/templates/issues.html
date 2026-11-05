@@ -14,6 +14,10 @@
 {{template "footer" .}}
 {{end}}
 
+{{/* The list's status is the same shape as a change's: a reader scanning two
+     lists should not have to learn two visual languages. */}}
+{{define "issue_status"}}{{if eq . "open"}}<span class="row-status open">{{icon "circle-dot"}}Open</span>{{else}}<span class="row-status closed">{{icon "circle-check"}}Closed</span>{{end}}{{end}}
+
 {{define "issue_list"}}
 <div id="issue-list">
 {{/* One row: the state chips and the dropdowns on the left, the search field on
@@ -60,7 +64,7 @@
   <tbody>
   {{range .Issues}}
   <tr>
-    <td class="fit"><span class="state {{.State}}">{{.State}}</span></td>
+    <td class="fit">{{template "issue_status" .State}}</td>
     <td>
       <a class="row-title" href="/r/{{$.Name}}/issues/{{.ID}}">{{.Title}}</a>
       <div class="row-meta">
