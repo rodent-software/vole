@@ -329,30 +329,12 @@ func SyncBranchHead(g *git.Repo, branch, head, actor string) (int, error) {
 	updated := 0
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		// CommitFiles re-runs this on a lost race, so the count is per attempt.
-		updated = 0
-		contents := make(map[string]string)
-		for path, raw := range files {
-			if strings.HasPrefix(path, RequestsDir+"/") {
-				contents[path] = string(raw)
-			}
-		}
-		list, err := ParseRequests(contents)
+		n, err := followBranch(files, branch, head)
 		if err != nil {
-			return fmt.Errorf("requests: cannot follow %s: %w", branch, err)
+			return err
 		}
-		for _, r := range list {
-			if r.State != "open" || r.HeadRef != branch || r.Head == head {
-				continue
-			}
-			r.Head = head
-			raw, err := renderRequest(r)
-			if err != nil {
-				return err
-			}
-			files[fmt.Sprintf("%s/%s/%s", RequestsDir, r.ID, requestName)] = raw
-			updated++
-		}
-		if updated == 0 {
+		updated = n
+		if n == 0 {
 			return ErrNoChange
 		}
 		return nil
@@ -362,6 +344,41 @@ func SyncBranchHead(g *git.Repo, branch, head, actor string) (int, error) {
 	}
 	if err != nil {
 		return 0, err
+	}
+	return updated, nil
+}
+
+// followBranch moves every open request that follows branch onto head, writing
+// the changed request files into an open commit. It is SyncBranchHead's body,
+// shared with the merge mark: a landing moves its base branch without running
+// post-receive, so it has to move the requests following that branch in the same
+// commit that marks it merged.
+func followBranch(files map[string][]byte, branch, head string) (int, error) {
+	if branch == "" || !shaRE.MatchString(head) {
+		return 0, nil
+	}
+	contents := make(map[string]string)
+	for path, raw := range files {
+		if strings.HasPrefix(path, RequestsDir+"/") {
+			contents[path] = string(raw)
+		}
+	}
+	list, err := ParseRequests(contents)
+	if err != nil {
+		return 0, fmt.Errorf("requests: cannot follow %s: %w", branch, err)
+	}
+	updated := 0
+	for _, r := range list {
+		if r.State != "open" || r.HeadRef != branch || r.Head == head {
+			continue
+		}
+		r.Head = head
+		raw, err := renderRequest(r)
+		if err != nil {
+			return 0, err
+		}
+		files[fmt.Sprintf("%s/%s/%s", RequestsDir, r.ID, requestName)] = raw
+		updated++
 	}
 	return updated, nil
 }
@@ -517,6 +534,13 @@ func MarkMerged(g *git.Repo, id, landedBase, landedHead, reviewedHead, actor str
 			return err
 		}
 		closed = ids
+		// The landing moved r.Base, so the requests that follow that branch move
+		// with it. This is the rule post-receive applies to a push, applied to the
+		// merge that was not a push: without it a stacked request keeps reviewing
+		// the pre-merge tip. Same commit as the mark, so the two cannot disagree.
+		if _, err := followBranch(files, r.Base, landedHead); err != nil {
+			return err
+		}
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s merged %s", id, landedHead), actor)
