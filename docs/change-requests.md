@@ -106,6 +106,11 @@ review against the new base. Changing the base does not change the branch the
 request follows; pick a different head branch too only if the upper branch itself
 moved.
 
+A landing moves the base branch without a push, and Vole still moves the open
+requests that follow that branch onto the landed commit — the same rule a push to
+the branch applies. So a lower request follows its branch when an upper request
+lands into it, with no separate command.
+
 ## Linking the issues it closes
 
 A change request names the issues it fixes in its own metadata, not in its

@@ -519,3 +519,62 @@ func TestLandRefusesAnApprovalFromARetiredAccount(t *testing.T) {
 		t.Fatal("a retired account's approval still landed a change")
 	}
 }
+
+// TestLandMovesTheRequestsThatFollowTheBase is the stacked-workflow rule for a
+// landing: moving a base branch without post-receive still has to move the open
+// requests that follow it, or the next change up the stack keeps reviewing the
+// pre-merge tip.
+func TestLandMovesTheRequestsThatFollowTheBase(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	lower := f.commit(base, "readme.md", "v2\n", "stack")
+	if err := f.g.UpdateRef("refs/heads/stack", lower); err != nil {
+		t.Fatal(err)
+	}
+	upper := f.commit(lower, "readme.md", "v3\n", "upper")
+	if err := f.g.UpdateRef("refs/heads/topic", upper); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+
+	// The lower request targets main and follows the stack branch; the upper one
+	// targets the stack branch. Landing the upper moves the branch the lower
+	// follows, without any push to tell it.
+	lowerReq, err := metadata.NewRequest("Lower", "why", "keenan", "main", lower, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lowerReq.HeadRef = "stack"
+	if err := metadata.CreateRequest(f.g, lowerReq, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	upperReq, err := metadata.NewRequest("Upper", "why", "keenan", "stack", upper, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(f.g, upperReq, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	// An admin on an unprotected base needs no approval; the follower is the point.
+	if _, err := Land(f.gate("owner", access.Admin), upperReq.ID, "owner", now); err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	if tip, _ := f.g.RevParse("refs/heads/stack"); tip != upper {
+		t.Fatalf("stack = %s, want %s", tip, upper)
+	}
+	got, err := metadata.GetRequest(f.g, lowerReq.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != "open" {
+		t.Fatalf("lower state = %q, want open", got.State)
+	}
+	if got.Head != upper {
+		t.Fatalf("lower head = %s, want the merged stack tip %s", got.Head, upper)
+	}
+}
