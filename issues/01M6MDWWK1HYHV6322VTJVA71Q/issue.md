@@ -1,6 +1,6 @@
 ---
 title: "P2: Say what each change is waiting for in the list"
-state: open
+state: closed
 author: keenan
 created: 2026-11-04T23:21:52Z
 labels:

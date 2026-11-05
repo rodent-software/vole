@@ -1,6 +1,6 @@
 ---
 title: "Say what each change is waiting for in the list"
-state: open
+state: merged
 author: keenan
 base: web/issues-table-updated
 head: 6813339b80d1e54e171e110f115ace68bba608a9
@@ -8,6 +8,10 @@ head_ref: web/change-list-status
 closes:
   - 01M6MDWWK1HYHV6322VTJVA71Q
 created: 2026-11-04T23:22:07Z
+merged_base: 946d2fd42c7dfdf2a613f285ad05cd2805a63e7f
+merged_head: 6813339b80d1e54e171e110f115ace68bba608a9
+merged_by: keenan
+merged_at: 2026-11-05T00:12:27Z
 ---
 The changes list now answers "what is this waiting for?" in one column, and the
 rest of the row follows the issue list.
