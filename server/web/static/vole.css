@@ -2863,7 +2863,6 @@ textarea:focus-visible {
 .status-grid .card { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .status-grid strong { font-size: calc(22px * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .status-note { color: var(--fg-muted); font-size: calc(12.65px * var(--font-scale)); }
-.status-inventory { margin: 4px 0 18px; font-size: calc(13.2px * var(--font-scale)); }
 .status-total td { font-weight: 600; border-top: 1px solid var(--border-strong); }
 /* Audit detail is attacker-influenced text: wrap it instead of widening the page. */
 .audit-detail { overflow-wrap: anywhere; }

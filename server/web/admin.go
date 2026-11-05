@@ -51,9 +51,6 @@ type adminPageView struct {
 	// Overview, storage, runners, and configuration.
 	Accounts       int
 	Repos          int
-	Queued         int
-	Running        int
-	Runners        int
 	Started        time.Time
 	Storage        statusStorageView
 	LFS            statusLFSView

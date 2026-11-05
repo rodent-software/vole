@@ -28,8 +28,6 @@
   </div>
 </div>
 
-<p class="muted status-inventory">{{.Queued}} queued · {{.Running}} running · {{.Runners}} runner(s)</p>
-
 <h2>Recent admin activity</h2>
 {{if .RecentAudit.Err}}<div class="flash bad">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}
 {{if .RecentAudit.Entries}}

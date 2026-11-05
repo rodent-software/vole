@@ -103,16 +103,6 @@ func (w *Web) fillStatusView(view *adminPageView) {
 				view.Repos = len(repos)
 			}
 		}
-		sessions, queue, runnerProblems := w.runnerStatus()
-		view.RunnerSessions, view.RunnerQueue = sessions, queue
-		view.RunnerWindow = presenceWindow.String()
-		view.RunnerErr = strings.Join(runnerProblems, "; ")
-		view.Runners = len(sessions)
-		for _, depth := range queue {
-			view.Queued += depth.Queued
-			view.Running += depth.Running
-		}
-
 		if w.PageViews != nil {
 			stats, err := w.PageViews.Stats(time.Now().UTC())
 			view.Views = statusViewsView{Today: stats.Today, Week: stats.Week, Month: stats.Month}
