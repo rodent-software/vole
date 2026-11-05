@@ -1515,6 +1515,7 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 	const approvedID = "01M5JR2JK29KKMAA1T9MDNTR03"
 	const mergedID = "01M5JR2JK29KKMAA1T9MDNTR04"
 	const closedID = "01M5JR2JK29KKMAA1T9MDNTR05"
+	const followingID = "01M5JR2JK29KKMAA1T9MDNTR06"
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
 		"requests/" + reviewID + "/request.md":                                     requestFileTitled("Needs a review", "main", firstHead, "keenan", "body\n"),
@@ -1522,6 +1523,7 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 		"requests/" + approvedID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", secondHead),
 		"requests/" + mergedID + "/request.md":                                     requestFileMerged("Landed change", "main", secondHead, "wilbur", "keenan", nil),
 		"requests/" + closedID + "/request.md":                                     requestFileState("Dropped change", "main", firstHead, "wilbur", "closed", "body\n"),
+		"requests/" + followingID + "/request.md":                                  requestFileFollowing("Follows a branch", "main", firstHead, "feature-one", "keenan", "body\n"),
 	}, "changes"); err != nil {
 		t.Fatalf("changes push: %v", err)
 	}
@@ -1533,7 +1535,8 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 	for _, want := range []string{
 		"<th>Change</th><th>Status</th><th>Base</th><th>Head</th><th>Updated</th>",
 		`<code>main</code>`,
-		`<span class="sha" title="the commit under review">`,
+		`pinned to</span> <span class="sha"`,
+		`title="the branch this request follows">feature-one</code>`,
 		`class="change-status review"`,
 		`title="0 of 1 required approvals."`,
 		"Waiting for review",

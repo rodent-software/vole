@@ -55,7 +55,7 @@
     </td>
     <td class="fit">{{template "change_status" .Status}}</td>
     <td><code>{{.Base}}</code></td>
-    <td>{{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code> {{end}}<span class="sha" title="the commit under review">{{short .Head}}</span></td>
+    <td>{{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code>{{else}}<span class="muted">pinned to</span> <span class="sha" title="this change does not follow a branch; it names one commit">{{short .Head}}</span>{{end}}</td>
     <td class="muted nowrap">{{since .Updated.Unix}}</td>
   </tr>
   {{end}}

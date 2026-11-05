@@ -2317,6 +2317,24 @@ func requestMeta(base, head, author string) string {
 	return requestFile(base, head, author, "")
 }
 
+// requestFileFollowing renders an open request that follows a branch, for a
+// fixture that has to tell a followed head from a pinned one.
+func requestFileFollowing(title, base, head, headRef, author, body string) string {
+	d := metadata.NewDoc()
+	d.Text("title", title)
+	d.Word("state", "open")
+	d.Word("author", author)
+	d.Word("base", base)
+	d.Word("head", head)
+	d.Word("head_ref", headRef)
+	d.Word("created", "2026-10-22T22:00:00Z")
+	out, err := d.Bytes(body)
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
 // requestFileMerged renders a request that already landed, for a fixture that
 // needs a merged change without running the landing flow. The merged head is the
 // same commit as the reviewed head, which is the fast-forward shape.
