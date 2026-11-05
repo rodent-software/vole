@@ -247,13 +247,15 @@ and SSH LFS use the key's account for this check; anonymous HTTP clone has no
 identity, so a private repository still answers `404` there.
 
 Instance admins also get an **Admin** page in the top navigation. Its tabs cover
-the instance's overview, storage, runners, and effective configuration; the
-accounts roster, where an admin creates an account from an enrollment link, sets
-its instance-wide role (including `admin`), retires an account, starts a fresh
-enrollment link, and inspects or revokes SSH keys and browser sessions; and the
-audit log. Repository creation is a **New repository** action on the home page,
-and per-repository access rules live on that repository's **Settings** tab,
-visible there to instance admins.
+the instance's overview, storage, runners, and effective configuration; an
+Accounts tab that creates a person from an enrollment link or an automation
+account; and the audit log. Existing accounts are managed from the users
+directory at `/u`, which is searchable and paginated: an instance admin gets a
+**Manage** action on each row that opens the account page, where they set its
+instance-wide role (including `admin`), retire it, start a fresh enrollment link,
+and inspect or revoke SSH keys and browser sessions. Repository creation is a
+**New repository** action on the home page, and per-repository access rules live
+on that repository's **Settings** tab, visible there to instance admins.
 
 The first instance admin must be granted on the host. Instance admin is the
 instance-wide `admin` role, so `vole admin account role alice admin` and

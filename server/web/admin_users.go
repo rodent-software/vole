@@ -15,11 +15,6 @@ import (
 	"github.com/rodent-software/vole/forge/session"
 )
 
-type adminUserRow struct {
-	Account  *identity.Account
-	Sessions int
-}
-
 type adminUserView struct {
 	Page
 	Account  *identity.Account
@@ -37,24 +32,6 @@ type adminInviteView struct {
 	Link         string
 	Expires      time.Time
 	BrowserLogin bool
-}
-
-// adminUserRows is the roster table on the Accounts tab. The session count is a
-// read of each account's sessions, so it follows the same rule the account page
-// does: a failure shows zero rather than failing the roster.
-func (w *Web) adminUserRows() []adminUserRow {
-	accounts := w.Ident.All()
-	rows := make([]adminUserRow, 0, len(accounts))
-	for _, acct := range accounts {
-		row := adminUserRow{Account: acct}
-		if w.Sessions != nil {
-			if list, err := w.Sessions.List(acct.Name); err == nil {
-				row.Sessions = len(list)
-			}
-		}
-		rows = append(rows, row)
-	}
-	return rows
 }
 
 func (w *Web) adminUserView(r *http.Request, acct *identity.Account, msg string) adminUserView {

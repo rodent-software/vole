@@ -17,12 +17,21 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
+	// The admin tab creates accounts; it does not list the roster, which is now
+	// the paginated users directory.
 	resp, body := f.browserGet(t, "/admin?tab=accounts", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Invite a person") || !strings.Contains(body, "keenan") {
-		t.Fatalf("users page = %d:\n%s", resp.StatusCode, body)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Invite a person") ||
+		strings.Contains(body, `<a href="/users/keenan">Manage</a>`) {
+		t.Fatalf("accounts tab = %d:\n%s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, `href="/admin?tab=accounts" aria-current="page"`) {
-		t.Fatalf("users page is missing the active top-nav link:\n%s", body)
+		t.Fatalf("accounts tab is missing the active top-nav link:\n%s", body)
+	}
+	resp, body = f.browserGet(t, "/u", cookie)
+	if resp.StatusCode != 200 ||
+		!strings.Contains(body, `<a class="people-name" href="/u/keenan">keenan</a>`) ||
+		!strings.Contains(body, `<a href="/users/keenan">Manage</a>`) {
+		t.Fatalf("users directory = %d:\n%s", resp.StatusCode, body)
 	}
 	if _, home := f.browserGet(t, "/", cookie); !strings.Contains(home, `href="/admin"`) {
 		t.Fatal("the top navigation does not link to Users for an instance admin")
@@ -193,8 +202,9 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	if !acct.Bot() || acct.Role != access.Contribute || len(acct.Keys) != 1 || acct.Keys[0].Line != botKey {
 		t.Fatalf("created bot = %+v", acct)
 	}
-	if _, list := f.browserGet(t, "/admin?tab=accounts", cookie); !strings.Contains(list, `<a href="/users/ci-runner">ci-runner</a> <span class="state">bot</span>`) {
-		t.Fatalf("the account list does not mark the bot:\n%s", list)
+	if _, list := f.browserGet(t, "/u", cookie); !strings.Contains(list, `<a class="people-name" href="/u/ci-runner">ci-runner</a> <span class="state">bot</span>`) ||
+		!strings.Contains(list, `<a href="/users/ci-runner">Manage</a>`) {
+		t.Fatalf("the users directory does not mark the bot or offer Manage:\n%s", list)
 	}
 
 	// The page that manages the bot says what it is and offers only actions a bot
@@ -261,5 +271,31 @@ func TestAdminUsersRequiresInstanceAdmin(t *testing.T) {
 	_, writerCookie := f.browserSession(t, f.writerID)
 	if resp, _ := f.browserGet(t, "/users", writerCookie); resp.StatusCode != 404 {
 		t.Fatalf("non-admin users page = %d, want 404", resp.StatusCode)
+	}
+}
+
+// Managing an account is an admin action, so the directory only grows the Manage
+// column for an instance admin. Everyone else sees the same public roster.
+func TestUsersDirectoryHidesManageFromNonAdmins(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/u", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET /u = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, gone := range []string{"<th>Manage</th>", `href="/users/keenan">Manage</a>`} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("a non-admin sees %q in the users directory:\n%s", gone, body)
+		}
+	}
+
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := f.browserGet(t, "/u", cookie); !strings.Contains(body, "<th>Manage</th>") ||
+		!strings.Contains(body, `href="/users/keenan">Manage</a>`) {
+		t.Fatalf("an instance admin has no Manage action in the users directory:\n%s", body)
 	}
 }

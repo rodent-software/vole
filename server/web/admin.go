@@ -61,10 +61,8 @@ type adminPageView struct {
 	RunnerWindow   string
 	Config         *statusConfigView
 
-	// Accounts.
-	Users []adminUserRow
-	// AccountSummary is the overview's counts, derived from the same roster the
-	// Accounts tab lists.
+	// AccountSummary is the overview's counts, derived from the roster the users
+	// directory lists.
 	AccountSummary adminAccountSummary
 
 	// Audit log.
@@ -145,7 +143,8 @@ func (w *Web) adminView(r *http.Request, tab, msg string) adminPageView {
 	v.Page.Error = msg
 	switch tab {
 	case "accounts":
-		v.Users = w.adminUserRows()
+		// The tab is the creation forms; an existing account is managed from the
+		// users directory, which is already paginated and searchable.
 	case "audit":
 		v.Audit = w.auditView(r)
 	default:

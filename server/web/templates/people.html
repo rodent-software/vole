@@ -33,6 +33,7 @@
         <th{{if .Numeric}} class="count"{{end}}{{if .Active}} aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}><a href="{{.Href}}">{{.Label}}{{if .Active}}<span class="sort-mark" aria-hidden="true">{{if .Desc}}↓{{else}}↑{{end}}</span>{{end}}</a></th>
         {{end}}
         {{if .ShowRole}}<th>Role</th>{{end}}
+        {{if .InstanceAdmin}}<th>Manage</th>{{end}}
       </tr>
     </thead>
     <tbody>
@@ -45,6 +46,7 @@
       <td class="count">{{.Summary.Reviews}}</td>
       <td class="muted nowrap">{{.Joined.Format "Jan 2006"}}</td>
       {{if $.ShowRole}}<td>{{if ne .Role "none"}}<span class="label">{{.Role}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+      {{if $.InstanceAdmin}}<td><a href="/users/{{.Name}}">Manage</a></td>{{end}}
     </tr>
     {{end}}
     </tbody>

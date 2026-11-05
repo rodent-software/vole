@@ -1,25 +1,7 @@
 {{define "accounts_body"}}
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
-<div class="panel">
-  <table>
-    <thead><tr><th>Account</th><th>Status</th><th>Role</th><th>Keys</th><th>Sessions</th><th></th></tr></thead>
-    <tbody>
-    {{range .Users}}
-    <tr>
-      <td>
-        <a href="/users/{{.Account.Name}}">{{.Account.Name}}</a>{{if .Account.Bot}} <span class="state">bot</span>{{end}}
-      </td>
-      <td><span class="state {{.Account.Status}}">{{.Account.Status}}</span></td>
-      <td>{{if .Account.Admin}}<span class="label">instance admin</span>{{else}}<span class="muted">{{.Account.Role}}</span>{{end}}</td>
-      <td>{{len .Account.Keys}}</td>
-      <td>{{.Sessions}}</td>
-      <td><a href="/users/{{.Account.Name}}">Manage</a></td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
-</div>
+<p class="muted">To change a role, inspect keys or sessions, or retire an account, open it from the <a href="/u">users directory</a>.</p>
 
 <h2>Invite a person</h2>
 <p class="muted">Send them a one-time link: they choose a passkey, then can add an SSH key.</p>
