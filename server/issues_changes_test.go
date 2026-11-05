@@ -1531,7 +1531,9 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 		t.Fatalf("change list: %d\n%s", code, body)
 	}
 	for _, want := range []string{
-		"<th>Status</th><th>Change</th><th>Base ← Head</th><th>Updated</th>",
+		"<th>Change</th><th>Status</th><th>Base</th><th>Head</th><th>Updated</th>",
+		`<code>main</code>`,
+		`<span class="sha" title="the commit under review">`,
 		`class="change-status review"`,
 		`title="0 of 1 required approvals."`,
 		"Waiting for review",
