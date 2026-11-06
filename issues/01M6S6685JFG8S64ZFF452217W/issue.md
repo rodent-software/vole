@@ -1,6 +1,6 @@
 ---
 title: "Rename the change routes from /requests to /changes"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T19:43:23Z
 labels:

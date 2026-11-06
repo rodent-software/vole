@@ -1,6 +1,6 @@
 ---
 title: "Serve changes at /r/<repo>/changes"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8fb7aabf534adf208cd795724b1e3d287dc62f5a
@@ -8,6 +8,10 @@ head_ref: changes-routes
 closes:
   - 01M6S6685JFG8S64ZFF452217W
 created: 2026-11-06T19:44:39Z
+merged_base: b492b557f5cc5633b3dcb21fdbb5e2ad98d0bc16
+merged_head: 8fb7aabf534adf208cd795724b1e3d287dc62f5a
+merged_by: keenan
+merged_at: 2026-11-06T19:46:41Z
 ---
 ## Summary
 
