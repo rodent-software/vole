@@ -17,6 +17,8 @@ package web
 // many hosts from getting a faster answer than the same guess from one.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
@@ -51,6 +53,18 @@ const (
 	// cleared rather than grown, because the alternative is memory an anonymous
 	// client chooses.
 	maxLimitKeys = 1 << 16
+	// limitSweepEvery bounds how long expired keys can sit in the table before a
+	// sweep. Without it a table below the cap is only swept when it becomes full,
+	// so a client can grow it one key at a time for as long as it likes.
+	limitSweepEvery = 1024
+	// maxRateKeyBytes bounds what one key can add to the table. Account names and
+	// addresses are short; a key longer than this is hashed so a client-supplied
+	// string cannot decide how much memory the map holds.
+	maxRateKeyBytes = 256
+	// maxClientAddressBytes bounds the proxy header before it is used as a key or
+	// written to the log. The header is client-influenced when a proxy does not
+	// replace it, and the rate limit is not the place to trust its length.
+	maxClientAddressBytes = 64
 )
 
 // rateLimiter counts events per key inside one window.
@@ -77,6 +91,7 @@ func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 	if l == nil || l.limit <= 0 || key == "" {
 		return true, 0
 	}
+	key = rateKey(key)
 	now := l.now().UTC()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -87,7 +102,7 @@ func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 		e.count++
 		return true, 0
 	}
-	if len(l.m) >= maxLimitKeys {
+	if len(l.m) >= maxLimitKeys || (len(l.m) > 0 && len(l.m)%limitSweepEvery == 0) {
 		l.sweep(now)
 	}
 	l.m[key] = &rateEntry{count: 1, until: now.Add(l.window)}
@@ -154,6 +169,17 @@ func (w *Web) limitForm(rw http.ResponseWriter, r *http.Request, l *rateLimiter,
 	return false
 }
 
+// rateKey bounds the key that reaches the map. A short key is stored as written
+// so the common case stays readable in a test or a trace; a longer one is hashed
+// to a fixed size so its length cannot become the table's memory use.
+func rateKey(key string) string {
+	if len(key) <= maxRateKeyBytes {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 // clientAddress is the key the address budgets count under. Behind a trusted proxy
 // the configured header is the client; without one it is the connection. The same
 // header drives the anonymous Git transport's per-client limit, so an instance
@@ -166,6 +192,9 @@ func (w *Web) clientAddress(r *http.Request) string {
 				// client; a value that is a list is split rather than used whole.
 				if i := strings.IndexByte(v, ','); i >= 0 {
 					v = strings.TrimSpace(v[:i])
+				}
+				if len(v) > maxClientAddressBytes {
+					v = v[:maxClientAddressBytes]
 				}
 				return v
 			}

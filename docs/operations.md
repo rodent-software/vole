@@ -224,6 +224,11 @@ the linked sections explain each in full.
   the `ETag` revalidation that keeps the shared scripts and each Prism grammar to
   one download per browser. Archives, LFS objects, Git responses and ranged
   downloads are passed through untouched.
+- **Shared caches.** If a caching proxy or CDN sits in front of the instance, it
+  may keep public pages, static assets, and artifacts from public repositories.
+  Private pages and downloads are marked `private` or `no-store`, so a cache that
+  honours those directives will not serve them to an anonymous reader. Do not
+  strip or rewrite those headers at the proxy.
 - **SSH firewalled.** The SSH listener is the only write transport and the only
   place an account is authenticated. Expose it to the people who push, not to the
   internet at large, and leave it on a port other than 22 unless you also run

@@ -180,6 +180,12 @@ func (w *Web) serverError(rw http.ResponseWriter, r *http.Request, detail string
 }
 
 func (w *Web) render(rw http.ResponseWriter, name string, data any, status int) {
+	// Pages are rendered for the viewer who asked for them. Only the explicit
+	// no-store pages set their own directive; everything else is private and
+	// revalidated, so a shared cache cannot hand one account's page to another.
+	if rw.Header().Get("Cache-Control") == "" {
+		rw.Header().Set("Cache-Control", "private, no-cache")
+	}
 	// Render into a buffer first. html/template stops at the first execution error
 	// and keeps everything it already wrote, which used to leave a page that looked
 	// complete up to the row that failed and silently dropped the rest. A failed
@@ -208,4 +214,16 @@ func (w *Web) open(rw http.ResponseWriter, r *http.Request) (*repo.Meta, bool) {
 		return nil, false
 	}
 	return m, true
+}
+
+// downloadCacheControl is the Cache-Control for bytes that belong to m. A shared
+// cache may keep what an anonymous reader could fetch; it may not keep a private
+// repository's artifact or archive just because the current request happens to
+// be authenticated.
+func (w *Web) downloadCacheControl(m *repo.Meta) string {
+	acl, err := m.ACL()
+	if err == nil && acl.Can("", access.Read) {
+		return "public, max-age=300"
+	}
+	return "private, no-store"
 }
