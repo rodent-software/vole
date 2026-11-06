@@ -72,7 +72,7 @@ func (t treeView) Diff() bool { return t.Review != "" || t.Commit != "" }
 func (t treeView) Href(path string) string {
 	switch {
 	case t.Review != "":
-		return "/r/" + t.Name + "/requests/" + t.Review + "/files/" + pathURL(path)
+		return "/r/" + t.Name + "/changes/" + t.Review + "/files/" + pathURL(path)
 	case t.Commit != "":
 		return "/r/" + t.Name + "/commit/" + t.Commit + "/" + pathURL(path)
 	}

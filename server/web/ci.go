@@ -47,7 +47,7 @@ func (w *Web) AllowContributorCI(rw http.ResponseWriter, r *http.Request) {
 	next := "/r/" + m.Name + "/runs"
 	if id := strings.TrimSpace(r.PostFormValue("request")); id != "" {
 		if req, err := w.requestAt(memoOf(r), m, id); err == nil {
-			next = "/r/" + m.Name + "/requests/" + req.ID
+			next = "/r/" + m.Name + "/changes/" + req.ID
 		}
 	}
 	http.Redirect(rw, r, next, http.StatusSeeOther)

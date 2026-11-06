@@ -173,7 +173,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		Request:        req,
 		Path:           active,
 		AlreadyMerged:  change.Merged,
-		LineCommentURL: "/r/" + m.Name + "/requests/" + req.ID,
+		LineCommentURL: "/r/" + m.Name + "/changes/" + req.ID,
 	}
 	if chosen != nil {
 		main.Files, err = reviewFileDiff(m.Git(), change, *chosen)

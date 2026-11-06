@@ -116,7 +116,7 @@ func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
 	}
 	section := "issues"
 	if kind == metadata.KindRequest {
-		section = "requests"
+		section = "changes"
 	}
 	http.Redirect(rw, r, "/r/"+m.Name+"/"+section+"/"+id, http.StatusSeeOther)
 }

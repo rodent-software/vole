@@ -1,6 +1,6 @@
 {{define "request_edit"}}
 {{template "header" .}}
-{{template "repohead" (nav .Page "requests")}}
+{{template "repohead" (nav .Page "changes")}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form method="post" action="/r/{{.Name}}/requests/{{.ID}}/edit" class="form-block">
+<form method="post" action="/r/{{.Name}}/changes/{{.ID}}/edit" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -21,7 +21,7 @@
     </label>
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}/requests/{{.ID}}">{{icon "x"}}Cancel</a>
+    <a class="button secondary" href="/r/{{.Name}}/changes/{{.ID}}">{{icon "x"}}Cancel</a>
     <button type="submit">{{icon "check"}}Save changes</button>
   </div>
 </form>

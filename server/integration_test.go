@@ -1319,7 +1319,7 @@ func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 	f.publish(f.repo)
 	for _, c := range []struct{ path, want string }{
 		{"/r/" + f.repo + "/issues", "vole issue new --title"},
-		{"/r/" + f.repo + "/requests", "vole change new --title"},
+		{"/r/" + f.repo + "/changes", "vole change new --title"},
 	} {
 		code, body := f.get(c.path)
 		if code != 200 {
@@ -1370,7 +1370,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 		t.Fatalf("request push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
@@ -1393,7 +1393,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}, "clean request"); err != nil {
 		t.Fatalf("clean request push: %v", err)
 	}
-	if _, body := f.get("/r/" + f.repo + "/requests/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
+	if _, body := f.get("/r/" + f.repo + "/changes/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
 		t.Fatalf("a mergeable branch was not reported as clean:\n%s", body)
 	}
 
@@ -1437,7 +1437,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}, "ghost request"); err != nil {
 		t.Fatalf("ghost request push: %v", err)
 	}
-	if code, body := f.get("/r/" + f.repo + "/requests/" + ghostID); code != 200 ||
+	if code, body := f.get("/r/" + f.repo + "/changes/" + ghostID); code != 200 ||
 		strings.Contains(body, "no longer merges") || strings.Contains(body, "Merges into main cleanly.") {
 		t.Fatalf("the page claimed a merge result it could not compute (%d):\n%s", code, body)
 	}
@@ -1469,7 +1469,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	}
 
 	// An empty discussion prints the command that fills it.
-	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
@@ -1491,7 +1491,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if len(cid) != 26 {
 		t.Fatalf("no comment id printed: %q", out)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "Looks good to me.") || !strings.Contains(body, `id="c-`+cid+`"`) {
 		t.Fatalf("the comment is not rendered with an anchor:\n%s", body)
 	}
@@ -1508,7 +1508,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if len(replyID) != 26 {
 		t.Fatalf("no reply id printed: %q", replyOut)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, `class="comment-replies"`) || !strings.Contains(body, `id="c-`+replyID+`"`) ||
 		!strings.Contains(body, "A threaded reply.") {
 		t.Fatalf("the CLI request reply is not nested:\n%s", body)
@@ -1542,7 +1542,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if err := other.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "one question, rephrased\n")}, "edit own"); err != nil {
 		t.Fatalf("editing your own comment was refused: %v", err)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "one question, rephrased") || strings.Contains(body, "one question</") {
 		t.Fatalf("the edited comment was not replaced:\n%s", body)
 	}
@@ -1558,7 +1558,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if _, errs, err := f.cli(clone, "change", "rm-comment", reqID, cid); err != nil {
 		t.Fatalf("delete parent comment: %v\n%s", err, errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, "A threaded reply.") {
 		t.Fatalf("the deleted request parent left no tombstone:\n%s", body)
 	}
@@ -1614,12 +1614,12 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 	// The Files tab puts the comment beneath that line; the conversation still
 	// labels the card with where it points.
-	_, body := f.get("/r/" + f.repo + "/requests/" + reqID + "/files/code.txt")
+	_, body := f.get("/r/" + f.repo + "/changes/" + reqID + "/files/code.txt")
 	if !strings.Contains(body, `id="inline-c-`+newCm+`"`) || !strings.Contains(body, "#c-"+newCm) ||
 		!strings.Contains(body, "why FEATURE?") {
 		t.Fatalf("the diff has no inline note for the comment:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") ||
 		!strings.Contains(body, `class="comment-snippet"`) || !strings.Contains(body, `class="snippet-line anchor"`) ||
 		!strings.Contains(body, "View in Files") {
@@ -1675,12 +1675,12 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	if _, errs, err := f.cli(clone, "change", "update", reqID, "--head", nextHead); err != nil {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID)
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "the file has changed since this comment") ||
 		!strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
 		t.Fatalf("a moved file did not keep the original snippet for the stale comment:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files/code.txt")
+	_, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files/code.txt")
 	if strings.Contains(body, `id="inline-c-`+newCm+`"`) {
 		t.Fatalf("the stale comment kept its inline note:\n%s", body)
 	}

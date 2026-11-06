@@ -64,11 +64,11 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
-      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent changes</span> <a class="more" href="/r/{{.Name}}/requests">all</a></h2>
+      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent changes</span> <a class="more" href="/r/{{.Name}}/changes">all</a></h2>
       {{if .RecentRequests}}
       <div class="side-list">
         {{range .RecentRequests}}
-        <a class="side-change" href="/r/{{$.Name}}/requests/{{.ID}}">
+        <a class="side-change" href="/r/{{$.Name}}/changes/{{.ID}}">
           <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
           <span class="side-meta">{{who .Author}}<span>{{since .Created.Unix}}</span></span>
         </a>

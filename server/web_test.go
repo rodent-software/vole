@@ -90,7 +90,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 		t.Fatalf("request push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
@@ -100,7 +100,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 		}
 	}
 
-	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files")
+	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files")
 	if code != 200 {
 		t.Fatalf("request files page = %d", code)
 	}
@@ -121,7 +121,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	}
 	// Each file is a review of its own: the top of the list is selected by default,
 	// and any other row opens the same surface.
-	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files/readme.md")
+	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files/readme.md")
 	if code != 200 {
 		t.Fatalf("request file page = %d", code)
 	}
@@ -177,7 +177,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 		}
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests/" + reqID)
+	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("merged request page = %d", code)
 	}
@@ -186,7 +186,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 			t.Fatalf("merged request page does not show %q:\n%s", want, body)
 		}
 	}
-	code, body = f.get("/r/" + f.repo + "/requests/" + reqID + "/files")
+	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files")
 	if code != 200 {
 		t.Fatalf("merged request files page = %d", code)
 	}
@@ -242,14 +242,14 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 		}
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests/" + id)
+	code, body := f.get("/r/" + f.repo + "/changes/" + id)
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
 	if !strings.Contains(body, ">feature</code>") {
 		t.Fatalf("the request page does not name the branch it came from:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests")
+	_, body = f.get("/r/" + f.repo + "/changes")
 	if !strings.Contains(body, ">feature</code>") {
 		t.Fatalf("the request list does not name the branch it came from:\n%s", body)
 	}
@@ -288,7 +288,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	if !strings.Contains(record, "head: "+second) {
 		t.Fatalf("the request did not follow the branch to %s:\n%s", second, record)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + id)
+	_, body = f.get("/r/" + f.repo + "/changes/" + id)
 	if !strings.Contains(body, "/commit/"+second) {
 		t.Fatalf("the page does not show the followed tip %s:\n%s", second, body)
 	}
@@ -298,7 +298,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), ":refs/heads/feature"); err != nil {
 		t.Fatalf("delete branch: %s", errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/requests/" + id)
+	_, body = f.get("/r/" + f.repo + "/changes/" + id)
 	if !strings.Contains(body, "branch deleted") || !strings.Contains(body, ">feature</code>") ||
 		!strings.Contains(body, "/commit/"+second) {
 		t.Fatalf("a deleted branch is not labelled, or its last head is gone:\n%s", body)
@@ -513,7 +513,7 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 		t.Fatalf("merge: %v\n%s", err, errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests?state=merged")
+	code, body := f.get("/r/" + f.repo + "/changes?state=merged")
 	if code != 200 {
 		t.Fatalf("merged list = %d", code)
 	}
@@ -535,7 +535,7 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 
 	// Closed means closed, not "no longer open": a landing is reachable through
 	// its own filter and is not counted twice.
-	code, body = f.get("/r/" + f.repo + "/requests?state=closed")
+	code, body = f.get("/r/" + f.repo + "/changes?state=closed")
 	if code != 200 {
 		t.Fatalf("closed list = %d", code)
 	}

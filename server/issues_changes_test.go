@@ -172,18 +172,18 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	}
 
 	// A change: same controls, and the same writer.
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"First change draft"}, "body": {"original change body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	changeID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	changeID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 	if changeID == "" {
 		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
 	}
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+changeID, cookie)
 	if !strings.Contains(page, "data-title-edit") || !strings.Contains(page, "data-title-edit-form") ||
 		!strings.Contains(page, `data-comment-menu`) || !strings.Contains(page, "Copy text") ||
 		!strings.Contains(page, "data-comment-edit") || !strings.Contains(page, `name="field" value="title"`) ||
@@ -192,16 +192,16 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	}
 	// The Files tab reuses the change head but has no description form there, so
 	// its title pencil must keep the ordinary link to the standalone page.
-	if _, files := f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID+"/files", cookie); !strings.Contains(files, "/requests/"+changeID+"/edit") ||
+	if _, files := f.browserGet(t, "/r/"+f.repo+"/changes/"+changeID+"/files", cookie); !strings.Contains(files, "/changes/"+changeID+"/edit") ||
 		strings.Contains(files, "data-title-edit") {
 		t.Fatalf("the Files tab does not link to the edit page:\n%s", files)
 	}
-	resp, form = f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/requests/`+changeID+`/edit"`) ||
+	resp, form = f.browserGet(t, "/r/"+f.repo+"/changes/"+changeID+"/edit", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(form, `action="/r/`+f.repo+`/changes/`+changeID+`/edit"`) ||
 		!strings.Contains(form, `value="First change draft"`) || !strings.Contains(form, "original change body") {
 		t.Fatalf("change edit page = %d:\n%s", resp.StatusCode, form)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+changeID+"/edit", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Corrected change"}, "body": {"corrected change body\n"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -214,12 +214,12 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	if req.Title != "Corrected change" || strings.TrimSpace(req.Description) != "corrected change body" {
 		t.Fatalf("edited change = %q / %q", req.Title, req.Description)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+changeID, cookie); !strings.Contains(page, "Corrected change") ||
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/changes/"+changeID, cookie); !strings.Contains(page, "Corrected change") ||
 		!strings.Contains(page, "corrected change body") {
 		t.Fatalf("the change page does not show the edit:\n%s", page)
 	}
 
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+changeID+"/edit", cookie, url.Values{
 		"csrf": {sess.CSRF}, "field": {"title"}, "title": {"In-place change"},
 	})
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
@@ -231,7 +231,7 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 		req.Title != "In-place change" || strings.TrimSpace(req.Description) != "corrected change body" {
 		t.Fatalf("inline change title edit = %+v, %v", req, err)
 	}
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+changeID+"/edit", cookie, url.Values{
 		"csrf": {sess.CSRF}, "field": {"body"}, "body": {"in-place change body\n"},
 	})
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
@@ -243,7 +243,7 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 		req.Title != "In-place change" || strings.TrimSpace(req.Description) != "in-place change body" {
 		t.Fatalf("inline change description edit = %+v, %v", req, err)
 	}
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+changeID+"/edit", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+changeID+"/edit", cookie, url.Values{
 		"csrf": {sess.CSRF}, "field": {"title"}, "title": {""},
 	})
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
@@ -262,7 +262,7 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	strangerSess, strangerCookie := f.browserSession(t, stranger.Name)
 	for _, path := range []string{
 		"/r/" + f.repo + "/issues/" + issueID + "/edit",
-		"/r/" + f.repo + "/requests/" + changeID + "/edit",
+		"/r/" + f.repo + "/changes/" + changeID + "/edit",
 	} {
 		if resp, _ := f.browserGet(t, path, strangerCookie); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("stranger got %d from %s, want 403", resp.StatusCode, path)
@@ -270,7 +270,7 @@ func TestIssueAndChangeDetailsCanBeEditedInTheBrowser(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/r/" + f.repo + "/issues/" + issueID + "/edit",
-		"/r/" + f.repo + "/requests/" + changeID + "/edit",
+		"/r/" + f.repo + "/changes/" + changeID + "/edit",
 	} {
 		resp, _ := f.browserPost(t, path, strangerCookie, url.Values{
 			"csrf": {strangerSess.CSRF}, "title": {"Not mine"}, "body": {"not mine\n"},
@@ -296,52 +296,52 @@ func TestChangeCanBeDiscussedAndClosedInTheBrowser(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Browser change"}, "body": {"please review\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 	if id == "" {
 		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Looks good from the browser.\n"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("comment: %d\n%s", resp.StatusCode, body)
 	}
-	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	_, page := f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
 	if !strings.Contains(page, "Looks good from the browser.") {
 		t.Fatalf("the browser comment is not on the page:\n%s", page)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"closed"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close change: %d\n%s", resp.StatusCode, body)
 	}
-	if _, list := f.browserGet(t, "/r/"+f.repo+"/requests", cookie); strings.Contains(list, "Browser change") {
+	if _, list := f.browserGet(t, "/r/"+f.repo+"/changes", cookie); strings.Contains(list, "Browser change") {
 		t.Fatalf("closed change is still in the open list:\n%s", list)
 	}
-	if _, list := f.browserGet(t, "/r/"+f.repo+"/requests?state=all", cookie); !strings.Contains(list, "Browser change") {
+	if _, list := f.browserGet(t, "/r/"+f.repo+"/changes?state=all", cookie); !strings.Contains(list, "Browser change") {
 		t.Fatalf("closed change is missing from the All list:\n%s", list)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Reopen</button>") {
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie); !strings.Contains(page, "Reopen</button>") {
 		t.Fatalf("closed change does not offer a reopen:\n%s", page)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"open"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("reopen change: %d\n%s", resp.StatusCode, body)
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie); !strings.Contains(page, "Close</button>") ||
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie); !strings.Contains(page, "Close</button>") ||
 		!strings.Contains(page, `class="danger"`) {
 		t.Fatalf("reopened change does not offer a close:\n%s", page)
 	}
@@ -370,8 +370,8 @@ func TestNewIssueAndChangePages(t *testing.T) {
 		t.Fatal("new issue page has no CSRF token")
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests"`) ||
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/new", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/changes"`) ||
 		!strings.Contains(body, "feature") || !strings.Contains(body, "Open change") {
 		t.Fatalf("new change page = %d:\n%s", resp.StatusCode, body)
 	}
@@ -380,7 +380,7 @@ func TestNewIssueAndChangePages(t *testing.T) {
 	if _, page := f.browserGet(t, "/r/"+f.repo+"/issues", cookie); !strings.Contains(page, "/issues/new") {
 		t.Fatal("issues list does not link to the new issue page")
 	}
-	if _, page := f.browserGet(t, "/r/"+f.repo+"/requests", cookie); !strings.Contains(page, "/requests/new") {
+	if _, page := f.browserGet(t, "/r/"+f.repo+"/changes", cookie); !strings.Contains(page, "/changes/new") {
 		t.Fatal("changes list does not link to the new change page")
 	}
 }
@@ -538,25 +538,25 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	first := createIssue("First linked issue")
 	second := createIssue("Second linked issue")
 
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Linked issues"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"}, "closes": {first},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 	if id == "" {
 		t.Fatalf("no change id in %q", resp.Header.Get("Location"))
 	}
 
 	// The Issues section uses the overview's issue rows and offers the link
 	// controls instead of the old one-line "Closes ... when merged".
-	_, page := f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	_, page := f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
 	for _, want := range []string{
 		`id="request-issues"`, "First linked issue", `value="` + first + `"`,
 		`value="remove"`, `request-unlink`, `class="request-issue-search"`,
-		`hx-get="/r/` + f.repo + `/requests/` + id + `/live"`,
+		`hx-get="/r/` + f.repo + `/changes/` + id + `/live"`,
 		`hx-trigger="every 20s [document.visibilityState === 'visible']"`, `hx-swap="none"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -582,7 +582,7 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 		t.Fatalf("the second issue has no number")
 	}
 	for _, query := range []string{"Second", "#" + strconv.Itoa(number), second[:8]} {
-		resp, results := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q="+url.QueryEscape(query), cookie)
+		resp, results := f.htmxGet(t, "/r/"+f.repo+"/changes/"+id+"/issues/search?q="+url.QueryEscape(query), cookie)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(results, "Second linked issue") ||
 			!strings.Contains(results, `value="`+second+`"`) || !strings.Contains(results, `value="add"`) ||
 			!strings.Contains(results, `hx-target="#request-issues"`) ||
@@ -592,19 +592,19 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	}
 	// An issue already linked is not offered, so a shared title cannot hide the
 	// rows that are still available.
-	resp, results := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q=First", cookie)
+	resp, results := f.htmxGet(t, "/r/"+f.repo+"/changes/"+id+"/issues/search?q=First", cookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(results, "First linked issue") ||
 		!strings.Contains(results, "No issues match") {
 		t.Fatalf("a linked issue is still in the search results (%d):\n%s", resp.StatusCode, results)
 	}
 	// Clearing the field removes the popover rather than leaving a blank panel.
-	resp, results = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/issues/search?q=", cookie)
+	resp, results = f.htmxGet(t, "/r/"+f.repo+"/changes/"+id+"/issues/search?q=", cookie)
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(results) != "" {
 		t.Fatalf("an empty search left a panel (%d):\n%s", resp.StatusCode, results)
 	}
 
 	// Clicking a result posts its id, and the section comes back with both links.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {second},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-issues"`) ||
@@ -616,7 +616,7 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	}
 
 	// Removing a link is the same write, and the row disappears.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {first},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-issues"`) ||
@@ -629,7 +629,7 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 	}
 
 	// A duplicate says so beside the control instead of rewriting the list.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"add"}, "issue": {second},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "already linked") {
@@ -638,18 +638,18 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 
 	// A closed request keeps its record but offers no edits, and the writer
 	// refuses one posted anyway.
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"closed"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close change: %d\n%s", resp.StatusCode, body)
 	}
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
 	if !strings.Contains(page, "Second linked issue") || strings.Contains(page, `request-unlink`) ||
 		strings.Contains(page, `class="request-issue-search"`) {
 		t.Fatalf("a closed request does not show the right Issues section:\n%s", page)
 	}
-	resp, _ = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/issues", cookie, url.Values{
+	resp, _ = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "action": {"remove"}, "issue": {second},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -682,7 +682,7 @@ func TestRepositoryCanRequireALinkedIssueForNewChanges(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/changes/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "requires a linked issue") ||
 		!strings.Contains(body, "required") {
 		t.Fatalf("new change page does not explain the rule (%d):\n%s", resp.StatusCode, body)
@@ -692,7 +692,7 @@ func TestRepositoryCanRequireALinkedIssueForNewChanges(t *testing.T) {
 		"csrf": {sess.CSRF}, "title": {"Unlinked change"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, form)
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, form)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "requires at least one linked issue") {
 		t.Fatalf("an unlinked change was accepted (%d):\n%s", resp.StatusCode, body)
 	}
@@ -710,11 +710,11 @@ func TestRepositoryCanRequireALinkedIssueForNewChanges(t *testing.T) {
 
 	form.Set("title", "Linked change")
 	form.Set("closes", issueID)
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, form)
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, form)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("a linked change was rejected (%d):\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 	got, err := metadata.GetRequest(m.Git(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -805,14 +805,14 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	}
 
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", ownerCookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "title": {"HTMX change"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 
 	// A maintainer approves; the data-only regions and the action buttons come
 	// back as out-of-band updates, so the Issues section and any open search are
@@ -822,7 +822,7 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/approve", writerCookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/approve", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "base": {request.Base}, "head": {request.Head},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `hx-swap-oob="outerHTML"`) ||
@@ -838,7 +838,7 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 
 	// The page's poll returns only out-of-band data regions. It has no sidebar
 	// wrapper and no form, so it cannot close a search or replace a picker.
-	resp, body = f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/live", writerCookie)
+	resp, body = f.htmxGet(t, "/r/"+f.repo+"/changes/"+id+"/live", writerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
 		strings.Contains(body, "<form") || strings.Contains(body, `id="request-aside"`) ||
 		strings.Contains(body, `id="request-sidebar"`) || strings.Contains(body, `request-issues`) {
@@ -856,7 +856,7 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	}
 
 	// Posting a comment replaces only the discussion fragment.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", ownerCookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/comments", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "body": {"Review note over HTMX.\n"},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-discussion"`) ||
@@ -912,7 +912,7 @@ func TestIssueAndChangeListsReturnFragmentsForHtmx(t *testing.T) {
 		t.Fatal("issues fragment lost its HTMX target")
 	}
 
-	resp, body = f.htmxGet(t, "/r/"+f.repo+"/requests?state=all", "")
+	resp, body = f.htmxGet(t, "/r/"+f.repo+"/changes?state=all", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="change-list"`) ||
 		strings.Contains(body, "<!doctype html>") {
 		t.Fatalf("changes fragment = %d:\n%s", resp.StatusCode, body)
@@ -952,16 +952,16 @@ func TestRequestFilesListsEveryChangedFile(t *testing.T) {
 		t.Fatalf("feature push: %s", errs)
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Every file"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 
-	filesURL := "/r/" + f.repo + "/requests/" + id + "/files"
+	filesURL := "/r/" + f.repo + "/changes/" + id + "/files"
 	_, page := f.browserGet(t, filesURL, cookie)
 	if !strings.Contains(page, "5 changed") {
 		t.Errorf("the tree does not count every file:\n%.2000s", page)
@@ -1000,17 +1000,17 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		t.Fatalf("feature push: %s", errs)
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Line comments"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
 
 	// The Files tab brings the changed file and its per-line comment button.
-	filesURL := "/r/" + f.repo + "/requests/" + id + "/files"
+	filesURL := "/r/" + f.repo + "/changes/" + id + "/files"
 	_, page := f.browserGet(t, filesURL, cookie)
 	if !strings.Contains(page, `id="review-tree"`) || !strings.Contains(page, `data-status="M"`) ||
 		!strings.Contains(page, filesURL+"/readme.md") {
@@ -1029,7 +1029,7 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 
 	// HTMX inserts the composer under the line, with the anchor already filled in.
-	resp, form := f.htmxGet(t, "/r/"+f.repo+"/requests/"+id+"/comment-form?path=readme.md&line=2&side=new", cookie)
+	resp, form := f.htmxGet(t, "/r/"+f.repo+"/changes/"+id+"/comment-form?path=readme.md&line=2&side=new", cookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(form, "<!doctype html>") ||
 		!strings.Contains(form, `class="inline-comment"`) ||
 		!strings.Contains(form, `name="path" value="readme.md"`) ||
@@ -1039,7 +1039,7 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 
 	// The old full-page fallback still opens the composer with the anchor filled in.
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+id+"?path=readme.md&line=2&side=new", cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+id+"?path=readme.md&line=2&side=new", cookie)
 	if !strings.Contains(page, "Commenting on") || !strings.Contains(page, `name="path" value="readme.md"`) ||
 		!strings.Contains(page, `name="line" value="2"`) {
 		t.Fatalf("anchored composer is not pre-filled:\n%s", page)
@@ -1048,7 +1048,7 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	// A rejected anchored comment re-renders the discussion with the anchor still
 	// chosen, so the reader keeps the line they picked instead of being sent back to
 	// the Files tab to choose it again.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {""},
 		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
 	})
@@ -1059,7 +1059,7 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 
 	// Posting it through HTMX stores the anchor and returns the discussion.
-	resp, body = f.htmxPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+	resp, body = f.htmxPost(t, "/r/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"This line needs a second look."},
 		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
 	})
@@ -1087,7 +1087,7 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 
 	// A normal form post from the Files tab returns to that file's line note.
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/comments", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Another line note."},
 		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
 	})
@@ -1171,29 +1171,29 @@ func TestIssueAndChangeCommentsThreadOneLevel(t *testing.T) {
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature push: %s", errs)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Threaded change"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Change root."},
 	})
 	rootID = commentID(resp)
 	if resp.StatusCode != http.StatusSeeOther || rootID == "" {
 		t.Fatalf("change root comment: %d %q\n%s", resp.StatusCode, rootID, body)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Change reply."}, "reply_to": {rootID},
 	})
 	replyID = commentID(resp)
 	if resp.StatusCode != http.StatusSeeOther || replyID == "" {
 		t.Fatalf("change reply: %d %q\n%s", resp.StatusCode, replyID, body)
 	}
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+requestID, cookie)
 	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+replyID+`"`) ||
 		!strings.Contains(page, "Change reply.") || !strings.Contains(page, `data-reply-to="`+replyID+`"`) ||
 		!strings.Contains(page, `class="reply-context"`) || !strings.Contains(page, `href="#c-`+rootID+`"`) ||
@@ -1283,41 +1283,41 @@ func TestCommentEditAndDeleteFromTheWeb(t *testing.T) {
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature push: %s", errs)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Editable change"}, "body": {"body\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
-	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/requests/")
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/r/"+f.repo+"/changes/")
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Original change root."},
 	})
 	rootID = commentID(resp)
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Change reply survives."}, "reply_to": {rootID},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("change reply: %d\n%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments/"+rootID+"/edit", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments/"+rootID+"/edit", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Edited change root."},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("change edit: %d\n%s", resp.StatusCode, body)
 	}
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+requestID, cookie)
 	if !strings.Contains(page, "Edited change root.") || strings.Contains(page, "Original change root.") {
 		t.Fatalf("change edit did not replace the comment:\n%s", page)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+requestID+"/comments/"+rootID+"/delete", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+requestID+"/comments/"+rootID+"/delete", cookie, url.Values{
 		"csrf": {sess.CSRF},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("change delete: %d\n%s", resp.StatusCode, body)
 	}
-	_, page = f.browserGet(t, "/r/"+f.repo+"/requests/"+requestID, cookie)
+	_, page = f.browserGet(t, "/r/"+f.repo+"/changes/"+requestID, cookie)
 	if !strings.Contains(page, "Comment deleted") || !strings.Contains(page, "Change reply survives.") {
 		t.Fatalf("deleted change root did not become a tombstone:\n%s", page)
 	}
@@ -1346,12 +1346,12 @@ func TestLandingRedirectsToTheRequestPage(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+reqID+"/merge", cookie,
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes/"+reqID+"/merge", cookie,
 		url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("merge = %d, want 303:\n%s", resp.StatusCode, body)
 	}
-	want := "/r/" + f.repo + "/requests/" + reqID
+	want := "/r/" + f.repo + "/changes/" + reqID
 	if got := resp.Header.Get("Location"); got != want {
 		t.Fatalf("merge redirect = %q, want %q", got, want)
 	}
@@ -1535,7 +1535,7 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 		t.Fatalf("changes push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/requests?state=all")
+	code, body := f.get("/r/" + f.repo + "/changes?state=all")
 	if code != http.StatusOK {
 		t.Fatalf("change list: %d\n%s", code, body)
 	}

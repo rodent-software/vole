@@ -161,11 +161,11 @@ func searchResultURL(repoName string, res index.SearchResult) string {
 	case index.KindIssue:
 		return base + "/issues/" + res.ID
 	case index.KindRequest:
-		return base + "/requests/" + res.ID
+		return base + "/changes/" + res.ID
 	case index.KindIssueComment:
 		return base + "/issues/" + res.ParentID + "#c-" + res.ID
 	case index.KindRequestComment:
-		return base + "/requests/" + res.ParentID + "#c-" + res.ID
+		return base + "/changes/" + res.ParentID + "#c-" + res.ID
 	}
 	return base
 }

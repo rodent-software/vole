@@ -248,7 +248,7 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
@@ -282,7 +282,7 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {stale}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale approval: status=%d body=%s", resp.StatusCode, body)
@@ -296,7 +296,7 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	if _, err := metadata.SetRequestBase(m.Git(), req.ID, "other", f.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+req.ID+"/approve", cookie,
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale base approval: status=%d body=%s", resp.StatusCode, body)
@@ -401,12 +401,12 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 		t.Fatalf("contributor issue: status=%d body=%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/new", cookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change") {
 		t.Fatalf("request form: status=%d body=%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "body": {"please review"},
 		"base": {"main"}, "head": {headRef},
 	})
@@ -427,7 +427,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 
 	// The handler refuses a head outside the contributor namespace even if the
 	// form is edited by hand.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Wrong branch"}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -471,7 +471,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, contrib.Name)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -508,11 +508,11 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	// The control is offered, with the contributor's own branch as a choice.
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("request page: status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/target"`) || !strings.Contains(body, headRef) {
+	if !strings.Contains(body, `action="/r/`+f.repo+`/changes/`+id+`/target"`) || !strings.Contains(body, headRef) {
 		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
 	// The Review header carries the head commit under review.
@@ -520,7 +520,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 		t.Fatalf("the Review header does not show the head commit:\n%s", body)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -536,7 +536,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 
 	// The namespace rule is the one the create form applies: a contributor cannot
 	// point their request at a branch they could not have pushed.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -549,7 +549,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	// A maintainer may move any open request, including a contributor's.
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
 	mainTip, _ := m.Git().RevParse("refs/heads/main")
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", ownerCookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -565,11 +565,11 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/parent"); err != nil {
 		t.Fatalf("parent push: %v\n%s", err, errs)
 	}
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/requests/"+id, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/requests/`+id+`/target"`) {
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/changes/`+id+`/target"`) {
 		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"parent"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -580,13 +580,13 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	// Closed requests are settled: the head and base are history, not settings.
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/state", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"closed"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/requests/"+id+"/target", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -652,7 +652,7 @@ jobs:
 	}
 
 	contribSess, contribCookie := f.browserSession(t, contrib.Name)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/requests", contribCookie, url.Values{
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", contribCookie, url.Values{
 		"csrf": {contribSess.CSRF}, "title": {"CI gate"}, "body": {"please review"},
 		"base": {"main"}, "head": {ref},
 	})
@@ -664,7 +664,7 @@ jobs:
 		t.Fatalf("requests = %v, err = %v", list, err)
 	}
 	requestID := list[0].ID
-	requestURL := "/r/" + f.repo + "/requests/" + requestID
+	requestURL := "/r/" + f.repo + "/changes/" + requestID
 
 	// The Runs tab is history only; the approval belongs with the code under review.
 	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)

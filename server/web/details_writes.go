@@ -309,7 +309,7 @@ func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
 		w.audit("web.request.edit", ctx.Name, m.Name, id)
 		w.checkRequestsAfterEdit(m, id)
 		if !htmxRequest(r) {
-			http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+			http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 			return
 		}
 		if updated == nil {
@@ -325,7 +325,7 @@ func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
 		w.audit("web.request.edit", ctx.Name, m.Name, id)
 		w.checkRequestsAfterEdit(m, id)
 		if !htmxRequest(r) {
-			http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+			http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 			return
 		}
 		if updated == nil {
@@ -347,7 +347,7 @@ func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
 		}
 		w.audit("web.request.edit", ctx.Name, m.Name, id)
 		w.checkRequestsAfterEdit(m, id)
-		http.Redirect(rw, r, "/r/"+m.Name+"/requests/"+id, http.StatusSeeOther)
+		http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 	}
 }
 

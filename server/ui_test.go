@@ -32,7 +32,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		"/r/" + f.repo + "/activity",
 		"/r/" + f.repo + "/code",
 		"/r/" + f.repo + "/issues",
-		"/r/" + f.repo + "/requests",
+		"/r/" + f.repo + "/changes",
 		"/r/" + f.repo + "/releases",
 		"/r/" + f.repo + "/runs",
 		"/r/" + f.repo + "/locks",
@@ -525,7 +525,7 @@ func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
 		"Recent issues", "Recent changes",
 		"Overview open issue", "Overview open change",
 		`href="/r/` + f.repo + `/issues/` + openIssueID + `"`,
-		`href="/r/` + f.repo + `/requests/` + openChangeID + `"`,
+		`href="/r/` + f.repo + `/changes/` + openChangeID + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview does not show %q:\n%s", want, body)
@@ -766,7 +766,7 @@ func TestFilterRowsShareOneShape(t *testing.T) {
 	// Text search is the same button on every page: an icon and the word Search.
 	for _, path := range []string{
 		"/r/" + f.repo + "/issues",
-		"/r/" + f.repo + "/requests",
+		"/r/" + f.repo + "/changes",
 		"/r/" + f.repo + "/search",
 		"/r/" + f.repo + "/code",
 	} {
@@ -889,7 +889,7 @@ func TestFilterRowPutsFiltersBeforeSearch(t *testing.T) {
 		chips bool
 	}{
 		{"/r/" + f.repo + "/issues", true},
-		{"/r/" + f.repo + "/requests", true},
+		{"/r/" + f.repo + "/changes", true},
 		{"/r/" + f.repo + "/activity?actor=keenan", true},
 		{"/r/" + f.repo + "/code", false},
 		{"/r/" + f.repo + "/search", false},

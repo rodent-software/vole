@@ -56,7 +56,7 @@ Use one word for each concept, in the interface and the guides:
 - **repository**: the Git repository and what belongs to it. The CLI uses `repo`
   and URLs use `/r/<name>`; do not call it a project.
 - **change request**: a proposed branch reviewed before landing. The CLI uses
-  `change` and the route is `/requests`.
+  `change` and the route is `/changes`.
 - **enrollment link**: the one-time link that lets someone register a passkey and
   sign in. The CLI command is `vole admin account invite`, and some code calls it
   an invite.
@@ -65,9 +65,9 @@ Use one word for each concept, in the interface and the guides:
 - **sign in** / **sign out**: the browser action. `login` and `logout` remain in
   routes, setting names, and code.
 
-The `data/users.db` filename, the `/requests` URL, and the `user` command aliases
-keep their historical spellings; the words above are what the interface and
-documentation should say.
+The `data/users.db` filename and the `user` command aliases keep their
+historical spellings; everything the interface and documentation say uses the
+words above.
 
 ## A few conventions
 

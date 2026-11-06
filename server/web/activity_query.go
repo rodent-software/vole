@@ -46,7 +46,7 @@ func (w *Web) activityEventFromRow(row index.EventRow, repoName string, withRepo
 			ev.URL = base + "/issues/" + row.EntityID
 		} else {
 			ev.Detail = "opened change"
-			ev.URL = base + "/requests/" + row.EntityID
+			ev.URL = base + "/changes/" + row.EntityID
 		}
 	case "comment":
 		ev.Icon = "message-square"
@@ -55,18 +55,18 @@ func (w *Web) activityEventFromRow(row index.EventRow, repoName string, withRepo
 			ev.URL = base + "/issues/" + row.ParentID + "#c-" + row.CommentID
 		} else {
 			ev.Detail = "commented on change"
-			ev.URL = base + "/requests/" + row.ParentID + "#c-" + row.CommentID
+			ev.URL = base + "/changes/" + row.ParentID + "#c-" + row.CommentID
 		}
 	case "approval":
 		ev.Icon, ev.Detail = "check", "approved change"
-		ev.URL = base + "/requests/" + row.EntityID
+		ev.URL = base + "/changes/" + row.EntityID
 	case "state":
 		if row.Kind == "issue" {
 			ev.Detail = issueStateDetail(row.State)
 			ev.URL = base + "/issues/" + row.EntityID
 		} else {
 			ev.Detail = requestStateDetail(row.State)
-			ev.URL = base + "/requests/" + row.EntityID
+			ev.URL = base + "/changes/" + row.EntityID
 		}
 	}
 	return ev

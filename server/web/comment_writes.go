@@ -116,7 +116,7 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		w.notFound(rw, r)
 		return nil, false
 	}
-	page := "/r/" + m.Name + "/requests/" + id
+	page := "/r/" + m.Name + "/changes/" + id
 	t := &commentTopic{
 		id: id,
 		lookup: func(commentID string) *metadata.Comment {

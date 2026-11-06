@@ -168,7 +168,7 @@ func loadScenarios(t *testing.T, f *fixture, seed loadSeed) []scenario {
 		{name: "tree", step: getStep(repo + "/tree/main")},
 		{name: "commits", step: getStep(repo + "/commits/main")},
 		{name: "compare", step: getStep(repo + "/compare/main...feature")},
-		{name: "change", step: getStep(repo + "/requests/" + seed.changeID)},
+		{name: "change", step: getStep(repo + "/changes/" + seed.changeID)},
 		{name: "issue", step: getStep(repo + "/issues/" + seed.issueID)},
 		{name: "activity", step: getStep(repo + "/activity")},
 		{name: "instance-activity", step: getStep(f.http.URL + "/activity")},

@@ -169,7 +169,7 @@ func cmdChange(args []string) error {
 		if nums, nerr := c.Numbers(); nerr == nil {
 			label = " as " + numberLabel(nums, r.ID)
 		}
-		if u := who.Page("requests", r.ID, ""); u != "" {
+		if u := who.Page("changes", r.ID, ""); u != "" {
 			fmt.Fprintf(os.Stderr, "opened%s at %s\n", label, u)
 		} else {
 			fmt.Fprintf(os.Stderr, "opened%s\n", label)
@@ -251,7 +251,7 @@ func cmdChange(args []string) error {
 				return err
 			}
 			note := "commented on " + r.ID
-			if u := who.Page("requests", r.ID, "c-"+cm.ID); u != "" {
+			if u := who.Page("changes", r.ID, "c-"+cm.ID); u != "" {
 				note += " at " + u
 			}
 			fmt.Fprintln(os.Stderr, note)

@@ -33,7 +33,7 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 	issueURL := resp.Header.Get("Location")
 	issueID := strings.TrimPrefix(issueURL, "/r/"+f.repo+"/issues/")
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/requests", cookie, url.Values{
+	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Reduce widget telemetry"}, "body": {"fewer events\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
