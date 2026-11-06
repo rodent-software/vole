@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	jobcache "github.com/rodent-software/vole/ci/cache"
 )
 
 // A cache is shared mutable state, so which namespace a job gets is a policy
@@ -12,9 +14,10 @@ import (
 func TestCacheNamespacesByRepoAndTrust(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	s := &runnerSession{cacheRoot: root}
+	s := &runnerSession{cacheRoot: root, cacheReuse: true}
 
-	mounts := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	mounts, release := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	defer release()
 	if len(mounts) != 1 || mounts[0].Path != "/cache" {
 		t.Fatalf("mounts = %+v, want one at /cache", mounts)
 	}
@@ -25,14 +28,16 @@ func TestCacheNamespacesByRepoAndTrust(t *testing.T) {
 		t.Fatalf("cache %q is not namespaced by repository", mounts[0].Host)
 	}
 
-	contribMounts := s.cacheFor(&runnerJob{
+	contribMounts, releaseContrib := s.cacheFor(&runnerJob{
 		Repo: "demo", Ref: "refs/heads/contrib/alice/patch", Image: "alpine:3.22",
 	})
+	defer releaseContrib()
 	if contribMounts[0].Host == mounts[0].Host {
 		t.Fatalf("a contributor branch shares the protected branch's cache: %s", mounts[0].Host)
 	}
 
-	otherMounts := s.cacheFor(&runnerJob{Repo: "other", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	otherMounts, releaseOther := s.cacheFor(&runnerJob{Repo: "other", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	defer releaseOther()
 	if otherMounts[0].Host == mounts[0].Host {
 		t.Fatal("two repositories share a cache namespace")
 	}
@@ -41,7 +46,9 @@ func TestCacheNamespacesByRepoAndTrust(t *testing.T) {
 func TestCacheCanBeTurnedOff(t *testing.T) {
 	t.Parallel()
 	s := &runnerSession{}
-	if mounts := s.cacheFor(&runnerJob{Repo: "demo"}); mounts != nil {
+	mounts, release := s.cacheFor(&runnerJob{Repo: "demo"})
+	defer release()
+	if mounts != nil {
 		t.Fatalf("a disabled cache produced %v", mounts)
 	}
 }
@@ -51,16 +58,61 @@ func TestCacheCanBeTurnedOff(t *testing.T) {
 // branch inherits whatever the first one wrote.
 func TestContributorCachesAreSeparatedByAccount(t *testing.T) {
 	t.Parallel()
-	s := &runnerSession{cacheRoot: t.TempDir()}
-	alice := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/one", Image: "alpine:3.22"})
-	bob := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/bob/one", Image: "alpine:3.22"})
+	s := &runnerSession{cacheRoot: t.TempDir(), cacheReuse: true}
+	alice, releaseAlice := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/one", Image: "alpine:3.22"})
+	defer releaseAlice()
+	bob, releaseBob := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/bob/one", Image: "alpine:3.22"})
+	defer releaseBob()
 	if alice[0].Host == bob[0].Host {
 		t.Fatalf("two contributors share a cache: %s", alice[0].Host)
 	}
 	// The same contributor's second branch reuses their cache, which is the point of
 	// namespacing by account rather than by branch.
-	again := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/two", Image: "alpine:3.22"})
+	again, releaseAgain := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/contrib/alice/two", Image: "alpine:3.22"})
+	defer releaseAgain()
 	if again[0].Host != alice[0].Host {
 		t.Fatalf("one contributor's branches got different caches: %s vs %s", alice[0].Host, again[0].Host)
+	}
+}
+
+// A job holds its namespace, so eviction has to skip it: the trimmer runs on the
+// runner's own beat and may pass a mounted namespace in the middle of a build.
+func TestAReusedCacheIsHeldAgainstEviction(t *testing.T) {
+	t.Parallel()
+	s := &runnerSession{cacheRoot: t.TempDir(), cacheReuse: true}
+	mounts, release := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	defer release()
+	if _, held := jobcache.TryLockExclusive(s.cacheRoot, mounts[0].Host); held {
+		t.Fatal("eviction could take a namespace a job has mounted")
+	}
+}
+
+// Two jobs of the same repository share their namespace: they are meant to run at
+// once, and the tools inside them provide their own locking. Taking the second
+// shared lock returning at all is the assertion.
+func TestTwoJobsMayShareOneNamespace(t *testing.T) {
+	t.Parallel()
+	s := &runnerSession{cacheRoot: t.TempDir(), cacheReuse: true}
+	job := &runnerJob{Repo: "demo", Ref: "refs/heads/main", Image: "alpine:3.22"}
+	first, releaseFirst := s.cacheFor(job)
+	defer releaseFirst()
+	second, releaseSecond := s.cacheFor(job)
+	defer releaseSecond()
+	if first[0].Host != second[0].Host {
+		t.Fatalf("one repository got two caches: %s vs %s", first[0].Host, second[0].Host)
+	}
+}
+
+// --no-cache empties the namespace when the job ends, so it must not run while
+// anybody else is inside it.
+func TestNoCacheHoldsTheNamespaceExclusively(t *testing.T) {
+	t.Parallel()
+	s := &runnerSession{cacheRoot: t.TempDir(), cacheReuse: false}
+	mounts, release := s.cacheFor(&runnerJob{Repo: "demo", Ref: "refs/heads/main", Image: "alpine:3.22"})
+	defer release()
+	other, held := jobcache.TryLockExclusive(s.cacheRoot, mounts[0].Host)
+	if held {
+		other()
+		t.Fatal("a --no-cache job did not hold its namespace exclusively")
 	}
 }

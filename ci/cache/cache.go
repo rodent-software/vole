@@ -11,7 +11,9 @@
 //
 // Each job sees exactly one directory. Namespaces are whole directories so
 // eviction never leaves half a module cache behind: a namespace is either there or
-// it is not.
+// it is not. A job holds its namespace while it runs and eviction takes the same
+// lock, so a build is never reading a tree the runner is deleting: the trimmer
+// passes over what is in use and takes it on a later pass.
 package cache
 
 import (
@@ -24,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -64,9 +67,83 @@ func ImageKey(imageSHA, imageRef string) string {
 	return "ref-" + segment(name) + "-" + hex.EncodeToString(sum[:4])
 }
 
+// The namespace locks. A job holds its namespace for as long as a container may be
+// inside it, and eviction takes the same lock, so either a tree is not in use or it
+// is one eviction cannot have.
+//
+// The lock files live under <root>/.locks, mirroring the namespace, rather than
+// beside or inside it. Inside would mean removing a namespace removes the lock its
+// holder is using; a sibling directory would sit in the cache tree, where a sweep
+// walking it could mistake bookkeeping for a cache and where a `--no-cache` run
+// would look like it had left something behind. A lock file is never deleted for
+// the same reason gitcache's are not: removing it races with the next holder
+// opening it, and a dead process releases the kernel lock when its descriptors
+// close.
+func lockPath(root, ns string) (string, error) {
+	rel, err := filepath.Rel(root, ns)
+	if err != nil {
+		return "", fmt.Errorf("lock %s: it is not under %s: %w", ns, root, err)
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("lock %s: it is not under %s", ns, root)
+	}
+	return filepath.Join(root, ".locks", rel+".lock"), nil
+}
+
+// Lock shares the namespace with any other job that has it. Two jobs of the same
+// repository, trust and image may run at once — their tool caches are built for
+// that — and what they cannot survive is the tree being deleted underneath them.
+func Lock(root, ns string) (func(), error) {
+	release, _, err := holdNamespace(root, ns, false, true)
+	return release, err
+}
+
+// LockExclusive owns the namespace, waiting for any job already inside it. A runner
+// that does not reuse its cache takes this because it empties the namespace when
+// the job ends, and that must not land on somebody else's build.
+func LockExclusive(root, ns string) (func(), error) {
+	release, _, err := holdNamespace(root, ns, true, true)
+	return release, err
+}
+
+// TryLockExclusive takes the namespace exclusively or reports false when a job has
+// it. Eviction uses this: a namespace in use is left for a later pass rather than
+// waited on, and a lock file that cannot be opened is treated the same way, because
+// skipping a deletion is always the safe answer.
+func TryLockExclusive(root, ns string) (func(), bool) {
+	release, held, err := holdNamespace(root, ns, true, false)
+	if err != nil || !held {
+		return nil, false
+	}
+	return release, true
+}
+
+func holdNamespace(root, ns string, exclusive, wait bool) (func(), bool, error) {
+	path, err := lockPath(root, ns)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, fmt.Errorf("prepare the lock for %s: %w", ns, err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, false, fmt.Errorf("open the lock for %s: %w", ns, err)
+	}
+	unlock, held, err := lockFile(f, exclusive, wait)
+	if err != nil || !held {
+		_ = f.Close()
+		return nil, false, err
+	}
+	var once sync.Once
+	return func() { once.Do(func() { unlock(); _ = f.Close() }) }, true, nil
+}
+
 // Trim deletes whole namespaces, least recently written first, until root holds at
 // most maxBytes. It returns how many bytes it removed. A namespace that cannot be
-// removed is skipped rather than leaving the cache in an unknown state.
+// removed, or that a job has mounted, is skipped rather than leaving the cache in an
+// unknown state; a skipped namespace still counts against the cap, so the next pass
+// finds it again.
 //
 // Whole namespaces rather than files: a Go module cache with one file missing is
 // worse than no Go module cache, because the failure is a checksum error deep in a
@@ -101,7 +178,13 @@ func Trim(root string, maxBytes int64) (int64, error) {
 		if total-removed <= maxBytes {
 			break
 		}
-		if err := forceRemoveAll(ns.path); err != nil {
+		release, held := TryLockExclusive(root, ns.path)
+		if !held {
+			continue // a job has it mounted; the next pass can have it
+		}
+		err := forceRemoveAll(ns.path)
+		release()
+		if err != nil {
 			continue
 		}
 		removed += ns.size
@@ -111,13 +194,21 @@ func Trim(root string, maxBytes int64) (int64, error) {
 
 // Clear removes every namespace under root. It is for a runner that does not reuse
 // the cache: the directory still has to be mounted, because an image may point at
-// it, but nothing from a previous job should be there.
+// it, but nothing from a previous job should be there. A namespace a job has
+// mounted is skipped, so a second runner process sharing this --dir is not emptied
+// under its own build.
 func Clear(root string) error {
 	var first error
 	for _, repo := range dirs(root) {
 		for _, trust := range dirs(repo) {
 			for _, image := range dirs(trust) {
-				if err := forceRemoveAll(image); err != nil && first == nil {
+				release, held := TryLockExclusive(root, image)
+				if !held {
+					continue // a job has it mounted, or the lock cannot be opened
+				}
+				err := forceRemoveAll(image)
+				release()
+				if err != nil && first == nil {
 					first = err
 				}
 			}
@@ -160,7 +251,10 @@ func ParseSize(s string) (int64, error) {
 }
 
 // dirs lists the subdirectories of p, ignoring anything that cannot be read. A
-// cache is best-effort: a permission problem there must not fail a job.
+// cache is best-effort: a permission problem there must not fail a job. Hidden
+// directories are skipped because the runner keeps its lock files under .locks, and
+// bookkeeping must never be measured or evicted as if it were a cache. Namespace
+// parts never start with a dot: segment strips them.
 func dirs(p string) []string {
 	entries, err := os.ReadDir(p)
 	if err != nil {
@@ -168,7 +262,7 @@ func dirs(p string) []string {
 	}
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 			out = append(out, filepath.Join(p, e.Name()))
 		}
 	}
