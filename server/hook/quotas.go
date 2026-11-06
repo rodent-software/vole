@@ -133,7 +133,7 @@ func metadataSize(g *git.Repo, tip string) (entries int, bytes int64, err error)
 		// comments, requests with approvals and comments, and the run and release
 		// records a runner or a maintainer adds. These are what a page load parses.
 		for _, dir := range []string{
-			metadata.IssuesDir, metadata.RequestsDir, metadata.ReleasesDir,
+			metadata.IssuesDir, metadata.ChangesDir, metadata.ReleasesDir,
 		} {
 			if strings.HasPrefix(e.Name, dir+"/") {
 				entries++

@@ -3,7 +3,7 @@ package metadata
 // Limits on the metadata a request is willing to read.
 //
 // The metadata branch is a tree of small markdown files, and every issue page
-// render loads the whole of issues/ and requests/ to answer. Nothing about the
+// render loads the whole of issues/ and changes/ to answer. Nothing about the
 // format needs a large file, so the sizes here are generous rather than tight:
 // their job is to make the cost of a page render independent of what a
 // contributor pushed, not to police how long an issue may be.
@@ -32,7 +32,7 @@ const (
 	MaxBodyBytes = 2 << 20
 	// MaxEntries is how many issue and comment files one load will read.
 	MaxEntries = maxIssuesScan
-	// MaxTreeBytes is how much issues/ and requests/ may total. A forge past
+	// MaxTreeBytes is how much issues/ and changes/ may total. A forge past
 	// this needs pagination, which is a real feature and not a bigger number.
 	MaxTreeBytes = 64 << 20
 )

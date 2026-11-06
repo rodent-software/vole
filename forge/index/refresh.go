@@ -183,7 +183,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	g := m.Git()
 	changes, err := g.DiffStatusPaths(from, to,
-		metadata.IssuesDir, metadata.RequestsDir, metadata.ReleasesDir)
+		metadata.IssuesDir, metadata.ChangesDir, metadata.ReleasesDir)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 			if id, ok := metadata.IssueIDFromPath(path); ok {
 				issueIDs[id] = true
 			}
-		case strings.HasPrefix(path, metadata.RequestsDir+"/"):
+		case strings.HasPrefix(path, metadata.ChangesDir+"/"):
 			if id, ok := metadata.RequestIDFromPath(path); ok {
 				requestIDs[id] = true
 			}
@@ -276,7 +276,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	// Numbers are historical: a deleted entity keeps its number, and a creation
 	// that was deleted again inside the range still consumed one. The additions
 	// are therefore taken from the commit range, not from the current tree.
-	groups, err := g.AddedPathsPerCommit(from+".."+to, metadata.IssuesDir, metadata.RequestsDir)
+	groups, err := g.AddedPathsPerCommit(from+".."+to, metadata.IssuesDir, metadata.ChangesDir)
 	if err != nil {
 		return err
 	}

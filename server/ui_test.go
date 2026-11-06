@@ -77,9 +77,9 @@ func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/01M5JR2JK29KKMAA1T9MDNTR01/request.md": requestFileTitled(
+		"changes/01M5JR2JK29KKMAA1T9MDNTR01/change.md": requestFileTitled(
 			"Still open", "main", head, "keenan", "open\n"),
-		"requests/01M5JR2JK29KKMAA1T9MDNTR02/request.md": requestFileState(
+		"changes/01M5JR2JK29KKMAA1T9MDNTR02/change.md": requestFileState(
 			"Already closed", "main", head, "keenan", "closed", "closed\n"),
 	}, "requests"); err != nil {
 		t.Fatalf("requests push: %v", err)
@@ -509,9 +509,9 @@ func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + openChangeID + "/request.md": requestFileState(
+		"changes/" + openChangeID + "/change.md": requestFileState(
 			"Overview open change", "main", head, "keenan", "open", "open\n"),
-		"requests/" + closedChangeID + "/request.md": requestFileState(
+		"changes/" + closedChangeID + "/change.md": requestFileState(
 			"Overview closed change", "main", head, "keenan", "closed", "closed\n"),
 	}, "requests"); err != nil {
 		t.Fatalf("requests push: %v", err)
@@ -568,10 +568,10 @@ func TestOverviewContributorsAreAccountsNotCommitAuthors(t *testing.T) {
 			"Reported by keenan", "keenan", "closed", "2026-10-22T21:00:00Z", nil, ""),
 		"issues/" + wilburIssue + "/issue.md": issueFile(
 			"Reported by wilbur", "wilbur", "closed", "2026-10-22T21:01:00Z", nil, ""),
-		"requests/" + changeID + "/request.md": requestFileMerged(
+		"changes/" + changeID + "/change.md": requestFileMerged(
 			"Fix both reports", "main", head, "wilbur", "keenan",
 			[]string{keenanIssue, wilburIssue}),
-		"requests/" + changeID + "/approvals/keenan.md": approvalFile("main", head),
+		"changes/" + changeID + "/approvals/keenan.md": approvalFile("main", head),
 	}, "merge wilbur's change"); err != nil {
 		t.Fatalf("push merged change: %v", err)
 	}

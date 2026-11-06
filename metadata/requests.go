@@ -2,8 +2,8 @@
 // plus the approvals that allow it through.
 //
 //	refs/heads/vole
-//	  requests/<ulid>/request.md              frontmatter + body
-//	  requests/<ulid>/approvals/<principal>.md frontmatter, no body
+//	  changes/<ulid>/change.md                 frontmatter + body
+//	  changes/<ulid>/approvals/<principal>.md  frontmatter, no body
 //
 // Every file on the metadata branch is frontmatter markdown, so one reader and
 // one writer cover issues, change requests, comments and approvals. A record
@@ -35,15 +35,17 @@ import (
 )
 
 const (
-	requestName        = "request.md"
+	changeName         = "change.md"
 	approvalDir        = "approvals"
 	commentDir         = "comments"
 	maxRequestTitleLen = 200
 )
 
 var (
-	shaRE         = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	requestPathRE = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})(?:/(request\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// requestPathRE is the on-disk shape of a change record. The directory comes
+	// from ChangesDir so the parser and the writer cannot drift apart.
+	requestPathRE = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})(?:/(change\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 )
 
 type Request struct {
@@ -109,7 +111,7 @@ func (r *Request) ApprovedBy(principal string) bool {
 	return false
 }
 
-// meta is the frontmatter head of request.md. Field names are part of the
+// meta is the frontmatter head of change.md. Field names are part of the
 // public format. There is no updated field: the commit carries the time.
 type requestMeta struct {
 	Title      string   `yaml:"title"`
@@ -142,7 +144,7 @@ func LoadRequestsAt(g *git.Repo, commit string) ([]*Request, error) {
 	if commit == "" {
 		return nil, nil
 	}
-	contents, err := readMetadata(g, commit, RequestsDir)
+	contents, err := readMetadata(g, commit, ChangesDir)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +162,7 @@ func LoadRequestAt(g *git.Repo, commit, id string) (*Request, bool, error) {
 	if commit == "" {
 		return nil, false, nil
 	}
-	contents, err := readMetadata(g, commit, RequestsDir+"/"+id)
+	contents, err := readMetadata(g, commit, ChangesDir+"/"+id)
 	if err != nil {
 		return nil, false, err
 	}
@@ -235,13 +237,13 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 	sort.Strings(paths)
 
 	for _, path := range paths {
-		if !strings.HasPrefix(path, RequestsDir+"/") {
+		if !strings.HasPrefix(path, ChangesDir+"/") {
 			continue
 		}
 		m := requestPathRE.FindStringSubmatch(path)
 		if m == nil {
 			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the request format (expected requests/<ulid>/request.md, approvals/<account>.md or comments/<ulid>.md)", path))
+				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md or comments/<ulid>.md)", path, ChangesDir, changeName))
 			continue
 		}
 		id := m[1]
@@ -251,7 +253,7 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			byID[id] = req
 		}
 		switch {
-		case m[2] == requestName:
+		case m[2] == changeName:
 			applyRequest(req, contents[path], path, &problems)
 		case m[3] != "":
 			a, prob := parseApproval(m[3], contents[path], path)
@@ -275,19 +277,19 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 	out := make([]*Request, 0, len(byID))
 	for _, req := range byID {
 		if req.Title == "" {
-			problems = append(problems, fmt.Sprintf("%s/%s/%s: title is required", RequestsDir, req.ID, requestName))
+			problems = append(problems, fmt.Sprintf("%s/%s/%s: title is required", ChangesDir, req.ID, changeName))
 		}
 		// Self-approval is not an approval. Catching it here rather than at the
 		// gate means the author learns immediately instead of after a rejection.
 		for _, a := range req.Approvals {
 			if a.Principal == req.Author {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/%s/%s.md: the author cannot approve their own request", RequestsDir, req.ID, approvalDir, a.Principal))
+					"%s/%s/%s/%s.md: the author cannot approve their own request", ChangesDir, req.ID, approvalDir, a.Principal))
 			}
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
 		sort.Slice(req.Comments, func(i, j int) bool { return req.Comments[i].ID < req.Comments[j].ID })
-		problems = append(problems, commentReplyProblems(req.Comments, RequestsDir+"/"+req.ID)...)
+		problems = append(problems, commentReplyProblems(req.Comments, ChangesDir+"/"+req.ID)...)
 		out = append(out, req)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -483,7 +485,7 @@ func parseApproval(principal, raw, path string) (Approval, string) {
 
 // CommentPath is where a comment on a request lives.
 func RequestCommentPath(requestID, commentID string) string {
-	return fmt.Sprintf("%s/%s/%s/%s.md", RequestsDir, requestID, commentDir, commentID)
+	return fmt.Sprintf("%s/%s/%s/%s.md", ChangesDir, requestID, commentDir, commentID)
 }
 
 // IsCommentPath reports whether path is a comment on a request rather than its
@@ -509,9 +511,9 @@ func ValidateRequests(g *git.Repo, commit string) []string {
 	}
 	blobs, err := g.LsTreeR(commit)
 	if err != nil {
-		return []string{fmt.Sprintf("cannot read the requests tree: %v", err)}
+		return []string{fmt.Sprintf("cannot read the changes tree: %v", err)}
 	}
-	paths, shas := metadataPaths(blobs, RequestsDir)
+	paths, shas := metadataPaths(blobs, ChangesDir)
 	if problems := metadataSizeProblems(paths, shas, g); len(problems) > 0 {
 		return problems
 	}

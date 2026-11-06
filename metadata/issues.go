@@ -4,7 +4,7 @@
 //	refs/heads/vole
 //	  issues/<ulid>/issue.md           frontmatter + body
 //	  issues/<ulid>/comments/<ulid>.md frontmatter + body
-//	  requests/...                     reserved for change requests
+//	  changes/...                      reserved for change requests
 //
 // Metadata is frontmatter markdown rather than JSON because the diffs are the
 // interface: one field per line, one label per line, so closing an issue changes
@@ -42,8 +42,8 @@ const (
 	Ref = "refs/heads/vole"
 	// IssuesDir is the issues subtree inside that branch.
 	IssuesDir = "issues"
-	// RequestsDir is the change-request subtree.
-	RequestsDir = "requests"
+	// ChangesDir is the change-request subtree.
+	ChangesDir = "changes"
 	// ReleasesDir is the release-artifact subtree.
 	ReleasesDir = "releases"
 
@@ -469,8 +469,8 @@ func (e *ValidationError) Error() string {
 }
 
 // Validate checks the metadata branch at commit and reports every problem. The
-// top-level layout is closed: only issues/ and requests/ may appear, so a typo in
-// a directory name is caught instead of silently ignored by the web.
+// top-level layout is closed: only issues/, changes/ and releases/ may appear, so
+// a typo in a directory name is caught instead of silently ignored by the web.
 func ValidateIssues(g *git.Repo, commit string) []string {
 	if commit == "" || commit == git.ZeroSHA {
 		return nil // deleting the branch is allowed
@@ -482,7 +482,7 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 	// Refuse an oversized tree before reading any of it: a rejected push should
 	// cost the receiver nothing either.
 	var problems []string
-	for _, prefix := range []string{IssuesDir, RequestsDir} {
+	for _, prefix := range []string{IssuesDir, ChangesDir} {
 		paths, shas := metadataPaths(blobs, prefix)
 		problems = append(problems, metadataSizeProblems(paths, shas, g)...)
 	}
@@ -495,7 +495,7 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 		case strings.HasPrefix(e.Name, IssuesDir+"/"):
 			paths = append(paths, e.Name)
 			shas = append(shas, e.SHA)
-		case strings.HasPrefix(e.Name, RequestsDir+"/"):
+		case strings.HasPrefix(e.Name, ChangesDir+"/"):
 			// Reserved: change requests are validated by their own code when they
 			// land. Accepting the prefix now keeps the layout stable.
 		case strings.HasPrefix(e.Name, ReleasesDir+"/"):
@@ -505,7 +505,7 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 		default:
 			problems = append(problems, fmt.Sprintf(
 				"%s: metadata may only contain %s/, %s/ and %s/",
-				e.Name, IssuesDir, RequestsDir, ReleasesDir))
+				e.Name, IssuesDir, ChangesDir, ReleasesDir))
 			continue
 		}
 	}

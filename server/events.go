@@ -256,17 +256,17 @@ func metadataPathIDs(path string) (entityID, commentID, kind string, ok bool) {
 		if id.Valid(parts[1]) && id.Valid(cid) {
 			return parts[1], cid, "issue_comment", true
 		}
-	case len(parts) == 3 && parts[0] == metadata.RequestsDir && parts[2] == "request.md":
+	case len(parts) == 3 && parts[0] == metadata.ChangesDir && parts[2] == "change.md":
 		if id.Valid(parts[1]) {
 			return parts[1], "", "request", true
 		}
-	case len(parts) == 4 && parts[0] == metadata.RequestsDir && parts[2] == "comments" &&
+	case len(parts) == 4 && parts[0] == metadata.ChangesDir && parts[2] == "comments" &&
 		strings.HasSuffix(parts[3], ".md"):
 		cid := strings.TrimSuffix(parts[3], ".md")
 		if id.Valid(parts[1]) && id.Valid(cid) {
 			return parts[1], cid, "request_comment", true
 		}
-	case len(parts) == 4 && parts[0] == metadata.RequestsDir && parts[2] == "approvals":
+	case len(parts) == 4 && parts[0] == metadata.ChangesDir && parts[2] == "approvals":
 		if id.Valid(parts[1]) {
 			return parts[1], "", "approval", true
 		}

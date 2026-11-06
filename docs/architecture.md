@@ -100,9 +100,9 @@ The `vole` branch contains:
 ```text
 issues/<ulid>/issue.md
 issues/<ulid>/comments/<ulid>.md
-requests/<ulid>/request.md
-requests/<ulid>/comments/<ulid>.md
-requests/<ulid>/approvals/<account-name>.md
+changes/<ulid>/change.md
+changes/<ulid>/comments/<ulid>.md
+changes/<ulid>/approvals/<account-name>.md
 releases/<tag>/<artifact>
 ```
 

@@ -1340,7 +1340,7 @@ func TestLandingRedirectsToTheRequestPage(t *testing.T) {
 	}
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestMeta("main", head, "wilbur"),
+		"changes/" + reqID + "/change.md": requestMeta("main", head, "wilbur"),
 	}, "request"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -1525,12 +1525,12 @@ func TestChangeListShowsOneStatus(t *testing.T) {
 	const followingID = "01M5JR2JK29KKMAA1T9MDNTR06"
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reviewID + "/request.md":                                     requestFileTitled("Needs a review", "main", firstHead, "keenan", "body\n"),
-		"requests/" + approvedID + "/request.md":                                   requestFileTitled("Approved change", "main", secondHead, "wilbur", "body\n"),
-		"requests/" + approvedID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", secondHead),
-		"requests/" + mergedID + "/request.md":                                     requestFileMerged("Landed change", "main", secondHead, "wilbur", "keenan", nil),
-		"requests/" + closedID + "/request.md":                                     requestFileState("Dropped change", "main", firstHead, "wilbur", "closed", "body\n"),
-		"requests/" + followingID + "/request.md":                                  requestFileFollowing("Follows a branch", "main", firstHead, "feature-one", "keenan", "body\n"),
+		"changes/" + reviewID + "/change.md":                                      requestFileTitled("Needs a review", "main", firstHead, "keenan", "body\n"),
+		"changes/" + approvedID + "/change.md":                                    requestFileTitled("Approved change", "main", secondHead, "wilbur", "body\n"),
+		"changes/" + approvedID + "/approvals/" + f.accountName("keenan") + ".md": approvalFile("main", secondHead),
+		"changes/" + mergedID + "/change.md":                                      requestFileMerged("Landed change", "main", secondHead, "wilbur", "keenan", nil),
+		"changes/" + closedID + "/change.md":                                      requestFileState("Dropped change", "main", firstHead, "wilbur", "closed", "body\n"),
+		"changes/" + followingID + "/change.md":                                   requestFileFollowing("Follows a branch", "main", firstHead, "feature-one", "keenan", "body\n"),
 	}, "changes"); err != nil {
 		t.Fatalf("changes push: %v", err)
 	}

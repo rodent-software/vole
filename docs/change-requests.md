@@ -8,9 +8,9 @@ commit it reviewed and a moved branch starts the review over.
 ## Files behind a request
 
 ```text
-requests/<ulid>/request.md                 # title, state, author, base, head, closes
-requests/<ulid>/comments/<ulid>.md         # discussion
-requests/<ulid>/approvals/<account-name>.md # one approval per account
+changes/<ulid>/change.md                   # title, state, author, base, head, closes
+changes/<ulid>/comments/<ulid>.md          # discussion
+changes/<ulid>/approvals/<account-name>.md # one approval per account
 ```
 
 ## Opening and landing a request
@@ -114,7 +114,7 @@ lands into it, with no separate command.
 ## Linking the issues it closes
 
 A change request names the issues it fixes in its own metadata, not in its
-description: `request.md` carries a `closes` list, the request page shows those
+description: `change.md` carries a `closes` list, the request page shows those
 issues, and landing the request closes them in the same commit that marks it
 merged. A `#42`, `#<ulid>` or `Fixes #42` in the description is only prose — it
 does not link anything and closes nothing.
@@ -225,7 +225,7 @@ was submitted, the approval is refused and the approver sees the new target inst
 of approving it unseen.
 
 An approval is stored at `approvals/<account-name>.md`. Only the account named in
-that path can create, change, or remove it. `request.md` records the author's
+that path can create, change, or remove it. `change.md` records the author's
 account name in `author`; that is the only author field and it is what blocks
 self-approval. An admin can repair an
 approval, and the override is recorded in `data/audit.log`.

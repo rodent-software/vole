@@ -116,9 +116,9 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 	if err != nil {
 		return err
 	}
-	base := fmt.Sprintf("%s/%s/", RequestsDir, r.ID)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, r.ID)
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, exists := files[base+requestName]; exists {
+		if _, exists := files[base+changeName]; exists {
 			return fmt.Errorf("requests: %s already exists", r.ID)
 		}
 		// A link is a promise that a merge closes the issue, so it has to name one.
@@ -128,7 +128,7 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 		if err := issuesExist(files, r.Closes); err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		return nil
 	}, fmt.Sprintf("request: %s (%s)", r.Title, r.ID), actor)
 	return err
@@ -159,7 +159,7 @@ func GetRequest(g *git.Repo, id string) (*Request, error) {
 func SetRequestDetails(g *git.Repo, id, title, body, actor string) (*Request, error) {
 	title = strings.TrimSpace(title)
 	var out *Request
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -178,7 +178,7 @@ func SetRequestDetails(g *git.Repo, id, title, body, actor string) (*Request, er
 		if err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: update %s", id), actor)
@@ -199,7 +199,7 @@ func SetRequestDetails(g *git.Repo, id, title, body, actor string) (*Request, er
 // in each caller is what keeps the CLI and the browser on the same rule.
 func SetRequestHead(g *git.Repo, id, head, headRef, actor string) (*Request, error) {
 	var out *Request
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	message := fmt.Sprintf("request: %s head -> %s", id, format.SHA(head))
 	if headRef != "" {
 		message = fmt.Sprintf("request: %s follows %s at %s", id, headRef, format.SHA(head))
@@ -221,7 +221,7 @@ func SetRequestHead(g *git.Repo, id, head, headRef, actor string) (*Request, err
 		if err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		out = r
 		return nil
 	}, message, actor)
@@ -237,7 +237,7 @@ func SetRequestHead(g *git.Repo, id, head, headRef, actor string) (*Request, err
 // landed on, and a closed one is not going to land at all.
 func SetRequestBase(g *git.Repo, id, newBase, actor string) (*Request, error) {
 	var out *Request
-	dir := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	dir := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -258,7 +258,7 @@ func SetRequestBase(g *git.Repo, id, newBase, actor string) (*Request, error) {
 		if err != nil {
 			return err
 		}
-		files[dir+requestName] = raw
+		files[dir+changeName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s base -> %s", id, newBase), actor)
@@ -275,7 +275,7 @@ func SetRequestBase(g *git.Repo, id, newBase, actor string) (*Request, error) {
 // them stale.
 func SetRequestTarget(g *git.Repo, id, newBase, newHead, newHeadRef, actor string) (*Request, error) {
 	var out *Request
-	dir := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	dir := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	target := newHeadRef
 	if target == "" {
 		target = format.SHA(newHead)
@@ -302,7 +302,7 @@ func SetRequestTarget(g *git.Repo, id, newBase, newHead, newHeadRef, actor strin
 		if err != nil {
 			return err
 		}
-		files[dir+requestName] = raw
+		files[dir+changeName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s target %s <- %s", id, newBase, target), actor)
@@ -359,7 +359,7 @@ func followBranch(files map[string][]byte, branch, head string) (int, error) {
 	}
 	contents := make(map[string]string)
 	for path, raw := range files {
-		if strings.HasPrefix(path, RequestsDir+"/") {
+		if strings.HasPrefix(path, ChangesDir+"/") {
 			contents[path] = string(raw)
 		}
 	}
@@ -377,7 +377,7 @@ func followBranch(files map[string][]byte, branch, head string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		files[fmt.Sprintf("%s/%s/%s", RequestsDir, r.ID, requestName)] = raw
+		files[fmt.Sprintf("%s/%s/%s", ChangesDir, r.ID, changeName)] = raw
 		updated++
 	}
 	return updated, nil
@@ -394,7 +394,7 @@ func ApproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead strin
 		return nil, fmt.Errorf("requests: %q is not an account name", principal)
 	}
 	var out *Request
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -447,7 +447,7 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 		return nil, fmt.Errorf("requests: state must be open or closed")
 	}
 	var out *Request
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -458,7 +458,7 @@ func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 		if err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s %s", id, state), actor)
@@ -496,7 +496,7 @@ func MarkMerged(g *git.Repo, id, landedBase, landedHead, reviewedHead, actor str
 		out    *Request
 		closed []string
 	)
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -524,7 +524,7 @@ func MarkMerged(g *git.Repo, id, landedBase, landedHead, reviewedHead, actor str
 		if err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		// The issues this request promised to close are closed in the same commit as
 		// the mark, so the merge and the closure cannot be separated by a crash. An
 		// issue that is already closed, or that is no longer there, is left alone: the
@@ -761,7 +761,7 @@ func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*R
 		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
 	}
 	var out *Request
-	base := fmt.Sprintf("%s/%s/", RequestsDir, id)
+	base := fmt.Sprintf("%s/%s/", ChangesDir, id)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, id)
 		if err != nil {
@@ -785,7 +785,7 @@ func SetRequestCloses(g *git.Repo, id string, closes []string, actor string) (*R
 		if err != nil {
 			return err
 		}
-		files[base+requestName] = raw
+		files[base+changeName] = raw
 		out = r
 		return nil
 	}, fmt.Sprintf("request: %s closes %d issue(s)", id, len(closes)), actor)

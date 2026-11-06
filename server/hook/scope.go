@@ -29,10 +29,10 @@ import (
 // credential reads as absent: the row is swept later, and the refusal it produces is
 // the same one an unknown key gives.
 // isRequestFile reports whether a path is a change request's own file. It is spelled
-// out here rather than assumed from a prefix so a future file beside request.md is
+// out here rather than assumed from a prefix so a future file beside change.md is
 // not silently treated as one.
 func isRequestFile(path string) bool {
-	return strings.HasPrefix(path, metadata.RequestsDir+"/") && strings.HasSuffix(path, "/request.md")
+	return strings.HasPrefix(path, metadata.ChangesDir+"/") && strings.HasSuffix(path, "/change.md")
 }
 
 func lookupRunCredential(cfg Config, fingerprint string) (*runs.RunCredential, error) {

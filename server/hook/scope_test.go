@@ -543,7 +543,7 @@ func TestAMaintainerCannotApproveItsOwnChange(t *testing.T) {
 	}
 	// The metadata writer refuses self-approval too, so this is written by hand: the
 	// hook is the boundary for a push that did not come from the CLI.
-	path := metadata.RequestsDir + "/" + req.ID + "/approvals/writer.md"
+	path := metadata.ChangesDir + "/" + req.ID + "/approvals/writer.md"
 	raw := []byte("---\nbase: main\nhead: " + s.head + "\ncreated: " +
 		time.Now().UTC().Format(time.RFC3339) + "\n---\n")
 	code, out := s.pushAs("writer", "", func() {

@@ -41,10 +41,10 @@ const (
 func TestParseReadsTheDiscussion(t *testing.T) {
 	t.Parallel()
 	list, err := ParseRequests(map[string]string{
-		RequestsDir + "/" + reqIDA + "/request.md":                             requestBody(headSHA),
-		RequestsDir + "/" + reqIDA + "/comments/" + reqIDB + ".md":             "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nOne question.\n",
-		RequestsDir + "/" + reqIDA + "/approvals/wilbur.md":                    "---\nbase: main\nhead: " + headSHA + "\ncreated: 2026-10-22T23:10:00Z\n---\n",
-		RequestsDir + "/" + reqIDA + "/comments/01M5JR2JK29KKMAA1T9MDNTRBZ.md": "---\nauthor: keenan\ncreated: 2026-10-22T23:05:00Z\n---\nEarlier.\n",
+		ChangesDir + "/" + reqIDA + "/change.md":                              requestBody(headSHA),
+		ChangesDir + "/" + reqIDA + "/comments/" + reqIDB + ".md":             "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nOne question.\n",
+		ChangesDir + "/" + reqIDA + "/approvals/wilbur.md":                    "---\nbase: main\nhead: " + headSHA + "\ncreated: 2026-10-22T23:10:00Z\n---\n",
+		ChangesDir + "/" + reqIDA + "/comments/01M5JR2JK29KKMAA1T9MDNTRBZ.md": "---\nauthor: keenan\ncreated: 2026-10-22T23:05:00Z\n---\nEarlier.\n",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -79,8 +79,8 @@ func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := ParseRequests(map[string]string{
-			RequestsDir + "/" + reqIDA + "/request.md":                 requestBody(headSHA),
-			RequestsDir + "/" + reqIDA + "/comments/" + reqIDB + ".md": c.body,
+			ChangesDir + "/" + reqIDA + "/change.md":                  requestBody(headSHA),
+			ChangesDir + "/" + reqIDA + "/comments/" + reqIDB + ".md": c.body,
 		})
 		ve, ok := err.(*ValidationError)
 		if !ok {
@@ -99,15 +99,15 @@ func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
 func TestUnknownFileInARequestIsRefused(t *testing.T) {
 	t.Parallel()
 	_, err := ParseRequests(map[string]string{
-		RequestsDir + "/" + reqIDA + "/request.md": requestBody(headSHA),
-		RequestsDir + "/" + reqIDA + "/review.md":  "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nnote\n",
+		ChangesDir + "/" + reqIDA + "/change.md": requestBody(headSHA),
+		ChangesDir + "/" + reqIDA + "/review.md": "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nnote\n",
 	})
 	ve, ok := err.(*ValidationError)
 	if !ok {
 		t.Fatalf("accepted: %v", err)
 	}
 	joined := strings.Join(ve.Problems, "; ")
-	for _, want := range []string{"review.md", "request.md", "approvals/", "comments/"} {
+	for _, want := range []string{"review.md", "change.md", "approvals/", "comments/"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("refusal does not mention %q: %v", want, ve.Problems)
 		}
@@ -117,15 +117,15 @@ func TestUnknownFileInARequestIsRefused(t *testing.T) {
 func TestCommentPaths(t *testing.T) {
 	t.Parallel()
 	path := RequestCommentPath(reqIDA, reqIDB)
-	if path != "requests/"+reqIDA+"/comments/"+reqIDB+".md" {
+	if path != "changes/"+reqIDA+"/comments/"+reqIDB+".md" {
 		t.Fatalf("path = %q", path)
 	}
 	if !IsRequestCommentPath(path) {
 		t.Fatal("a comment path was not recognised")
 	}
 	for _, other := range []string{
-		"requests/" + reqIDA + "/request.md",
-		"requests/" + reqIDA + "/approvals/" + reqIDB + ".md",
+		"changes/" + reqIDA + "/change.md",
+		"changes/" + reqIDA + "/approvals/" + reqIDB + ".md",
 		"issues/" + reqIDA + "/comments/" + reqIDB + ".md",
 	} {
 		if IsRequestCommentPath(other) {
@@ -141,9 +141,9 @@ func TestRepliesAllowAnyCommentAsParent(t *testing.T) {
 		replyID  = "01M5JR2JK29KKMAA1T9MDNTRC2"
 		deeperID = "01M5JR2JK29KKMAA1T9MDNTRC3"
 	)
-	requestPath := RequestsDir + "/" + reqIDA + "/request.md"
+	requestPath := ChangesDir + "/" + reqIDA + "/change.md"
 	commentPath := func(id string) string {
-		return RequestsDir + "/" + reqIDA + "/comments/" + id + ".md"
+		return ChangesDir + "/" + reqIDA + "/comments/" + id + ".md"
 	}
 	root := "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nRoot.\n"
 	reply := "---\nauthor: keenan\ncreated: 2026-10-22T23:01:00Z\nreply_to: " + rootID + "\n---\nReply.\n"
@@ -188,7 +188,7 @@ func TestRepliesAllowAnyCommentAsParent(t *testing.T) {
 func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
 	t.Parallel()
 	base := map[string]string{
-		RequestsDir + "/" + reqIDA + "/request.md": "",
+		ChangesDir + "/" + reqIDA + "/change.md": "",
 	}
 	merged := func(extra string) map[string]string {
 		m := map[string]string{}
@@ -240,7 +240,7 @@ func TestMergedStateNamesTheCommitThatLanded(t *testing.T) {
 		"merged_base": "merged_base: " + sideSHA + "\n",
 	} {
 		pending := map[string]string{
-			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+			ChangesDir + "/" + reqIDA + "/change.md": "---\n" +
 				`title: "Land the retry"` + "\n" +
 				"state: open\n" +
 				"author: keenan\n" +
@@ -265,7 +265,7 @@ func TestHeadRefIsAHeadingNotAnApproval(t *testing.T) {
 	t.Parallel()
 	body := func(extra string) map[string]string {
 		return map[string]string{
-			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+			ChangesDir + "/" + reqIDA + "/change.md": "---\n" +
 				`title: "Land the retry"` + "\n" +
 				"state: open\n" +
 				"author: keenan\n" +
@@ -292,7 +292,7 @@ func TestHeadRefIsAHeadingNotAnApproval(t *testing.T) {
 		}
 	}
 	noHead := map[string]string{
-		RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+		ChangesDir + "/" + reqIDA + "/change.md": "---\n" +
 			`title: "Land the retry"` + "\n" +
 			"state: open\n" +
 			"author: keenan\n" +
@@ -316,7 +316,7 @@ func TestHeadRefIsAHeadingNotAnApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := ParseRequests(map[string]string{RequestsDir + "/" + req.ID + "/request.md": string(raw)})
+	again, err := ParseRequests(map[string]string{ChangesDir + "/" + req.ID + "/change.md": string(raw)})
 	if err != nil {
 		t.Fatalf("the writer produced a request the reader refuses: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestClosesIsAFullIdList(t *testing.T) {
 	t.Parallel()
 	body := func(closes string) map[string]string {
 		return map[string]string{
-			RequestsDir + "/" + reqIDA + "/request.md": "---\n" +
+			ChangesDir + "/" + reqIDA + "/change.md": "---\n" +
 				`title: "Land the retry"` + "\n" +
 				"state: open\n" +
 				"author: keenan\n" +

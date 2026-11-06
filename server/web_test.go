@@ -85,7 +85,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "why this change\n"),
+		"changes/" + reqID + "/change.md": requestFile("main", head, "keenan", "why this change\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + reqID + "/request.md": requestFile("main", head, "keenan", "why this change\n"),
+		"changes/" + reqID + "/change.md": requestFile("main", head, "keenan", "why this change\n"),
 	}, "request"); err != nil {
 		t.Fatalf("request push: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 	// The landing names where the branch started from, in the same commit that says
 	// it landed.
 	record, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"show", "refs/heads/vole:requests/"+reqID+"/request.md")
+		"show", "refs/heads/vole:changes/"+reqID+"/change.md")
 	if err != nil {
 		t.Fatalf("read the record: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 		t.Fatalf("change new: %v\n%s", err, errs)
 	}
 	id := strings.Fields(out)[0]
-	recordPath := "refs/heads/vole:requests/" + id + "/request.md"
+	recordPath := "refs/heads/vole:changes/" + id + "/change.md"
 	record, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "show", recordPath)
 	if err != nil {
 		t.Fatalf("read the request: %v", err)
@@ -281,7 +281,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 		t.Fatalf("the fixup did not create a new tip")
 	}
 	record, _, err = runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"show", "refs/heads/vole:requests/"+id+"/request.md")
+		"show", "refs/heads/vole:changes/"+id+"/change.md")
 	if err != nil {
 		t.Fatalf("read the followed request: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	}
 	commitID := strings.Fields(out)[0]
 	record, _, err = runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"show", "refs/heads/vole:requests/"+commitID+"/request.md")
+		"show", "refs/heads/vole:changes/"+commitID+"/change.md")
 	if err != nil {
 		t.Fatalf("read the commit request: %v", err)
 	}
@@ -504,8 +504,8 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 	)
 	meta := f.newMetaRepo(t)
 	if err := meta.apply(map[string]string{
-		"requests/" + openID + "/request.md":   requestFileTitled("Still open", "main", head, "keenan", "open body\n"),
-		"requests/" + mergedID + "/request.md": requestFileTitled("Already landed", "main", head, "keenan", "merged body\n"),
+		"changes/" + openID + "/change.md":   requestFileTitled("Still open", "main", head, "keenan", "open body\n"),
+		"changes/" + mergedID + "/change.md": requestFileTitled("Already landed", "main", head, "keenan", "merged body\n"),
 	}, "requests"); err != nil {
 		t.Fatalf("requests push: %v", err)
 	}

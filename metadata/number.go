@@ -41,7 +41,7 @@ var (
 	// entity, not every file under it: a comment added to an existing issue in the
 	// same commit must not take a number, and an approval never held one.
 	numberIssuePathRE   = regexp.MustCompile(`^issues/([0-9A-HJKMNP-TV-Z]{26})/issue\.md$`)
-	numberRequestPathRE = regexp.MustCompile(`^requests/([0-9A-HJKMNP-TV-Z]{26})/request\.md$`)
+	numberRequestPathRE = regexp.MustCompile("^" + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/change\.md$`)
 	numberRE            = regexp.MustCompile(`^[0-9]{1,9}$`)
 )
 
@@ -77,7 +77,7 @@ func LoadNumbersAt(g *git.Repo, commit string) (*Numbers, error) {
 	if commit == "" {
 		return newNumbers(), nil
 	}
-	groups, err := g.AddedPathsPerCommit(commit, IssuesDir, RequestsDir)
+	groups, err := g.AddedPathsPerCommit(commit, IssuesDir, ChangesDir)
 	if err != nil {
 		return nil, err
 	}

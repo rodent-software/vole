@@ -16,7 +16,7 @@ import (
 func requestRecord(t *testing.T, f *fixture, id string) string {
 	t.Helper()
 	raw, _, err := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
-		"show", "refs/heads/vole:requests/"+id+"/request.md")
+		"show", "refs/heads/vole:changes/"+id+"/change.md")
 	if err != nil {
 		t.Fatalf("read request %s: %v\n%s", id, err, raw)
 	}

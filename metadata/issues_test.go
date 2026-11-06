@@ -263,7 +263,7 @@ func TestAnchorMustBeWhole(t *testing.T) {
 		{"escaping path", "author: keenan\ncreated: 2026-10-23T09:00:00Z\npath: ../secret\nside: new\nline: 4\nblob: " + blob + "\n"},
 	}
 	for _, c := range cases {
-		_, prob := ParseComment(idB, "---\n"+c.head+"---\nbody\n", "requests/"+idA+"/comments/"+idB+".md")
+		_, prob := ParseComment(idB, "---\n"+c.head+"---\nbody\n", "changes/"+idA+"/comments/"+idB+".md")
 		if prob == "" {
 			t.Fatalf("%s was accepted", c.name)
 		}
@@ -310,7 +310,7 @@ func TestCommentPathMatchesTheReader(t *testing.T) {
 	if IsIssueCommentPath("issues/" + idA + "/issue.md") {
 		t.Fatal("an issue file was mistaken for a comment")
 	}
-	if IsIssueCommentPath("requests/" + idA + "/request.md") {
+	if IsIssueCommentPath("changes/" + idA + "/change.md") {
 		t.Fatal("a request file was mistaken for a comment")
 	}
 }

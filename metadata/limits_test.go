@@ -70,7 +70,7 @@ func TestLoadRequestsRefusesAnOversizedFile(t *testing.T) {
 	t.Parallel()
 	g := limitsRepo(t)
 	huge := strings.Repeat("x", MaxFileBytes+1)
-	putIssueFile(t, g, RequestsDir+"/01M5JR2JK29KKMAA1T9MDNTPBZ/request.md",
+	putIssueFile(t, g, ChangesDir+"/01M5JR2JK29KKMAA1T9MDNTPBZ/change.md",
 		[]byte("---\nid: 01M5JR2JK29KKMAA1T9MDNTPBZ\ntitle: huge\nauthor: keenan\nbase: main\nhead: "+
 			strings.Repeat("a", 40)+"\ncreated: 2026-10-27T12:00:00Z\n---\n\n"+huge))
 
@@ -148,14 +148,14 @@ func TestLoadRequestsReadsEveryFile(t *testing.T) {
 	}
 	files := map[string][]byte{}
 	for i := 0; i < n; i++ {
-		// Odd and even requests share a body, so their request.md files are the
+		// Odd and even requests share a body, so their change.md files are the
 		// same object under different paths.
 		body := requestBody(headSHA)
 		if i%2 == 1 {
 			body = requestBody(sideSHA)
 		}
-		files[RequestsDir+"/"+id(i)+"/request.md"] = []byte(body)
-		files[RequestsDir+"/"+id(i)+"/comments/"+id(i+n)+".md"] = []byte(
+		files[ChangesDir+"/"+id(i)+"/change.md"] = []byte(body)
+		files[ChangesDir+"/"+id(i)+"/comments/"+id(i+n)+".md"] = []byte(
 			"---\nauthor: keenan\ncreated: 2026-10-22T22:00:00Z\n---\n\ncomment " + string('a'+rune(i)) + "\n")
 	}
 	if _, err := git.CommitFiles(g, Ref, func(f map[string][]byte) error {

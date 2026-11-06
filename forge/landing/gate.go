@@ -156,7 +156,7 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	if m == nil {
 		return nil, fmt.Sprintf(
 			"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
-				"Add requests/<ulid>/request.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
+				"Add changes/<ulid>/change.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
 			g.Ref(branch), g.Actor, required, format.SHA(newTip), branch, format.SHA(newTip)), nil
 	}
 	return m, "", nil

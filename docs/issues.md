@@ -142,7 +142,7 @@ vole issue new --title "the docs page is blank" \
 
 ## Rules
 
-- Issues and comments live under `issues/` and `requests/` on the `vole` branch.
+- Issues and comments live under `issues/` and `changes/` on the `vole` branch.
   Other paths are rejected. Releases have their own paths, written by Vole. CI
   records are not stored on the branch; they live in `data/runs.db`.
 - History on the `vole` branch must be linear. Merge commits are not allowed.

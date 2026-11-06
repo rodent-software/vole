@@ -20,7 +20,7 @@ func TestRankAdditionsNumbersBothKinds(t *testing.T) {
 	t.Parallel()
 	n := RankAdditions([][]string{
 		{"issues/" + numIssueA + "/issue.md"},
-		{"requests/" + numRequestA + "/request.md"},
+		{"changes/" + numRequestA + "/change.md"},
 		{"issues/" + numIssueB + "/issue.md"},
 	})
 	for want, id := range map[int]string{1: numIssueA, 2: numRequestA, 3: numIssueB} {
@@ -46,7 +46,7 @@ func TestRankAdditionsNumbersBothKinds(t *testing.T) {
 func TestRankAdditionsOrdersABatchByULID(t *testing.T) {
 	t.Parallel()
 	batch := []string{
-		"requests/" + numRequestB + "/request.md",
+		"changes/" + numRequestB + "/change.md",
 		"issues/" + numIssueC + "/issue.md",
 		"issues/" + numIssueA + "/issue.md",
 	}
@@ -67,7 +67,7 @@ func TestRankAdditionsIgnoresNonCreationPaths(t *testing.T) {
 		{"issues/" + numIssueA + "/issue.md"},
 		{
 			"issues/" + numIssueA + "/comments/" + numIssueB + ".md",
-			"requests/" + numRequestA + "/approvals/keenan.md",
+			"changes/" + numRequestA + "/approvals/keenan.md",
 			"runs/" + numIssueC + "/1/record.md",
 		},
 		{"issues/" + numIssueA + "/issue.md"}, // an edit is not an addition, but a bug would look like one
@@ -184,7 +184,7 @@ func TestLoadNumbersFollowsHistory(t *testing.T) {
 
 	// Deleting the middle entity leaves its number spent.
 	if _, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		delete(files, "requests/"+req.ID+"/request.md")
+		delete(files, "changes/"+req.ID+"/change.md")
 		return nil
 	}, "delete a request", "keenan"); err != nil {
 		t.Fatal(err)

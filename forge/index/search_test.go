@@ -197,7 +197,7 @@ func TestSearchForgetsDeletedCommentsAndEntities(t *testing.T) {
 	if _, err := metadata.DeleteIssueComment(g, iss.ID, comment.ID, "wilbur"); err != nil {
 		t.Fatal(err)
 	}
-	prefix := metadata.RequestsDir + "/" + gone.ID + "/"
+	prefix := metadata.ChangesDir + "/" + gone.ID + "/"
 	if _, err := git.CommitFiles(g, metadata.Ref, func(files map[string][]byte) error {
 		for path := range files {
 			if strings.HasPrefix(path, prefix) {

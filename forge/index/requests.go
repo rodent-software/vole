@@ -137,7 +137,7 @@ func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 // belong to, keeping the newest commit time per request. rev may be a commit
 // range, so an incremental refresh only reads the commits it has not applied.
 func requestTouchTimes(g *git.Repo, rev string) (map[string]int64, error) {
-	touched, err := g.TouchTimes(rev, metadata.RequestsDir)
+	touched, err := g.TouchTimes(rev, metadata.ChangesDir)
 	if err != nil {
 		return nil, err
 	}
