@@ -1,11 +1,15 @@
 ---
 title: "Run several jobs at once with --jobs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 18c559ea0010dc22db13c889afda4fe9af3c15d7
 head_ref: runner-jobs
 created: 2026-11-06T22:17:09Z
+merged_base: 91b47a22c7aa1c4a1c8102b97c3707fdf2926831
+merged_head: 18c559ea0010dc22db13c889afda4fe9af3c15d7
+merged_by: keenan
+merged_at: 2026-11-06T22:25:03Z
 ---
 ## What
 
