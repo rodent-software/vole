@@ -1,0 +1,93 @@
+# Deploying Vole to a server
+
+Vole is one binary, one configuration file, and one directory of state. It needs
+no database server, no cache, and no object store, so "deploying" means: get one
+small machine, install the package, say what address people will reach it on, and
+start it.
+
+These pages do that for you. Pick the way that matches the machine you have:
+
+| If you have… | Start here |
+|---|---|
+| A Hetzner Cloud account | [Hetzner Cloud](hetzner.md) |
+| A DigitalOcean account | [DigitalOcean](digitalocean.md) |
+| An AWS account | [AWS](aws.md) |
+| Any Ubuntu or Debian machine, or a VPS provider not listed above | [Any server](vps.md) |
+| A container host | [Docker](docker.md) |
+
+The three cloud guides use Terraform to create the machine, its firewall, its
+address, and — if the DNS lives with that cloud — the name that points at it. All
+of them use the same first-boot script to turn a fresh machine into an instance,
+so the result is the same wherever it runs.
+
+## What you need
+
+- **A DNS name** you can point at the machine, such as `forge.example.com`.
+  Vole puts this in `public_url`, and browsers bind a passkey to that address, so
+  pick the name you intend to keep.
+- **An SSH key.** It becomes the first account, and it is how you push. Any key
+  you already use with another forge works.
+- **A package file.** Vole is distributed as a `.deb` (and `.rpm`) attached to a
+  release. Copy the URL of the file for your machine's architecture: recent
+  releases are `…/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
+  `arm64` instead of `amd64`.
+
+## What happens on first boot
+
+The machine installs the package, writes a configuration that answers on your
+name, creates the first account as an instance admin, and starts the service.
+That takes about two minutes.
+
+Vole then obtains its own TLS certificate, so there is no proxy to configure. The
+certificate is requested the first time a browser arrives on the name, so the
+first visit after DNS starts answering can take a few seconds; if it fails, wait a
+minute and reload.
+
+When it is up:
+
+- `https://forge.example.com` is the forge.
+- `ssh://git@forge.example.com:2222/` is where repositories are cloned from.
+- The account you created is an instance admin. It has no passkey yet, so the
+  browser cannot sign it in until you issue one. From your laptop:
+
+  ```sh
+  vole admin --remote ssh://git@forge.example.com:2222 account invite admin
+  ```
+
+  Keep that link private: it is the one thing that grants browser access.
+
+Your own shell access to the machine is on port 22 and stays useful for upgrades
+and backups. Vole's Git over SSH is on port 2222 and is a separate listener.
+
+## Backups are still your job
+
+A cloud's daily snapshot is the fastest way to get a machine back after a bad
+upgrade, and it is not a backup of the instance. Two of Vole's files must be kept
+apart from any copy of the data directory: the SSH host key that people's clients
+pin, and `secrets.key`, which unseals repository secrets. A copy that holds both
+the data and that key is a copy of plaintext.
+
+The procedure that covers this is short, and worth running once before you trust
+it:
+
+- [Operations § Back up an instance](../operations.md#back-up-an-instance)
+- [Operations § Restore an instance](../operations.md#restore-an-instance)
+
+## Upgrading
+
+These guides run once, at first boot. They are not configuration management:
+`terraform apply` again does not upgrade Vole, deliberately, because a machine
+holding a team's repositories should not be replaced by a plan.
+
+To upgrade, install the new package on the machine:
+
+- [Packages § Upgrading](../packaging.md#upgrading)
+
+`users.db` is migrated in place the first time a newer binary reads it, and that
+migration cannot be undone, so take a backup first.
+
+## The files behind these guides
+
+Everything the guides use lives under [`deploy/`](../../deploy/README.md) in this
+repository: the first-boot script, the Terraform configurations, and the
+container files. Read them before you run them; they are short.

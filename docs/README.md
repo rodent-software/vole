@@ -33,6 +33,7 @@ After that, pick the page that matches what you want to do.
 
 | Page | What it helps you do |
 |---|---|
+| [Deploying](deploy/README.md) | Put an instance on a server, with cloud-init, Terraform, or a container |
 | [Configuration](configuration.md) | Change addresses, limits, and site settings |
 | [Accounts and access](accounts-and-access.md) | Add accounts, manage SSH keys, and set permissions |
 | [Operations](operations.md) | Back up, recover, and clean up an instance |

@@ -12,6 +12,12 @@ dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, Rocky
 There is no apt or dnf repository and no signature on these files yet. Each release
 page also carries `SHA256SUMS`; compare it before installing.
 
+To have a fresh cloud machine install and configure the package for you, use the
+[deployment guides](deploy/README.md). They need the URL of the file above, which
+is how a `.deb` from a release page is named:
+`.../r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb`, or `arm64` for an
+`arm64` machine.
+
 Both packages depend on `git` and the system SQLite library: `libsqlite3-0` on
 Debian and Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky. Vole links SQLite
 dynamically, so the library must be present where the binary runs; the package

@@ -80,6 +80,7 @@ never confirms that it is there.
 | If you want to… | Start here |
 |---|---|
 | Set up your first repository | [Getting started](docs/getting-started.md) |
+| Put an instance on a server | [Deploying](docs/deploy/README.md) |
 | Change bind addresses, limits, or proxy settings | [Configuration](docs/configuration.md) |
 | Add accounts and choose what they can do | [Accounts and access](docs/accounts-and-access.md) |
 | Keep issues with the code | [Issues](docs/issues.md) |
