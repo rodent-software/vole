@@ -1,11 +1,15 @@
 ---
 title: "Hold a job's cache namespace while the job runs"
-state: open
+state: merged
 author: keenan
 base: main
 head: a29ce1f76aaf7ebc4b24afad36c56a0f7f01254e
 head_ref: runner-cache-locks
 created: 2026-11-06T22:01:02Z
+merged_base: ef0b1b3e6f736bd8acdeb706a91d6293db0c53b8
+merged_head: 91b47a22c7aa1c4a1c8102b97c3707fdf2926831
+merged_by: keenan
+merged_at: 2026-11-06T22:11:12Z
 ---
 ## What
 
