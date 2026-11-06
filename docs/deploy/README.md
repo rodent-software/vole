@@ -5,20 +5,17 @@ no database server, no cache, and no object store, so "deploying" means: get one
 small machine, install the package, say what address people will reach it on, and
 start it.
 
-These pages do that for you. Pick the way that matches the machine you have:
+These pages do that for you. The machine configures itself on its first boot from
+a file you paste into the provider's console — no Terraform, no API token, and
+nothing to install on your own computer except the shell you already have.
 
 | If you have… | Start here |
 |---|---|
 | A Hetzner Cloud account | [Hetzner Cloud](hetzner.md) |
 | A DigitalOcean account | [DigitalOcean](digitalocean.md) |
 | An AWS account | [AWS](aws.md) |
-| Any Ubuntu or Debian machine, or a VPS provider not listed above | [Any server](vps.md) |
+| Any other Ubuntu or Debian machine | [Any server](vps.md) |
 | A container host | [Docker](docker.md) |
-
-The three cloud guides use Terraform to create the machine, its firewall, its
-address, and — if the DNS lives with that cloud — the name that points at it. All
-of them use the same first-boot script to turn a fresh machine into an instance,
-so the result is the same wherever it runs.
 
 ## What you need
 
@@ -59,13 +56,27 @@ When it is up:
 Your own shell access to the machine is on port 22 and stays useful for upgrades
 and backups. Vole's Git over SSH is on port 2222 and is a separate listener.
 
+## First boot happens once
+
+The file you paste configures the machine when it is created and then never
+again. Editing it afterwards changes nothing — that is how cloud-init works, not a
+limitation of these pages.
+
+To change something later, edit the instance's configuration and restart it:
+
+```sh
+sudo -e /etc/vole/vole.toml
+sudo systemctl restart vole
+```
+
+To change something the first boot did — the account name, the TLS arrangement —
+create a new machine. That is cheap; the repositories come with a clone.
+
 ## CI is a second machine
 
 These guides create the forge. A runner — the machine that leases jobs and runs
 them in containers — is a separate decision and a separate machine, because it
-executes repository code and can read every secret a job declares. Each Terraform
-configuration takes `-var runner=true` to create one, and it needs one more step
-per repository before it takes work.
+executes repository code and can read every secret a job declares.
 
 - [CI runners](runner.md) — creating one, registering it, and allowing it on a
   repository
@@ -86,11 +97,8 @@ it:
 
 ## Upgrading
 
-These guides run once, at first boot. They are not configuration management:
-`terraform apply` again does not upgrade Vole, deliberately, because a machine
-holding a team's repositories should not be replaced by a plan.
-
-To upgrade, install the new package on the machine:
+The first boot is not configuration management. Upgrades are a package install on
+the machine:
 
 - [Packages § Upgrading](../packaging.md#upgrading)
 
@@ -100,5 +108,5 @@ migration cannot be undone, so take a backup first.
 ## The files behind these guides
 
 Everything the guides use lives under [`deploy/`](../../deploy/README.md) in this
-repository: the first-boot script, the Terraform configurations, and the
-container files. Read them before you run them; they are short.
+repository: the first-boot file, the renderer that fills it in, and the container
+files. Read them before you run them; they are short.

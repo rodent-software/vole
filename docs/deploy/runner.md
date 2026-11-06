@@ -1,59 +1,41 @@
 # CI runners
 
 A runner is a machine that leases jobs from your instance over SSH, runs each job
-in a container, and reports the result. Vole does not build on the forge's own
-server: the machine that runs repository code is a machine you chose, with the OCI
-runtime you installed on it.
+in a container, and reports the result. It is a second machine, never the forge's
+own: it executes repository code and can read every secret its jobs declare, so it
+should not share a disk with the account database and the SSH host key.
 
-The [deployment guides](README.md) can create one for you, or you can set one up
-on a machine you already have. Either way there is one step only an admin can do,
-and it is per repository.
+Give it its own machine the same way you created the forge — a rendered first-boot
+file pasted into the console — or set one up on a machine you already have. Either
+way there is one step only an admin can do, and it is per repository.
 
-## Let the deployment create one
+## Create a runner machine
 
-Each Terraform configuration takes `-var runner=true` and creates a second machine
-next to the forge: rootless Podman, an unprivileged `ci-runner` account, a pinned
-host key, and `vole-runner.service` enabled and waiting for work.
+Create a server the way the [Hetzner](hetzner.md), [DigitalOcean](digitalocean.md),
+or [AWS](aws.md) guide describes, with three differences: the runner's file instead
+of the forge's, no inbound ports except 22, and a disk sized for container images.
 
 ```sh
-cd deploy/terraform/hetzner
-terraform apply \
-  -var domain=forge.example.com \
-  -var runner=true \
-  -var "admin_ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)" \
-  -var vole_package_url=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
-
-terraform output runner_setup
+cd deploy/cloud-init
+FORGE_HOST=forge.example.com \
+VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+  ./render.sh runner > runner-user-data.yaml
 ```
 
-`runner_setup` prints the commands in the next section, filled in with the
-addresses this apply created.
+`render.sh runner` also reads `RUNNER_LABEL_NAMES` (default `linux`),
+`RUNNER_NETWORK` (default `bridge`), `RUNNER_RUNTIME` (default `podman`), and
+`RUNNER_HOSTNAME`. The file installs the package, creates an unprivileged
+`ci-runner` account with the subordinate ids rootless Podman needs, generates the
+runner's key, pins the instance's host key once, and enables `vole-runner.service`.
 
-| Setting | Default | What it does |
-|---|---|---|
-| `runner` | `false` | Create the second machine |
-| `runner_type` | same size as the forge | Server type or droplet size. Builds want memory; raise this before the forge's own |
-| `runner_labels` | `["linux"]` | What this machine advertises. A job with `runs-on` only comes to a runner carrying every label it asks for |
-| `runner_network` | `bridge` | Whether a job that asks for a network gets one. A job that fetches dependencies needs this; `none` means such a job waits for another runner instead |
-| `runner_disk_gb` | `40` | AWS only. Container images and caches fill this, not the repositories |
-
-The runner is not backed up. Its checkouts and caches are copies of what the
-repositories already have, and everything it produces is stored by the instance.
+If you would rather do it by hand on a machine that already exists, the steps are
+below.
 
 ## On a machine you already have
 
 A runner needs an OCI runtime — rootless Podman is preferred, because membership
 in the Docker group is effectively root on the host — and it needs to reach the
 instance's SSH port.
-
-```sh
-# Render the runner's first-boot file, then paste it into the provider's user
-# data field, or read it first and run the steps by hand.
-cd deploy/cloud-init
-FORGE_HOST=forge.example.com \
-VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
-  ./render.sh runner > runner-user-data.yaml
-```
 
 On a machine you configure yourself, the package carries the unit, so it is three
 steps: install it, set up the account the runtime needs, and fill in the

@@ -109,7 +109,8 @@ point it at the instance:
 vole runner --remote ssh://git@forge.example.com:2222 --container-runtime podman
 ```
 
-See [Runners](../runner.md).
+See [CI runners](runner.md) for the machine setup, and [Runners](../runner.md) for
+every option.
 
 ## Where the data is, and how to get it out
 

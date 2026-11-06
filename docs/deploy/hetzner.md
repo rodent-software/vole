@@ -1,100 +1,128 @@
 # Vole on Hetzner Cloud
 
-This creates one server, a firewall, and an SSH key, then turns the machine into
-a Vole instance on first boot. It takes about three minutes and costs about the
-price of a small server.
+One server, configured on its first boot by a file you paste into the console. No
+API token, nothing to install locally: a rendered file, a server, a firewall, and
+one DNS record.
 
 ## What you need
 
-- A Hetzner Cloud project and an API token for it, with read and write access.
-  Put it in `HCLOUD_TOKEN`.
-- A DNS name, such as `forge.example.com`. Either point it at the server address
-  the plan prints, or let Terraform create the record if the domain's DNS is a
-  zone in the same Hetzner project.
-- Your SSH public key, and the URL of a Vole `.deb` for `amd64` (or `arm64` on a
-  CAX server type).
+- A Hetzner Cloud account and a project.
+- A DNS name, such as `forge.example.com`.
+- Your SSH public key.
+- The URL of a Vole `.deb` for `amd64` (or `arm64` on a CAX server type).
 
-## Deploy
+## Render the first-boot file
 
-From a clone of the Vole repository:
+From a clone of the Vole repository, on your own computer:
 
 ```sh
-export HCLOUD_TOKEN=...            # your project token
-cd deploy/terraform/hetzner
-terraform init
+cd deploy/cloud-init
 
-terraform apply \
-  -var domain=forge.example.com \
-  -var "admin_ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)" \
-  -var vole_package_url=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
+HOSTNAME=forge.example.com \
+ADMIN_ACCOUNT=admin \
+ADMIN_EMAIL=you@example.com \
+ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
+VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+  ./render.sh > user-data.yaml
 ```
 
-Type `yes` when it asks. Then, until DNS answers on the server's address, the
-certificate cannot be issued; point `forge.example.com` at the `public_ipv4`
-output (or pass `-var create_dns=true -var dns_zone=example.com` to have
-Terraform do it).
+Open `user-data.yaml` before you paste it. It is the whole setup, and it is the
+last chance to notice a wrong account name: names are permanent.
 
-## What you get
+## Create the server
 
-```text
-web_url       = "https://forge.example.com"
-git_remote    = "ssh://git@forge.example.com:2222/"
-public_ipv4   = "203.0.113.10"
-admin_account = "admin"
-server_login  = "ssh root@203.0.113.10"
-```
+In the Hetzner console, **Add Server**:
 
-Open `web_url` after DNS resolves. The account named by `admin_account` is an
-instance admin and has no passkey yet; issue one from your laptop:
+| Field | What to choose |
+|---|---|
+| Location | wherever your team is |
+| Image | Ubuntu 24.04 (Debian 13 works too) |
+| Type | CX22 — 2 vCPU, 4 GB, 40 GB. Raise it if you expect big pushes or LFS |
+| Networking | public IPv4 |
+| SSH key | yours, the same one you put in the file |
+| Backups | on. It is a snapshot, not a backup of the instance — see [Backups](README.md#backups-are-still-your-job) |
+| **Cloud config** | paste the contents of `user-data.yaml` |
+
+Before or after creating it, add a **Firewall** in the same project and apply it to
+the server. Hetzner leaves a new server open if you do not:
+
+| Direction | Protocol | Port | Source |
+|---|---|---|---|
+| in | tcp | 22 | your team's addresses, for shell access |
+| in | tcp | 2222 | your team's addresses. This is Git over SSH, the write transport |
+| in | tcp | 80 | anywhere, for the certificate challenge |
+| in | tcp | 443 | anywhere |
+| out | any | any | anywhere, so the server can fetch its package and certificate |
+
+Restricting 2222 to your team is the cheapest way to keep the write side private.
+If you leave it open, Vole still authenticates every connection by key.
+
+## Point the name at it
+
+Create an `A` record for `forge.example.com` pointing at the server's IPv4
+address. Vole cannot obtain a certificate for a name that does not resolve to it
+yet, and it retries, so a record created a few minutes after the server is fine.
+
+## Check it works
+
+Open `https://forge.example.com`. The first request may take a few seconds while
+the certificate is issued; if it fails, wait a minute and reload.
+
+Issue a passkey for the admin account from your laptop:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 account invite admin
 ```
 
+Then create a repository, and clone it:
+
+```sh
+vole admin --remote ssh://git@forge.example.com:2222 repo create demo --owner admin
+vole admin --remote ssh://git@forge.example.com:2222 acl set-default-role demo read
+git clone ssh://git@forge.example.com:2222/demo.git
+```
+
+## Adding a CI runner
+
+Create a second server the same way, but give it the runner's file:
+
+```sh
+./render.sh runner > runner-user-data.yaml    # FORGE_HOST=forge.example.com and VOLE_PACKAGE_URL
+```
+
+It needs no inbound ports except 22. It needs one more step per repository before
+it takes work; see [CI runners](runner.md).
+
 ## The settings worth changing
 
-Everything else has a working default. Pass these with `-var` or in a
-`terraform.tfvars` file beside `main.tf`.
+The values you pass to `render.sh`. Everything else has a working default.
 
-| Setting | Default | What it does |
+| Variable | Default | What it does |
 |---|---|---|
-| `ssh_admin_cidrs` | everything | Addresses that may reach port 22 (server login) and 2222 (Git over SSH). Setting this to your team's range is the cheapest way to keep the write side private |
-| `server_type` | `cx22` | 2 vCPU, 4 GB, 40 GB. `cx32` doubles the CPU and disk; `cax11` is the same size on arm64, and then the package URL must be the `arm64` one |
-| `location` | `fsn1` | Falkenstein. `nbg1` Nuremberg, `hel1` Helsinki, `ash` Ashburn, `hil` Hillsboro, `sin` Singapore |
-| `name` | `vole` | Name of the server, firewall, and SSH key in the project |
-| `enable_backups` | `true` | Daily snapshots kept for a week, for about 20% of the server price |
-| `tls_mode` | `acme` | `proxy` leaves TLS to a proxy you run instead, and serves plain HTTP on loopback |
-| `instance_name` | `Vole` | What the landing page calls this forge |
-| `runner` | `false` | Create a second machine that runs CI jobs. See [CI runners](runner.md): it needs one more step per repository before it takes work |
-| `runner_type` | `cx22` | Server type for that machine. Builds want memory, so raise this before the forge's own type |
-| `runner_labels` | `["linux"]` | What the runner advertises; a job with `runs-on` only comes to a machine carrying every label it asks for |
-| `runner_network` | `bridge` | Whether a job that asks for a network gets one. Jobs that fetch dependencies need it |
-| `protect_instance` | `true` | Refuses deletion and rebuild through the API, so `terraform destroy` needs `-var protect_instance=false` |
-
-`terraform apply` is safe to run again: it reports no changes. It does not
-upgrade Vole, and it does not touch the machine's data.
-
-With `-var runner=true`, `terraform output runner_setup` prints the commands that
-let the second machine take jobs. It needs one step per repository before it
-receives any work; see [CI runners](runner.md).
+| `HOSTNAME` | required | The name the instance answers on. It becomes `public_url`, and passkeys bind to it |
+| `ADMIN_ACCOUNT` | required | The first account, made an instance admin. Permanent |
+| `ADMIN_SSH_KEY` | required | That account's public key |
+| `VOLE_PACKAGE_URL` | required | The `.deb` for the machine's architecture |
+| `ADMIN_EMAIL` | empty | Contact address for the certificate authority |
+| `INSTANCE_NAME` | `Vole` | What the landing page calls this forge |
+| `TLS_MODE` | `acme` | `proxy` leaves TLS to a proxy you run, and serves plain HTTP on loopback |
 
 ## If something is not right
 
 - **The browser shows a certificate warning.** DNS is not answering with the
-  server's address yet, or ports 80 and 443 are not reachable. Check with
-  `dig +short forge.example.com`, then look at `journalctl -u vole | grep -i acme`
-  on the machine.
-- **The machine is up but the forge is not.** First-boot output is in
-  `/var/log/vole-first-boot.log`, and the service log is `journalctl -u vole`.
-  The usual cause is a package URL that 404s or is for the other architecture.
-- **`terraform apply` fails on credentials.** `HCLOUD_TOKEN` is unset or the token
-  is read-only.
-- **Pushing is refused.** Port 2222 has to be reachable from where you push, and
-  the key has to belong to an account. `vole whoami --remote
-  ssh://git@forge.example.com:2222` says which account your key is.
+  server's address yet, or ports 80 and 443 are blocked by the firewall. Check
+  `dig +short forge.example.com`, then `journalctl -u vole | grep -i acme`.
+- **The server is up but the forge is not.** First-boot output is in
+  `/var/log/vole-first-boot.log`; the service log is `journalctl -u vole`. The
+  usual cause is a package URL that 404s or is for the other architecture.
+- **Nothing listens on 2222.** The firewall is not applied to the server, or its
+  source addresses do not include where you are pushing from.
+- **Pushing is refused.** `vole whoami --remote ssh://git@forge.example.com:2222`
+  says which account your key is; if it is not the one you expected, the key was
+  not the one in `user-data.yaml`.
 
 ## Next
 
-- [Deploying Vole](README.md) — backups, upgrades, and what first boot does
+- [Deploying Vole](README.md) — what first boot does, backups, and upgrades
 - [Packages](../packaging.md) — the `.deb`, the unit file, and upgrades on the machine
 - [Accounts and access](../accounts-and-access.md) — the first accounts, roles, and passkeys

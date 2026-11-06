@@ -1,111 +1,138 @@
 # Vole on AWS
 
-This creates one EC2 instance, a security group, a key pair, and an elastic
-address, then turns the machine into a Vole instance on first boot. It takes
-about three minutes.
+One EC2 instance, configured on its first boot by a file you paste into the launch
+form. AWS differs from the other two guides in one way that matters: a new
+instance gets a security group that allows nothing inbound, so the security group
+is not optional here.
 
 ## What you need
 
-- Credentials for an account that may create instances, security groups, and
-  elastic addresses. The usual AWS environment variables or profile are enough;
-  no permission is needed for anything outside the instance and its address
-  unless DNS is also managed here.
-- A DNS name, such as `forge.example.com`. Either point it at the elastic address,
-  or let Terraform create the record if the name is in a Route 53 zone this
-  account holds.
-- Your SSH public key, and the URL of a Vole `.deb` for `amd64`.
+- An AWS account, and a region you are happy to keep a team's forge in.
+- A DNS name, such as `forge.example.com`.
+- An SSH key pair. The public half goes in the launch form and in the file; keep
+  the private half where you keep keys.
+- The URL of a Vole `.deb` for `amd64`.
 
-## Deploy
+## Render the first-boot file
 
-From a clone of the Vole repository:
+From a clone of the Vole repository, on your own computer:
 
 ```sh
-export AWS_PROFILE=...             # or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-cd deploy/terraform/aws
-terraform init
+cd deploy/cloud-init
 
-terraform apply \
-  -var region=eu-central-1 \
-  -var domain=forge.example.com \
-  -var "admin_ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)" \
-  -var vole_package_url=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
+HOSTNAME=forge.example.com \
+ADMIN_ACCOUNT=admin \
+ADMIN_EMAIL=you@example.com \
+ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
+VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+  ./render.sh > user-data.yaml
 ```
 
-Type `yes` when it asks. Then point `forge.example.com` at the `public_ipv4`
-output, or pass `-var create_dns=true -var dns_zone=example.com` to have Terraform
-create the record in Route 53.
+Open `user-data.yaml` before you paste it. It is the whole setup, and it is the
+last chance to notice a wrong account name: names are permanent.
 
-## What you get
+## Create the security group and the instance
 
-```text
-web_url       = "https://forge.example.com"
-git_remote    = "ssh://git@forge.example.com:2222/"
-public_ipv4   = "203.0.113.10"
-admin_account = "admin"
-server_login  = "ssh -i <private-key> ubuntu@203.0.113.10"
-```
+In the EC2 console, **Launch instance**:
 
-Open `web_url` after DNS resolves. The account named by `admin_account` is an
-instance admin and has no passkey yet; issue one from your laptop:
+| Field | What to choose |
+|---|---|
+| Name | `vole` |
+| AMI | Ubuntu Server 24.04 LTS (HVM), SSD Volume Type, published by Canonical |
+| Instance type | `t3.medium` — 2 vCPU, 4 GB. Raise it if you expect big pushes or LFS |
+| Key pair | yours — the same one you put in the file |
+| Network | the default VPC's public subnet, with **auto-assign public IPv4** enabled. Without a public address the instance cannot fetch its package |
+| Storage | 40 GiB gp3, encrypted |
+| **Advanced details → User data** | paste the contents of `user-data.yaml` |
+
+When it asks for a security group, create one with these inbound rules. Anything
+else can stay closed; the instance dials out for its package, its certificate, and
+updates:
+
+| Type | Protocol | Port | Source |
+|---|---|---|---|
+| SSH | tcp | 22 | your team's addresses, for shell access |
+| Custom TCP | tcp | 2222 | your team's addresses. This is Git over SSH, the write transport |
+| HTTP | tcp | 80 | anywhere, for the certificate challenge |
+| HTTPS | tcp | 443 | anywhere |
+
+Restricting 2222 to your team is the cheapest way to keep the write side private.
+If you leave it open, Vole still authenticates every connection by key.
+
+An Elastic IP is optional. It keeps the address after a stop and start, which
+saves one DNS edit. Both the host name in `public_url` and the SSH host key
+clients pin survive an address change, so it is convenience rather than
+correctness.
+
+## Point the name at it
+
+Create an `A` record for `forge.example.com` pointing at the instance's public IPv4
+address — in Route 53, or wherever the name lives. Vole cannot obtain a
+certificate for a name that does not resolve to it yet, and it retries, so a record
+created a few minutes after the instance is fine.
+
+## Check it works
+
+Open `https://forge.example.com`. The first request may take a few seconds while
+the certificate is issued; if it fails, wait a minute and reload.
+
+Issue a passkey for the admin account from your laptop:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 account invite admin
 ```
 
+Then create a repository, and clone it:
+
+```sh
+vole admin --remote ssh://git@forge.example.com:2222 repo create demo --owner admin
+vole admin --remote ssh://git@forge.example.com:2222 acl set-default-role demo read
+git clone ssh://git@forge.example.com:2222/demo.git
+```
+
+## Adding a CI runner
+
+Launch a second instance the same way, with a security group that allows only 22
+from your addresses, and give it the runner's file:
+
+```sh
+./render.sh runner > runner-user-data.yaml    # FORGE_HOST=forge.example.com and VOLE_PACKAGE_URL
+```
+
+It needs one more step per repository before it takes work; see
+[CI runners](runner.md).
+
 ## The settings worth changing
 
-Everything else has a working default. Pass these with `-var` or in a
-`terraform.tfvars` file beside `main.tf`.
+The values you pass to `render.sh`. Everything else has a working default.
 
-| Setting | Default | What it does |
+| Variable | Default | What it does |
 |---|---|---|
-| `ssh_admin_cidrs` | everything | Addresses that may reach port 22 (server login) and 2222 (Git over SSH). Setting this to your team's range is the cheapest way to keep the write side private. This is the one setting to change before you leave a public instance running |
-| `instance_type` | `t3.medium` | 2 vCPU, 4 GB. `t3.large` doubles the memory if builds run on this machine |
-| `disk_gb` | `40` | Root volume. Repositories, LFS objects, CI logs, and build artifacts live on it; grow it before it fills |
-| `region` | `eu-central-1` | Any region with an Ubuntu 24.04 `amd64` image, which is all of them |
-| `name` | `vole` | Name of the instance, key pair, and security group |
-| `tls_mode` | `acme` | `proxy` leaves TLS to a proxy you run instead, and serves plain HTTP on loopback |
-| `instance_name` | `Vole` | What the landing page calls this forge |
-| `runner` | `false` | Create a second machine that runs CI jobs. See [CI runners](runner.md): it needs one more step per repository before it takes work |
-| `runner_type` | `t3.medium` | Instance type for that machine. Builds want memory, so raise this before the forge's own type |
-| `runner_disk_gb` | `40` | Its root volume. Container images and caches fill this, not the repositories |
-| `runner_labels` | `["linux"]` | What the runner advertises; a job with `runs-on` only comes to a machine carrying every label it asks for |
-| `runner_network` | `bridge` | Whether a job that asks for a network gets one. Jobs that fetch dependencies need it |
-| `protect_instance` | `true` | Refuses termination through the API, so `terraform destroy` needs `-var protect_instance=false` |
-
-`terraform apply` is safe to run again: it reports no changes. It does not upgrade
-Vole, and it does not touch the machine's data.
-
-With `-var runner=true`, `terraform output runner_setup` prints the commands that
-let the second machine take jobs. It needs one step per repository before it
-receives any work; see [CI runners](runner.md).
-
-The elastic address is not decoration. An EC2 public address changes when an
-instance is stopped and started, and both the host name in `public_url` and the
-SSH host key people's Git clients pin depend on the instance keeping its
-address.
+| `HOSTNAME` | required | The name the instance answers on. It becomes `public_url`, and passkeys bind to it |
+| `ADMIN_ACCOUNT` | required | The first account, made an instance admin. Permanent |
+| `ADMIN_SSH_KEY` | required | That account's public key |
+| `VOLE_PACKAGE_URL` | required | The `.deb` for the machine's architecture |
+| `ADMIN_EMAIL` | empty | Contact address for the certificate authority |
+| `INSTANCE_NAME` | `Vole` | What the landing page calls this forge |
+| `TLS_MODE` | `acme` | `proxy` leaves TLS to a proxy you run, and serves plain HTTP on loopback |
 
 ## If something is not right
 
+- **Everything times out.** The security group has no inbound rule for the port,
+  or the instance has no public IPv4 address.
 - **The browser shows a certificate warning.** DNS is not answering with the
-  elastic address yet, or ports 80 and 443 are not reachable. Check with
-  `dig +short forge.example.com`, then look at `journalctl -u vole | grep -i acme`
-  on the machine.
-- **Ports 80 and 443 time out.** The default VPC's subnet needs a route to an
-  internet gateway. Terraform does not create a VPC; it uses the account's
-  default one.
+  instance's address yet, or ports 80 and 443 are blocked. Check
+  `dig +short forge.example.com`, then `journalctl -u vole | grep -i acme`.
 - **The instance is up but the forge is not.** First-boot output is in
-  `/var/log/vole-first-boot.log`, and the service log is `journalctl -u vole`
-  through Systems Manager or the EC2 console. The usual cause is a package URL
-  that 404s or is for the other architecture.
-- **`terraform apply` fails on credentials.** No profile or keys were found, or
-  the identity may not create instances.
-- **Pushing is refused.** Port 2222 has to be reachable from where you push, and
-  the key has to belong to an account. `vole whoami --remote
-  ssh://git@forge.example.com:2222` says which account your key is.
+  `/var/log/vole-first-boot.log`; the service log is `journalctl -u vole` through
+  the EC2 console or Systems Manager. The usual cause is a package URL that 404s
+  or is for the other architecture.
+- **Pushing is refused.** `vole whoami --remote ssh://git@forge.example.com:2222`
+  says which account your key is; if it is not the one you expected, the key was
+  not the one in `user-data.yaml`.
 
 ## Next
 
-- [Deploying Vole](README.md) — backups, upgrades, and what first boot does
+- [Deploying Vole](README.md) — what first boot does, backups, and upgrades
 - [Packages](../packaging.md) — the `.deb`, the unit file, and upgrades on the machine
 - [Accounts and access](../accounts-and-access.md) — the first accounts, roles, and passkeys

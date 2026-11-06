@@ -1,16 +1,17 @@
 # Vole on any server
 
-The cloud guides each create a machine for you. This page is for the machine you
-already have: a VPS from a provider without a Terraform guide, a spare server, or
-a virtual machine on your own hardware.
+This page is for a provider without its own guide — Vultr, Linode, Scaleway, OVH,
+UpCloud, Proxmox — and for the machine you already have: a spare server, or a
+virtual machine on your own hardware. The first-boot file is the same one the
+[Hetzner](hetzner.md), [DigitalOcean](digitalocean.md), and [AWS](aws.md) guides
+paste into their consoles.
 
 There are two ways, and the first one is less work.
 
 ## A machine that accepts user data
 
-Most providers — Vultr, Linode, Scaleway, OVH, UpCloud, Proxmox, and others — let
-you paste "user data", "cloud-init", or a "startup script" into the form that
-creates a machine. Give it the rendered first-boot file and the machine configures
+Most providers let you paste "user data", "cloud-init", or a "startup script" into
+the form that creates a machine. Give it the rendered first-boot file and the machine configures
 itself.
 
 Render it on your own computer. Pick `ubuntu-24.04` or `debian-13` as the image in
