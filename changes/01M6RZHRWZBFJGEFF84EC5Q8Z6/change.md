@@ -3,7 +3,7 @@ title: "Add deployment files and guides for self-hosted instances"
 state: open
 author: keenan
 base: main
-head: c1edfd3c7d2d54c14e2b94405ca02232ba8e27da
+head: 9bce37233413e6a56c38d5cf90e79dfa496649b2
 head_ref: deploy-self-hosted
 closes:
   - 01M6RZGTV9KH0SQX6A66VAXM2G
