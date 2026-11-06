@@ -1,6 +1,6 @@
 ---
 title: "Store changes under changes/<ulid>/change.md"
-state: open
+state: merged
 author: keenan
 base: main
 head: b492b557f5cc5633b3dcb21fdbb5e2ad98d0bc16
@@ -8,6 +8,10 @@ head_ref: changes-tree
 closes:
   - 01M6S3JC3Y2KA6EFJK6APX7A1T
 created: 2026-11-06T19:02:23Z
+merged_base: 9bce37233413e6a56c38d5cf90e79dfa496649b2
+merged_head: b492b557f5cc5633b3dcb21fdbb5e2ad98d0bc16
+merged_by: keenan
+merged_at: 2026-11-06T19:38:28Z
 ---
 ## Summary
 
