@@ -1,6 +1,6 @@
 ---
 title: "Bound sign-in inputs and keep private responses out of shared caches"
-state: open
+state: merged
 author: keenan
 base: main
 head: 25343521418945b250da2fb29d27cffe34ee2a6e
@@ -9,6 +9,10 @@ closes:
   - 01M6S78Y7EQY596Y9TQRSNRVSE
   - 01M6S7936QAYM9TMSCXCYP2CF9
 created: 2026-11-06T20:54:18Z
+merged_base: 8fb7aabf534adf208cd795724b1e3d287dc62f5a
+merged_head: 806106f267a6530d46be348bc7cff3a3e464e44f
+merged_by: keenan
+merged_at: 2026-11-06T20:56:54Z
 ---
 ## Summary
 

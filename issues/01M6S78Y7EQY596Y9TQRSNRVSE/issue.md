@@ -1,6 +1,6 @@
 ---
 title: "P1: Bound sign-in names, passkey labels, and rate-limit keys"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T20:02:20Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "P1: Keep private repository downloads and pages out of shared caches"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T20:02:25Z
 labels:
