@@ -2,7 +2,7 @@
 title: "Offer passkeys through conditional UI and require discoverable credentials"
 state: open
 author: keenan
-base: security-review-fixes
+base: main
 head: ad79b7abded893d0771eaf80de555a1236f17474
 head_ref: passkey-autofill
 closes:
