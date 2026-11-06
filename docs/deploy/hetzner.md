@@ -9,7 +9,8 @@ one DNS record.
 - A Hetzner Cloud account and a project.
 - A DNS name, such as `forge.example.com`.
 - Your SSH public key.
-- The URL of a Vole `.deb` for `amd64` (or `arm64` on a CAX server type).
+- The URL of a Vole `.deb` for `amd64` — or `arm64` on a CAX server type — from
+  [Vole's releases](https://rodent.software/r/vole/releases).
 
 ## Render the first-boot file
 
@@ -22,7 +23,7 @@ HOSTNAME=forge.example.com \
 ADMIN_ACCOUNT=admin \
 ADMIN_EMAIL=you@example.com \
 ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
-VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh > user-data.yaml
 ```
 

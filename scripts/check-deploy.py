@@ -41,7 +41,7 @@ SAMPLE = {
     "admin_email": "admin@example.com",
     "instance_name": "Example Forge",
     "tls_mode": "acme",
-    "vole_package_url": "https://forge.example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb",
+    "vole_package_url": "https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb",
     "runner_hostname": "vole-runner",
     "forge_host": "forge.example.com",
     "runner_runtime": "podman",

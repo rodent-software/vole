@@ -24,9 +24,10 @@ nothing to install on your own computer except the shell you already have.
   pick the name you intend to keep.
 - **An SSH key.** It becomes the first account, and it is how you push. Any key
   you already use with another forge works.
-- **A package file.** Vole is distributed as a `.deb` (and `.rpm`) attached to a
-  release. Copy the URL of the file for your machine's architecture: recent
-  releases are `…/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
+- **A package file.** Vole's releases are published on its own instance, at
+  [rodent.software/r/vole/releases](https://rodent.software/r/vole/releases). Open
+  the release you want and copy the URL of the file for your machine's
+  architecture: `…/r/vole/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
   `arm64` instead of `amd64`.
 
 ## What happens on first boot

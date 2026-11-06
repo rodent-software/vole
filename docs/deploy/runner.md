@@ -18,7 +18,7 @@ of the forge's, no inbound ports except 22, and a disk sized for container image
 ```sh
 cd deploy/cloud-init
 FORGE_HOST=forge.example.com \
-VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh runner > runner-user-data.yaml
 ```
 
