@@ -18,8 +18,8 @@ What is checked:
   them agree on the names, because three files agreeing by memory is how a
   runner ends up enabled but idle.
 
-Terraform is checked with `terraform fmt -check` in the workflow, because it needs
-the tool; this file only needs python3 and PyYAML.
+It needs python3 and PyYAML, and nothing else: no container runtime, no cloud
+credentials, and no network.
 """
 
 import os
@@ -81,7 +81,6 @@ def fail(message, where=""):
 def check_yaml_files():
     bad = 0
     for root, dirs, files in os.walk(DEPLOY):
-        dirs[:] = [d for d in dirs if d != ".terraform"]
         for name in files:
             if not name.endswith((".yaml", ".yml")):
                 continue

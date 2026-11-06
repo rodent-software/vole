@@ -1,6 +1,6 @@
 #!/bin/sh
-# Render a first-boot file for one machine, for the terminals that do not use
-# Terraform.
+# Render a first-boot file for one machine, to paste into a provider's user-data
+# field.
 #
 #   ./render.sh          > user-data.yaml          # the forge
 #   ./render.sh runner   > runner-user-data.yaml   # a CI runner

@@ -70,13 +70,9 @@ jobs:
       # The deployment files are what a new instance is built from: a template
       # with a stray placeholder, a boot script with a syntax error, or a compose
       # file naming a path that is not there all fail on somebody's first boot,
-      # minutes after they paid for a machine. Terraform's version is pinned in
-      # the image (see .vole/images/verify.yaml).
+      # minutes after they paid for a machine.
       - name: deployment files
-        run: |
-          set -eu
-          terraform fmt -recursive -check -diff deploy/terraform
-          python3 scripts/check-deploy.py
+        run: python3 scripts/check-deploy.py
         timeout: 5m
       - name: markdown links
         run: python3 scripts/check-links.py

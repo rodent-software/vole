@@ -9,12 +9,6 @@ vole.toml
 !packaging/vole.toml
 !deploy/docker/vole.toml
 
-# Terraform's working directory. The lock file beside it is committed: it pins the
-# provider and its checksums, which is what makes a plan reproducible.
-.terraform/
-*.tfstate
-*.tfstate.backup
-
 # SQLite sidecars
 *.db
 *.db-wal

@@ -6,11 +6,10 @@
 # repository code, and a runner can read every secret its jobs declare, so it
 # should not share a disk with the account database and the SSH host key.
 #
-# Each placeholder below is a value the caller supplies. Terraform renders this
-# file with templatefile(); deploy/cloud-init/render.sh renders it with
-# envsubst(). Both read a placeholder as a dollar sign followed by a name in
-# braces, so shell variables in the script at the bottom are written without
-# braces and are left alone.
+# Each placeholder below is a value the caller supplies, and render.sh fills them
+# in: a placeholder is a dollar sign followed by a name in braces, so shell
+# variables in the script at the bottom are written without braces and are left
+# alone. scripts/check-deploy.py renders this file the same way to check it.
 
 hostname: ${runner_hostname}
 fqdn: ${runner_hostname}
