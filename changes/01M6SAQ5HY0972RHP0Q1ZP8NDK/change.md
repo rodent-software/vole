@@ -1,6 +1,6 @@
 ---
 title: "Offer passkeys through conditional UI and require discoverable credentials"
-state: open
+state: merged
 author: keenan
 base: main
 head: ad79b7abded893d0771eaf80de555a1236f17474
@@ -8,6 +8,10 @@ head_ref: passkey-autofill
 closes:
   - 01M6SAK9STFGJ7PECY7ET8277N
 created: 2026-11-06T21:02:31Z
+merged_base: 806106f267a6530d46be348bc7cff3a3e464e44f
+merged_head: ef0b1b3e6f736bd8acdeb706a91d6293db0c53b8
+merged_by: keenan
+merged_at: 2026-11-06T21:08:23Z
 ---
 ## Summary
 

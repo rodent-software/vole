@@ -1,6 +1,6 @@
 ---
 title: "P1: Add passkey autofill and discoverable sign-in"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T21:00:25Z
 labels:
