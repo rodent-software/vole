@@ -1,6 +1,6 @@
 ---
 title: "P2: Make self-hosted deployment one command per cloud"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T17:46:50Z
 labels:

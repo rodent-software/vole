@@ -1,6 +1,6 @@
 ---
 title: "Add deployment files and guides for self-hosted instances"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9bce37233413e6a56c38d5cf90e79dfa496649b2
@@ -8,6 +8,10 @@ head_ref: deploy-self-hosted
 closes:
   - 01M6RZGTV9KH0SQX6A66VAXM2G
 created: 2026-11-06T17:47:20Z
+merged_base: ea21f923d1fabe3a633e3dc4713ca18d211dbfcb
+merged_head: 9bce37233413e6a56c38d5cf90e79dfa496649b2
+merged_by: keenan
+merged_at: 2026-11-06T18:49:01Z
 ---
 Work for #200. Deploying Vole to a server is now one command per cloud, one rendered file for
 everything else, and one container for host-based setups.
