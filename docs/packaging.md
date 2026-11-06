@@ -32,6 +32,8 @@ when the driver's bundled copy is used instead.
 |---|---|
 | `/usr/bin/vole` | The binary, built from the tag with `vole version` set to it |
 | `/usr/lib/systemd/system/vole.service` | The unit, with hardening and a `/var/lib/vole` state directory |
+| `/usr/lib/systemd/system/vole-runner.service` | The CI runner's unit. Not enabled, and inert until `/etc/vole/runner.env` names an instance |
+| `/etc/vole/runner.env` | Arguments for that unit, as a conffile. See [Deploying § CI runners](deploy/runner.md) |
 | `/etc/vole/vole.toml` | Configuration, marked as a conffile so your edits survive upgrades |
 | `/usr/share/doc/vole/` | `LICENSE` and `NOTICE` |
 | `/var/lib/vole/data` | The instance: repositories, databases, stores, host key, audit log |

@@ -59,6 +59,17 @@ When it is up:
 Your own shell access to the machine is on port 22 and stays useful for upgrades
 and backups. Vole's Git over SSH is on port 2222 and is a separate listener.
 
+## CI is a second machine
+
+These guides create the forge. A runner — the machine that leases jobs and runs
+them in containers — is a separate decision and a separate machine, because it
+executes repository code and can read every secret a job declares. Each Terraform
+configuration takes `-var runner=true` to create one, and it needs one more step
+per repository before it takes work.
+
+- [CI runners](runner.md) — creating one, registering it, and allowing it on a
+  repository
+
 ## Backups are still your job
 
 A cloud's daily snapshot is the fastest way to get a machine back after a bad

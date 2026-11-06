@@ -9,11 +9,14 @@ boot, minutes after they spent money on a machine.
 What is checked:
 
 - every YAML file under deploy/ parses;
-- deploy/cloud-init/vole.yaml renders with the placeholder list that
-  deploy/cloud-init/render.sh uses, and no placeholder is left behind;
-- the rendered user data is a cloud-config document with the files it promises;
-- the boot script, the container entrypoint, and the render script are valid
-  `sh`, and the scripts are executable.
+- each cloud-init template renders with the placeholder list that
+  deploy/cloud-init/render.sh uses for it, and no placeholder is left behind;
+- the rendered user data is a cloud-config document with the files it promises,
+  and its boot script is valid `sh`;
+- deploy/docker/compose.yaml builds a Dockerfile whose COPY sources exist;
+- the packaged runner unit, its argument file, and the template that configures
+  them agree on the names, because three files agreeing by memory is how a
+  runner ends up enabled but idle.
 
 Terraform is checked with `terraform fmt -check` in the workflow, because it needs
 the tool; this file only needs python3 and PyYAML.
@@ -39,6 +42,34 @@ SAMPLE = {
     "instance_name": "Example Forge",
     "tls_mode": "acme",
     "vole_package_url": "https://forge.example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb",
+    "runner_hostname": "vole-runner",
+    "forge_host": "forge.example.com",
+    "runner_runtime": "podman",
+    "runner_network": "bridge",
+    "runner_dir": "/var/lib/vole-runner",
+    "runner_labels": "--label linux --label amd64",
+}
+
+# What each template has to produce. The files are the contract between the
+# template and the script that installs them.
+TEMPLATES = {
+    "vole.yaml": {
+        "files": [
+            "/opt/vole-deploy/vole.acme.toml",
+            "/opt/vole-deploy/vole.proxy.toml",
+            "/opt/vole-deploy/bind.conf",
+            "/opt/vole-deploy/admin.pub",
+            "/usr/local/sbin/vole-first-boot",
+        ],
+        "scripts": ["/usr/local/sbin/vole-first-boot"],
+    },
+    "runner.yaml": {
+        "files": [
+            "/opt/vole-runner/runner.env",
+            "/usr/local/sbin/vole-runner-first-boot",
+        ],
+        "scripts": ["/usr/local/sbin/vole-runner-first-boot"],
+    },
 }
 
 
@@ -63,23 +94,28 @@ def check_yaml_files():
     return bad
 
 
-def placeholders():
-    """The placeholder names, taken from the one place that lists them."""
+def placeholder_lists():
+    """The placeholders per template, taken from the one place that lists them.
+
+    render.sh names the template and then the placeholders it substitutes, so
+    that line is the contract between the script and the file.
+    """
     path = os.path.join(DEPLOY, "cloud-init", "render.sh")
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    match = re.search(r"^placeholder_list='([^']*)'", text, re.MULTILINE)
-    if not match:
-        raise SystemExit(f"{path}: no placeholder_list line")
-    return re.findall(r"\$\{(\w+)\}", match.group(1))
+    lists = {}
+    for match in re.finditer(r"^\s*render (\S+\.yaml) (.+)$", text, re.MULTILINE):
+        lists[match.group(1)] = match.group(2).split()
+    if not lists:
+        raise SystemExit(f"{path}: no render lines naming a template")
+    return lists
 
 
-def render():
-    names = placeholders()
+def render(template, names):
     missing = [n for n in names if n not in SAMPLE]
     if missing:
         raise SystemExit(f"render.sh names placeholders with no sample value: {missing}")
-    path = os.path.join(DEPLOY, "cloud-init", "vole.yaml")
+    path = os.path.join(DEPLOY, "cloud-init", template)
     with open(path, encoding="utf-8") as f:
         text = f.read()
     for name in names:
@@ -87,52 +123,122 @@ def render():
     return text
 
 
-def check_cloud_init():
+def check_cloud_init(template, names):
     bad = 0
-    rendered = render()
+    where = f"deploy/cloud-init/{template}"
+    rendered = render(template, names)
+
     if not rendered.startswith("#cloud-config"):
-        bad |= fail("the first line must be #cloud-config", "deploy/cloud-init/vole.yaml")
+        bad |= fail("the first line must be #cloud-config", where)
 
     left = re.findall(r"\$\{\w+\}", rendered)
     if left:
-        bad |= fail(f"placeholders left after rendering: {sorted(set(left))}", "deploy/cloud-init/vole.yaml")
+        bad |= fail(f"placeholders left after rendering: {sorted(set(left))}", where)
 
     doc = yaml.safe_load(rendered)
     if not isinstance(doc, dict):
-        return bad | fail("the document is not a mapping", "deploy/cloud-init/vole.yaml")
+        return bad | fail("the document is not a mapping", where)
 
     for key in ("hostname", "packages", "write_files", "runcmd"):
         if key not in doc:
-            bad |= fail(f"missing {key}", "deploy/cloud-init/vole.yaml")
+            bad |= fail(f"missing {key}", where)
 
-    if SAMPLE["hostname"] != doc.get("hostname"):
-        bad |= fail("hostname was not substituted", "deploy/cloud-init/vole.yaml")
+    if doc.get("hostname") not in (SAMPLE["hostname"], SAMPLE["runner_hostname"]):
+        bad |= fail("hostname was not substituted", where)
 
     files = {f.get("path"): f for f in doc.get("write_files") or []}
-    for wanted in ("/opt/vole-deploy/vole.acme.toml", "/opt/vole-deploy/vole.proxy.toml",
-                   "/opt/vole-deploy/bind.conf", "/opt/vole-deploy/admin.pub",
-                   "/usr/local/sbin/vole-first-boot"):
+    for wanted in TEMPLATES[template]["files"]:
         if wanted not in files:
-            bad |= fail(f"no write_files entry for {wanted}", "deploy/cloud-init/vole.yaml")
+            bad |= fail(f"no write_files entry for {wanted}", where)
+
+    for path in TEMPLATES[template]["files"]:
+        mode = files.get(path, {}).get("permissions")
+        if not isinstance(mode, str) or not re.fullmatch(r"0[0-7]{3}", mode):
+            bad |= fail(f"{path} permissions {mode!r} is not a literal mode", where)
+
+    for path in TEMPLATES[template]["scripts"]:
+        script = files.get(path, {}).get("content")
+        if not script:
+            bad |= fail(f"{path} has no content", where)
+            continue
+        bad |= check_sh(script, f"{where} ({os.path.basename(path)})")
+
+    return bad
+
+
+def check_vole_template(names):
+    """The forge template's two configurations, and which one the script installs."""
+    bad = 0
+    where = "deploy/cloud-init/vole.yaml"
+    doc = yaml.safe_load(render("vole.yaml", names))
+    files = {f.get("path"): f for f in doc.get("write_files") or []}
 
     # A public key is not a secret, and the boot script reads it as the vole user.
-    key_mode = files.get("/opt/vole-deploy/admin.pub", {}).get("permissions")
-    if key_mode not in ("0644", "0444", "0640", "0440", "0600"):
-        bad |= fail(f"admin.pub permissions {key_mode!r} is not a literal mode", "deploy/cloud-init/vole.yaml")
+    if files.get("/opt/vole-deploy/admin.pub", {}).get("permissions") not in ("0644", "0444", "0640", "0440"):
+        bad |= fail("admin.pub must be readable by the account that registers it", where)
 
-    script = files.get("/usr/local/sbin/vole-first-boot", {}).get("content")
-    if not script:
-        return bad | fail("the boot script has no content", "deploy/cloud-init/vole.yaml")
-
-    # The configuration the script installs has to be the one that was written,
-    # chosen by the mode rather than hardcoded to one of them.
+    script = files.get("/usr/local/sbin/vole-first-boot", {}).get("content", "")
+    # The configuration the script installs has to be chosen by the mode, not
+    # hardcoded to one of them.
     if 'vole.$TLS_MODE.toml" /etc/vole/vole.toml' not in script:
-        bad |= fail("the boot script does not install the configuration the mode names", "deploy/cloud-init/vole.yaml")
+        bad |= fail("the boot script does not install the configuration the mode names", where)
     if "TLS_MODE='" not in script:
-        bad |= fail("the boot script does not assign TLS_MODE", "deploy/cloud-init/vole.yaml")
-
-    bad |= check_sh(script, "deploy/cloud-init/vole.yaml (boot script)")
+        bad |= fail("the boot script does not assign TLS_MODE", where)
     return bad
+
+
+def check_runner_template(names):
+    """The runner template, the packaged unit, and the argument file agree.
+
+    Three files describe one runner by hand: the template writes its arguments,
+    the unit reads them, and the package ships the example the operator copies.
+    A name that drifts between them leaves a machine enabled and idle.
+    """
+    bad = 0
+    where = "deploy/cloud-init/runner.yaml"
+    doc = yaml.safe_load(render("runner.yaml", names))
+    files = {f.get("path"): f for f in doc.get("write_files") or []}
+
+    env = files.get("/opt/vole-runner/runner.env", {}).get("content", "")
+    args = [line for line in env.splitlines() if line.startswith("VOLE_RUNNER_ARGS=")]
+    if len(args) != 1:
+        return fail("runner.env must set VOLE_RUNNER_ARGS exactly once", where)
+    if f"--remote ssh://git@{SAMPLE['forge_host']}:2222" not in args[0]:
+        bad |= fail("VOLE_RUNNER_ARGS does not point at the instance", where)
+    if SAMPLE["runner_labels"] not in args[0]:
+        bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
+
+    script = files.get("/usr/local/sbin/vole-runner-first-boot", {}).get("content", "")
+    for needed in ("install -m 0640 /opt/vole-runner/runner.env /etc/vole/runner.env",
+                   "systemctl enable vole-runner",
+                   "/etc/vole/runner_known_hosts"):
+        if needed not in script:
+            bad |= fail(f"the boot script never mentions {needed!r}", where)
+    if "--known-hosts /etc/vole/runner_known_hosts" not in args[0]:
+        bad |= fail("the runner checks a different known_hosts than the script pins", where)
+
+    unit = read("packaging/systemd/vole-runner.service")
+    if "ExecStart=/usr/bin/vole runner $VOLE_RUNNER_ARGS" not in unit:
+        bad |= fail("the unit does not run the runner with VOLE_RUNNER_ARGS",
+                    "packaging/systemd/vole-runner.service")
+    if "EnvironmentFile=-/etc/vole/runner.env" not in unit:
+        bad |= fail("the unit does not read /etc/vole/runner.env",
+                    "packaging/systemd/vole-runner.service")
+
+    example = read("packaging/runner.env")
+    if "VOLE_RUNNER_ARGS=--remote ssh://git@" not in example:
+        bad |= fail("the shipped example has no working argument line", "packaging/runner.env")
+
+    package = read("packaging/nfpm.yaml")
+    for needed in ("packaging/systemd/vole-runner.service", "packaging/runner.env"):
+        if needed not in package:
+            bad |= fail(f"{needed} is not in the package", "packaging/nfpm.yaml")
+    return bad
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+        return f.read()
 
 
 def check_sh(text, where):
@@ -190,7 +296,19 @@ def check_container():
 def main():
     bad = 0
     bad |= check_yaml_files()
-    bad |= check_cloud_init()
+
+    lists = placeholder_lists()
+    for template in TEMPLATES:
+        if template not in lists:
+            bad |= fail(f"render.sh does not render it", f"deploy/cloud-init/{template}")
+            continue
+        bad |= check_cloud_init(template, lists[template])
+
+    if "vole.yaml" in lists:
+        bad |= check_vole_template(lists["vole.yaml"])
+    if "runner.yaml" in lists:
+        bad |= check_runner_template(lists["runner.yaml"])
+
     bad |= check_scripts()
     bad |= check_container()
     return 1 if bad else 0

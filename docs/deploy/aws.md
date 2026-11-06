@@ -66,10 +66,19 @@ Everything else has a working default. Pass these with `-var` or in a
 | `name` | `vole` | Name of the instance, key pair, and security group |
 | `tls_mode` | `acme` | `proxy` leaves TLS to a proxy you run instead, and serves plain HTTP on loopback |
 | `instance_name` | `Vole` | What the landing page calls this forge |
+| `runner` | `false` | Create a second machine that runs CI jobs. See [CI runners](runner.md): it needs one more step per repository before it takes work |
+| `runner_type` | `t3.medium` | Instance type for that machine. Builds want memory, so raise this before the forge's own type |
+| `runner_disk_gb` | `40` | Its root volume. Container images and caches fill this, not the repositories |
+| `runner_labels` | `["linux"]` | What the runner advertises; a job with `runs-on` only comes to a machine carrying every label it asks for |
+| `runner_network` | `bridge` | Whether a job that asks for a network gets one. Jobs that fetch dependencies need it |
 | `protect_instance` | `true` | Refuses termination through the API, so `terraform destroy` needs `-var protect_instance=false` |
 
 `terraform apply` is safe to run again: it reports no changes. It does not upgrade
 Vole, and it does not touch the machine's data.
+
+With `-var runner=true`, `terraform output runner_setup` prints the commands that
+let the second machine take jobs. It needs one step per repository before it
+receives any work; see [CI runners](runner.md).
 
 The elastic address is not decoration. An EC2 public address changes when an
 instance is stopped and started, and both the host name in `public_url` and the

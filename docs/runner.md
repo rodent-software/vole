@@ -6,6 +6,9 @@ containers, and reports the result. Workflows themselves are described in
 
 ## Start a runner
 
+To have a machine set up for you — the unit, the account rootless Podman needs,
+and the pinned host key — see [CI runners](deploy/runner.md).
+
 A runner needs an OCI runtime: Docker, rootless Podman, or nerdctl. Rootless
 Podman is preferred, because membership in the Docker group is effectively root on
 the host. Start a runner anywhere it can reach the Vole server and that runtime:

@@ -63,12 +63,20 @@ Everything else has a working default. Pass these with `-var` or in a
 | `enable_backups` | `true` | Weekly droplet backups, for about 20% of the droplet price |
 | `tls_mode` | `acme` | `proxy` leaves TLS to a proxy you run instead, and serves plain HTTP on loopback |
 | `instance_name` | `Vole` | What the landing page calls this forge |
+| `runner` | `false` | Create a second machine that runs CI jobs. See [CI runners](runner.md): it needs one more step per repository before it takes work |
+| `runner_type` | `s-2vcpu-4gb` | Droplet size for that machine. Builds want memory, so raise this before the forge's own size |
+| `runner_labels` | `["linux"]` | What the runner advertises; a job with `runs-on` only comes to a machine carrying every label it asks for |
+| `runner_network` | `bridge` | Whether a job that asks for a network gets one. Jobs that fetch dependencies need it |
 
 The droplet reports CPU, memory, and disk to DigitalOcean's graphs, which is the
 quickest way to see that a build filled the disk.
 
 `terraform apply` is safe to run again: it reports no changes. It does not upgrade
 Vole, and it does not touch the machine's data.
+
+With `-var runner=true`, `terraform output runner_setup` prints the commands that
+let the second machine take jobs. It needs one step per repository before it
+receives any work; see [CI runners](runner.md).
 
 DigitalOcean has no delete protection on droplets, so `terraform destroy` does
 what it says. The instance's repositories and accounts are on that droplet.
