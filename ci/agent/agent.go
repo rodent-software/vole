@@ -44,6 +44,11 @@ import (
 // invisible in the queue's load.
 const leaseWait = 25 * time.Second
 
+// cacheTrimInterval is how often the runner bounds the job cache between jobs. A
+// namespace that is past the cap while a job has it mounted is skipped and taken on
+// a later pass, so a longer gap costs disk, not correctness.
+const cacheTrimInterval = 5 * time.Minute
+
 // errLeaseLost means the queue took the job away while the runner was still
 // preparing its environment. There is nothing to report in that case.
 var errLeaseLost = errors.New("lease lost")
@@ -324,10 +329,17 @@ func Run(ctx context.Context, opts Options) error {
 		// Nothing survives, so nothing needs bounding; empty what a killed runner
 		// left behind.
 		_ = jobcache.Clear(cacheRoot)
-	} else if removed, err := jobcache.Trim(cacheRoot, cacheMax); err == nil && removed > 0 {
-		// A killed runner leaves whatever the last job wrote; bound it before work
-		// starts rather than after the disk is full.
-		fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+	} else {
+		if removed, err := jobcache.Trim(cacheRoot, cacheMax); err == nil && removed > 0 {
+			// A killed runner leaves whatever the last job wrote; bound it before work
+			// starts rather than after the disk is full.
+			fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+		}
+		// Bound it between jobs too, but on its own beat rather than at the end of
+		// every job: eviction is whole-namespace and passes over a namespace a job
+		// has mounted, so it is a disk-pressure check rather than the last step of a
+		// build.
+		go trimJobCache(ctx, cacheRoot, cacheMax)
 	}
 
 	// A label has to be one the workflow validator would accept, or the machine would
@@ -363,7 +375,7 @@ func Run(ctx context.Context, opts Options) error {
 	sess.name = who.Name
 	sess.repos, sess.labels = opts.Repos, opts.Labels
 	sess.network = box.Network
-	sess.cacheRoot, sess.cacheMax, sess.cacheReuse = cacheRoot, cacheMax, !opts.NoCache
+	sess.cacheRoot, sess.cacheReuse = cacheRoot, !opts.NoCache
 	if opts.NoCache {
 		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, emptied after every job\n", cacheRoot)
 	} else {
@@ -450,12 +462,12 @@ type runnerSession struct {
 	// asked for, not the effective list: the server intersects it with the grant on
 	// each request, so an allowlist edit takes effect without a restart.
 	repos []string
-	// cacheRoot is where this runner keeps the caches it mounts into jobs. cacheMax
-	// is the cap, in bytes. cacheReuse says whether a job keeps what the last one
-	// wrote; with --no-cache the directory is still mounted and emptied instead, so
-	// an image that points at /cache works either way.
+	// cacheRoot is where this runner keeps the caches it mounts into jobs. cacheReuse
+	// says whether a job keeps what the last one wrote; with --no-cache the directory
+	// is still mounted and emptied instead, so an image that points at /cache works
+	// either way. The cap and the trimmer live in Run: a cache is bounded on the
+	// runner's own beat, not per job.
 	cacheRoot  string
-	cacheMax   int64
 	cacheReuse bool
 	// labels is what this machine is (--label). A job is only given to a runner that
 	// carries every label the job asked for, so an unlabelled runner only sees jobs
@@ -606,6 +618,12 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	defer co.cleanup()
+	// The cache is held from here until after the container is gone, so eviction
+	// cannot take a namespace this job has mounted. The lock is taken before the
+	// container starts and released after it stops: the other order would leave a
+	// window where the tree is up for eviction but the job can still write to it.
+	cacheMounts, releaseCache := s.cacheFor(job)
+	defer releaseCache()
 	if job.Image == "" {
 		// A run queued before images were required has no environment to start.
 		// Fail it with a record rather than guessing at the host.
@@ -711,12 +729,11 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			}
 		}
 	}
-	cacheMounts := s.cacheFor(job)
-	mounts := cacheMounts
 	// The run directory is mounted at /run/vole for the pinned event payload and for
 	// the job's secrets. Both arrive as files rather than as interpolated commands: a
 	// large issue body cannot make an argument oversized, and a secret never becomes
 	// an argument at all.
+	mounts := cacheMounts
 	env := job.Env
 	runDir := ""
 	if job.EventPayload != "" || len(job.Secrets) > 0 || job.Credential != nil {
@@ -777,18 +794,14 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}
 		fmt.Fprintf(log, "acting as %s for this run\n", job.Bot)
 	}
-	if s.cacheRoot != "" {
+	if s.cacheRoot != "" && !s.cacheReuse {
 		defer func() {
-			if !s.cacheReuse {
-				// Only the cache mounts: the run directory is the job's own and is
-				// removed by the defer above.
-				for _, m := range cacheMounts {
-					_ = os.RemoveAll(m.Host)
-				}
-				return
-			}
-			if removed, err := jobcache.Trim(s.cacheRoot, s.cacheMax); err == nil && removed > 0 {
-				fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+			// The namespace is held exclusively for this job and this defer runs before
+			// the lock is released, so nothing else is inside it while it is emptied.
+			// Only the cache mount: the run directory is the job's own and is removed
+			// by the defer above.
+			for _, m := range cacheMounts {
+				_ = os.RemoveAll(m.Host)
 			}
 		}()
 	}
@@ -886,15 +899,18 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	s.finish(remote, co, job, log, 0, steps, arts, releaseArts, box)
 }
 
-// cacheFor returns the mount for one job's cache, or nothing when the runner has
-// caching turned off. It sets no environment: a job opts in by pointing its own
-// variables at Mount. The namespace separates repositories from each other, and
-// contributor branches from everything else: a cache is shared mutable state, and a
-// branch nobody has vouched for must not be able to seed the one a protected branch
-// builds into.
-func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
+// cacheFor returns the mount for one job's cache and the lock that keeps eviction
+// off the namespace until release is called. The release function is always
+// non-nil, so a caller can defer it without asking whether there is a cache: a
+// runner with none returns no mounts and a no-op release.
+//
+// It sets no environment: a job opts in by pointing its own variables at Mount. The
+// namespace separates repositories from each other, and contributor branches from
+// everything else: a cache is shared mutable state, and a branch nobody has vouched
+// for must not be able to seed the one a protected branch builds into.
+func (s *runnerSession) cacheFor(job *runnerJob) ([]container.Mount, func()) {
 	if s.cacheRoot == "" {
-		return nil
+		return nil, func() {}
 	}
 	// A contributor branch is untrusted code, and a cache is shared mutable state:
 	// one contributor's branch must not be able to seed another's cache or the one a
@@ -902,11 +918,46 @@ func (s *runnerSession) cacheFor(job *runnerJob) []container.Mount {
 	// cache follows them across their branches and nobody else can write it.
 	trust := access.TrustNamespace(job.Ref)
 	ns := jobcache.Namespace(s.cacheRoot, job.Repo, trust, jobcache.ImageKey(job.ImageSHA, job.Image))
-	if err := os.MkdirAll(ns, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
-		return nil
+	// Take the lock before creating the directory, so an eviction between the two
+	// cannot remove what this job has just made. The shared lock is what lets two
+	// jobs of the same repository run at once while eviction passes over both;
+	// --no-cache takes it exclusively, because emptying the namespace afterwards must
+	// not land on somebody else's build.
+	var release func()
+	var err error
+	if s.cacheReuse {
+		release, err = jobcache.Lock(s.cacheRoot, ns)
+	} else {
+		release, err = jobcache.LockExclusive(s.cacheRoot, ns)
 	}
-	return []container.Mount{{Host: ns, Path: jobcache.Mount}}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: cannot lock a cache for %s: %v\n", job.Repo, err)
+		return nil, func() {}
+	}
+	if err := os.MkdirAll(ns, 0o755); err != nil {
+		release()
+		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
+		return nil, func() {}
+	}
+	return []container.Mount{{Host: ns, Path: jobcache.Mount}}, release
+}
+
+// trimJobCache bounds the job cache until the runner stops. Each pass skips a
+// namespace a job has mounted; the next pass tries again, so the cap is a bound on
+// what the runner keeps rather than a promise about the moment a job ends.
+func trimJobCache(ctx context.Context, root string, max int64) {
+	t := time.NewTicker(cacheTrimInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if removed, err := jobcache.Trim(root, max); err == nil && removed > 0 {
+				fmt.Fprintf(os.Stderr, "vole runner: trimmed %s from the job cache\n", format.Bytes(removed))
+			}
+		}
+	}
 }
 
 // finish uploads this attempt's log, sends its record to the server with the

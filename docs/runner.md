@@ -132,7 +132,8 @@ instance or kept on the runner, so each of those channels has a bound:
   most 256 files totalling 4 GiB. The expanded set is checked before anything is
   uploaded; a pattern that matches a directory tree is the usual way to hit this.
 - **Cache.** `--cache-size` (5 GiB by default) caps the cache root, enforced by
-  evicting whole namespaces. Each repository gets its own namespace, and each
+  evicting whole namespaces, and a namespace a job has mounted is left for a later
+  pass. Each repository gets its own namespace, and each
   contributor account gets its own inside a repository, so one contributor's
   branch cannot seed the cache another contributor's branch builds from. A
   protected branch never shares a cache with a contributor branch. The saved
@@ -344,10 +345,15 @@ cache built with one toolchain is not consumed by another.
 
 Namespaces are evicted whole and least-recently-written first, so a cache is never
 left half-deleted — a Go module cache missing one file is a checksum error deep in
-a build rather than a download. `--cache-size` caps the total (5G by default) and
-the runner trims at startup and after each job. `--no-cache` keeps nothing
-between jobs: the directory is still mounted — an image that points at `/cache`
-has to work either way — but it is emptied after every job.
+a build rather than a download. A job holds its namespace for as long as it runs,
+and eviction leaves a held namespace for a later pass, so two runners sharing one
+`--dir` never delete each other's tree in the middle of a build. `--cache-size` caps
+the total (5G by default), and the runner enforces it at startup and then on its own
+timer: a cache that is in use when the cap is reached comes down when the job
+finishes, not under it. `--no-cache` keeps nothing between jobs: the directory is
+still mounted — an image that points at `/cache` has to work either way — but it is
+emptied after every job, while that job still holds it, so a shared `--dir` is not
+emptied under somebody else's build.
 
 ## Saved checkouts
 

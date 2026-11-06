@@ -337,9 +337,12 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 		}
 	}
 	name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), strings.ToLower(target.job.ID))
-	mounts := localCache(cacheRoot, root, target.job)
+	mounts, releaseCache := localCache(cacheRoot, root, target.job, cacheReuse)
+	defer releaseCache()
 	if !cacheReuse {
 		defer func() {
+			// This defer runs before the namespace lock is released, so nothing else
+			// is inside a local run's cache while it is emptied.
 			for _, m := range mounts {
 				_ = os.RemoveAll(m.Host)
 			}
@@ -459,17 +462,33 @@ func localSecrets(root string, job ci.Job) (map[string]string, []string) {
 // localCache is the mount one local job gets, mirroring what a runner does: one
 // directory per repository and image, so two checkouts do not share a namespace by
 // accident. As on a runner, the job decides whether to use it.
-func localCache(cacheRoot, root string, job ci.Job) []container.Mount {
+// localCache is the runner's cacheFor for a local run: one namespace, held for as
+// long as the container may be inside it, so two `vole workflow run`s in the same
+// checkout do not delete each other's cache. The release function is always
+// non-nil.
+func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]container.Mount, func()) {
 	if cacheRoot == "" {
-		return nil
+		return nil, func() {}
 	}
 	ns := jobcache.Namespace(cacheRoot, filepath.Base(root), "local",
 		jobcache.ImageKey(job.ImageSHA, job.Image))
-	if err := os.MkdirAll(ns, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "note: cannot prepare a job cache: %v\n", err)
-		return nil
+	var release func()
+	var err error
+	if reuse {
+		release, err = jobcache.Lock(cacheRoot, ns)
+	} else {
+		release, err = jobcache.LockExclusive(cacheRoot, ns)
 	}
-	return []container.Mount{{Host: ns, Path: jobcache.Mount}}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "note: cannot lock a job cache: %v\n", err)
+		return nil, func() {}
+	}
+	if err := os.MkdirAll(ns, 0o755); err != nil {
+		release()
+		fmt.Fprintf(os.Stderr, "note: cannot prepare a job cache: %v\n", err)
+		return nil, func() {}
+	}
+	return []container.Mount{{Host: ns, Path: jobcache.Mount}}, release
 }
 
 // resolveLocalImage returns the reference to run, building an image-file
