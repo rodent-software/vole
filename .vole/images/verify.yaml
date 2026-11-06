@@ -1,7 +1,8 @@
 # The image .vole/workflows/verify.yaml runs in. It carries everything the steps call: the Go toolchain
 # (with gcc, so -race works), the SQLite development headers the driver links
-# against, git and the ssh client and keygen the server tests spawn, and python3
-# for the link check.
+# against, git and the ssh client and keygen the server tests spawn, python3 for
+# the link check, PyYAML for the deployment check, and Terraform for the
+# configurations under deploy/terraform.
 #
 # The toolchain is the one go.mod pins (go 1.27.3), and the base image is pinned
 # by digest so the scanner and the compiler that pass a push are the ones the
@@ -16,7 +17,10 @@
 # --container-user.
 
 # nfpm is not installed here: the packaging step fetches it at a pinned version, so
-# that a local run and a pushed run execute the same command.
+# that a local run and a pushed run execute the same command. Terraform is
+# installed here rather than fetched by each step, because it is a single binary
+# that the deployment check runs three times; its version and both architectures'
+# checksums are below, so a pushed run and a local one format with the same tool.
 version: 1
 from: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
 env:
@@ -29,5 +33,9 @@ env:
   GOMODCACHE: "/cache/go-mod"
   GOCACHE: "/cache/go-build"
 run:
-  - apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev git git-lfs openssh-client python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev git git-lfs openssh-client python3 python3-yaml gettext-base ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
+  # Terraform, pinned by version and by checksum for each architecture a runner can
+  # be. It is used by `terraform fmt -check` in the deployment step; `terraform
+  # validate` is left to people, because it downloads three providers.
+  - set -eu; ver=1.17.1; case "$(dpkg --print-architecture)" in amd64) sum=4638628058e71a55212b1c563712eac03b902128f40740f3dc8174df12135061 ;; arm64) sum=988e950a1c23058093b0e66ab2d5fb53fc18345ecfbd5871acf51dbac9325edd ;; *) echo "no pinned Terraform for $(dpkg --print-architecture)" >&2; exit 1 ;; esac; curl -fsSLo /tmp/tf.zip "https://releases.hashicorp.com/terraform/$ver/terraform_${ver}_linux_$(dpkg --print-architecture).zip"; echo "$sum  /tmp/tf.zip" | sha256sum -c -; unzip -q /tmp/tf.zip -d /usr/local/bin; rm -f /tmp/tf.zip; terraform version
   - useradd --uid 1000 --create-home --shell /bin/sh ci

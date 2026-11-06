@@ -5,8 +5,15 @@
 # Instance data: repos, databases, spool files, instance key
 /data/
 vole.toml
-# ...but the config a package installs is source, not an instance.
+# ...but the configs a package and a container ship are source, not an instance.
 !packaging/vole.toml
+!deploy/docker/vole.toml
+
+# Terraform's working directory. The lock file beside it is committed: it pins the
+# provider and its checksums, which is what makes a plan reproducible.
+.terraform/
+*.tfstate
+*.tfstate.backup
 
 # SQLite sidecars
 *.db
