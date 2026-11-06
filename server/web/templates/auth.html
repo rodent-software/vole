@@ -14,6 +14,7 @@
     <label>Account name
       <input type="text" name="username" autocomplete="username webauthn" required autofocus>
     </label>
+    <p class="muted">Your browser can offer a saved passkey in this field; otherwise type your account name and continue.</p>
     <p class="error" data-auth-error></p>
     {{if .Registration}}
     <p class="muted">No account yet? <a href="/register">Create one</a>.</p>

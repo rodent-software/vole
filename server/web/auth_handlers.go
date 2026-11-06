@@ -100,6 +100,12 @@ func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(body.Username)
+	if name == "" {
+		// Conditional UI and a browser without a username field start here. The
+		// account is resolved from the credential when the ceremony finishes.
+		w.beginDiscoverableLogin(rw)
+		return
+	}
 	// A name that could not be an account is answered with the same decoy as an
 	// unknown account, but it must not reach the per-account limiter or the
 	// ceremony store at whatever length the client chose.
@@ -157,6 +163,22 @@ func (w *Web) beginLoginCeremony(rw http.ResponseWriter, user *waUser, name stri
 	}
 }
 
+// beginDiscoverableLogin starts the usernameless flow: the assertion carries no
+// allowCredentials, and the authenticator returns the user handle with the
+// assertion. The account is only known when LoginFinish resolves the credential.
+func (w *Web) beginDiscoverableLogin(rw http.ResponseWriter) {
+	assertion, data, err := w.Auth.WA.BeginDiscoverableLogin()
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin sign-in")
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{Kind: "login", Data: *data}, assertion); err != nil {
+		w.Logger("auth: cannot store a sign-in ceremony: %v", err)
+		writeJSONError(rw, http.StatusServiceUnavailable,
+			"too many sign-in attempts in progress; try again in a few minutes")
+	}
+}
+
 func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 	w.noStore(rw)
 	if !w.enabled() {
@@ -174,18 +196,40 @@ func (w *Web) LoginFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
 		return
 	}
-	acct, err := w.Ident.Find(c.Name)
-	if err != nil || !acct.Active() {
-		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
-		return
+	var (
+		acct *identity.Account
+		cred *webauthn.Credential
+		err  error
+	)
+	if c.Name == "" {
+		cred, err = w.Auth.WA.FinishDiscoverableLogin(func(rawID, userHandle []byte) (webauthn.User, error) {
+			_, a, err := w.Ident.FindCredential(rawID)
+			if err != nil {
+				return nil, err
+			}
+			// The credential id already names the account. The user handle comes
+			// from the authenticator and must agree with it; a mismatch is not a
+			// sign-in for either account.
+			if string(userHandle) != a.Name {
+				return nil, identity.ErrCredentialNotFound
+			}
+			acct = a
+			return w.waUser(a)
+		}, c.Data, r)
+	} else {
+		acct, err = w.Ident.Find(c.Name)
+		if err != nil || !acct.Active() {
+			writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
+			return
+		}
+		user, uerr := w.waUser(acct)
+		if uerr != nil {
+			writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
+			return
+		}
+		cred, err = w.Auth.WA.FinishLogin(user, c.Data, r)
 	}
-	user, err := w.waUser(acct)
-	if err != nil {
-		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
-		return
-	}
-	cred, err := w.Auth.WA.FinishLogin(user, c.Data, r)
-	if err != nil {
+	if err != nil || acct == nil || cred == nil {
 		writeJSONError(rw, http.StatusUnauthorized, "sign-in failed")
 		return
 	}
@@ -242,7 +286,7 @@ func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	creation, data, err := w.Auth.WA.BeginRegistration(user,
 		webauthn.WithExclusions(webauthn.Credentials(user.WebAuthnCredentials()).CredentialDescriptors()),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "cannot begin enrollment: "+err.Error())
 		return
@@ -363,7 +407,7 @@ func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
 	// succeeds. An abandoned registration therefore reserves no account.
 	user := &waUser{account: &identity.Account{Name: name, Status: "active"}}
 	creation, data, err := w.Auth.WA.BeginRegistration(user,
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "cannot begin registration: "+err.Error())
 		return
@@ -520,7 +564,7 @@ func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	creation, data, err := w.Auth.WA.BeginRegistration(user,
 		webauthn.WithExclusions(webauthn.Credentials(user.WebAuthnCredentials()).CredentialDescriptors()),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred))
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "cannot begin registration: "+err.Error())
 		return

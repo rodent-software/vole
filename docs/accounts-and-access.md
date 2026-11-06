@@ -152,6 +152,14 @@ WebAuthn ceremony without a canonical secure origin.
 4. From **Account**, the person can register another passkey, add or remove SSH
    keys, or review their sessions.
 
+The account field opts into WebAuthn conditional UI (`autocomplete="username
+webauthn"`), so a supporting browser can offer a saved passkey while the field is
+focused. The username-first form remains for browsers without autofill and for a
+passkey created before discoverable credentials were required. New passkeys are
+registered as discoverable credentials (resident keys) and require user
+verification; that is what lets the browser find one without being told which
+account it belongs to.
+
 A link is single-use and expires. Issuing a new link invalidates the previous
 one. If the person loses every passkey, an instance admin issues a new link; there
 is no password reset to phish. Retiring an account deletes its sessions
