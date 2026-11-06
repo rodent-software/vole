@@ -14,8 +14,7 @@ nothing to install on your own computer except the shell you already have.
 | A Hetzner Cloud account | [Hetzner Cloud](hetzner.md) |
 | A DigitalOcean account | [DigitalOcean](digitalocean.md) |
 | An AWS account | [AWS](aws.md) |
-| Any other Ubuntu or Debian machine | [Any server](vps.md) |
-| A container host | [Docker](docker.md) |
+| Any other Ubuntu or Debian machine, or a machine you already have | [Any server](vps.md) |
 
 ## What you need
 
@@ -29,6 +28,12 @@ nothing to install on your own computer except the shell you already have.
   the release you want and copy the URL of the file for your machine's
   architecture: `…/r/vole/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
   `arm64` instead of `amd64`.
+
+There is no container image. Vole is one process whose state is a directory on
+local disk, so a container would add a layer without removing one, and it would
+cost the service unit's hardening. If your machines are already managed by
+Compose or Kubernetes, give the forge a small virtual machine of its own; the
+first-boot file works there unchanged.
 
 ## What happens on first boot
 
@@ -109,5 +114,5 @@ migration cannot be undone, so take a backup first.
 ## The files behind these guides
 
 Everything the guides use lives under [`deploy/`](../../deploy/README.md) in this
-repository: the first-boot file, the renderer that fills it in, and the container
-files. Read them before you run them; they are short.
+repository: the two first-boot files and the renderer that fills them in. Read
+them before you run them; they are short.

@@ -2,9 +2,8 @@
 """Fail when a file under deploy/ would break someone's first deployment.
 
 The deployment files are the ones nobody runs before a user does: a cloud-init
-template with a stray placeholder, a boot script with a shell syntax error, or a
-compose file pointing at a path that is not there all fail on somebody's first
-boot, minutes after they spent money on a machine.
+template with a stray placeholder, or a boot script with a shell syntax error,
+fails on somebody's first boot, minutes after they spent money on a machine.
 
 What is checked:
 
@@ -13,7 +12,6 @@ What is checked:
   deploy/cloud-init/render.sh uses for it, and no placeholder is left behind;
 - the rendered user data is a cloud-config document with the files it promises,
   and its boot script is valid `sh`;
-- deploy/docker/compose.yaml builds a Dockerfile whose COPY sources exist;
 - the packaged runner unit, its argument file, and the template that configures
   them agree on the names, because three files agreeing by memory is how a
   runner ends up enabled but idle.
@@ -249,7 +247,7 @@ def check_sh(text, where):
 
 def check_scripts():
     bad = 0
-    for rel in ("cloud-init/render.sh", "docker/entrypoint.sh"):
+    for rel in ("cloud-init/render.sh",):
         path = os.path.join(DEPLOY, rel)
         if not os.path.exists(path):
             bad |= fail("missing", f"deploy/{rel}")
@@ -258,37 +256,6 @@ def check_scripts():
             bad |= fail("is not executable", f"deploy/{rel}")
         with open(path, encoding="utf-8") as f:
             bad |= check_sh(f.read(), f"deploy/{rel}")
-    return bad
-
-
-def check_container():
-    bad = 0
-    compose_path = os.path.join(DEPLOY, "docker", "compose.yaml")
-    with open(compose_path, encoding="utf-8") as f:
-        compose = yaml.safe_load(f)
-    service = (compose.get("services") or {}).get("vole") or {}
-    build = service.get("build") or {}
-    if not build:
-        return fail("no vole service with a build", "deploy/docker/compose.yaml")
-
-    context = os.path.normpath(os.path.join(os.path.dirname(compose_path), build.get("context", ".")))
-    dockerfile = os.path.normpath(os.path.join(context, build.get("dockerfile", "Dockerfile")))
-    if not os.path.exists(dockerfile):
-        bad |= fail(f"the build names {dockerfile}, which does not exist", "deploy/docker/compose.yaml")
-
-    # Every COPY in the Dockerfile has to name something in the build context,
-    # because a missing file fails the build minutes in.
-    with open(dockerfile, encoding="utf-8") as f:
-        for line in f:
-            match = re.match(r"\s*COPY\s+(?!--from)(\S+)\s+\S+", line)
-            if not match:
-                continue
-            source = os.path.join(context, match.group(1))
-            if "*" not in match.group(1) and not os.path.exists(source):
-                bad |= fail(f"COPY {match.group(1)} is not in the build context", "deploy/docker/Dockerfile")
-
-    if not (service.get("volumes") or []):
-        bad |= fail("no volume; the instance would not survive a restart", "deploy/docker/compose.yaml")
     return bad
 
 
@@ -309,7 +276,6 @@ def main():
         bad |= check_runner_template(lists["runner.yaml"])
 
     bad |= check_scripts()
-    bad |= check_container()
     return 1 if bad else 0
 
 
