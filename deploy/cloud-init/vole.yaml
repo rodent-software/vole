@@ -1,0 +1,136 @@
+#cloud-config
+# A Vole instance on a fresh Ubuntu or Debian machine, ready in a few minutes.
+#
+# Each placeholder below is a value the caller supplies. Terraform renders this
+# file with templatefile(); deploy/cloud-init/render.sh renders it with
+# envsubst(). Both read a placeholder as a dollar sign followed by a name in
+# braces, so shell variables in the script at the bottom are written without
+# braces and are left alone.
+#
+# What this file does, in order: cloud-init installs git and curl, writes the
+# configuration and the admin's SSH key to /opt/vole-deploy, then runs
+# vole-first-boot, which installs the package, puts the configuration in place,
+# creates the instance admin, and starts the service. Nothing here is specific to
+# a cloud provider; see docs/deploy/ for which machine to give it to.
+
+hostname: ${hostname}
+fqdn: ${hostname}
+manage_etc_hosts: true
+
+package_update: true
+packages:
+  - git
+  - ca-certificates
+  - curl
+
+write_files:
+  # Two configurations are staged and the boot script installs the one that
+  # ${tls_mode} names: "acme" lets Vole obtain its own certificate, "proxy"
+  # expects a TLS proxy in front. Editing the installed /etc/vole/vole.toml is
+  # the normal way to change either afterwards.
+  - path: /opt/vole-deploy/vole.acme.toml
+    permissions: "0644"
+    content: |
+      # Written by cloud-init. This is the whole configuration; see
+      # docs/configuration.md for every setting.
+      data_dir = "/var/lib/vole/data"
+
+      # Vole obtains and renews its own TLS certificate, so no proxy is needed.
+      # Port 80 answers the certificate challenge and redirects to HTTPS.
+      http_addr = ":80"
+      https_addr = ":443"
+      public_url = "https://${hostname}"
+      acme_email = "${admin_email}"
+
+      # The only write transport: Git over SSH, authenticated by key.
+      ssh_addr = "0.0.0.0:2222"
+
+      instance_name = "${instance_name}"
+
+  - path: /opt/vole-deploy/vole.proxy.toml
+    permissions: "0644"
+    content: |
+      # Written by cloud-init. This is the whole configuration; see
+      # docs/configuration.md for every setting.
+      data_dir = "/var/lib/vole/data"
+
+      # Nothing terminates TLS here. Put a proxy in front that keeps the Host
+      # header and forwards the client address, then uncomment the last line.
+      http_addr = "127.0.0.1:8080"
+      public_url = "https://${hostname}"
+      # git_http_client_ip_header = "X-Forwarded-For"
+
+      # The only write transport: Git over SSH, authenticated by key.
+      ssh_addr = "0.0.0.0:2222"
+
+      instance_name = "${instance_name}"
+
+  # Ports below 1024 need one capability from the hardened unit. Only the ACME
+  # configuration binds one.
+  - path: /opt/vole-deploy/bind.conf
+    permissions: "0644"
+    content: |
+      [Service]
+      CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+      AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+  # The first account, and an instance admin. A public key is not a secret, so
+  # this stays readable; the account keeps its own copy in users.db.
+  - path: /opt/vole-deploy/admin.pub
+    permissions: "0644"
+    content: |
+      ${admin_ssh_key}
+
+  - path: /usr/local/sbin/vole-first-boot
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # One-time setup for a Vole instance. cloud-init runs this once, on first
+      # boot. It is safe to run again: the package install is skipped when vole
+      # is already there, and the account is only created if it does not exist.
+      set -eu
+
+      ADMIN='${admin_account}'
+      PACKAGE_URL='${vole_package_url}'
+      TLS_MODE='${tls_mode}'
+      LOG=/var/log/vole-first-boot.log
+
+      exec >>"$LOG" 2>&1
+      echo "== vole first boot $(date -u +%Y-%m-%dT%H:%M:%SZ) =="
+
+      # The package creates the service account, /var/lib/vole, and the database
+      # and repository tree the shipped config names. Installing it before the
+      # configuration is written means the shipped conffile is replaced on
+      # purpose, which is the documented way to configure an instance.
+      if ! command -v vole >/dev/null 2>&1; then
+        echo "downloading $PACKAGE_URL"
+        curl -fsSL --retry 5 --retry-delay 2 -o /opt/vole-deploy/vole.deb "$PACKAGE_URL"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y /opt/vole-deploy/vole.deb
+        rm -f /opt/vole-deploy/vole.deb
+      fi
+
+      install -m 0644 "/opt/vole-deploy/vole.$TLS_MODE.toml" /etc/vole/vole.toml
+      if [ "$TLS_MODE" = "acme" ]; then
+        install -d -m 0755 /etc/systemd/system/vole.service.d
+        install -m 0644 /opt/vole-deploy/bind.conf /etc/systemd/system/vole.service.d/bind.conf
+      fi
+      systemctl daemon-reload
+
+      # An account name is permanent, so this creates it once and leaves it alone
+      # on a later run.
+      if su -s /bin/sh vole -c "vole admin --config /etc/vole/vole.toml account show '$ADMIN'" >/dev/null 2>&1; then
+        echo "account $ADMIN already exists"
+      else
+        su -s /bin/sh vole -c "vole admin --config /etc/vole/vole.toml account create '$ADMIN' --key /opt/vole-deploy/admin.pub --role admin"
+      fi
+
+      systemctl enable --now vole
+      echo "vole is running on https://${hostname}"
+
+runcmd:
+  - /usr/local/sbin/vole-first-boot
+
+final_message: >-
+  Vole is up. Open https://${hostname} to sign in, or clone
+  ssh://git@${hostname}:2222/ once you have created a repository. Setup output is
+  in /var/log/vole-first-boot.log.
