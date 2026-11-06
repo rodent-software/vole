@@ -6,6 +6,7 @@ package web
 
 import (
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -365,5 +366,68 @@ func TestDynamicPagesArePrivate(t *testing.T) {
 	w.notFound(rw, httptest.NewRequest("GET", "/r/example/issues/nope", nil))
 	if got := rw.Header().Get("Cache-Control"); !strings.Contains(got, "private") {
 		t.Fatalf("Cache-Control = %q, want a private directive", got)
+	}
+}
+
+// TestLoginBeginSupportsDiscoverableSignIn: an empty account name starts the
+// usernameless flow, so conditional UI has a challenge and the authenticator can
+// return the account in the assertion.
+func TestLoginBeginSupportsDiscoverableSignIn(t *testing.T) {
+	t.Parallel()
+	w := authWeb(t)
+	r := httptest.NewRequest("POST", "/auth/login/begin", strings.NewReader(`{}`))
+	r.RemoteAddr = "127.0.0.1:1234"
+	rw := httptest.NewRecorder()
+	w.LoginBegin(rw, r)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("discoverable begin = %d %s, want 200", rw.Code, rw.Body.String())
+	}
+	var out struct {
+		PublicKey struct {
+			AllowCredentials []any  `json:"allowCredentials"`
+			UserVerification string `json:"userVerification"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(rw.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode assertion request: %v", err)
+	}
+	if len(out.PublicKey.AllowCredentials) != 0 {
+		t.Fatalf("discoverable begin named %d credentials, want none", len(out.PublicKey.AllowCredentials))
+	}
+	if out.PublicKey.UserVerification != "required" {
+		t.Fatalf("userVerification = %q, want required", out.PublicKey.UserVerification)
+	}
+}
+
+// TestRegistrationRequiresDiscoverableCredentials: a passkey that autofill cannot
+// find is not a passkey for this product, so new registrations ask for a resident
+// key and user verification.
+func TestRegistrationRequiresDiscoverableCredentials(t *testing.T) {
+	t.Parallel()
+	w := authWeb(t)
+	w.Cfg.OpenRegistration = true
+	r := httptest.NewRequest("POST", "/auth/register/begin", strings.NewReader(`{"username":"alice"}`))
+	r.RemoteAddr = "127.0.0.1:1234"
+	rw := httptest.NewRecorder()
+	w.RegisterBegin(rw, r)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("register begin = %d %s, want 200", rw.Code, rw.Body.String())
+	}
+	var out struct {
+		PublicKey struct {
+			AuthenticatorSelection struct {
+				ResidentKey      string `json:"residentKey"`
+				UserVerification string `json:"userVerification"`
+			} `json:"authenticatorSelection"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(rw.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode creation options: %v", err)
+	}
+	if out.PublicKey.AuthenticatorSelection.ResidentKey != "required" {
+		t.Fatalf("residentKey = %q, want required", out.PublicKey.AuthenticatorSelection.ResidentKey)
+	}
+	if out.PublicKey.AuthenticatorSelection.UserVerification != "required" {
+		t.Fatalf("userVerification = %q, want required", out.PublicKey.AuthenticatorSelection.UserVerification)
 	}
 }
