@@ -1,6 +1,6 @@
 ---
 title: "P2: Commission an external review of runner isolation and the browser sign-in flow"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:40:02Z
 labels:
