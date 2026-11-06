@@ -45,6 +45,7 @@ SAMPLE = {
     "runner_runtime": "podman",
     "runner_network": "bridge",
     "runner_dir": "/var/lib/vole-runner",
+    "runner_jobs": "--jobs 2",
     "runner_labels": "--label linux --label amd64",
 }
 
@@ -204,6 +205,8 @@ def check_runner_template(names):
         bad |= fail("VOLE_RUNNER_ARGS does not point at the instance", where)
     if SAMPLE["runner_labels"] not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
+    if SAMPLE["runner_jobs"] not in args[0]:
+        bad |= fail("VOLE_RUNNER_ARGS does not carry the job count", where)
 
     script = files.get("/usr/local/sbin/vole-runner-first-boot", {}).get("content", "")
     for needed in ("install -m 0640 /opt/vole-runner/runner.env /etc/vole/runner.env",

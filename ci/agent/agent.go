@@ -49,6 +49,14 @@ const leaseWait = 25 * time.Second
 // a later pass, so a longer gap costs disk, not correctness.
 const cacheTrimInterval = 5 * time.Minute
 
+// How long a slot waits before dialling again after its session failed, and the cap
+// that keeps a revoked key from filling the journal while still picking a long
+// outage up promptly.
+const (
+	reconnectDelay = 2 * time.Second
+	reconnectMax   = 30 * time.Second
+)
+
 // errLeaseLost means the queue took the job away while the runner was still
 // preparing its environment. There is nothing to report in that case.
 var errLeaseLost = errors.New("lease lost")
@@ -56,6 +64,15 @@ var errLeaseLost = errors.New("lease lost")
 // errCanceled means a maintainer asked this run to stop. The attempt is still worth
 // reporting: a canceled run has a story, and the partial log and step timings are it.
 var errCanceled = errors.New("run canceled")
+
+// refusedJob says the instance handed this runner a job whose shape this runner does
+// not accept. Reconnecting would ask the same instance the same question, so the
+// error stops every slot and the process says why: a runner that kept looping would
+// lease the same job again and refuse it again.
+type refusedJob struct{ err error }
+
+func (r refusedJob) Error() string { return r.err.Error() }
+func (r refusedJob) Unwrap() error { return r.err }
 
 type runnerStep struct {
 	Name    string `json:"name"`
@@ -240,8 +257,13 @@ type Options struct {
 	// Labels describe the machine. A job is only leased to a runner carrying every
 	// label the job asked for with runs-on.
 	Labels []string
-	// Once runs one job and exits, which is what a scheduled container wants.
+	// Once runs one job per slot and exits, which is what a scheduled container wants.
 	Once bool
+	// Jobs is how many jobs one process may run at once, one per session. Zero or
+	// negative means one. Each slot holds its container limits of its own, so the
+	// machine has to carry this many times what --container-memory and the rest
+	// allow.
+	Jobs int
 	// ContainerRuntime is the CLI used to run containers: docker, podman, or nerdctl.
 	// A runner always requires one; the image itself comes from each job's workflow.
 	ContainerRuntime string
@@ -276,12 +298,23 @@ type Options struct {
 	GitCacheMaxBytes int64
 }
 
-// Run leases and executes CI jobs until the connection fails, the context ends,
-// or (with Once) one job has been handled.
+// Run leases and executes CI jobs until the context ends, a slot is told to stop,
+// or (with Once) every slot has handled one job.
+//
+// Everything that belongs to the process happens here, once: the directories, the
+// cache bounds, the leftovers of a killed predecessor, and the connections. The
+// slots then share all of it and differ in nothing but their session, which is what
+// lets --jobs run several jobs on one machine without each of them repeating the
+// startup work or racing it.
 func Run(ctx context.Context, opts Options) error {
 	if opts.Remote == "" {
 		return errors.New("--remote is required, e.g. --remote ssh://git@example.com:2222")
 	}
+	// Everything below is one process's work, so one cancellation covers it: the
+	// cache trimmer and the slots stop together when a slot fails for a reason the
+	// others cannot fix.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	cache := opts.Dir
 	if cache == "" {
 		base, err := os.UserCacheDir()
@@ -350,55 +383,199 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 
-	sess, err := dialRunner(opts.Remote)
-	if err != nil {
-		return err
+	jobs := opts.Jobs
+	if jobs < 1 {
+		jobs = 1
 	}
-	defer sess.close()
 
-	// Ask who the server thinks this is, so the runner can say whose results it reports
-	// and check its own --repos filter against what the account may run.
-	who, err := sess.call(runnerRequest{Op: "ping"})
-	if err != nil {
-		return err
+	// One session per slot, all connected before the first lease: a slot that cannot
+	// reach the instance is a startup failure, not a job that fails later and less
+	// clearly.
+	slots := make([]*slot, 0, jobs)
+	for i := 0; i < jobs; i++ {
+		sl := &slot{opts: opts, cache: cache, box: box, cacheRoot: cacheRoot, gitCacheMax: gitCacheMax}
+		if err := sl.connect(); err != nil {
+			closeSlots(slots)
+			return err
+		}
+		// --repos narrows the account's grant. Check it against the grant now: a filter
+		// that matches nothing is indistinguishable from a quiet instance, so it would
+		// idle forever while looking healthy — cheaper to find at startup than after a
+		// build that never arrives. Every slot gets the same answer, so it is asked
+		// once.
+		if i == 0 {
+			if err := checkRepoFilter(opts.Repos, sl.who); err != nil {
+				sl.close()
+				closeSlots(slots)
+				return err
+			}
+		}
+		slots = append(slots, sl)
 	}
-	if who.Error != "" {
-		return errors.New(who.Error)
-	}
-	// --repos narrows the account's grant. Check it against the grant now: a filter that
-	// matches nothing is indistinguishable from a quiet instance, so it would idle
-	// forever while looking healthy — cheaper to find at startup than after a build that
-	// never arrives.
-	if err := checkRepoFilter(opts.Repos, who); err != nil {
-		return err
-	}
-	sess.name = who.Name
-	sess.repos, sess.labels = opts.Repos, opts.Labels
-	sess.network = box.Network
-	sess.cacheRoot, sess.cacheReuse = cacheRoot, !opts.NoCache
+
 	if opts.NoCache {
 		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, emptied after every job\n", cacheRoot)
 	} else {
 		fmt.Fprintf(os.Stderr, "vole runner: job cache in %s, capped at %s\n",
 			cacheRoot, format.Bytes(cacheMax))
 	}
-	fmt.Fprintf(os.Stderr, "vole runner: %s\n", sess.describe(who.Name))
+	fmt.Fprintf(os.Stderr, "vole runner: %s\n", slots[0].describe(jobs))
 	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.Runtime)
 	if container.RunsAsRoot(box.Config) {
 		fmt.Fprintln(os.Stderr, "vole runner: warning: jobs run as root in their container, so a job can "+
 			"rewrite its own image; run the runner as an unprivileged user (or pass --container-user) "+
 			"to have the image's permissions keep it immutable")
 	}
+
+	// The slots share a process, so a failure one of them cannot fix — a job this
+	// runner refuses to execute — stops them all rather than leaving the process
+	// half-alive with an answer nobody is going to change.
+	var (
+		wg      sync.WaitGroup
+		stopMu  sync.Mutex
+		stopErr error
+	)
+	halt := func(err error) {
+		stopMu.Lock()
+		if stopErr == nil {
+			stopErr = err
+		}
+		stopMu.Unlock()
+		cancel()
+	}
+	for _, sl := range slots {
+		wg.Add(1)
+		go func(sl *slot) {
+			defer wg.Done()
+			if err := sl.run(ctx); err != nil {
+				halt(err)
+			}
+		}(sl)
+	}
+	wg.Wait()
+	return stopErr
+}
+
+// slot is one worker: one session, at most one job at a time. --jobs N is N of
+// these. They share the process, the cache root and the saved checkouts, and
+// differ only in the session they lease on, because a lease is answered on the
+// channel that asked for it.
+type slot struct {
+	opts        Options
+	cache       string
+	box         runnerBox
+	cacheRoot   string
+	gitCacheMax int64
+	// sess is this slot's connection, nil between a failure and the reconnect.
+	sess *runnerSession
+	// who is the account the current session authenticated as. The answer is what
+	// the runner reports its results under, so a session without one is not a
+	// session yet.
+	who runnerReply
+}
+
+// connect dials this slot's session and asks who the instance thinks it is.
+func (sl *slot) connect() error {
+	sess, err := dialRunner(sl.opts.Remote)
+	if err != nil {
+		return err
+	}
+	who, err := sess.call(runnerRequest{Op: "ping"})
+	if err != nil {
+		sess.close()
+		return err
+	}
+	if who.Error != "" {
+		sess.close()
+		return errors.New(who.Error)
+	}
+	sess.name = who.Name
+	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
+	sess.network = sl.box.Network
+	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
+	sl.sess, sl.who = sess, who
+	return nil
+}
+
+// close ends this slot's session, if it has one.
+func (sl *slot) close() {
+	if sl.sess != nil {
+		sl.sess.close()
+		sl.sess = nil
+	}
+}
+
+// describe is the line the runner prints when it starts work, because "why is
+// nothing running" is answered by reading what it says it will take.
+func (sl *slot) describe(jobs int) string {
+	return sl.sess.describe(sl.who.Name, jobs)
+}
+
+// run keeps this slot working until the context ends. A lost connection is the
+// slot's problem rather than the runner's: it reconnects and carries on, so one
+// flaky link does not take the other slots' jobs with it, and the job that was
+// running is requeued when its lease expires. A refused job is the exception — see
+// refusedJob — because reconnecting would ask the same instance the same question.
+func (sl *slot) run(ctx context.Context) error {
+	defer sl.close()
+	delay := reconnectDelay
 	for {
-		// A resident runner parks on the server's lease: the reply arrives when work is
-		// queued, not on a fixed beat, so an idle pool costs one open channel per
-		// runner instead of a query every couple of seconds. A one-shot runner asks
-		// once and leaves.
-		req := runnerRequest{Op: "lease", Repos: sess.repos, Labels: sess.labels, Network: sess.network}
-		if !opts.Once {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if sl.sess == nil {
+			if err := sl.connect(); err != nil {
+				if sl.opts.Once {
+					// A one-shot runner is a process per job: the scheduler decides
+					// whether to try again, not a loop here.
+					return err
+				}
+				fmt.Fprintf(os.Stderr, "vole runner: %v; retrying in %s\n", err, delay)
+				if !sleep(ctx, delay) {
+					return nil
+				}
+				delay = nextDelay(delay)
+				continue
+			}
+			delay = reconnectDelay
+		}
+		err := sl.serve(ctx)
+		sl.close()
+		if err == nil {
+			return nil
+		}
+		var refused refusedJob
+		if errors.As(err, &refused) || sl.opts.Once {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "vole runner: %v; reconnecting in %s\n", err, delay)
+		if !sleep(ctx, delay) {
+			return nil
+		}
+		delay = nextDelay(delay)
+	}
+}
+
+// serve leases and runs jobs on this slot's session until something fails.
+func (sl *slot) serve(ctx context.Context) error {
+	s := sl.sess
+	for {
+		// A slot that has been told to stop does not lease again. A job it is
+		// already running finishes and reports, which is what "stop" means here:
+		// throwing away a finished build would only hand the same work to somebody
+		// else.
+		if ctx.Err() != nil {
+			return nil
+		}
+		// A resident runner parks on the server's lease: the reply arrives when work
+		// is queued, not on a fixed beat, so an idle slot costs one open channel
+		// instead of a query every couple of seconds. A one-shot runner asks once and
+		// leaves.
+		req := runnerRequest{Op: "lease", Repos: s.repos, Labels: s.labels, Network: s.network}
+		if !sl.opts.Once {
 			req.Wait = int(leaseWait.Seconds())
 		}
-		rep, err := sess.call(req)
+		rep, err := s.call(req)
 		if err != nil {
 			return err
 		}
@@ -406,42 +583,64 @@ func Run(ctx context.Context, opts Options) error {
 			return errors.New(rep.Error)
 		}
 		if rep.Run == nil {
-			if opts.Once {
+			if sl.opts.Once {
 				return nil
 			}
 			// Either the wait expired with nothing to do, or the server answered at
 			// once because it is older than this client and ignores `wait`. The sleep
 			// keeps the second case at a polite two requests per second instead of a
 			// spin.
-			select {
-			case <-ctx.Done():
+			if !sleep(ctx, 2*time.Second) {
 				return nil
-			case <-time.After(2 * time.Second):
 			}
 			continue
 		}
-		// The job came over the channel, and the runner is the party that acts on
-		// it: every field it builds a path or a command from is checked before the
-		// checkout, the container or the cache sees it. A refusal stops the runner
-		// rather than looping on the same lease, because a job that is malformed in
-		// the payload will not become well-formed by asking again.
+		// The job came over the channel, and the runner is the party that acts on it:
+		// every field it builds a path or a command from is checked before the
+		// checkout, the container or the cache sees it.
 		if err := validateJob(rep.Run); err != nil {
-			return err
+			return refusedJob{err}
 		}
 		lease := time.Duration(rep.Lease) * time.Second
 		if lease <= 0 {
 			lease = 60 * time.Second
 		}
-		sess.run(opts.Remote, cache, rep.Run, lease, box)
-		if opts.Once {
+		s.run(sl.opts.Remote, sl.cache, rep.Run, lease, sl.box)
+		if sl.opts.Once {
 			// This process is done; the next one bounds the cache at startup instead,
 			// before it leases anything.
 			return nil
 		}
 		// Tidy between jobs, never during one: the checkout this runner just used is
 		// the one the next job is most likely to want, so it is passed over as active.
-		maintainTrustedCaches(cache, gitCacheMax, rep.Run.Repo)
+		maintainTrustedCaches(sl.cache, sl.gitCacheMax, rep.Run.Repo)
 	}
+}
+
+func closeSlots(slots []*slot) {
+	for _, sl := range slots {
+		sl.close()
+	}
+}
+
+// sleep waits for d or until the context ends, and reports whether the wait
+// finished.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// nextDelay doubles the wait between reconnects, up to reconnectMax: a revoked key
+// should not fill the journal, and a long outage should still be picked up promptly.
+func nextDelay(d time.Duration) time.Duration {
+	if d *= 2; d > reconnectMax {
+		return reconnectMax
+	}
+	return d
 }
 
 // ---------- connection ----------
@@ -453,8 +652,6 @@ type runnerSession struct {
 	enc *json.Encoder
 	dec *json.Decoder
 	mu  sync.Mutex
-	// stream is the log streamer for the job this session is running.
-	stream *logStream
 	// name is the account the server resolved from the connection. A record
 	// names it, and the gate refuses a record whose signer is not the pusher.
 	name string
@@ -482,7 +679,7 @@ type runnerSession struct {
 // nothing running" is answered by reading what it says it will take. Both filters are
 // named when they are set and omitted when they are not, so the common case stays one
 // short line.
-func (s *runnerSession) describe(name string) string {
+func (s *runnerSession) describe(name string, jobs int) string {
 	out := "connected as " + name
 	if len(s.labels) > 0 {
 		out += ", taking jobs that ask for " + strings.Join(s.labels, ", ")
@@ -492,6 +689,9 @@ func (s *runnerSession) describe(name string) string {
 	}
 	if s.network == ci.NetworkBridge {
 		out += ", able to give a job the network"
+	}
+	if jobs > 1 {
+		out += fmt.Sprintf(", running %d jobs at a time", jobs)
 	}
 	return out + "; waiting for work"
 }
@@ -604,11 +804,8 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	// assumed.
 	mask := redact.New(secretValues(job))
 	log.SetMask(mask)
-	s.stream = s.startLogStream(job, log)
-	defer func() {
-		s.stream.stop()
-		s.stream = nil
-	}()
+	stream := s.startLogStream(job, log)
+	defer stream.stop()
 	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
 		// No checkout means no branch to commit a record to, so there is nothing to
@@ -628,7 +825,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		// A run queued before images were required has no environment to start.
 		// Fail it with a record rather than guessing at the host.
 		fmt.Fprintf(log, "\nthis run has no image; re-queue it from a workflow that declares image or image-file\n")
-		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
+		s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
 		return
 	}
 	jobBox := &jobSandbox{}
@@ -638,7 +835,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, co, job, log, 1, nil, nil, nil, box)
+		s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
 	}
 	// A job that asked to act as an account it cannot act as is broken as written, not
 	// degraded: fail it before the image is pulled and say why.
@@ -677,7 +874,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		if errors.Is(err, errCanceled) {
 			// The build was stopped on a heartbeat, and the log already says why. The
 			// attempt still has a story: report it with the work that did happen.
-			s.finish(remote, co, job, log, 1, nil, nil, nil, box)
+			s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
 			return
 		}
 		fail("%s", err)
@@ -861,7 +1058,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			// the timings are what a reader asks for first after "what had it done".
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
-			s.finish(remote, co, job, log, code, steps, nil, nil, box)
+			s.finish(remote, co, job, log, stream, code, steps, nil, nil, box)
 			return
 		}
 		if code != 0 {
@@ -870,7 +1067,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			result.Finished = time.Now().UTC()
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
-			s.finish(remote, co, job, log, code, steps, nil, nil, box)
+			s.finish(remote, co, job, log, stream, code, steps, nil, nil, box)
 			return
 		}
 		steps = append(steps, result)
@@ -896,7 +1093,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, co, job, log, 0, steps, arts, releaseArts, box)
+	s.finish(remote, co, job, log, stream, 0, steps, arts, releaseArts, box)
 }
 
 // cacheFor returns the mount for one job's cache and the lock that keeps eviction
@@ -972,11 +1169,11 @@ func trimJobCache(ctx context.Context, root string, max int64) {
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record the server
 // does not accept is not reported at all.
-func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, stream *logStream, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
 	if err := log.seal(); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not seal the log for %s: %v\n", job.ID, err)
 	}
-	streamErr := s.stream.drain()
+	streamErr := stream.drain()
 	if streamErr != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: log stream for %s failed: %v\n", job.ID, streamErr)
 		// The step ranges describe bytes the server does not have. Keep the timings,

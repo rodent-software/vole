@@ -30,8 +30,46 @@ vole runner --remote ssh://git@host:2222 --repos demo --repos docs
 - `--repos` narrows what the account is already allowed to run. It cannot grant
   access to a repository.
 - `--dir` chooses where checkouts and caches are kept.
+- `--jobs` is how many jobs this machine runs at once. Each gets its own container;
+  see [Running several jobs at once](#running-several-jobs-at-once).
 - `--once` leases one job and exits, which is useful for a runner that is
   scheduled per job.
+
+## Running several jobs at once
+
+A build is usually one step waiting on one thing at a time, so most of a big machine
+sits idle behind it. `--jobs` puts more jobs on the one machine:
+
+```sh
+vole runner --remote ssh://git@host:2222 --container-runtime podman --jobs 4
+```
+
+Each job slot is a session of its own, so the instance hands work to each one
+independently and the runners page shows four rows rather than one. The slots share
+the machine: one cache, one set of saved checkouts, one set of images. What they do
+not share is a container.
+
+Two things need sizing for it:
+
+- **The container limits are per job.** `--container-memory`, `--container-cpus` and
+  `--container-pids` apply to each container, so a machine running four jobs needs
+  four times what they allow. On the instance, `max_jobs_per_repo` is what stops one
+  repository's burst from claiming every slot (see
+  [Configuration](configuration.md)).
+- **A job's cache is shared with the same repository's other jobs.** Two jobs of the
+  same repository, trust and image get the same `/cache`, which is what lets them
+  reuse each other's downloads. The tools in the image are what make that safe: `go`,
+  `cargo` and `npm` all lock their own caches. A job that empties `/cache` or keeps
+  state there between runs is competing with its own siblings, so give it a path of
+  its own or its own runner.
+
+An idle slot holds one open connection while it waits for work, so a machine with
+`--jobs 8` uses eight of the instance's SSH connections (`ssh_max_connections`).
+Losing a connection costs that slot its job — the job is requeued when its lease
+expires — and the slot reconnects rather than stopping the rest.
+
+With `--once`, `--jobs 4` starts up to four jobs, finishes them, and exits, which is
+the shape a scheduler that starts a container per job wants.
 
 ## The runner's account
 
@@ -140,8 +178,8 @@ instance or kept on the runner, so each of those channels has a bound:
   checkouts jobs clone from are bounded separately; see
   [Saved checkouts](#saved-checkouts).
 - **Container.** `--container-memory`, `--container-cpus` and `--container-pids`
-  pass the runtime's own limits. `--container-network` is what this machine can
-  offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
+  pass the runtime's own limits, per container, so `--jobs` multiplies them.
+  `--container-network` is what this machine can offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
   it gets, so a bridge runner can still run a job that asks for none. See
   [Network](#network). The runtime's storage driver, not Vole, is what bounds the
   container's writable layer, so size it on the host.

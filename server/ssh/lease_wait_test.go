@@ -6,6 +6,7 @@ package ssh
 // what is measured here is latency, not permission.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -138,5 +139,68 @@ func TestALeaseWithoutAWaitAnswersAtOnce(t *testing.T) {
 	}
 	if waited := time.Since(start); waited > time.Second {
 		t.Fatalf("a lease with no wait blocked for %s", waited)
+	}
+}
+
+// A runner with --jobs N is N sessions, and the queue has to hand each one a
+// different job: two sessions that lease the same run would run it twice and race
+// each other to report it.
+func TestSeveralSessionsLeaseDifferentJobs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	const slots = 4
+	// A distinct job name per run: enqueue is idempotent per (repo, ref, sha,
+	// workflow, job), so four identical enqueues are one run.
+	for i := 0; i < slots; i++ {
+		h.enqueueJob(t, fmt.Sprintf("slot-%d", i))
+	}
+
+	seen := make(map[string]bool, slots)
+	for i := 0; i < slots; i++ {
+		c := h.runner(t, h.keyPath)
+		rep := c.call(runnerRequest{Op: "lease"})
+		if rep.Run == nil {
+			t.Fatalf("slot %d leased nothing: %+v", i, rep)
+		}
+		if seen[rep.Run.ID] {
+			t.Fatalf("two sessions leased the same run %s", rep.Run.ID)
+		}
+		seen[rep.Run.ID] = true
+	}
+	if len(seen) != slots {
+		t.Fatalf("%d distinct runs leased across %d sessions", len(seen), slots)
+	}
+
+	// One job, one attempt: each session's lease is the attempt it reports under, and
+	// they cannot share one.
+	for id := range seen {
+		run, err := h.runs.Get(id)
+		if err != nil || run == nil {
+			t.Fatalf("leased run %s is not in the queue: %v", id, err)
+		}
+		if run.Attempts != 1 {
+			t.Fatalf("run %s is on attempt %d after one lease", id, run.Attempts)
+		}
+	}
+}
+
+// max_jobs_per_repo is what stops one repository's burst from taking every slot on
+// the instance. A repository at its cap is skipped rather than blocking the lease.
+func TestARepositoryAtItsCapLeavesTheSlotsForOthers(t *testing.T) {
+	t.Parallel()
+	h := newHarnessWith(t, func(c *Config) { c.MaxJobsPerRepo = 2 })
+	for i := 0; i < 3; i++ {
+		h.enqueueJob(t, fmt.Sprintf("burst-%d", i))
+	}
+
+	leased := 0
+	for i := 0; i < 3; i++ {
+		c := h.runner(t, h.keyPath)
+		if c.call(runnerRequest{Op: "lease"}).Run != nil {
+			leased++
+		}
+	}
+	if leased != 2 {
+		t.Fatalf("%d job(s) leased from a repository capped at 2", leased)
 	}
 }

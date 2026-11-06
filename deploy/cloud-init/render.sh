@@ -76,6 +76,9 @@ runner)
   : "${RUNNER_DIR:=/var/lib/vole-runner}"
   # Labels a job's runs-on can ask for, space separated: "linux amd64".
   : "${RUNNER_LABEL_NAMES:=linux}"
+  # How many jobs this machine runs at once. Each is a container, so the machine
+  # has to carry this many times the container limits.
+  : "${RUNNER_JOBS:=1}"
 
   labels=""
   for name in $RUNNER_LABEL_NAMES; do
@@ -87,10 +90,11 @@ runner)
   export runner_runtime="$RUNNER_RUNTIME"
   export runner_network="$RUNNER_NETWORK"
   export runner_dir="$RUNNER_DIR"
+  export runner_jobs="--jobs $RUNNER_JOBS"
   export runner_labels="$labels"
   export vole_package_url="$VOLE_PACKAGE_URL"
 
-  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_labels vole_package_url
+  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels vole_package_url
   ;;
 *)
   echo "unknown template $what; use vole or runner" >&2

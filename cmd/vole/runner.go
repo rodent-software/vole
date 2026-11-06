@@ -13,7 +13,7 @@ import (
 )
 
 func runnerUsage() string {
-	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--dir path]
+	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--jobs n] [--dir path]
                      [--repos name]... [--label name]...
                      [--container-runtime docker|podman|nerdctl]
                      [--container-network none|bridge] [--container-pull missing|always|never]
@@ -34,6 +34,10 @@ party that did the work, so the runner is the party that states the result. The
 push authenticates with the same key, and pre-receive checks the allowlist.
 
   --once   run one job, then exit (useful for a container that is scheduled per job)
+  --jobs   how many jobs to run at once (default 1). Each job gets a session of its
+           own, and the container limits below apply to each one, so a machine
+           running n jobs needs room for n of them. With --once, every job started
+           this way is finished before the runner exits.
   --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
   --repos  only take jobs for these repositories (repeatable). It narrows what the
            account's runner allowlist grants; it can never add to it. Without it a
@@ -111,6 +115,7 @@ func cmdRunner(args []string) error {
 		flagSpec{long: "cache-size"}, flagSpec{long: "git-cache-size"},
 		flagSpec{long: "no-cache", boolean: true},
 		flagSpec{long: "once", boolean: true},
+		flagSpec{long: "jobs"},
 		flagSpec{long: "known-hosts"}, flagSpec{long: "insecure-host-key", boolean: true})
 	if err != nil {
 		return err
@@ -127,6 +132,15 @@ func cmdRunner(args []string) error {
 		pids, err = strconv.Atoi(raw)
 		if err != nil || pids < 0 {
 			return usagef("--container-pids %q is not a non-negative number", raw)
+		}
+	}
+	// One slot is the default, and a slot is a job at a time: --jobs 0 would mean a
+	// runner that never works, which is never what somebody meant to type.
+	jobs := 1
+	if raw := f.one("jobs"); raw != "" {
+		jobs, err = strconv.Atoi(raw)
+		if err != nil || jobs < 1 {
+			return usagef("--jobs %q is not a number of jobs (1 or more)", raw)
 		}
 	}
 	cacheMax := int64(0)
@@ -168,6 +182,7 @@ func cmdRunner(args []string) error {
 		Repos:            f.all("repos"),
 		Labels:           f.all("label"),
 		Once:             f.has("once"),
+		Jobs:             jobs,
 		ContainerRuntime: f.one("container-runtime"),
 		ContainerNetwork: f.one("container-network"),
 		ContainerPull:    f.one("container-pull"),

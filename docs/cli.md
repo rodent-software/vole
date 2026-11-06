@@ -264,7 +264,7 @@ See [Sites](sites.md).
 ## CI
 
 ```sh
-vole runner --remote <ssh-url> [--once] [--dir <path>] [--repos <name>]... [--label <name>]...
+vole runner --remote <ssh-url> [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]...
             [--container-runtime <name>] [--container-network none|bridge]
             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
@@ -281,6 +281,11 @@ vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>]
             [--input name=value]...
 ```
+
+`--jobs` is how many jobs one runner process runs at once (default 1). Each is a
+session of its own, so the container limits are per job and a machine running four
+jobs needs room for four containers. Under `--once` the runner still starts `--jobs`
+jobs, and exits when they all finish.
 
 `workflow run` executes steps in the working tree, in the job's image. It needs no
 runner, but it does read the secrets its jobs declare from the instance the

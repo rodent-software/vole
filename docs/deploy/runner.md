@@ -23,8 +23,12 @@ VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0
 ```
 
 `render.sh runner` also reads `RUNNER_LABEL_NAMES` (default `linux`),
-`RUNNER_NETWORK` (default `bridge`), `RUNNER_RUNTIME` (default `podman`), and
-`RUNNER_HOSTNAME`. The file installs the package, creates an unprivileged
+`RUNNER_NETWORK` (default `bridge`), `RUNNER_RUNTIME` (default `podman`),
+`RUNNER_JOBS` (default `1`, how many jobs run at once), and `RUNNER_HOSTNAME`. Set
+`RUNNER_JOBS` to the number of containers the machine can carry at once; the
+container limits apply to each, and see
+[Runners § Running several jobs at once](../runner.md#running-several-jobs-at-once).
+The file installs the package, creates an unprivileged
 `ci-runner` account with the subordinate ids rootless Podman needs, generates the
 runner's key, pins the instance's host key once, and enables `vole-runner.service`.
 
@@ -64,6 +68,9 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now vole-runner
 ```
+
+Add `--jobs N` to that line to run several jobs at once on a machine with room for
+them.
 
 `systemctl status vole-runner` and `journalctl -u vole-runner` are where a runner
 that is not taking work says why.
