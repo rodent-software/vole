@@ -1,0 +1,55 @@
+[Unit]
+Description=Vole CI runner
+Documentation=https://github.com/rodent-software/vole
+After=network-online.target
+Wants=network-online.target
+
+# An instance that is down, or a name that does not resolve yet, is not a reason
+# to give up on the machine: the runner waits and tries again.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+
+# A dedicated unprivileged account with a home directory and a subuid and subgid
+# range, so the container runtime is rootless. docs/deploy/runner.md has the two
+# commands that set it up. The instance's own account is not this one: a job that
+# escapes its container should not find the forge's data on the same machine.
+User=ci-runner
+Group=ci-runner
+Environment=HOME=/var/lib/vole-runner
+WorkingDirectory=/var/lib/vole-runner
+RuntimeDirectory=vole-runner
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/vole-runner
+
+# The arguments live in a file so one unit serves every machine: --remote,
+# --label, --dir, --known-hosts, --container-network. See the example shipped as
+# /etc/vole/runner.env.
+EnvironmentFile=-/etc/vole/runner.env
+ExecStartPre=/bin/sh -c 'test -n "$VOLE_RUNNER_ARGS" || { echo "runner is not configured: set VOLE_RUNNER_ARGS in /etc/vole/runner.env" >&2; exit 1; }'
+ExecStart=/usr/bin/vole runner $VOLE_RUNNER_ARGS
+
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=60s
+
+# Rootless podman creates a cgroup per container, which it can only do if this
+# service's own cgroup is delegated to it.
+Delegate=yes
+
+# A core dump of this process is a copy of the runner's SSH key, which leases jobs
+# and reports their results.
+LimitCORE=0
+LimitNOFILE=65536
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+
+# Deliberately less sandboxed than vole.service: the isolation a job gets is its
+# container, and the runtime needs user namespaces and a writable home to build
+# one. Nothing here reaches the instance's data, because it is not on this
+# machine.
+
+[Install]
+WantedBy=multi-user.target

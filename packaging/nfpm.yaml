@@ -45,6 +45,17 @@ contents:
     dst: /usr/lib/systemd/system/vole.service
     file_info:
       mode: 0644
+  # The CI runner is the same binary in another mode, so its unit ships here too.
+  # It is not enabled by the package, and it refuses to start until an operator
+  # fills in /etc/vole/runner.env: who runs builds on a machine is that machine
+  # owner's decision. See docs/deploy/runner.md.
+  - src: packaging/systemd/vole-runner.service
+    dst: /usr/lib/systemd/system/vole-runner.service
+    file_info:
+      mode: 0644
+  - src: packaging/runner.env
+    dst: /etc/vole/runner.env
+    type: config|noreplace
   # An operator's edits survive upgrades: rpm gets %config(noreplace), deb gets a
   # conffile. Changing this file is how you set public_url, pages_domain, or a
   # different listen address.

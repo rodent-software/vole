@@ -100,3 +100,38 @@ variable "cloud_init_file" {
   type        = string
   default     = ""
 }
+
+variable "runner" {
+  description = "Create a second machine that runs CI jobs. See docs/deploy/runner.md: an admin has to register its key and allow it on a repository before it receives any work."
+  type        = bool
+  default     = false
+}
+
+variable "runner_type" {
+  description = "Droplet size slug for the runner. Builds want memory, so this is worth raising before the instance's own size."
+  type        = string
+  default     = "s-2vcpu-4gb"
+}
+
+variable "runner_labels" {
+  description = "Labels this runner advertises, which a job's runs-on asks for."
+  type        = list(string)
+  default     = ["linux"]
+}
+
+variable "runner_network" {
+  description = "none gives a job no network even if it asks; bridge gives one to a job that asks. Jobs that fetch dependencies need bridge."
+  type        = string
+  default     = "bridge"
+
+  validation {
+    condition     = contains(["none", "bridge"], var.runner_network)
+    error_message = "runner_network must be none or bridge."
+  }
+}
+
+variable "runner_cloud_init_file" {
+  description = "Override the runner's user data file. Empty uses deploy/cloud-init/runner.yaml from this repository."
+  type        = string
+  default     = ""
+}

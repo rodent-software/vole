@@ -1,67 +1,99 @@
 #!/bin/sh
-# Render deploy/cloud-init/vole.yaml for one instance, for the terminals that do
-# not use Terraform.
+# Render a first-boot file for one machine, for the terminals that do not use
+# Terraform.
 #
-# Usage:
+#   ./render.sh          > user-data.yaml          # the forge
+#   ./render.sh runner   > runner-user-data.yaml   # a CI runner
 #
-#   HOSTNAME=forge.example.com \
-#   ADMIN_ACCOUNT=you \
-#   ADMIN_EMAIL=you@example.com \
-#   ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
-#   VOLE_PACKAGE_URL=https://example.com/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
-#     ./render.sh > user-data.yaml
-#
-# Unset values fall back to the defaults below. INSTANCE_NAME defaults to "Vole"
-# and TLS_MODE to "acme"; set TLS_MODE=proxy to leave TLS to a proxy you run.
-#
-# The output is what a cloud provider's "user data" field wants. See
-# docs/deploy/vps.md for providers that accept it through their web console.
+# Values come from the environment. Anything unset falls back to the default
+# below. The output goes into a cloud provider's "user data" field. See
+# docs/deploy/vps.md and docs/deploy/runner.md.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
-
-: "${HOSTNAME:?set HOSTNAME to the DNS name the instance will answer on}"
-: "${ADMIN_ACCOUNT:?set ADMIN_ACCOUNT to the account name to create}"
-: "${ADMIN_SSH_KEY:?set ADMIN_SSH_KEY to the public key of that account}"
-: "${VOLE_PACKAGE_URL:?set VOLE_PACKAGE_URL to the .deb for this machine's architecture}"
-: "${ADMIN_EMAIL:=}"
-: "${INSTANCE_NAME:=Vole}"
-: "${TLS_MODE:=acme}"
-
-case "$TLS_MODE" in
-  acme | proxy) ;;
-  *)
-    echo "TLS_MODE must be acme or proxy, got $TLS_MODE" >&2
-    exit 2
-    ;;
-esac
+what="${1:-vole}"
 
 if ! command -v envsubst >/dev/null 2>&1; then
   echo "envsubst is missing; install gettext (Debian and Ubuntu: apt install gettext-base)" >&2
   exit 2
 fi
 
-# Only the placeholders are substituted. A name outside this list is a typo, and
-# envsubst would silently leave it in the output as literal text, so the list is
-# the contract between this script and the template.
-export hostname="$HOSTNAME"
-export admin_account="$ADMIN_ACCOUNT"
-export admin_ssh_key="$ADMIN_SSH_KEY"
-export admin_email="$ADMIN_EMAIL"
-export instance_name="$INSTANCE_NAME"
-export tls_mode="$TLS_MODE"
-export vole_package_url="$VOLE_PACKAGE_URL"
+# render <template> <placeholder names...>
+#
+# Only the named placeholders are substituted. A name outside the list is a typo,
+# and envsubst would leave it in the output as literal text, so the list is the
+# contract between this script and the template.
+render() {
+  template="$1"
+  shift
+  list=""
+  for name in "$@"; do
+    list="$list\${$name} "
+  done
+  rendered="$(envsubst "$list" <"$here/$template")"
+  if printf '%s\n' "$rendered" | grep -q '\${'; then
+    echo "unsubstituted placeholder in $template:" >&2
+    printf '%s\n' "$rendered" | grep -n '\${' >&2
+    exit 1
+  fi
+  printf '%s\n' "$rendered"
+}
 
-placeholder_list='${hostname} ${admin_account} ${admin_ssh_key} ${admin_email} ${instance_name} ${tls_mode} ${vole_package_url}'
+case "$what" in
+vole)
+  : "${HOSTNAME:?set HOSTNAME to the DNS name the instance will answer on}"
+  : "${ADMIN_ACCOUNT:?set ADMIN_ACCOUNT to the account name to create}"
+  : "${ADMIN_SSH_KEY:?set ADMIN_SSH_KEY to the public key of that account}"
+  : "${VOLE_PACKAGE_URL:?set VOLE_PACKAGE_URL to the .deb for this machine's architecture}"
+  : "${ADMIN_EMAIL:=}"
+  : "${INSTANCE_NAME:=Vole}"
+  : "${TLS_MODE:=acme}"
 
-rendered="$(envsubst "$placeholder_list" <"$here/vole.yaml")"
+  case "$TLS_MODE" in
+  acme | proxy) ;;
+  *)
+    echo "TLS_MODE must be acme or proxy, got $TLS_MODE" >&2
+    exit 2
+    ;;
+  esac
 
-# A placeholder means the caller's value did not arrive, and the instance would
-# boot with the literal text in its configuration.
-if printf '%s\n' "$rendered" | grep -q '\${'; then
-  echo "unsubstituted placeholder in the rendered file:" >&2
-  printf '%s\n' "$rendered" | grep -n '\${' >&2
-  exit 1
-fi
+  export hostname="$HOSTNAME"
+  export admin_account="$ADMIN_ACCOUNT"
+  export admin_ssh_key="$ADMIN_SSH_KEY"
+  export admin_email="$ADMIN_EMAIL"
+  export instance_name="$INSTANCE_NAME"
+  export tls_mode="$TLS_MODE"
+  export vole_package_url="$VOLE_PACKAGE_URL"
 
-printf '%s\n' "$rendered"
+  render vole.yaml hostname admin_account admin_ssh_key admin_email instance_name tls_mode vole_package_url
+  ;;
+runner)
+  : "${FORGE_HOST:?set FORGE_HOST to the instance's DNS name}"
+  : "${VOLE_PACKAGE_URL:?set VOLE_PACKAGE_URL to the .deb for this machine's architecture}"
+  : "${RUNNER_HOSTNAME:=vole-runner}"
+  : "${RUNNER_RUNTIME:=podman}"
+  : "${RUNNER_NETWORK:=bridge}"
+  : "${RUNNER_DIR:=/var/lib/vole-runner}"
+  # Labels a job's runs-on can ask for, space separated: "linux amd64".
+  : "${RUNNER_LABEL_NAMES:=linux}"
+
+  labels=""
+  for name in $RUNNER_LABEL_NAMES; do
+    labels="$labels--label $name "
+  done
+
+  export runner_hostname="$RUNNER_HOSTNAME"
+  export forge_host="$FORGE_HOST"
+  export runner_runtime="$RUNNER_RUNTIME"
+  export runner_network="$RUNNER_NETWORK"
+  export runner_dir="$RUNNER_DIR"
+  export runner_labels="$labels"
+  export vole_package_url="$VOLE_PACKAGE_URL"
+
+  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_labels vole_package_url
+  ;;
+*)
+  echo "unknown template $what; use vole or runner" >&2
+  exit 2
+  ;;
+esac

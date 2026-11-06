@@ -1,0 +1,126 @@
+#cloud-config
+# A Vole CI runner on a fresh Ubuntu or Debian machine.
+#
+# A runner leases jobs over SSH, executes each one in a container, and reports the
+# result. It is a separate machine from the instance on purpose: it runs
+# repository code, and a runner can read every secret its jobs declare, so it
+# should not share a disk with the account database and the SSH host key.
+#
+# Each placeholder below is a value the caller supplies. Terraform renders this
+# file with templatefile(); deploy/cloud-init/render.sh renders it with
+# envsubst(). Both read a placeholder as a dollar sign followed by a name in
+# braces, so shell variables in the script at the bottom are written without
+# braces and are left alone.
+
+hostname: ${runner_hostname}
+fqdn: ${runner_hostname}
+manage_etc_hosts: true
+
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - openssh-client
+  # Rootless podman and what it needs to map the runner's user into the container
+  # and to give a container a network when a job asks for one.
+  - podman
+  - slirp4netns
+  - fuse-overlayfs
+  - uidmap
+
+write_files:
+  # Staged, not installed directly: the package ships /etc/vole/runner.env as a
+  # conffile, so it has to arrive after the package does.
+  - path: /opt/vole-runner/runner.env
+    permissions: "0644"
+    content: |
+      # Read by vole-runner.service. One line, split at spaces.
+      VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}:2222 --container-runtime ${runner_runtime} --container-network ${runner_network} --dir ${runner_dir} --known-hosts /etc/vole/runner_known_hosts ${runner_labels}
+
+  - path: /usr/local/sbin/vole-runner-first-boot
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # One-time setup for a Vole CI runner. cloud-init runs this once, on first
+      # boot, and it is safe to run again: the package install is skipped when
+      # vole is already there, and the account and key are only created if they
+      # are missing.
+      set -eu
+
+      FORGE_HOST='${forge_host}'
+      PACKAGE_URL='${vole_package_url}'
+      RUNNER_DIR='${runner_dir}'
+      RUNNER_USER=ci-runner
+      LOG=/var/log/vole-runner-first-boot.log
+
+      exec >>"$LOG" 2>&1
+      echo "== vole runner first boot $(date -u +%Y-%m-%dT%H:%M:%SZ) =="
+
+      # The package installs the binary, the runner unit, and /etc/vole/runner.env.
+      # It also prepares a server instance that this machine never starts.
+      if ! command -v vole >/dev/null 2>&1; then
+        echo "downloading $PACKAGE_URL"
+        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/vole.deb "$PACKAGE_URL"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/vole.deb
+        rm -f /tmp/vole.deb
+      fi
+
+      # A dedicated account with a home directory and a range of subordinate ids,
+      # which is what lets the container runtime be rootless. It is not the vole
+      # service account: a job runs as this user, and the forge's own account does
+      # not exist on this machine.
+      if ! getent passwd "$RUNNER_USER" >/dev/null 2>&1; then
+        useradd --create-home --home-dir "$RUNNER_DIR" --shell /usr/sbin/nologin \
+          --comment "Vole CI runner" "$RUNNER_USER"
+      fi
+      if ! grep -q "^$RUNNER_USER:" /etc/subuid; then
+        usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$RUNNER_USER"
+      fi
+
+      # The runner authenticates with this key. Its public half is what an
+      # instance admin registers as a bot account; nothing here talks to the
+      # instance as an admin.
+      if [ ! -f "$RUNNER_DIR/.ssh/id_ed25519" ]; then
+        install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0700 "$RUNNER_DIR/.ssh"
+        su -s /bin/sh "$RUNNER_USER" -c "ssh-keygen -q -t ed25519 -N '' -C 'vole-runner@${runner_hostname}' -f $RUNNER_DIR/.ssh/id_ed25519"
+      fi
+
+      # Pin the instance's host key once. A runner executes repository code, so a
+      # host that can answer in the instance's place could send it any job; this
+      # file is the boundary, and it is never re-scanned on later starts.
+      #
+      # The instance may still be starting, or its name may not resolve yet, so
+      # this waits for it instead of failing the boot.
+      if [ ! -s /etc/vole/runner_known_hosts ]; then
+        echo "waiting for $FORGE_HOST on port 2222"
+        i=0
+        while [ "$i" -lt 60 ]; do
+          if ssh-keyscan -T 5 -p 2222 "$FORGE_HOST" >/tmp/known_hosts 2>/dev/null && [ -s /tmp/known_hosts ]; then
+            install -m 0644 /tmp/known_hosts /etc/vole/runner_known_hosts
+            echo "pinned the host key of $FORGE_HOST"
+            break
+          fi
+          i=$((i + 1))
+          sleep 10
+        done
+        rm -f /tmp/known_hosts
+      fi
+
+      install -m 0640 /opt/vole-runner/runner.env /etc/vole/runner.env
+      systemctl daemon-reload
+      systemctl enable vole-runner
+
+      if [ -s /etc/vole/runner_known_hosts ]; then
+        systemctl restart vole-runner
+      else
+        echo "$FORGE_HOST did not answer yet; once it does, run: systemctl restart vole-runner"
+      fi
+
+runcmd:
+  - /usr/local/sbin/vole-runner-first-boot
+
+final_message: >-
+  The runner is configured. Register its key as a bot account and allow it on a
+  repository; the public key is at ${runner_dir}/.ssh/id_ed25519.pub, and setup
+  output is in /var/log/vole-runner-first-boot.log.

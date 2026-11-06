@@ -6,12 +6,18 @@ The files here put a Vole instance on a fresh machine. The guides are in
 | Path | What it is |
 |---|---|
 | `cloud-init/vole.yaml` | The first-boot file. Installs the package, writes the configuration, creates the instance admin, starts the service. Used by every path below |
-| `cloud-init/render.sh` | Renders that file for a machine you create by hand, with no Terraform |
-| `terraform/hetzner`, `terraform/digitalocean`, `terraform/aws` | One complete Terraform configuration per cloud: machine, firewall, address, and optional DNS record. Each is used as a root module |
+| `cloud-init/runner.yaml` | The CI runner's first-boot file: rootless Podman, an unprivileged account, a pinned host key, and the unit enabled |
+| `cloud-init/render.sh` | Renders either first-boot file for a machine you create by hand, with no Terraform |
+| `terraform/hetzner`, `terraform/digitalocean`, `terraform/aws` | One complete Terraform configuration per cloud: machine, firewall, address, optional DNS record, and `-var runner=true` for a second machine that runs CI jobs. Each is used as a root module |
 | `docker/Dockerfile` | The server in one image, built from this repository |
 | `docker/compose.yaml` | That image, with a volume for the instance and a health check |
 | `docker/vole.toml` | The configuration the image starts with, and the file to copy for a deployment |
 | `docker/entrypoint.sh` | Runs `vole admin init` once, then the command you asked for |
+
+The runner's unit and its configuration example ship in the package, not here:
+`packaging/systemd/vole-runner.service` and `packaging/runner.env`. One binary is
+the forge, the runner, the CLI, and the library, so one package carries both
+units.
 
 Two things are deliberate:
 
