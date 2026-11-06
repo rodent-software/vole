@@ -73,11 +73,11 @@ just makes them reachable without doing anything unusual.
    running it from N slots at once is mostly noise on the cache root. Move it to one
    background goroutine.
 
-3. **`--no-cache` is not a lock problem.** It calls `os.RemoveAll` on this job's
-   cache mount after every job and `Clear(root)` at startup. With N slots, one slot
-   finishing deletes a directory a sibling has bind-mounted. Startup `Clear` runs
-   once before slots exist; the per-job case must remove only that job's own
-   namespace.
+3. **`--no-cache` needs the lock, not a scope change.** It already removes only the
+   job's own namespace after each job, so the only broad operation is `Clear(root)`
+   at startup. What it lacks is the lock: the removal after a job can land on a
+   namespace another job has mounted, and `Clear` at startup can empty a namespace a
+   second process sharing `--dir` is building in.
 
 4. **Image builds.** Two slots may build the same `image-file` digest at once
    (`ci/agent/build.go`), so the build happens twice and the tag is raced. Same
