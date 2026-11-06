@@ -231,7 +231,7 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		// The announced length is part of the contract, so a text blob must not be
 		// re-encoded on the way out; a compressed body has no such length.
-		h.Set("Cache-Control", "no-transform")
+		h.Set("Cache-Control", w.downloadCacheControl(m)+", no-transform")
 		h.Set("Accept-Ranges", "bytes")
 		br, partial, unsatisfiable := parseByteRange(r.Header.Get("Range"), stream.Size)
 		if unsatisfiable {

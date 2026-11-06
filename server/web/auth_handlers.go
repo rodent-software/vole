@@ -100,6 +100,16 @@ func (w *Web) LoginBegin(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(body.Username)
+	// A name that could not be an account is answered with the same decoy as an
+	// unknown account, but it must not reach the per-account limiter or the
+	// ceremony store at whatever length the client chose.
+	if err := identity.ValidateName(name); err != nil {
+		if !w.limit(rw, r, w.limits.beginAccount, "login:invalid") {
+			return
+		}
+		w.beginDecoyLogin(rw, "unknown")
+		return
+	}
 	if !w.limit(rw, r, w.limits.beginAccount, "login:"+name) {
 		return
 	}
@@ -498,6 +508,11 @@ func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}
+	label := strings.TrimSpace(body.Label)
+	if err := identity.ValidateCredentialLabel(label); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
 	user, err := w.waUser(pr.account)
 	if err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
@@ -512,7 +527,7 @@ func (w *Web) AddPasskeyBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	if err := w.beginCeremony(rw, ceremony{
 		Kind: "passkey", Data: *data, Name: pr.account.Name,
-		Label: strings.TrimSpace(body.Label),
+		Label: label,
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
 	}

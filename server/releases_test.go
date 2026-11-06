@@ -358,6 +358,9 @@ func TestReleaseArtifactDownload(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("artifact download = %d", resp.StatusCode)
 	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "public") {
+		t.Fatalf("public artifact Cache-Control = %q, want public", cc)
+	}
 	if !bytes.Equal(body, data) {
 		t.Fatalf("downloaded %q, want %q", body, data)
 	}
@@ -470,8 +473,25 @@ func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
 		t.Fatalf("push tag: %s", errs)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/anything"); code != 404 {
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("secret\n"))
+	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/tool"); code != 404 {
 		t.Fatalf("private artifact = %d, want 404", code)
+	}
+
+	// An authorized reader may fetch the bytes, but a shared cache must not keep
+	// them and hand them to the next anonymous reader.
+	_, cookie := f.browserSession(t, f.ownerID)
+	for _, path := range []string{
+		"/r/" + f.repo + "/releases/v1.0.0/artifacts/tool",
+		"/r/" + f.repo + "/releases/v1.0.0/archive.tar",
+	} {
+		resp, _ := f.browserGet(t, path, cookie)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200 for the owner", path, resp.StatusCode)
+		}
+		if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "public") {
+			t.Fatalf("%s: Cache-Control = %q on a private repository", path, cc)
+		}
 	}
 }
 

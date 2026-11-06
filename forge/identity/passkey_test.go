@@ -3,6 +3,7 @@ package identity
 import (
 	"crypto/rand"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,5 +305,47 @@ func TestCreatePasskeySelfRegistration(t *testing.T) {
 	// A second registration for the same name must not leave an account behind.
 	if _, err := s.CreatePasskey("alice", testCredential(t, "other"), "self-registration"); err == nil {
 		t.Fatal("duplicate name was accepted")
+	}
+}
+
+// TestCredentialMetadataIsBounded: a label and the fields copied from the
+// authenticator are stored beside the credential, so each is bounded before it
+// reaches the roster.
+func TestCredentialMetadataIsBounded(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		mutate func(*Credential)
+	}{
+		{"label", func(c *Credential) { c.Label = strings.Repeat("x", MaxCredentialLabel+1) }},
+		{"transports", func(c *Credential) {
+			c.Transport = make([]string, maxCredentialTransports+1)
+		}},
+		{"transport length", func(c *Credential) {
+			c.Transport = []string{strings.Repeat("x", maxCredentialTransport+1)}
+		}},
+		{"attachment", func(c *Credential) {
+			c.Authenticator.Attachment = strings.Repeat("x", maxCredentialAttachment+1)
+		}},
+		{"attestation", func(c *Credential) {
+			c.AttestationType = strings.Repeat("x", maxCredentialAttestation+1)
+		}},
+	}
+	for _, tc := range cases {
+		cred := testCredential(t, "laptop")
+		tc.mutate(&cred)
+		if err := validateCredential(cred); err == nil {
+			t.Fatalf("%s: an oversized value was accepted", tc.name)
+		}
+	}
+}
+
+func TestCredentialLabelBound(t *testing.T) {
+	t.Parallel()
+	if err := ValidateCredentialLabel(strings.Repeat("x", MaxCredentialLabel)); err != nil {
+		t.Fatalf("a label at the limit was refused: %v", err)
+	}
+	if err := ValidateCredentialLabel("  " + strings.Repeat("x", MaxCredentialLabel+1) + "  "); err == nil {
+		t.Fatal("an oversized label was accepted")
 	}
 }

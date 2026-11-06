@@ -195,7 +195,7 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q",
 		releaseSafe(name)))
-	rw.Header().Set("Cache-Control", "public, max-age=300")
+	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
 	// ServeContent handles Range and the conditional request against the ETag
 	// above, which is what makes a 100 MiB artifact resumable.
 	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
@@ -253,7 +253,7 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 	// else can change the bytes.
 	etag := `"` + releaseSafe(t.OID) + "-" + strings.ReplaceAll(format, ".", "") + `"`
 	rw.Header().Set("ETag", etag)
-	rw.Header().Set("Cache-Control", "public, max-age=300")
+	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
 	rw.Header().Set("Content-Type", contentType)
 	// Always an attachment: an archive is not a document, and serving one that a
 	// browser might render would put other people's bytes on this origin.

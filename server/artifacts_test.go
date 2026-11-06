@@ -161,4 +161,20 @@ func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
 			t.Fatalf("%s on a private repo = %d, want 404", path, code)
 		}
 	}
+
+	// An authorized reader may fetch the page and the bytes; a shared cache must
+	// not keep either and serve it to an anonymous reader.
+	_, cookie := f.browserSession(t, f.ownerID)
+	for _, path := range []string{
+		"/r/" + f.repo + "/runs/" + done.ID,
+		"/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
+	} {
+		resp, _ := f.browserGet(t, path, cookie)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200 for the owner", path, resp.StatusCode)
+		}
+		if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "public") {
+			t.Fatalf("%s: Cache-Control = %q on a private repository", path, cc)
+		}
+	}
 }

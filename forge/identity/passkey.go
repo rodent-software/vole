@@ -36,6 +36,20 @@ const (
 	DefaultInviteTTL = 72 * time.Hour
 
 	inviteTokenBytes = 32
+
+	// MaxCredentialLabel bounds the name a person gives a passkey. The label is
+	// shown on the account page and stored beside the credential, so it is a
+	// label, not prose.
+	MaxCredentialLabel = 128
+
+	// Credential fields come from the authenticator and a client, so each is
+	// bounded before it reaches a ceremony or the roster. A value that is not a
+	// passkey shape is refused rather than stored at whatever size the client
+	// chose.
+	maxCredentialTransports  = 16
+	maxCredentialTransport   = 32
+	maxCredentialAttachment  = 32
+	maxCredentialAttestation = 64
 )
 
 var (
@@ -394,6 +408,9 @@ func hashToken(token string) string {
 }
 
 func validateCredential(c Credential) error {
+	if err := ValidateCredentialLabel(c.Label); err != nil {
+		return err
+	}
 	switch {
 	case len(c.ID) == 0:
 		return errors.New("identity: passkey id is empty")
@@ -403,8 +420,30 @@ func validateCredential(c Credential) error {
 		return errors.New("identity: passkey public key is empty")
 	case len(c.PublicKey) > 8192:
 		return errors.New("identity: passkey public key is too long")
+	case len(c.AttestationType) > maxCredentialAttestation:
+		return fmt.Errorf("identity: passkey attestation type is too long")
+	case len(c.Transport) > maxCredentialTransports:
+		return fmt.Errorf("identity: passkey has %d transports, limit %d", len(c.Transport), maxCredentialTransports)
+	case len(c.Authenticator.Attachment) > maxCredentialAttachment:
+		return fmt.Errorf("identity: passkey attachment is too long")
 	case len(c.Authenticator.AAGUID) > 256:
 		return errors.New("identity: passkey AAGUID is too long")
+	}
+	for _, transport := range c.Transport {
+		if len(transport) > maxCredentialTransport {
+			return fmt.Errorf("identity: passkey transport is %d bytes, limit %d", len(transport), maxCredentialTransport)
+		}
+	}
+	return nil
+}
+
+// ValidateCredentialLabel checks the label before a ceremony stores it. A label
+// is display text, not prose, so it is capped where it is accepted rather than
+// only when the finished credential is written.
+func ValidateCredentialLabel(label string) error {
+	label = strings.TrimSpace(label)
+	if len(label) > MaxCredentialLabel {
+		return fmt.Errorf("identity: passkey label is %d bytes, limit %d", len(label), MaxCredentialLabel)
 	}
 	return nil
 }

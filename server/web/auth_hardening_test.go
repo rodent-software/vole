@@ -328,3 +328,42 @@ func TestOnlyUntrustedWritesAreBudgeted(t *testing.T) {
 		}
 	}
 }
+
+// TestLoginBeginBoundsTheAccountName: an invalid name gets the same decoy as an
+// unknown account, but it does not reach the rate limiter or ceremony store at
+// whatever length the client sent.
+func TestLoginBeginBoundsTheAccountName(t *testing.T) {
+	t.Parallel()
+	w := authWeb(t)
+	huge := strings.Repeat("a", 1<<19)
+	r := httptest.NewRequest("POST", "/auth/login/begin",
+		strings.NewReader(`{"username":"`+huge+`"}`))
+	r.RemoteAddr = "127.0.0.1:1234"
+	rw := httptest.NewRecorder()
+	w.LoginBegin(rw, r)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("oversized name = %d %s, want the decoy 200", rw.Code, rw.Body.String())
+	}
+	if !strings.Contains(rw.Body.String(), `"allowCredentials"`) {
+		t.Fatalf("the decoy is not shaped like an assertion request: %s", rw.Body.String())
+	}
+	w.limits.beginAccount.mu.Lock()
+	defer w.limits.beginAccount.mu.Unlock()
+	for key := range w.limits.beginAccount.m {
+		if len(key) > maxRateKeyBytes {
+			t.Fatalf("the limiter stored a %d-byte key, limit %d", len(key), maxRateKeyBytes)
+		}
+	}
+}
+
+// TestDynamicPagesArePrivate: a templated page is rendered for the viewer who
+// asked for it, so a shared cache must not keep it.
+func TestDynamicPagesArePrivate(t *testing.T) {
+	t.Parallel()
+	w := newTestWeb(t)
+	rw := httptest.NewRecorder()
+	w.notFound(rw, httptest.NewRequest("GET", "/r/example/issues/nope", nil))
+	if got := rw.Header().Get("Cache-Control"); !strings.Contains(got, "private") {
+		t.Fatalf("Cache-Control = %q, want a private directive", got)
+	}
+}
