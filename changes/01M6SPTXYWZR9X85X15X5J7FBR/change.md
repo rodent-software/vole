@@ -1,11 +1,15 @@
 ---
 title: "Build one image-file digest once per runner process"
-state: open
+state: merged
 author: keenan
 base: main
 head: 77056ba834ba243104726b91e7ff19498d4e8337
 head_ref: runner-image-builds
 created: 2026-11-07T00:34:18Z
+merged_base: 18c559ea0010dc22db13c889afda4fe9af3c15d7
+merged_head: 77056ba834ba243104726b91e7ff19498d4e8337
+merged_by: keenan
+merged_at: 2026-11-07T00:38:40Z
 ---
 ## What
 
