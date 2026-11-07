@@ -1,11 +1,15 @@
 ---
 title: "Adopt a shorter tagline and trim the README"
-state: open
+state: merged
 author: keenan
 base: main
 head: 75708127c031e40d026f165ee2de3b5fe219af9c
 head_ref: readme-tagline
 created: 2026-11-07T01:40:01Z
+merged_base: 786d7ce1a17ddb2224cefedbe73564cc8165ca32
+merged_head: f2fd4024c02cd908ebeb0dd4fa093ed2d08ac529
+merged_by: keenan
+merged_at: 2026-11-07T17:12:45Z
 ---
 ## Why
 
