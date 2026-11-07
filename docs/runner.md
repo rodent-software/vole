@@ -196,6 +196,11 @@ was queued. It renders the definition to a Dockerfile, builds it with the
 configured OCI runtime, and tags the result by the definition digest. A later job
 with the same definition reuses that tag.
 
+With `--jobs`, jobs that name the same definition build it once: a job whose image
+another job is already building waits for that build, saying so at the top of its
+log, and keeps its lease alive while it waits. If the build fails, the jobs waiting
+on it fail with the same reason.
+
 The image build uses the runtime's own default network, so a base image and its
 `run:` commands can fetch packages. The job's own network request applies to the job
 container, not to the build.

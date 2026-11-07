@@ -32,11 +32,16 @@ import (
 )
 
 // runnerBox is the validated container settings plus the identity this runner
-// process uses to find containers a killed predecessor left behind.
+// process uses to find containers a killed predecessor left behind, and the builds
+// it has in flight.
 type runnerBox struct {
 	container.Config
 	id  string
 	pid int
+	// builds is shared by every slot in the process, so two jobs that name the same
+	// image-file build it once. Nil means the caller never validated these options,
+	// which only a test does.
+	builds *imageBuilds
 }
 
 // containerOptions validates the runner's container settings and fills in the
@@ -64,6 +69,7 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 		Config: cfg,
 		id:     fmt.Sprintf("%x", sum[:6]),
 		pid:    os.Getpid(),
+		builds: &imageBuilds{},
 	}, nil
 }
 
