@@ -65,6 +65,11 @@ var errLeaseLost = errors.New("lease lost")
 // reporting: a canceled run has a story, and the partial log and step timings are it.
 var errCanceled = errors.New("run canceled")
 
+// errStopped says this slot was asked to stop while it held no job. The session was
+// hung up so a parked lease would answer instead of sitting out its wait, and nothing
+// is lost: a slot that holds no job holds no work.
+var errStopped = errors.New("the runner is stopping")
+
 // refusedJob says the instance handed this runner a job whose shape this runner does
 // not accept. Reconnecting would ask the same instance the same question, so the
 // error stops every slot and the process says why: a runner that kept looping would
@@ -544,6 +549,12 @@ func (sl *slot) run(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			// Stopping: the session went away because it was hung up, or a job
+			// finished after another slot stopped the runner. Either way this slot is
+			// done, and there is nothing to reconnect to.
+			return nil
+		}
 		var refused refusedJob
 		if errors.As(err, &refused) || sl.opts.Once {
 			return err
@@ -575,7 +586,7 @@ func (sl *slot) serve(ctx context.Context) error {
 		if !sl.opts.Once {
 			req.Wait = int(leaseWait.Seconds())
 		}
-		rep, err := s.call(req)
+		rep, err := s.lease(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -614,6 +625,40 @@ func (sl *slot) serve(ctx context.Context) error {
 		// Tidy between jobs, never during one: the checkout this runner just used is
 		// the one the next job is most likely to want, so it is passed over as active.
 		maintainTrustedCaches(sl.cache, sl.gitCacheMax, rep.Run.Repo)
+	}
+}
+
+// lease asks for a job and returns when the server answers or the runner is stopping.
+// A resident runner parks on this call for up to leaseWait, and a shutdown that had
+// to sit out the park would be half a minute of nothing happening.
+//
+// The reply is read by the session's decoder, which cannot be interrupted from
+// inside it; ending the connection is what unblocks it, and that costs nothing here
+// because a slot parked on a lease is holding no job.
+func (s *runnerSession) lease(ctx context.Context, req runnerRequest) (runnerReply, error) {
+	type answer struct {
+		rep runnerReply
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		rep, err := s.call(req)
+		done <- answer{rep, err}
+	}()
+	select {
+	case a := <-done:
+		return a.rep, a.err
+	case <-ctx.Done():
+		s.hangup()
+		return runnerReply{}, errStopped
+	}
+}
+
+// hangup ends the connection from outside the session's lock: taking the lock would
+// wait for the goroutine that holds it, which is the one parked on the read.
+func (s *runnerSession) hangup() {
+	if s.cmd != nil && s.cmd.Process != nil {
+		_ = s.cmd.Process.Signal(syscall.SIGTERM)
 	}
 }
 

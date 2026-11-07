@@ -111,3 +111,57 @@ func TestAnEmptyLeaseIsNotARefusal(t *testing.T) {
 		t.Fatalf("serve = %v, want no error from an empty one-shot lease", err)
 	}
 }
+
+// silentSession is a session whose reader never gets a reply: what a resident runner
+// looks like while it is parked on a lease.
+func silentSession(t *testing.T) *runnerSession {
+	t.Helper()
+	reqR, reqW := io.Pipe()
+	repR, repW := io.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, reqR) }()
+	t.Cleanup(func() {
+		_ = reqW.Close()
+		_ = repW.Close()
+	})
+	return &runnerSession{
+		in:  bufio.NewWriter(reqW),
+		out: bufio.NewReader(repR),
+		enc: json.NewEncoder(reqW),
+		dec: json.NewDecoder(repR),
+	}
+}
+
+// A parked lease is the only wait a stopping runner cannot interrupt from inside, so
+// it has to end when the runner is asked to stop — otherwise a shutdown sits out the
+// whole wait window while nothing is running.
+func TestAParkedLeaseEndsWhenTheRunnerStops(t *testing.T) {
+	t.Parallel()
+	sess := silentSession(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := sess.lease(ctx, runnerRequest{Op: "lease", Wait: 25})
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errStopped) {
+			t.Fatalf("a canceled lease returned %v, want errStopped", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a canceled lease stayed parked")
+	}
+}
+
+// A slot that was told to stop before it leased anything does not lease at all: the
+// shutdown is not a last chance to pick up work.
+func TestAStoppedSlotTakesNoWork(t *testing.T) {
+	t.Parallel()
+	sess := silentSession(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (&slot{sess: sess}).serve(ctx); err != nil {
+		t.Fatalf("serve = %v, want no error from a stopped slot", err)
+	}
+}

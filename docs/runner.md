@@ -71,6 +71,22 @@ expires — and the slot reconnects rather than stopping the rest.
 With `--once`, `--jobs 4` starts up to four jobs, finishes them, and exits, which is
 the shape a scheduler that starts a container per job wants.
 
+## Stopping a runner
+
+A runner that is asked to stop — `systemctl stop`, Ctrl-C, a `SIGTERM` — stops
+taking work and lets the jobs it already has finish and report. That is the
+difference between a build that is nearly done being published and being thrown
+away, and it means the run is not left unclaimed until its lease expires. A second
+signal ends the process at once.
+
+Under systemd the packaged unit allows 60 seconds for that
+(`TimeoutStopSec`), so a job that runs longer than that is killed anyway. If builds
+on a machine take longer and you would rather wait for them, raise it:
+
+```sh
+sudo systemctl edit vole-runner    # [Service] / TimeoutStopSec=30min
+```
+
 ## The runner's account
 
 A runner connects as an account, and that account is the runner's identity: it is

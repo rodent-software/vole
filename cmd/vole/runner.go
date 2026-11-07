@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/rodent-software/vole/ci/agent"
 	jobcache "github.com/rodent-software/vole/ci/cache"
@@ -176,7 +178,28 @@ func cmdRunner(args []string) error {
 	client.SetHostKeys(keys)
 	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
 
-	return agent.Run(context.Background(), agent.Options{
+	// A terminated runner stops leasing and lets the jobs it already has finish and
+	// report: killing a build that is nearly done wastes the work and leaves the run
+	// unclaimed until its lease expires. A second signal ends the process at once,
+	// which is what signal.Stop restores — somebody watching a drain that is not
+	// ending should not have to escalate to SIGKILL.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finished := make(chan struct{})
+	go func() {
+		select {
+		case <-sig:
+			fmt.Fprintln(os.Stderr, "vole runner: stopping after the job(s) in flight; signal again to stop now")
+			cancel()
+			signal.Stop(sig)
+		case <-finished:
+		}
+	}()
+
+	err = agent.Run(ctx, agent.Options{
 		Remote:           f.one("remote"),
 		Dir:              f.one("dir"),
 		Repos:            f.all("repos"),
@@ -195,4 +218,6 @@ func cmdRunner(args []string) error {
 		CacheMaxBytes:    cacheMax,
 		GitCacheMaxBytes: gitCacheMax,
 	})
+	close(finished)
+	return err
 }

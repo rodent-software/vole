@@ -72,6 +72,14 @@ sudo systemctl enable --now vole-runner
 Add `--jobs N` to that line to run several jobs at once on a machine with room for
 them.
 
+`systemctl stop vole-runner` stops taking work and lets the jobs in flight finish,
+up to the unit's `TimeoutStopSec` (60 seconds). Raise it in a drop-in if this
+machine's builds run longer and you would rather wait for them:
+
+```sh
+sudo systemctl edit vole-runner    # [Service] / TimeoutStopSec=30min
+```
+
 `systemctl status vole-runner` and `journalctl -u vole-runner` are where a runner
 that is not taking work says why.
 
