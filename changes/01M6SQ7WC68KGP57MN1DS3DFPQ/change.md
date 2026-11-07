@@ -1,11 +1,15 @@
 ---
 title: "Stop a runner by draining instead of killing its jobs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 786d7ce1a17ddb2224cefedbe73564cc8165ca32
 head_ref: runner-stop-drains
 created: 2026-11-07T00:41:22Z
+merged_base: 77056ba834ba243104726b91e7ff19498d4e8337
+merged_head: 786d7ce1a17ddb2224cefedbe73564cc8165ca32
+merged_by: keenan
+merged_at: 2026-11-07T01:26:25Z
 ---
 ## What
 
