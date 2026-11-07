@@ -1,8 +1,8 @@
 # Vole documentation
 
-Vole is a small but mighty software forge that lives in your Git repository. It is for
-developers and small teams who want their repository to keep working even when
-someone else's cloud does not.
+Vole is a forge that lives in your Git repo. It is for developers and small
+teams who want their repository to keep working even when someone else's cloud
+does not.
 
 New to Vole? Start with [Getting started](getting-started.md). It takes you from a
 source checkout to a repository you can clone.

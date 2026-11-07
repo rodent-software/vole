@@ -52,7 +52,7 @@ vole admin account list
 | `ssh_handshake_timeout_seconds` | `20` | How long a connection may take to finish the SSH handshake before it is dropped |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey sign-in |
 | `instance_name` | `"Vole"` | Name the landing page shows for this forge |
-| `instance_tagline` | `"Code, issues, change requests, and CI, hosted here."` | One line under the name on the landing page |
+| `instance_tagline` | `"A forge that lives in your Git repo."` | One line under the name on the landing page |
 | `acme_email` | empty | Contact address given to the certificate authority |
 | `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
 | `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
