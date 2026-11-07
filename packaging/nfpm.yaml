@@ -16,10 +16,11 @@ vendor: Rodent Software
 homepage: https://github.com/rodent-software/vole
 license: Apache-2.0
 description: |
-  A small software forge that lives in your Git repository.
+  A forge that lives in your Git repo.
 
-  Code, issues, change requests, approvals, releases, and CI records live in Git.
-  One binary, one config file, no extra services to operate.
+  Code, issues, comments, change requests, reviews, and releases live in Git. CI
+  history stays on the instance and is backed up with it. One binary, one config
+  file, no extra services to operate.
 depends:
   # The server shells out to git for every push, clone, and metadata write.
   - git
