@@ -128,6 +128,16 @@ type Server struct {
 	// also the wait.
 	conns    chan struct{}
 	gitSlots chan struct{}
+	// done closes when the server is closing, so a lease parked on the queue answers
+	// instead of sitting out its wait.
+	done chan struct{}
+	// live is the connections being served, and handlers waits for their goroutines
+	// and session goroutines. Close ends them and returns only when nothing this
+	// server started is still running: a closed server must not be writing into a
+	// directory somebody is about to remove.
+	live     map[net.Conn]struct{}
+	handlers sync.WaitGroup
+	closing  bool
 	// hostKey is this instance's public host key as one authorized_keys line. It
 	// travels with a lease so a job that acts as a bot can write the known_hosts
 	// entry it needs without trusting whatever answers a scan.
@@ -183,6 +193,8 @@ func New(cfg Config) (*Server, error) {
 		cfg:      cfg,
 		conns:    make(chan struct{}, cfg.maxConnections()),
 		gitSlots: make(chan struct{}, cfg.maxGitProcesses()),
+		done:     make(chan struct{}),
+		live:     make(map[net.Conn]struct{}),
 		hostKey:  strings.TrimSpace(string(xssh.MarshalAuthorizedKey(signer.PublicKey()))),
 	}
 	s.sshCfg = &xssh.ServerConfig{
@@ -249,8 +261,16 @@ func (s *Server) Serve(ln net.Listener) error {
 			conn.Close()
 			continue
 		}
+		if !s.track(conn) {
+			// Close won the race for this connection: it is not being served.
+			<-s.conns
+			conn.Close()
+			continue
+		}
 		go func(c net.Conn) {
 			defer func() { <-s.conns }()
+			defer s.handlers.Done()
+			defer s.forget(c)
 			s.handleConn(c)
 		}(conn)
 	}
@@ -293,13 +313,74 @@ func (s *Server) acquireGitProcess(wait time.Duration) (func(), bool) {
 	}
 }
 
-func (s *Server) Close() error {
+// closeGrace bounds how long Close waits for connection handlers. A handler that is
+// still running after this is reported rather than waited for.
+const closeGrace = 10 * time.Second
+
+// track records a connection to serve, or reports false when the server is already
+// closing. Adding to the WaitGroup under the same lock that sets closing is what
+// makes Close's wait well defined: every handler is either registered before the
+// wait starts or never started.
+func (s *Server) track(conn net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ln != nil {
-		return s.ln.Close()
+	if s.closing {
+		return false
 	}
-	return nil
+	s.live[conn] = struct{}{}
+	s.handlers.Add(1)
+	return true
+}
+
+func (s *Server) forget(conn net.Conn) {
+	s.mu.Lock()
+	delete(s.live, conn)
+	s.mu.Unlock()
+}
+
+// Close stops the listener, ends the connections being served, and waits for their
+// goroutines. Waiting is the point: a server that has been closed has no handler
+// left to write into its data directory, which is what a caller shutting down — or a
+// test removing the temporary directory it handed the server — has to be able to
+// assume.
+func (s *Server) Close() error {
+	s.mu.Lock()
+	if s.closing {
+		// Closing a closed server is a no-op rather than an error: every caller is a
+		// shutdown path, and none of them can do anything about it.
+		s.mu.Unlock()
+		return nil
+	}
+	s.closing = true
+	ln := s.ln
+	live := make([]net.Conn, 0, len(s.live))
+	for c := range s.live {
+		live = append(live, c)
+	}
+	s.mu.Unlock()
+
+	close(s.done)
+	var err error
+	if ln != nil {
+		err = ln.Close()
+	}
+	for _, c := range live {
+		_ = c.Close()
+	}
+	// The wait is bounded because a git process stuck on a dead filesystem must not
+	// hold up a shutdown forever. Everything a healthy handler does when its
+	// connection ends — noticing the close, writing one last row — takes far less.
+	finished := make(chan struct{})
+	go func() {
+		s.handlers.Wait()
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(closeGrace):
+		s.cfg.Log.Warn("ssh: connections did not finish closing", "grace", closeGrace)
+	}
+	return err
 }
 
 func (s *Server) handleConn(c net.Conn) {
@@ -330,6 +411,9 @@ func (s *Server) handleConn(c net.Conn) {
 	// One token per open session channel. A flood is rejected at the channel layer
 	// rather than spawning a goroutine per request.
 	slots := make(chan struct{}, maxChannelsPerConnection)
+	// Closed waits for the session goroutines, so a connection handler is not done
+	// until the work it started is: Close relies on that.
+	var sessions sync.WaitGroup
 	for newCh := range chans {
 		if newCh.ChannelType() != "session" {
 			newCh.Reject(xssh.UnknownChannelType, "only session channels are supported")
@@ -347,11 +431,14 @@ func (s *Server) handleConn(c net.Conn) {
 			<-slots
 			continue
 		}
+		sessions.Add(1)
 		go func(ch xssh.Channel, reqs <-chan *xssh.Request) {
+			defer sessions.Done()
 			defer func() { <-slots }()
 			s.handleSession(ch, reqs, user, fp, sconn.RemoteAddr().String())
 		}(ch, chReqs)
 	}
+	sessions.Wait()
 }
 
 func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user, fp, remote string) {

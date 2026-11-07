@@ -338,6 +338,7 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 				select {
 				case <-wake:
 				case <-time.After(wait):
+				case <-s.done:
 				}
 				// Ask again rather than assume: the wake-up may belong to a job another
 				// runner took first, and a lease is the only thing that hands work out.
