@@ -57,17 +57,18 @@ func TestInstanceRepoSuppliesThePage(t *testing.T) {
 	}
 }
 
-func TestInstanceRepoIsNotAProject(t *testing.T) {
+func TestInstanceRepoIsListedLikeAnyOtherRepository(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	f.instanceRepo(t, map[string][]byte{
 		"profile/README.md": []byte("What this forge is for."),
 	})
+	f.publish(f.cfg.InstanceRepo)
 
 	_, body := f.get("/")
-	if strings.Contains(body, `href="/r/`+f.cfg.InstanceRepo+`"`) {
-		t.Fatalf("the instance repository is listed as a project:\n%s", body)
+	if !strings.Contains(body, `href="/r/`+f.cfg.InstanceRepo+`"`) {
+		t.Fatalf("the instance repository is missing from the repository list:\n%s", body)
 	}
 	if !strings.Contains(body, `href="/r/demo"`) {
 		t.Fatalf("the project repository disappeared:\n%s", body)

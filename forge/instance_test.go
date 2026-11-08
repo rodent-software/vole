@@ -29,6 +29,24 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	}
 	defer inst.Close()
 
+	// init creates the instance repository with the starter files, and indexes it
+	// so the home page lists it like any other repository.
+	theme, err := inst.Repos.Open(cfg.InstanceRepo)
+	if err != nil {
+		t.Fatalf("init did not create the instance repository: %v", err)
+	}
+	if _, err := inst.Index.Get(cfg.InstanceRepo); err != nil {
+		t.Fatalf("the instance repository is not indexed: %v", err)
+	}
+	readme, err := theme.Git().BlobAt("refs/heads/"+theme.DefaultBranch, "README.md")
+	if err != nil || !strings.Contains(string(readme), "Instance customization") {
+		t.Fatalf("instance README = %q, %v", readme, err)
+	}
+	custom, err := theme.Git().BlobAt("refs/heads/"+theme.DefaultBranch, "profile/custom.css")
+	if err != nil || !strings.Contains(string(custom), ":root[data-theme]") {
+		t.Fatalf("starter custom.css does not show the override selector: %q, %v", custom, err)
+	}
+
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
