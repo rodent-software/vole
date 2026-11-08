@@ -1,11 +1,15 @@
 ---
 title: "Create the instance repository on init and list it normally"
-state: open
+state: merged
 author: keenan
 base: main
 head: bc95767f6f9e79c0382becabe90b31d790d6554f
 head_ref: instance-repo-init
 created: 2026-11-08T19:30:03Z
+merged_base: c7b9094f5cc912efc16e337123d32d51fe99e1d6
+merged_head: 8497ee19128663319c83e17c745075a573ef0aa2
+merged_by: keenan
+merged_at: 2026-11-08T20:11:50Z
 ---
 ## What
 
