@@ -155,11 +155,9 @@ and activity feed; the files below are served to visitors.
 | `assets/` | Served at `/static/custom/assets/`; CSS, images and fonts only |
 
 Other files are ignored, and assets are limited to CSS, images and fonts: a
-same-origin script is not a theme. The pencil on the home page commits
-`profile/README.md` with the admin as the author and records the change as
-`web.home.intro`; the private README and everything else are edited by pushing.
-A push is live within a couple of seconds, and a load failure keeps the previous
-theme.
+same-origin script is not a theme. `profile/README.md` and every other file are
+edited by pushing; the home page has no separate editor. A push is live within a
+couple of seconds, and a load failure keeps the previous theme.
 
 The introduction is rendered and sanitized the same way an issue body is, and it
 appears above the repository list. An empty `profile/README.md` removes the

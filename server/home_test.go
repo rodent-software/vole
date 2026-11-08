@@ -11,15 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/metadata"
 )
 
 func TestHomeIsALandingPage(t *testing.T) {
 	t.Parallel()
-	f := newFixtureWith(t, func(c *config.Config) {
-		c.InstanceName = "Acme Forge"
-	})
+	f := newFixture(t)
 	f.publish(f.repo)
 	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 
@@ -28,27 +25,45 @@ func TestHomeIsALandingPage(t *testing.T) {
 		t.Fatalf("home = %d", code)
 	}
 	for _, want := range []string{
-		`class="hero"`, "<h1>Acme Forge</h1>",
-		`readme-card`, `class="md readme-body"`,
+		`readme-card`, `class="md readme-body"`, "What this forge is for.",
 		"Repositories", `class="repo-card"`, `href="/r/demo"`,
-		"Latest",
 		"Latest", `href="/activity"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing %q:\n%s", want, body)
 		}
 	}
+	for _, unwanted := range []string{
+		`class="hero"`, `class="readme-head"`, `class="readme-name"`,
+		`href="/?edit=1`, `name="intro"`,
+	} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("home still has the old page header or editor %q:\n%s", unwanted, body)
+		}
+	}
 	if strings.Contains(body, "Recent activity") {
 		t.Fatalf("home still leads with the feed:\n%s", body)
 	}
+	if !strings.Contains(body, `<h2>Repositories</h2>`) {
+		t.Fatalf("home has no repository list heading:\n%s", body)
+	}
 }
 
-func TestHomeHeadingFallsBackToVole(t *testing.T) {
+func TestHomePutsNewRepositoryInTheListHeading(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	_, body := f.get("/")
-	if !strings.Contains(body, "<h1>Vole</h1>") {
-		t.Fatalf("home has no fallback heading:\n%s", body)
+	f := browserFixture(t)
+	f.publish(f.repo)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+	_, body := f.browserGet(t, "/", cookie)
+
+	heading := strings.Index(body, `<h2>Repositories</h2>`)
+	button := strings.Index(body, `href="/repos/new"`)
+	grid := strings.Index(body, `class="repo-grid"`)
+	if heading < 0 || button < 0 || grid < 0 || heading > button || button > grid {
+		t.Fatalf("the New repository action is not in the repository heading (heading=%d button=%d grid=%d):\n%s", heading, button, grid, body)
 	}
 }
 

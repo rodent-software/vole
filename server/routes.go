@@ -41,9 +41,6 @@ func (s *Server) assetRoutes(mux *http.ServeMux) {
 func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
-	// The introduction card edits in place on the home page; the save is an
-	// instance-admin form and lands back on the page it changed.
-	mux.HandleFunc("POST /{$}", w.SaveHomeIntro)
 	mux.HandleFunc("GET /activity", w.InstanceActivity)
 	// Accounts are public on this instance: the directory lists everybody, and a
 	// profile answers for any name in it. Their activity is not public — every

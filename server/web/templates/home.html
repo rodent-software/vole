@@ -1,17 +1,5 @@
 {{define "index"}}
 {{template "header" .}}
-<section class="hero">
-  <div class="hero-main">
-    <h1>{{.InstanceName}}</h1>
-  </div>
-  <div class="hero-actions">
-    {{if and .InstanceAdmin .Cards}}<a class="button" href="/repos/new">{{icon "plus"}}New repository</a>{{end}}
-    {{if not .LoggedIn}}
-    <a class="button secondary" href="/login">{{icon "user"}}Sign in</a>
-    {{if .OpenRegistration}}<a class="button secondary" href="/register">{{icon "user"}}Create an account</a>{{end}}
-    {{end}}
-  </div>
-</section>
 
 {{if not .Query}}{{template "home_readme" .}}{{end}}
 
@@ -20,7 +8,10 @@
   <section class="home-main">
     <div class="section-head">
       <h2>{{if .Query}}Results{{else}}Repositories{{end}}</h2>
-      {{if .Query}}<a class="more" href="/">clear search</a>{{end}}
+      <div class="section-actions">
+        {{if .Query}}<a class="more" href="/">clear search</a>{{end}}
+        {{if .InstanceAdmin}}<a class="button secondary" href="/repos/new">{{icon "plus"}}New repository</a>{{end}}
+      </div>
     </div>
     <div class="repo-grid">
       {{range .Cards}}{{template "repo_card" .}}{{end}}
@@ -71,33 +62,13 @@
 {{end}}
 
 {{define "home_readme"}}
-{{if or .Intro .Editing .InstanceAdmin}}
+{{if .Intro}}
 <section class="panel readme-card" id="readme">
-  <div class="readme-head">
-    <span class="readme-name">{{icon "book-open"}}Introduction</span>
-    {{if and .InstanceAdmin (not .Editing) .RepoReady}}
-    <a class="readme-edit" href="/?edit=1#readme" title="Edit the introduction" aria-label="Edit the introduction">{{icon "pencil"}}</a>
-    {{end}}
-  </div>
-  {{if .Editing}}
-  <form method="post" action="/" class="readme-form">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <textarea name="intro" rows="14" maxlength="20000" placeholder="What this forge is for, who it belongs to, and how to get started.">{{.IntroText}}</textarea>
-    <span class="field-hint">Markdown. It is rendered and sanitized, and shown here on the home page.</span>
-    <div class="form-actions">
-      <button type="submit">{{icon "check"}}Save</button>
-      <a class="button secondary" href="/">Cancel</a>
-    </div>
-  </form>
-  {{else if .Intro}}
   <div class="md readme-body">{{.Intro}}</div>
-  {{else if .RepoReady}}
-  <p class="readme-empty">This forge has no introduction yet. <a href="/?edit=1#readme">Write one</a> to tell people what it is for.</p>
-  {{else}}
-  <p class="readme-empty">This instance has no repository for customization yet. Create it on the
-    <a href="/admin?tab=configuration">Admin Configuration</a> page to customize this introduction, the styles, and the assets.</p>
-  {{end}}
 </section>
+{{else if and .InstanceAdmin (not .RepoReady)}}
+<p class="readme-empty">This instance has no repository for customization yet. Create it on the
+  <a href="/admin?tab=configuration">Admin Configuration</a> page to customize this introduction, the styles, and the assets.</p>
 {{end}}
 {{end}}
 
