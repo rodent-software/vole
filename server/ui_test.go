@@ -385,8 +385,12 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("stylesheet = %d", code)
 	}
-	if !strings.Contains(css, `url("/static/vole-head.png")`) || !strings.Contains(css, "background-color: currentColor") {
-		t.Error("the head mark is not a theme-coloured mask")
+	if !strings.Contains(css, `url("/static/vole-head.png")`) ||
+		!strings.Contains(css, "--mark-tile: transparent") ||
+		!strings.Contains(css, "--mark-ink: currentColor") ||
+		!strings.Contains(css, "--mark-tile: var(--fg)") ||
+		!strings.Contains(css, "--mark-pad: 2px") {
+		t.Error("the head mark does not carry the emblem and light-tile treatment")
 	}
 
 	code, svg := f.get("/static/favicon.svg")

@@ -222,16 +222,39 @@ img { max-width: 100%; }
   color: var(--fg);
 }
 .brand:hover { text-decoration: none; }
-/* The head is a mask, not a fixed dark tile: currentColor takes the theme's ink,
-   and the facial cutouts show the bar behind it. The favicon is a separate
-   transparent mark that switches black/white with the browser window preference,
-   because its job is to contrast with the tab, not with the app theme. */
+
+/* The mark is a mask in the theme's ink on a transparent tile. A light theme turns
+   it into the favicon treatment instead: a dark tile with the page colour showing
+   through the head, because the same muted ink on a pale bar reads as a smudge.
+   A custom light theme can opt in by setting these three tokens. */
+:root {
+  --mark-tile: transparent;
+  --mark-ink: currentColor;
+  --mark-pad: 0px;
+}
+:root[data-theme^="everforest-light"],
+:root[data-theme="catppuccin-latte"],
+:root[data-theme="solarized-light"],
+:root[data-theme="rose-pine-dawn"],
+:root[data-theme="ayu-light"] {
+  --mark-tile: var(--fg);
+  --mark-ink: var(--bg);
+  --mark-pad: 2px;
+}
 .brand .mark {
   display: block;
+  position: relative;
   flex: none;
-  width: 28px;
-  height: 28px;
-  background-color: currentColor;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-lg);
+  background-color: var(--mark-tile);
+}
+.brand .mark::before {
+  content: "";
+  position: absolute;
+  inset: var(--mark-pad);
+  background-color: var(--mark-ink);
   -webkit-mask: url("/static/vole-head.png") center / contain no-repeat;
   mask: url("/static/vole-head.png") center / contain no-repeat;
 }
