@@ -2,7 +2,7 @@
 title: "Offer instance theme packs in the appearance picker"
 state: open
 author: keenan
-base: instance-repo-init
+base: main
 head: d222b0cf5d23444ea5df9429ec7d3690407dd00c
 head_ref: instance-theme-packs
 created: 2026-11-08T19:55:46Z
