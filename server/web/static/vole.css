@@ -257,12 +257,13 @@ img { max-width: 100%; }
   mask-size: contain;
   mask-repeat: no-repeat;
 }
-/* The outline is its own thin ring around the outside of the head. It follows the
-   silhouette, not the eyes, nose, or gaps between the whiskers. */
+/* The outline layer is a slightly expanded solid silhouette behind the light
+   head. It draws the outside edge and shows through the eye, mouth, and
+   inner-ear holes; the whisker gaps still show the bar. */
 .brand .mark::before {
   background-color: var(--mark-outline);
-  -webkit-mask-image: url("/static/vole-head-outline.png");
-  mask-image: url("/static/vole-head-outline.png");
+  -webkit-mask-image: url("/static/vole-head-solid.png");
+  mask-image: url("/static/vole-head-solid.png");
 }
 .brand .mark::after {
   background-color: var(--mark-fill);

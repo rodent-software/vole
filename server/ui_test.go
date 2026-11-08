@@ -344,7 +344,7 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	for _, name := range []string{"logo.png", "vole-head.png", "vole-head-outline.png", "favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
+	for _, name := range []string{"logo.png", "vole-head.png", "vole-head-solid.png", "favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
 		resp, err := http.Get(f.http.URL + "/static/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -386,7 +386,7 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 		t.Fatalf("stylesheet = %d", code)
 	}
 	if !strings.Contains(css, `url("/static/vole-head.png")`) ||
-		!strings.Contains(css, `url("/static/vole-head-outline.png")`) ||
+		!strings.Contains(css, `url("/static/vole-head-solid.png")`) ||
 		!strings.Contains(css, "--mark-fill: currentColor") ||
 		!strings.Contains(css, "--mark-outline: transparent") ||
 		!strings.Contains(css, "--mark-fill: var(--bg)") ||
