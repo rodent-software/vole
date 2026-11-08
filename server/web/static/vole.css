@@ -223,23 +223,20 @@ img { max-width: 100%; }
 }
 .brand:hover { text-decoration: none; }
 
-/* The mark is a mask in the theme's ink on a transparent tile. A light theme turns
-   it into the favicon treatment instead: a dark tile with the page colour showing
-   through the head, because the same muted ink on a pale bar reads as a smudge.
-   A custom light theme can opt in by setting these three tokens. */
+/* The mark is a mask in the theme's ink. A light theme draws it in the page
+   colour with a dark outline instead, because the same muted ink on a pale bar
+   reads as a smudge. A custom light theme can opt in by setting these tokens. */
 :root {
-  --mark-tile: transparent;
-  --mark-ink: currentColor;
-  --mark-pad: 0px;
+  --mark-fill: currentColor;
+  --mark-outline: transparent;
 }
 :root[data-theme^="everforest-light"],
 :root[data-theme="catppuccin-latte"],
 :root[data-theme="solarized-light"],
 :root[data-theme="rose-pine-dawn"],
 :root[data-theme="ayu-light"] {
-  --mark-tile: var(--fg);
-  --mark-ink: var(--bg);
-  --mark-pad: 2px;
+  --mark-fill: var(--bg);
+  --mark-outline: var(--fg);
 }
 .brand .mark {
   display: block;
@@ -247,14 +244,17 @@ img { max-width: 100%; }
   flex: none;
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-lg);
-  background-color: var(--mark-tile);
+  filter:
+    drop-shadow(1px 0 0 var(--mark-outline))
+    drop-shadow(-1px 0 0 var(--mark-outline))
+    drop-shadow(0 1px 0 var(--mark-outline))
+    drop-shadow(0 -1px 0 var(--mark-outline));
 }
 .brand .mark::before {
   content: "";
   position: absolute;
-  inset: var(--mark-pad);
-  background-color: var(--mark-ink);
+  inset: 0;
+  background-color: var(--mark-fill);
   -webkit-mask: url("/static/vole-head.png") center / contain no-repeat;
   mask: url("/static/vole-head.png") center / contain no-repeat;
 }
