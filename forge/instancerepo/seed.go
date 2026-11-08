@@ -133,8 +133,8 @@ the stylesheet:
 
 The file name becomes the id and the label: acme-ocean.css is the "Acme Ocean"
 theme. It must use lowercase letters, digits, and dashes, and cannot collide with
-a built-in value: system, nord, or a name starting with everforest-,
-catppuccin-, or solarized-. Each stylesheet is
+a built-in value: system, nord, dracula, tokyo-night, or a name starting with
+everforest-, catppuccin-, solarized-, rose-pine-, kanagawa-, or ayu-. Each stylesheet is
 loaded after the built-in sheets and before profile/custom.css, and its rules
 apply only while that theme is selected. Set color-scheme and the tokens the
 theme changes: a light theme needs color-scheme: light and light surface and

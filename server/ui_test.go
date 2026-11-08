@@ -193,6 +193,12 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		"catppuccin-latte",
 		"nord",
 		"solarized-light",
+		"rose-pine-moon",
+		"rose-pine-dawn",
+		"kanagawa-wave",
+		"dracula",
+		"tokyo-night",
+		"ayu-light",
 	} {
 		if !strings.Contains(account, `value="`+variant+`"`) {
 			t.Errorf("the theme picker does not offer %s", variant)
@@ -231,6 +237,12 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		"catppuccin-latte",
 		"nord",
 		"solarized-light",
+		"rose-pine-moon",
+		"rose-pine-dawn",
+		"kanagawa-wave",
+		"dracula",
+		"tokyo-night",
+		"ayu-light",
 	} {
 		if !strings.Contains(palettes, `data-theme="`+variant+`"`) {
 			t.Errorf("the palette sheet does not define %s", variant)

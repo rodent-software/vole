@@ -101,6 +101,21 @@ func TestLoadRejectsABadThemeFileName(t *testing.T) {
 		"solarized prefix": {
 			"profile/themes/solarized-custom.css": []byte("body {}"),
 		},
+		"dracula id": {
+			"profile/themes/dracula.css": []byte("body {}"),
+		},
+		"tokyo night id": {
+			"profile/themes/tokyo-night.css": []byte("body {}"),
+		},
+		"rose pine prefix": {
+			"profile/themes/rose-pine-custom.css": []byte("body {}"),
+		},
+		"kanagawa prefix": {
+			"profile/themes/kanagawa-custom.css": []byte("body {}"),
+		},
+		"ayu prefix": {
+			"profile/themes/ayu-custom.css": []byte("body {}"),
+		},
 		"invalid id": {
 			"profile/themes/Acme Ocean.css": []byte("body {}"),
 		},

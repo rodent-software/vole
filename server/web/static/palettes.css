@@ -177,3 +177,261 @@
   --syn-added: #859900;
   --syn-deleted: #dc322f;
 }
+
+/* ---------- Rosé Pine Moon ---------- */
+
+:root[data-theme="rose-pine-moon"] {
+  color-scheme: dark;
+
+  --bg: #232136;
+  --bg-panel: #2a273f;
+  --bg-raised: #393552;
+  --bg-hover: #44415a;
+  --bg-active: #524f67;
+  --border: #393552;
+  --border-strong: #524f67;
+
+  --fg: #e0def4;
+  --fg-muted: #908caa;
+  --fg-faint: #6e6a86;
+
+  --accent: #c4a7e7;
+  --accent-fg: #232136;
+  --accent-soft: rgba(196, 167, 231, 0.16);
+  --running: #3e8fb0;
+  --good: #9ccfd8;
+  --good-soft: rgba(156, 207, 216, 0.14);
+  --bad: #eb6f92;
+  --bad-soft: rgba(235, 111, 146, 0.14);
+  --warn: #f6c177;
+  --warn-soft: rgba(246, 193, 119, 0.14);
+  --merged: #ea9a97;
+  --merged-soft: rgba(234, 154, 151, 0.14);
+
+  --syn-comment: #6e6a86;
+  --syn-punctuation: #908caa;
+  --syn-operator: #ea9a97;
+  --syn-number: #f6c177;
+  --syn-string: #9ccfd8;
+  --syn-keyword: #eb6f92;
+  --syn-function: #3e8fb0;
+  --syn-type: #c4a7e7;
+  --syn-variable: #e0def4;
+  --syn-added: #9ccfd8;
+  --syn-deleted: #eb6f92;
+}
+
+/* ---------- Rosé Pine Dawn ---------- */
+
+:root[data-theme="rose-pine-dawn"] {
+  color-scheme: light;
+
+  --bg: #faf4ed;
+  --bg-panel: #fffaf3;
+  --bg-raised: #f2e9e1;
+  --bg-hover: #dfdad9;
+  --bg-active: #cecacd;
+  --border: #f2e9e1;
+  --border-strong: #dfdad9;
+
+  --fg: #464261;
+  --fg-muted: #797593;
+  --fg-faint: #9893a5;
+
+  --accent: #907aa9;
+  --accent-fg: #faf4ed;
+  --accent-soft: rgba(144, 122, 169, 0.12);
+  --running: #56949f;
+  --good: #286983;
+  --good-soft: rgba(40, 105, 131, 0.12);
+  --bad: #b4637a;
+  --bad-soft: rgba(180, 99, 122, 0.10);
+  --warn: #ea9d34;
+  --warn-soft: rgba(234, 157, 52, 0.12);
+  --merged: #d7827e;
+  --merged-soft: rgba(215, 130, 126, 0.12);
+
+  --syn-comment: #9893a5;
+  --syn-punctuation: #797593;
+  --syn-operator: #d7827e;
+  --syn-number: #907aa9;
+  --syn-string: #56949f;
+  --syn-keyword: #b4637a;
+  --syn-function: #286983;
+  --syn-type: #ea9d34;
+  --syn-variable: #464261;
+  --syn-added: #286983;
+  --syn-deleted: #b4637a;
+}
+
+/* ---------- Kanagawa Wave ---------- */
+
+:root[data-theme="kanagawa-wave"] {
+  color-scheme: dark;
+
+  --bg: #1f1f28;
+  --bg-panel: #181820;
+  --bg-raised: #2a2a37;
+  --bg-hover: #363646;
+  --bg-active: #54546d;
+  --border: #2a2a37;
+  --border-strong: #54546d;
+
+  --fg: #dcd7ba;
+  --fg-muted: #c8c093;
+  --fg-faint: #727169;
+
+  --accent: #7e9cd8;
+  --accent-fg: #1f1f28;
+  --accent-soft: rgba(126, 156, 216, 0.16);
+  --running: #7fb4ca;
+  --good: #98bb6c;
+  --good-soft: rgba(152, 187, 108, 0.14);
+  --bad: #c34043;
+  --bad-soft: rgba(195, 64, 67, 0.14);
+  --warn: #dca561;
+  --warn-soft: rgba(220, 165, 97, 0.14);
+  --merged: #957fb8;
+  --merged-soft: rgba(149, 127, 184, 0.14);
+
+  --syn-comment: #727169;
+  --syn-punctuation: #c8c093;
+  --syn-operator: #ffa066;
+  --syn-number: #d27e99;
+  --syn-string: #98bb6c;
+  --syn-keyword: #e46876;
+  --syn-function: #7e9cd8;
+  --syn-type: #e6c384;
+  --syn-variable: #dcd7ba;
+  --syn-added: #98bb6c;
+  --syn-deleted: #c34043;
+}
+
+/* ---------- Dracula ---------- */
+
+:root[data-theme="dracula"] {
+  color-scheme: dark;
+
+  --bg: #282a36;
+  --bg-panel: #21222c;
+  --bg-raised: #44475a;
+  --bg-hover: #52556b;
+  --bg-active: #5f6379;
+  --border: #44475a;
+  --border-strong: #6272a4;
+
+  --fg: #f8f8f2;
+  --fg-muted: #c5c8d6;
+  --fg-faint: #8f93b0;
+
+  --accent: #bd93f9;
+  --accent-fg: #282a36;
+  --accent-soft: rgba(189, 147, 249, 0.16);
+  --running: #8be9fd;
+  --good: #50fa7b;
+  --good-soft: rgba(80, 250, 123, 0.14);
+  --bad: #ff5555;
+  --bad-soft: rgba(255, 85, 85, 0.14);
+  --warn: #f1fa8c;
+  --warn-soft: rgba(241, 250, 140, 0.14);
+  --merged: #ff79c6;
+  --merged-soft: rgba(255, 121, 198, 0.14);
+
+  --syn-comment: #6272a4;
+  --syn-punctuation: #b0b3c5;
+  --syn-operator: #ff79c6;
+  --syn-number: #bd93f9;
+  --syn-string: #f1fa8c;
+  --syn-keyword: #ff79c6;
+  --syn-function: #50fa7b;
+  --syn-type: #8be9fd;
+  --syn-variable: #f8f8f2;
+  --syn-added: #50fa7b;
+  --syn-deleted: #ff5555;
+}
+
+/* ---------- Tokyo Night ---------- */
+
+:root[data-theme="tokyo-night"] {
+  color-scheme: dark;
+
+  --bg: #1a1b26;
+  --bg-panel: #16161e;
+  --bg-raised: #292e42;
+  --bg-hover: #2f334d;
+  --bg-active: #363b54;
+  --border: #292e42;
+  --border-strong: #3b4261;
+
+  --fg: #c0caf5;
+  --fg-muted: #a9b1d6;
+  --fg-faint: #565f89;
+
+  --accent: #7aa2f7;
+  --accent-fg: #1a1b26;
+  --accent-soft: rgba(122, 162, 247, 0.16);
+  --running: #7dcfff;
+  --good: #9ece6a;
+  --good-soft: rgba(158, 206, 106, 0.14);
+  --bad: #f7768e;
+  --bad-soft: rgba(247, 118, 142, 0.14);
+  --warn: #e0af68;
+  --warn-soft: rgba(224, 175, 104, 0.14);
+  --merged: #bb9af7;
+  --merged-soft: rgba(187, 154, 247, 0.14);
+
+  --syn-comment: #565f89;
+  --syn-punctuation: #a9b1d6;
+  --syn-operator: #89ddff;
+  --syn-number: #ff9e64;
+  --syn-string: #9ece6a;
+  --syn-keyword: #bb9af7;
+  --syn-function: #7aa2f7;
+  --syn-type: #2ac3de;
+  --syn-variable: #c0caf5;
+  --syn-added: #9ece6a;
+  --syn-deleted: #f7768e;
+}
+
+/* ---------- Ayu Light ---------- */
+
+:root[data-theme="ayu-light"] {
+  color-scheme: light;
+
+  --bg: #fcfcfc;
+  --bg-panel: #f8f9fa;
+  --bg-raised: #ebeef0;
+  --bg-hover: #e1e5e8;
+  --bg-active: #d6dbdf;
+  --border: #e1e5e8;
+  --border-strong: #c9cfd4;
+
+  --fg: #5c6773;
+  --fg-muted: #6b7d8f;
+  --fg-faint: #9aa5af;
+
+  --accent: #d97706;
+  --accent-fg: #fcfcfc;
+  --accent-soft: rgba(217, 119, 6, 0.12);
+  --running: #22a4e6;
+  --good: #5c8a00;
+  --good-soft: rgba(92, 138, 0, 0.12);
+  --bad: #e65050;
+  --bad-soft: rgba(230, 80, 80, 0.10);
+  --warn: #b8860b;
+  --warn-soft: rgba(184, 134, 11, 0.12);
+  --merged: #a37acc;
+  --merged-soft: rgba(163, 122, 204, 0.12);
+
+  --syn-comment: #9aa5af;
+  --syn-punctuation: #6b7d8f;
+  --syn-operator: #ed9366;
+  --syn-number: #a37acc;
+  --syn-string: #5c8a00;
+  --syn-keyword: #d97706;
+  --syn-function: #22a4e6;
+  --syn-type: #22a4e6;
+  --syn-variable: #5c6773;
+  --syn-added: #5c8a00;
+  --syn-deleted: #e65050;
+}

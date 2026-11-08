@@ -181,9 +181,9 @@ and `palettes.css`, and after any theme pack, so it can override every theme.
 Override the design tokens rather than copying rules; the layout, contrast, and
 responsive behaviour then stay intact.
 
-Vole ships the Everforest variants, Catppuccin Mocha and Latte, Nord, and
-Solarized Light. The Appearance picker lists them before the instance's own
-theme packs.
+Vole ships the Everforest variants, Catppuccin Mocha and Latte, Nord, Solarized
+Light, Rosé Pine Moon and Dawn, Kanagawa Wave, Dracula, Tokyo Night, and Ayu
+Light. The Appearance picker lists them before the instance's own theme packs.
 
 #### Theme packs
 
@@ -225,10 +225,11 @@ the label, and the rules are scoped to that id. `acme-ocean.css` is the
 ```
 
 The file name must use lowercase letters, digits, and dashes (at most 41
-characters), and cannot collide with a built-in value: `system`, `nord`, or a
-name starting with `everforest-`, `catppuccin-`, or `solarized-`. A file whose
-name breaks that rule fails the snapshot load with a message on the Admin page;
-the previous theme stays in use. A light theme must set `color-scheme: light`
+characters), and cannot collide with a built-in value: `system`, `nord`,
+`dracula`, `tokyo-night`, or a name starting with `everforest-`, `catppuccin-`,
+`solarized-`, `rose-pine-`, `kanagawa-`, or `ayu-`. A file whose name breaks that
+rule fails the snapshot load with a message on the Admin page; the previous theme
+stays in use. A light theme must set `color-scheme: light`
 and light surface and text tokens, or form controls and inherited colours stay
 dark.
 

@@ -27,6 +27,21 @@ It includes the following third-party components:
   Solarized color palette (server/web/static/palettes.css)
   MIT License. See server/web/static/solarized.LICENSE.
 
+  Rosé Pine color palette (server/web/static/palettes.css)
+  MIT License. See server/web/static/rose-pine.LICENSE.
+
+  Kanagawa color palette (server/web/static/palettes.css)
+  MIT License. See server/web/static/kanagawa.LICENSE.
+
+  Dracula color palette (server/web/static/palettes.css)
+  MIT License. See server/web/static/dracula.LICENSE.
+
+  Tokyo Night color palette (server/web/static/palettes.css)
+  MIT License. See server/web/static/tokyo-night.LICENSE.
+
+  Ayu color palette (server/web/static/palettes.css)
+  MIT License. See server/web/static/ayu.LICENSE.
+
   Lexend font (server/web/static/fonts/lexend-*.woff2)
   SIL Open Font License 1.1. See server/web/static/fonts/OFL-Lexend.txt.
 

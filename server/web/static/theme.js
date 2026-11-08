@@ -21,6 +21,12 @@
     'catppuccin-latte',
     'nord',
     'solarized-light',
+    'rose-pine-moon',
+    'rose-pine-dawn',
+    'kanagawa-wave',
+    'dracula',
+    'tokyo-night',
+    'ayu-light',
     ...(root.dataset.themes || '').split(',').filter(Boolean),
   ]);
   const scales = new Set(['small', 'medium', 'large']);
