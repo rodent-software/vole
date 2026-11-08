@@ -1,11 +1,15 @@
 ---
 title: "Simplify the home page around the instance introduction"
-state: open
+state: merged
 author: keenan
 base: main
 head: 164ad9f58199497f55bd6ae5a6ab8bca27618d9d
 head_ref: home-intro-simple
 created: 2026-11-08T20:06:42Z
+merged_base: c14fc7782090a002e76584ff4a0a38a28cc78f09
+merged_head: c980fe53848935d894e234de9f92f6f035d1c2e3
+merged_by: keenan
+merged_at: 2026-11-08T20:12:08Z
 ---
 ## What
 
