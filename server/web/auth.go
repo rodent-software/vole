@@ -449,6 +449,13 @@ func (w *Web) page(r *http.Request, title string) Page {
 			if len(snap.Favicon) > 0 {
 				p.InstanceFavicon = "/static/custom/profile/favicon.svg?v=" + v
 			}
+			for _, t := range snap.Themes {
+				p.InstanceThemes = append(p.InstanceThemes, instanceThemeView{
+					ID:   t.ID,
+					Name: t.Name,
+					URL:  "/static/custom/themes/" + t.ID + ".css?v=" + v,
+				})
+			}
 		}
 	}
 	if w.Repos != nil {

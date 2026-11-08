@@ -154,7 +154,9 @@ visitors either way.
 |---|---|
 | `profile/README.md` | Landing page introduction; markdown, sanitized like an issue body |
 | `profile/private/README.md` | Replaces it for signed-in viewers when present |
-| `profile/custom.css` | Loaded after the built-in stylesheets |
+| `profile/custom.css` | Instance-wide styles, loaded last |
+| `profile/themes/index.json` | Lists the themes the Appearance picker offers |
+| `profile/themes/<id>.css` | One stylesheet per selectable theme |
 | `profile/favicon.svg` | Replaces the favicon links |
 | `assets/` | Served at `/static/custom/assets/`; CSS, images and fonts only |
 
@@ -177,9 +179,76 @@ None of this changes the `vole` wordmark in the top bar.
 
 ### Theming
 
-`profile/custom.css` is loaded after the built-in `vole.css` and
-`everforest.css`. Override the design tokens rather than copying rules; the
-layout, contrast, and responsive behaviour then stay intact.
+`profile/custom.css` is loaded after the built-in `vole.css` and `everforest.css`
+and after any theme pack, so it can override every theme. Override the design
+tokens rather than copying rules; the layout, contrast, and responsive behaviour
+then stay intact.
+
+#### Theme packs
+
+Account → Appearance lists the built-in Everforest variants plus every theme in
+`profile/themes/index.json`. A theme is a stylesheet named after its id, and its
+rules apply only while that theme is selected:
+
+```text
+profile/themes/index.json
+profile/themes/acme-ocean.css
+profile/themes/acme-paper.css
+```
+
+```json
+{
+  "themes": [
+    { "id": "acme-ocean", "name": "Acme Ocean" },
+    { "id": "acme-paper", "name": "Acme Paper" }
+  ]
+}
+```
+
+```css
+/* profile/themes/acme-ocean.css */
+:root[data-theme="acme-ocean"] {
+  color-scheme: dark;
+  --bg: #0b1720;
+  --bg-panel: #102433;
+  --bg-raised: #163041;
+  --fg: #d7e8f0;
+  --fg-muted: #8fb0c0;
+  --fg-faint: #6f8f9f;
+  --accent: #38bdf8;
+  --accent-fg: #04121a;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+```
+
+```css
+/* profile/themes/acme-paper.css */
+:root[data-theme="acme-paper"] {
+  color-scheme: light;
+  --bg: #fffdf7;
+  --bg-panel: #f8f3e8;
+  --bg-raised: #f1eadc;
+  --fg: #2b2a26;
+  --fg-muted: #6b675d;
+  --fg-faint: #8d887c;
+  --accent: #9a5b13;
+  --accent-fg: #fffdf7;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+```
+
+The id must use lowercase letters, digits, and dashes (at most 41 characters),
+and cannot be `system` or start with `everforest-`. A theme listed without its
+stylesheet, a duplicate id, or an empty name fails the snapshot load with a
+message on the Admin page; the previous theme stays in use. A light theme must
+set `color-scheme: light` and light surface and text tokens, or form controls and
+inherited colours stay dark.
+
+Every listed theme is linked on every page, so keep the files small. The
+selection is a browser preference, not an account setting: it lives in
+`localStorage`, and a theme removed from the manifest falls back to System.
+
+#### Tokens
 
 Use `:root[data-theme]`, not plain `:root`. Everforest sets its tokens on
 `:root[data-theme^="everforest-"]`, which is more specific than `:root`, so a

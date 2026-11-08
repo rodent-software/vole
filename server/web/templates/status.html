@@ -201,7 +201,9 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
   <tbody>
   <tr><td><code>profile/README.md</code></td><td>Landing page introduction (markdown, sanitized)</td></tr>
   <tr><td><code>profile/private/README.md</code></td><td>The same, only for signed-in viewers</td></tr>
-  <tr><td><code>profile/custom.css</code></td><td>Stylesheet loaded after the built-in ones</td></tr>
+  <tr><td><code>profile/custom.css</code></td><td>Instance-wide stylesheet, loaded after the built-in ones and any theme</td></tr>
+  <tr><td><code>profile/themes/index.json</code></td><td>Themes offered in Account → Appearance</td></tr>
+  <tr><td><code>profile/themes/&lt;id&gt;.css</code></td><td>One stylesheet per theme</td></tr>
   <tr><td><code>profile/favicon.svg</code></td><td>Favicon override</td></tr>
   <tr><td><code>assets/</code></td><td>Files served at <code>/static/custom/assets/</code></td></tr>
   </tbody>

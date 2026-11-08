@@ -135,9 +135,10 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
-// Everforest is the permanent theme: the shell starts on dark/medium, the
-// account page owns the picker, and every variant is scoped to the attribute
-// theme.js sets. If the shell stops naming either file the picker does nothing.
+// Everforest is built in: the shell starts on dark/medium, the account page owns
+// the picker, and every variant is scoped to the attribute theme.js sets. If the
+// shell stops naming either file the picker does nothing. The instance
+// repository may add its own themes; instance_repo_test.go covers that path.
 func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -229,7 +230,7 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("/static/theme.js = %d", code)
 	}
-	for _, want := range []string{"localStorage", "dataset.theme", "prefers-color-scheme", "everforest-light-medium", "dataset.fontScale", "vole-font-scale"} {
+	for _, want := range []string{"localStorage", "dataset.theme", "dataset.themes", "prefers-color-scheme", "everforest-light-medium", "dataset.fontScale", "vole-font-scale"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the theme script does not carry %s", want)
 		}

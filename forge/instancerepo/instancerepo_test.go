@@ -53,6 +53,75 @@ func TestLoadPicksOnlyTheFixedPaths(t *testing.T) {
 	}
 }
 
+func TestLoadReadsThemesInManifestOrder(t *testing.T) {
+	t.Parallel()
+	g, commit := seed(t, map[string][]byte{
+		"profile/custom.css": []byte(":root[data-theme] { --radius: 2px; }"),
+		"profile/themes/index.json": []byte(`{"themes":[
+			{"id":"acme-ocean","name":"Acme Ocean"},
+			{"id":"acme-paper","name":"Acme Paper"}
+		]}`),
+		"profile/themes/acme-ocean.css": []byte(`:root[data-theme="acme-ocean"] { color-scheme: dark; }`),
+		"profile/themes/acme-paper.css": []byte(`:root[data-theme="acme-paper"] { color-scheme: light; }`),
+		"profile/themes/unlisted.css":   []byte("ignored"),
+	})
+	snap, err := load(g, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Themes) != 2 {
+		t.Fatalf("themes = %+v, want two", snap.Themes)
+	}
+	if snap.Themes[0].ID != "acme-ocean" || snap.Themes[0].Name != "Acme Ocean" ||
+		!strings.Contains(string(snap.Themes[0].CSS), `data-theme="acme-ocean"`) {
+		t.Fatalf("first theme = %+v", snap.Themes[0])
+	}
+	if snap.Themes[1].ID != "acme-paper" || snap.Themes[1].Name != "Acme Paper" {
+		t.Fatalf("second theme = %+v", snap.Themes[1])
+	}
+	if string(snap.CSS) != ":root[data-theme] { --radius: 2px; }" {
+		t.Fatalf("custom.css = %q", snap.CSS)
+	}
+}
+
+func TestLoadRejectsABadThemeManifest(t *testing.T) {
+	t.Parallel()
+	cases := map[string]map[string][]byte{
+		"invalid json": {
+			"profile/themes/index.json": []byte(`{"themes":[}`),
+		},
+		"duplicate id": {
+			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"A"},{"id":"acme","name":"B"}]}`),
+			"profile/themes/acme.css":   []byte("body {}"),
+		},
+		"reserved id": {
+			"profile/themes/index.json":          []byte(`{"themes":[{"id":"everforest-dark","name":"Not Everforest"}]}`),
+			"profile/themes/everforest-dark.css": []byte("body {}"),
+		},
+		"missing stylesheet": {
+			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"Acme"}]}`),
+		},
+		"invalid id": {
+			"profile/themes/index.json":     []byte(`{"themes":[{"id":"Acme Ocean","name":"Acme"}]}`),
+			"profile/themes/Acme Ocean.css": []byte("body {}"),
+		},
+		"empty name": {
+			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"  "}]}`),
+			"profile/themes/acme.css":   []byte("body {}"),
+		},
+	}
+	for name, files := range cases {
+		name, files := name, files
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g, commit := seed(t, files)
+			if _, err := load(g, commit); err == nil {
+				t.Fatal("load accepted a bad theme manifest")
+			}
+		})
+	}
+}
+
 func TestLoadRejectsAnOversizedFile(t *testing.T) {
 	t.Parallel()
 	g, commit := seed(t, map[string][]byte{

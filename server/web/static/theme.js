@@ -1,12 +1,15 @@
-// Everforest is Vole's permanent theme, and the account page also carries a
-// text-size preset. Both are browser preferences: a saved choice wins; with no
-// saved theme, the medium variant follows the operating system. This runs before
-// the stylesheet links in the document head so neither choice flashes.
+// Everforest is built in, and the instance repository may add theme packs of
+// its own. The account page also carries a text-size preset. All of it is a
+// browser preference: a saved choice wins; with no saved theme, the medium
+// Everforest variant follows the operating system. This runs before the
+// stylesheet links in the document head so neither choice flashes.
 (() => {
   const root = document.documentElement;
   const themeKey = 'vole-theme';
   const scaleKey = 'vole-font-scale';
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  // The server writes the instance's theme ids to data-themes before this
+  // script runs, so a saved custom choice is accepted on the first paint.
   const themes = new Set([
     'everforest-dark-hard',
     'everforest-dark-medium',
@@ -14,6 +17,7 @@
     'everforest-light-hard',
     'everforest-light-medium',
     'everforest-light-soft',
+    ...(root.dataset.themes || '').split(',').filter(Boolean),
   ]);
   const scales = new Set(['small', 'medium', 'large']);
 
