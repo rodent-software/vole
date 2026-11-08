@@ -353,7 +353,7 @@ func seedInstanceRepo(cfg *config.Config) error {
 		bin = "vole"
 	}
 	repos := repo.New(cfg.ReposDir(), bin, acls)
-	m, created, err := instancerepo.Ensure(repos, name, "", "vole", cfg.InstanceName)
+	m, created, err := instancerepo.Ensure(repos, name, "", "vole")
 	if err != nil {
 		return fmt.Errorf("instance repository %s: %w", name, err)
 	}
