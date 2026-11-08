@@ -1,6 +1,6 @@
 ---
 title: "Make the landing page introduction editable in place"
-state: open
+state: closed
 author: keenan
 base: main
 head: 5ec804cc82a805b03b07aa2d52bb132fa63f3ccc
