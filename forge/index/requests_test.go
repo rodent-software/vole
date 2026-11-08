@@ -63,6 +63,13 @@ func TestEnsureIndexesRequestsCommentsApprovalsAndCloses(t *testing.T) {
 	if len(closes) != 1 || closes[0] != req.ID {
 		t.Fatalf("closes(%s) = %v, want %s", iss.ID, closes, req.ID)
 	}
+	byID, err := s.RequestsByID(m.ID, closes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := byID[req.ID]; !ok || row.Title != "Land the retry" || row.State != "open" || row.Number != 2 {
+		t.Fatalf("RequestsByID(%v) = %+v", closes, byID)
+	}
 
 	// A comment and an approval move the branch forward, so the next read is the
 	// incremental path rather than the full rebuild.

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rodent-software/vole/core/git"
 	voleid "github.com/rodent-software/vole/core/id"
@@ -164,12 +165,25 @@ type issueSidebarView struct {
 	Error   string
 }
 
+// issueChange is one change request linked to an issue. It carries what the
+// sidebar row shows: the number that names it, the title that identifies it, and
+// the state so a merged or closed change is not read as pending work.
+type issueChange struct {
+	ID      string
+	Number  int
+	Title   string
+	State   string
+	Author  string
+	Created time.Time
+}
+
 // issuePageView is the full issue page: the sidebar plus the conversation.
 type issuePageView struct {
 	issueSidebarView
-	Description template.HTML
-	Thread      threadView
-	Backlinks   []git.Commit
+	Description   template.HTML
+	Thread        threadView
+	Backlinks     []git.Commit
+	LinkedChanges []issueChange
 }
 
 // issueSidebar is the data the issue page and its HTMX fragments share. The
@@ -237,7 +251,40 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		Description:      w.renderMarkdown(m.Name, iss.Description),
 		Thread:           w.issueThread(r, m, iss, ""),
 		Backlinks:        w.backlinks(m, iss.ID),
+		LinkedChanges:    w.issueLinkedChanges(memoOf(r), m, iss.ID),
 	}, 0)
+}
+
+// issueLinkedChanges finds the change requests whose closes list names the
+// issue. The index stores the link in both directions, so this is one lookup
+// rather than a read of every request on the metadata branch.
+func (w *Web) issueLinkedChanges(memo *requestMemo, m *repo.Meta, id string) []issueChange {
+	if w.Index == nil {
+		return nil
+	}
+	if err := w.ensureIndex(memo, m); err != nil {
+		return nil
+	}
+	ids, err := w.Index.Closes(m.ID, id)
+	if err != nil || len(ids) == 0 {
+		return nil
+	}
+	rows, err := w.Index.RequestsByID(m.ID, ids)
+	if err != nil {
+		return nil
+	}
+	out := make([]issueChange, 0, len(ids))
+	for _, id := range ids {
+		row, ok := rows[id]
+		if !ok {
+			continue
+		}
+		out = append(out, issueChange{
+			ID: row.ID, Number: row.Number, Title: row.Title,
+			State: row.State, Author: row.Author, Created: row.Created,
+		})
+	}
+	return out
 }
 
 // backlinks finds commits whose message mentions the issue. git does the search,

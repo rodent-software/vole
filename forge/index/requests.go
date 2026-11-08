@@ -118,6 +118,39 @@ func (s *Store) Requests(repoID string, f RequestFilter) ([]RequestRow, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanRequestRows(rows)
+}
+
+// RequestsByID returns the indexed rows for the named requests, keyed by id. An
+// issue page asks for the changes that link to it, and it needs the same facts a
+// list row shows rather than each request's conversation.
+func (s *Store) RequestsByID(repoID string, ids []string) (map[string]RequestRow, error) {
+	out := make(map[string]RequestRow, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, repoID)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	q := requestSelect + ` WHERE r.repo_id=? AND r.id IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list, err := scanRequestRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		out[r.ID] = r
+	}
+	return out, nil
+}
+
+func scanRequestRows(rows *sql.Rows) ([]RequestRow, error) {
 	var out []RequestRow
 	for rows.Next() {
 		var r RequestRow
