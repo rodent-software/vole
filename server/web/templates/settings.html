@@ -5,20 +5,28 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Settings</h1>
-    <p class="page-sub">{{if .RepoAdmin}}How this repository appears and who may read it.{{else if .InstanceAdmin}}Access rules and review policy for this repository.{{else}}The values this repository's jobs read, kept out of the repository.{{end}}{{if and .RepoAdmin .InstanceAdmin}} Access rules and review policy are below.{{end}}</p>
+    <p class="page-sub">{{.Sub}}</p>
   </div>
 </div>
 
-{{if and .InstanceAdmin (not .RepoAdmin)}}
-<p class="muted">Repository details are managed by this repository's admins. You can change access rules and review policy below.</p>
+{{/* One body per tab, and only the tabs this viewer may open. A viewer with a
+     single tab gets no row: a tab bar with one tab is a lie about where else the
+     page goes. */}}
+{{if gt (len .Tabs) 1}}
+<nav class="tabs page-tabs" aria-label="Settings">
+  {{$tab := .Tab}}
+  {{range .Tabs}}
+  <a class="{{if eq .Key $tab}}active{{end}}" href="/r/{{$.Name}}/settings{{if ne .Key "general"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+  {{end}}
+</nav>
 {{end}}
 
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if eq .Tab "general"}}
 {{if .Saved}}<div class="flash good">Settings saved.</div>{{end}}
-
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 {{if .RepoAdmin}}
 <form method="post" action="/r/{{.Name}}/settings" class="form-block">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Description
       <input type="text" name="description" maxlength="500" value="{{.Description}}" placeholder="What is this repository for?">
@@ -39,13 +47,17 @@
   </div>
 </form>
 {{end}}
+{{end}}
 
+{{if eq .Tab "access"}}
 {{with .Access}}
-<h2 id="access">Access</h2>
+<div id="access">
+{{if and $.InstanceAdmin (not $.RepoAdmin)}}
+<p class="muted">Repository details are managed by this repository's admins. You can change access rules and review policy here.</p>
+{{end}}
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 {{if .Saved}}<div class="flash good">Access rules saved.</div>{{end}}
 {{if .Added}}<div class="flash good">Account added.</div>{{end}}
-<p class="muted">Instance-admin rules: roles, the default role, review policy, and which accounts' CI results count.</p>
 
 <form method="post" action="/r/{{$.Name}}/settings/access" class="form-block">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -113,10 +125,13 @@
   </div>
 </form>
 {{end}}
+</div>
+{{end}}
 {{end}}
 
+{{if eq .Tab "secrets"}}
 {{if .CanMaintain}}
-<h2 id="secrets">Secrets</h2>
+<div id="secrets">
 {{if .SecretError}}<div class="flash bad">{{.SecretError}}</div>{{end}}
 {{if .SavedSecret}}<div class="flash good">Saved {{.SavedSecret}}.</div>{{end}}
 {{if .DeletedSecret}}<div class="flash good">Deleted {{.DeletedSecret}}.</div>{{end}}
@@ -162,10 +177,14 @@
   </div>
   <div class="form-actions"><button type="submit">{{icon "lock"}}Save secret</button></div>
 </form>
+</div>
+{{end}}
 {{end}}
 
+{{if eq .Tab "danger"}}
 {{if .RepoAdmin}}
-<h2>Danger zone</h2>
+<div id="danger">
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 <form method="post" action="/r/{{.Name}}/settings/rename" class="form-block danger-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card danger-zone">
@@ -190,6 +209,8 @@
   </div>
   <div class="form-actions"><button type="submit" class="danger">{{icon "circle-x"}}Delete repository</button></div>
 </form>
+</div>
+{{end}}
 {{end}}
 {{template "footer" .}}
 {{end}}

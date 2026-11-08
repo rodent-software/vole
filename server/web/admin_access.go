@@ -1,14 +1,15 @@
 package web
 
 // The instance-admin half of a repository's Settings page: the access rules, the
-// review policy, and which accounts' CI results count as checks.
+// review policy, and which accounts' CI results count as checks. It is the Access
+// tab.
 //
 // It is a separate file from settings.go because it is a separate rule and a
 // separate audience. A repository admin owns the description, the default branch
 // and whether the repository is public; an instance admin owns who may do what in
-// it. Both halves render on one page because that is where an operator looks, but
-// an instance admin who is not a repository admin sees only this section, and the
-// page says so.
+// it. Both halves are tabs of one page because that is where an operator looks; the
+// Access tab is only in the row for an instance admin, and a page whose only tab is
+// this one says that the repository's details stay with its admins.
 
 import (
 	"net/http"
@@ -155,7 +156,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.audit("web.admin.acl", pr.account.Name, m.Name, "")
-	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=access#access", http.StatusSeeOther)
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?tab=access&saved=access#access", http.StatusSeeOther)
 }
 
 // AddRepositoryAccess grants one account a repository role and saves
@@ -209,13 +210,14 @@ func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.audit("web.admin.acl.add", pr.account.Name, m.Name, acct.Name+"="+role.String())
-	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=added#access", http.StatusSeeOther)
+	http.Redirect(rw, r, "/r/"+m.Name+"/settings?tab=access&saved=added#access", http.StatusSeeOther)
 }
 
 // accessFailure re-renders the access form with the page's current values and a
 // message, so a rejected role does not throw away the rest of the editor.
 func (w *Web) accessFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
 	v := w.settingsView(r, ctx)
+	v.focusTab("access")
 	if v.Access == nil {
 		v.Access = &accessView{}
 	}

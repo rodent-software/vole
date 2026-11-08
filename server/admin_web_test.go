@@ -19,9 +19,9 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	f.addWriter(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	// Access rules are instance-admin settings, so they live on the repository's
-	// own Settings page rather than in a separate admin surface.
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	// Access rules are instance-admin settings, so they are a tab on the
+	// repository's own Settings page rather than a separate admin surface.
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings page = %d:\n%s", resp.StatusCode, body)
 	}
@@ -50,10 +50,10 @@ func TestRepositoryAccessSettings(t *testing.T) {
 		"runner:" + f.writerID: {"on"},
 	}
 	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/settings?saved=access#access" {
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/settings?tab=access&saved=access#access" {
 		t.Fatalf("save = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?saved=access", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Access rules saved") {
+	if resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=access&saved=access", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Access rules saved") {
 		t.Fatalf("saved access page = %d:\n%s", resp.StatusCode, body)
 	}
 
@@ -198,13 +198,23 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	if _, err := f.srv.Identity.SetAdmin(f.writerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", writerCookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="access"`) {
 		t.Fatalf("instance-admin settings = %d:\n%s", resp.StatusCode, body)
 	}
-	for _, want := range []string{"Danger zone", "Default branch"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("instance admin does not see %q:\n%s", want, body)
+	// The repository's own fields and the destructive operations are separate
+	// tabs, so they are read from those URLs too.
+	resp, general := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	if resp.StatusCode != 200 || !strings.Contains(general, "Default branch") {
+		t.Fatalf("instance-admin general tab = %d:\n%s", resp.StatusCode, general)
+	}
+	resp, danger := f.browserGet(t, "/r/"+f.repo+"/settings?tab=danger", writerCookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("instance-admin danger tab = %d:\n%s", resp.StatusCode, danger)
+	}
+	for _, want := range []string{"Rename repository", "Delete repository"} {
+		if !strings.Contains(danger, want) {
+			t.Fatalf("instance admin does not see %q:\n%s", want, danger)
 		}
 	}
 	if _, home := f.browserGet(t, "/", writerCookie); !strings.Contains(home, `href="/admin"`) {
@@ -305,7 +315,7 @@ func TestRepositoryAccessListsOnlyExplicitAccountsAndCanAddOne(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings = %d:\n%s", resp.StatusCode, body)
 	}
@@ -338,7 +348,7 @@ func TestRepositoryAccessListsOnlyExplicitAccountsAndCanAddOne(t *testing.T) {
 	if acl.Entries["carol"] != access.Contribute.String() {
 		t.Fatalf("carol entry = %q, want contribute", acl.Entries["carol"])
 	}
-	_, body = f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	_, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
 	if !strings.Contains(body, `name="role:carol"`) {
 		t.Fatalf("carol is not in the access table after being added:\n%s", body)
 	}

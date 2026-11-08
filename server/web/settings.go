@@ -1,9 +1,11 @@
 package web
 
-// Repository settings: the facts the repository admin owns, rather than the
-// instance-wide access rules. Visibility is still an ACL default, because that
-// is what the read path already consults; this page only toggles the anonymous
-// role between none and read and leaves every explicit entry alone.
+// Repository settings is one page with a tab for each part of it: the facts the
+// repository admin owns, the instance-wide access rules, the secrets its jobs
+// read, and the operations that cannot be undone. Visibility is still an ACL
+// default, because that is what the read path already consults; the General tab
+// only toggles the anonymous role between none and read and leaves every explicit
+// entry alone.
 
 import (
 	"fmt"
@@ -18,8 +20,79 @@ import (
 	"github.com/rodent-software/vole/metadata"
 )
 
+// settingsTab is one destination in the Settings tab row. The key is the value of
+// ?tab=; the default tab is the URL without one, the way Admin's overview is.
+type settingsTab struct {
+	Key   string
+	Label string
+	Icon  string
+}
+
+// settingsTabs is the order: what the repository is, who may use it, the
+// credentials its jobs read, and the operations that cannot be undone. Destructive
+// work is last so it is never the neighbour of a text field.
+var settingsTabs = []settingsTab{
+	{Key: "general", Label: "General", Icon: "sliders-horizontal"},
+	{Key: "access", Label: "Access", Icon: "users"},
+	{Key: "secrets", Label: "Secrets", Icon: "lock"},
+	{Key: "danger", Label: "Danger", Icon: "circle-x"},
+}
+
+// settingsTabFor returns the tab to render and the ones this viewer may open. A
+// request for a tab the viewer cannot use falls back to the first visible tab
+// rather than failing: a guessed URL learns nothing, and a role change elsewhere
+// does not strand a bookmarked tab.
+func settingsTabFor(raw string, ctx *settingsContext) (string, []settingsTab) {
+	tabs := make([]settingsTab, 0, len(settingsTabs))
+	for _, t := range settingsTabs {
+		switch t.Key {
+		case "access":
+			if !ctx.instanceAdmin {
+				continue
+			}
+		case "secrets":
+			if !ctx.canMaintain {
+				continue
+			}
+		case "general", "danger":
+			if !ctx.repoAdmin {
+				continue
+			}
+		}
+		tabs = append(tabs, t)
+	}
+	for _, t := range tabs {
+		if t.Key == raw {
+			return t.Key, tabs
+		}
+	}
+	if len(tabs) > 0 {
+		return tabs[0].Key, tabs
+	}
+	return "", tabs
+}
+
+// settingsSubtitle is the sentence under the heading. Each tab explains only
+// itself, instead of the page explaining three audiences at once.
+func settingsSubtitle(tab string) string {
+	switch tab {
+	case "access":
+		return "Who may read this repository, what a protected branch requires, and which accounts' CI results count."
+	case "secrets":
+		return "The values this repository's jobs read, kept out of the repository."
+	case "danger":
+		return "Rename or delete this repository. Both break links that already exist."
+	}
+	return "How this repository appears: what it is for, which branch it opens on, and who may read it."
+}
+
 type settingsView struct {
 	Page
+	// Tab is the section this page renders; Tabs is the row, which holds only
+	// the sections this viewer may open. A viewer with one section gets no row.
+	Tab           string
+	Tabs          []settingsTab
+	Sub           string
 	Name          string
 	Description   string
 	DefaultBranch string
@@ -68,6 +141,8 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		InstanceAdmin: ctx.instanceAdmin,
 		Access:        w.accessView(r, ctx),
 	}
+	v.Tab, v.Tabs = settingsTabFor(strings.TrimSpace(r.URL.Query().Get("tab")), ctx)
+	v.Sub = settingsSubtitle(v.Tab)
 	if ctx.canMaintain && w.Secrets != nil {
 		if infos, err := w.Secrets.List(ctx.m.ID); err == nil {
 			v.Secrets = infos
@@ -155,6 +230,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 
 	view := w.settingsView(r, ctx)
 	fail := func(msg string) {
+		view.focusTab("general")
 		view.Error = msg
 		view.Description = description
 		view.DefaultBranch = branch
@@ -248,10 +324,25 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
 }
 
+// focusTab points a re-rendered page at the tab whose form failed. A POST has no
+// query string to name one, so the handler says it; a message rendered under the
+// wrong tab would be attached to a section the reader cannot see.
+func (v *settingsView) focusTab(key string) {
+	for _, t := range v.Tabs {
+		if t.Key == key {
+			v.Tab = key
+			v.Sub = settingsSubtitle(key)
+			return
+		}
+	}
+}
+
 // settingsFailure re-renders the form with the page's current values and a
-// message, which is the right answer for a rejected confirmation or name.
+// message, which is the right answer for a rejected confirmation or name. Every
+// caller is a Danger form, so the message belongs on that tab.
 func (w *Web) settingsFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
 	v := w.settingsView(r, ctx)
+	v.focusTab("danger")
 	v.Error = msg
 	w.render(rw, "settings", v, http.StatusBadRequest)
 }

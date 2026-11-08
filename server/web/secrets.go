@@ -92,12 +92,12 @@ func (w *Web) DeleteSecret(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) redirectSecrets(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, saved, deleted string) {
-	target := "/r/" + ctx.m.Name + "/settings#secrets"
+	target := "/r/" + ctx.m.Name + "/settings?tab=secrets#secrets"
 	switch {
 	case saved != "":
-		target = "/r/" + ctx.m.Name + "/settings?secret_saved=" + url.QueryEscape(saved) + "#secrets"
+		target = "/r/" + ctx.m.Name + "/settings?tab=secrets&secret_saved=" + url.QueryEscape(saved) + "#secrets"
 	case deleted != "":
-		target = "/r/" + ctx.m.Name + "/settings?secret_deleted=" + url.QueryEscape(deleted) + "#secrets"
+		target = "/r/" + ctx.m.Name + "/settings?tab=secrets&secret_deleted=" + url.QueryEscape(deleted) + "#secrets"
 	}
 	http.Redirect(rw, r, target, http.StatusSeeOther)
 }
@@ -106,6 +106,7 @@ func (w *Web) redirectSecrets(rw http.ResponseWriter, r *http.Request, ctx *sett
 // not echoed back: a refused value is not put into the page that just refused it.
 func (w *Web) secretFailure(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, msg string) {
 	v := w.settingsView(r, ctx)
+	v.focusTab("secrets")
 	v.SecretError = msg
 	w.render(rw, "settings", v, http.StatusBadRequest)
 }

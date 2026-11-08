@@ -404,7 +404,8 @@ exactly as the step wrote it. See
 
 Anybody who can run a runner for a repository can read the values its jobs declare,
 because that is the machine they arrive on. Secrets belong to the accounts that
-approve work and allow CI, and the settings page that lists them never shows one.
+approve work and allow CI, and the Secrets tab of the settings page that lists
+them never shows one.
 See [Accounts and access](accounts-and-access.md#roles).
 
 ## Contributor branches

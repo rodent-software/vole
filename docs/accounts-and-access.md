@@ -322,16 +322,19 @@ vole admin acl set-default-role demo read
 A repository admin can also change the description, default branch, and
 visibility, and rename or delete the repository, from its **Settings** tab in
 the browser. An instance admin has those rights on every repository too.
-Visibility
+Settings is split into tabs: **General** (the repository's own fields),
+**Access** (the instance-admin rules), **Secrets**, and **Danger** (rename and
+delete). Each tab is offered only to the accounts that may use it, and a viewer
+who can use one of them sees no row at all. Visibility
 toggles the default role between `none` and `read`; explicit role entries are
 left alone. The Accounts table shows only accounts with an explicit role or
 runner entry; use **Add account** below it to grant another account a
 repository-specific role. Access rules and review policy remain instance-admin
-operations: instance admins can edit them on the repository's **Settings** tab,
+operations: instance admins can edit them on the repository's **Access** tab,
 or with `vole admin acl`.
 
-A maintainer who is not an admin also opens that tab, for one section: the
-repository's secrets. Values a repository keeps out of its code — a deploy key, a
+A maintainer who is not an admin also opens the page, and its one tab is
+Secrets. Values a repository keeps out of its code — a deploy key, a
 registry token, a staging password — belong to the accounts that approve work and allow CI,
 so the page shows them the names, versions and read times, and the form that sets
 them. It never shows a value; `vole secret get` prints one when somebody needs it.

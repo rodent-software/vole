@@ -120,7 +120,7 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("maintainer settings = %d, want 200", resp.StatusCode)
 	}
-	for _, adminOnly := range []string{"Default branch", "Visibility", "Danger zone"} {
+	for _, adminOnly := range []string{"Default branch", "Visibility", "Rename repository", "Delete repository"} {
 		if strings.Contains(writerBody, adminOnly) {
 			t.Fatalf("a maintainer was offered %q", adminOnly)
 		}
@@ -291,5 +291,65 @@ func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
 	}
 	if acl.RoleFor(writer) != access.Maintain {
 		t.Fatalf("the save rewrote an entry: %v", acl.Entries)
+	}
+}
+
+// Settings is one page with a tab per part. The row holds only the parts the
+// viewer may open, and a viewer with one part gets no row: an empty-looking tab
+// bar would promise destinations that are not there.
+func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	// A repository admin who is not an instance admin owns the repository's own
+	// fields, the secrets its jobs read, and the destructive operations. Access
+	// rules stay with the instance.
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("settings = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{"?tab=secrets", "?tab=danger", "General"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the tab row does not offer %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "?tab=access") || strings.Contains(body, `id="access"`) {
+		t.Fatalf("a repository admin was offered the access tab:\n%s", body)
+	}
+
+	// A guessed tab the viewer cannot open falls back to the first one instead
+	// of rendering an empty page or confirming that the section exists.
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `action="/r/`+f.repo+`/settings"`) {
+		t.Fatalf("guessed tab = %d:\n%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `id="access"`) {
+		t.Fatalf("guessed tab leaked the access section:\n%s", body)
+	}
+
+	// A maintainer's whole page is the secrets tab, so it is drawn without a row.
+	_, writerCookie := f.browserSession(t, f.writerID)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `id="secrets"`) {
+		t.Fatalf("maintainer settings = %d:\n%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `class="tabs page-tabs"`) {
+		t.Fatalf("a one-tab page drew a tab row:\n%s", body)
+	}
+
+	// An instance admin owns the access rules too, so the row grows to four.
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `id="access"`) {
+		t.Fatalf("instance-admin access tab = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{"?tab=access", "?tab=secrets", "?tab=danger"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the instance admin's row does not offer %q:\n%s", want, body)
+		}
 	}
 }

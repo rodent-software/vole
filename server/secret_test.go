@@ -147,7 +147,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 
 	// The owner is a repository admin, and an admin is a maintainer, so the
 	// section is theirs too.
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=secrets", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="secrets"`) {
 		t.Fatalf("settings page has no secrets section: %d\n%s", resp.StatusCode, body)
 	}
@@ -166,7 +166,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 		t.Fatalf("save redirected to %q", loc)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?secret_saved=PRIVATE_KEY+v1", cookie)
+	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=secrets&secret_saved=PRIVATE_KEY+v1", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings after save = %d", resp.StatusCode)
 	}
@@ -221,7 +221,7 @@ func TestAMaintainerSeesTheSettingsTabForSecrets(t *testing.T) {
 		t.Fatalf("a maintainer cannot see the secrets section:\n%s", body)
 	}
 	// The parts of the page only an admin owns must not be offered.
-	for _, adminOnly := range []string{"Default branch", "Danger zone", `id="access"`} {
+	for _, adminOnly := range []string{"Default branch", "Rename repository", "Delete repository", `id="access"`} {
 		if strings.Contains(body, adminOnly) {
 			t.Fatalf("a maintainer was offered %q:\n%s", adminOnly, body)
 		}

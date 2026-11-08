@@ -624,6 +624,11 @@ img { max-width: 100%; }
 .tabs .chip-count { margin-left: 0; }
 .tabs a.active .chip-count { color: var(--fg-muted); }
 
+/* A tab row that sits under a page head rather than inside the repository
+   header: Admin and a repository's Settings. The rule belongs to the row, so
+   the head above it has none. */
+.page-tabs { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+
 /* A count that moved while the reader was looking elsewhere keeps one short
    ring, so the change is noticed; the number itself is the answer. app.js adds
    the class when a poll changes a badge and drops it when the animation ends. */
@@ -2904,7 +2909,6 @@ textarea:focus-visible {
 
 /* No rule under the header itself; the tab row keeps its rule. */
 .status-head { border-bottom: 0; margin-bottom: 8px; }
-.status-tabs { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin: 14px 0; }
 .status-grid .card { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .status-grid strong { font-size: calc(22px * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }

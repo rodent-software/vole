@@ -7,7 +7,7 @@
   </div>
 </div>
 
-<nav class="tabs status-tabs" aria-label="Admin">
+<nav class="tabs page-tabs" aria-label="Admin">
   {{$tab := .Tab}}
   {{range .Tabs}}
   <a class="{{if eq .Key $tab}}active{{end}}" href="/admin{{if ne .Key "overview"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
