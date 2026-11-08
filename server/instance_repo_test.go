@@ -57,6 +57,45 @@ func TestInstanceRepoSuppliesThePage(t *testing.T) {
 	}
 }
 
+func TestInstanceThemesAppearInAppearance(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.instanceRepo(t, map[string][]byte{
+		"profile/themes/acme-ocean.css": []byte(`:root[data-theme="acme-ocean"] { color-scheme: dark; --accent: #38bdf8; }`),
+		"profile/themes/acme-paper.css": []byte(`:root[data-theme="acme-paper"] { color-scheme: light; --accent: #9a5b13; }`),
+		"profile/themes/notes.txt":      []byte("not a theme"),
+	})
+
+	_, cookie := f.browserSession(t, f.ownerID)
+	resp, account := f.browserGet(t, "/account", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("/account = %d", resp.StatusCode)
+	}
+	for _, want := range []string{
+		`<optgroup label="This instance">`,
+		`value="acme-ocean"`, `Acme Ocean`,
+		`value="acme-paper"`, `Acme Paper`,
+		`data-themes="acme-ocean,acme-paper"`,
+		`href="/static/custom/themes/acme-ocean.css?v=`,
+		`href="/static/custom/themes/acme-paper.css?v=`,
+	} {
+		if !strings.Contains(account, want) {
+			t.Errorf("Account is missing %q:\n%s", want, account)
+		}
+	}
+	if strings.Contains(account, `value="notes"`) {
+		t.Error("a non-CSS file under themes/ became a picker option")
+	}
+
+	code, css := f.get("/static/custom/themes/acme-ocean.css")
+	if code != 200 || !strings.Contains(css, "#38bdf8") {
+		t.Fatalf("theme stylesheet = %d %q", code, css)
+	}
+	if code, _ := f.get("/static/custom/themes/notes.css"); code != 404 {
+		t.Fatalf("a missing theme file = %d, want 404", code)
+	}
+}
+
 func TestInstanceRepoIsListedLikeAnyOtherRepository(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

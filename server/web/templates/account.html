@@ -12,12 +12,19 @@
   <label>Theme
     <select data-theme-select aria-label="Theme">
       <option value="system" selected>System</option>
-      <option value="everforest-dark-hard">Everforest Dark · Hard</option>
-      <option value="everforest-dark-medium">Everforest Dark · Medium</option>
-      <option value="everforest-dark-soft">Everforest Dark · Soft</option>
-      <option value="everforest-light-hard">Everforest Light · Hard</option>
-      <option value="everforest-light-medium">Everforest Light · Medium</option>
-      <option value="everforest-light-soft">Everforest Light · Soft</option>
+      <optgroup label="Everforest">
+        <option value="everforest-dark-hard">Everforest Dark · Hard</option>
+        <option value="everforest-dark-medium">Everforest Dark · Medium</option>
+        <option value="everforest-dark-soft">Everforest Dark · Soft</option>
+        <option value="everforest-light-hard">Everforest Light · Hard</option>
+        <option value="everforest-light-medium">Everforest Light · Medium</option>
+        <option value="everforest-light-soft">Everforest Light · Soft</option>
+      </optgroup>
+      {{if .InstanceThemes}}
+      <optgroup label="This instance">
+        {{range .InstanceThemes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      </optgroup>
+      {{end}}
     </select>
   </label>
   <label>Text size

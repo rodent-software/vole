@@ -16,10 +16,13 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
@@ -32,6 +35,9 @@ const (
 	PrivateReadmePath = "profile/private/README.md"
 	// CSSPath is appended after the built-in stylesheets on every page.
 	CSSPath = "profile/custom.css"
+	// ThemesDir holds one stylesheet per selectable theme. The file name is the
+	// theme id and the label: acme-ocean.css is the "Acme Ocean" theme.
+	ThemesDir = "profile/themes/"
 	// FaviconPath replaces the built-in favicon links when it exists.
 	FaviconPath = "profile/favicon.svg"
 	// AssetsPrefix is served under /static/custom/assets/.
@@ -42,11 +48,23 @@ const (
 	maxThemeBytes = 8 << 20
 	maxFileBytes  = 1 << 20
 	maxAssets     = 100
+	maxThemes     = 24
 )
+
+var themeIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 
 // Asset is one file under assets/.
 type Asset struct {
 	Body []byte
+}
+
+// Theme is one selectable stylesheet from the instance repository. The file
+// name is the id and the source of the label; the stylesheet is expected to
+// scope its tokens to :root[data-theme="<ID>"].
+type Theme struct {
+	ID   string
+	Name string
+	CSS  []byte
 }
 
 // Snapshot is one commit's contribution to the instance. It is immutable after
@@ -57,6 +75,8 @@ type Snapshot struct {
 	PrivateReadme []byte
 	CSS           []byte
 	Favicon       []byte
+	// Themes are the selectable theme stylesheets, in manifest order.
+	Themes []Theme
 	// Assets maps the path below assets/ to its contents.
 	Assets map[string]Asset
 }
@@ -177,13 +197,19 @@ func load(g *git.Repo, tip string) (*Snapshot, error) {
 		sha  string
 	}
 	var picks []pick
-	assets := 0
+	assets, themes := 0, 0
 	for _, e := range entries {
 		if e.Type != "blob" {
 			continue
 		}
 		switch {
 		case e.Name == ReadmePath, e.Name == PrivateReadmePath, e.Name == CSSPath, e.Name == FaviconPath:
+		case strings.HasPrefix(e.Name, ThemesDir) && strings.HasSuffix(e.Name, ".css") &&
+			!strings.Contains(strings.TrimPrefix(e.Name, ThemesDir), "/"):
+			themes++
+			if themes > maxThemes {
+				return nil, fmt.Errorf("%s holds more than %d themes", ThemesDir, maxThemes)
+			}
 		case strings.HasPrefix(e.Name, AssetsPrefix):
 			if !allowedAsset(e.Name) {
 				continue
@@ -223,23 +249,72 @@ func load(g *git.Repo, tip string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	byPath := make(map[string][]byte, len(picks))
+	for _, p := range picks {
+		byPath[p.path] = bodies[p.sha]
+	}
 	snap := &Snapshot{Commit: tip, Assets: map[string]Asset{}}
 	for _, p := range picks {
-		body := bodies[p.sha]
-		switch p.path {
-		case ReadmePath:
-			snap.Readme = body
-		case PrivateReadmePath:
-			snap.PrivateReadme = body
-		case CSSPath:
-			snap.CSS = body
-		case FaviconPath:
-			snap.Favicon = body
+		switch {
+		case p.path == ReadmePath:
+			snap.Readme = byPath[p.path]
+		case p.path == PrivateReadmePath:
+			snap.PrivateReadme = byPath[p.path]
+		case p.path == CSSPath:
+			snap.CSS = byPath[p.path]
+		case p.path == FaviconPath:
+			snap.Favicon = byPath[p.path]
+		case strings.HasPrefix(p.path, ThemesDir):
+			// Assembled from the file name below.
 		default:
-			snap.Assets[strings.TrimPrefix(p.path, AssetsPrefix)] = Asset{Body: body}
+			snap.Assets[strings.TrimPrefix(p.path, AssetsPrefix)] = Asset{Body: byPath[p.path]}
 		}
 	}
+	for _, p := range picks {
+		if !strings.HasPrefix(p.path, ThemesDir) {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(p.path, ThemesDir), ".css")
+		if err := validThemeID(id); err != nil {
+			return nil, err
+		}
+		snap.Themes = append(snap.Themes, Theme{ID: id, Name: themeName(id), CSS: byPath[p.path]})
+	}
+	sort.Slice(snap.Themes, func(i, j int) bool {
+		if snap.Themes[i].Name != snap.Themes[j].Name {
+			return snap.Themes[i].Name < snap.Themes[j].Name
+		}
+		return snap.Themes[i].ID < snap.Themes[j].ID
+	})
 	return snap, nil
+}
+
+// validThemeID rejects a file name that cannot be a theme id. The file name is
+// the whole declaration, so a bad one is a load error the Admin page shows; the
+// previous theme stays in use.
+func validThemeID(id string) error {
+	if !themeIDRE.MatchString(id) {
+		return fmt.Errorf("%s%s.css: theme id must use lowercase letters, digits, and dashes (max 41 characters)", ThemesDir, id)
+	}
+	if id == "system" || strings.HasPrefix(id, "everforest-") {
+		return fmt.Errorf("%s%s.css: theme id %q is reserved", ThemesDir, id, id)
+	}
+	return nil
+}
+
+// themeName turns a file name into the label the picker shows: acme-ocean.css
+// becomes "Acme Ocean". There is no second place to keep a name.
+func themeName(id string) string {
+	parts := strings.Split(id, "-")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		runes := []rune(part)
+		runes[0] = unicode.ToUpper(runes[0])
+		parts[i] = string(runes)
+	}
+	return strings.Join(parts, " ")
 }
 
 // allowedAsset is the extension whitelist. HTML and scripts are deliberately

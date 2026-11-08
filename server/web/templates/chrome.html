@@ -3,7 +3,7 @@
      500 renders through. Every page template opens with {{template "header" .}}
      and closes with {{template "footer" .}}. */}}
 {{define "header"}}<!doctype html>
-<html lang="en" data-theme="everforest-dark-medium" data-font-scale="medium">
+<html lang="en" data-theme="everforest-dark-medium" data-font-scale="medium"{{if .InstanceThemes}} data-themes="{{range $i, $t := .InstanceThemes}}{{if $i}},{{end}}{{$t.ID}}{{end}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -21,7 +21,8 @@
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vole.css">
 <link rel="stylesheet" href="/static/everforest.css">
-{{if .InstanceCSS}}<link rel="stylesheet" href="{{.InstanceCSS}}">{{end}}
+{{range .InstanceThemes}}<link rel="stylesheet" href="{{.URL}}">
+{{end}}{{if .InstanceCSS}}<link rel="stylesheet" href="{{.InstanceCSS}}">{{end}}
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/auth.js" defer></script>
 <script src="/static/app.js" defer></script>
