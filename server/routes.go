@@ -42,6 +42,12 @@ func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
 	mux.HandleFunc("GET /activity", w.InstanceActivity)
+	// Crawlers discover the public repositories and pages through the sitemap.
+	// robots.txt names the paths worth fetching and points at the index; the
+	// per-repository files are below /r/{name}, where their URLs belong.
+	mux.HandleFunc("GET /robots.txt", w.Robots)
+	mux.HandleFunc("GET /sitemap.xml", w.SitemapIndex)
+	mux.HandleFunc("GET /sitemap-pages.xml", w.SitemapPages)
 	// Accounts are public on this instance: the directory lists everybody, and a
 	// profile answers for any name in it. Their activity is not public — every
 	// count on those pages follows the same read rule as the repository it came
@@ -123,6 +129,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /r/{name}", w.Overview)
 	mux.HandleFunc("GET /r/{name}/counts", w.RepoCounts)
 	mux.HandleFunc("GET /r/{name}/activity", w.Activity)
+	mux.HandleFunc("GET /r/{name}/sitemap.xml", w.RepoSitemap)
 
 	// Code browsing: one route per view of a ref, with the path as a wildcard
 	// because a branch name may contain "/" and so may a file path.
