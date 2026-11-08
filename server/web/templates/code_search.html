@@ -46,7 +46,7 @@
 </table>
 </div>
 {{else}}
-<p class="muted">No file names match.</p>
+<div class="empty-state"><p>No file names match.</p></div>
 {{end}}
 
 <h2>Content</h2>
@@ -67,7 +67,7 @@
 </section>
 {{end}}
 {{else}}
-<p class="muted">No file content matches.</p>
+<div class="empty-state"><p>No file content matches.</p></div>
 {{end}}
 {{end}}
 {{template "footer" .}}

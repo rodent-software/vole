@@ -254,7 +254,7 @@ func buildCommentSnippet(g *git.Repo, a *metadata.Anchor, cache map[string][]str
 // threadView is the discussion section of an issue or a change request: a
 // heading, the threaded comments, and one composer. Both surfaces render the same
 // fragment; what differs is the id of the section, the URL the composer posts to,
-// the heading word, and the command the empty state suggests.
+// and the heading word.
 type threadView struct {
 	Page
 	Name string
@@ -269,11 +269,10 @@ type threadView struct {
 	PushURL string
 	// BackURL is where a "cancel this anchor" link returns.
 	BackURL string
-	// Title is the heading word; EmptyText and Hint are the empty state, where Hint
-	// is the command that writes the same thing from a clone.
+	// Title is the heading word and EmptyText is what the section says before the
+	// first comment.
 	Title     string
 	EmptyText string
-	Hint      string
 	// Topic is the issue or change request id the comments belong to.
 	Topic string
 

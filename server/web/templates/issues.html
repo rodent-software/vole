@@ -84,13 +84,11 @@
 {{template "pager" .Pager}}
 {{else if and (eq .State "open") .Closed}}
 <div class="empty-state">
-  <p>No open issues. {{.Closed}} closed.</p>
-  <a href="/r/{{.Name}}/issues?state=closed" hx-get="/r/{{.Name}}/issues?state=closed" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">View closed issues</a>
+  <p>No open issues.</p>
 </div>
 {{else if .Filtered}}
 <div class="empty-state">
   <p>No issues match this filter.</p>
-  <a href="/r/{{.Name}}/issues" hx-get="/r/{{.Name}}/issues" hx-target="#issue-list" hx-swap="outerHTML" hx-push-url="true">Clear filters</a>
 </div>
 {{else}}
 <div class="empty-state">

@@ -49,7 +49,7 @@
 </div>
 <p class="muted"><a href="/admin?tab=audit">Read the full audit log</a></p>
 {{else if not .RecentAudit.Err}}
-<p class="muted">No privileged actions have been recorded yet.</p>
+<div class="empty-state"><p>No privileged actions have been recorded yet.</p></div>
 {{end}}
 
 {{if .ConfigWarnings}}
@@ -148,9 +148,9 @@
 </table>
 </div>
 {{else}}
-<p class="muted">No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one
-with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with
-<code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
+<div class="empty-state">
+  <p>No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with <code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
+</div>
 {{end}}
 
 <h3>Queue</h3>
@@ -170,7 +170,7 @@ with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for
 </table>
 </div>
 {{else}}
-<p class="muted">Nothing is waiting and nothing is running.</p>
+<div class="empty-state"><p>Nothing is waiting and nothing is running.</p></div>
 {{end}}
 {{end}}
 

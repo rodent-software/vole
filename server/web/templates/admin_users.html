@@ -91,9 +91,9 @@
   </table>
 </div>
 {{else if .Account.Bot}}
-<p class="muted">No SSH keys. This bot cannot act until a key is added.</p>
+<div class="empty-state"><p>No SSH keys. This bot cannot act until a key is added.</p></div>
 {{else}}
-<p class="muted">No SSH keys. This account can sign in with a passkey only.</p>
+<div class="empty-state"><p>No SSH keys. This account can sign in with a passkey only.</p></div>
 {{end}}
 
 <div class="with-more">
@@ -122,7 +122,7 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No browser sessions.</p>
+<div class="empty-state"><p>No browser sessions.</p></div>
 {{end}}
 
 <h2>Danger zone</h2>

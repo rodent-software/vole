@@ -65,15 +65,11 @@
 {{template "pager" .Pager}}
 {{else if and (eq .State "open") .Total}}
 <div class="empty-state">
-  <p>No open changes.{{if .Merged}} {{.Merged}} merged.{{end}}{{if .Closed}} {{.Closed}} closed.{{end}}</p>
-  {{if .Merged}}<a href="/r/{{.Name}}/changes?state=merged" hx-get="/r/{{.Name}}/changes?state=merged" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View merged changes</a>{{end}}
-  {{if and .Merged .Closed}} · {{end}}
-  {{if .Closed}}<a href="/r/{{.Name}}/changes?state=closed" hx-get="/r/{{.Name}}/changes?state=closed" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">View closed changes</a>{{end}}
+  <p>No open changes.</p>
 </div>
 {{else if .Filtered}}
 <div class="empty-state">
   <p>No changes match this filter.</p>
-  <a href="/r/{{.Name}}/changes" hx-get="/r/{{.Name}}/changes" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">Clear filters</a>
 </div>
 {{else}}
 <div class="empty-state">

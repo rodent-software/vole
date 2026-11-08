@@ -27,7 +27,7 @@
 </table>
 </div>
 {{else if not .Audit.Err}}
-<p class="muted">{{if gt .Audit.Page 1}}No entries on this page.{{else}}No privileged actions have been recorded yet.{{end}}</p>
+<div class="empty-state"><p>{{if gt .Audit.Page 1}}No entries on this page.{{else}}No privileged actions have been recorded yet.{{end}}</p></div>
 {{end}}
 
 {{if or .Audit.HasNewer .Audit.HasOlder}}

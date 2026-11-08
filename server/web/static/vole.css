@@ -1906,6 +1906,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding: 0 1px;
 }
 
+/* An empty state stands in for a list or a pane of content that has nothing to
+   show. Use it for a whole region, not for one quiet line inside a card, a
+   sidebar, a tree, or a table cell: those stay .muted so a page does not fill
+   with dashed boxes. */
 .empty-state {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);

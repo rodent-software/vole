@@ -575,7 +575,6 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 		BackURL:     "/r/" + m.Name + "/changes/" + req.ID,
 		Title:       "Discussion",
 		EmptyText:   "No discussion yet.",
-		Hint:        `vole change comment ` + req.ID + ` -m "..."`,
 		Topic:       req.ID,
 		Target:      target,
 		ThreadError: errMsg,

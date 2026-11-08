@@ -209,7 +209,6 @@ func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, er
 		BackURL:     "/r/" + m.Name + "/issues/" + iss.ID,
 		Title:       "Comments",
 		EmptyText:   "No comments yet.",
-		Hint:        `vole issue comment ` + iss.ID + ` -m "..."`,
 		Topic:       iss.ID,
 		ThreadError: errMsg,
 	}, w.commentViews(m, iss.Comments))

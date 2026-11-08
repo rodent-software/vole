@@ -54,7 +54,7 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No SSH keys yet.</p>
+<div class="empty-state"><p>No SSH keys yet.</p></div>
 {{end}}
 <form method="post" action="/account/keys" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -83,7 +83,7 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No passkeys yet.</p>
+<div class="empty-state"><p>No passkeys yet.</p></div>
 {{end}}
 
 {{if .Enabled}}
@@ -117,7 +117,7 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No sessions.</p>
+<div class="empty-state"><p>No sessions.</p></div>
 {{end}}
 {{template "footer" .}}
 {{end}}

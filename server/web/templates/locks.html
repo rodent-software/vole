@@ -29,8 +29,9 @@ the same binary.</p>
   </table>
 </div>
 {{else}}
-<p class="muted">No path is locked. Nothing is reserving a file, so anybody with write
-access can push a change to anything.</p>
+<div class="empty-state">
+  <p>No path is locked. Nothing is reserving a file, so anybody with write access can push a change to anything.</p>
+</div>
 {{end}}
 {{template "footer" .}}
 {{end}}

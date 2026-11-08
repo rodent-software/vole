@@ -103,7 +103,7 @@
   {{end}}
 </div>
 {{else}}
-<p class="muted">No log was archived for this run.</p>
+<div class="empty-state"><p>No log was archived for this run.</p></div>
 {{end}}
 
 <h2>{{icon "hard-drive"}}Artifacts</h2>
@@ -124,7 +124,7 @@
 <p class="muted">Built from {{short .Run.SHA}} by this run. The bytes live once in the
 instance's content-addressed store, and are swept only when nothing names them.</p>
 {{else}}
-<p class="muted">No artifacts published by this run.</p>
+<div class="empty-state"><p>No artifacts published by this run.</p></div>
 {{end}}
 {{template "footer" .}}
 {{end}}

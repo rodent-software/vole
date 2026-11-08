@@ -781,10 +781,13 @@ func TestIssuePushedThenRendered(t *testing.T) {
 	if !strings.Contains(body, "<code>code</code>") {
 		t.Fatal("inline code was not rendered")
 	}
-	// An empty thread prints the command that fills it: the web has no comment, so
-	// telling somebody "no comments" and stopping is a dead end.
-	if !strings.Contains(body, "vole issue comment "+testIssueID) {
-		t.Fatalf("the empty comment state does not print the command:\n%s", body)
+	// An empty thread says so, and leaves the reader at the composer rather than
+	// sending them to a clone for a command the page can take.
+	if !strings.Contains(body, "No comments yet.") {
+		t.Fatalf("the empty comment state does not say it is empty:\n%s", body)
+	}
+	if strings.Contains(body, "vole issue comment") {
+		t.Fatalf("the empty comment state prints a CLI command:\n%s", body)
 	}
 	// The repo page advertises the count.
 	if _, body := f.get("/r/" + f.repo); !strings.Contains(body, "Issues") {
@@ -1358,9 +1361,9 @@ func TestAURLRemoteIsFetchedBeforeWriting(t *testing.T) {
 	}
 }
 
-// TestEmptyStatesPrintAWorkingCommand: every empty page is somebody's first
-// minute with the instance, and four of the five things they might want to do are
-// writes the web cannot take. The page has to hand them the command.
+// TestEmptyStatesPrintAWorkingCommand: opening an issue or a change is a write
+// the web cannot take from an empty list, so those pages hand over the command.
+// A discussion has a composer on the page and does not need one.
 func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -1516,13 +1519,17 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 		t.Fatalf("request push: %v", err)
 	}
 
-	// An empty discussion prints the command that fills it.
+	// An empty discussion says so, and leaves the reader at the composer rather
+	// than sending them to a clone for a command the page can take.
 	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
-	if !strings.Contains(body, "vole change comment "+reqID) {
-		t.Fatalf("the empty discussion state does not print the command:\n%s", body)
+	if !strings.Contains(body, "No discussion yet.") {
+		t.Fatalf("the empty discussion state does not say it is empty:\n%s", body)
+	}
+	if strings.Contains(body, "vole change comment") {
+		t.Fatalf("the empty discussion state prints a CLI command:\n%s", body)
 	}
 
 	// The author comments through the CLI, and the id is printed so the editing

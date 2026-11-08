@@ -28,7 +28,7 @@
   </tbody>
 </table>
 {{else}}
-<p class="muted">No commits yet.</p>
+<div class="empty-state"><p>No commits yet.</p></div>
 {{end}}
 {{end}}
 
@@ -144,8 +144,7 @@
   </details>
   {{end}}
   {{else}}
-  <p class="muted">{{.EmptyText}} From a clone of this repository:
-  <code>{{.Hint}}</code></p>
+  <div class="empty-state"><p>{{.EmptyText}}</p></div>
   {{end}}
 
   {{if .CanDiscuss}}

@@ -27,9 +27,11 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No releases yet. A release is an annotated tag, so this is the whole flow:</p>
-<pre>git tag -a v1.0.0 -F notes.md
+<div class="empty-state">
+  <p>No releases yet. A release is an annotated tag, so this is the whole flow:</p>
+  <pre>git tag -a v1.0.0 -F notes.md
 git push --follow-tags</pre>
+</div>
 {{end}}
 {{if .Lightweight}}
 <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
@@ -57,8 +59,9 @@ records a tagger and a message, which is what makes a tag a release.</p>
 {{if .Notes}}
 <div class="md">{{.Notes}}</div>
 {{else if not .Tag.Annotated}}
-<p class="muted">A lightweight tag has no notes. Annotate it (<code>git tag -a</code>) to give this
-release a description; the tarball below works either way.</p>
+<div class="empty-state">
+  <p>A lightweight tag has no notes. Annotate it (<code>git tag -a</code>) to give this release a description; the tarball below works either way.</p>
+</div>
 {{end}}
 
 <div class="card">

@@ -53,7 +53,7 @@
   {{if .Files}}
   {{template "diff" .}}
   {{else}}
-  <p class="muted">This commit changed no files against its parent.</p>
+  <div class="empty-state"><p>This commit changed no files against its parent.</p></div>
   {{end}}
 </section>
 {{end}}

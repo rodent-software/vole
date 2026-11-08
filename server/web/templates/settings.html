@@ -86,7 +86,7 @@
     </table>
   </div>
   {{else}}
-  <p class="muted">No account has a repository-specific role or runner entry yet.</p>
+  <div class="empty-state"><p>No account has a repository-specific role or runner entry yet.</p></div>
   {{end}}
 
   <div class="form-actions">
@@ -146,7 +146,7 @@
   </table>
 </div>
 {{else}}
-<p class="muted">No secrets yet.</p>
+<div class="empty-state"><p>No secrets yet.</p></div>
 {{end}}
 
 <form method="post" action="/r/{{.Name}}/settings/secrets" class="form-block">

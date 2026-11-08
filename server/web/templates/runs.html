@@ -41,9 +41,9 @@
 </div>
 {{template "pager" .Pager}}
 {{else if .State}}
-<p class="muted">No {{.State}} runs.</p>
+<div class="empty-state"><p>No {{.State}} runs.</p></div>
 {{else}}
-<p class="muted">No runs yet. Add a workflow under <code>.vole/workflows/</code> and push a branch.</p>
+<div class="empty-state"><p>No runs yet. Add a workflow under <code>.vole/workflows/</code> and push a branch.</p></div>
 {{end}}
 {{template "footer" .}}
 {{end}}

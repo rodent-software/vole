@@ -29,7 +29,7 @@
   {{else if .AlreadyMerged}}
   <p class="muted">Already merged into {{.Request.Base}}.</p>
   {{else}}
-  <p class="muted">No changes, or the head is not reachable from this repository yet.</p>
+  <div class="empty-state"><p>No changes, or the head is not reachable from this repository yet.</p></div>
   {{end}}
 </section>
 {{end}}
