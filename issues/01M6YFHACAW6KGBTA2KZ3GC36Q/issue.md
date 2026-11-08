@@ -1,6 +1,6 @@
 ---
 title: "Drop the header from the default instance profile README"
-state: open
+state: closed
 author: keenan
 created: 2026-11-08T21:02:55Z
 labels:

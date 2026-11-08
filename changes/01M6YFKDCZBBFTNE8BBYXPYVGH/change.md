@@ -1,6 +1,6 @@
 ---
 title: "Drop the header from the default instance profile README"
-state: open
+state: merged
 author: keenan
 base: main
 head: a407c4affead34b9b2cee929daefca74615b4fe6
@@ -8,6 +8,10 @@ head_ref: 01M6YFHACAW6KGBTA2KZ3GC36Q-default-profile-readme
 closes:
   - 01M6YFHACAW6KGBTA2KZ3GC36Q
 created: 2026-11-08T21:04:03Z
+merged_base: 8f0f3e8d3ad9b7d83281bb16b661140e420c112b
+merged_head: 918b2f46356a36c91cd0f6e3cbd54bdae268e04a
+merged_by: keenan
+merged_at: 2026-11-08T21:08:17Z
 ---
 The starter `profile/README.md` from `vole admin init` repeated the landing page
 heading (`# <instance_name>`), so the home page showed the forge name twice,
