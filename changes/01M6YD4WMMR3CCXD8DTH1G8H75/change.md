@@ -3,7 +3,7 @@ title: "Add Catppuccin, Nord, and Solarized as built-in themes"
 state: open
 author: keenan
 base: main
-head: ed667a0e5b0c099cbf9bf10b4ee0ac87a4f99bc0
+head: 8f0f3e8d3ad9b7d83281bb16b661140e420c112b
 head_ref: builtin-palettes
 created: 2026-11-08T20:21:10Z
 ---
