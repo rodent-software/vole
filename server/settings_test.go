@@ -335,7 +335,7 @@ func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="secrets"`) {
 		t.Fatalf("maintainer settings = %d:\n%s", resp.StatusCode, body)
 	}
-	if strings.Contains(body, `class="tabs page-tabs"`) {
+	if strings.Contains(body, `class="tabrow"`) {
 		t.Fatalf("a one-tab page drew a tab row:\n%s", body)
 	}
 

@@ -13,12 +13,14 @@
      single tab gets no row: a tab bar with one tab is a lie about where else the
      page goes. */}}
 {{if gt (len .Tabs) 1}}
-<nav class="tabs page-tabs" aria-label="Settings">
-  {{$tab := .Tab}}
-  {{range .Tabs}}
-  <a class="{{if eq .Key $tab}}active{{end}}" href="/r/{{$.Name}}/settings{{if ne .Key "general"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
-  {{end}}
-</nav>
+<div class="tabrow">
+  <nav class="tabs" aria-label="Settings">
+    {{$tab := .Tab}}
+    {{range .Tabs}}
+    <a class="{{if eq .Key $tab}}active{{end}}" href="/r/{{$.Name}}/settings{{if ne .Key "general"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+    {{end}}
+  </nav>
+</div>
 {{end}}
 
 {{if eq .Tab "general"}}

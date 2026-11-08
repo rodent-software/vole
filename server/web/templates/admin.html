@@ -7,12 +7,14 @@
   </div>
 </div>
 
-<nav class="tabs page-tabs" aria-label="Admin">
-  {{$tab := .Tab}}
-  {{range .Tabs}}
-  <a class="{{if eq .Key $tab}}active{{end}}" href="/admin{{if ne .Key "overview"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
-  {{end}}
-</nav>
+<div class="tabrow">
+  <nav class="tabs" aria-label="Admin">
+    {{$tab := .Tab}}
+    {{range .Tabs}}
+    <a class="{{if eq .Key $tab}}active{{end}}" href="/admin{{if ne .Key "overview"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+    {{end}}
+  </nav>
+</div>
 
 {{if eq .Tab "accounts"}}{{template "accounts_body" .}}{{end}}
 {{if eq .Tab "audit"}}{{template "audit_body" .}}{{end}}

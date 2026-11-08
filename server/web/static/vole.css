@@ -624,10 +624,13 @@ img { max-width: 100%; }
 .tabs .chip-count { margin-left: 0; }
 .tabs a.active .chip-count { color: var(--fg-muted); }
 
-/* A tab row that sits under a page head rather than inside the repository
-   header: Admin and a repository's Settings. The rule belongs to the row, so
-   the head above it has none. */
-.page-tabs { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+/* The rule under a tab row belongs to a wrapper, not to the strip that carries
+   the labels: `.tabs` pulls itself 10px left so the first label's text sits on
+   the content edge, and a border on that element would hang 10px past it. The
+   repository header keeps its rule on `.repohead`; a page's tabs and a change's
+   sections wrap the same strip in this class, so every row starts and ends on
+   the content edges together. */
+.tabrow { margin-bottom: 14px; border-bottom: 1px solid var(--border); }
 
 /* A count that moved while the reader was looking elsewhere keeps one short
    ring, so the change is noticed; the number itself is the answer. app.js adds
@@ -1832,27 +1835,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   .page-head h1 { font-size: calc(24.2px * var(--font-scale)); }
 }
 
-/* Secondary navigation inside a change: conversation and the review files. */
-.subtabs {
-  display: flex;
-  gap: 2px;
-  margin: -2px 0 14px;
-  border-bottom: 1px solid var(--border);
-}
-.subtabs a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  color: var(--fg-muted);
-  font-size: calc(13.75px * var(--font-scale));
-}
-.subtabs a:hover { color: var(--fg); text-decoration: none; }
-.subtabs a.active { color: var(--fg); border-bottom-color: var(--accent); }
-.subtabs .icon { width: 13px; height: 13px; }
-.subtabs .chip-count { margin-left: 0; }
+/* Secondary navigation inside a change: conversation and the review files. It is
+   the same `.tabrow` and `.tabs` as every other row, pulled up against the
+   request header. */
+.subtabs { margin-top: -2px; }
 
 .state {
   display: inline-flex;
