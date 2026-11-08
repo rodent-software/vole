@@ -244,19 +244,30 @@ img { max-width: 100%; }
   flex: none;
   width: 30px;
   height: 30px;
-  filter:
-    drop-shadow(1px 0 0 var(--mark-outline))
-    drop-shadow(-1px 0 0 var(--mark-outline))
-    drop-shadow(0 1px 0 var(--mark-outline))
-    drop-shadow(0 -1px 0 var(--mark-outline));
 }
-.brand .mark::before {
+.brand .mark::before,
+.brand .mark::after {
   content: "";
   position: absolute;
   inset: 0;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+/* The outline is its own thin ring around the outside of the head. It follows the
+   silhouette, not the eyes, nose, or gaps between the whiskers. */
+.brand .mark::before {
+  background-color: var(--mark-outline);
+  -webkit-mask-image: url("/static/vole-head-outline.png");
+  mask-image: url("/static/vole-head-outline.png");
+}
+.brand .mark::after {
   background-color: var(--mark-fill);
-  -webkit-mask: url("/static/vole-head.png") center / contain no-repeat;
-  mask: url("/static/vole-head.png") center / contain no-repeat;
+  -webkit-mask-image: url("/static/vole-head.png");
+  mask-image: url("/static/vole-head.png");
 }
 
 .topnav { display: flex; gap: 6px; }
