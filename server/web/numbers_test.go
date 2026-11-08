@@ -4,7 +4,7 @@ import "testing"
 
 // TestNumberedTitle pins the order a document title reads in: the numbered item
 // the reader asked for first, then the tab it belongs to, then the repository.
-// The chrome appends the instance name, so the least specific part always comes
+// The chrome appends the site name, so the least specific part always comes
 // last. A repository that did not number the entity keeps the `#?` label rather
 // than silently dropping the number.
 func TestNumberedTitle(t *testing.T) {

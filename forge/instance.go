@@ -21,6 +21,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/instancerepo"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/secret"
@@ -42,6 +43,10 @@ type Instance struct {
 	LFS       *lfs.Store
 	Logs      *logs.Store
 	PageViews *pageview.Store
+	// InstanceRepo is the repository whose tree customizes the instance: the
+	// profile README, custom CSS, favicon, and assets. Nil or disabled means the
+	// instance keeps its built-in presentation.
+	InstanceRepo *instancerepo.Store
 	// Secrets holds each repository's sealed values. It is a separate database
 	// from the roster because it is the one whose contents are encrypted, and it is
 	// opened last because nothing else depends on it.
@@ -181,6 +186,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
 		Logs:         logs.New(cfg.LogsDir()),
 		PageViews:    views,
+		InstanceRepo: instancerepo.New(rs, cfg.InstanceRepo),
 		Secrets:      secrets,
 		ImportedACLs: imported,
 	}, nil

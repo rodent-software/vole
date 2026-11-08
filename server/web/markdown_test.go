@@ -1,6 +1,9 @@
 package web
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A relative link in a file has to be resolved the way a reader expects: against
 // the directory the file lives in, not against the URL the page happens to be
@@ -142,5 +145,24 @@ func TestCrossReferencesLinkBothForms(t *testing.T) {
 				t.Fatalf("linkCrossReferences(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+// The instance introduction has no repository, so a `#42` in it must stay the
+// text it was written as. Linking it would produce /r//n/42, which is a page
+// that cannot exist, and it is the kind of broken link only a reader notices.
+func TestInstanceIntroIsNotLinkedIntoARepository(t *testing.T) {
+	t.Parallel()
+	w := newTestWeb(t)
+	got := string(w.renderInstanceMarkdown("# Welcome\n\nSee #42 and @keenan.\n\n<script>alert(1)</script>\n"))
+	for _, want := range []string{"<h1>Welcome</h1>", "#42", "@keenan"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("intro is missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"<script", "/r//"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("intro contains %q:\n%s", unwanted, got)
+		}
 	}
 }

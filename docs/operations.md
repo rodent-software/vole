@@ -185,7 +185,9 @@ it cannot restore CI history.
 - The web interface is read-only for anonymous visitors. Passkey sign-in enables
   issue, comment, and approval writes; HTTP Git clone remains read-only. There is
   no password store. Restoring an old `users.db` should be followed by
-  `vole admin account revoke-sessions --all`.
+  `vole admin account revoke-sessions --all`. The landing page's introduction is
+  the exception: an instance admin can edit it on the home page, but the save is
+  a commit to the instance repository (`instance_repo`), and it is audited.
 - Account names are permanent. They name contributor branches, so an upgrade from
   a build where names could change keeps each account's current name and forgets
   the former ones.

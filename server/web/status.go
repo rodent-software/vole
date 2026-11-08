@@ -92,7 +92,7 @@ func (w *Web) StatusRedirect(rw http.ResponseWriter, r *http.Request) {
 // fillStatusView reads the instance state the status tabs show. It is a method on
 // the Admin view because those tabs are sections of that page, not a page of
 // their own; each branch reads only what its tab renders.
-func (w *Web) fillStatusView(view *adminPageView) {
+func (w *Web) fillStatusView(r *http.Request, view *adminPageView) {
 	tab := view.Tab
 	if tab == "overview" {
 		if w.Ident != nil {
@@ -148,6 +148,7 @@ func (w *Web) fillStatusView(view *adminPageView) {
 	// never edited here.
 	if tab == "configuration" && w.Cfg != nil {
 		view.Config = w.statusConfig()
+		view.InstanceRepo = w.instanceRepoView(r)
 	}
 }
 
@@ -259,9 +260,9 @@ func (w *Web) statusConfig() *statusConfigView {
 	if strings.TrimSpace(cfg.InstanceName) == "" {
 		instanceNameNote = "default: Vole"
 	}
-	instanceTaglineNote := ""
-	if strings.TrimSpace(cfg.InstanceTagline) == "" {
-		instanceTaglineNote = "built-in tagline"
+	instanceRepoNote := ""
+	if strings.TrimSpace(cfg.InstanceRepo) == "" {
+		instanceRepoNote = "customization disabled"
 	}
 
 	devOnly := statusSetting{Key: "dev_only", Value: yesNo(cfg.DevOnly)}
@@ -340,7 +341,7 @@ func (w *Web) statusConfig() *statusConfigView {
 	v.Groups = []statusSettingGroup{
 		{Name: "Instance and access", Settings: []statusSetting{
 			configSetting("instance_name", cfg.InstanceName, instanceNameNote),
-			configSetting("instance_tagline", cfg.InstanceTagline, instanceTaglineNote),
+			configSetting("instance_repo", cfg.InstanceRepo, instanceRepoNote),
 			configSetting("public_url", cfg.PublicURL, publicNote),
 			configSetting("open_registration", yesNo(cfg.OpenRegistration), registrationNote),
 			configSetting("open_registration_role", cfg.OpenRegistrationRole, ""),

@@ -4,9 +4,15 @@ Vole is designed to work out of the box. The defaults are enough for a local
 instance. Change them when you want Vole to listen on another address, limit what
 people can push, or serve websites.
 
-There is no control panel. One TOML file is the whole configuration. An
+There is no general control panel. One TOML file is the whole configuration. An
 instance admin can see the effective values and the file they came from on the
-Admin page's Configuration tab, but that page is read-only.
+Admin page's Configuration tab, and that view is read-only.
+
+The one exception is the customizable repository: `instance_repo` names a
+private repository whose tree supplies the landing page's introduction, a
+stylesheet, a favicon, and static assets. It is not written to `vole.toml`,
+because the packaged service runs with `ProtectSystem=strict` and cannot write
+its config file. See [Customizing the instance](#customizing-the-instance).
 
 ## A minimal config
 
@@ -50,9 +56,9 @@ vole admin account list
 | `ssh_max_connections` | `64` | Simultaneous connections on that listener; past it a connection is closed before the handshake rather than queued |
 | `ssh_max_git_processes` | `16` | Git processes across every SSH connection; past it a command waits a short while, then is told to retry |
 | `ssh_handshake_timeout_seconds` | `20` | How long a connection may take to finish the SSH handshake before it is dropped |
+| `instance_name` | `"Vole"` | Heading on the home page |
+| `instance_repo` | `"vole-instance"` | Repository whose tree customizes the instance; empty disables it |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey sign-in |
-| `instance_name` | `"Vole"` | Name the landing page shows for this forge |
-| `instance_tagline` | `"A forge that lives in your Git repo."` | One line under the name on the landing page |
 | `acme_email` | empty | Contact address given to the certificate authority |
 | `acme_domains` | empty | Host names to obtain certificates for; defaults to the host in `public_url` |
 | `acme_cache_dir` | `<data_dir>/acme` | Where the ACME account key and certificates are stored |
@@ -126,18 +132,44 @@ go with it; `git lfs` will report a missing object rather than fetch from SSH.
 A release archive is served under the same limit: `git_http_timeout_seconds`
 does not apply to the release page's tarball, which has its own concurrency bound.
 
-## Instance name and tagline
+## Customizing the instance
 
-The landing page names the forge above its repository list. Set these when the
-instance belongs to a team, so a visitor knows where they are without reading
-the URL:
+`instance_repo` names a repository whose tree customizes the instance. The idea is
+GitHub's `.github` repository: fixed paths read as data, not templates.
+
+```toml
+instance_repo = "vole-instance"   # the default; empty disables customization
+```
+
+An instance admin can scaffold it from **Admin → Configuration** (the Instance
+repository panel), or create a repository with that name normally and push the
+files. The repository is private to instance admins and hidden from the home page
+and activity feed; the files below are served to visitors.
+
+| Path | What it does |
+|---|---|
+| `profile/README.md` | Landing page introduction; markdown, sanitized like an issue body |
+| `profile/private/README.md` | Replaces it for signed-in viewers when present |
+| `profile/custom.css` | Loaded after the built-in stylesheets |
+| `profile/favicon.svg` | Replaces the favicon links |
+| `assets/` | Served at `/static/custom/assets/`; CSS, images and fonts only |
+
+Other files are ignored, and assets are limited to CSS, images and fonts: a
+same-origin script is not a theme. The pencil on the home page commits
+`profile/README.md` with the admin as the author and records the change as
+`web.home.intro`; the private README and everything else are edited by pushing.
+A push is live within a couple of seconds, and a load failure keeps the previous
+theme.
+
+The introduction is rendered and sanitized the same way an issue body is, and it
+appears above the repository list. An empty `profile/README.md` removes the
+card's body. The heading is `instance_name`, which is what the forge calls itself:
 
 ```toml
 instance_name = "Acme Forge"
-instance_tagline = "Code, issues, change requests, and CI for the Acme team."
 ```
 
-Neither setting changes the `vole` wordmark in the top bar.
+None of this changes the `vole` wordmark in the top bar.
 
 ## Public URL
 

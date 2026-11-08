@@ -30,8 +30,8 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPLOY = os.path.join(ROOT, "deploy")
 
-# Values with the right shapes: a bare name, a real looking ed25519 key, an https
-# URL, and a date-free instance name. They are never used against anything.
+# Values with the right shapes: a bare name, a real looking ed25519 key, an
+# https URL, and a plain instance name. They are never used against anything.
 SAMPLE = {
     "hostname": "forge.example.com",
     "admin_account": "admin",

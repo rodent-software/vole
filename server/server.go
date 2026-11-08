@@ -18,6 +18,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/instancerepo"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/secret"
@@ -41,6 +42,8 @@ type Server struct {
 	LFS       *lfs.Store
 	Locks     *lfs.LockStore
 	PageViews *pageview.Store
+	// InstanceRepo is the repository whose tree customizes the instance.
+	InstanceRepo *instancerepo.Store
 	// Secrets is the per-repository store behind the settings page and the
 	// `vole secret` verbs. Values never leave it except to a caller it has audited.
 	Secrets *secret.Store
@@ -149,6 +152,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
 	wp.PageViews = inst.PageViews
+	wp.InstanceRepo = inst.InstanceRepo
 	wp.Secrets = inst.Secrets
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if cfg.DevLogin != "" {
@@ -166,6 +170,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 		metadataWake: make(chan struct{}, 1),
+		InstanceRepo: inst.InstanceRepo,
 	}
 	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
@@ -191,6 +196,12 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	// listeners itself (the tests, an embedder) must still get roster reloads,
 	// queue ingestion and lease expiry.
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	if s.InstanceRepo != nil && s.InstanceRepo.Enabled() {
+		if err := s.InstanceRepo.Reload(); err != nil {
+			log.Warn("instance repository: cannot load", "repo", cfg.InstanceRepo, "err", err)
+		}
+		go s.watchInstanceRepo(s.ctx)
+	}
 	go s.watchRoster(s.ctx)
 	go s.watchSpool(s.ctx)
 	go s.watchRefs(s.ctx)

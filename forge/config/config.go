@@ -132,12 +132,12 @@ type Config struct {
 	// instance grant and only repository defaults apply. The role applies to
 	// public repositories; "admin" is refused for self-registration.
 	OpenRegistrationRole string `toml:"open_registration_role"`
-	// InstanceName is what the forge calls itself in the landing page heading and
-	// the page title. Empty uses "Vole".
+	// InstanceName is the heading on the landing page. Empty uses "Vole".
 	InstanceName string `toml:"instance_name"`
-	// InstanceTagline is the one line under the name on the landing page. Empty
-	// uses a neutral description of what the instance is for.
-	InstanceTagline string `toml:"instance_tagline"`
+	// InstanceRepo names the repository whose tree customizes this instance:
+	// profile/README.md, profile/custom.css, profile/favicon.svg and assets/.
+	// Empty disables the customization entirely.
+	InstanceRepo string `toml:"instance_repo"`
 	// PublicURL is where this instance is reachable from a browser:
 	// "https://forge.example.com" behind a proxy, normally. It is optional for a
 	// read-only instance; browser login is enabled only when it is an https URL,
@@ -189,6 +189,7 @@ func defaults() *Config {
 		PagesProcs:           4,
 		PagesCacheBytes:      32 << 20, // 32 MiB holds several 10k-file sites
 		OpenRegistrationRole: "none",
+		InstanceRepo:         "vole-instance",
 	}
 }
 
@@ -342,9 +343,12 @@ ssh_addr = "127.0.0.1:2222"
 # print the page for something it just created. Trailing slash is ignored.
 # public_url = "https://forge.example.com"
 
-# What the landing page calls this forge. Empty uses "Vole" and a neutral line.
+# What the home page calls this forge. Empty uses "Vole".
 # instance_name = "Acme Forge"
-# instance_tagline = "Code, issues, change requests, and CI for the Acme team."
+
+# The repository whose tree customizes this instance: profile/README.md,
+# profile/custom.css, profile/favicon.svg, and assets/. Empty disables it.
+# instance_repo = "vole-instance"
 
 # Development only: sign loopback browser requests in as this account. Refused
 # unless http_addr is a loopback address. Never enable this on a shared instance.

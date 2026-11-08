@@ -175,6 +175,40 @@ with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for
 {{end}}
 
 {{if eq .Tab "configuration"}}
+<h2 id="instance-repository">Instance repository</h2>
+{{if .InstanceRepo.Created}}<div class="flash good">Instance repository created. The home page now reads <code>profile/README.md</code> from it.</div>{{end}}
+{{if not .InstanceRepo.Enabled}}
+<p class="muted">Customization from a repository is disabled because <code>instance_repo</code> is empty.</p>
+{{else if .InstanceRepo.Ready}}
+{{if .InstanceRepo.Err}}<div class="flash warn">The last reload failed; the previous theme is still in use: {{.InstanceRepo.Err}}</div>{{end}}
+<p class="muted">Loaded from <code>{{.InstanceRepo.Name}}</code> at <code>{{short .InstanceRepo.Commit}}</code>.
+Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
+{{else}}
+{{if .InstanceRepo.Err}}
+<p class="muted">The instance repository <code>{{.InstanceRepo.Name}}</code> is not readable: {{.InstanceRepo.Err}}</p>
+{{else}}
+<p class="muted">The instance repository <code>{{.InstanceRepo.Name}}</code> does not exist yet.</p>
+{{end}}
+<form method="post" action="/admin/instance/repo" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="form-actions"><button type="submit">{{icon "plus"}}Create instance repository</button></div>
+</form>
+<p class="muted">Or create a repository named <code>{{.InstanceRepo.Name}}</code> and push the files below.</p>
+{{end}}
+<div class="panel">
+<table class="config-table">
+  <thead><tr><th>Path</th><th>What it does</th></tr></thead>
+  <tbody>
+  <tr><td><code>profile/README.md</code></td><td>Landing page introduction (markdown, sanitized)</td></tr>
+  <tr><td><code>profile/private/README.md</code></td><td>The same, only for signed-in viewers</td></tr>
+  <tr><td><code>profile/custom.css</code></td><td>Stylesheet loaded after the built-in ones</td></tr>
+  <tr><td><code>profile/favicon.svg</code></td><td>Favicon override</td></tr>
+  <tr><td><code>assets/</code></td><td>Files served at <code>/static/custom/assets/</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">The repository is private to instance admins, but these files are served to visitors.
+Other files are ignored.</p>
 {{if .Config}}
 <h2 id="configuration">Configuration</h2>
 <p class="muted">Effective values read at startup. This page is read-only; edit the file on the host and restart Vole to apply changes.</p>

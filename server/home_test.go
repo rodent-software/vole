@@ -19,17 +19,19 @@ func TestHomeIsALandingPage(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) {
 		c.InstanceName = "Acme Forge"
-		c.InstanceTagline = "Code for the Acme team."
 	})
 	f.publish(f.repo)
+	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 
 	code, body := f.get("/")
 	if code != 200 {
 		t.Fatalf("home = %d", code)
 	}
 	for _, want := range []string{
-		`class="hero"`, "Acme Forge", "Code for the Acme team.",
+		`class="hero"`, "<h1>Acme Forge</h1>",
+		`readme-card`, `class="md readme-body"`,
 		"Repositories", `class="repo-card"`, `href="/r/demo"`,
+		"Latest",
 		"Latest", `href="/activity"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -39,8 +41,14 @@ func TestHomeIsALandingPage(t *testing.T) {
 	if strings.Contains(body, "Recent activity") {
 		t.Fatalf("home still leads with the feed:\n%s", body)
 	}
-	if !strings.Contains(body, "0 repositories") && !strings.Contains(body, "1 repository") {
-		t.Fatalf("home has no vitals line:\n%s", body)
+}
+
+func TestHomeHeadingFallsBackToVole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, body := f.get("/")
+	if !strings.Contains(body, "<h1>Vole</h1>") {
+		t.Fatalf("home has no fallback heading:\n%s", body)
 	}
 }
 
@@ -230,6 +238,7 @@ func TestHomeRailShowsTheNewestEventsAcrossRepositories(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
+	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 	m := mustRepo(t, f)
 	base := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 12; i++ {

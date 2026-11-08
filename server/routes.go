@@ -12,8 +12,6 @@ package server
 import (
 	"fmt"
 	"net/http"
-
-	"github.com/rodent-software/vole/server/web"
 )
 
 // routes builds the forge's HTTP surface. The catch-all is registered last for
@@ -34,7 +32,7 @@ func (s *Server) routes() *http.ServeMux {
 // assetRoutes serves the embedded stylesheet, scripts, and favicon. Assets are
 // compiled into the binary, so there is no directory to deploy beside it.
 func (s *Server) assetRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /static/", web.Static())
+	mux.Handle("GET /static/", s.Web.Static())
 }
 
 // globalRoutes are the destinations that are not scoped to a repository:
@@ -43,6 +41,9 @@ func (s *Server) assetRoutes(mux *http.ServeMux) {
 func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
+	// The introduction card edits in place on the home page; the save is an
+	// instance-admin form and lands back on the page it changed.
+	mux.HandleFunc("POST /{$}", w.SaveHomeIntro)
 	mux.HandleFunc("GET /activity", w.InstanceActivity)
 	// Accounts are public on this instance: the directory lists everybody, and a
 	// profile answers for any name in it. Their activity is not public — every
@@ -98,6 +99,7 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 func (s *Server) adminRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /admin", w.AdminPage)
+	mux.HandleFunc("POST /admin/instance/repo", w.CreateInstanceRepo)
 	mux.HandleFunc("GET /repos/new", w.AdminNewRepoPage)
 	mux.HandleFunc("POST /repos", w.CreateAdminRepo)
 	// The roster is the Accounts tab now; /users stays as the URL the account

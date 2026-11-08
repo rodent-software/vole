@@ -27,6 +27,7 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/identity"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/instancerepo"
 	"github.com/rodent-software/vole/forge/pageview"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/forge/secret"
@@ -43,6 +44,9 @@ type Web struct {
 	LFS       *lfs.Store
 	Locks     *lfs.LockStore
 	PageViews *pageview.Store
+	// InstanceRepo is the repository whose tree supplies the landing page
+	// introduction, CSS, favicon, and assets. Nil keeps the built-in presentation.
+	InstanceRepo *instancerepo.Store
 	// Secrets is the per-repository store the settings page writes to. The page
 	// never reads a value back: it shows names, versions and read times.
 	Secrets    *secret.Store

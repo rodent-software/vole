@@ -62,13 +62,27 @@ func (w *Web) renderMarkdown(repoName, src string) template.HTML {
 	return w.renderTreeMarkdown(treeDoc{Repo: repoName, Mentions: true}, src)
 }
 
+// renderInstanceMarkdown renders the landing page's introduction. An instance
+// admin writes it on the home page rather than pushing it, but it is still text
+// from a form that ends up in a page, so it goes through the same parser and
+// sanitizer as an issue body. It has no repository and addresses nobody: `#123` stays literal
+// and `@name` stays a name.
+func (w *Web) renderInstanceMarkdown(src string) template.HTML {
+	return w.renderTreeMarkdown(treeDoc{}, src)
+}
+
 // renderTreeMarkdown is renderMarkdown for a document that has a place in the
 // tree. A README is rendered from the repository overview and from the code
 // browser, so a link written as `docs/getting-started.md` would resolve under
 // `/r/<repo>` and 404; here it is resolved against the document's own directory
 // and pointed at the code browser, which is the surface that serves files.
 func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
-	src = linkCrossReferences(doc.Repo, src)
+	// #123 names an issue in a repository. An instance-level document has no
+	// repository, so the reference is left as text rather than turned into a
+	// link with an empty repository in it.
+	if doc.Repo != "" {
+		src = linkCrossReferences(doc.Repo, src)
+	}
 	source := []byte(src)
 	parsed := markdown.Parser().Parse(text.NewReader(source))
 	rewriteTreeLinks(parsed, doc)

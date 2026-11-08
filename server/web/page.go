@@ -58,6 +58,11 @@ type Page struct {
 	// Section is the global destination the current page belongs to, used by the
 	// rail to mark the current item. It is presentation only.
 	Section string
+	// InstanceCSS and InstanceFavicon are the instance repository's overrides,
+	// empty when the repository has no such file. The chrome links them after the
+	// built-in assets so a theme wins without removing the defaults.
+	InstanceCSS     string
+	InstanceFavicon string
 	// memo is what this request has already read. It is unexported because no
 	// template may depend on it: the header only needs it to stop repeating work
 	// the handler did.

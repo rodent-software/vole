@@ -48,7 +48,7 @@ type adminPageView struct {
 	Tab  string
 	Tabs []adminTab
 
-	// Overview, storage, runners, and configuration.
+	// Overview, storage, runners, configuration, and landing page.
 	Accounts       int
 	Repos          int
 	Started        time.Time
@@ -60,6 +60,9 @@ type adminPageView struct {
 	RunnerQueue    []queueView
 	RunnerWindow   string
 	Config         *statusConfigView
+
+	// InstanceRepo is the Configuration tab's Instance repository panel.
+	InstanceRepo instanceRepoView
 
 	// AccountSummary is the overview's counts, derived from the roster the users
 	// directory lists.
@@ -148,7 +151,7 @@ func (w *Web) adminView(r *http.Request, tab, msg string) adminPageView {
 	case "audit":
 		v.Audit = w.auditView(r)
 	default:
-		w.fillStatusView(&v)
+		w.fillStatusView(r, &v)
 	}
 	return v
 }

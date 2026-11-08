@@ -125,6 +125,9 @@ func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
+	// The rail sits beside the introduction card; without one the page is the
+	// repository list alone.
+	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 	work := workRepo(t, map[string]string{"readme.md": "public\n"})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("public push: %s", errs)

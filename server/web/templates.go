@@ -58,7 +58,11 @@ var staticFS embed.FS
 // stylesheet and the Prism bundle on every code page; with one it revalidates
 // for a 304. Cache-Control is no-cache rather than immutable because a URL does
 // not change when the binary is upgraded.
-func Static() http.Handler {
+func Static() http.Handler { return embeddedStatic }
+
+var embeddedStatic = newStatic()
+
+func newStatic() http.Handler {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)

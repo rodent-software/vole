@@ -2,12 +2,14 @@ package web
 
 // The landing page and the instance-wide activity feed.
 //
-// The landing page answers three questions in one screen: what this forge is,
-// what is in it, and what happened lately. Repositories are the main column; the
-// merged feed is a rail beside them. Both come from one read per repository, so
-// listing a repository does not cost a second walk over its history.
+// The landing page is a heading named by the instance, an introduction card an
+// instance admin can edit in place, and then the repository grid beside a rail
+// of what is happening and what the code is written in. The cards and the rail
+// come from one read per repository, so listing a repository does not cost a
+// second walk over its history.
 
 import (
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +20,7 @@ import (
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/access"
 	"github.com/rodent-software/vole/forge/index"
+	"github.com/rodent-software/vole/forge/instancerepo"
 	"github.com/rodent-software/vole/forge/repo"
 	"github.com/rodent-software/vole/internal/lang"
 )
@@ -29,21 +32,6 @@ const (
 	// instanceEventPage is what one page of /activity shows.
 	instanceEventPage = 50
 )
-
-// instanceInfo is the identity the landing page shows. It is derived from the
-// configuration rather than hard-coded, so an operator can name their forge
-// without changing the wordmark.
-type instanceInfo struct {
-	Name    string
-	Tagline string
-}
-
-// homeVitals are the signs of life on the landing page. Every number is derived
-// from what the viewer can read: a private repository's activity is not counted.
-type homeVitals struct {
-	Repos        int
-	LastActivity time.Time
-}
 
 // repoCard is one repository in the repository grid. It is a summary of the same
 // activity feed the rail uses, not a second source of truth.
@@ -63,8 +51,18 @@ type repoCard struct {
 
 type homeData struct {
 	Page
-	Instance         instanceInfo
-	Vitals           homeVitals
+	// InstanceName is the landing page heading.
+	InstanceName string
+	// Intro is the rendered, sanitized introduction. Empty means the card has no
+	// body; an instance admin still sees it, with an invitation to write one.
+	Intro template.HTML
+	// IntroText is the markdown shown in the edit form, and Editing says whether
+	// that form is open. Only an instance admin ever gets both.
+	IntroText string
+	Editing   bool
+	// RepoReady reports that the instance repository has a usable snapshot, so
+	// the page can be customized at all.
+	RepoReady        bool
 	Cards            []repoCard
 	Events           []activityEvent
 	OpenRegistration bool
@@ -82,18 +80,63 @@ type instanceActivityData struct {
 // repository rather than a table row.
 func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	entries, err := w.visibleRepos(r, query)
+	data, err := w.homeView(r, query, r.URL.Query().Get("edit") == "1", nil, "")
 	if err != nil {
 		w.serverError(rw, r, "index unavailable: "+err.Error())
 		return
 	}
+	w.render(rw, "index", data, 0)
+}
 
+// homeView builds the landing page. A save that failed passes its text back in
+// submitted so the editor reopens with the paragraph still in it; msg is the
+// error the page shows above it.
+func (w *Web) homeView(r *http.Request, query string, wantEdit bool, submitted *string, msg string) (homeData, error) {
+	entries, err := w.visibleRepos(r, query)
+	if err != nil {
+		return homeData{}, err
+	}
 	page := w.page(r, "Repositories")
 	page.Query = query
+	page.Error = msg
+	// Only an instance admin can edit, so ?edit=1 from anybody else is ignored
+	// rather than refused: the page they asked for is the page they get.
+	editing := wantEdit && page.InstanceAdmin
 	data := homeData{
 		Page:             page,
-		Instance:         w.instanceInfo(r),
+		InstanceName:     w.instanceName(),
+		Editing:          editing,
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
+	}
+	var snap *instancerepo.Snapshot
+	if w.InstanceRepo != nil {
+		snap = w.InstanceRepo.Current()
+	}
+	data.RepoReady = snap != nil
+	var readme string
+	if snap != nil {
+		readme = string(snap.Readme)
+	}
+	if !data.RepoReady {
+		editing = false
+		data.Editing = false
+	}
+	if editing {
+		// The editor always writes the public file. A private README is for
+		// signed-in readers, not a second editing surface.
+		data.IntroText = strings.TrimSpace(readme)
+	} else if snap != nil {
+		// A signed-in viewer sees the member-only README when one exists.
+		shown := readme
+		if page.LoggedIn && len(snap.PrivateReadme) > 0 {
+			shown = string(snap.PrivateReadme)
+		}
+		if text := strings.TrimSpace(shown); text != "" {
+			data.Intro = w.renderInstanceMarkdown(text)
+		}
+	}
+	if editing && submitted != nil {
+		data.IntroText = *submitted
 	}
 
 	var events []activityEvent
@@ -114,9 +157,8 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 			events = events[:homeEventLimit]
 		}
 		data.Events = events
-		data.Vitals = w.homeVitals(r, entries, events)
 	}
-	w.render(rw, "index", data, 0)
+	return data, nil
 }
 
 // InstanceActivity serves GET /activity: the whole feed, with the type filter
@@ -176,6 +218,12 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	needle := strings.ToLower(strings.TrimSpace(query))
 	var visible []index.Entry
 	for _, e := range entries {
+		if w.isInstanceRepo(e.Name) {
+			// The instance's own customization repository is not a project. It is
+			// managed from the Admin page, and listing it as a card would make it
+			// look like one.
+			continue
+		}
 		// Meta rather than Open: visibility needs the id and the ACL, not the
 		// default branch, so do not spend a git call per repository on it.
 		m, err := w.Repos.Meta(e.Name)
@@ -360,30 +408,19 @@ func sortCards(cards []repoCard) {
 	})
 }
 
-// homeVitals is the public front-door summary. Runner presence is deliberately
-// absent: the Admin page is the instance-admin surface for that.
-func (w *Web) homeVitals(r *http.Request, entries []index.Entry, events []activityEvent) homeVitals {
-	v := homeVitals{Repos: len(entries)}
-	if len(events) > 0 {
-		v.LastActivity = events[0].Time
-	}
-	return v
+// isInstanceRepo reports whether name is the repository the instance reads for
+// its presentation. It is hidden from the home grid and the activity rail.
+func (w *Web) isInstanceRepo(name string) bool {
+	return w.Cfg != nil && name != "" && name == strings.TrimSpace(w.Cfg.InstanceRepo)
 }
 
-// instanceInfo names the forge. The address is already in the browser bar, so
-// the page does not repeat it.
-func (w *Web) instanceInfo(_ *http.Request) instanceInfo {
-	info := instanceInfo{
-		Name:    "Vole",
-		Tagline: "A forge that lives in your Git repo.",
-	}
+// instanceName is the heading the home page shows. The config file names the
+// forge; an instance that never set it is "Vole".
+func (w *Web) instanceName() string {
 	if w.Cfg != nil {
 		if v := strings.TrimSpace(w.Cfg.InstanceName); v != "" {
-			info.Name = v
-		}
-		if v := strings.TrimSpace(w.Cfg.InstanceTagline); v != "" {
-			info.Tagline = v
+			return v
 		}
 	}
-	return info
+	return "Vole"
 }
