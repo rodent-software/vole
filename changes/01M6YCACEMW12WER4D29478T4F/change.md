@@ -3,7 +3,7 @@ title: "Simplify the home page around the instance introduction"
 state: open
 author: keenan
 base: main
-head: ff9870f1a26a17d54c21d411000a6c7d58ab5c0d
+head: 164ad9f58199497f55bd6ae5a6ab8bca27618d9d
 head_ref: home-intro-simple
 created: 2026-11-08T20:06:42Z
 ---
