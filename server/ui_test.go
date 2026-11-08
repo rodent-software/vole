@@ -135,9 +135,10 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
-// Everforest is built in: the shell starts on dark/medium, the account page owns
-// the picker, and every variant is scoped to the attribute theme.js sets. If the
-// shell stops naming either file the picker does nothing. The instance
+// Everforest and the other built-in palettes are scoped to the attribute
+// theme.js sets. The shell starts on Everforest dark/medium, the account page
+// owns the picker, and every variant is scoped to the attribute theme.js sets.
+// If the shell stops naming a sheet the picker does nothing. The instance
 // repository may add its own themes; instance_repo_test.go covers that path.
 func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	t.Parallel()
@@ -150,6 +151,7 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	for _, want := range []string{
 		`src="/static/theme.js"`,
 		`href="/static/everforest.css"`,
+		`href="/static/palettes.css"`,
 		`data-theme="everforest-dark-medium"`,
 		`data-font-scale="medium"`,
 	} {
@@ -187,6 +189,10 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		"everforest-light-hard",
 		"everforest-light-medium",
 		"everforest-light-soft",
+		"catppuccin-mocha",
+		"catppuccin-latte",
+		"nord",
+		"solarized-light",
 	} {
 		if !strings.Contains(account, `value="`+variant+`"`) {
 			t.Errorf("the theme picker does not offer %s", variant)
@@ -214,6 +220,24 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	}
 	if strings.Contains(css, "\nbody {") {
 		t.Fatal("the Everforest sheet has an unscoped body rule and would restyle the fallback")
+	}
+
+	code, palettes := f.get("/static/palettes.css")
+	if code != 200 {
+		t.Fatalf("/static/palettes.css = %d", code)
+	}
+	for _, variant := range []string{
+		"catppuccin-mocha",
+		"catppuccin-latte",
+		"nord",
+		"solarized-light",
+	} {
+		if !strings.Contains(palettes, `data-theme="`+variant+`"`) {
+			t.Errorf("the palette sheet does not define %s", variant)
+		}
+	}
+	if strings.Contains(palettes, "\nbody {") {
+		t.Fatal("the palette sheet has an unscoped body rule and would restyle the fallback")
 	}
 
 	code, base := f.get("/static/vole.css")

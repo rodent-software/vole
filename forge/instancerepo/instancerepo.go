@@ -296,8 +296,11 @@ func validThemeID(id string) error {
 	if !themeIDRE.MatchString(id) {
 		return fmt.Errorf("%s%s.css: theme id must use lowercase letters, digits, and dashes (max 41 characters)", ThemesDir, id)
 	}
-	if id == "system" || strings.HasPrefix(id, "everforest-") {
-		return fmt.Errorf("%s%s.css: theme id %q is reserved", ThemesDir, id, id)
+	if id == "system" || id == "nord" ||
+		strings.HasPrefix(id, "everforest-") ||
+		strings.HasPrefix(id, "catppuccin-") ||
+		strings.HasPrefix(id, "solarized-") {
+		return fmt.Errorf("%s%s.css: theme id %q is reserved for a built-in theme", ThemesDir, id, id)
 	}
 	return nil
 }

@@ -1,8 +1,8 @@
-// Everforest is built in, and the instance repository may add theme packs of
-// its own. The account page also carries a text-size preset. All of it is a
-// browser preference: a saved choice wins; with no saved theme, the medium
-// Everforest variant follows the operating system. This runs before the
-// stylesheet links in the document head so neither choice flashes.
+// Everforest and a few named palettes are built in, and the instance repository
+// may add theme packs of its own. The account page also carries a text-size
+// preset. All of it is a browser preference: a saved choice wins; with no saved
+// theme, the medium Everforest variant follows the operating system. This runs
+// before the stylesheet links in the document head so neither choice flashes.
 (() => {
   const root = document.documentElement;
   const themeKey = 'vole-theme';
@@ -17,6 +17,10 @@
     'everforest-light-hard',
     'everforest-light-medium',
     'everforest-light-soft',
+    'catppuccin-mocha',
+    'catppuccin-latte',
+    'nord',
+    'solarized-light',
     ...(root.dataset.themes || '').split(',').filter(Boolean),
   ]);
   const scales = new Set(['small', 'medium', 'large']);

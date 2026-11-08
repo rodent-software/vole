@@ -92,6 +92,15 @@ func TestLoadRejectsABadThemeFileName(t *testing.T) {
 		"system id": {
 			"profile/themes/system.css": []byte("body {}"),
 		},
+		"nord id": {
+			"profile/themes/nord.css": []byte("body {}"),
+		},
+		"catppuccin prefix": {
+			"profile/themes/catppuccin-custom.css": []byte("body {}"),
+		},
+		"solarized prefix": {
+			"profile/themes/solarized-custom.css": []byte("body {}"),
+		},
 		"invalid id": {
 			"profile/themes/Acme Ocean.css": []byte("body {}"),
 		},

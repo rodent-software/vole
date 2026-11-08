@@ -1,0 +1,179 @@
+/* Built-in palettes other than Everforest. Every block is scoped to the
+   data-theme value theme.js writes, so a page loads all of them and only the
+   selected one applies. The tokens are the same names everforest.css defines;
+   a palette that leaves one unset would inherit the fallback from vole.css.
+
+   Catppuccin (MIT), Nord (MIT), and Solarized (MIT) are vendored as colour
+   values. See NOTICE and the matching license files beside this sheet. */
+
+/* ---------- Catppuccin Mocha ---------- */
+
+:root[data-theme="catppuccin-mocha"] {
+  color-scheme: dark;
+
+  --bg: #1e1e2e;
+  --bg-panel: #181825;
+  --bg-raised: #313244;
+  --bg-hover: #45475a;
+  --bg-active: #585b70;
+  --border: #313244;
+  --border-strong: #585b70;
+
+  --fg: #cdd6f4;
+  --fg-muted: #a6adc8;
+  --fg-faint: #7f849c;
+
+  --accent: #89b4fa;
+  --accent-fg: #11111b;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --running: #74c7ec;
+  --good: #a6e3a1;
+  --good-soft: rgba(166, 227, 161, 0.14);
+  --bad: #f38ba8;
+  --bad-soft: rgba(243, 139, 168, 0.14);
+  --warn: #f9e2af;
+  --warn-soft: rgba(249, 226, 175, 0.14);
+  --merged: #cba6f7;
+  --merged-soft: rgba(203, 166, 247, 0.14);
+
+  --syn-comment: #7f849c;
+  --syn-punctuation: #9399b2;
+  --syn-operator: #fab387;
+  --syn-number: #cba6f7;
+  --syn-string: #a6e3a1;
+  --syn-keyword: #f38ba8;
+  --syn-function: #89b4fa;
+  --syn-type: #f9e2af;
+  --syn-variable: #cdd6f4;
+  --syn-added: #a6e3a1;
+  --syn-deleted: #f38ba8;
+}
+
+/* ---------- Catppuccin Latte ---------- */
+
+:root[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+
+  --bg: #eff1f5;
+  --bg-panel: #e6e9ef;
+  --bg-raised: #ccd0da;
+  --bg-hover: #bcc0cc;
+  --bg-active: #acb0be;
+  --border: #ccd0da;
+  --border-strong: #acb0be;
+
+  --fg: #4c4f69;
+  --fg-muted: #6c6f85;
+  --fg-faint: #8c8fa1;
+
+  --accent: #1e66f5;
+  --accent-fg: #eff1f5;
+  --accent-soft: rgba(30, 102, 245, 0.12);
+  --running: #04a5e5;
+  --good: #40a02b;
+  --good-soft: rgba(64, 160, 43, 0.12);
+  --bad: #d20f39;
+  --bad-soft: rgba(210, 15, 57, 0.10);
+  --warn: #df8e1d;
+  --warn-soft: rgba(223, 142, 29, 0.12);
+  --merged: #8839ef;
+  --merged-soft: rgba(136, 57, 239, 0.12);
+
+  --syn-comment: #8c8fa1;
+  --syn-punctuation: #7c7f93;
+  --syn-operator: #fe640b;
+  --syn-number: #8839ef;
+  --syn-string: #40a02b;
+  --syn-keyword: #d20f39;
+  --syn-function: #1e66f5;
+  --syn-type: #df8e1d;
+  --syn-variable: #4c4f69;
+  --syn-added: #40a02b;
+  --syn-deleted: #d20f39;
+}
+
+/* ---------- Nord ---------- */
+
+:root[data-theme="nord"] {
+  color-scheme: dark;
+
+  --bg: #2e3440;
+  --bg-panel: #3b4252;
+  --bg-raised: #434c5e;
+  --bg-hover: #4c566a;
+  --bg-active: #4c566a;
+  --border: #434c5e;
+  --border-strong: #4c566a;
+
+  --fg: #d8dee9;
+  --fg-muted: #a3adc2;
+  --fg-faint: #7b88a1;
+
+  --accent: #88c0d0;
+  --accent-fg: #2e3440;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --running: #5e81ac;
+  --good: #a3be8c;
+  --good-soft: rgba(163, 190, 140, 0.14);
+  --bad: #bf616a;
+  --bad-soft: rgba(191, 97, 106, 0.14);
+  --warn: #ebcb8b;
+  --warn-soft: rgba(235, 203, 139, 0.14);
+  --merged: #b48ead;
+  --merged-soft: rgba(180, 142, 173, 0.14);
+
+  --syn-comment: #7b88a1;
+  --syn-punctuation: #a3adc2;
+  --syn-operator: #d08770;
+  --syn-number: #b48ead;
+  --syn-string: #a3be8c;
+  --syn-keyword: #bf616a;
+  --syn-function: #88c0d0;
+  --syn-type: #ebcb8b;
+  --syn-variable: #d8dee9;
+  --syn-added: #a3be8c;
+  --syn-deleted: #bf616a;
+}
+
+/* ---------- Solarized Light ---------- */
+
+:root[data-theme="solarized-light"] {
+  color-scheme: light;
+
+  --bg: #fdf6e3;
+  --bg-panel: #eee8d5;
+  --bg-raised: #e6dfc8;
+  --bg-hover: #ddd6c1;
+  --bg-active: #d5ceb8;
+  --border: #ddd6c1;
+  --border-strong: #c9c2ad;
+
+  --fg: #586e75;
+  --fg-muted: #657b83;
+  --fg-faint: #93a1a1;
+
+  --accent: #268bd2;
+  --accent-fg: #fdf6e3;
+  --accent-soft: rgba(38, 139, 210, 0.12);
+  --running: #2aa198;
+  --good: #859900;
+  --good-soft: rgba(133, 153, 0, 0.12);
+  --bad: #dc322f;
+  --bad-soft: rgba(220, 50, 47, 0.10);
+  --warn: #b58900;
+  --warn-soft: rgba(181, 137, 0, 0.12);
+  --merged: #6c71c4;
+  --merged-soft: rgba(108, 113, 196, 0.12);
+
+  --syn-comment: #93a1a1;
+  --syn-punctuation: #657b83;
+  --syn-operator: #cb4b16;
+  --syn-number: #d33682;
+  --syn-string: #2aa198;
+  --syn-keyword: #859900;
+  --syn-function: #268bd2;
+  --syn-type: #b58900;
+  --syn-variable: #586e75;
+  --syn-added: #859900;
+  --syn-deleted: #dc322f;
+}
