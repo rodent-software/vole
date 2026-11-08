@@ -175,6 +175,52 @@ instance_name = "Acme Forge"
 
 None of this changes the `vole` wordmark in the top bar.
 
+### Theming
+
+`profile/custom.css` is loaded after the built-in `vole.css` and
+`everforest.css`. Override the design tokens rather than copying rules; the
+layout, contrast, and responsive behaviour then stay intact.
+
+Use `:root[data-theme]`, not plain `:root`. Everforest sets its tokens on
+`:root[data-theme^="everforest-"]`, which is more specific than `:root`, so a
+plain `:root` override can lose even though the custom file loads later.
+
+```css
+:root[data-theme] {
+  --accent: #c678dd;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --radius: 4px;
+  --radius-lg: 6px;
+  --page-max: 1200px;
+}
+```
+
+A value that has to differ between dark and light modes belongs in one of these
+blocks. They match every Everforest variant:
+
+```css
+:root[data-theme^="everforest-dark"]  { --bg: #101418; }
+:root[data-theme^="everforest-light"] { --bg: #fffdf7; }
+```
+
+The tokens, grouped by what they change:
+
+| Group | Tokens |
+|---|---|
+| surfaces | `--bg`, `--bg-panel`, `--bg-raised`, `--bg-hover`, `--bg-active`, `--border`, `--border-strong` |
+| text | `--fg`, `--fg-muted`, `--fg-faint` |
+| identity | `--accent`, `--accent-fg`, `--accent-soft` |
+| status | `--good`, `--good-soft`, `--bad`, `--bad-soft`, `--warn`, `--warn-soft`, `--running`, `--merged`, `--merged-soft`, `--status-fg` |
+| shape | `--radius`, `--radius-lg`, `--page-max`, `--page-gutter`, `--search-w` |
+| type | `--font`, `--mono`, `--fs`, `--lh`. Leave `--font-scale` alone: it is the reader's text-size preset |
+| syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |
+
+If a token cannot express the change, these page-level classes cover most
+re-skins: `.panel`, `.readme`, `.md`, `.repo-card`, `.repo-grid`, `.home-grid`,
+`.home-rail`, `.repohead`, `.tabs`, `.chip`, `.label`, `.status`,
+`.config-table`, `.diff`, `.blob`. They are not a public API: an upgrade may move
+markup, so prefer a token when one exists.
+
 ## Public URL
 
 Set `public_url` when people reach Vole through a different address than

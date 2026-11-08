@@ -42,6 +42,10 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	if err != nil || !strings.Contains(string(readme), "Instance customization") {
 		t.Fatalf("instance README = %q, %v", readme, err)
 	}
+	custom, err := theme.Git().BlobAt("refs/heads/"+theme.DefaultBranch, "profile/custom.css")
+	if err != nil || !strings.Contains(string(custom), ":root[data-theme]") {
+		t.Fatalf("starter custom.css does not show the override selector: %q, %v", custom, err)
+	}
 
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
