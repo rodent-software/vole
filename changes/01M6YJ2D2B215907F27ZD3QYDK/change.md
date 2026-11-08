@@ -1,11 +1,15 @@
 ---
 title: "Split repository settings into tabs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 973fb80906d6a1ec79ecd6b449e2e51e9cfb77d5
 head_ref: settings-tabs
 created: 2026-11-08T21:47:12Z
+merged_base: 87ebcc5acc932073d9446769f0b2d8b52e02f0a7
+merged_head: 973fb80906d6a1ec79ecd6b449e2e51e9cfb77d5
+merged_by: keenan
+merged_at: 2026-11-08T21:55:25Z
 ---
 ## Why
 
