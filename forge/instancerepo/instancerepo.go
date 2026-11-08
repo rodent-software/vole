@@ -12,17 +12,17 @@
 package instancerepo
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
+	"unicode"
 
 	"github.com/rodent-software/vole/core/git"
 	"github.com/rodent-software/vole/forge/repo"
@@ -35,10 +35,9 @@ const (
 	PrivateReadmePath = "profile/private/README.md"
 	// CSSPath is appended after the built-in stylesheets on every page.
 	CSSPath = "profile/custom.css"
-	// ThemesDir holds one stylesheet per selectable theme.
+	// ThemesDir holds one stylesheet per selectable theme. The file name is the
+	// theme id and the label: acme-ocean.css is the "Acme Ocean" theme.
 	ThemesDir = "profile/themes/"
-	// ThemesIndexPath lists the themes the Appearance picker offers.
-	ThemesIndexPath = ThemesDir + "index.json"
 	// FaviconPath replaces the built-in favicon links when it exists.
 	FaviconPath = "profile/favicon.svg"
 	// AssetsPrefix is served under /static/custom/assets/.
@@ -50,7 +49,6 @@ const (
 	maxFileBytes  = 1 << 20
 	maxAssets     = 100
 	maxThemes     = 24
-	maxThemeName  = 60
 )
 
 var themeIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
@@ -60,8 +58,9 @@ type Asset struct {
 	Body []byte
 }
 
-// Theme is one selectable stylesheet from the instance repository. The
-// stylesheet is expected to scope its tokens to :root[data-theme="<ID>"].
+// Theme is one selectable stylesheet from the instance repository. The file
+// name is the id and the source of the label; the stylesheet is expected to
+// scope its tokens to :root[data-theme="<ID>"].
 type Theme struct {
 	ID   string
 	Name string
@@ -204,7 +203,7 @@ func load(g *git.Repo, tip string) (*Snapshot, error) {
 			continue
 		}
 		switch {
-		case e.Name == ReadmePath, e.Name == PrivateReadmePath, e.Name == CSSPath, e.Name == FaviconPath, e.Name == ThemesIndexPath:
+		case e.Name == ReadmePath, e.Name == PrivateReadmePath, e.Name == CSSPath, e.Name == FaviconPath:
 		case strings.HasPrefix(e.Name, ThemesDir) && strings.HasSuffix(e.Name, ".css") &&
 			!strings.Contains(strings.TrimPrefix(e.Name, ThemesDir), "/"):
 			themes++
@@ -265,65 +264,57 @@ func load(g *git.Repo, tip string) (*Snapshot, error) {
 			snap.CSS = byPath[p.path]
 		case p.path == FaviconPath:
 			snap.Favicon = byPath[p.path]
-		case p.path == ThemesIndexPath, strings.HasPrefix(p.path, ThemesDir):
-			// Assembled from the manifest below.
+		case strings.HasPrefix(p.path, ThemesDir):
+			// Assembled from the file name below.
 		default:
 			snap.Assets[strings.TrimPrefix(p.path, AssetsPrefix)] = Asset{Body: byPath[p.path]}
 		}
 	}
-	if manifest, ok := byPath[ThemesIndexPath]; ok {
-		themes, err := parseThemes(manifest, byPath)
-		if err != nil {
+	for _, p := range picks {
+		if !strings.HasPrefix(p.path, ThemesDir) {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(p.path, ThemesDir), ".css")
+		if err := validThemeID(id); err != nil {
 			return nil, err
 		}
-		snap.Themes = themes
+		snap.Themes = append(snap.Themes, Theme{ID: id, Name: themeName(id), CSS: byPath[p.path]})
 	}
+	sort.Slice(snap.Themes, func(i, j int) bool {
+		if snap.Themes[i].Name != snap.Themes[j].Name {
+			return snap.Themes[i].Name < snap.Themes[j].Name
+		}
+		return snap.Themes[i].ID < snap.Themes[j].ID
+	})
 	return snap, nil
 }
 
-// parseThemes reads profile/themes/index.json and pairs each entry with the
-// stylesheet named after its id. A bad manifest is a load error, not a silent
-// omission: the Admin page shows the message and the previous theme stays in
-// use, which is how an admin finds the typo.
-func parseThemes(manifest []byte, byPath map[string][]byte) ([]Theme, error) {
-	var doc struct {
-		Themes []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"themes"`
+// validThemeID rejects a file name that cannot be a theme id. The file name is
+// the whole declaration, so a bad one is a load error the Admin page shows; the
+// previous theme stays in use.
+func validThemeID(id string) error {
+	if !themeIDRE.MatchString(id) {
+		return fmt.Errorf("%s%s.css: theme id must use lowercase letters, digits, and dashes (max 41 characters)", ThemesDir, id)
 	}
-	if err := json.Unmarshal(manifest, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", ThemesIndexPath, err)
+	if id == "system" || strings.HasPrefix(id, "everforest-") {
+		return fmt.Errorf("%s%s.css: theme id %q is reserved", ThemesDir, id, id)
 	}
-	if len(doc.Themes) > maxThemes {
-		return nil, fmt.Errorf("%s lists %d themes, more than the %d allowed", ThemesIndexPath, len(doc.Themes), maxThemes)
+	return nil
+}
+
+// themeName turns a file name into the label the picker shows: acme-ocean.css
+// becomes "Acme Ocean". There is no second place to keep a name.
+func themeName(id string) string {
+	parts := strings.Split(id, "-")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		runes := []rune(part)
+		runes[0] = unicode.ToUpper(runes[0])
+		parts[i] = string(runes)
 	}
-	seen := map[string]bool{}
-	out := make([]Theme, 0, len(doc.Themes))
-	for _, entry := range doc.Themes {
-		id := strings.TrimSpace(entry.ID)
-		name := strings.TrimSpace(entry.Name)
-		if !themeIDRE.MatchString(id) {
-			return nil, fmt.Errorf("%s: theme id %q must use lowercase letters, digits, and dashes (max 41 characters)", ThemesIndexPath, id)
-		}
-		if id == "system" || strings.HasPrefix(id, "everforest-") {
-			return nil, fmt.Errorf("%s: theme id %q is reserved", ThemesIndexPath, id)
-		}
-		if seen[id] {
-			return nil, fmt.Errorf("%s: theme id %q is listed twice", ThemesIndexPath, id)
-		}
-		seen[id] = true
-		if name == "" || utf8.RuneCountInString(name) > maxThemeName {
-			return nil, fmt.Errorf("%s: theme %q needs a name of 1-%d characters", ThemesIndexPath, id, maxThemeName)
-		}
-		cssPath := ThemesDir + id + ".css"
-		body, ok := byPath[cssPath]
-		if !ok {
-			return nil, fmt.Errorf("%s lists theme %q but %s is missing", ThemesIndexPath, id, cssPath)
-		}
-		out = append(out, Theme{ID: id, Name: name, CSS: body})
-	}
-	return out, nil
+	return strings.Join(parts, " ")
 }
 
 // allowedAsset is the extension whitelist. HTML and scripts are deliberately

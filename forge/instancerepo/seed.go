@@ -84,8 +84,7 @@ notes can live here too.
     profile/README.md           the landing page introduction (markdown)
     profile/private/README.md   replaces it for signed-in viewers
     profile/custom.css          instance-wide styles, loaded after the theme
-    profile/themes/index.json   lists the themes offered in Account -> Appearance
-    profile/themes/<id>.css     one stylesheet per theme
+    profile/themes/<id>.css     one stylesheet per theme in Account -> Appearance
     profile/favicon.svg         replaces the built-in favicon
     assets/                     served at /static/custom/assets/
 
@@ -100,16 +99,9 @@ viewers), even when the repository itself is private.
 ## Themes
 
 The Account page's Appearance picker lists the built-in Everforest variants and
-every theme in profile/themes/index.json. Add one by creating its stylesheet and
-listing it:
-
-    profile/themes/index.json
-    {
-      "themes": [
-        { "id": "acme-ocean", "name": "Acme Ocean" },
-        { "id": "acme-paper", "name": "Acme Paper" }
-      ]
-    }
+every CSS file in profile/themes/. A theme is self-describing: its file name is
+the id and the label, and its rules are scoped to that id. Add one by creating
+the stylesheet:
 
     profile/themes/acme-ocean.css
     :root[data-theme="acme-ocean"] {
@@ -139,8 +131,9 @@ listing it:
       --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
     }
 
-The id must be lowercase letters, digits, and dashes. It cannot be "system" or
-start with "everforest-", which are the built-in values. Each stylesheet is
+The file name becomes the id and the label: acme-ocean.css is the "Acme Ocean"
+theme. It must use lowercase letters, digits, and dashes, and cannot be "system"
+or start with "everforest-", which are the built-in values. Each stylesheet is
 loaded after the built-in sheets and before profile/custom.css, and its rules
 apply only while that theme is selected. Set color-scheme and the tokens the
 theme changes: a light theme needs color-scheme: light and light surface and
@@ -148,19 +141,18 @@ text tokens.
 
 profile/custom.css applies to every theme, so keep instance-wide overrides
 there and put a selectable palette in profile/themes/<id>.css. Keep each theme
-file small: every listed theme is linked on every page.
+file small: every theme is linked on every page.
 
-The picker stores the choice in the browser, not on the account. A theme removed
-from index.json falls back to System the next time the page loads.
+The picker stores the choice in the browser, not on the account. A theme whose
+file is deleted falls back to System the next time the page loads.
 `),
-		"profile/README.md":         []byte("# " + name + "\n\nTell people what this forge is for. This file is the landing page introduction.\n"),
-		"profile/themes/index.json": []byte("{\n  \"themes\": []\n}\n"),
+		"profile/README.md": []byte("# " + name + "\n\nTell people what this forge is for. This file is the landing page introduction.\n"),
 		"profile/custom.css": []byte(`/* Custom styles. This file is loaded last: after vole.css, everforest.css, and
  * any profile/themes/<id>.css, so it can override every theme.
  *
  * For a palette that appears in Account -> Appearance, add
- * profile/themes/<id>.css and list it in profile/themes/index.json. This file
- * is for overrides that apply no matter which theme is selected.
+ * profile/themes/<id>.css; its file name is the id and label. This file is for
+ * overrides that apply no matter which theme is selected.
  *
  * Prefer tokens over rules: a token keeps the layout, contrast, and responsive
  * behaviour that the built-in sheets already got right.

@@ -53,17 +53,16 @@ func TestLoadPicksOnlyTheFixedPaths(t *testing.T) {
 	}
 }
 
-func TestLoadReadsThemesInManifestOrder(t *testing.T) {
+func TestLoadReadsThemesFromFileNames(t *testing.T) {
 	t.Parallel()
 	g, commit := seed(t, map[string][]byte{
-		"profile/custom.css": []byte(":root[data-theme] { --radius: 2px; }"),
-		"profile/themes/index.json": []byte(`{"themes":[
-			{"id":"acme-ocean","name":"Acme Ocean"},
-			{"id":"acme-paper","name":"Acme Paper"}
-		]}`),
-		"profile/themes/acme-ocean.css": []byte(`:root[data-theme="acme-ocean"] { color-scheme: dark; }`),
+		"profile/custom.css":            []byte(":root[data-theme] { --radius: 2px; }"),
 		"profile/themes/acme-paper.css": []byte(`:root[data-theme="acme-paper"] { color-scheme: light; }`),
-		"profile/themes/unlisted.css":   []byte("ignored"),
+		"profile/themes/acme-ocean.css": []byte(`:root[data-theme="acme-ocean"] { color-scheme: dark; }`),
+		// An old manifest from before the file-name convention is ignored, and
+		// a non-CSS file under the directory is not a theme.
+		"profile/themes/index.json": []byte(`{"themes":[{"id":"gone","name":"Gone"}]}`),
+		"profile/themes/notes.txt":  []byte("ignored"),
 	})
 	snap, err := load(g, commit)
 	if err != nil {
@@ -84,30 +83,20 @@ func TestLoadReadsThemesInManifestOrder(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsABadThemeManifest(t *testing.T) {
+func TestLoadRejectsABadThemeFileName(t *testing.T) {
 	t.Parallel()
 	cases := map[string]map[string][]byte{
-		"invalid json": {
-			"profile/themes/index.json": []byte(`{"themes":[}`),
-		},
-		"duplicate id": {
-			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"A"},{"id":"acme","name":"B"}]}`),
-			"profile/themes/acme.css":   []byte("body {}"),
-		},
 		"reserved id": {
-			"profile/themes/index.json":          []byte(`{"themes":[{"id":"everforest-dark","name":"Not Everforest"}]}`),
 			"profile/themes/everforest-dark.css": []byte("body {}"),
 		},
-		"missing stylesheet": {
-			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"Acme"}]}`),
+		"system id": {
+			"profile/themes/system.css": []byte("body {}"),
 		},
 		"invalid id": {
-			"profile/themes/index.json":     []byte(`{"themes":[{"id":"Acme Ocean","name":"Acme"}]}`),
 			"profile/themes/Acme Ocean.css": []byte("body {}"),
 		},
-		"empty name": {
-			"profile/themes/index.json": []byte(`{"themes":[{"id":"acme","name":"  "}]}`),
-			"profile/themes/acme.css":   []byte("body {}"),
+		"uppercase id": {
+			"profile/themes/Acme.css": []byte("body {}"),
 		},
 	}
 	for name, files := range cases {
@@ -116,7 +105,7 @@ func TestLoadRejectsABadThemeManifest(t *testing.T) {
 			t.Parallel()
 			g, commit := seed(t, files)
 			if _, err := load(g, commit); err == nil {
-				t.Fatal("load accepted a bad theme manifest")
+				t.Fatal("load accepted a bad theme file name")
 			}
 		})
 	}

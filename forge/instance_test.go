@@ -46,12 +46,8 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	if err != nil || !strings.Contains(string(custom), ":root[data-theme]") {
 		t.Fatalf("starter custom.css does not show the override selector: %q, %v", custom, err)
 	}
-	themes, err := theme.Git().BlobAt("refs/heads/"+theme.DefaultBranch, "profile/themes/index.json")
-	if err != nil || !strings.Contains(string(themes), `"themes"`) {
-		t.Fatalf("starter theme manifest = %q, %v", themes, err)
-	}
-	if !strings.Contains(string(readme), "profile/themes/index.json") {
-		t.Fatal("the starter README does not document the theme manifest")
+	if !strings.Contains(string(readme), "profile/themes/<id>.css") {
+		t.Fatal("the starter README does not document the theme file convention")
 	}
 
 	pub, _, err := ed25519.GenerateKey(rand.Reader)

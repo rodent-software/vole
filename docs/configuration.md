@@ -155,7 +155,6 @@ visitors either way.
 | `profile/README.md` | Landing page introduction; markdown, sanitized like an issue body |
 | `profile/private/README.md` | Replaces it for signed-in viewers when present |
 | `profile/custom.css` | Instance-wide styles, loaded last |
-| `profile/themes/index.json` | Lists the themes the Appearance picker offers |
 | `profile/themes/<id>.css` | One stylesheet per selectable theme |
 | `profile/favicon.svg` | Replaces the favicon links |
 | `assets/` | Served at `/static/custom/assets/`; CSS, images and fonts only |
@@ -186,24 +185,10 @@ then stay intact.
 
 #### Theme packs
 
-Account → Appearance lists the built-in Everforest variants plus every theme in
-`profile/themes/index.json`. A theme is a stylesheet named after its id, and its
-rules apply only while that theme is selected:
-
-```text
-profile/themes/index.json
-profile/themes/acme-ocean.css
-profile/themes/acme-paper.css
-```
-
-```json
-{
-  "themes": [
-    { "id": "acme-ocean", "name": "Acme Ocean" },
-    { "id": "acme-paper", "name": "Acme Paper" }
-  ]
-}
-```
+Account → Appearance lists the built-in Everforest variants plus every CSS file
+in `profile/themes/`. A theme is self-describing: the file name is the id and
+the label, and the rules are scoped to that id. `acme-ocean.css` is the
+“Acme Ocean” theme; `acme-paper.css` is “Acme Paper”.
 
 ```css
 /* profile/themes/acme-ocean.css */
@@ -237,16 +222,16 @@ profile/themes/acme-paper.css
 }
 ```
 
-The id must use lowercase letters, digits, and dashes (at most 41 characters),
-and cannot be `system` or start with `everforest-`. A theme listed without its
-stylesheet, a duplicate id, or an empty name fails the snapshot load with a
-message on the Admin page; the previous theme stays in use. A light theme must
-set `color-scheme: light` and light surface and text tokens, or form controls and
-inherited colours stay dark.
+The file name must use lowercase letters, digits, and dashes (at most 41
+characters), and cannot be `system` or start with `everforest-`. A file whose
+name breaks that rule fails the snapshot load with a message on the Admin page;
+the previous theme stays in use. A light theme must set `color-scheme: light`
+and light surface and text tokens, or form controls and inherited colours stay
+dark.
 
-Every listed theme is linked on every page, so keep the files small. The
-selection is a browser preference, not an account setting: it lives in
-`localStorage`, and a theme removed from the manifest falls back to System.
+Every theme file is linked on every page, so keep them small. The selection is a
+browser preference, not an account setting: it lives in `localStorage`, and a
+theme whose file is deleted falls back to System.
 
 #### Tokens
 
