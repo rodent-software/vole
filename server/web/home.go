@@ -2,11 +2,12 @@ package web
 
 // The landing page and the instance-wide activity feed.
 //
-// The landing page is a heading named by the instance, an introduction card an
-// instance admin can edit in place, and then the repository grid beside a rail
-// of what is happening and what the code is written in. The cards and the rail
-// come from one read per repository, so listing a repository does not cost a
-// second walk over its history.
+// The landing page is the instance introduction, then the repository grid beside
+// a rail of what is happening and what the code is written in. The introduction
+// is read from the instance repository like every other customization, so there
+// is no second copy of the instance name or an editor to keep in sync. The cards
+// and the rail come from one read per repository, so listing a repository does
+// not cost a second walk over its history.
 
 import (
 	"html/template"
@@ -53,13 +54,9 @@ type homeData struct {
 	Page
 	// InstanceName is the landing page heading.
 	InstanceName string
-	// Intro is the rendered, sanitized introduction. Empty means the card has no
-	// body; an instance admin still sees it, with an invitation to write one.
+	// Intro is the rendered, sanitized introduction. Empty means there is no
+	// introduction to show.
 	Intro template.HTML
-	// IntroText is the markdown shown in the edit form, and Editing says whether
-	// that form is open. Only an instance admin ever gets both.
-	IntroText string
-	Editing   bool
 	// RepoReady reports that the instance repository has a usable snapshot, so
 	// the page can be customized at all.
 	RepoReady        bool
@@ -80,7 +77,7 @@ type instanceActivityData struct {
 // repository rather than a table row.
 func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	data, err := w.homeView(r, query, r.URL.Query().Get("edit") == "1", nil, "")
+	data, err := w.homeView(r, query)
 	if err != nil {
 		w.serverError(rw, r, "index unavailable: "+err.Error())
 		return
@@ -88,24 +85,18 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, "index", data, 0)
 }
 
-// homeView builds the landing page. A save that failed passes its text back in
-// submitted so the editor reopens with the paragraph still in it; msg is the
-// error the page shows above it.
-func (w *Web) homeView(r *http.Request, query string, wantEdit bool, submitted *string, msg string) (homeData, error) {
+// homeView builds the landing page: the introduction, the repository grid, and
+// the activity rail.
+func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	entries, err := w.visibleRepos(r, query)
 	if err != nil {
 		return homeData{}, err
 	}
 	page := w.page(r, "Repositories")
 	page.Query = query
-	page.Error = msg
-	// Only an instance admin can edit, so ?edit=1 from anybody else is ignored
-	// rather than refused: the page they asked for is the page they get.
-	editing := wantEdit && page.InstanceAdmin
 	data := homeData{
 		Page:             page,
 		InstanceName:     w.instanceName(),
-		Editing:          editing,
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
 	}
 	var snap *instancerepo.Snapshot
@@ -113,30 +104,15 @@ func (w *Web) homeView(r *http.Request, query string, wantEdit bool, submitted *
 		snap = w.InstanceRepo.Current()
 	}
 	data.RepoReady = snap != nil
-	var readme string
 	if snap != nil {
-		readme = string(snap.Readme)
-	}
-	if !data.RepoReady {
-		editing = false
-		data.Editing = false
-	}
-	if editing {
-		// The editor always writes the public file. A private README is for
-		// signed-in readers, not a second editing surface.
-		data.IntroText = strings.TrimSpace(readme)
-	} else if snap != nil {
 		// A signed-in viewer sees the member-only README when one exists.
-		shown := readme
+		shown := snap.Readme
 		if page.LoggedIn && len(snap.PrivateReadme) > 0 {
-			shown = string(snap.PrivateReadme)
+			shown = snap.PrivateReadme
 		}
-		if text := strings.TrimSpace(shown); text != "" {
+		if text := strings.TrimSpace(string(shown)); text != "" {
 			data.Intro = w.renderInstanceMarkdown(text)
 		}
-	}
-	if editing && submitted != nil {
-		data.IntroText = *submitted
 	}
 
 	var events []activityEvent

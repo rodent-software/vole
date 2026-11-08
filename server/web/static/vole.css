@@ -2733,9 +2733,9 @@ textarea:focus-visible {
 
 /* ---------- landing page ---------- */
 
-/* The identity strip, the editable introduction, the repository grid and the
-   merged feed as a rail. The feed has a full page at /activity; here it is a
-   sign the forge is alive, not the subject of the page. */
+/* The identity strip, the introduction, the repository grid and the merged feed
+   as a rail. The feed has a full page at /activity; here it is a sign the forge
+   is alive, not the subject of the page. */
 .hero {
   display: flex;
   align-items: flex-end;
@@ -2757,46 +2757,15 @@ textarea:focus-visible {
 }
 .hero-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
 
-/* The introduction card spans the page: it is the one piece of custom prose an
-   instance has, and the repository grid below is the work. */
+/* The introduction sits in the repository column, above the list, so it is as
+   wide as the work rather than as wide as the page. */
 .readme-card { margin: 0 0 20px; }
-.readme-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-raised);
-}
-.readme-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--fg-muted);
-  font-size: calc(12.65px * var(--font-scale));
-  font-weight: 500;
-}
-.readme-name .icon { width: 13px; height: 13px; }
-.readme-edit {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: var(--radius);
-  color: var(--fg-faint);
-}
-.readme-edit:hover { color: var(--accent); background: var(--bg-panel); text-decoration: none; }
-.readme-edit .icon { width: 15px; height: 15px; }
 .readme-body { padding: 18px 20px; }
 .readme-empty {
-  margin: 0;
-  padding: 20px;
+  margin: 0 0 20px;
   color: var(--fg-muted);
   font-size: calc(13.75px * var(--font-scale));
 }
-.readme-form { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px 18px; }
-.readme-form textarea { width: 100%; font-family: var(--mono); font-size: calc(13.2px * var(--font-scale)); }
-.readme-form .form-actions { margin: 2px 0 0; justify-content: flex-start; }
 
 /* Repositories beside the rail. */
 .home-grid {

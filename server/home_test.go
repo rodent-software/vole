@@ -29,17 +29,34 @@ func TestHomeIsALandingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`class="hero"`, "<h1>Acme Forge</h1>",
-		`readme-card`, `class="md readme-body"`,
+		`readme-card`, `class="md readme-body"`, "What this forge is for.",
 		"Repositories", `class="repo-card"`, `href="/r/demo"`,
-		"Latest",
 		"Latest", `href="/activity"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing %q:\n%s", want, body)
 		}
 	}
+	for _, unwanted := range []string{
+		`class="readme-head"`, `class="readme-name"`,
+		`href="/?edit=1`, `name="intro"`,
+	} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("home still has the old introduction header or editor %q:\n%s", unwanted, body)
+		}
+	}
 	if strings.Contains(body, "Recent activity") {
 		t.Fatalf("home still leads with the feed:\n%s", body)
+	}
+	if !strings.Contains(body, `<h2>Repositories</h2>`) {
+		t.Fatalf("home has no repository list heading:\n%s", body)
+	}
+	// The introduction belongs to the repository column, not the whole page.
+	main := strings.Index(body, `class="home-main"`)
+	readme := strings.Index(body, "readme-card")
+	rail := strings.Index(body, `class="home-rail"`)
+	if main < 0 || readme < 0 || rail < 0 || main > readme || readme > rail {
+		t.Fatalf("the introduction is not inside the repository column (main=%d readme=%d rail=%d):\n%s", main, readme, rail, body)
 	}
 }
 
@@ -49,6 +66,24 @@ func TestHomeHeadingFallsBackToVole(t *testing.T) {
 	_, body := f.get("/")
 	if !strings.Contains(body, "<h1>Vole</h1>") {
 		t.Fatalf("home has no fallback heading:\n%s", body)
+	}
+}
+
+func TestHomePutsNewRepositoryInTheHero(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.publish(f.repo)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+	_, body := f.browserGet(t, "/", cookie)
+
+	hero := strings.Index(body, `class="hero"`)
+	button := strings.Index(body, `href="/repos/new"`)
+	grid := strings.Index(body, `class="home-grid"`)
+	if hero < 0 || button < 0 || grid < 0 || hero > button || button > grid {
+		t.Fatalf("the New repository action is not in the page header (hero=%d button=%d grid=%d):\n%s", hero, button, grid, body)
 	}
 }
 
