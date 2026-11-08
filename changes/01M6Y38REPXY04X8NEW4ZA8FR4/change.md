@@ -1,11 +1,15 @@
 ---
 title: "Customize the instance from an instance repository"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6ce635a84ad5d5d0c862d4deb4d46489dc97c677
 head_ref: instance-repo
 created: 2026-11-08T17:28:31Z
+merged_base: f2fd4024c02cd908ebeb0dd4fa093ed2d08ac529
+merged_head: 6ce635a84ad5d5d0c862d4deb4d46489dc97c677
+merged_by: keenan
+merged_at: 2026-11-08T18:44:40Z
 ---
 ## Why
 
