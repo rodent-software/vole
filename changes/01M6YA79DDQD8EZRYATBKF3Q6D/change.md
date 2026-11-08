@@ -3,7 +3,7 @@ title: "Create the instance repository on init and list it normally"
 state: open
 author: keenan
 base: main
-head: 3e7c5e6797105f87fe593bb4c34743d3615ab598
+head: bc95767f6f9e79c0382becabe90b31d790d6554f
 head_ref: instance-repo-init
 created: 2026-11-08T19:30:03Z
 ---
