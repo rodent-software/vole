@@ -1,11 +1,15 @@
 ---
 title: "Show an issue's linked changes and commits in the sidebar"
-state: open
+state: merged
 author: keenan
 base: main
 head: fd9aa8ed41eb04a21fe73fbc0c6bd14762abd735
 head_ref: issue-side-references
 created: 2026-11-08T21:18:14Z
+merged_base: 918b2f46356a36c91cd0f6e3cbd54bdae268e04a
+merged_head: 9db44eab9a6db807fbe379a43da552bf8d4c2d69
+merged_by: keenan
+merged_at: 2026-11-08T21:19:41Z
 ---
 ## What
 
