@@ -143,8 +143,12 @@ instance_repo = "vole-instance"   # the default; empty disables customization
 
 An instance admin can scaffold it from **Admin → Configuration** (the Instance
 repository panel), or create a repository with that name normally and push the
-files. The repository is private to instance admins and hidden from the home page
-and activity feed; the files below are served to visitors.
+files. `vole admin init` creates it with the starter files when it is missing,
+so a new instance starts with it. It is an ordinary repository: it appears in the
+repository list, has the usual pages, history, issues, and change requests, and
+its visibility is set in Settings. It is private by default, so only instance
+admins see it until one of them publishes it. The files below are served to
+visitors either way.
 
 | Path | What it does |
 |---|---|

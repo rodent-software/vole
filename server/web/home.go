@@ -218,12 +218,6 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 	needle := strings.ToLower(strings.TrimSpace(query))
 	var visible []index.Entry
 	for _, e := range entries {
-		if w.isInstanceRepo(e.Name) {
-			// The instance's own customization repository is not a project. It is
-			// managed from the Admin page, and listing it as a card would make it
-			// look like one.
-			continue
-		}
 		// Meta rather than Open: visibility needs the id and the ACL, not the
 		// default branch, so do not spend a git call per repository on it.
 		m, err := w.Repos.Meta(e.Name)
@@ -406,12 +400,6 @@ func sortCards(cards []repoCard) {
 		}
 		return cards[i].Name < cards[j].Name
 	})
-}
-
-// isInstanceRepo reports whether name is the repository the instance reads for
-// its presentation. It is hidden from the home grid and the activity rail.
-func (w *Web) isInstanceRepo(name string) bool {
-	return w.Cfg != nil && name != "" && name == strings.TrimSpace(w.Cfg.InstanceRepo)
 }
 
 // instanceName is the heading the home page shows. The config file names the
