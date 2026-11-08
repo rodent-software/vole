@@ -7,6 +7,7 @@ package instancerepo
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"strings"
 
@@ -25,7 +26,7 @@ const DefaultDescription = "Instance customization: profile README, custom CSS, 
 //
 // It reports whether it wrote anything, so a caller can audit a creation
 // without inventing its own answer to "was this new?".
-func Ensure(repos *repo.Store, name, owner, author, instanceName string) (*repo.Meta, bool, error) {
+func Ensure(repos *repo.Store, name, owner, author string) (*repo.Meta, bool, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || repos == nil {
 		return nil, false, nil
@@ -50,7 +51,7 @@ func Ensure(repos *repo.Store, name, owner, author, instanceName string) (*repo.
 	if tip != "" {
 		return m, created, nil
 	}
-	tree, err := git.WriteFlatTree(g, Template(instanceName))
+	tree, err := git.WriteFlatTree(g, Template(name))
 	if err != nil {
 		return nil, created, err
 	}
@@ -66,11 +67,17 @@ func Ensure(repos *repo.Store, name, owner, author, instanceName string) (*repo.
 
 // Template is the starter tree. The root README explains the fixed paths; the
 // profile files give an admin something to edit rather than a blank page, and
-// the CSS names the variables worth overriding.
-func Template(instanceName string) map[string][]byte {
-	name := strings.TrimSpace(instanceName)
-	if name == "" {
-		name = "Vole"
+// the CSS names the variables worth overriding. repoName is the repository the
+// starter tree is written to, so the introduction can link back to its overview.
+func Template(repoName string) map[string][]byte {
+	repoName = strings.TrimSpace(repoName)
+	// The page supplies the heading (instance_name), so the starter file carries
+	// no header of its own: it explains how to replace itself and links to the
+	// repository where the other files live.
+	intro := "This is the landing page introduction. Tell people what this forge is for."
+	if repoName != "" {
+		intro = "This is the landing page introduction. To customize it, edit `profile/README.md` in the [" +
+			repoName + "](/r/" + url.PathEscape(repoName) + ") repository; its README lists every file Vole reads."
 	}
 	return map[string][]byte{
 		"README.md": []byte(`# Instance customization
@@ -147,7 +154,7 @@ file small: every theme is linked on every page.
 The picker stores the choice in the browser, not on the account. A theme whose
 file is deleted falls back to System the next time the page loads.
 `),
-		"profile/README.md": []byte("# " + name + "\n\nTell people what this forge is for. This file is the landing page introduction.\n"),
+		"profile/README.md": []byte(intro + "\n"),
 		"profile/custom.css": []byte(`/* Custom styles. This file is loaded last: after vole.css, everforest.css, and
  * any profile/themes/<id>.css, so it can override every theme.
  *

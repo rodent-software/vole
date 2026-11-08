@@ -71,7 +71,7 @@ func (w *Web) CreateInstanceRepo(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "the repository store is unavailable")
 		return
 	}
-	m, created, err := instancerepo.Ensure(w.Repos, name, pr.account.Name, pr.account.Name, w.instanceName())
+	m, created, err := instancerepo.Ensure(w.Repos, name, pr.account.Name, pr.account.Name)
 	if err != nil {
 		w.renderAdminTab(rw, r, "configuration", err.Error(), http.StatusBadRequest)
 		return
