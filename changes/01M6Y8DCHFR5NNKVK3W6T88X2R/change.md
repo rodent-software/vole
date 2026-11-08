@@ -1,11 +1,15 @@
 ---
 title: "Unify the web UI's empty states"
-state: open
+state: merged
 author: keenan
 base: main
 head: c7b9094f5cc912efc16e337123d32d51fe99e1d6
 head_ref: web-empty-states
 created: 2026-11-08T18:58:26Z
+merged_base: 6ce635a84ad5d5d0c862d4deb4d46489dc97c677
+merged_head: c7b9094f5cc912efc16e337123d32d51fe99e1d6
+merged_by: keenan
+merged_at: 2026-11-08T19:01:35Z
 ---
 The web UI used two shapes for an empty region: the dashed `.empty-state`
 box on some lists and bare `.muted` paragraphs on others. Some of those
