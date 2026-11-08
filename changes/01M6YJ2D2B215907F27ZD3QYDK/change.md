@@ -3,7 +3,7 @@ title: "Split repository settings into tabs"
 state: open
 author: keenan
 base: main
-head: e189a23e457b6aa01a35a4586586713cdc2d426d
+head: 973fb80906d6a1ec79ecd6b449e2e51e9cfb77d5
 head_ref: settings-tabs
 created: 2026-11-08T21:47:12Z
 ---
