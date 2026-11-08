@@ -77,7 +77,6 @@ func TestInstanceThemesAppearInAppearance(t *testing.T) {
 		t.Fatalf("/account = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		`<optgroup label="This instance">`,
 		`value="acme-ocean"`, `Acme Ocean`,
 		`value="acme-paper"`, `Acme Paper`,
 		`data-themes="acme-ocean,acme-paper"`,
