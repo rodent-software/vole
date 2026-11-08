@@ -2729,10 +2729,32 @@ textarea:focus-visible {
 
 /* ---------- landing page ---------- */
 
-/* The introduction, the repository grid and the merged feed as a rail. The feed
-   has a full page at /activity; here it is a sign the forge is alive, not the
-   subject of the page. The introduction is the instance's own prose, read from
-   the instance repository, so it has no header or editor of its own. */
+/* The identity strip, the introduction, the repository grid and the merged feed
+   as a rail. The feed has a full page at /activity; here it is a sign the forge
+   is alive, not the subject of the page. */
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 0 20px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.hero-main { min-width: 0; }
+.hero h1 {
+  font-size: calc(28.6px * var(--font-scale));
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hero-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* The introduction sits in the repository column, above the list, so it is as
+   wide as the work rather than as wide as the page. */
 .readme-card { margin: 0 0 20px; }
 .readme-body { padding: 18px 20px; }
 .readme-empty {
@@ -2762,8 +2784,6 @@ textarea:focus-visible {
 .section-head .more { font-size: calc(12.65px * var(--font-scale)); color: var(--fg-muted); }
 .section-head .more:hover { color: var(--accent); }
 .section-head .muted { font-size: calc(12.65px * var(--font-scale)); }
-.section-actions { display: flex; align-items: center; gap: 12px; }
-.section-actions .button { font-size: calc(12.65px * var(--font-scale)); padding: 4px 10px; }
 
 .repo-grid {
   display: grid;
@@ -2835,6 +2855,9 @@ textarea:focus-visible {
   .home-main { order: 1; }
 }
 @media (max-width: 720px) {
+  .hero { flex-wrap: wrap; align-items: flex-start; padding-top: 18px; }
+  .hero-actions { width: 100%; }
+  .hero h1 { font-size: calc(24.2px * var(--font-scale)); }
   .repo-grid { grid-template-columns: 1fr; }
 }
 

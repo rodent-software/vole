@@ -1,17 +1,27 @@
 {{define "index"}}
 {{template "header" .}}
+<section class="hero">
+  <div class="hero-main">
+    <h1>{{.InstanceName}}</h1>
+  </div>
+  <div class="hero-actions">
+    {{if and .InstanceAdmin .Cards}}<a class="button" href="/repos/new">{{icon "plus"}}New repository</a>{{end}}
+    {{if not .LoggedIn}}
+    <a class="button secondary" href="/login">{{icon "user"}}Sign in</a>
+    {{if .OpenRegistration}}<a class="button secondary" href="/register">{{icon "user"}}Create an account</a>{{end}}
+    {{end}}
+  </div>
+</section>
 
-{{if not .Query}}{{template "home_readme" .}}{{end}}
+{{if and (not .Cards) (not .Query)}}{{template "home_readme" .}}{{end}}
 
 {{if .Cards}}
 <div class="home-grid">
   <section class="home-main">
+    {{if not .Query}}{{template "home_readme" .}}{{end}}
     <div class="section-head">
       <h2>{{if .Query}}Results{{else}}Repositories{{end}}</h2>
-      <div class="section-actions">
-        {{if .Query}}<a class="more" href="/">clear search</a>{{end}}
-        {{if .InstanceAdmin}}<a class="button secondary" href="/repos/new">{{icon "plus"}}New repository</a>{{end}}
-      </div>
+      {{if .Query}}<a class="more" href="/">clear search</a>{{end}}
     </div>
     <div class="repo-grid">
       {{range .Cards}}{{template "repo_card" .}}{{end}}

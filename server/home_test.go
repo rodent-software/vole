@@ -11,12 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/metadata"
 )
 
 func TestHomeIsALandingPage(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.InstanceName = "Acme Forge"
+	})
 	f.publish(f.repo)
 	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 
@@ -25,6 +28,7 @@ func TestHomeIsALandingPage(t *testing.T) {
 		t.Fatalf("home = %d", code)
 	}
 	for _, want := range []string{
+		`class="hero"`, "<h1>Acme Forge</h1>",
 		`readme-card`, `class="md readme-body"`, "What this forge is for.",
 		"Repositories", `class="repo-card"`, `href="/r/demo"`,
 		"Latest", `href="/activity"`,
@@ -34,11 +38,11 @@ func TestHomeIsALandingPage(t *testing.T) {
 		}
 	}
 	for _, unwanted := range []string{
-		`class="hero"`, `class="readme-head"`, `class="readme-name"`,
+		`class="readme-head"`, `class="readme-name"`,
 		`href="/?edit=1`, `name="intro"`,
 	} {
 		if strings.Contains(body, unwanted) {
-			t.Fatalf("home still has the old page header or editor %q:\n%s", unwanted, body)
+			t.Fatalf("home still has the old introduction header or editor %q:\n%s", unwanted, body)
 		}
 	}
 	if strings.Contains(body, "Recent activity") {
@@ -47,9 +51,25 @@ func TestHomeIsALandingPage(t *testing.T) {
 	if !strings.Contains(body, `<h2>Repositories</h2>`) {
 		t.Fatalf("home has no repository list heading:\n%s", body)
 	}
+	// The introduction belongs to the repository column, not the whole page.
+	main := strings.Index(body, `class="home-main"`)
+	readme := strings.Index(body, "readme-card")
+	rail := strings.Index(body, `class="home-rail"`)
+	if main < 0 || readme < 0 || rail < 0 || main > readme || readme > rail {
+		t.Fatalf("the introduction is not inside the repository column (main=%d readme=%d rail=%d):\n%s", main, readme, rail, body)
+	}
 }
 
-func TestHomePutsNewRepositoryInTheListHeading(t *testing.T) {
+func TestHomeHeadingFallsBackToVole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, body := f.get("/")
+	if !strings.Contains(body, "<h1>Vole</h1>") {
+		t.Fatalf("home has no fallback heading:\n%s", body)
+	}
+}
+
+func TestHomePutsNewRepositoryInTheHero(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	f.publish(f.repo)
@@ -59,11 +79,11 @@ func TestHomePutsNewRepositoryInTheListHeading(t *testing.T) {
 	_, cookie := f.browserSession(t, f.ownerID)
 	_, body := f.browserGet(t, "/", cookie)
 
-	heading := strings.Index(body, `<h2>Repositories</h2>`)
+	hero := strings.Index(body, `class="hero"`)
 	button := strings.Index(body, `href="/repos/new"`)
-	grid := strings.Index(body, `class="repo-grid"`)
-	if heading < 0 || button < 0 || grid < 0 || heading > button || button > grid {
-		t.Fatalf("the New repository action is not in the repository heading (heading=%d button=%d grid=%d):\n%s", heading, button, grid, body)
+	grid := strings.Index(body, `class="home-grid"`)
+	if hero < 0 || button < 0 || grid < 0 || hero > button || button > grid {
+		t.Fatalf("the New repository action is not in the page header (hero=%d button=%d grid=%d):\n%s", hero, button, grid, body)
 	}
 }
 

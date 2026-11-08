@@ -52,6 +52,8 @@ type repoCard struct {
 
 type homeData struct {
 	Page
+	// InstanceName is the landing page heading.
+	InstanceName string
 	// Intro is the rendered, sanitized introduction. Empty means there is no
 	// introduction to show.
 	Intro template.HTML
@@ -94,6 +96,7 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	page.Query = query
 	data := homeData{
 		Page:             page,
+		InstanceName:     w.instanceName(),
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
 	}
 	var snap *instancerepo.Snapshot
