@@ -1,11 +1,15 @@
 ---
 title: "Publish robots.txt and a sitemap for public pages"
-state: open
+state: merged
 author: keenan
 base: main
 head: 80300457bddaf6b90f472a336893ed5dee3c0a48
 head_ref: seo/robots-and-sitemap
 created: 2026-11-08T21:27:41Z
+merged_base: 9db44eab9a6db807fbe379a43da552bf8d4c2d69
+merged_head: 8916b12f7a6c676be715b4274404007796f68ea2
+merged_by: keenan
+merged_at: 2026-11-08T21:29:39Z
 ---
 ## Why
 
