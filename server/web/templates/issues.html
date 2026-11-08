@@ -208,6 +208,44 @@
 </article>
 {{end}}
 
+{{/* A change request that names the issue in its closes list is a reference the
+     issue can show back. The rows are the compact shape the overview and the
+     change sidebar already use, so the reader does not learn a second one. */}}
+{{define "issue_linked_changes"}}
+{{if .LinkedChanges}}
+<section id="issue-changes">
+  <h2>{{icon "git-pull-request"}}Referenced in changes</h2>
+  <div class="side-list">
+    {{range .LinkedChanges}}
+    <a class="side-change" href="/r/{{$.Name}}/changes/{{.ID}}">
+      <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
+      <span class="side-meta"><span class="state {{.State}}">{{.State}}</span>{{who .Author}}{{if not .Created.IsZero}}<span>{{since .Created.Unix}}</span>{{end}}</span>
+    </a>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{/* Commits are the other way a branch mentions an issue. git does the search,
+     so the section shows the same rows the full-width table did, in the side
+     column's compact shape. */}}
+{{define "issue_backlinks"}}
+{{if .Backlinks}}
+<section id="issue-commits">
+  <h2>{{icon "git-commit-horizontal"}}Referenced in commits</h2>
+  <div class="side-list">
+    {{range .Backlinks}}
+    <a class="side-commit" href="/r/{{$.Name}}/commit/{{.SHA}}">
+      <span class="side-subject">{{.Subject}}</span>
+      <span class="side-meta"><span class="sha">{{short .SHA}}</span>{{if .Author}}<span>{{.Author}}</span>{{end}}<span>{{since .When}}</span></span>
+    </a>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
 {{define "issue"}}
 {{template "header" .}}
 {{template "repohead" (nav .Page "issues")}}
@@ -219,29 +257,13 @@
     {{template "issue_description" .}}
 
     {{template "comment_thread" .Thread}}
-
-    {{if .Backlinks}}
-    <h2>{{icon "git-branch"}}Referenced in commits</h2>
-    <div class="panel">
-      <table>
-        <tbody>
-        {{range .Backlinks}}
-        <tr>
-          <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
-          <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
-          <td class="muted">{{.Author}}</td>
-          <td class="muted nowrap">{{since .When}}</td>
-        </tr>
-        {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{end}}
   </div>
 
   <aside class="thread-side">
     {{template "issue_labels" .}}
     {{template "issue_assignees" .}}
+    {{template "issue_linked_changes" .}}
+    {{template "issue_backlinks" .}}
   </aside>
 </div>
 {{template "footer" .}}
