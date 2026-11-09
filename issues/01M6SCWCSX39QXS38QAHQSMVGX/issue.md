@@ -1,6 +1,6 @@
 ---
 title: "P2: Let one runner run several jobs at once"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T21:40:20Z
 labels:
