@@ -249,3 +249,72 @@ func mustID(t *testing.T) string {
 	}
 	return id
 }
+
+// A runner that could not start the job reports where it stopped rather than claiming
+// the attempt ran. That is not a failed attempt: nothing about the commit was tested,
+// so the status is error and a required check must not read it as a verdict.
+func TestASetupFailureIsNotAFailedAttempt(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner")
+
+	rec := recordFor(leased, "runner", 1, now)
+	rec.Steps = nil
+	rec.Failure = FailureSetup
+	rec.FailureMessage = `building image-file "verify" exited 125`
+	ok, err := s.RecordAttempt(leased.ID, "runner", rec, now)
+	if err != nil || !ok {
+		t.Fatalf("RecordAttempt = %v, %v", ok, err)
+	}
+	got, err := s.Get(leased.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusError {
+		t.Fatalf("a job that never started is %q, want %q", got.Status, StatusError)
+	}
+	if got.Failure != FailureSetup || got.FailureMessage != rec.FailureMessage {
+		t.Fatalf("the run does not carry the reason: %+v", got)
+	}
+	// The page reads the attempt, so the same facts have to survive the round trip
+	// through the stored record.
+	stored, err := s.NewestAttempt(leased.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("attempt = %+v, %v", stored, err)
+	}
+	if stored.Failure != FailureSetup || stored.FailureMessage != rec.FailureMessage {
+		t.Fatalf("stored attempt = %+v", stored)
+	}
+	if len(stored.Steps) != 0 {
+		t.Fatalf("a setup failure recorded steps: %+v", stored.Steps)
+	}
+}
+
+// The record is what the server stores, so a shape that contradicts itself is refused
+// before it can be written: a step that ran is not a failure before the first step, and
+// a reason without an origin is a message with nothing to explain.
+func TestASetupFailureHasToBeConsistent(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner")
+
+	withStep := recordFor(leased, "runner", 1, now)
+	withStep.Failure = FailureSetup
+	if _, err := s.RecordAttempt(leased.ID, "runner", withStep, now); err == nil {
+		t.Fatal("a record with a step and a setup failure was accepted")
+	}
+	reasonOnly := recordFor(leased, "runner", 1, now)
+	reasonOnly.FailureMessage = "the image build failed"
+	if _, err := s.RecordAttempt(leased.ID, "runner", reasonOnly, now); err == nil {
+		t.Fatal("a failure message with no origin was accepted")
+	}
+	twoLines := recordFor(leased, "runner", 1, now)
+	twoLines.Steps = nil
+	twoLines.Failure = FailureSetup
+	twoLines.FailureMessage = "the image build failed\nthen the disk filled"
+	if _, err := s.RecordAttempt(leased.ID, "runner", twoLines, now); err == nil {
+		t.Fatal("a two-line failure message was accepted")
+	}
+}

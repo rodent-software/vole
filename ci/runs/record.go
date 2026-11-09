@@ -38,6 +38,16 @@ func (s StepResult) Duration() time.Duration {
 	return s.Finished.Sub(s.Started)
 }
 
+// FailureSetup is a record whose attempt ended before the job's first step ran: the
+// runner could not build the image, prepare the tree, or start the container, or the
+// machine refused the network the job asked for. It is not a verdict about the
+// commit, because nothing in it was tested.
+const FailureSetup = "setup"
+
+// MaxFailureMessage bounds the one line a record keeps for a failure. It is display
+// text beside a status, not a second log.
+const MaxFailureMessage = 300
+
 // Record is one finished attempt: what ran, what came of it, who says so.
 type Record struct {
 	RunID       string
@@ -80,6 +90,14 @@ type Record struct {
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
+	// Failure says where the attempt stopped when no step decided the result.
+	// FailureSetup means it ended before the job's first step, so the record carries
+	// no evidence about the commit. Empty when a step decided the outcome.
+	Failure string
+	// FailureMessage is the runner's own one-line explanation of a Failure, masked the
+	// same way its log is. It is what a run page shows instead of making a reader open
+	// the log to learn that the machine, not the test, was the problem.
+	FailureMessage string
 }
 
 // SecretRef names one secret an attempt ran with, and the version of its value.
@@ -110,6 +128,16 @@ func (r Record) Validate() error {
 		return fmt.Errorf("runs: a record must say when the attempt ended")
 	case r.ImageFile != "" && r.Image == "":
 		return fmt.Errorf("runs: a custom image must name its image")
+	case r.Failure != "" && r.Failure != FailureSetup:
+		return fmt.Errorf("runs: %q is not a failure origin", r.Failure)
+	case r.Failure == "" && r.FailureMessage != "":
+		return fmt.Errorf("runs: a failure message needs a failure origin")
+	case r.Failure == FailureSetup && len(r.Steps) > 0:
+		return fmt.Errorf("runs: an attempt that ran a step cannot have failed before the first")
+	case len(r.FailureMessage) > MaxFailureMessage:
+		return fmt.Errorf("runs: the failure message is longer than %d bytes", MaxFailureMessage)
+	case r.FailureMessage != "" && metadata.ValidText(r.FailureMessage) != nil:
+		return fmt.Errorf("runs: the failure message is not one line of text")
 	}
 	var previousEnd int64
 	for i, step := range r.Steps {
@@ -172,4 +200,14 @@ func StatusOf(exit int) string {
 		return StatusSuccess
 	}
 	return StatusFailed
+}
+
+// StatusOfRecord is what one finished attempt means for its run. A setup failure is
+// StatusError rather than StatusFailed: the job never ran, so the attempt is not
+// evidence against the commit and a required check must not read it as one.
+func StatusOfRecord(r Record) string {
+	if r.Failure != "" {
+		return StatusError
+	}
+	return StatusOf(r.Exit)
 }

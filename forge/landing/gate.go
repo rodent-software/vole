@@ -252,23 +252,8 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 	for _, wf := range required {
 		for _, job := range wf.Jobs {
 			run := results[runs.Key(wf.Path, job.ID)]
-			switch {
-			case run == nil:
-				add(fmt.Sprintf(
-					"%s: job %q has no run for %s — push the branch and let CI run on it "+
-						"(this job filters on [%s]; a commit tested only on other branches has no result here)",
-					wf.Path, job.ID, format.SHA(sha), strings.Join(wf.Branches, " ")), true)
-			case run.Status == runs.StatusFailed:
-				add(fmt.Sprintf(
-					"%s: job %q failed for %s (exit %d)", wf.Path, job.ID, format.SHA(sha), run.ExitCode), false)
-			case run.Status == runs.StatusCanceled:
-				add(fmt.Sprintf(
-					"%s: job %q was canceled for %s", wf.Path, job.ID, format.SHA(sha)), false)
-			case run.Status != runs.StatusSuccess:
-				add(fmt.Sprintf(
-					"%s: job %q is %s for %s; wait for it to finish", wf.Path, job.ID, run.Status, format.SHA(sha)), true)
-			}
-			if run == nil || run.Status != runs.StatusSuccess {
+			if problem, wait, gap := checkGap(wf, job, sha, run); gap {
+				add(problem, wait)
 				continue
 			}
 			// The result has to be attributable to somebody the host allowed, or it
@@ -294,6 +279,47 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 		}
 	}
 	return gaps, len(gaps) > 0 && pending, nil
+}
+
+// checkGap is what one job's newest run means for a landing: why it is not
+// satisfied, and whether that reason is a wait. Success returns no gap, and the
+// caller then asks who reported it, which is the one question a status cannot answer.
+//
+// A setup failure is a wait rather than a refusal: the job never ran, so the commit is
+// not what failed, and a required check must not red it. The run page says which
+// machine stopped it and why, and a rerun is one command away.
+func checkGap(wf *ci.Workflow, job ci.Job, sha string, run *runs.Run) (problem string, wait, gap bool) {
+	switch {
+	case run == nil:
+		return fmt.Sprintf(
+			"%s: job %q has no run for %s — push the branch and let CI run on it "+
+				"(this job filters on [%s]; a commit tested only on other branches has no result here)",
+			wf.Path, job.ID, format.SHA(sha), strings.Join(wf.Branches, " ")), true, true
+	case run.Status == runs.StatusFailed:
+		return fmt.Sprintf("%s: job %q failed for %s (exit %d)",
+			wf.Path, job.ID, format.SHA(sha), run.ExitCode), false, true
+	case run.Status == runs.StatusCanceled:
+		return fmt.Sprintf("%s: job %q was canceled for %s",
+			wf.Path, job.ID, format.SHA(sha)), false, true
+	case run.Status == runs.StatusError:
+		return fmt.Sprintf(
+			"%s: job %q could not run for %s (%s); the job never started, so nothing was "+
+				"tested. Re-run it with `vole run rerun %s` once the machine can build",
+			wf.Path, job.ID, format.SHA(sha), failureReason(run), run.ID), true, true
+	case run.Status != runs.StatusSuccess:
+		return fmt.Sprintf("%s: job %q is %s for %s; wait for it to finish",
+			wf.Path, job.ID, run.Status, format.SHA(sha)), true, true
+	}
+	return "", false, false
+}
+
+// failureReason is the runner's own words for a run that never started, or a
+// sentence saying it left none. It is one line by construction, so it fits a gap.
+func failureReason(run *runs.Run) string {
+	if run.FailureMessage != "" {
+		return run.FailureMessage
+	}
+	return "the runner recorded no reason"
 }
 
 // RunnerSummary renders the allowlist for a message. Admins are named as implicit

@@ -47,6 +47,19 @@ func TestChangeStatusSaysWhereTheChangeIs(t *testing.T) {
 			wantKey: "waiting", wantLabel: "Waiting on CI jobs",
 		},
 		{
+			// A runner that could not start a job is not a verdict about the commit,
+			// so the list must not read as "CI failed" (see issue #246).
+			name: "a job that never started is not a failure", state: "open", required: 1,
+			checks:  changeChecks{Broken: true},
+			wantKey: "waiting", wantLabel: "CI could not run",
+			wantNoteHas: "nothing was tested",
+		},
+		{
+			name: "a real failure still outranks a job that never started", state: "open", required: 1,
+			checks:  changeChecks{Failed: true, Broken: true},
+			wantKey: "failed", wantLabel: "CI failed",
+		},
+		{
 			name: "review after the checks", state: "open", current: 0, required: 2,
 			wantKey: "review", wantLabel: "Waiting for review",
 			wantNoteHas: "0 of 2 required approvals",

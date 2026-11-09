@@ -271,6 +271,9 @@ opening every change:
   allowed by a maintainer yet.
 - **Waiting on CI jobs** — checks for the commit are queued or running.
 - **CI failed** — a check failed; pushing a fix starts a new review.
+- **CI could not run** — a runner could not start a job for this commit, so nothing
+  was tested. The commit is not what failed: rerun the job once the machine can
+  build, and the check takes the new result.
 - **Waiting for review** — fewer current approvals than the base branch requires.
 - **Merge conflict** — the branch no longer merges into its base cleanly.
 - **Ready to merge** — the required approvals are in (or none are required) and
