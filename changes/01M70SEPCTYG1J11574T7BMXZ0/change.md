@@ -1,6 +1,6 @@
 ---
 title: "Probe the container runtime at startup instead of on the first job"
-state: open
+state: merged
 author: keenan
 base: main
 head: f28097af06382d809c64e8ce93e5838e465b58af
@@ -8,6 +8,10 @@ head_ref: runner-runtime-probe
 closes:
   - 01M6Z05PXY0HN6B7Q1XYYH3MQC
 created: 2026-11-09T18:34:43Z
+merged_base: 9704d735dbcce94c67307e0ac4bbef76819768e8
+merged_head: f28097af06382d809c64e8ce93e5838e465b58af
+merged_by: keenan
+merged_at: 2026-11-09T18:39:02Z
 ---
 Closes #247. A runner whose runtime could not create a container came up
 `active`, connected, leased a job, and failed it before a step ran — spending an

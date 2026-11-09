@@ -1,6 +1,6 @@
 ---
 title: "P2: the runner should probe its container runtime at startup instead of failing the first job"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T01:53:40Z
 labels:
