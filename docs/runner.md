@@ -214,12 +214,23 @@ instance or kept on the runner, so each of those channels has a bound:
   protected branch never shares a cache with a contributor branch. The saved
   checkouts jobs clone from are bounded separately; see
   [Saved checkouts](#saved-checkouts).
-- **Container.** `--container-memory`, `--container-cpus` and `--container-pids`
-  pass the runtime's own limits, per container, so `--jobs` multiplies them.
-  `--container-network` is what this machine can offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
+- **Container.** `--container-memory`, `--container-cpus`, `--container-pids` and
+  `--container-tmpfs` are the runtime's own limits, per container, so `--jobs`
+  multiplies them. `--container-pids` (2048) and `--container-tmpfs` (1G) have
+  defaults and cannot be removed: `/tmp` is a tmpfs, so its size is memory, and a job
+  that can fork without a bound is a fork bomb away from taking the machine. Set
+  `--container-memory` — the runtime's default is the whole machine — and see the
+  unit's `MemoryMax` backstop below. `--container-network` is what this machine can
+  offer — `none` (the default) or `bridge` — and a job's own `network:` decides what
   it gets, so a bridge runner can still run a job that asks for none. See
   [Network](#network). The runtime's storage driver, not Vole, is what bounds the
   container's writable layer, so size it on the host.
+- **Disk.** A job's tree is a host directory the runtime cannot quota, so the runner
+  keeps `--disk-reserve` (2G) free under `--dir` and stops a job that takes the
+  filesystem below it while the job is running. It is one `statfs` per second, and the
+  log says what was left and what the reserve is. That is the promise — the runner
+  notices — rather than a hard bound; for one of those, put `--dir` on its own
+  filesystem and size that. The unit's `MemoryMax` is the same idea for RAM.
 
 ## Images and image builds
 

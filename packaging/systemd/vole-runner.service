@@ -38,6 +38,16 @@ TimeoutStopSec=60s
 # service's own cgroup is delegated to it.
 Delegate=yes
 
+# The backstop under the container limits. Each job gets --container-memory, and this
+# bounds the whole runner including every job in flight, for the case where a job gets
+# past its own cgroup: a percentage is of the machine, so the unit does not have to
+# know how big it is. Size --jobs times --container-memory below it, and leave the rest
+# for the kernel and the runtime's own storage. TasksMax is deliberately not set: the
+# container's own --container-pids already applies to everything the runner starts,
+# and a unit-level value would have to track --jobs and --container-pids, failing
+# builds in a way that looks like the workflow's fault when it drifts.
+MemoryMax=90%
+
 # A core dump of this process is a copy of the runner's SSH key, which leases jobs
 # and reports their results.
 LimitCORE=0

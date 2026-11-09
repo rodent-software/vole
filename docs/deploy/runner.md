@@ -24,10 +24,20 @@ VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2
 
 `render.sh runner` also reads `RUNNER_LABEL_NAMES` (default `linux`),
 `RUNNER_NETWORK` (default `bridge`), `RUNNER_RUNTIME` (default `podman`),
-`RUNNER_JOBS` (default `1`, how many jobs run at once), and `RUNNER_HOSTNAME`. Set
-`RUNNER_JOBS` to the number of containers the machine can carry at once; the
-container limits apply to each, and see
-[Runners § Running several jobs at once](../runner.md#running-several-jobs-at-once).
+`RUNNER_JOBS` (default `1`, how many jobs run at once), `RUNNER_HOSTNAME`,
+`RUNNER_MEMORY` (default `4G`, what one job may take from RAM), `RUNNER_PIDS`
+(default `2048`), `RUNNER_TMPFS` (default `1G`, the job's `/tmp`, which is a tmpfs
+and therefore memory), and `RUNNER_DISK_RESERVE` (default `2G`, free space kept under
+`RUNNER_DIR`).
+
+Size the machine for `RUNNER_JOBS` times `RUNNER_MEMORY`, and keep that below the
+unit's `MemoryMax=90%` backstop, which bounds the whole runner if a job gets past its
+own cgroup. `RUNNER_DISK_RESERVE` is what the machine keeps for itself: a job that
+takes the filesystem under `RUNNER_DIR` below it is stopped while it runs, and the
+job's log says so. See
+[Runners § What a job may consume](../runner.md#what-a-job-may-consume) for what each
+limit means, and [Running several jobs at once](../runner.md#running-several-jobs-at-once)
+for `RUNNER_JOBS`.
 The file installs the package, creates an unprivileged
 `ci-runner` account with the subordinate ids rootless Podman needs, generates the
 runner's key, pins the instance's host key once, and enables `vole-runner.service`.
@@ -63,14 +73,15 @@ with each option explained:
 
 ```sh
 sudo tee /etc/vole/runner.env >/dev/null <<'EOF'
-VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --container-runtime podman --container-network bridge --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
+VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --container-runtime podman --container-network bridge --container-memory 4G --container-tmpfs 1G --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now vole-runner
 ```
 
 Add `--jobs N` to that line to run several jobs at once on a machine with room for
-them.
+them, and raise `--container-memory` with it: the memory limit is per job, so a machine
+running two jobs at `4G` needs room for `8G` below the unit's `MemoryMax` backstop.
 
 `systemctl stop vole-runner` stops taking work and lets the jobs in flight finish,
 up to the unit's `TimeoutStopSec` (60 seconds). Raise it in a drop-in if this

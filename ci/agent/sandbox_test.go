@@ -240,3 +240,21 @@ exit 125
 		t.Fatalf("Run = %v, want %q", err, want)
 	}
 }
+
+// The size of the job's /tmp is the operator's, and it reaches the container settings
+// the runner actually uses.
+func TestContainerOptionsCarryTheTmpfsLimit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	box, err := containerOptions(Options{ContainerRuntime: "docker", ContainerTmpfs: "3g"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Tmpfs != "3g" {
+		t.Fatalf("tmpfs = %q, want 3g", box.Tmpfs)
+	}
+}

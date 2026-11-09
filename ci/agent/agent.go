@@ -283,11 +283,21 @@ type Options struct {
 	// keep-id for rootless Podman, which is what makes a bind-mounted job tree
 	// writable by the runner user.
 	ContainerUserns string
-	// ContainerMemory, ContainerCPUs, and ContainerPIDs are optional resource limits
-	// passed to the container runtime. Zero or empty leaves the runtime's default.
+	// ContainerMemory and ContainerCPUs are optional resource limits passed to the
+	// container runtime. Empty leaves the runtime's own behavior.
 	ContainerMemory string
 	ContainerCPUs   string
-	ContainerPIDs   int
+	// ContainerPIDs bounds one container's processes. Zero means the default in
+	// ci/container, not "no limit": a job that can fork without a bound is a fork bomb
+	// away from taking the machine.
+	ContainerPIDs int
+	// ContainerTmpfs is the size of the job's /tmp. Empty means the default; it is a
+	// tmpfs, so this is memory.
+	ContainerTmpfs string
+	// DiskReserve is how much free space the runner insists on keeping under Dir. A
+	// job that takes the filesystem below it is stopped, because a job tree is a host
+	// bind mount with no quota and the machine is shared. Zero disables the check.
+	DiskReserve int64
 
 	// NoCache turns off the per-repository cache that lets a job reuse downloads
 	// and compiled output between runs. A runner without one is slower and has
@@ -505,6 +515,7 @@ func (sl *slot) connect() error {
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
 	sess.network = sl.box.Network
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
+	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
 	sl.sess, sl.who = sess, who
 	return nil
 }
@@ -725,6 +736,11 @@ type runnerSession struct {
 	// network is the network this runner can give, sent with every lease so the server
 	// only hands it a job whose `network:` it can satisfy.
 	network string
+	// diskRoot is the filesystem a job's tree is written to, and diskReserve is how
+	// much of it must stay free. Together they are the only bound on a job tree: it is
+	// a host bind mount, so the runtime cannot quota it.
+	diskRoot    string
+	diskReserve int64
 }
 
 // describe is the one line a runner prints when it starts work, because "why is
@@ -1676,6 +1692,10 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 	}
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	// The disk is checked on its own beat, not the heartbeat's: a build that writes
+	// gigabytes a second must not get a whole lease interval to do it.
+	disk := time.NewTicker(time.Second)
+	defer disk.Stop()
 
 	stop := func() {
 		if onTimeout != nil {
@@ -1703,6 +1723,22 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 		case <-ctx.Done():
 			stop()
 			return 1, false, false
+		case <-disk.C:
+			free, low, err := diskLow(s.diskRoot, s.diskReserve)
+			if err != nil {
+				// One failed check is worth saying once; a stat on a directory that
+				// vanished would otherwise fill the log with the same line.
+				fmt.Fprintf(out, "\ncannot check the runner's free space: %v\n", err)
+				disk.Stop()
+				continue
+			}
+			if low {
+				fmt.Fprintf(out, "\nthe runner has %s free, below its %s reserve; stopping the job "+
+					"so the machine does not fill (--disk-reserve)\n",
+					format.Bytes(free), format.Bytes(s.diskReserve))
+				stop()
+				return 1, false, false
+			}
 		case <-tick.C:
 			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
 			if err != nil || !rep.OK {

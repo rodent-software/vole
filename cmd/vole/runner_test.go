@@ -24,3 +24,19 @@ func TestRunnerRejectsAJobCountBelowOne(t *testing.T) {
 		}
 	}
 }
+
+// The disk reserve is a size or nothing: a typo must be refused where the flag is
+// read, not once a job has been leased and is filling the disk.
+func TestRunnerRejectsADiskReserveThatIsNotASize(t *testing.T) {
+	for _, raw := range []string{"two", "2 gigabytes", "-1"} {
+		_, err := captureStderrErr(t, func() error {
+			return cmdRunner([]string{"--remote", "ssh://git@example.com:2222", "--disk-reserve", raw})
+		})
+		if err == nil {
+			t.Fatalf("--disk-reserve %s was accepted", raw)
+		}
+		if !strings.Contains(err.Error(), "--disk-reserve") {
+			t.Fatalf("--disk-reserve %s: %v does not name the flag", raw, err)
+		}
+	}
+}

@@ -53,7 +53,7 @@ func TestRunArgsAreClosed(t *testing.T) {
 		"--pids-limit 512",
 		"--memory 2g",
 		"--cpus 2",
-		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777,size=1g",
 		"--entrypoint /bin/sh",
 		"golang:1.27@sha256:abc",
 	} {
@@ -256,7 +256,7 @@ func TestServiceRunArgsAreClosed(t *testing.T) {
 		"--userns keep-id",
 		"--network-alias db",
 		"--env POSTGRES_PASSWORD=test",
-		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777,size=1g",
 		"--cap-drop ALL",
 		"--security-opt no-new-privileges",
 		"--network vole-runner1-run1-1-net",
@@ -358,6 +358,58 @@ func TestLastLineSkipsWarningsAndBlankLines(t *testing.T) {
 	for in, want := range cases {
 		if got := lastLine(in); got != want {
 			t.Fatalf("lastLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The resource limits belong to the operator, and the defaults are limits too: a job
+// cannot arrive with no pids bound, and its /tmp is a tmpfs in RAM, so an unsized one
+// is a build that fills the machine without writing to the workspace.
+func TestContainerLimitsAreFiniteWithoutBeingSet(t *testing.T) {
+	fakeRuntime(t, "docker", "#!/bin/sh\nexit 0\n")
+	cfg, err := Validate(Config{Runtime: "docker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PIDs != DefaultPIDs {
+		t.Fatalf("pids = %d, want the default %d", cfg.PIDs, DefaultPIDs)
+	}
+	if cfg.Tmpfs != DefaultTmpfs {
+		t.Fatalf("tmpfs = %q, want the default %q", cfg.Tmpfs, DefaultTmpfs)
+	}
+	args := strings.Join(RunArgs(cfg, Spec{Image: "alpine:3.22", Name: "job"}), " ")
+	for _, want := range []string{
+		"--pids-limit 2048",
+		"--tmpfs /tmp:rw,nosuid,nodev,exec,mode=1777,size=1g",
+	} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("container arguments do not contain %q:\n%s", want, args)
+		}
+	}
+
+	// What the operator sets is what both a job and its services get.
+	cfg, err = Validate(Config{Runtime: "docker", PIDs: 256, Tmpfs: "2g", Memory: "4g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []string{
+		strings.Join(RunArgs(cfg, Spec{Image: "alpine:3.22", Name: "job"}), " "),
+		strings.Join(ServiceRunArgs(cfg, ServiceSpec{Name: "db", Image: "postgres:17"}), " "),
+	} {
+		for _, want := range []string{"--pids-limit 256", "size=2g", "--memory 4g"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("arguments do not contain %q:\n%s", want, got)
+			}
+		}
+	}
+}
+
+// A size with a space or a newline in it would split into two container arguments.
+func TestValidateRefusesATmpfsThatIsNotASize(t *testing.T) {
+	fakeRuntime(t, "docker", "#!/bin/sh\nexit 0\n")
+	for _, raw := range []string{"1g 2g", "1g\nextra", "1g\textra"} {
+		if _, err := Validate(Config{Runtime: "docker", Tmpfs: raw}); err == nil {
+			t.Fatalf("--container-tmpfs %q was accepted", raw)
 		}
 	}
 }
