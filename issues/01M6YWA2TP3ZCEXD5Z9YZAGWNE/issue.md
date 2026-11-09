@@ -1,6 +1,6 @@
 ---
 title: "P2: instance_name does not reach the page chrome; the tab title and brand label stay Vole"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:46:09Z
 labels:

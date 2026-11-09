@@ -1,6 +1,6 @@
 ---
 title: "Name the instance in the tab and the brand link"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3d707ea78961adff55cb7b3cb8a61c5697e726a4
@@ -8,6 +8,10 @@ head_ref: instance-name-in-chrome
 closes:
   - 01M6YWA2TP3ZCEXD5Z9YZAGWNE
 created: 2026-11-09T02:15:31Z
+merged_base: 268b93688db5dd045cf92f61dc0922919b074fc6
+merged_head: 46f8e869197eef09e732f9d7200e9c7d7ab54a71
+merged_by: keenan
+merged_at: 2026-11-09T04:24:20Z
 ---
 `instance_name` reached the home page heading only. Every other page still called
 the instance "Vole" in the tab and in the brand link's accessible name, which is
