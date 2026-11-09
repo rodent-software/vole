@@ -1,6 +1,6 @@
 ---
 title: "P2: Run a restore-from-backup drill and record it"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:09Z
 labels:
