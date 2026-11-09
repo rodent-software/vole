@@ -478,9 +478,9 @@ page can show a step's output without downloading the image build and other step
 Step timing is recorded beside the range.
 
 ```text
-/r/<repo>/runs/<id>/log             # latest attempt
-/r/<repo>/runs/<id>/log?attempt=N   # a particular retry
-/r/<repo>/runs/<id>/log?step=N      # one step inside that attempt
+/<repo>/runs/<id>/log             # latest attempt
+/<repo>/runs/<id>/log?attempt=N   # a particular retry
+/<repo>/runs/<id>/log?step=N      # one step inside that attempt
 ```
 
 If a runner is killed, its attempt has no log. A record written before step
@@ -492,8 +492,8 @@ All runners share one pool. An idle runner waits for work instead of asking
 repeatedly, and Vole gives the next job to the repository with the least work in
 progress. Set `max_jobs_per_repo` when you need a hard limit per repository.
 
-The instance-admin **Admin** page at `/admin?tab=runners` shows who is connected,
-what each runner is building, and how much work is queued. The old `/runners` URL
+The instance-admin **Admin** page at `/-/admin?tab=runners` shows who is connected,
+what each runner is building, and how much work is queued. The old `/-/runners` URL
 redirects there.
 
 How the queue behaves:

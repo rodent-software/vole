@@ -157,7 +157,7 @@ visitors either way.
 | `profile/custom.css` | Instance-wide styles, loaded last |
 | `profile/themes/<id>.css` | One stylesheet per selectable theme |
 | `profile/favicon.svg` | Replaces the favicon links |
-| `assets/` | Served at `/static/custom/assets/`; CSS, images and fonts only |
+| `assets/` | Served at `/-/static/custom/assets/`; CSS, images and fonts only |
 
 Other files are ignored, and assets are limited to CSS, images and fonts: a
 same-origin script is not a theme. `profile/README.md` and every other file are
@@ -422,7 +422,7 @@ another loopback name), and any request carrying `Forwarded`,
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Real-IP` is
 refused. A proxy that rewrites `Host` to `127.0.0.1` therefore gets no session.
 
-Signing out opts the browser out of automatic dev sign-in; visit `/dev/login` to
+Signing out opts the browser out of automatic dev sign-in; visit `/-/dev/login` to
 sign back in. Remove `dev_login` and restart to turn it off entirely.
 
 ## Refused configurations

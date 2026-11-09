@@ -264,7 +264,7 @@ the linked sections explain each in full.
   expiry. A refused client gets `429` with `Retry-After`. Behind a proxy, set
   `git_http_client_ip_header` so the budgets follow the real address. Invite
   tokens live in the URL fragment, so they never reach an access log; links in
-  the old `/invite/<token>` shape are redirected into it. See
+  the old `/-/invite/<token>` shape are redirected into it. See
   [Accounts § Browser sign-in](accounts-and-access.md#browser-sign-in).
 - **Bounded before authentication.** The SSH listener refuses connections past
   `ssh_max_connections` before the handshake and drops a connection that has not

@@ -18,7 +18,7 @@ of the forge's, no inbound ports except 22, and a disk sized for container image
 ```sh
 cd deploy/cloud-init
 FORGE_HOST=forge.example.com \
-VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh runner > runner-user-data.yaml
 ```
 
@@ -109,7 +109,7 @@ make every result count whatever the allowlist said.
 
 ## Check that it works
 
-- The Admin page's **Runners** tab (`/admin?tab=runners`) shows what is connected,
+- The Admin page's **Runners** tab (`/-/admin?tab=runners`) shows what is connected,
   what each runner is building, and how much is queued.
 - Push a commit on a branch with a workflow. The run page shows which runner took
   it and whether the result counts.

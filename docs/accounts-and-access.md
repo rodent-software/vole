@@ -78,8 +78,8 @@ anyone else's.
 
 ## Profiles and the user directory
 
-Account names are public on an instance. `/u` lists everyone who has an account,
-and `/u/<name>` is that person's profile: what they have opened, reviewed and
+Account names are public on an instance. `/-/u` lists everyone who has an account,
+and `/-/u/<name>` is that person's profile: what they have opened, reviewed and
 commented on, and the repositories that work is in. Retiring an account keeps its
 page, marked as no longer active, because every closed issue and merged change
 still refers to the name.
@@ -145,7 +145,7 @@ WebAuthn ceremony without a canonical secure origin.
 
 1. An instance admin creates the account and gives the person its one-time
    enrollment link, or the server has `open_registration = true` and the person
-   creates the account at `/register`.
+   creates the account at `/-/register`.
 2. The person registers a passkey.
 3. The passkey creates a browser session. The session cookie is HttpOnly and
    Secure; Vole stores only its hash.
@@ -165,9 +165,9 @@ one. If the person loses every passkey, an instance admin issues a new link; the
 is no password reset to phish. Retiring an account deletes its sessions
 immediately, and removing a passkey deletes the sessions that passkey created.
 
-The link carries its token in the URL fragment — `https://forge.example.com/invite#<token>`
+The link carries its token in the URL fragment — `https://forge.example.com/-/invite#<token>`
 — so the browser never sends it to the server, a proxy's access log, or the
-referrer of anything the page loads. Links issued in the older `/invite/<token>`
+referrer of anything the page loads. Links issued in the older `/-/invite/<token>`
 shape still work: Vole redirects them into the fragment, and its own logs redact
 the old path.
 
@@ -191,7 +191,7 @@ until an admin removes the passkey; that is the deliberate trade. Synced
 passkeys that always report zero are handled by WebAuthn's own rule and do not
 trigger the refusal.
 
-With `open_registration = true`, `/register` creates a new account and its first
+With `open_registration = true`, `/-/register` creates a new account and its first
 passkey without an instance admin. Set `open_registration_role` to the
 instance-wide role those accounts should have; `contribute` is the usual choice
 for an open-source instance:
@@ -258,7 +258,7 @@ Instance admins also get an **Admin** page in the top navigation. Its tabs cover
 the instance's overview, storage, runners, and effective configuration; an
 Accounts tab that creates a person from an enrollment link or an automation
 account; and the audit log. Existing accounts are managed from the users
-directory at `/u`, which is searchable and paginated: an instance admin gets a
+directory at `/-/u`, which is searchable and paginated: an instance admin gets a
 **Manage** action on each row that opens the account page, where they set its
 instance-wide role (including `admin`), retire it, start a fresh enrollment link,
 and inspect or revoke SSH keys and browser sessions. Repository creation is a

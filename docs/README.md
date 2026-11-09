@@ -54,8 +54,9 @@ Use one word for each concept, in the interface and the guides:
 - **account**: the identity that owns keys, passkeys, sessions, and roles. The CLI
   spells its commands `vole admin account ...`; `vole admin user ...` remains as
   an alias. The database file is `data/users.db`; in prose it is still an account.
-- **repository**: the Git repository and what belongs to it. The CLI uses `repo`
-  and URLs use `/r/<name>`; do not call it a project.
+- **repository**: the Git repository and what belongs to it. The CLI uses `repo`,
+  URLs use `/<name>`, and the forge's own pages live under `/-/`; do not call it a
+  project.
 - **change request**: a proposed branch reviewed before landing. The CLI uses
   `change` and the route is `/changes`.
 - **enrollment link**: the one-time link that lets someone register a passkey and

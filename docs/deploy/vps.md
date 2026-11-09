@@ -24,7 +24,7 @@ HOSTNAME=forge.example.com \
 ADMIN_ACCOUNT=admin \
 ADMIN_EMAIL=you@example.com \
 ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
-VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh > user-data.yaml
 ```
 
@@ -36,7 +36,7 @@ machine. The values are:
 | `HOSTNAME` | The name people will reach the forge on. It becomes `public_url`, and passkeys bind to it, so choose the one you intend to keep |
 | `ADMIN_ACCOUNT` | Name of the first account, made an instance admin. Account names are permanent |
 | `ADMIN_SSH_KEY` | Public key of that account, as in the contents of `~/.ssh/id_ed25519.pub` |
-| `VOLE_PACKAGE_URL` | The `.deb` for the machine's architecture, from [Vole's releases](https://rodent.software/r/vole/releases) |
+| `VOLE_PACKAGE_URL` | The `.deb` for the machine's architecture, from [Vole's releases](https://rodent.software/vole/releases) |
 | `ADMIN_EMAIL` | Contact address for the certificate authority. Optional, but a good idea |
 | `INSTANCE_NAME` | What the landing page calls this forge. Default `Vole` |
 | `TLS_MODE` | `acme` (the default) lets Vole obtain its own certificate. `proxy` leaves TLS to a proxy you run, and serves plain HTTP on loopback |
@@ -63,7 +63,7 @@ produces, done by hand.
 
 ```sh
 # On the machine, as a user with sudo.
-curl -fsSLO https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
+curl -fsSLO https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
 sudo apt install ./vole_0.2.0-1_amd64.deb
 ```
 

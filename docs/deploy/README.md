@@ -24,9 +24,9 @@ nothing to install on your own computer except the shell you already have.
 - **An SSH key.** It becomes the first account, and it is how you push. Any key
   you already use with another forge works.
 - **A package file.** Vole's releases are published on its own instance, at
-  [rodent.software/r/vole/releases](https://rodent.software/r/vole/releases). Open
+  [rodent.software/vole/releases](https://rodent.software/vole/releases). Open
   the release you want and copy the URL of the file for your machine's
-  architecture: `…/r/vole/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
+  architecture: `…/vole/releases/<tag>/artifacts/vole_<version>-1_amd64.deb`, or
   `arm64` instead of `amd64`.
 
 There is no container image. Vole is one process whose state is a directory on

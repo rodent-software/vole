@@ -12,7 +12,7 @@ is not optional here.
 - An SSH key pair. The public half goes in the launch form and in the file; keep
   the private half where you keep keys.
 - The URL of a Vole `.deb` for `amd64`, from
-  [Vole's releases](https://rodent.software/r/vole/releases).
+  [Vole's releases](https://rodent.software/vole/releases).
 
 ## Render the first-boot file
 
@@ -25,7 +25,7 @@ HOSTNAME=forge.example.com \
 ADMIN_ACCOUNT=admin \
 ADMIN_EMAIL=you@example.com \
 ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
-VOLE_PACKAGE_URL=https://rodent.software/r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh > user-data.yaml
 ```
 

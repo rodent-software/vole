@@ -15,7 +15,7 @@ page also carries `SHA256SUMS`; compare it before installing.
 To have a fresh cloud machine install and configure the package for you, use the
 [deployment guides](deploy/README.md). They need the URL of the file above, which
 is how a `.deb` from a release page is named:
-`.../r/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb`, or `arm64` for an
+`.../vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb`, or `arm64` for an
 `arm64` machine.
 
 Both packages depend on `git` and the system SQLite library: `libsqlite3-0` on

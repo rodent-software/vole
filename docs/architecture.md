@@ -116,6 +116,25 @@ Run records are not in Git. A runner sends its result over the authenticated SSH
 channel that leased the job, and the server stores it in `data/runs.db`; a clone or
 backup of a repository does not carry CI history.
 
+## URL layout
+
+A repository owns the root of the URL space. `/<name>` is its summary page,
+`/<name>/issues` and the rest are its tabs, and `/<name>.git` is the Git
+transport a clone uses. There is no owner segment: repository names are unique
+on the instance, so one name is enough.
+
+Every page the forge itself serves is under `/-/`: `/-/admin`, `/-/u/<account>`,
+`/-/activity`, `/-/login`, and so on. A repository name can never begin with `-`,
+so the two spaces cannot collide and no route has to know the repository names.
+The four names the forge keeps at the root are the ones a URL cannot move:
+`static` for assets, and `robots.txt`, `sitemap.xml`, `sitemap-pages.xml` because
+crawlers only look there. Repository creation refuses those names.
+
+`/<name>.git` is recognized before the router, because a wildcard in a route
+fills a whole path segment and cannot match `<name>.git`. Keeping the suffix on
+the transport is what lets the page (`/<name>`, which is also the Go module path)
+and the clone URL share a name.
+
 ## Why these choices
 
 | Choice | Reason |

@@ -106,7 +106,7 @@ Most administrative commands also accept `--config`.
 
 ```sh
 git clone ssh://git@127.0.0.1:2222/demo.git     # read and write, using your key
-git clone http://127.0.0.1:8080/git/demo.git    # read only, no credentials
+git clone http://127.0.0.1:8080/demo.git    # read only, no credentials
 ```
 
 To check which account your key belongs to, and the role it holds on this

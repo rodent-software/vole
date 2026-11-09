@@ -14,7 +14,7 @@ git add .gitattributes art/hero.psd
 git commit -m "add the hero art"
 git push origin main
 
-git clone http://host/git/demo.git    # LFS files come through the same URL
+git clone http://host/demo.git    # LFS files come through the same URL
 ```
 
 Writes use the SSH key you already push with. Reads use the normal HTTP clone URL.
@@ -67,7 +67,7 @@ this, so it works even for a plain `git push` without a client-side hook.
 
 An admin can push past a lock. That override is recorded in `data/audit.log`;
 otherwise a lock held by someone who has left would block the file forever. The
-`/r/<repo>/locks` page shows current locks.
+`/<repo>/locks` page shows current locks.
 
 Locks are not part of a clone. They live beside the account list in
 `data/users.db`, because they are temporary state and should not come back from

@@ -22,14 +22,20 @@ repository with that repository's Git transport:
 $ curl -s 'https://rodent.software/vole?go-get=1'
 <!doctype html>
 ...
-<meta name="go-import" content="rodent.software/vole git https://rodent.software/git/vole.git">
+<meta name="go-import" content="rodent.software/vole git https://rodent.software/vole.git">
 ```
 
 Then `go` clones the repository over the smart-HTTP transport and resolves the
 package from the tag it finds there, exactly as it would for a module on any
-other forge. A package inside the module (`rodent.software/vole/server/web`)
-resolves from the same tag: the go command asks the full path first, and the tag
-it gets names the repository prefix.
+other forge. The transport lives beside the pages: `/<repository>` is the
+repository and `/<repository>.git` is its Git URL, so the tag's clone URL and the
+page a person opens are the same name.
+
+A package inside the module (`rodent.software/vole/server/web`) resolves from the
+same tag: the go command asks the full path first, and the tag it gets names the
+repository prefix. That path is not a page, and it does not need to be — the
+probe is answered before the router, for any path whose first segment names a
+public repository.
 
 Add the repository to a project as usual:
 
@@ -64,10 +70,16 @@ a repository that is public.
 ## Naming
 
 The import path is `<host>/<repository>`, so the repository name is also the last
-element of every import path inside the module. A repository named after a page
-the forge already serves at the top level — `r`, `u`, `admin`, `activity`,
-`login`, `static`, and so on — keeps its pages and its clone URL but cannot claim
-that module path; pick another name if the code is meant to be imported.
+element of every import path inside the module. Every name is available for this
+except the four the forge keeps at the root for reasons a URL cannot avoid:
+`static` (assets), and `robots.txt`, `sitemap.xml`, and `sitemap-pages.xml`
+(crawlers only look for those at the root). The forge's own pages live under
+`/-/`, a prefix no repository name can start with, so `admin`, `login`, `activity`
+and the rest are ordinary repository names.
+
+Because the name is the import path, renaming a repository that other modules
+import breaks them: there is no forwarding layer in front of the forge. Rename
+the pages, or keep the name a published module depends on.
 
 ## Vole's own module
 

@@ -499,7 +499,7 @@ artifacts:
 Artifacts appear on the run page with a download link:
 
 ```sh
-curl -OJ http://host/r/demo/runs/01M5.../artifacts/tool-linux
+curl -OJ http://host/demo/runs/01M5.../artifacts/tool-linux
 sha256sum tool-linux
 ```
 

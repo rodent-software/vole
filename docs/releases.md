@@ -35,12 +35,12 @@ the web refuses the edit. Lightweight tags are never editable.
 
 ## Download source archives
 
-The `/r/<repo>/releases` page lists every tag. A release page shows the notes, the
+The `/<repo>/releases` page lists every tag. A release page shows the notes, the
 commits since the previous release, and two generated downloads:
 
 ```sh
-curl -O  http://host/r/demo/releases/v1.0.0/archive.tar
-curl -OJ http://host/r/demo/releases/v1.0.0/archive.tar.gz
+curl -O  http://host/demo/releases/v1.0.0/archive.tar
+curl -OJ http://host/demo/releases/v1.0.0/archive.tar.gz
 ```
 
 Vole builds the archives from the tagged tree when someone requests them, so they
@@ -57,7 +57,7 @@ them:
 
 ```sh
 vole release attach v1.0.0 dist/vole-linux-amd64 dist/vole-darwin-arm64
-curl -O http://host/r/demo/releases/v1.0.0/artifacts/vole-linux-amd64
+curl -O http://host/demo/releases/v1.0.0/artifacts/vole-linux-amd64
 sha256sum vole-linux-amd64
 ```
 
