@@ -4,9 +4,11 @@ package access
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/rodent-software/vole/core/role"
 )
@@ -355,8 +357,125 @@ func (a *ACL) CanTriage(user string) bool { return a.RoleFor(user).AtLeast(Maint
 // the request's author id.
 func (a *ACL) CanApprove(user string) bool { return a.RoleFor(user).AtLeast(Maintain) }
 
+// ValidateProtectedPattern checks a pattern where an operator writes it, because
+// a pattern IsProtected can never match is worse than none at all: the repository
+// reads as protected while the branch is open. Only the two shapes IsProtected
+// understands are accepted, an exact ref and a ref prefix ending in one "*", and
+// the ref part must be a name Git could actually store. A prefix for a namespace
+// with nothing in it yet is allowed: "refs/heads/release/*" is a legitimate rule
+// for the first release branch.
+//
+// The rule lives here, not in the CLI, so the browser form and any other writer
+// cannot store what the CLI refuses.
+func ValidateProtectedPattern(pattern string) error {
+	if pattern == "" {
+		return errors.New(`a protected pattern cannot be empty: name a ref, as in "refs/heads/main"`)
+	}
+	if pattern != strings.TrimSpace(pattern) || strings.ContainsFunc(pattern, unicode.IsControl) {
+		return fmt.Errorf("protected pattern %q cannot match any ref: it carries whitespace or control characters", pattern)
+	}
+	if !strings.HasPrefix(pattern, "refs/") {
+		if fixed, ok := likelyRef(pattern); ok {
+			return fmt.Errorf("protected pattern %q cannot match any ref: did you mean %q?", pattern, fixed)
+		}
+		return fmt.Errorf(`protected pattern %q cannot match any ref: it must start with "refs/", like "refs/heads/main"`, pattern)
+	}
+	if fixed, ok := likelyRef(pattern); ok {
+		return fmt.Errorf("protected pattern %q cannot match any ref: did you mean %q?", pattern, fixed)
+	}
+	prefix := strings.HasSuffix(pattern, "*")
+	if n := strings.Count(pattern, "*"); n > 1 || (n == 1 && !prefix) {
+		return fmt.Errorf(`protected pattern %q cannot match any ref: the only wildcard understood is one trailing "*", as in "refs/heads/release/*"`, pattern)
+	}
+	base := strings.TrimSuffix(pattern, "*")
+	// "refs/*" is the one base with no name left after the wildcard; it matches
+	// every ref by design and there is nothing further to check.
+	if prefix && base == "refs/" {
+		return nil
+	}
+	// A prefix names the namespace refs live in, so its trailing slash is the
+	// boundary the wildcard stands in for, and the name before it may end in a
+	// dot or ".lock" the way a real ref may not.
+	name := base
+	if prefix {
+		name = strings.TrimSuffix(base, "/")
+	}
+	if reason := refNameProblem(name, !prefix); reason != "" {
+		if !prefix && strings.HasSuffix(base, "/") {
+			return fmt.Errorf("protected pattern %q cannot match any ref: %s; use %q to protect everything beneath it", pattern, reason, base+"*")
+		}
+		return fmt.Errorf("protected pattern %q cannot match any ref: %s", pattern, reason)
+	}
+	// A ref is at least a category and a name (refs/heads/main), so a base that
+	// stops after one slash names a category the repository does not store.
+	if !prefix && strings.Count(base, "/") < 2 {
+		return fmt.Errorf("protected pattern %q names a ref category, not a ref: use %q to protect everything in it", pattern, base+"/*")
+	}
+	return nil
+}
+
+// ValidateProtectedPatterns is ValidateProtectedPattern for a whole list, so a
+// surface that accepts several patterns rejects the first bad one before it
+// writes any of them.
+func ValidateProtectedPatterns(patterns []string) error {
+	for _, p := range patterns {
+		if err := ValidateProtectedPattern(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// likelyRef turns the singular category names Git does not use into the ref the
+// operator probably meant. A one-letter slip is the whole difference between a
+// protected branch and a rule that never fires.
+func likelyRef(pattern string) (string, bool) {
+	for _, fix := range []struct{ wrong, right string }{
+		{"refs/head/", "refs/heads/"},
+		{"refs/tag/", "refs/tags/"},
+		{"heads/", "refs/heads/"},
+		{"tags/", "refs/tags/"},
+	} {
+		if rest, ok := strings.CutPrefix(pattern, fix.wrong); ok {
+			return fix.right + rest, true
+		}
+	}
+	return "", false
+}
+
+// refNameProblem reports why a string cannot be a ref name, using git's own
+// ref-format rules, or "" when it can. exact says the whole string is the ref;
+// without it the string is a prefix a wildcard stands after, so its last element
+// is incomplete and the rules about how a name ends do not apply.
+func refNameProblem(name string, exact bool) string {
+	switch {
+	case strings.Contains(name, "//"):
+		return "a ref never contains an empty path component"
+	case strings.Contains(name, ".."):
+		return `a ref never contains ".."`
+	case strings.Contains(name, "@{"):
+		return `a ref never contains "@{"`
+	case strings.ContainsAny(name, " ~^:?*[\\"):
+		return `a ref never contains a space or one of ~ ^ : ? * [ \`
+	case name == "refs":
+		return `a ref has a category and a name, not "refs" alone`
+	case strings.HasSuffix(name, "/"):
+		return "a ref never ends in a slash"
+	}
+	if exact {
+		switch {
+		case strings.HasSuffix(name, "."):
+			return "a ref never ends in a dot"
+		case strings.HasSuffix(name, ".lock"):
+			return `a ref never ends in ".lock"`
+		}
+	}
+	return ""
+}
+
 // IsProtected reports whether ref matches a protected pattern. Patterns are an
-// exact ref or a trailing "*" prefix such as "refs/heads/release/*".
+// exact ref or a trailing "*" prefix such as "refs/heads/release/*". Every
+// pattern stored through ValidateProtectedPattern is one of the two.
 func (a *ACL) IsProtected(ref string) bool {
 	for _, p := range a.Protected {
 		if strings.HasSuffix(p, "*") {

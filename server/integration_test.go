@@ -3854,6 +3854,60 @@ func TestACLCommandsNameTheFieldTheyChange(t *testing.T) {
 	}
 }
 
+// TestACLProtectRefusesAPatternThatCannotMatch: protection is configured once and
+// assumed afterwards, so a typo in the category must fail at the command rather
+// than leave the branch open behind a line that reads like a correct one.
+func TestACLProtectRefusesAPatternThatCannotMatch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	cfg := f.cfgFile(t)
+	protected := func() string {
+		t.Helper()
+		a, err := mustRepo(t, f).ACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(a.Protected, ",")
+	}
+
+	_, errs, err := f.cli("", "acl", "protect", "add", f.repo, "refs/head/main", "--config", cfg)
+	if err == nil {
+		t.Fatalf("a pattern that cannot match was stored:\n%s", errs)
+	}
+	if !strings.Contains(errs, `refs/heads/main`) {
+		t.Fatalf("the refusal does not name the fix:\n%s", errs)
+	}
+	if got := protected(); got != "" {
+		t.Fatalf("the refusal stored %q", got)
+	}
+
+	// One bad pattern in a list refuses the whole list rather than storing part
+	// of it, which would read as a complete rule set.
+	if _, errs, err := f.cli("", "acl", "protect", "add", f.repo, "refs/heads/main", "refs/heads/ma in", "--config", cfg); err == nil {
+		t.Fatalf("a list with a bad pattern was accepted:\n%s", errs)
+	}
+	if got := protected(); got != "" {
+		t.Fatalf("a refused list stored part of itself: %q", got)
+	}
+	if _, errs, err := f.cli("", "acl", "protect", "set", f.repo, "heads/main", "--config", cfg); err == nil {
+		t.Fatalf("protect set stored a pattern that cannot match:\n%s", errs)
+	}
+
+	for _, pattern := range []string{"refs/heads/main", "refs/heads/release/*"} {
+		if _, errs, err := f.cli("", "acl", "protect", "add", f.repo, pattern, "--config", cfg); err != nil {
+			t.Fatalf("%s: %v\n%s", pattern, err, errs)
+		}
+	}
+	if got, want := protected(), "refs/heads/main,refs/heads/release/*"; got != want {
+		t.Fatalf("protected = %q, want %q", got, want)
+	}
+	out, _, err := f.cli("", "acl", "show", f.repo, "--config", cfg)
+	if err != nil || !strings.Contains(out, "refs/heads/release/*") {
+		t.Fatalf("acl show does not round-trip the pattern:\n%s", out)
+	}
+}
+
 // TestFailingCheckBlocksTheMerge: a green approval does not outvote a red build.
 func TestFailingCheckBlocksTheMerge(t *testing.T) {
 	t.Parallel()
