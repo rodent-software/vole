@@ -1,6 +1,6 @@
 ---
 title: "Refuse a protected-ref pattern that can never match"
-state: open
+state: merged
 author: keenan
 base: main
 head: 93c7cae8ebb7d6d853dca476851e2bd0cbe10079
@@ -8,6 +8,10 @@ head_ref: validate-protected-patterns
 closes:
   - 01M6YWA6FVN5DPSZ4ZBDNDYCHR
 created: 2026-11-09T02:15:40Z
+merged_base: 46f8e869197eef09e732f9d7200e9c7d7ab54a71
+merged_head: 1c363d536c4db55b6394fe50b04988bc07977757
+merged_by: keenan
+merged_at: 2026-11-09T04:24:33Z
 ---
 `acl protect` stored any string it was given. `refs/head/main` (singular `head`)
 read like a protected branch in `acl show` while the hook compared it against

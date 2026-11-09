@@ -1,6 +1,6 @@
 ---
 title: "P1: acl protect stores a pattern that can never match, silently unprotecting the branch"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:46:13Z
 labels:
