@@ -35,6 +35,27 @@ vole runner --remote ssh://git@host:2222 --repos demo --repos docs
 - `--once` leases one job and exits, which is useful for a runner that is
   scheduled per job.
 
+## Before it takes a job
+
+The runtime is probed once at startup: the runner runs `<runtime> info` and refuses
+to serve if it fails, before it connects and before anything is leased. A runtime
+whose binary is installed but which cannot create a container — a missing OCI
+runtime, a run root it cannot write, a storage driver the kernel will not load — is
+the machine's problem, and a runner that took a job in that state would spend an
+attempt and put the machine's failure on a commit that never ran a step.
+
+The message repeats the runtime's own last line:
+
+```
+ vole runner: cannot run a container with podman: Error: default OCI runtime "crun" not found: invalid argument
+```
+
+The probe is one query and pulls no image. It runs once: a runtime that breaks while
+the runner is serving fails the job it was building, and restarting the runner probes
+again. As a system service the unit exits on this error, so `Restart=on-failure`
+retries it and `journalctl -u vole-runner` carries the message. `vole workflow run`
+makes the same check before a local run.
+
 ## Running several jobs at once
 
 A build is usually one step waiting on one thing at a time, so most of a big machine

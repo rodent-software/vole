@@ -340,6 +340,13 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	// The binary being on PATH is not the runtime being able to create a container.
+	// Probe before anything is leased: a machine that cannot run a container is not
+	// a degraded runner, and an attempt spent proving it is a commit blamed for the
+	// machine's problem.
+	if err := container.Probe(ctx, box.Config); err != nil {
+		return err
+	}
 	cleanupJobTrees(cache)
 	cleanupStaleContainers(box)
 	cleanupStaleNetworks(box)

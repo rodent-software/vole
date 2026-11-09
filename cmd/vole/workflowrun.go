@@ -67,6 +67,11 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
+	// The run is about to build and start a container, so find out now whether this
+	// machine can, rather than at the first step with the runtime's exit code.
+	if err := container.Probe(context.Background(), cfg); err != nil {
+		return err
+	}
 	if container.RunsAsRoot(cfg) {
 		fmt.Fprintln(os.Stderr, "note: running as root, so a step can rewrite its own container; "+
 			"run vole as an unprivileged user to have the image's permissions keep it immutable")

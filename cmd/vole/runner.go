@@ -69,6 +69,12 @@ Container execution:
   network, not --container-network.
 
   --container-runtime  docker (default), podman, or nerdctl.
+  The runtime is checked at startup rather than on the first job: the runner runs
+  "<runtime> info" once and refuses to serve when that fails, because a binary on
+  PATH is not a runtime that can create a container. The error is the runtime's own
+  last line, so an unwritable run root or a missing OCI runtime reads as what it is
+  instead of as a repository whose build failed. vole workflow run checks the same
+  way before a local run.
   --container-network  none (default) or bridge: what this machine can give a job.
            A job's own network: decides what it gets, so a bridge runner can still
            run a job that asks for none, and a job that asks for bridge waits for a

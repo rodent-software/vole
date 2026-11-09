@@ -2,7 +2,9 @@ package container
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -294,5 +296,68 @@ func TestTailBufferKeepsTheEnd(t *testing.T) {
 	_, _ = b.Write([]byte("abcdefgh"))
 	if got := string(b.Bytes()); got != "defgh" {
 		t.Fatalf("tail after a long write = %q, want defgh", got)
+	}
+}
+
+// fakeRuntime puts a script on PATH under the runtime's name, so Validate's
+// LookPath and Probe's own invocation see a runtime without one being installed.
+func fakeRuntime(t *testing.T, name, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A runtime on PATH is not a runtime that can make a container. The probe has to
+// run it, and the error has to carry the runtime's own reason: "exited 125" is what
+// made a broken runner look like a repository whose build failed.
+func TestProbeReportsWhatTheRuntimeSaid(t *testing.T) {
+	fakeRuntime(t, "podman", `#!/bin/sh
+[ "$1" = info ] || exit 99
+echo 'level=warning msg="RunRoot is pointing to a path (/run/vole-runner/containers) which is not writable"' >&2
+echo 'Error: default OCI runtime "crun" not found: invalid argument' >&2
+exit 125
+`)
+	cfg, err := Validate(Config{Runtime: "podman"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Probe(context.Background(), cfg)
+	want := `cannot run a container with podman: Error: default OCI runtime "crun" not found: invalid argument`
+	if err == nil || err.Error() != want {
+		t.Fatalf("Probe = %v, want %q", err, want)
+	}
+}
+
+func TestProbeAcceptsARuntimeThatAnswers(t *testing.T) {
+	fakeRuntime(t, "docker", `#!/bin/sh
+[ "$1" = info ] || exit 99
+echo "Server Version: 29.8.1"
+`)
+	cfg, err := Validate(Config{Runtime: "docker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Probe(context.Background(), cfg); err != nil {
+		t.Fatalf("Probe on a working runtime = %v", err)
+	}
+}
+
+// The warning podman prints above the fatal line is not the cause. A runtime that
+// says nothing leaves the exec error, so the message is never empty.
+func TestLastLineSkipsWarningsAndBlankLines(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"one line\n":                            "one line",
+		"warning\n\nError: the real reason\n\n": "Error: the real reason",
+		"":                                      "",
+		"\n \n":                                 "",
+	}
+	for in, want := range cases {
+		if got := lastLine(in); got != want {
+			t.Fatalf("lastLine(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

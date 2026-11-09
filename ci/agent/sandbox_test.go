@@ -214,3 +214,29 @@ esac
 		t.Fatalf("a live runner's network was removed:\n%s", calls)
 	}
 }
+
+// A runtime whose binary is on PATH but which cannot create a container is the
+// machine's problem, not the repository's: the probe runs before the first lease, so
+// no job is taken and none is recorded as a failure of a commit that never ran a
+// step.
+func TestRunRefusesARuntimeThatCannotCreateAContainer(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+echo 'Error: default OCI runtime "crun" not found: invalid argument' >&2
+exit 125
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	err := Run(context.Background(), Options{
+		Remote:           "ssh://git@example.invalid:2222",
+		Dir:              t.TempDir(),
+		ContainerRuntime: "docker",
+	})
+	want := `cannot run a container with docker: Error: default OCI runtime "crun" not found: invalid argument`
+	if err == nil || err.Error() != want {
+		t.Fatalf("Run = %v, want %q", err, want)
+	}
+}

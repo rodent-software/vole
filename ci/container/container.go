@@ -21,6 +21,7 @@
 package container
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -111,6 +112,62 @@ func Validate(cfg Config) (Config, error) {
 		return Config{}, fmt.Errorf("--container-pids must not be negative")
 	}
 	return cfg, nil
+}
+
+// ProbeTimeout bounds the startup probe. It is generous because the first `info`
+// on a machine that has never run a container initializes the runtime's storage;
+// on a runner that has run a job it answers in milliseconds.
+const ProbeTimeout = 60 * time.Second
+
+// Probe proves the runtime can create a container, not just that its binary is on
+// PATH, so a runner that cannot run a job refuses to serve instead of taking one
+// and failing it.
+//
+// A missing OCI runtime, an unwritable run root, a storage driver the kernel will
+// not load, and an unset or missing XDG_RUNTIME_DIR all pass the LookPath check in
+// Validate and none of them can start a container. They are the states that make a
+// runtime exit 125 on the first job, and every one of them makes `info` fail. It is
+// cheap, it pulls no image, and it is the same query whether a job is run here or
+// on a runner.
+//
+// The error names the runtime and repeats its own last word, because "exited 125"
+// is what left an operator reading a job log to find out that the machine, not the
+// repository, was broken.
+func Probe(ctx context.Context, cfg Config) error {
+	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	defer cancel()
+	// Both streams, one buffer: docker reports a daemon it cannot reach on stderr
+	// and podman writes a warning there before the error, while the report on
+	// success goes to stdout and is not read.
+	cmd := exec.CommandContext(ctx, cfg.Runtime, "info")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	reason := lastLine(out.String())
+	if ctx.Err() == context.DeadlineExceeded {
+		reason = fmt.Sprintf("%s info did not finish within %s", cfg.Runtime, ProbeTimeout)
+	}
+	if reason == "" {
+		reason = err.Error()
+	}
+	return fmt.Errorf("cannot run a container with %s: %s", cfg.Runtime, reason)
+}
+
+// lastLine is the runtime's own verdict: podman ends with "Error: default OCI
+// runtime \"crun\" not found" after any number of warnings above it, and docker
+// says one line. The warnings are not the cause, so they are not repeated.
+func lastLine(out string) string {
+	lines := strings.Split(out, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // RunsAsRoot reports whether the task will run as uid 0 in its container. That is
