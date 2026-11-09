@@ -57,5 +57,5 @@ A clean machine following only the documented steps runs a job whose workflow st
 container, with no manual cgroup configuration and no sd-bus warning that changes the
 outcome.
 
-Related: #237 and #238 come before this one; the three together are the difference between
+Related: #237 and #239 come before this one; the three together are the difference between
 the documented runner setup working and a machine that fails at the first job.
