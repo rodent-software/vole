@@ -1,6 +1,6 @@
 ---
 title: "P1: Decide public visibility of the vole repository and scan its history"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T19:54:52Z
 labels:
