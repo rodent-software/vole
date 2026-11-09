@@ -280,6 +280,10 @@ vole runner --remote <ssh-url> [--once] [--jobs <n>] [--dir <path>] [--repos <na
             [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
             [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
             [--cache-size <size>] [--git-cache-size <size>] [--no-cache]
+vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>]
+            [--format <fmt>] [--remote <name|url>]
+vole run show <id> [--remote <name|url>]
+vole run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
 vole run cancel <id> [--remote <name|url>]
 vole run rerun <id> [--remote <name|url>]
 vole workflow check [--dir <path>]
@@ -314,12 +318,30 @@ declare `on.workflow-dispatch`; `--ref` defaults to the default branch, and each
 `--input` is checked against the input's declared type, options, and default. Only
 a maintainer or instance admin may dispatch.
 
-`run cancel` is the CLI counterpart of the cancel button on a run page. It takes the
-26-character id in that page's URL: a queued run is canceled outright, and a running
-one is asked to stop, with its runner stopping at the next heartbeat. `run rerun`
-queues a finished run again with the same pinned job. Only a maintainer or instance
-admin may do either, and `data/audit.log` records the account, the repository, and the
-run (`run.cancel` or `run.rerun`).
+`run list`, `run show` and `run logs` are the CLI half of the runs page and a run's
+log. The queue lives on the instance, so they read it over the key you push with; any
+account that may read the repository may use them. `run list` defaults to the newest
+20 runs and narrows by status, branch or a commit id or prefix. `--format` understands
+`%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`,
+`%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`.
+
+`run show` prints the run's status, commit, trigger, steps with their exit codes and
+durations, each attempt's log size, the published artifacts, and whether the result
+counts as a check. The id is the 26-character one on the run page; `vole change show`
+also lists the head's runs, and the combined result's runs when there is one, so a
+reviewer can copy the failing id without opening the browser.
+
+`run logs` writes the bytes the runner wrote to stdout, with nothing added, so it can
+be redirected or piped. It opens the attempt the run is on, or the newest logged
+attempt once the run has finished; `--attempt` picks a retry and `--step` narrows the
+output to one step's range inside it. A refusal goes to stderr, so a redirect produces
+a log or an empty file.
+
+`run cancel` is the CLI counterpart of the cancel button on a run page. A queued run
+is canceled outright, and a running one is asked to stop, with its runner stopping at
+the next heartbeat. `run rerun` queues a finished run again with the same pinned job.
+Only a maintainer or instance admin may do either, and `data/audit.log` records the
+account, the repository, and the run (`run.cancel` or `run.rerun`).
 
 ## Internal
 

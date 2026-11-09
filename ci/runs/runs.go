@@ -54,6 +54,17 @@ const (
 	CandidateRefRoot = "refs/vole/candidates/"
 )
 
+// ValidStatus reports whether status is one a run row can hold. It is the check a
+// caller uses before it turns a human-supplied filter into a query, so a typo reads
+// as a usage mistake rather than an empty list.
+func ValidStatus(status string) bool {
+	switch status {
+	case StatusQueued, StatusRunning, StatusSuccess, StatusFailed, StatusCanceled, StatusError:
+		return true
+	}
+	return false
+}
+
 type Step struct {
 	Name    string `json:"name"`
 	Run     string `json:"run"`
@@ -1972,6 +1983,60 @@ func (s *Store) HasPending(repo, sha string) (bool, error) {
 func (s *Store) Recent(repo string, limit int) ([]*Run, error) {
 	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs
 		WHERE repo = ? ORDER BY created DESC LIMIT ?`, repo, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SearchFilter narrows a run listing. Empty fields are no filter; SHA is a prefix,
+// which is how a command accepts the abbreviated commit a person copied rather than
+// demanding all forty characters.
+type SearchFilter struct {
+	Status string
+	Branch string
+	SHA    string
+	Limit  int
+}
+
+// Search returns a repository's runs newest first, narrowed by filter. It is the
+// query behind `vole run list`: the same rows the runs page shows, without the
+// pager, because a command that diagnoses one build is not reading page six.
+func (s *Store) Search(repo string, f SearchFilter) ([]*Run, error) {
+	if f.Limit < 1 {
+		return nil, nil
+	}
+	query := `SELECT ` + runColumns + ` FROM runs WHERE repo = ?`
+	args := []any{repo}
+	if f.Status != "" {
+		query += ` AND status = ?`
+		args = append(args, f.Status)
+	}
+	if f.Branch != "" {
+		query += ` AND branch = ?`
+		args = append(args, f.Branch)
+	}
+	if f.SHA != "" {
+		if len(f.SHA) == 40 {
+			query += ` AND sha = ?`
+			args = append(args, f.SHA)
+		} else {
+			query += ` AND sha LIKE ?`
+			args = append(args, f.SHA+"%")
+		}
+	}
+	query += ` ORDER BY created DESC LIMIT ?`
+	args = append(args, f.Limit)
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

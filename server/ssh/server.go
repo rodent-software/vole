@@ -541,6 +541,24 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveChangeStatus(ch, argv, user, remote))
 		return
 	}
+	// Reading the queue is the CLI counterpart of the runs page and a run's log.
+	// The verbs check the repository's read capability and scope a run id to the
+	// repository that owns it, exactly as the pages do.
+	if len(argv) >= 1 && argv[0] == "vole-run-list" {
+		req.Reply(true, nil)
+		exit(ch, s.serveRunList(ch, argv, user))
+		return
+	}
+	if len(argv) >= 1 && argv[0] == "vole-run-show" {
+		req.Reply(true, nil)
+		exit(ch, s.serveRunShow(ch, argv, user))
+		return
+	}
+	if len(argv) >= 1 && argv[0] == "vole-run-log" {
+		req.Reply(true, nil)
+		exit(ch, s.serveRunLog(ch, argv, user))
+		return
+	}
 	// Canceling and rerunning a run are writes to the repository's CI queue, not to a
 	// ref. The verbs are the CLI counterparts of the buttons on the run page, and the
 	// handlers ask the same maintainer capability before they touch the queue.
@@ -625,7 +643,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-cancel, vole-run-rerun and vole-workflow-dispatch are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun and vole-workflow-dispatch are available")
 		return
 	}
 	verb := argv[0]

@@ -590,7 +590,9 @@ is still a failure, and still reds the check, because that one is the code's. A 
 with **Rerun** on its page or `vole run rerun <id>`; that is another attempt of the
 same pinned workflow, image, and secrets, not a new run. A queued or running run
 cannot be rerun. The run page lists each attempt's log, and the log URL takes
-`?attempt=N`.
+`?attempt=N`. From a terminal, `vole run show <id>` prints the result and the
+attempts, and `vole run logs <id>` writes the default attempt's log (or one retry
+with `--attempt`, one step with `--step`).
 
 A run's status is `queued`, `running`, `success`, `failed`, `canceled`, or `error`,
 which the page calls **could not run**. Only the last two are not a verdict about the

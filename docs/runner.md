@@ -515,6 +515,21 @@ Step timing is recorded beside the range.
 /<repo>/runs/<id>/log?step=N      # one step inside that attempt
 ```
 
+The same bytes are one command away from a terminal:
+
+```sh
+vole run logs <id>                       # the default attempt, whole
+vole run logs <id> --attempt 2 --step 1  # step 1 of the second attempt
+vole run show <id>                       # status, steps, attempts, artifacts
+vole run list --state failed --limit 5   # find the run to open
+```
+
+`vole run show` and `vole run list` read the queue; `vole run logs` writes the log to
+stdout and sends a refusal to stderr, so a redirect gets the log or an empty file.
+Reading is the repository's read capability. `vole change show` lists the runs for a
+change's head and for its combined result, which is where the id usually comes from
+when a check is red.
+
 If a runner is killed, its attempt has no log. A record written before step
 timing existed still opens; it simply has no step ranges to show.
 

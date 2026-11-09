@@ -340,6 +340,48 @@ func TestRecentPageAndStatusCounts(t *testing.T) {
 	}
 }
 
+// TestSearchNarrowsWithoutAPage: the CLI asks for a few rows, not a page, and
+// narrows by the two things somebody has when reading a failure: the branch that
+// moved and the commit they are looking at. A short commit is a prefix, not a
+// different value.
+func TestSearchNarrowsWithoutAPage(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	base := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
+	for i, spec := range []struct {
+		branch, sha string
+	}{
+		{"main", "aaaa0000"},
+		{"main", "bbbb0000"},
+		{"release", "cccc0000"},
+	} {
+		r := run("run-"+string(rune('a'+i)), "demo", base.Add(time.Duration(i)*time.Second))
+		r.Branch, r.SHA = spec.branch, spec.sha+strings.Repeat("0", 40-len(spec.sha))
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all, err := s.Search("demo", SearchFilter{Limit: 10})
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all = %v, %v; want three rows", pageIDs(all), err)
+	}
+	main, err := s.Search("demo", SearchFilter{Branch: "main", Limit: 10})
+	if err != nil || len(main) != 2 {
+		t.Fatalf("main = %v, %v; want two rows", pageIDs(main), err)
+	}
+	one, err := s.Search("demo", SearchFilter{SHA: "bbbb", Limit: 10})
+	if err != nil || len(one) != 1 || one[0].SHA != "bbbb0000"+strings.Repeat("0", 32) {
+		t.Fatalf("prefix = %v, %v; want the bbbb commit", pageIDs(one), err)
+	}
+	if rows, err := s.Search("demo", SearchFilter{Limit: 0}); err != nil || len(rows) != 0 {
+		t.Fatalf("zero limit = %v, %v; want no rows", pageIDs(rows), err)
+	}
+	if ValidStatus("fialed") || !ValidStatus(StatusRunning) {
+		t.Fatal("ValidStatus disagrees with the stored statuses")
+	}
+}
+
 func pageIDs(page []*Run) []string {
 	ids := make([]string, len(page))
 	for i, r := range page {

@@ -7,6 +7,7 @@ package ssh
 // be queued again.
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/id"
 )
 
 func TestAHeartbeatCarriesTheStopRequest(t *testing.T) {
@@ -207,5 +209,169 @@ func TestTheCLIWillNotRerunARunningRun(t *testing.T) {
 	}
 	if got.Status != runs.StatusRunning {
 		t.Fatalf("a refused rerun changed the run: %+v", got)
+	}
+}
+
+// A reader may diagnose a failure: list the repository's runs, open one and read the
+// bytes its runner wrote. The log verb is the one command whose stdout is data, so a
+// refusal must arrive on stderr; otherwise a redirect would put an error at the top
+// of a file somebody is about to read.
+func TestTheCLIReadsARunAndItsLog(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, job := h.leaseRun(t, runner, "build")
+
+	logText := "building image\nstep failed: want 1, got 2\n"
+	if _, err := h.logs.Append(h.repoName, run.ID, 1, 0, []byte(logText)); err != nil {
+		t.Fatalf("append log: %v", err)
+	}
+	rec := recordFor(job, h.writerID)
+	rec.Exit = 1
+	rec.LogSize = int64(len(logText))
+	rec.Steps[0].Exit = 1
+	rec.Steps[0].LogOffset = 0
+	rec.Steps[0].LogSize = int64(len(logText))
+	if rep := runner.call(runnerRequest{Op: "finish", Run: job.ID, Record: &rec}); !rep.OK {
+		t.Fatalf("finish: %+v", rep)
+	}
+
+	// The reader's key, not the writer's: looking is the read capability.
+	out, err := runCLI(t, h, h.roKey, "vole-run-list /demo.git - - - 10")
+	if err != nil {
+		t.Fatalf("list: %v: %s", err, out)
+	}
+	for _, want := range []string{run.ID, "failed", ".vole/workflows/ci.yaml", "build", "yes"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("list does not name %q:\n%s", want, out)
+		}
+	}
+
+	out, err = runCLI(t, h, h.roKey, "vole-run-show /demo.git "+run.ID)
+	if err != nil {
+		t.Fatalf("show: %v: %s", err, out)
+	}
+	for _, want := range []string{
+		"id:         " + run.ID,
+		"status:     failed (exit 1)",
+		"steps:",
+		"1. test",
+		"failed",
+		"logs:",
+		"attempt 1",
+		"artifacts:",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("show does not contain %q:\n%s", want, out)
+		}
+	}
+
+	out, err = runCLI(t, h, h.roKey, "vole-run-log /demo.git "+run.ID+" 0 0")
+	if err != nil {
+		t.Fatalf("log: %v: %s", err, out)
+	}
+	if string(out) != logText {
+		t.Fatalf("log = %q, want %q", out, logText)
+	}
+
+	out, err = runCLI(t, h, h.roKey, "vole-run-log /demo.git "+run.ID+" 1 1")
+	if err != nil {
+		t.Fatalf("step log: %v: %s", err, out)
+	}
+	if string(out) != logText {
+		t.Fatalf("step log = %q, want %q", out, logText)
+	}
+
+	// A run id from another repository is not a cross-repository read, even though
+	// the id is valid and the account can read this repository.
+	other, err := id.New(time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRun := run
+	otherRun.ID = other
+	otherRun.Repo = "other"
+	if _, err := h.runs.Enqueue(*otherRun, nil); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runCLI(t, h, h.roKey, "vole-run-show /demo.git "+other)
+	if err == nil {
+		t.Fatalf("a run from another repository was shown: %s", out)
+	}
+	if !strings.Contains(string(out), "no run") {
+		t.Fatalf("refusal = %q, want a miss in this repository", out)
+	}
+}
+
+// A log refusal belongs on stderr, so a redirect gets the log or nothing. The empty
+// stdout is the contract; the exit status is how a script learns to read stderr.
+func TestTheCLIRefusesAMissingLogWithoutWritingStdout(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, job := h.leaseRun(t, runner, "build")
+	if ok, err := h.runs.Finish(run.ID, h.writerID, 0, time.Now().UTC()); err != nil || !ok {
+		t.Fatalf("finish = %t, %v", ok, err)
+	}
+	_ = job
+
+	client := h.dial(t, h.roKey)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout: %v", err)
+	}
+	stderr, err := sess.StderrPipe()
+	if err != nil {
+		t.Fatalf("stderr: %v", err)
+	}
+	if err := sess.Start("vole-run-log /demo.git " + run.ID + " 0 0"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	data, _ := io.ReadAll(stdout)
+	reason, _ := io.ReadAll(stderr)
+	if err := sess.Wait(); err == nil {
+		t.Fatalf("a missing log succeeded")
+	}
+	if len(data) != 0 {
+		t.Fatalf("stdout = %q, want no log bytes", data)
+	}
+	if !strings.Contains(string(reason), "no log") {
+		t.Fatalf("stderr = %q, want the missing-log reason", reason)
+	}
+}
+
+// runCLI runs one verb on a fresh session: an ssh session carries one command, and a
+// second CombinedOutput on the same session is a test bug, not a server refusal.
+func runCLI(t *testing.T, h *harness, keyPath, command string) (string, error) {
+	t.Helper()
+	client := h.dial(t, keyPath)
+	sess, err := client.NewSession()
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput(command)
+	return string(out), err
+}
+
+// The change page's Runs tab names the head's runs. The CLI's `change show` uses the
+// same map so a reviewer can carry an id straight to `run show`; the id is the part
+// that was previously only in the browser.
+func TestChangeStatusNamesTheHeadRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	runner := h.runner(t, h.keyPath)
+	run, _ := h.leaseRun(t, runner, "build")
+	var out strings.Builder
+	writeRunLines(&out, h.runs, h.repoName, run.SHA, "head")
+	for _, want := range []string{"run: " + run.ID, "running", ".vole/workflows/ci.yaml/build", "(head)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("status line does not contain %q:\n%s", want, out.String())
+		}
 	}
 }

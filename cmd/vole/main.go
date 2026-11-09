@@ -83,6 +83,9 @@ Usage:
   vole pages deploy|status|unpublish [--branch <name>]
   vole whoami [--remote <name>] [--role]
   vole runner --remote ssh://git@host:port
+  vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]
+  vole run show <id> [--remote <name|url>]
+  vole run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
   vole run cancel <id> [--remote <name|url>]
   vole run rerun <id> [--remote <name|url>]
   vole workflow check [--dir path]

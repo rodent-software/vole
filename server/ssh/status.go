@@ -7,6 +7,8 @@ package ssh
 
 import (
 	"fmt"
+	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,6 +52,10 @@ func (s *Server) serveChangeStatus(ch xssh.Channel, argv []string, user, remote 
 		fmt.Fprintf(ch, "vole: %v\n", err)
 		return 1
 	}
+	// The runs for the head are the ones a reviewer opens first, and they are true
+	// whether the change is open or already landed. The run id is the whole point:
+	// without it `vole run show` and `vole run logs` have nothing to take.
+	writeRunLines(ch, s.cfg.Runs, name, req.Head, "head")
 	if !req.Open() {
 		fmt.Fprintf(ch, "combined: not needed (%s)\n", req.State)
 		return 0
@@ -87,5 +93,40 @@ func (s *Server) serveChangeStatus(ch xssh.Channel, argv []string, user, remote 
 	} else if len(plan.Gaps) > 0 {
 		fmt.Fprint(ch, "landing: waiting for the combined result\n")
 	}
+	// The combined result is a different commit once the base has moved, so its
+	// runs are not the head's. They are the ones that explain a failed combined
+	// line, and a fast-forward has no separate commit to ask about.
+	if plan.NewTip != "" && plan.NewTip != req.Head {
+		writeRunLines(ch, s.cfg.Runs, name, plan.NewTip, "combined")
+	}
 	return 0
+}
+
+// writeRunLines lists the newest run per job for one commit, in the same order the
+// change page's Runs tab uses. It is display text, not a wire format: the id is what
+// a reader carries to `vole run show`, and the status says whether that is the run to
+// open. A missing queue is not an error here; the rest of the status still answers.
+func writeRunLines(out io.Writer, store *runs.Store, repo, sha, where string) {
+	if store == nil || sha == "" {
+		return
+	}
+	byKey, err := store.ForSHA(repo, sha)
+	if err != nil {
+		return
+	}
+	keys := make([]string, 0, len(byKey))
+	for key := range byKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		r := byKey[key]
+		exit := ""
+		switch r.Status {
+		case runs.StatusSuccess, runs.StatusFailed, runs.StatusCanceled, runs.StatusError:
+			exit = fmt.Sprintf(" exit %d", r.ExitCode)
+		}
+		fmt.Fprintf(out, "run: %s %s %s/%s%s (%s)\n",
+			r.ID, r.Status, r.Workflow, r.Job, exit, where)
+	}
 }

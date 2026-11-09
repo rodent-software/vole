@@ -249,7 +249,10 @@ discussion, approvals and checks. **Files** is the review surface: a tree of the
 changed files beside the selected file's diff, with line comments and their
 composer in place. **Runs** lists the workflow results recorded for the head
 commit, with each run's duration and attempts, and links to the run page, step
-logs and full log.
+logs and full log. `vole change show` prints the same runs as one line each, with the
+26-character id, so a failed check can be opened with `vole run show <id>` and read
+with `vole run logs <id>`. It also lists the combined result's runs when the landing
+needs one, because that commit can fail separately from the head.
 
 Together they show:
 

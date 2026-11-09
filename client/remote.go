@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	voleid "rodent.software/vole/core/id"
 	"rodent.software/vole/core/role"
@@ -362,21 +364,170 @@ func RerunRun(gitDir, remote, runID string) (string, error) {
 	return runVerb(gitDir, remote, runID, "vole-run-rerun")
 }
 
-// runVerb resolves the instance and repository for one run-management verb and runs
-// it. The caller has already decided which verb; this is only the wire.
-func runVerb(gitDir, remote, runID, verb string) (string, error) {
-	runID = strings.ToUpper(strings.TrimSpace(runID))
-	if !voleid.Valid(runID) {
-		return "", fmt.Errorf("%q is not a run id; use the 26-character id from the run page", runID)
-	}
+// RunSummary is one row of `vole run list`. The server answers with the fields in
+// this order, tab-separated; the CLI formats them. Keeping the wire this small means
+// the listing does not grow a second serialization of the queue's row.
+type RunSummary struct {
+	ID     string
+	Status string
+	// Workflow and Job are the stable keys. The titles are pinned with the run, but a
+	// line is a place for the thing a command takes, not a paragraph.
+	Workflow string
+	Job      string
+	Branch   string
+	SHA      string
+	Trigger  string
+	// TriggerTitle is Trigger in the words the web uses ("pushed to main").
+	TriggerTitle string
+	ExitCode     int
+	Attempts     int
+	HasLog       bool
+	Created      time.Time
+}
+
+// listRunFields is the number of tab-separated fields serveRunList writes. A change
+// to one side without the other is a parse error rather than a silently wrong column.
+const listRunFields = 12
+
+// ListRuns asks the instance for the newest runs in this repository. status, branch
+// and sha are filters; an empty string means no filter. The server bounds limit.
+func ListRuns(gitDir, remote, status, branch, sha string, limit int) ([]RunSummary, error) {
 	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return nil, err
+	}
+	if RepoNameFromPath(path) == "" {
+		return nil, fmt.Errorf("%s does not name a repository", remote)
+	}
+	args := []string{"vole-run-list", path,
+		valueOrDash(status), valueOrDash(branch), valueOrDash(sha), strconv.Itoa(limit)}
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = quoteSSHArg(arg)
+	}
+	out, err := RunSSH(host, port, strings.Join(quoted, " "))
+	if err != nil {
+		return nil, err
+	}
+	return parseRunSummaries(out)
+}
+
+// ShowRun asks the instance for one run the way its page would answer. The result is
+// display text, like `vole change show`'s status block: the server owns the words so
+// the CLI and the browser cannot disagree about what a run did.
+func ShowRun(gitDir, remote, runID string) (string, error) {
+	host, port, command, err := runCommand(gitDir, remote, runID, "vole-run-show")
 	if err != nil {
 		return "", err
 	}
-	if RepoNameFromPath(path) == "" {
-		return "", fmt.Errorf("%s does not name a repository", remote)
+	out, err := RunSSH(host, port, command)
+	if err != nil {
+		return "", err
 	}
-	out, err := RunSSH(host, port, verb+" "+quoteSSHArg(path)+" "+quoteSSHArg(runID))
+	return strings.TrimRight(out, "\n"), nil
+}
+
+// StreamRunLog copies one attempt's log to w. attempt 0 means the attempt the run is
+// on (or its newest logged one), and step 0 means the whole attempt. The bytes are
+// written as they arrive, so a large log is not held in memory just to be printed;
+// a refusal arrives on stderr and never at the top of the log.
+func StreamRunLog(gitDir, remote, runID string, attempt, step int, w io.Writer) error {
+	host, port, command, err := runCommand(gitDir, remote, runID, "vole-run-log",
+		strconv.Itoa(attempt), strconv.Itoa(step))
+	if err != nil {
+		return err
+	}
+	cmd := SSHCommand(host, port, command)
+	cmd.Stdout = w
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		reason := strings.TrimSpace(stderr.String())
+		if msg, ok := strings.CutPrefix(reason, "vole:"); ok {
+			return errors.New(strings.TrimSpace(msg))
+		}
+		if reason != "" {
+			return fmt.Errorf("%s: %w: %s", host, err, reason)
+		}
+		return fmt.Errorf("%s: %w", host, err)
+	}
+	return nil
+}
+
+// parseRunSummaries reads the tab-separated rows serveRunList writes. An answer with
+// the wrong width is a protocol mismatch, not an empty listing, because dropping it
+// would make an upgraded server look like a repository with no runs.
+func parseRunSummaries(out string) ([]RunSummary, error) {
+	var list []RunSummary
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != listRunFields {
+			return nil, fmt.Errorf("the instance answered a run list with %d fields, want %d; upgrade the client and server together", len(f), listRunFields)
+		}
+		exitCode, err := strconv.Atoi(f[8])
+		if err != nil {
+			return nil, fmt.Errorf("run %s: exit %q is not a number", f[0], f[8])
+		}
+		attempts, err := strconv.Atoi(f[9])
+		if err != nil {
+			return nil, fmt.Errorf("run %s: attempts %q is not a number", f[0], f[9])
+		}
+		created, err := time.Parse(time.RFC3339, f[11])
+		if err != nil {
+			return nil, fmt.Errorf("run %s: created %q is not a time", f[0], f[11])
+		}
+		list = append(list, RunSummary{
+			ID: f[0], Status: f[1], Workflow: f[2], Job: f[3], Branch: f[4],
+			SHA: f[5], Trigger: f[6], TriggerTitle: f[7], ExitCode: exitCode,
+			Attempts: attempts, HasLog: f[10] == "yes", Created: created,
+		})
+	}
+	return list, nil
+}
+
+// valueOrDash keeps an empty filter in its argument position, so the server can tell
+// "unset" from a value that starts with a dash.
+func valueOrDash(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "-"
+	}
+	return v
+}
+
+// runCommand resolves the instance and repository for a run verb and builds the one
+// command line the server parses. The caller has already decided which verb; this is
+// only the wire.
+func runCommand(gitDir, remote, runID, verb string, extra ...string) (host, port, command string, err error) {
+	runID = strings.ToUpper(strings.TrimSpace(runID))
+	if !voleid.Valid(runID) {
+		return "", "", "", fmt.Errorf("%q is not a run id; use the 26-character id from the run page", runID)
+	}
+	host, port, path, err := SSHTarget(gitDir, remote)
+	if err != nil {
+		return "", "", "", err
+	}
+	if RepoNameFromPath(path) == "" {
+		return "", "", "", fmt.Errorf("%s does not name a repository", remote)
+	}
+	args := append([]string{verb, path, runID}, extra...)
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = quoteSSHArg(arg)
+	}
+	return host, port, strings.Join(quoted, " "), nil
+}
+
+// runVerb resolves the instance and repository for one run-management verb and runs
+// it. The caller has already decided which verb; this is only the wire.
+func runVerb(gitDir, remote, runID, verb string) (string, error) {
+	host, port, command, err := runCommand(gitDir, remote, runID, verb)
+	if err != nil {
+		return "", err
+	}
+	out, err := RunSSH(host, port, command)
 	if err != nil {
 		return "", err
 	}

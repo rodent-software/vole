@@ -18,6 +18,7 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
+	"rodent.software/vole/ci/logs"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
@@ -77,7 +78,8 @@ type harness struct {
 	roKey    string // private key file for the read-only user
 	repoName string
 	runs     *runs.Store // the CI queue the runner verb serves
-	objects  *lfs.Store  // where a run's log and artifacts are checked for
+	logs     *logs.Store // the attempt logs the run verbs serve
+	objects  *lfs.Store  // where a run's artifacts are checked for
 	writerID string      // the account id the writer's key belongs to
 }
 
@@ -147,12 +149,14 @@ func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 	}
 	t.Cleanup(func() { queue.Close() })
 	objects := lfs.New(filepath.Join(dir, "objects"), 1<<20)
+	logStore := logs.New(filepath.Join(dir, "logs"))
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := Config{
 		Identity:    ident,
 		Repos:       rs,
 		Runs:        queue,
+		Logs:        logStore,
 		LFS:         objects,
 		Log:         log,
 		HostKeyPath: filepath.Join(dir, "host_key"),
@@ -175,7 +179,7 @@ func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 	return &harness{
 		t: t, dir: dir, addr: ln.Addr().String(), ident: ident, repos: rs,
 		srv: srv, keyPath: writer, roKey: reader, repoName: "demo",
-		runs: queue, objects: objects, writerID: writerID,
+		runs: queue, logs: logStore, objects: objects, writerID: writerID,
 	}
 }
 
