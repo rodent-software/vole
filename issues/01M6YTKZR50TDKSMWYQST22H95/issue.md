@@ -1,6 +1,6 @@
 ---
 title: "Incorrect SSH host"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:16:37Z
 labels:
