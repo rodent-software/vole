@@ -1,6 +1,6 @@
 ---
 title: "P2: Emit security events in one shape and document the alerts to wire up"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:08Z
 labels:
