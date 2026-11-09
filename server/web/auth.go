@@ -466,9 +466,7 @@ func (w *Web) page(r *http.Request, title string) Page {
 			p.RepoName = name
 			if m, err := w.repo(p.memo, name); err == nil {
 				p.CloneURL = w.cloneURL(r, name)
-				if w.Cfg != nil {
-					p.SSHURL = sshURL(w.Cfg.SSHAddr, name)
-				}
+				p.SSHURL = w.sshURL(name)
 				if p.LoggedIn || (w.Cfg != nil && strings.TrimSpace(w.Cfg.PagesDomain) != "") {
 					if acl, err := m.ACL(); err == nil {
 						if p.LoggedIn {

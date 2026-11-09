@@ -46,7 +46,7 @@ func (w *Web) instanceRepoView(r *http.Request) instanceRepoView {
 		v.Commit, v.Err, v.ErrAt = commit, errMsg, errAt
 	}
 	if w.Cfg != nil && name != "" {
-		v.CloneURL = sshURL(w.Cfg.SSHAddr, name)
+		v.CloneURL = w.sshURL(name)
 	}
 	return v
 }

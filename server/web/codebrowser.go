@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rodent-software/vole/core/git"
+	"github.com/rodent-software/vole/forge/config"
 	"github.com/rodent-software/vole/forge/repo"
 )
 
@@ -424,17 +426,39 @@ func (w *Web) siteURL(r *http.Request, name string) string {
 	return scheme + "://" + name + "." + w.Cfg.PagesDomain
 }
 
-func sshURL(addr, name string) string {
-	host, port, ok := strings.Cut(addr, ":")
-	if !ok {
-		host = addr
+// sshURL is the SSH transport the repository header offers. The host is the
+// instance's configured name, from public_url, when there is one: ssh_addr is
+// the address the SSH listener binds, and a bind address such as 0.0.0.0 is not
+// something a person can connect to. The port always comes from ssh_addr,
+// because that is the port the listener answers on. Without a public_url there
+// is no configured name, so the listener's own address is all there is.
+func (w *Web) sshURL(name string) string {
+	host, port := "", ""
+	if w.Cfg != nil {
+		host, port = splitSSHAddr(w.Cfg.SSHAddr)
+		if u, err := config.ParsePublicURL(w.Cfg.PublicURL); err == nil && u != nil {
+			host = u.Hostname()
+		}
 	}
 	return fmt.Sprintf("ssh://git@%s/%s.git", netJoin(host, port), name)
 }
 
+// splitSSHAddr separates a listen address into the host and the port, tolerating
+// a bare address with no port the way config validation does. An IPv6 host is
+// returned bare; netJoin puts the brackets back.
+func splitSSHAddr(addr string) (host, port string) {
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		return h, p
+	}
+	return addr, ""
+}
+
 func netJoin(host, port string) string {
 	if port == "" || port == "22" {
+		if strings.Contains(host, ":") {
+			return "[" + host + "]"
+		}
 		return host
 	}
-	return host + ":" + port
+	return net.JoinHostPort(host, port)
 }

@@ -52,7 +52,7 @@ vole admin account list
 | `secrets_key` | `<data_dir>/secrets.key` | The file holding the key that seals each repository's secrets. Point it somewhere a backup of `data_dir` does not reach, so a copy of the database is a copy of ciphertext |
 | `http_addr` | `"127.0.0.1:8080"` | Address for the web interface and anonymous Git clone; with `https_addr`, the ACME challenge and redirect address |
 | `https_addr` | empty | Address for automatic HTTPS; setting it enables ACME |
-| `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport |
+| `ssh_addr` | `"127.0.0.1:2222"` | Address for SSH, the authenticated Git transport; its port is also the one the clone link names, while the clone host comes from `public_url` |
 | `ssh_max_connections` | `64` | Simultaneous connections on that listener; past it a connection is closed before the handshake rather than queued |
 | `ssh_max_git_processes` | `16` | Git processes across every SSH connection; past it a command waits a short while, then is told to retry |
 | `ssh_handshake_timeout_seconds` | `20` | How long a connection may take to finish the SSH handshake before it is dropped |
@@ -299,6 +299,12 @@ header, which is a value the browser's request carries and an attacker can choos
 Copying a clone URL out of a page and into a terminal is normal use, so the URL a
 page shows should be the instance's, not the caller's. Set `public_url` on any
 instance other than a loopback preview.
+
+The same host is what the SSH clone link shows, with the port from `ssh_addr`:
+an instance listening on `0.0.0.0:2222` with `public_url =
+"https://forge.example.com"` offers `ssh://git@forge.example.com:2222/demo.git`.
+A bind address is not something a person can connect to, so it is never used as
+the clone host when a name is configured.
 
 Forwarded headers (`X-Forwarded-Proto`, `X-Forwarded-For`) are believed only when
 `git_http_client_ip_header` is set, because that is the instance's statement that

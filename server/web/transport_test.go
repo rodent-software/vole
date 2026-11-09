@@ -13,6 +13,34 @@ import (
 	"github.com/rodent-software/vole/forge/config"
 )
 
+// The SSH link has to name a host a person can connect to. ssh_addr is a bind
+// address, so a configured public_url names the instance and the listener only
+// contributes the port.
+func TestSSHURLUsesTheConfiguredHost(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		addr       string
+		public     string
+		wantPrefix string
+	}{
+		{"wildcard bind, configured name", "0.0.0.0:2222", "https://rodent.software", "ssh://git@rodent.software:2222/"},
+		{"default port is not written", "0.0.0.0:22", "https://forge.example.com", "ssh://git@forge.example.com/"},
+		{"no public_url falls back to the listener", "127.0.0.1:2222", "", "ssh://git@127.0.0.1:2222/"},
+		{"ipv6 listener keeps its brackets", "[::1]:2222", "", "ssh://git@[::1]:2222/"},
+	}
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := &Web{Cfg: &config.Config{SSHAddr: c.addr, PublicURL: c.public}}
+			if got, want := w.sshURL("demo"), c.wantPrefix+"demo.git"; got != want {
+				t.Fatalf("sshURL = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // TestCloneURLPrefersTheConfiguredOrigin: a link the browser hands to a terminal
 // must not be a link an attacker chose with a Host header.
 func TestCloneURLPrefersTheConfiguredOrigin(t *testing.T) {
