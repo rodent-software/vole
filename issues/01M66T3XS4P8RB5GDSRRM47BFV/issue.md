@@ -1,6 +1,6 @@
 ---
 title: "P2: Load the paths that cost the server work: sign-in and uploads"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:04Z
 labels:
