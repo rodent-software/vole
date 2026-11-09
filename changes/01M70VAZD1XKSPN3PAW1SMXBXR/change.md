@@ -1,6 +1,6 @@
 ---
 title: "Do not build a job the combined result already passed for the branch"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5f6163bb4051955a403b998d48f6dfabd3d6939a
@@ -8,6 +8,10 @@ head_ref: landed-run-once
 closes:
   - 01M6Z0MXZNRCEDD6HBKCJE4WCR
 created: 2026-11-09T19:07:39Z
+merged_base: c4ad0d5a1b005759a128f8fcdf9e7f42bf820b05
+merged_head: 5f6163bb4051955a403b998d48f6dfabd3d6939a
+merged_by: keenan
+merged_at: 2026-11-09T19:11:46Z
 ---
 Closes #249. A landing lands the commit the combined result published — same tree,
 same workflow, same job, already run for the base branch. The push that moved the
