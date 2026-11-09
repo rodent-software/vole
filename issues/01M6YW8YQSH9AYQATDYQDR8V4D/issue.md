@@ -1,6 +1,6 @@
 ---
 title: "P1: ci/cache Trim evicts the wrong namespace, so verify's test step fails on a runner"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:45:32Z
 labels:

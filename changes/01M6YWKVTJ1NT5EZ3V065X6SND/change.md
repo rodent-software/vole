@@ -1,6 +1,6 @@
 ---
 title: "Order cache eviction by written files so Trim cannot evict the wrong namespace"
-state: open
+state: merged
 author: keenan
 base: main
 head: e6f0d8b947d985c8615e1172aef06cee8fd3729e
@@ -8,6 +8,10 @@ head_ref: 01M6YW8YQSH9AYQATDYQDR8V4D-trim-order
 closes:
   - 01M6YW8YQSH9AYQATDYQDR8V4D
 created: 2026-11-09T00:51:30Z
+merged_base: 973fb80906d6a1ec79ecd6b449e2e51e9cfb77d5
+merged_head: e6f0d8b947d985c8615e1172aef06cee8fd3729e
+merged_by: keenan
+merged_at: 2026-11-09T01:20:30Z
 ---
 ## What
 
