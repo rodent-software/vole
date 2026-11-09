@@ -47,6 +47,11 @@ const (
 	// MaxAttempts stops one broken job from cycling forever: after this many
 	// leases without a finish, the run is failed rather than requeued.
 	MaxAttempts = 5
+
+	// CandidateRefRoot is the server-only namespace a combined result is published
+	// under. forge/landing owns that ref scheme and imports this package, so the
+	// prefix is repeated here rather than imported from it.
+	CandidateRefRoot = "refs/vole/candidates/"
 )
 
 type Step struct {
@@ -1841,7 +1846,7 @@ func (s *Store) ForSHAs(repo string, shas []string) (map[string]map[string]*Run,
 	}
 	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs
 		WHERE repo = ? AND sha IN (?`+strings.Repeat(",?", len(shas)-1)+`)
-		  AND (ref LIKE 'refs/heads/%' OR ref LIKE 'refs/vole/candidates/%')
+		  AND (ref LIKE 'refs/heads/%' OR ref LIKE '`+CandidateRefRoot+`%')
 		ORDER BY created`, args...)
 	if err != nil {
 		return nil, err
@@ -1861,6 +1866,31 @@ func (s *Store) ForSHAs(repo string, shas []string) (map[string]map[string]*Run,
 		byKey[r.Workflow+"\x00"+r.Job] = r
 	}
 	return out, rows.Err()
+}
+
+// CombinedResultPassed reports whether the combined result for this branch already
+// ran this job for this commit, and passed.
+//
+// A combined result is published under a candidate ref and is the same tree, the same
+// workflow and the same job on the same branch as the run a push would queue. When a
+// landing lands that commit, the push is not new work: the tree already ran for this
+// branch before it landed. The caller decides what to do with the answer; the queue
+// only reports it, because "already tested" is a fact about a commit and not a rule
+// about refs.
+func (s *Store) CombinedResultPassed(repo, branch, sha, workflow, job string) (bool, error) {
+	var found int
+	err := s.db.QueryRow(`SELECT 1 FROM runs
+		WHERE repo = ? AND branch = ? AND sha = ? AND workflow = ? AND job = ?
+		  AND status = ? AND ref LIKE ? LIMIT 1`,
+		repo, branch, sha, workflow, job, StatusSuccess, CandidateRefRoot+"%").
+		Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Key identifies a run within a commit.

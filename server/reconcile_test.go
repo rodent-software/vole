@@ -7,10 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
+	voleid "rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
@@ -277,3 +280,98 @@ func TestReconcileDropsTheCursorOfADeletedBranch(t *testing.T) {
 		t.Fatalf("the cursor for a deleted branch survived: %v", cursors)
 	}
 }
+
+// A combined result is queued as a run for the base branch, and the commit it builds
+// is the commit the landing lands. The push that follows therefore owes nothing: the
+// same tree, workflow and job already ran for this branch. Queueing them again spends
+// the work twice and shows one commit twice in the run list (issue #249).
+func TestALandedCombinedResultIsNotQueuedAgain(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	sha := h.commit(t, "refs/heads/main", testWorkflow)
+	h.queueCombined(t, sha, "build")
+
+	h.s.reconcileRefs()
+
+	list, err := h.runs.Recent("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("queued %d run(s) for the landed commit, want the combined result alone: %+v",
+			len(list), list)
+	}
+	if !strings.HasPrefix(list[0].Ref, runs.CandidateRefRoot) {
+		t.Fatalf("the run for the landed commit is %q, want the combined result that tested it", list[0].Ref)
+	}
+	// Skipping the run must not leave the branch owed forever: the cursor is the note
+	// that this tip was handled.
+	cursors, err := h.runs.Cursors("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors["refs/heads/main"]; got != sha {
+		t.Fatalf("the branch cursor is %q, want %q", got, sha)
+	}
+}
+
+// A combined result never deploys the site, so a job that does is not the same work.
+// The branch still runs it, and that run is what publishes the site for the landing.
+func TestAJobThatDeploysTheSiteStillRunsAfterTheCombinedResult(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	sha := h.commit(t, "refs/heads/main", pagesWorkflow)
+	h.queueCombined(t, sha, "build")
+
+	h.s.reconcileRefs()
+
+	list, err := h.runs.Recent("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var branch *runs.Run
+	for _, r := range list {
+		if r.Ref == "refs/heads/main" {
+			branch = r
+		}
+	}
+	if branch == nil {
+		t.Fatalf("the site was not published by a run on the branch: %+v", list)
+	}
+	if branch.PagesPath != "public" {
+		t.Fatalf("the branch run deploys %q, want public", branch.PagesPath)
+	}
+	if len(list) != 2 {
+		t.Fatalf("queued %d run(s), want the combined result and the site run: %+v", len(list), list)
+	}
+}
+
+// queueCombined writes the run the combined-result reconciler would have written
+// before the landing: the same job, for the base branch, at the commit that is now
+// the tip.
+func (h *reconcileHarness) queueCombined(t *testing.T, sha, job string) {
+	t.Helper()
+	id, err := voleid.New(time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.runs.Enqueue(runs.Run{
+		ID: id, Repo: "demo", Ref: runs.CandidateRefRoot + id + "/aaaa-bbbb",
+		Branch: "main", SHA: sha, Workflow: ".vole/workflows/ci.yaml",
+		WorkflowSHA: "cc", Job: job, Status: runs.StatusSuccess,
+		Created: time.Now().UTC(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pagesWorkflow declares a site, which a combined result is not allowed to deploy.
+const pagesWorkflow = `version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    pages:
+      path: public
+    steps:
+      - run: printf 'ok\n'
+`

@@ -192,6 +192,26 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			if spec.deployPages {
 				site = pagesPath(job)
 			}
+			// A landing lands the combined result's own commit, so this tree, this
+			// workflow and this job are what already ran for this branch before it
+			// landed. Queueing them again spends the work twice and shows one commit
+			// twice in the run list.
+			//
+			// Only a push to the branch itself: a tag is a release build of its own, an
+			// event run is a new occurrence of it, and the candidate's own run is the
+			// one being reused. The exception is a job that deploys the site — a
+			// combined result never deploys — because that run is different work.
+			if spec.push && spec.ref == "refs/heads/"+spec.branch && site == "" {
+				passed, err := s.Runs.CombinedResultPassed(repoName, spec.branch, spec.commit, wf.Path, job.ID)
+				if err != nil {
+					s.Log.Warn("ci: cannot tell whether a combined result already ran a job",
+						"repo", repoName, "job", job.ID, "err", err)
+				} else if passed {
+					s.Log.Info("ci: not queueing a job the combined result already passed",
+						"repo", repoName, "job", job.ID, "sha", spec.commit[:8])
+					continue
+				}
+			}
 			run := runs.Run{
 				Repo:                repoName,
 				Ref:                 spec.ref,

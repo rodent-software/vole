@@ -197,7 +197,13 @@ queued.
 
 The combined result uses the workflow files at the merge, so a workflow change on
 the base applies to the landing. It is a normal run for the base branch, but it does
-not deploy the repository's site. A combined result derived from a contributor
+not deploy the repository's site.
+
+A landing lands that same commit, so the push that moves the branch does not run
+those jobs a second time: the tree, the workflow and the job already ran for this
+branch, and the run list shows the run that tested it once. A job that deploys the
+site is the exception — a combined result never deploys — so that one still runs on
+the branch, because publishing the site is work the combined result did not do. A combined result derived from a contributor
 branch is still untrusted code: it runs only after that exact head was allowed, and
 it uses the contributor's cache namespace.
 
