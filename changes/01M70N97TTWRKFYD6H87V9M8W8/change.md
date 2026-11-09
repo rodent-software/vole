@@ -1,11 +1,15 @@
 ---
 title: "Serve repositories from the root of the URL space"
-state: open
+state: merged
 author: keenan
 base: main
 head: b7396a1155147a13c5595216f204a545e9f74202
 head_ref: root-level-repo-urls
 created: 2026-11-09T17:21:50Z
+merged_base: d37d301fd4881ee37855387377db5a7aed843017
+merged_head: b7396a1155147a13c5595216f204a545e9f74202
+merged_by: keenan
+merged_at: 2026-11-09T17:26:48Z
 ---
 A repository now owns the root of the URL space. `/<name>` is its page,
 `/<name>/issues/12` its tabs, and `/<name>.git` its Git transport, so the URL a
