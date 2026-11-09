@@ -1,6 +1,6 @@
 ---
 title: "Renew the lease at every step boundary"
-state: open
+state: merged
 author: keenan
 base: main
 head: 539d6e6cd19ab148c18467d3b9dc9746f30d87b7
@@ -8,6 +8,10 @@ head_ref: 01M6YYS4T327RVTT31CRRBXDYH-heartbeat
 closes:
   - 01M6YYS4T327RVTT31CRRBXDYH
 created: 2026-11-09T01:42:41Z
+merged_base: e6f0d8b947d985c8615e1172aef06cee8fd3729e
+merged_head: 2c988ecd4db8efc6be34ab06b0ada219e20612e4
+merged_by: keenan
+merged_at: 2026-11-09T02:00:22Z
 ---
 ## What
 

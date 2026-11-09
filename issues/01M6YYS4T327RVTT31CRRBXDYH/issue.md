@@ -1,6 +1,6 @@
 ---
 title: "P1: the runner renews its lease only inside a long step, so an attempt dies between steps"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T01:29:20Z
 labels:
