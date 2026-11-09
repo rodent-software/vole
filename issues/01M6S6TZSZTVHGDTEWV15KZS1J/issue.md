@@ -1,6 +1,6 @@
 ---
 title: "P1: Rehearse and bootstrap the first public release"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T19:54:42Z
 labels:
