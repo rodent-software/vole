@@ -3,7 +3,7 @@ title: "Publish repositories as Go modules and move the module path to rodent.so
 state: open
 author: keenan
 base: main
-head: d6a912e1e620cc904b0821d93d94e39e8994b955
+head: d37d301fd4881ee37855387377db5a7aed843017
 head_ref: rodent-software-module
 closes:
   - 01M6Z09CV6Z6XWR4YPERJ1A1YA
