@@ -145,6 +145,10 @@ func holdNamespace(root, ns string, exclusive, wait bool) (func(), bool, error) 
 // unknown state; a skipped namespace still counts against the cap, so the next pass
 // finds it again.
 //
+// "Written" is a file: see measure. Namespaces that were written at the same
+// instant are ordered by path, so two caches of the same age always go in the same
+// order rather than whichever one a sort happened to move first.
+//
 // Whole namespaces rather than files: a Go module cache with one file missing is
 // worse than no Go module cache, because the failure is a checksum error deep in a
 // build rather than a download.
@@ -171,7 +175,12 @@ func Trim(root string, maxBytes int64) (int64, error) {
 	if total <= maxBytes {
 		return 0, nil
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].newest.Before(all[j].newest) })
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].newest.Equal(all[j].newest) {
+			return all[i].path < all[j].path
+		}
+		return all[i].newest.Before(all[j].newest)
+	})
 
 	var removed int64
 	for _, ns := range all {
@@ -269,7 +278,15 @@ func dirs(p string) []string {
 	return out
 }
 
+// measure returns a namespace's size and when it was last written. Only files
+// count as writes: a directory's mtime moves when a tree is unpacked, so counting
+// it would age a namespace by the act of extracting it rather than by the work it
+// holds — and two namespaces created in the same breath would tie, after which the
+// eviction order was whatever the sort did with equal keys. An empty namespace has
+// no file to date it, so it falls back to its own mtime and can still be aged
+// against the others.
 func measure(dir string) (size int64, newest time.Time) {
+	var created time.Time
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -278,14 +295,21 @@ func measure(dir string) (size int64, newest time.Time) {
 		if err != nil {
 			return nil
 		}
+		if d.IsDir() {
+			if p == dir {
+				created = info.ModTime()
+			}
+			return nil
+		}
+		size += info.Size()
 		if info.ModTime().After(newest) {
 			newest = info.ModTime()
 		}
-		if !d.IsDir() {
-			size += info.Size()
-		}
 		return nil
 	})
+	if newest.IsZero() {
+		newest = created
+	}
 	return size, newest
 }
 

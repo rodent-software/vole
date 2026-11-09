@@ -131,6 +131,98 @@ func TestTrimDropsTheOldestNamespaceWhole(t *testing.T) {
 	}
 }
 
+// A namespace is aged by the work it holds, not by when its tree was unpacked.
+// Directories are created when a cache is extracted, so counting their mtimes let a
+// two-hour-old cache outlive a one-hour-old one. That is the shape of the failure
+// that made this test pass on ext4 and fail on a runner.
+func TestTrimOrdersByContentNotDirectories(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+
+	mk := func(repo, image string, content, dirs time.Time) string {
+		ns := Namespace(root, repo, "direct", image)
+		if err := os.MkdirAll(ns, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(ns, "a")
+		if err := os.WriteFile(p, make([]byte, 1000), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, content, content); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(ns, dirs, dirs); err != nil {
+			t.Fatal(err)
+		}
+		return ns
+	}
+
+	now := time.Now()
+	old := mk("old", "ref-a", now.Add(-2*time.Hour), now)
+	fresh := mk("fresh", "ref-b", now.Add(-time.Hour), now.Add(-time.Hour))
+
+	if removed, err := Trim(root, 1500); err != nil || removed != 1000 {
+		t.Fatalf("trim = %d, %v; want 1000 bytes", removed, err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the older content survived because its directory was touched later: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("the newer content was removed: %v", err)
+	}
+}
+
+// Two namespaces written at the same instant must not be ordered by chance: the same
+// one goes on every pass, so a runner sharing a directory does not evict a different
+// cache depending on which way the sort fell.
+func TestTrimBreaksATieDeterministically(t *testing.T) {
+	t.Parallel()
+	when := time.Now().Add(-time.Hour).Truncate(time.Second)
+	victim := ""
+	for run := 0; run < 20; run++ {
+		root := t.TempDir()
+		var built []string
+		for _, image := range []string{"ref-a", "ref-b"} {
+			ns := Namespace(root, "demo", "direct", image)
+			if err := os.MkdirAll(ns, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p := filepath.Join(ns, "a")
+			if err := os.WriteFile(p, make([]byte, 1000), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{p, ns} {
+				if err := os.Chtimes(path, when, when); err != nil {
+					t.Fatal(err)
+				}
+			}
+			built = append(built, ns)
+		}
+		if removed, err := Trim(root, 1500); err != nil || removed != 1000 {
+			t.Fatalf("run %d: trim = %d, %v; want 1000 bytes", run, removed, err)
+		}
+		gone := ""
+		for _, ns := range built {
+			if _, err := os.Stat(ns); os.IsNotExist(err) {
+				gone = ns
+			}
+		}
+		if gone == "" {
+			t.Fatalf("run %d: nothing was removed", run)
+		}
+		if victim == "" {
+			victim = gone
+			continue
+		}
+		// t.TempDir makes a new root per run, so compare the namespace that went,
+		// not where it was: the same name must be evicted every time.
+		if filepath.Base(gone) != filepath.Base(victim) {
+			t.Fatalf("run %d evicted %s, the first run evicted %s",
+				run, filepath.Base(gone), filepath.Base(victim))
+		}
+	}
+}
+
 // Clear is what --no-cache uses: the directory stays mounted, but nothing survives.
 func TestClearRemovesEverything(t *testing.T) {
 	t.Parallel()
