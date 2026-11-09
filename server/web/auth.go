@@ -424,7 +424,7 @@ func (w *Web) canDiscuss(r *http.Request, acl *access.ACL) bool {
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
-	p := Page{Title: title, Section: pageSection(r.URL.Path), memo: memoOf(r)}
+	p := Page{Title: title, Section: pageSection(r.URL.Path), memo: memoOf(r), InstanceName: w.instanceName()}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
 		p.User = pr.account.Name
