@@ -1,6 +1,6 @@
 ---
 title: "P2: Sign release artifacts and document how to verify them"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:25:55Z
 labels:
