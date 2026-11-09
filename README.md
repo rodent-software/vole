@@ -1,10 +1,15 @@
 # Vole
 
-Vole is a free and open-source forge that lives in your Git repo.
+A free and open-source forge that lives in your Git repo.
 
-- **Small** Git server, CI runner, and web UI in a single binary. 
-- **Fast** Self-host an instance on a cheap VPS in under 5 minutes. 
-- **Resilient** Issues, changes, reviews, and worklows in your local repo.
+- **Small** Git server, CI runner, and web UI in a single binary.
+- **Fast** Self-host an instance on a cheap VPS in under 5 minutes.
+- **Resilient** Issues, changes, reviews, and workflows in your local repo.
+
+## Status
+
+Vole is currently in an early preview state. It is used as the primary forge
+for Rodent Software. Use at your own risk.
 
 ## Documentation
 
