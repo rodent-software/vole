@@ -57,6 +57,21 @@ contents:
   - src: packaging/runner.env
     dst: /etc/vole/runner.env
     type: config|noreplace
+  # Two settings a runner needs that the distributions do not ship: a registry to
+  # resolve a short image name against, and a cgroup manager that works without a
+  # systemd user session. Both are drop-ins, so they merge with what the
+  # distribution has rather than replacing it, and a site can override either with
+  # a higher-numbered file. See docs/deploy/runner.md.
+  - src: packaging/containers/registries.conf
+    dst: /etc/containers/registries.conf.d/50-vole-runner.conf
+    type: config|noreplace
+    file_info:
+      mode: 0644
+  - src: packaging/containers/containers.conf
+    dst: /etc/containers/containers.conf.d/50-vole-runner.conf
+    type: config|noreplace
+    file_info:
+      mode: 0644
   # An operator's edits survive upgrades: rpm gets %config(noreplace), deb gets a
   # conffile. Changing this file is how you set public_url, pages_domain, or a
   # different listen address.

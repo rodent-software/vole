@@ -190,7 +190,10 @@ def check_runner_template(names):
 
     Three files describe one runner by hand: the template writes its arguments,
     the unit reads them, and the package ships the example the operator copies.
-    A name that drifts between them leaves a machine enabled and idle.
+    A name that drifts between them leaves a machine enabled and idle. The same
+    goes for the two runtime drop-ins and the one sandbox setting that lets a
+    rootless runtime map the caller into a container: a machine that loses any of
+    them takes a job and fails it before a step runs.
     """
     bad = 0
     where = "deploy/cloud-init/runner.yaml"
@@ -233,6 +236,31 @@ def check_runner_template(names):
     for needed in ("packaging/systemd/vole-runner.service", "packaging/runner.env"):
         if needed not in package:
             bad |= fail(f"{needed} is not in the package", "packaging/nfpm.yaml")
+
+    # What makes a fresh Debian or Ubuntu machine able to create a container at
+    # all: no unit sandbox that defeats setuid newuidmap, a registry to resolve a
+    # short image name against, and a cgroup manager that needs no user session.
+    # Missing any of them reads on the instance as a repository whose build
+    # failed, so each is checked by name and by the setting it exists for.
+    if "NoNewPrivileges=false" not in unit:
+        bad |= fail("the unit stops rootless runtimes from mapping the caller into a container",
+                    "packaging/systemd/vole-runner.service")
+    dropins = (
+        ("packaging/containers/registries.conf",
+         "/etc/containers/registries.conf.d/50-vole-runner.conf",
+         "unqualified-search-registries"),
+        ("packaging/containers/containers.conf",
+         "/etc/containers/containers.conf.d/50-vole-runner.conf",
+         "cgroup_manager"),
+    )
+    for src, dst, setting in dropins:
+        if not os.path.exists(os.path.join(ROOT, src)):
+            bad |= fail("missing", src)
+            continue
+        if setting not in read(src):
+            bad |= fail(f"does not set {setting}", src)
+        if f"src: {src}" not in package or f"dst: {dst}" not in package:
+            bad |= fail(f"{src} is not installed as {dst}", "packaging/nfpm.yaml")
     return bad
 
 

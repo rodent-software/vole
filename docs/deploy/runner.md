@@ -83,6 +83,36 @@ sudo systemctl edit vole-runner    # [Service] / TimeoutStopSec=30min
 `systemctl status vole-runner` and `journalctl -u vole-runner` are where a runner
 that is not taking work says why.
 
+## What the package configures in the container runtime
+
+A rootless runtime needs two settings the distributions do not agree on, so the
+package installs both as drop-ins. Each merges with the distribution's own file
+instead of replacing it, and both reach the runner's account: system configuration
+is read for rootless users too, so nothing has to be written into a home directory.
+
+| File | What it sets, and why |
+|---|---|
+| `/etc/containers/registries.conf.d/50-vole-runner.conf` | `unqualified-search-registries = ["docker.io"]`. Debian and Ubuntu ship `registries.conf` entirely commented out, so a base image named as a short name has no registry to resolve against and the build fails with `short-name … did not resolve to an alias and no unqualified-search registries are defined`. The digest in `.vole/images` is the pin; this list only says where to ask. |
+| `/etc/containers/containers.conf.d/50-vole-runner.conf` | `[engine] cgroup_manager = "cgroupfs"`. `vole-runner.service` is a system service, so the runner's account has no systemd user manager for podman to ask for a cgroup scope. It falls back to sd-bus, which answers `Interactive authentication required`, and the first `RUN` step of an image build fails. `cgroupfs` writes into the cgroup subtree `Delegate=yes` already gives the service. |
+
+A site that wants a different registry list writes its own drop-in with a higher
+number, such as `99-site.conf`, which is read after these.
+
+The unit also runs with `NoNewPrivileges=false`, alone among the units this package
+installs. Rootless podman, Docker, and nerdctl all map the calling user into the
+container through setuid `newuidmap` and `newgidmap`; under `NoNewPrivileges=true`
+a setuid helper cannot gain privilege, so the mapping fails before a container
+exists (`newuidmap: write to uid_map failed: Operation not permitted`). The
+isolation a job gets is its container, not the unit's sandbox, so the rest of the
+hardening stays.
+
+If you would rather give podman the systemd user manager it prefers, run the
+runner as a user unit instead: `loginctl enable-linger ci-runner`, a unit in
+`ci-runner`'s own `systemctl --user` session, and no `cgroup_manager` setting. That
+session lives at `/run/user/<uid>`, so the unit's `RuntimeDirectory=vole-runner` and
+`XDG_RUNTIME_DIR=/run/vole-runner` have to go with it — the two arrangements cannot
+both be assumed, and this one is not what the shipped unit does.
+
 ## Register the runner, then allow it on a repository
 
 The runner's key is not an admin key. It becomes a bot account, and the

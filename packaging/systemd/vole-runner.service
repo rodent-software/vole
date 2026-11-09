@@ -43,13 +43,20 @@ Delegate=yes
 LimitCORE=0
 LimitNOFILE=65536
 UMask=0027
-NoNewPrivileges=true
 PrivateTmp=true
 
 # Deliberately less sandboxed than vole.service: the isolation a job gets is its
 # container, and the runtime needs user namespaces and a writable home to build
 # one. Nothing here reaches the instance's data, because it is not on this
 # machine.
+#
+# NoNewPrivileges is off for the same reason, and it is the one setting the unit
+# cannot keep. Rootless podman, Docker, and nerdctl all map the calling user into
+# the container through setuid newuidmap and newgidmap, and this setting stops a
+# setuid helper from gaining privilege, so the mapping fails before a container
+# exists: "newuidmap: write to uid_map failed: Operation not permitted". A job's
+# isolation is its container, not this sandbox, so the rest of the hardening stays.
+NoNewPrivileges=false
 
 [Install]
 WantedBy=multi-user.target
