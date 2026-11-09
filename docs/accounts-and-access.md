@@ -149,8 +149,13 @@ WebAuthn ceremony without a canonical secure origin.
 2. The person registers a passkey.
 3. The passkey creates a browser session. The session cookie is HttpOnly and
    Secure; Vole stores only its hash.
-4. From **Account**, the person can register another passkey, add or remove SSH
-   keys, or review their sessions.
+4. From **Account**, the person can register another passkey, rename or remove the
+   ones they have, add or remove SSH keys, or review their sessions. A label is
+   display text only: the credential is what signs in, so renaming one is not a
+   re-registration. Removing a passkey cannot be undone, and the last one is
+   refused while it is the account's only way in — an SSH key counts as a way in
+   for Git, so an account with one loses only its browser sign-in. Otherwise the
+   person would need an admin to invite them back.
 
 The account field opts into WebAuthn conditional UI (`autocomplete="username
 webauthn"`), so a supporting browser can offer a saved passkey while the field is
@@ -163,7 +168,14 @@ account it belongs to.
 A link is single-use and expires. Issuing a new link invalidates the previous
 one. If the person loses every passkey, an instance admin issues a new link; there
 is no password reset to phish. Retiring an account deletes its sessions
-immediately, and removing a passkey deletes the sessions that passkey created.
+immediately, and removing a passkey deletes the sessions that passkey created,
+including the one the removal was made from.
+
+Both writes are audited: `identity.credential-rename` names the passkey and its new
+label, and `identity.credential-remove` names the passkey, with the account as the
+subject. The account page's own record of the write is `web.passkey.rename` and
+`web.passkey.remove`, the same way `web.key.add` and `web.key.remove` sit beside the
+identity actions for SSH keys.
 
 The link carries its token in the URL fragment — `https://forge.example.com/-/invite#<token>`
 — so the browser never sends it to the server, a proxy's access log, or the

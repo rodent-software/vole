@@ -368,6 +368,13 @@ func (s *Store) RemoveCredential(name string, credentialID []byte, actor string)
 		if err != nil {
 			return err
 		}
+		// The sessions table has a cascading foreign key, and this says the same thing
+		// on purpose: a passkey that is gone cannot keep a browser session alive,
+		// including the one the person is using at this moment.
+		if _, err := tx.Exec(`DELETE FROM sessions WHERE credential_id=?`,
+			credentialIDString(credentialID)); err != nil {
+			return fmt.Errorf("identity: end the sessions of a removed passkey: %w", err)
+		}
 		res, err := tx.Exec(`DELETE FROM user_credentials WHERE credential_id=? AND user_name=?`,
 			credentialIDString(credentialID), a.Name)
 		if err != nil {
@@ -382,6 +389,39 @@ func (s *Store) RemoveCredential(name string, credentialID []byte, actor string)
 		}
 		return nil
 	})
+}
+
+// RenameCredential changes the label on one of an account's passkeys. A label is
+// display text, not identity: the credential id is what authenticates, so a rename
+// cannot affect signing in, and an empty label is allowed and means "no label".
+func (s *Store) RenameCredential(name string, credentialID []byte, label, actor string) error {
+	if len(credentialID) == 0 {
+		return ErrCredentialNotFound
+	}
+	label = strings.TrimSpace(label)
+	if err := ValidateCredentialLabel(label); err != nil {
+		return err
+	}
+	return s.mutate("identity.credential-rename", actor, name,
+		credentialIDString(credentialID)+" "+label, func(tx *sql.Tx) error {
+			a, err := findTx(tx, name)
+			if err != nil {
+				return err
+			}
+			res, err := tx.Exec(`UPDATE user_credentials SET label=? WHERE credential_id=? AND user_name=?`,
+				label, credentialIDString(credentialID), a.Name)
+			if err != nil {
+				return fmt.Errorf("identity: rename passkey: %w", err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrCredentialNotFound
+			}
+			return nil
+		})
 }
 
 // ---------- internal ----------

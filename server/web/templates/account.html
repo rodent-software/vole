@@ -80,19 +80,34 @@
 {{if .Credentials}}
 <div class="panel">
   <table>
-    <thead><tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th></tr></thead>
+    <thead><tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr></thead>
     <tbody>
     {{range .Credentials}}
     <tr>
       <td class="sha">{{credid .ID}}</td>
-      <td>{{if .Label}}{{.Label}}{{else}}passkey{{end}}</td>
+      <td>
+        <form method="post" action="/-/account/passkeys/rename" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="credential" value="{{credid .ID}}">
+          <input type="text" name="label" value="{{.Label}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
+          <button class="link" type="submit">rename</button>
+        </form>
+      </td>
       <td class="muted">{{since .Created.Unix}}</td>
       <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+      <td>
+        <form method="post" action="/-/account/passkeys/remove" data-confirm="Remove this passkey? Sessions that signed in with it end now.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="credential" value="{{credid .ID}}">
+          <button class="link" type="submit">remove</button>
+        </form>
+      </td>
     </tr>
     {{end}}
     </tbody>
   </table>
 </div>
+<p class="muted">A label is only what you call a passkey; renaming one does not change what it can do. Removing one ends the sessions that signed in with it. Your last passkey cannot be removed while it is your only way into your account: register another passkey or add an SSH key first.</p>
 {{else}}
 <div class="empty-state"><p>No passkeys yet.</p></div>
 {{end}}

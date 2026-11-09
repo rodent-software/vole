@@ -99,6 +99,8 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /-/account", w.AccountPage)
 	mux.HandleFunc("POST /-/account/keys", w.AddAccountKey)
 	mux.HandleFunc("POST /-/account/keys/remove", w.RemoveAccountKey)
+	mux.HandleFunc("POST /-/account/passkeys/rename", w.RenameAccountPasskey)
+	mux.HandleFunc("POST /-/account/passkeys/remove", w.RemoveAccountPasskey)
 	mux.HandleFunc("POST /-/account/passkeys/begin", w.AddPasskeyBegin)
 	mux.HandleFunc("POST /-/account/passkeys/finish", w.AddPasskeyFinish)
 }
