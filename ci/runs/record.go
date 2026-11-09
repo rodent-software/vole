@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/metadata"
 )
 
 // StepResult is what one step did inside an attempt: when it ran, how long it took,

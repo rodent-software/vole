@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/repo"
 )
 
 // reconcileHarness is the smallest server that can reconcile: the refs and the

@@ -1,4 +1,4 @@
-module github.com/rodent-software/vole
+module rodent.software/vole
 
 go 1.27
 

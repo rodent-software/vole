@@ -12,13 +12,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/landing"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // RequestView renders one change request: what it would land, what changed, and

@@ -21,8 +21,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/index"
 )
 
 const (

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/index"
 )
 
 // profilePage is how many events one page of a profile shows.

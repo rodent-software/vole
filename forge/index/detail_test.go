@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 func TestIndexIssueMatchesGit(t *testing.T) {

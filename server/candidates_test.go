@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/metadata"
 )
 
 func TestNonFastForwardLandingWaitsForTheCombinedResult(t *testing.T) {

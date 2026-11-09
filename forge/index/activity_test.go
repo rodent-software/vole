@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 func TestStateChangesAreIndexedFromCommitSubjects(t *testing.T) {

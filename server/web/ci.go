@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 // AllowContributorCI records a maintainer's decision that the current tip of one

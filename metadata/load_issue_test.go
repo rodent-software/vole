@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func TestLoadIssueAtReadsOnlyTheTarget(t *testing.T) {

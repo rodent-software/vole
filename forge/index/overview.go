@@ -7,7 +7,7 @@ package index
 // and RefreshTags) and read as rows. A repository page then has no reason to
 // walk the tree or the history.
 
-import "github.com/rodent-software/vole/internal/lang"
+import "rodent.software/vole/internal/lang"
 
 type CommitRow struct {
 	SHA     string

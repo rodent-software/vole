@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/id"
+	"rodent.software/vole/core/id"
 )
 
 func store(t *testing.T) *Store {

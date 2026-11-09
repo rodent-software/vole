@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/id"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/id"
 )
 
 func TestNarrowCanOnlySubtract(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/lfs"
 )
 
 // locksFilterAll is "every lock in the repository", one page. A forge has tens of locks;

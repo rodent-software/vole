@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/internal/audit"
 )
 
 // seedAudit replaces the instance's audit log with n records whose detail names

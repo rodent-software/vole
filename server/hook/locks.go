@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
 )
 
 // lockedPathFindings reports a push that would write over a path another account holds.

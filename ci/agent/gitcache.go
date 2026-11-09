@@ -28,7 +28,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/internal/format"
 )
 
 // DefaultGitCacheBytes caps the saved checkouts when a runner's operator says

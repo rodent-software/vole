@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge/identity"
 )
 
 type adminRepoNewView struct {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/config"
 )
 
 func queuedRun(id, repo, job string, created time.Time) runs.Run {

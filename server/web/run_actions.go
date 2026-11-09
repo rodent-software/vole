@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/repo"
 )
 
 func (w *Web) runAction(rw http.ResponseWriter, r *http.Request) (*repo.Meta, *runs.Run, string, bool) {

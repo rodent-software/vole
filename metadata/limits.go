@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/internal/format"
 )
 
 const (

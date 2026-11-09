@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
+	"rodent.software/vole/ci/runs"
 )
 
 // RunLog serves GET /r/<name>/runs/<id>/log.

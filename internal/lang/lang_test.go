@@ -3,7 +3,7 @@ package lang
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func TestTopCountsFilesNotBytes(t *testing.T) {

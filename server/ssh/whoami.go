@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 // serveWhoAmI answers the identity query. Without a repository it is the account

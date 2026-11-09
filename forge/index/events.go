@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // EventRow is one feed event. The renderer turns it into a row: the ids are what

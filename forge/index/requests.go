@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // RequestRow is one indexed request. Comments is a count: the rows themselves

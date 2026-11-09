@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 // The capability rules are the whole authorization story for the browser, so they

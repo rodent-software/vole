@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rodent-software/vole/forge"
+	"rodent.software/vole/forge"
 )
 
 // ---------- index ----------

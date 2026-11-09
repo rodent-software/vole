@@ -25,8 +25,8 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/secret"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/secret"
 )
 
 // maxSecretInput bounds what `set` will read from the client. It is one

@@ -31,7 +31,7 @@ go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
 Or build it directly:
 
 ```sh
-go build -tags libsqlite3,sqlite_fts5 -o vole github.com/rodent-software/vole/cmd/vole
+go build -tags libsqlite3,sqlite_fts5 -o vole rodent.software/vole/cmd/vole
 ```
 
 ## Create an instance

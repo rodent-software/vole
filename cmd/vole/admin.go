@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...

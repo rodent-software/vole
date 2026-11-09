@@ -24,8 +24,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
 )
 
 const (

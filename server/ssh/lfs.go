@@ -7,8 +7,8 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge/access"
 )
 
 // serveLFS runs a git-lfs transfer session: `ssh host git-lfs-transfer <repo>

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 func TestAdminCreatesRepository(t *testing.T) {

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
 )
 
 func TestRoute(t *testing.T) {

@@ -27,7 +27,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/internal/audit"
 )
 
 const (

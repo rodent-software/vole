@@ -46,10 +46,10 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/internal/audit"
-	"github.com/rodent-software/vole/internal/secure"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/secure"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)

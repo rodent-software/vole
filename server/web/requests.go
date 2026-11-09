@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // requestRow is one row of the change list: the indexed request plus the number

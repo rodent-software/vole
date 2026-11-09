@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/session"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/session"
 )
 
 type adminUserView struct {

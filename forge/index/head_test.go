@@ -7,7 +7,7 @@ package index
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func seedHead(t *testing.T, g *git.Repo, files map[string][]byte) string {

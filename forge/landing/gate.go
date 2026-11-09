@@ -14,12 +14,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // Gate is what one check needs to know: which repository, whose turn it is, and

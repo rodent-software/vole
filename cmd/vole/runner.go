@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/rodent-software/vole/ci/agent"
-	jobcache "github.com/rodent-software/vole/ci/cache"
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/ci/agent"
+	jobcache "rodent.software/vole/ci/cache"
+	"rodent.software/vole/client"
 )
 
 func runnerUsage() string {

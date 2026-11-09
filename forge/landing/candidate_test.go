@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 func TestCandidateIsPublishedAndReused(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func TestRefreshHeadStoresRecentCommitsAndLanguages(t *testing.T) {

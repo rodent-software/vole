@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 )
 
 func (f *fixture) adminGet(t *testing.T, path string) (int, string) {

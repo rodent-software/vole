@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/internal/secure"
 	xssh "golang.org/x/crypto/ssh"
+	"rodent.software/vole/internal/secure"
 )
 
 // readUntil is a bounded read of whatever the server says before it hangs up.

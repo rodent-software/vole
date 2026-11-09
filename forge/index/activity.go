@@ -11,8 +11,8 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 // insertStateChanges records the events among a set of metadata commits, which

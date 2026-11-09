@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func seed(t *testing.T, files map[string][]byte) (*git.Repo, string) {

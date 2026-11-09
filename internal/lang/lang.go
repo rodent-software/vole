@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 // For names the language a filename suggests. Unknown types are "Other"; the

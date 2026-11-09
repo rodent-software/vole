@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/client"
 )
 
 func workflowUsage() string {

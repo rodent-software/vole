@@ -14,9 +14,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/internal/lang"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/internal/lang"
 )
 
 // templateFuncs is a method rather than a plain map because two helpers need the

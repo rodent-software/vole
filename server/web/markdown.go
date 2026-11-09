@@ -19,7 +19,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 var (

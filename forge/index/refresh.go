@@ -10,9 +10,9 @@ package index
 import (
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // Ensure refreshes everything a repo derives from its metadata branch: issues,

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
+	"rodent.software/vole/ci"
 )
 
 // fakeImageRuntime puts a `docker` on PATH that answers the two verbs image-file

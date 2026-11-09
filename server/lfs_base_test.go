@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge/config"
 )
 
 func TestLFSObjectBasePrefersTheConfiguredOrigin(t *testing.T) {

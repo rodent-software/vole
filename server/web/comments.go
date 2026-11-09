@@ -18,9 +18,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // commentSnippet is a few lines around an anchored review comment. It comes

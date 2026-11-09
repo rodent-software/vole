@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // Plan is what a landing would do, worked out without moving anything.

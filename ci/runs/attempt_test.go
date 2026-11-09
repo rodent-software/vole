@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	voleid "github.com/rodent-software/vole/core/id"
+	voleid "rodent.software/vole/core/id"
 )
 
 func leasedRun(t *testing.T, s *Store, repo, owner string) *Run {

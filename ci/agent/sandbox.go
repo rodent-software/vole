@@ -27,8 +27,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/ci/container"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/container"
 )
 
 // runnerBox is the validated container settings plus the identity this runner

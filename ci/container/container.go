@@ -34,7 +34,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
+	"rodent.software/vole/ci"
 )
 
 // MaxServiceLogBytes bounds one service's output in an attempt log. A database

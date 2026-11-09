@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/metadata"
 )
 
 // scopedFixture is a repository with a metadata branch containing one issue, a bot

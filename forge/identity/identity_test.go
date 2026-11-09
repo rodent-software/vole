@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/access"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge/access"
 )
 
 func newStore(t *testing.T) *Store {

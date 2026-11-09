@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // watchSpool turns accepted pushes into queued CI runs.

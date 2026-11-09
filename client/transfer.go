@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/internal/format"
 )
 
 // Transfer is one SSH object-transfer session (`git-lfs-transfer`).

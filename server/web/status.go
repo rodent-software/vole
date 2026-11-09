@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rodent-software/vole/forge/pageview"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/internal/storage"
+	"rodent.software/vole/forge/pageview"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/internal/storage"
 )
 
 const statusStatsTTL = 30 * time.Second

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge"
 )
 
 // TestInitInHomeIsFoundWithoutConfig is the reported flow: initialise into

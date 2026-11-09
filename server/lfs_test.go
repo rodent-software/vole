@@ -10,17 +10,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/rodent-software/vole/forge"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rodent.software/vole/forge"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/lfs"
 )
 
 func needGitLFS(t *testing.T) {

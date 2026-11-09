@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 // maxTreeFiles bounds the server-rendered file tree. A repository larger than

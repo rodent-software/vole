@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
 )
 
 // authWeb is a Web with browser sign-in enabled and a real roster, so the

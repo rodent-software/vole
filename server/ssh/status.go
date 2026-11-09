@@ -12,11 +12,11 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/landing"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 func (s *Server) serveChangeStatus(ch xssh.Channel, argv []string, user, remote string) int {

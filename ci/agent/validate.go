@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/forge/repo"
 )
 
 // validateJob reports every reason a leased job must not be run. It is called

@@ -11,8 +11,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
 )
 
 // DefaultDescription is what the repository list shows before an admin edits

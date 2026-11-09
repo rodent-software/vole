@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/index"
 )
 
 // activityEventFromRow maps one indexed event to the event a template renders.

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/metadata"
 )
 
 const requestHead = "0123456789abcdef0123456789abcdef01234567"

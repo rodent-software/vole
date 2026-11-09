@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/metadata"
 )
 
 func TestHomeIsALandingPage(t *testing.T) {

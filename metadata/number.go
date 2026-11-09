@@ -26,7 +26,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 // Kinds of numbered entity. A number is ambiguous without one, because issues

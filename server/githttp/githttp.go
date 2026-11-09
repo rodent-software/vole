@@ -32,8 +32,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
 )
 
 const (

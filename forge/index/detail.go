@@ -14,7 +14,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 // Issue returns one issue with its comments. The comments are in creation order,

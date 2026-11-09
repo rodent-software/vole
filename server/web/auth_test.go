@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge/config"
 )
 
 func TestNewAuthRequiresHTTPS(t *testing.T) {

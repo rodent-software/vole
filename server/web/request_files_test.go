@@ -3,8 +3,8 @@ package web
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 func findTreeNode(nodes []*treeNode, path string) *treeNode {

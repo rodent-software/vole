@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/rodent-software/vole/server"
+	"rodent.software/vole/server"
 )
 
 // TestFreshInstanceCreatesNoReadableSecrets is the acceptance criterion for a

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 // limitsRepo is a bare repository with an empty metadata branch.

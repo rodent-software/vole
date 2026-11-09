@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // ResolveRequestCommentID resolves a typed comment id against one request's

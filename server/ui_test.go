@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge/config"
 )
 
 func TestUnknownPathIsAVolePage(t *testing.T) {

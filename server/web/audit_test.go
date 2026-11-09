@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge/config"
 )
 
 // auditWeb returns a Web whose only wired parts are the ones the audit log

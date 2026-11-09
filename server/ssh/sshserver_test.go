@@ -18,11 +18,11 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/repo"
 )
 
 var binPath string
@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 	}
 	binPath = filepath.Join(dir, "vole")
 	args := append([]string{"build"}, binaryBuildArgs()...)
-	args = append(args, "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	args = append(args, "-o", binPath, "rodent.software/vole/cmd/vole")
 	build := exec.Command("go", args...)
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {

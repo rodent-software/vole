@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge/config"
 )
 
 func TestInitOpenAndRepoLifecycle(t *testing.T) {

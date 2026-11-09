@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 // releaseCLI creates the one thing a release is: an annotated tag.

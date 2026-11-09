@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	jobcache "github.com/rodent-software/vole/ci/cache"
+	jobcache "rodent.software/vole/ci/cache"
 )
 
 // A cache is shared mutable state, so which namespace a job gets is a policy

@@ -12,12 +12,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/internal/lang"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/internal/lang"
 )
 
 // maxReadmeBytes is the largest README rendered on the overview. A file past it

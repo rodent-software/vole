@@ -25,16 +25,16 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
-	"github.com/rodent-software/vole/server"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
+	"rodent.software/vole/server"
 )
 
 // binPath is the binary under test, built once by TestMain. It is read by every test
@@ -174,7 +174,7 @@ func TestMain(m *testing.M) {
 	}
 	binPath = filepath.Join(dir, "vole")
 	args := append([]string{"build"}, binaryBuildArgs()...)
-	args = append(args, "-o", binPath, "github.com/rodent-software/vole/cmd/vole")
+	args = append(args, "-o", binPath, "rodent.software/vole/cmd/vole")
 	build := exec.Command("go", args...)
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {

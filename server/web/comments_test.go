@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 // The thread is derived from data a push can write, so the shapes that matter are

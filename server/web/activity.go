@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // activityPage is how many events one page of the repository feed shows. The

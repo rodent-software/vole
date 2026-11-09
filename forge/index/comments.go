@@ -12,7 +12,7 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	voleid "github.com/rodent-software/vole/core/id"
+	voleid "rodent.software/vole/core/id"
 )
 
 func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {

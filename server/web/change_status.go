@@ -18,9 +18,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
 )
 
 // changeStatus is what the list's Status column says about one row. Key styles

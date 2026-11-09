@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 // Branch operates on the clone in the current directory: one branch, one remote,

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/internal/audit"
 )
 
 // auditPerPage is how many records one page shows. An audit line is short, and

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
 )
 
 // accountUsage is the help for the account command group. The admin namespace prints

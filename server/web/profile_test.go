@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/forge/session"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/session"
+	"rodent.software/vole/metadata"
 )
 
 // site is a forge with a roster and two repositories: "demo" is readable by

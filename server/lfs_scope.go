@@ -13,8 +13,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge"
 )
 
 // scopeLFSStore links an unscoped store into per-repository namespaces, in the

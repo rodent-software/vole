@@ -9,12 +9,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/format"
 )
 
 const gcUsage = `usage: vole admin gc [--dry-run] [--grace duration]

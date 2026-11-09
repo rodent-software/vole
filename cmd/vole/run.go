@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 func runUsage() string {

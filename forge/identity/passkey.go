@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 const (

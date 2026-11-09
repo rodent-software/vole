@@ -24,11 +24,11 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/session"
-	"github.com/rodent-software/vole/internal/compress"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/session"
+	"rodent.software/vole/internal/compress"
 )
 
 const (

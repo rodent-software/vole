@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/metadata"
 )
 
 // runRef runs pre-receive for one ref update with the old value a real push would

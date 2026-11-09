@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rodent-software/vole/forge"
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/access"
 )
 
 // ---------- acl ----------

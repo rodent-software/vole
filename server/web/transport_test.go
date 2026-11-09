@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge/config"
 )
 
 // The SSH link has to name a host a person can connect to. ssh_addr is a bind

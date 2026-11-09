@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/index"
 )
 
 // peoplePage is how many accounts one page of the directory shows.

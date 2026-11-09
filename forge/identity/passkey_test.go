@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 func testCredential(t *testing.T, label string) Credential {

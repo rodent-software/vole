@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/rodent-software/vole/ci/runs"
+	"rodent.software/vole/ci/runs"
 )
 
 type requestRunsView struct {

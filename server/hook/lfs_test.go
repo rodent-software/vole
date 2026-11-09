@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge/repo"
 )
 
 // filesFixture builds a repository whose first commit contains every file, which

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/id"
 	xssh "golang.org/x/crypto/ssh"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/id"
 )
 
 // runnerConn is the wire, as a runner would see it.

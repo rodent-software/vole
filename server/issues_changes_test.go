@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/metadata"
 )
 
 func TestIssueCanBeClosedAndReopenedInTheBrowser(t *testing.T) {

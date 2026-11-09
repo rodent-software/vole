@@ -7,7 +7,7 @@ package server_test
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/index"
 )
 
 func TestPushRefreshesTheIndexBeforeTheNextRead(t *testing.T) {

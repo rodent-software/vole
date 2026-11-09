@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge/config"
 )
 
 // TestStatusConfigListsEverySetting keeps the read-only configuration view

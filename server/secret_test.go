@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/config"
 )
 
 // cliAs runs the built binary in dir with a chosen key and stdin, so a test can

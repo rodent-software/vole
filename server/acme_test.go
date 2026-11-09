@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
 	"golang.org/x/crypto/acme"
+	"rodent.software/vole/forge/config"
 )
 
 func testACMEConfig(t *testing.T) *config.Config {

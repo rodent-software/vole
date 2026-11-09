@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
+	"rodent.software/vole/ci/runs"
 )
 
 func TestIssueAndCommentTriggersQueueRuns(t *testing.T) {

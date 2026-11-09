@@ -1,6 +1,6 @@
 [Unit]
 Description=Vole software forge
-Documentation=https://github.com/rodent-software/vole
+Documentation=https://rodent.software/r/vole
 After=network-online.target
 Wants=network-online.target
 

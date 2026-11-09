@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/ci/container"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/container"
 )
 
 const imageBuildTimeout = 30 * time.Minute

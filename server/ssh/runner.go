@@ -7,10 +7,10 @@ import (
 	"io"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/core/lfs"
 	xssh "golang.org/x/crypto/ssh"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/core/lfs"
 )
 
 // The runner protocol.

@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 func secretUsage() string {

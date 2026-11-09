@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge/access"
 )
 
 // adminSSH runs one `vole-admin` command over the SSH listener and returns

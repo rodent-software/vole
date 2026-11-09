@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=..." so a

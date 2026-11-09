@@ -18,9 +18,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 )
 
 const maxInlineBytes = 1 << 20

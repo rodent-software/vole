@@ -29,8 +29,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/internal/audit"
 
 	_ "github.com/mattn/go-sqlite3"
 )

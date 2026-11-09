@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/forge/repo"
 )
 
 // FuzzSplitCommand drives the parser that turns an exec line from an

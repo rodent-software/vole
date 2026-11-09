@@ -17,9 +17,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // quotaProblems reports every limit this push would break. An empty result means

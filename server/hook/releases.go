@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 // releaseFindings reports the changes that would detach a published artifact from

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/rodent-software/vole/internal/secure"
+	"rodent.software/vole/internal/secure"
 )
 
 func TestFormatHasFiveColumns(t *testing.T) {

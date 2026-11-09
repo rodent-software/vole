@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	voleid "github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/core/role"
+	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/core/role"
 )
 
 // HostKeys is how this process verifies the SSH host key of the instance it talks

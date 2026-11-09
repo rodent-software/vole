@@ -18,9 +18,9 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/landing"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/internal/format"
 )
 
 // serveChangeMerge runs one landing for the caller. Every refusal is written to the

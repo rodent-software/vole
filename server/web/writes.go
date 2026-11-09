@@ -18,13 +18,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/landing"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {

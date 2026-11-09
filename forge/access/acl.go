@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/rodent-software/vole/core/role"
+	"rodent.software/vole/core/role"
 )
 
 // Role is the ordered access role. The vocabulary lives in core/role so a

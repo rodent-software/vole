@@ -13,7 +13,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/forge/repo"
 )
 
 type Entry struct {

@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
 )
 
 func TestDevLoginRefusesANonLoopbackListener(t *testing.T) {

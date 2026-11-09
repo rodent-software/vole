@@ -10,7 +10,7 @@ package web
 // The account name passed in is always the one a credential resolved to. Nothing
 // here takes a name from a form field.
 
-import "github.com/rodent-software/vole/forge/access"
+import "rodent.software/vole/forge/access"
 
 // canDiscuss reports whether the account may take part in a repository at all:
 // file an issue, comment on one, or open a change request. Those are one

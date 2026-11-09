@@ -15,10 +15,10 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/audit"
 )
 
 const maxAdminKeyBytes = 1 << 20

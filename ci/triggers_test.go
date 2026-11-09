@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/role"
+	"rodent.software/vole/core/role"
 )
 
 const triggerWorkflow = `version: 1

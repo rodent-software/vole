@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge/identity"
 )
 
 const (

@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"github.com/rodent-software/vole/internal/lang"
+	"rodent.software/vole/internal/lang"
 )
 
 func TestFileIconsChooseByExtension(t *testing.T) {

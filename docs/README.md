@@ -21,6 +21,7 @@ After that, pick the page that matches what you want to do.
 | [LFS](lfs.md) | Store large files and lock files that Git cannot merge |
 | [Releases](releases.md) | Publish a release with notes, source archives, and binaries |
 | [Sites](sites.md) | Serve a repository branch as a website |
+| [Go modules](go-modules.md) | Import a public repository with `go get`, with no vanity service in front of the forge |
 
 ## Reference
 

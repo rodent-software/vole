@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/access"
 )
 
 // withACLs returns a store whose rules live in a database beside the repositories, the

@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/client"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/internal/format"
 )
 
 func pagesUsage() string {

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // commentTopic is one issue or one change request as a comment write sees it.

@@ -24,7 +24,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/rodent-software/vole/internal/secure"
+	"rodent.software/vole/internal/secure"
 )
 
 // ErrNoSink means the instance has no audit path. It is an error rather than a

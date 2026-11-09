@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 func issueForTest() *metadata.Issue {

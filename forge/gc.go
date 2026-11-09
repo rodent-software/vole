@@ -29,8 +29,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
 )
 
 // Repo is one repository to scan: the name its objects are served under, and the bare

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/forge/secret"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/secret"
+	"rodent.software/vole/metadata"
 )
 
 // settingsTab is one destination in the Settings tab row. The key is the value of

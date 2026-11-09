@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/ci/redact"
+	"rodent.software/vole/ci/redact"
 )
 
 func TestSpoolKeepsWhatFits(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	"github.com/rodent-software/vole/core/id"
+	"rodent.software/vole/ci"
+	"rodent.software/vole/core/id"
 )
 
 func goodJob(t *testing.T) *runnerJob {

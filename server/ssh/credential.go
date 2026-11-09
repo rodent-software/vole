@@ -21,8 +21,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
 	xssh "golang.org/x/crypto/ssh"
+	"rodent.software/vole/ci/runs"
 )
 
 const (

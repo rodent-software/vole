@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	jobcache "github.com/rodent-software/vole/ci/cache"
-	"github.com/rodent-software/vole/ci/container"
-	"github.com/rodent-software/vole/ci/redact"
-	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/ci"
+	jobcache "rodent.software/vole/ci/cache"
+	"rodent.software/vole/ci/container"
+	"rodent.software/vole/ci/redact"
+	"rodent.software/vole/client"
+	"rodent.software/vole/internal/format"
 )
 
 // workflowJob is one job selected for a local run.

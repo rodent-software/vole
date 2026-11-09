@@ -6,7 +6,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 func (w *Web) FileHistory(rw http.ResponseWriter, r *http.Request) {

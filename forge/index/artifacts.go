@@ -11,7 +11,7 @@ package index
 // branch.
 
 import (
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/metadata"
 )
 
 // replaceArtifacts replaces every artifact row for a repository. Artifacts are a

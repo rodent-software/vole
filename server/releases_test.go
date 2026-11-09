@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge"
+	"rodent.software/vole/forge"
 )
 
 // releaseFixture builds a repository with one commit tagged v0.9.0 and a second

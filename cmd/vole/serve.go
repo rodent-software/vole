@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/server"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/server"
 )
 
 // ---------- serve ----------

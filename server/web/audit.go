@@ -13,7 +13,7 @@ package web
 // recorded never reaches this file's callers.
 
 import (
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/internal/audit"
 )
 
 // audit appends one record for an action that has already been taken. A failure

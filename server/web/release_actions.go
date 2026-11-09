@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 const maxReleaseNoteBytes = 64 << 10

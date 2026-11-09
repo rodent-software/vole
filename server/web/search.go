@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/index"
+	"rodent.software/vole/forge/index"
 )
 
 // searchLimit bounds one palette answer. Search is a way to find the page you

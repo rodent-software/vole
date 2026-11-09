@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
 )
 
 // lockRepo takes a lock on path for owner in the fixture's repository.

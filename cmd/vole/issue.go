@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/client"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 func issueUsage() string {

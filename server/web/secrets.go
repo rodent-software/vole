@@ -19,7 +19,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/secret"
+	"rodent.software/vole/forge/secret"
 )
 
 // maxSecretForm bounds the set form. The store's limit is one environment

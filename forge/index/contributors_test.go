@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 func TestContributorSummariesCountsTheFourKindsOfWork(t *testing.T) {

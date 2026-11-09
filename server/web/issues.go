@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	voleid "github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // Issues lists a repo's issues from the index, refreshing it if the issues branch

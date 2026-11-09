@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 func newSecondRepo(t *testing.T, s *Store, name string) (*repo.Meta, *git.Repo) {

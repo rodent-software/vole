@@ -9,7 +9,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/rodent-software/vole/core/git"
+	"rodent.software/vole/core/git"
 )
 
 // commitView is the commit page: the metadata, the changed-file tree, and the

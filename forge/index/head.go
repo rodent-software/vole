@@ -8,8 +8,8 @@ package index
 // moves the default branch, so the push records them and a page reads rows.
 
 import (
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/lang"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/lang"
 )
 
 type headSummary struct {

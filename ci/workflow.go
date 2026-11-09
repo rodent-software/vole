@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/role"
 	"gopkg.in/yaml.v3"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/role"
 )
 
 const (

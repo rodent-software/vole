@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	voleid "github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/core/git"
+	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/internal/format"
 )
 
 // New builds a request with a fresh ULID. Nothing is assigned server-side, so

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/core/git"
-	voleid "github.com/rodent-software/vole/core/id"
+	"rodent.software/vole/core/git"
+	voleid "rodent.software/vole/core/id"
 )
 
 // StateChange is one closed, reopened, or merged event from the metadata branch.

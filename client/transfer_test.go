@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/rodent-software/vole/core/lfs"
+	"rodent.software/vole/core/lfs"
 )
 
 // transferSession starts the server side of an upload session over a pipe and

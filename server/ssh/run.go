@@ -22,9 +22,9 @@ import (
 
 	xssh "golang.org/x/crypto/ssh"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/internal/audit"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/internal/audit"
 )
 
 // openRunFor resolves the target of a run-management verb. It writes the refusal to

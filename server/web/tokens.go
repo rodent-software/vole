@@ -7,9 +7,9 @@ package web
 import (
 	"sort"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // tokenPickerData is the small view model behind the token input. It is used for

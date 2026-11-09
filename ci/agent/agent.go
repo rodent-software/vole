@@ -28,15 +28,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rodent-software/vole/ci"
-	jobcache "github.com/rodent-software/vole/ci/cache"
-	"github.com/rodent-software/vole/ci/container"
-	"github.com/rodent-software/vole/ci/redact"
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/client"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci"
+	jobcache "rodent.software/vole/ci/cache"
+	"rodent.software/vole/ci/container"
+	"rodent.software/vole/ci/redact"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/client"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // leaseWait is how long an idle runner parks on the lease before asking again. It is

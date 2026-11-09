@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rodent-software/vole/forge"
-	"github.com/rodent-software/vole/forge/config"
+	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/config"
 )
 
 // ---------- init ----------

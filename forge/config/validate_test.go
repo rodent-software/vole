@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodent-software/vole/forge/identity"
+	"rodent.software/vole/forge/identity"
 )
 
 // TestDefaultsAreValid is the promise of a config file that does not exist:

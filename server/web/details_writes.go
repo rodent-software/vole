@@ -13,10 +13,10 @@ import (
 	"net/http"
 	"strings"
 
-	voleid "github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // fieldEdit is one in-place field: whether it is open, what the reader typed, and

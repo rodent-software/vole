@@ -16,9 +16,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/internal/format"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/internal/format"
 )
 
 // lfsFindings scans the blobs of the tree a pushed ref will serve. problems

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/forge/identity"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge/identity"
 )
 
 type fixture struct {

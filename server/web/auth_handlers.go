@@ -11,9 +11,9 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/session"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/session"
 )
 
 // LoginPage renders the passkey form. When public_url is not HTTPS the page

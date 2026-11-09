@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/repo"
 )
 
 // TestRunsListRendersEveryRow guards the list against a template that names a field

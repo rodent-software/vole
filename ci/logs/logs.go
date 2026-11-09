@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/rodent-software/vole/core/id"
-	"github.com/rodent-software/vole/forge/repo"
+	"rodent.software/vole/core/id"
+	"rodent.software/vole/forge/repo"
 )
 
 const (

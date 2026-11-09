@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/session"
-	"github.com/rodent-software/vole/metadata"
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/session"
+	"rodent.software/vole/metadata"
 )
 
 var noRedirectAuth = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {

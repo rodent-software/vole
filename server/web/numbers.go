@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // entityNumbers returns a repo's numbers, keyed by entity id, refreshing the

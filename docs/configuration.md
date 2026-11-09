@@ -298,6 +298,10 @@ created. It is also the WebAuthn relying-party origin: browser sign-in is enable
 only when `public_url` is an `https://` URL. Vole does not change how it routes
 requests based on this setting.
 
+The host name in `public_url` is also the import prefix a Go module path uses:
+`public_url = "https://forge.example.com"` publishes a public repository as
+`forge.example.com/<repository>`. See [Go modules](go-modules.md).
+
 It is also where generated clone and LFS download links point. That is a security
 property, not a convenience: without it those links follow the request's `Host`
 header, which is a value the browser's request carries and an attacker can choose.

@@ -20,18 +20,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rodent-software/vole/ci/logs"
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/config"
-	"github.com/rodent-software/vole/forge/identity"
-	"github.com/rodent-software/vole/forge/index"
-	"github.com/rodent-software/vole/forge/instancerepo"
-	"github.com/rodent-software/vole/forge/pageview"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/forge/secret"
-	"github.com/rodent-software/vole/forge/session"
+	"rodent.software/vole/ci/logs"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/instancerepo"
+	"rodent.software/vole/forge/pageview"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/secret"
+	"rodent.software/vole/forge/session"
 )
 
 type Web struct {
@@ -157,8 +157,15 @@ func (w *Web) notFound(rw http.ResponseWriter, r *http.Request) {
 	}{w.page(r, "Not found"), "That page does not exist, or you do not have access to it."}, http.StatusNotFound)
 }
 
-// NotFoundPage is the catch-all route. It uses the same view as every other 404.
-func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) { w.notFound(rw, r) }
+// NotFoundPage is the catch-all route. A Go module lookup arrives here, because
+// <host>/<repository> is a module path rather than a page the forge serves; the
+// discovery probe is answered before the path falls through to the styled 404.
+func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) {
+	if w.goModuleMeta(rw, r) {
+		return
+	}
+	w.notFound(rw, r)
+}
 
 // loggablePath is a request path with any secret in it removed. An enrollment
 // link used to carry its token as a path segment, and a log is read by far more

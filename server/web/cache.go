@@ -17,8 +17,8 @@ import (
 	"html/template"
 	"sync"
 
-	"github.com/rodent-software/vole/core/git"
-	"github.com/rodent-software/vole/internal/lang"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/internal/lang"
 )
 
 // commitCacheEntries is how many commits one cache remembers. A repository page

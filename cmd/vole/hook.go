@@ -4,8 +4,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/rodent-software/vole/core/lfs"
-	"github.com/rodent-software/vole/server/hook"
+	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/server/hook"
 )
 
 // ---------- hook ----------

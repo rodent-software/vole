@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rodent-software/vole/forge"
-	"github.com/rodent-software/vole/forge/access"
+	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/access"
 )
 
 // ---------- repo ----------

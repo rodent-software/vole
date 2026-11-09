@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/client"
+	"rodent.software/vole/client"
 )
 
 // cacheMarker says the cache was created by a runner that never gave the job

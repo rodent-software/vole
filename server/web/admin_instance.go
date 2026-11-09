@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/forge/instancerepo"
+	"rodent.software/vole/forge/instancerepo"
 )
 
 // instanceRepoView is the Instance repository panel on the Configuration tab.

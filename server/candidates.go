@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rodent-software/vole/ci/runs"
-	"github.com/rodent-software/vole/forge/access"
-	"github.com/rodent-software/vole/forge/landing"
-	"github.com/rodent-software/vole/forge/repo"
-	"github.com/rodent-software/vole/internal/audit"
-	"github.com/rodent-software/vole/internal/format"
-	"github.com/rodent-software/vole/metadata"
+	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // candidateSeconds is how often open requests are examined for a combined result

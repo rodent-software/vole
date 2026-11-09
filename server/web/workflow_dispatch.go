@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rodent-software/vole/ci"
+	"rodent.software/vole/ci"
 )
 
 type dispatchInputView struct {
