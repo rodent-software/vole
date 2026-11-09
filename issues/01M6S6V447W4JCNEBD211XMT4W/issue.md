@@ -1,6 +1,6 @@
 ---
 title: "P1: Add a security policy and a private disclosure channel"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T19:54:47Z
 labels:
