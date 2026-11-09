@@ -25,6 +25,23 @@ func TestFormatRunSummary(t *testing.T) {
 	}
 }
 
+func TestRunRemoteDefaultsToOrigin(t *testing.T) {
+	f, err := parseFlags(nil, flagSpec{long: "remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runRemote(f); got != "origin" {
+		t.Fatalf("default remote = %q, want origin", got)
+	}
+	f, err = parseFlags([]string{"--remote", "ssh://git@example.com:2222/demo.git"}, flagSpec{long: "remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runRemote(f); got != "ssh://git@example.com:2222/demo.git" {
+		t.Fatalf("explicit remote = %q", got)
+	}
+}
+
 func TestRunIndicesMustBeNumbers(t *testing.T) {
 	if n, err := positiveOrZero("", "--attempt"); err != nil || n != 0 {
 		t.Fatalf("omitted = %d, %v; want the default", n, err)

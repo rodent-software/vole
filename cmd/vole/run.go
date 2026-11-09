@@ -108,7 +108,7 @@ func runList(f *flags) error {
 		}
 		limit = n
 	}
-	list, err := client.ListRuns("", f.one("remote"), state, strings.TrimSpace(f.one("branch")),
+	list, err := client.ListRuns("", runRemote(f), state, strings.TrimSpace(f.one("branch")),
 		strings.TrimSpace(f.one("commit")), limit)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func runShow(f *flags) error {
 	if len(f.rest) != 1 {
 		return usagef("usage: vole run show <id> [--remote <name|url>]")
 	}
-	out, err := client.ShowRun("", f.one("remote"), f.rest[0])
+	out, err := client.ShowRun("", runRemote(f), f.rest[0])
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ func runLogs(f *flags) error {
 	if err != nil {
 		return err
 	}
-	return client.StreamRunLog("", f.one("remote"), f.rest[0], attempt, step, os.Stdout)
+	return client.StreamRunLog("", runRemote(f), f.rest[0], attempt, step, os.Stdout)
 }
 
 func runAction(sub string, f *flags) error {
@@ -173,12 +173,22 @@ func runAction(sub string, f *flags) error {
 	if sub == "rerun" {
 		action = client.RerunRun
 	}
-	out, err := action("", f.one("remote"), f.rest[0])
+	out, err := action("", runRemote(f), f.rest[0])
 	if err != nil {
 		return err
 	}
 	fmt.Println(out)
 	return nil
+}
+
+// runRemote is the instance every run verb talks to. An omitted --remote means
+// origin, the same default the metadata commands use; the client needs a name, and
+// an empty one is not "whatever git picks".
+func runRemote(f *flags) string {
+	if remote := strings.TrimSpace(f.one("remote")); remote != "" {
+		return remote
+	}
+	return "origin"
 }
 
 // positiveOrZero reads an optional index. Zero is the server's "choose the default",
