@@ -1,6 +1,6 @@
 ---
 title: "Bound the runner's containers and keep its disk free"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4e3759da08a603ede50107e89a23ff6d5432b7ac
@@ -8,6 +8,10 @@ head_ref: runner-limits
 closes:
   - 01M6S798BH0BK00R2B5N1KDJYM
 created: 2026-11-09T19:17:28Z
+merged_base: 5f6163bb4051955a403b998d48f6dfabd3d6939a
+merged_head: 11ee410e11b693ed42473319c218123b3c9281db
+merged_by: keenan
+merged_at: 2026-11-09T19:22:25Z
 ---
 Closes #211. The container boundary was good and the resource the job consumes was
 not: a job could fork without a bound, write `/tmp` until the machine's RAM was gone,

@@ -1,6 +1,6 @@
 ---
 title: "P2: Bound runner container resources and the job tree"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T20:02:30Z
 labels:
