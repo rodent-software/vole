@@ -58,6 +58,11 @@ type Page struct {
 	// Section is the global destination the current page belongs to, used by the
 	// rail to mark the current item. It is presentation only.
 	Section string
+	// InstanceName is what the instance calls itself: the configured
+	// instance_name, or "Vole" when the file does not name one. The document
+	// title and the brand link read it, so a renamed instance is renamed in the
+	// tab as well as in the heading. It is never empty.
+	InstanceName string
 	// InstanceCSS and InstanceFavicon are the instance repository's overrides,
 	// empty when the repository has no such file. The chrome links them after the
 	// built-in assets so a theme wins without removing the defaults.

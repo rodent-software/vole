@@ -11,7 +11,7 @@
 <meta name="color-scheme" content="dark light">
 {{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
 <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
-<title>{{.Title}} · Vole</title>
+<title>{{.Title}} · {{.InstanceName}}</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" media="(prefers-color-scheme: light)">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png" media="(prefers-color-scheme: light)">
@@ -30,7 +30,7 @@
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/" aria-label="Vole home"><span class="mark" aria-hidden="true"></span></a>
+  <a class="brand" href="/" aria-label="{{.InstanceName}} home"><span class="mark" aria-hidden="true"></span></a>
   <nav class="topnav" aria-label="Global">
     <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
     <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>

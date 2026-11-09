@@ -56,7 +56,7 @@ vole admin account list
 | `ssh_max_connections` | `64` | Simultaneous connections on that listener; past it a connection is closed before the handshake rather than queued |
 | `ssh_max_git_processes` | `16` | Git processes across every SSH connection; past it a command waits a short while, then is told to retry |
 | `ssh_handshake_timeout_seconds` | `20` | How long a connection may take to finish the SSH handshake before it is dropped |
-| `instance_name` | `"Vole"` | Heading on the home page |
+| `instance_name` | `"Vole"` | What the instance calls itself: the home page heading, every page's document title, and the brand link's accessible name |
 | `instance_repo` | `"vole-instance"` | Repository whose tree customizes the instance; empty disables it |
 | `public_url` | empty | Canonical browser address; must be HTTPS to enable passkey sign-in |
 | `acme_email` | empty | Contact address given to the certificate authority |
@@ -172,7 +172,12 @@ card's body. The heading is `instance_name`, which is what the forge calls itsel
 instance_name = "Acme Forge"
 ```
 
-None of this changes the `vole` wordmark in the top bar.
+The name is also the document title on every page (`Issues · Acme Forge`) and
+the accessible name of the brand link ("Acme Forge home"), so a renamed instance
+is renamed in the tab as well as in the heading. The brand mark in the top bar
+stays Vole's emblem, and prose about the software itself, such as the status
+page's "restart Vole", keeps the product name: the instance name describes the
+organisation's forge, not the program serving it.
 
 ### Theming
 

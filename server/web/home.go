@@ -52,8 +52,6 @@ type repoCard struct {
 
 type homeData struct {
 	Page
-	// InstanceName is the landing page heading.
-	InstanceName string
 	// Intro is the rendered, sanitized introduction. Empty means there is no
 	// introduction to show.
 	Intro template.HTML
@@ -96,7 +94,6 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	page.Query = query
 	data := homeData{
 		Page:             page,
-		InstanceName:     w.instanceName(),
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
 	}
 	var snap *instancerepo.Snapshot
@@ -378,8 +375,9 @@ func sortCards(cards []repoCard) {
 	})
 }
 
-// instanceName is the heading the home page shows. The config file names the
-// forge; an instance that never set it is "Vole".
+// instanceName is what the instance calls itself. The config file names the
+// forge; an instance that never set it is "Vole". Every page's document title and
+// brand link carry it, and the home page shows it as its heading.
 func (w *Web) instanceName() string {
 	if w.Cfg != nil {
 		if v := strings.TrimSpace(w.Cfg.InstanceName); v != "" {

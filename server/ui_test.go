@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rodent-software/vole/forge/config"
 )
 
 func TestUnknownPathIsAVolePage(t *testing.T) {
@@ -20,6 +22,45 @@ func TestUnknownPathIsAVolePage(t *testing.T) {
 	}
 	if !strings.Contains(body, "Back to repositories") {
 		t.Fatalf("unknown path is not the styled not-found page:\n%s", body)
+	}
+}
+
+// The instance name is the product an organisation runs: it belongs in the one
+// place a reader always looks, the tab, and in the brand link's accessible name.
+func TestInstanceNameReachesThePageChrome(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.InstanceName = "Acme Forge" })
+	f.publish(f.repo)
+	for _, path := range []string{"/", "/r/" + f.repo, "/r/" + f.repo + "/issues", "/no/such/page"} {
+		code, body := f.get(path)
+		if code != 200 && code != 404 {
+			t.Fatalf("%s = %d", path, code)
+		}
+		if !strings.Contains(body, " · Acme Forge</title>") {
+			t.Fatalf("%s does not name the instance in its tab title:\n%s", path, body)
+		}
+		if !strings.Contains(body, `aria-label="Acme Forge home"`) {
+			t.Fatalf("%s does not name the instance in the brand link:\n%s", path, body)
+		}
+		if strings.Contains(body, "· Vole</title>") || strings.Contains(body, `aria-label="Vole home"`) {
+			t.Fatalf("%s still calls the instance Vole:\n%s", path, body)
+		}
+	}
+}
+
+// An instance that never set a name is Vole, and the shell must not render the
+// separator on its own when a page has no title to put in front of it.
+func TestChromeDoesNotDangleASeparatorWithoutAName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, path := range []string{"/", "/no/such/page"} {
+		_, body := f.get(path)
+		if !strings.Contains(body, "· Vole</title>") {
+			t.Fatalf("%s does not fall back to Vole in the tab title:\n%s", path, body)
+		}
+		if strings.Contains(body, "<title>· ") || strings.Contains(body, `aria-label=" home"`) {
+			t.Fatalf("%s renders a dangling separator or an empty label:\n%s", path, body)
+		}
 	}
 }
 
