@@ -370,7 +370,11 @@ vole admin acl runners add demo ci-runner-1
   the repository public.
 - `protect` manages the protected branch patterns. `set` replaces the list,
   `add` and `remove` change it one entry at a time, `clear` empties it, and
-  `list` shows it. Admins can still push to protected branches directly.
+  `list` shows it. A pattern is an exact ref (`refs/heads/main`) or a prefix
+  ending in one `*` (`refs/heads/release/*`); `add` and `set` refuse anything
+  else, because a pattern the hook can never match would leave the branch open
+  while `acl show` listed it as protected. Admins can still push to protected
+  branches directly.
 - `set-approvals` sets how many approvals a protected branch needs. `0` means
   admin-only.
 - `checks enable` requires CI checks to pass before a protected branch can be

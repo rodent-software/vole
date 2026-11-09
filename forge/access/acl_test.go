@@ -1,6 +1,9 @@
 package access
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRoleOrdering(t *testing.T) {
 	t.Parallel()
@@ -247,6 +250,76 @@ func TestIsProtected(t *testing.T) {
 		}
 	}
 }
+
+// A pattern IsProtected cannot match must be refused where it is written: today
+// the repository reads as protected while the branch is open.
+func TestValidateProtectedPattern(t *testing.T) {
+	t.Parallel()
+	valid := []string{
+		"refs/heads/main",
+		"refs/heads/release/*",
+		"refs/heads/release",
+		"refs/tags/v1.*",
+		"refs/*",
+		"refs/heads/*",
+	}
+	for _, pattern := range valid {
+		if err := ValidateProtectedPattern(pattern); err != nil {
+			t.Errorf("ValidateProtectedPattern(%q) = %v, want it accepted", pattern, err)
+		}
+	}
+	invalid := map[string]string{
+		"":                     "empty",
+		"refs/head/main":       "refs/heads/main",
+		"refs/tag/v1.0":        "refs/tags/v1.0",
+		"heads/main":           "refs/heads/main",
+		"main":                 "refs/",
+		" refs/heads/main":     "whitespace",
+		"refs/heads/ma in":     "space",
+		"refs/heads/":          "refs/heads/*",
+		"refs/heads":           "refs/heads/*",
+		"refs":                 "refs/",
+		"refs/heads/ma*in":     `"*"`,
+		"refs/heads/ma**":      `"*"`,
+		"refs/heads/../main":   `".."`,
+		"refs/heads/main.lock": ".lock",
+		"refs/heads/main.":     "dot",
+		"refs/heads//main":     "empty path component",
+	}
+	for pattern, want := range invalid {
+		err := ValidateProtectedPattern(pattern)
+		if err == nil {
+			t.Errorf("ValidateProtectedPattern(%q) was accepted", pattern)
+			continue
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("ValidateProtectedPattern(%q) = %q, want it to mention %q", pattern, err, want)
+		}
+	}
+}
+
+// Every accepted pattern must round-trip unchanged and still protect what the
+// operator asked for, or validation has only moved the bug.
+func TestAcceptedPatternsRoundTrip(t *testing.T) {
+	t.Parallel()
+	patterns := []string{"refs/heads/main", "refs/heads/release/*", "refs/tags/v1.*"}
+	if err := ValidateProtectedPatterns(patterns); err != nil {
+		t.Fatal(err)
+	}
+	a := &ACL{Protected: append([]string(nil), patterns...)}
+	if got := strings.Join(a.Protected, ","); got != strings.Join(patterns, ",") {
+		t.Fatalf("patterns = %q", got)
+	}
+	for _, ref := range []string{"refs/heads/main", "refs/heads/release/1.0", "refs/tags/v1.2"} {
+		if !a.IsProtected(ref) {
+			t.Errorf("%q is not protected", ref)
+		}
+	}
+	if a.IsProtected("refs/heads/mainline") {
+		t.Error("an accepted exact pattern protects a longer ref")
+	}
+}
+
 func TestJSONRoundTrip(t *testing.T) {
 	t.Parallel()
 	a := Empty("keenan")

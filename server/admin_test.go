@@ -185,6 +185,23 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 		t.Fatalf("runners = %q", got)
 	}
 
+	// The remote surface applies the same rule as the local one: a pattern the
+	// hook can never match is refused and nothing is stored.
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "protect", "add", "remote-demo", "refs/head/main")
+	if err == nil {
+		t.Fatalf("the remote admin stored a pattern that cannot match:\n%s", out)
+	}
+	if !strings.Contains(errOut, "refs/heads/main") {
+		t.Fatalf("the remote refusal does not name the fix:\n%s", errOut)
+	}
+	if fresh, err := f.srv.Repos.Open("remote-demo"); err != nil {
+		t.Fatal(err)
+	} else if acl, err := fresh.ACL(); err != nil {
+		t.Fatal(err)
+	} else if got := strings.Join(acl.Protected, ","); got != "refs/heads/main" {
+		t.Fatalf("the remote refusal changed the list: %q", got)
+	}
+
 	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "rename", "remote-demo", "renamed-demo")
 	if err != nil {
 		t.Fatalf("repo rename: %v\nstdout: %s\nstderr: %s", err, out, errOut)

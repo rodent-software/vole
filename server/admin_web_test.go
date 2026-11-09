@@ -125,6 +125,52 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	}
 }
 
+// A pattern the hook can never match must be refused by the form, not stored and
+// echoed back by the settings page as if the branch were protected.
+func TestRepositoryAccessRefusesAPatternThatCannotMatch(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	form := url.Values{
+		"csrf":      {sess.CSRF},
+		"default":   {"contribute"},
+		"approvals": {"1"},
+		"protected": {"refs/head/main"},
+	}
+	resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
+	if resp.StatusCode != 400 {
+		t.Fatalf("a pattern that cannot match was saved: %d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "refs/heads/main") {
+		t.Fatalf("the refusal does not name the fix:\n%s", body)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acl, err := m.ACL(); err != nil {
+		t.Fatal(err)
+	} else if len(acl.Protected) != 0 {
+		t.Fatalf("the refusal stored %v", acl.Protected)
+	}
+
+	// A valid pattern still saves and round-trips through the page.
+	form.Set("protected", "refs/heads/main\nrefs/heads/release/*")
+	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings/access", cookie, form)
+	if resp.StatusCode != 303 {
+		t.Fatalf("valid save = %d", resp.StatusCode)
+	}
+	if acl, err := m.ACL(); err != nil {
+		t.Fatal(err)
+	} else if got := strings.Join(acl.Protected, ","); got != "refs/heads/main,refs/heads/release/*" {
+		t.Fatalf("protected = %q", got)
+	}
+}
+
 func TestInstanceAdminCanBrowsePrivateRepoWithoutACLEntry(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)

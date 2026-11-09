@@ -179,6 +179,17 @@ and `runners set` replace the whole list; the `add` and `remove` forms change on
 entry at a time. `require-issues enable` makes a linked issue mandatory when a
 new change request is opened.
 
+A protected ref pattern is either an exact ref (`refs/heads/main`) or a ref
+prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook
+understands. `protect add` and `protect set` refuse anything else, because a
+pattern that can never match would leave the branch open while `acl show` listed
+it as protected. A misspelled category is named in the refusal:
+
+```console
+$ vole admin acl protect add demo refs/head/main
+vole: protected pattern "refs/head/main" cannot match any ref: did you mean "refs/heads/main"?
+```
+
 See [Accounts and access](accounts-and-access.md) and
 [Runners](runner.md#who-can-run-jobs-and-report-results).
 

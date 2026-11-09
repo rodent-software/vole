@@ -280,6 +280,13 @@ func cmdACL(args []string) error {
 			printProtected(a, m.Name)
 			return nil
 		}
+		// A pattern IsProtected cannot match protects nothing, so it is refused
+		// before it is stored and echoed back by `acl show` as if it worked.
+		if action == "add" || action == "set" {
+			if err := access.ValidateProtectedPatterns(values); err != nil {
+				return err
+			}
+		}
 		switch action {
 		case "clear":
 			a.Protected = nil

@@ -666,6 +666,13 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		if mode == "list" {
 			return s.aclProtectedResult(m, a)
 		}
+		// A pattern IsProtected cannot match protects nothing, so it is refused
+		// here rather than stored and echoed back by `acl show` as if it worked.
+		if mode == "add" || mode == "set" {
+			if err := access.ValidateProtectedPatterns(values); err != nil {
+				return nil, nil, err
+			}
+		}
 		switch mode {
 		case "clear":
 			a.Protected = nil
