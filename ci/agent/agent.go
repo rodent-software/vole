@@ -822,6 +822,19 @@ func (s *runnerSession) call(req runnerRequest) (runnerReply, error) {
 	return rep, nil
 }
 
+// heartbeat renews the lease and asks whether a maintainer has stopped the run. It
+// is for the places that are not a running command: a command heartbeats on its own
+// ticker while it runs, and this is what keeps the lease across the steps that are
+// too short to have one. A broken connection answers false, so an attempt that can
+// no longer reach the instance stops instead of working without a lease.
+func (s *runnerSession) heartbeat(runID string) bool {
+	rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
+	if err != nil {
+		return false
+	}
+	return rep.OK
+}
+
 func (s *runnerSession) close() {
 	s.mu.Lock()
 	_ = s.enc.Encode(runnerRequest{Op: "bye"})
@@ -1084,6 +1097,15 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			fmt.Fprintf(log, "\nthe job's %s budget ran out before this step\n", job.Timeout)
 			code = 1
 		} else {
+			// Renew before the step, not only during it: a step heartbeats while it runs,
+			// but its ticker starts with the step. Steps that each finish inside one
+			// interval never heartbeat at all, so an attempt whose steps add up to more
+			// than the lease expires between two of them and the next heartbeat arrives
+			// to find the queue has already given the job away.
+			if !s.heartbeat(job.ID) {
+				fmt.Fprintf(os.Stderr, "vole runner: lease lost before %q; stopping\n", step.Name)
+				return
+			}
 			code, lost, canceled = s.execStep(job.ID, sandbox, step, limit, lease, log)
 		}
 		// The mask holds back a few bytes so a value split across writes is caught;
