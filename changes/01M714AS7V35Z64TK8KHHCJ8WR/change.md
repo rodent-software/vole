@@ -3,7 +3,7 @@ title: "Read a run and its log from the CLI"
 state: open
 author: keenan
 base: main
-head: 92d8afc86ab7a5e8f2e56a8981e0614aa55980f1
+head: 2e6aa96e0182a7c682a12454793afed73cff9c9e
 head_ref: cli-run-inspect
 closes:
   - 01M6YZAQZVJWTA9BA5RV2H6PQ8
