@@ -1,6 +1,6 @@
 ---
 title: "P2: Soak a staging instance and record bounded memory, file descriptors, and processes"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:05Z
 labels:
