@@ -1,6 +1,6 @@
 ---
 title: "Publish repositories as Go modules and move the module path to rodent.software"
-state: open
+state: merged
 author: keenan
 base: main
 head: d37d301fd4881ee37855387377db5a7aed843017
@@ -8,6 +8,10 @@ head_ref: rodent-software-module
 closes:
   - 01M6Z09CV6Z6XWR4YPERJ1A1YA
 created: 2026-11-09T04:29:38Z
+merged_base: 1c363d536c4db55b6394fe50b04988bc07977757
+merged_head: d37d301fd4881ee37855387377db5a7aed843017
+merged_by: keenan
+merged_at: 2026-11-09T17:25:47Z
 ---
 The module named `github.com/rodent-software/vole`, a GitHub repository that does
 not exist. Moving it to the forge alone would not have been enough: `go get`

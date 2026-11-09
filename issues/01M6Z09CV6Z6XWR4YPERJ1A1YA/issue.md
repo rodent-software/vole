@@ -1,6 +1,6 @@
 ---
 title: "Update Go package"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T01:55:41Z
 labels:
