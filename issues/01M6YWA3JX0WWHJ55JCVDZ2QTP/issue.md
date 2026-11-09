@@ -49,5 +49,5 @@ The digest is what pins the base image; the list only says where to look for the
 On a clean Debian or Ubuntu runner, following only the documented steps, an image with a
 digest-pinned short-name base builds without a manual edit.
 
-Related: #237 must be fixed first for the container runtime to get this far; #239 is the
+Related: #237 must be fixed first for the container runtime to get this far; #241 is the
 next failure after this one.
