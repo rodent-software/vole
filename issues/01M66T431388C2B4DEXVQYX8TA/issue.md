@@ -1,6 +1,6 @@
 ---
 title: "P2: Write the incident response runbook"
-state: open
+state: closed
 author: keenan
 created: 2026-10-30T16:26:09Z
 labels:
