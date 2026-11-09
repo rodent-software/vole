@@ -1,6 +1,6 @@
 ---
 title: "Record a job that never started as could-not-run, not as a failure"
-state: open
+state: merged
 author: keenan
 base: main
 head: 70c9ad4eb3f3d0cd39159e647cde77afba75b944
@@ -8,6 +8,10 @@ head_ref: unstarted-jobs
 closes:
   - 01M6Z05K5PM58EE3H6VE2P2EYD
 created: 2026-11-09T18:47:27Z
+merged_base: f28097af06382d809c64e8ce93e5838e465b58af
+merged_head: c4ad0d5a1b005759a128f8fcdf9e7f42bf820b05
+merged_by: keenan
+merged_at: 2026-11-09T19:01:02Z
 ---
 Closes #246. A run that never executed a step recorded `exit=1, steps=nil`, and the
 run page said what it says when a test fails — so a runner that could not build an

@@ -1,6 +1,6 @@
 ---
 title: "P1: a job that never ran a step is recorded as a failed attempt, so a broken runner reds a passing commit"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T01:53:36Z
 labels:
