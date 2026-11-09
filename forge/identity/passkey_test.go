@@ -349,3 +349,95 @@ func TestCredentialLabelBound(t *testing.T) {
 		t.Fatal("an oversized label was accepted")
 	}
 }
+
+// A label is display text. Renaming a passkey changes what its owner calls it and
+// nothing about what signs in: the credential id and the key are untouched.
+func TestRenameCredentialChangesOnlyTheLabel(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	pub, _ := pubLine(t)
+	alice, err := s.Create("alice", pub, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := testCredential(t, "laptop")
+	if err := s.AddCredential(alice.Name, cred, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RenameCredential(alice.Name, cred.ID, "  desk key  ", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	creds, err := s.Credentials(alice.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(creds) != 1 {
+		t.Fatalf("credentials = %d, want 1", len(creds))
+	}
+	if creds[0].Label != "desk key" {
+		t.Fatalf("label = %q, want %q", creds[0].Label, "desk key")
+	}
+	if string(creds[0].ID) != string(cred.ID) || string(creds[0].PublicKey) != string(cred.PublicKey) {
+		t.Fatal("a rename changed the credential itself")
+	}
+
+	// An empty label is allowed: the page calls it a passkey with no name.
+	if err := s.RenameCredential(alice.Name, cred.ID, "   ", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if creds, _ = s.Credentials(alice.Name); creds[0].Label != "" {
+		t.Fatalf("label = %q, want it cleared", creds[0].Label)
+	}
+
+	// The label is capped where it is accepted, not only when a ceremony stores it.
+	if err := s.RenameCredential(alice.Name, cred.ID, strings.Repeat("x", MaxCredentialLabel+1), "alice"); err == nil {
+		t.Fatal("an over-long label was accepted")
+	}
+
+	// An unknown id, or a passkey that belongs to somebody else, is not renamed.
+	bobPub, _ := pubLine(t)
+	bob, err := s.Create("bob", bobPub, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobCred := testCredential(t, "bob's phone")
+	if err := s.AddCredential(bob.Name, bobCred, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameCredential(alice.Name, bobCred.ID, "mine now", "alice"); !errors.Is(err, ErrCredentialNotFound) {
+		t.Fatalf("renaming another account's passkey = %v, want %v", err, ErrCredentialNotFound)
+	}
+}
+
+// A passkey that is revoked cannot keep a browser session alive: the session it signed
+// in ends with it, including one that is open at the time.
+func TestRemoveCredentialEndsItsSessions(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	pub, _ := pubLine(t)
+	alice, err := s.Create("alice", pub, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := testCredential(t, "laptop")
+	if err := s.AddCredential(alice.Name, cred, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_name, credential_id, created, last_seen, expires)
+		VALUES('hash', ?, ?, 0, 0, 0)`, alice.Name, credentialIDString(cred.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RemoveCredential(alice.Name, cred.ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	var sessions int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE credential_id=?`,
+		credentialIDString(cred.ID)).Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 0 {
+		t.Fatalf("%d session(s) outlived the passkey", sessions)
+	}
+}

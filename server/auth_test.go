@@ -940,3 +940,112 @@ func TestCrossOriginPostIsRefused(t *testing.T) {
 		t.Fatalf("same-origin logout = %d, want 303", resp.StatusCode)
 	}
 }
+
+// A passkey can be relabelled and removed from the account page. The writes are the
+// person's own, scoped by the session account, and a removal takes its sessions with
+// it.
+func TestAccountRenamesAndRemovesItsOwnPasskeys(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	laptop := identity.Credential{ID: []byte("passkey-laptop"), PublicKey: []byte("key-laptop"), Label: "laptop"}
+	phone := identity.Credential{ID: []byte("passkey-phone"), PublicKey: []byte("key-phone"), Label: "phone"}
+	for _, cred := range []identity.Credential{laptop, phone} {
+		if err := f.srv.Identity.AddCredential(f.ownerID, cred, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	resp, body := f.browserPost(t, "/-/account/passkeys/rename", cookie, url.Values{
+		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(laptop.ID)}, "label": {"desk key"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("rename: status=%d body=%s", resp.StatusCode, body)
+	}
+	creds, err := f.srv.Identity.Credentials(f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{}
+	for _, cred := range creds {
+		labels[identity.CredentialIDString(cred.ID)] = cred.Label
+	}
+	if got := labels[identity.CredentialIDString(laptop.ID)]; got != "desk key" {
+		t.Fatalf("label = %q, want desk key", got)
+	}
+	if got := labels[identity.CredentialIDString(phone.ID)]; got != "phone" {
+		t.Fatalf("the other passkey's label changed to %q", got)
+	}
+
+	// One of several goes, and the account keeps the way in it still has.
+	resp, body = f.browserPost(t, "/-/account/passkeys/remove", cookie, url.Values{
+		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(laptop.ID)},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove: status=%d body=%s", resp.StatusCode, body)
+	}
+	if creds, _ = f.srv.Identity.Credentials(f.ownerID); len(creds) != 1 {
+		t.Fatalf("after the removal the account has %d passkey(s), want 1", len(creds))
+	}
+
+	// The forms are writes, so they carry the token like every other one.
+	resp, _ = f.browserPost(t, "/-/account/passkeys/remove", cookie, url.Values{
+		"csrf": {"not-the-token"}, "credential": {identity.CredentialIDString(phone.ID)},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a post without the token: status=%d, want 403", resp.StatusCode)
+	}
+	if creds, _ = f.srv.Identity.Credentials(f.ownerID); len(creds) != 1 {
+		t.Fatal("a post without the token removed a passkey")
+	}
+}
+
+// The last passkey is the last way into the account. With an SSH key the account can
+// still push, so the removal is allowed; with nothing else it is refused rather than
+// locking somebody out of a page they are reading.
+func TestTheLastPasskeyIsOnlyRemovedWhenSomethingElseGetsIn(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	only := identity.Credential{ID: []byte("passkey-only"), PublicKey: []byte("key-only"), Label: "only"}
+	if err := f.srv.Identity.AddCredential(f.ownerID, only, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Model an account whose only credential is the passkey: the fixture's owner was
+	// created with an SSH key.
+	a, err := f.srv.Identity.Find(f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range a.Keys {
+		if err := f.srv.Identity.RemoveKey(f.ownerID, key.Fingerprint, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	resp, body := f.browserPost(t, "/-/account/passkeys/remove", cookie, url.Values{
+		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(only.ID)},
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("removing the only way in: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "only way into your account") {
+		t.Fatalf("the refusal does not explain itself:\n%s", body)
+	}
+	if creds, _ := f.srv.Identity.Credentials(f.ownerID); len(creds) != 1 {
+		t.Fatal("the refused removal took the passkey anyway")
+	}
+
+	// An SSH key is a way in — it pushes and clones — so the same removal is allowed.
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_last_way_in"))
+	resp, body = f.browserPost(t, "/-/account/keys", cookie, url.Values{"csrf": {sess.CSRF}, "key": {pub}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add key: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/-/account/passkeys/remove", cookie, url.Values{
+		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(only.ID)},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("removing a passkey with an SSH key on the account: status=%d body=%s", resp.StatusCode, body)
+	}
+}
