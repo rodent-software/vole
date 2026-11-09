@@ -58,6 +58,7 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 		Memory:  strings.TrimSpace(opts.ContainerMemory),
 		CPUs:    strings.TrimSpace(opts.ContainerCPUs),
 		PIDs:    opts.ContainerPIDs,
+		Tmpfs:   strings.TrimSpace(opts.ContainerTmpfs),
 	})
 	if err != nil {
 		return runnerBox{}, err

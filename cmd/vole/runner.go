@@ -85,7 +85,12 @@ Container execution:
   --container-userns   user namespace mode passed to the runtime. Defaults to
            keep-id for rootless Podman so the job tree is writable by this user.
   --container-memory, --container-cpus, --container-pids
-           optional resource limits passed to the runtime.
+           resource limits passed to the runtime. --container-pids defaults to 2048
+           and cannot be removed: a job that can fork without a bound is a fork bomb
+           away from taking the machine.
+  --container-tmpfs  size of the job's /tmp (default 1G). It is a tmpfs, so it is
+           memory: an unsized one lets a build fill the machine's RAM without writing
+           to the workspace. Raise it for a build that writes large temporary files.
 
 Job cache:
   Each job gets a writable directory at /cache, kept under --dir/cache and reused
@@ -109,7 +114,11 @@ Saved checkouts:
            most of the cap is repacked first, which drops history no branch or tag
            can reach any more and costs nothing to re-download; when the cap is
            still reached, the least recently used repository's checkout is deleted
-           and its next job downloads it again. 0 keeps every saved checkout.`
+           and its next job downloads it again. 0 keeps every saved checkout.
+  --disk-reserve  free space to keep under --dir (default 2G, 0 disables). A job
+           that takes the filesystem below it is stopped while it runs. A job tree is
+           a host directory the runtime cannot quota, and a build that fills the disk
+           takes the runner out of service for every repository it serves.`
 }
 
 func cmdRunner(args []string) error {
@@ -120,6 +129,7 @@ func cmdRunner(args []string) error {
 		flagSpec{long: "container-user"}, flagSpec{long: "container-userns"},
 		flagSpec{long: "container-memory"},
 		flagSpec{long: "container-cpus"}, flagSpec{long: "container-pids"},
+		flagSpec{long: "container-tmpfs"}, flagSpec{long: "disk-reserve"},
 		flagSpec{long: "cache-size"}, flagSpec{long: "git-cache-size"},
 		flagSpec{long: "no-cache", boolean: true},
 		flagSpec{long: "once", boolean: true},
@@ -167,6 +177,18 @@ func cmdRunner(args []string) error {
 			gitCacheMax = 0
 		} else if gitCacheMax, err = jobcache.ParseSize(raw); err != nil {
 			return usagef("--git-cache-size %v", err)
+		}
+	}
+	// The disk reserve is on by default: a runner that fills its own filesystem is out
+	// of service for every repository it serves, so the bound is the runner's problem
+	// rather than the operator's memory. 0 turns it off for a --dir on its own sized
+	// filesystem.
+	diskReserve := int64(2 << 30)
+	if raw := f.one("disk-reserve"); raw != "" {
+		if strings.TrimSpace(raw) == "0" {
+			diskReserve = 0
+		} else if diskReserve, err = jobcache.ParseSize(raw); err != nil {
+			return usagef("--disk-reserve %v", err)
 		}
 	}
 	// Host-key policy for this runner and every git child it starts. The explicit
@@ -220,6 +242,8 @@ func cmdRunner(args []string) error {
 		ContainerMemory:  f.one("container-memory"),
 		ContainerCPUs:    f.one("container-cpus"),
 		ContainerPIDs:    pids,
+		ContainerTmpfs:   f.one("container-tmpfs"),
+		DiskReserve:      diskReserve,
 		NoCache:          f.has("no-cache"),
 		CacheMaxBytes:    cacheMax,
 		GitCacheMaxBytes: gitCacheMax,

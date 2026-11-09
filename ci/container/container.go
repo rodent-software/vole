@@ -43,6 +43,16 @@ import (
 // and the cap keeps three services from crowding out the steps.
 const MaxServiceLogBytes = 256 << 10
 
+// DefaultPIDs bounds a container's processes when the operator does not. A build
+// that needs more than this many threads or children is misconfigured; the point of
+// the default is that a fork bomb costs the job, not the machine.
+const DefaultPIDs = 2048
+
+// DefaultTmpfs is the size of the job's /tmp when --container-tmpfs is not given. It
+// is a tmpfs, so it is memory, and an unbounded one is a job that can fill the
+// machine's RAM without writing a single byte to the workspace.
+const DefaultTmpfs = "1g"
+
 // KeepAlive is PID 1's command. Steps run with exec, so the container has to stay
 // up between them. `/bin/sh` is also what the steps need, which keeps the
 // requirement to one the image must satisfy anyway.
@@ -60,6 +70,11 @@ type Config struct {
 	Memory  string
 	CPUs    string
 	PIDs    int
+	// Tmpfs is the size of the job's /tmp, which is a tmpfs in RAM: a compile that
+	// writes its output there and then runs it must not be able to take the machine
+	// with it. It cannot exceed Memory when both are set, because tmpfs pages are
+	// charged to the container's own cgroup.
+	Tmpfs string
 }
 
 // Validate fills in the defaults and refuses settings the runtime would reject.
@@ -110,6 +125,18 @@ func Validate(cfg Config) (Config, error) {
 	}
 	if cfg.PIDs < 0 {
 		return Config{}, fmt.Errorf("--container-pids must not be negative")
+	}
+	// Zero means the default, not "no limit": a job that can fork without a bound is
+	// a fork bomb away from taking the machine, and a bound nobody set is the easiest
+	// one to be missing. An operator who wants a different number sets it.
+	if cfg.PIDs == 0 {
+		cfg.PIDs = DefaultPIDs
+	}
+	if cfg.Tmpfs == "" {
+		cfg.Tmpfs = DefaultTmpfs
+	}
+	if strings.ContainsAny(cfg.Tmpfs, " \t\r\n") {
+		return Config{}, fmt.Errorf("--container-tmpfs %q is not a size", cfg.Tmpfs)
 	}
 	return cfg, nil
 }
@@ -238,6 +265,20 @@ func ValidatePaths(s Spec) error {
 	return nil
 }
 
+// tmpfsArg is the /tmp mount, with its own size. exec is explicit because the
+// runtime mounts a tmpfs noexec by default; compilers write their output here and
+// then run it, so noexec breaks every Go workflow.
+func tmpfsArg(cfg Config) string {
+	size := cfg.Tmpfs
+	if size == "" {
+		// Validate fills this in; a Config built by hand still gets a mounted /tmp with
+		// a size rather than one that is unbounded, because "no size" is the failure
+		// mode this exists to prevent.
+		size = DefaultTmpfs
+	}
+	return "/tmp:rw,nosuid,nodev,exec,mode=1777,size=" + size
+}
+
 // RunArgs is the argument list for `docker run`. It is pure so it can be checked
 // without a daemon.
 func RunArgs(cfg Config, s Spec) []string {
@@ -282,12 +323,7 @@ func RunArgs(cfg Config, s Spec) []string {
 		args = append(args, "--volume", m.Host+":"+m.Path+":rw")
 	}
 	args = append(args,
-		// exec is explicit because the runtime mounts a tmpfs noexec by default.
-		// Compilers write their output here and then run it: `go test` and
-		// `go run` both exec from GOCACHE under /tmp, so noexec breaks every Go
-		// workflow. It costs no isolation a job does not already have, since the
-		// workspace mount is writable and executable too.
-		"--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--tmpfs", tmpfsArg(cfg),
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--init",
@@ -490,7 +526,7 @@ func ServiceRunArgs(cfg Config, s ServiceSpec) []string {
 		args = append(args, "--env", name+"="+s.Env[name])
 	}
 	args = append(args,
-		"--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777",
+		"--tmpfs", tmpfsArg(cfg),
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--init",

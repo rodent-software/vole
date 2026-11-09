@@ -79,6 +79,15 @@ runner)
   # How many jobs this machine runs at once. Each is a container, so the machine
   # has to carry this many times the container limits.
   : "${RUNNER_JOBS:=1}"
+  # What one job may take, and what the machine keeps for itself. The memory limit
+  # is the one to size for: RUNNER_JOBS times RUNNER_MEMORY is the runner at full
+  # stretch, and the unit's MemoryMax backstop is a percentage of the machine above
+  # it. RUNNER_DISK_RESERVE is free space kept under RUNNER_DIR: a job that takes
+  # the filesystem below it is stopped while it runs.
+  : "${RUNNER_MEMORY:=4G}"
+  : "${RUNNER_PIDS:=2048}"
+  : "${RUNNER_TMPFS:=1G}"
+  : "${RUNNER_DISK_RESERVE:=2G}"
 
   labels=""
   for name in $RUNNER_LABEL_NAMES; do
@@ -91,10 +100,14 @@ runner)
   export runner_network="$RUNNER_NETWORK"
   export runner_dir="$RUNNER_DIR"
   export runner_jobs="--jobs $RUNNER_JOBS"
+  export runner_memory="$RUNNER_MEMORY"
+  export runner_pids="$RUNNER_PIDS"
+  export runner_tmpfs="$RUNNER_TMPFS"
+  export runner_disk_reserve="$RUNNER_DISK_RESERVE"
   export runner_labels="$labels"
   export vole_package_url="$VOLE_PACKAGE_URL"
 
-  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels vole_package_url
+  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels runner_memory runner_pids runner_tmpfs runner_disk_reserve vole_package_url
   ;;
 *)
   echo "unknown template $what; use vole or runner" >&2

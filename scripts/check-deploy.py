@@ -46,6 +46,10 @@ SAMPLE = {
     "runner_network": "bridge",
     "runner_dir": "/var/lib/vole-runner",
     "runner_jobs": "--jobs 2",
+    "runner_memory": "4G",
+    "runner_pids": "2048",
+    "runner_tmpfs": "1G",
+    "runner_disk_reserve": "2G",
     "runner_labels": "--label linux --label amd64",
 }
 
@@ -210,6 +214,13 @@ def check_runner_template(names):
         bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
     if SAMPLE["runner_jobs"] not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not carry the job count", where)
+    # A runner built from this file must come up with finite limits. The container
+    # limits are the operator's settings, and a machine with none is one job away from
+    # being out of service for every repository it serves (#211).
+    for flag, value in (("--container-memory", "4G"), ("--container-pids", "2048"),
+                        ("--container-tmpfs", "1G"), ("--disk-reserve", "2G")):
+        if f"{flag} {value}" not in args[0]:
+            bad |= fail(f"VOLE_RUNNER_ARGS does not set {flag}", where)
 
     script = files.get("/usr/local/sbin/vole-runner-first-boot", {}).get("content", "")
     for needed in ("install -m 0640 /opt/vole-runner/runner.env /etc/vole/runner.env",
