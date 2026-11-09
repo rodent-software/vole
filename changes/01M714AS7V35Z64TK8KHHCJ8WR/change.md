@@ -1,6 +1,6 @@
 ---
 title: "Read a run and its log from the CLI"
-state: open
+state: merged
 author: keenan
 base: main
 head: 2e6aa96e0182a7c682a12454793afed73cff9c9e
@@ -8,6 +8,10 @@ head_ref: cli-run-inspect
 closes:
   - 01M6YZAQZVJWTA9BA5RV2H6PQ8
 created: 2026-11-09T21:44:50Z
+merged_base: 4b8c9e1d14fae7eea56d609b1a1f0d354260fe1e
+merged_head: 2e6aa96e0182a7c682a12454793afed73cff9c9e
+merged_by: keenan
+merged_at: 2026-11-09T22:15:17Z
 ---
 The runs page and a run's log were browser-only. `vole change show` could say a
 check failed, but the only run commands were `cancel` and `rerun`, and both need the

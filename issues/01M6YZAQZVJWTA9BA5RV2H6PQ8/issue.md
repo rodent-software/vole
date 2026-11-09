@@ -1,6 +1,6 @@
 ---
 title: "Missing CLI workflow commands"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T01:38:57Z
 labels:
