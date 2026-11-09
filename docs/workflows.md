@@ -579,11 +579,23 @@ comes back is kept as canceled.
 
 A run can have more than one attempt. Each time a runner starts the job it records a
 new attempt, and a runner that disappears hands the job back for another one. After
-five attempts the run fails instead of cycling. A finished run can be queued again
+five attempts the run fails instead of cycling.
+
+An attempt that never reaches the job's first step ends as **could not run**, not
+**failed**: the image could not be built, the container would not start, or the
+network the job asked for could not be made. The run page shows the runner's own
+reason, and the check says the commit is not what failed, so a required check waits
+instead of going red. It is a rerun away from finishing. A step that exits non-zero
+is still a failure, and still reds the check, because that one is the code's. A finished run can be queued again
 with **Rerun** on its page or `vole run rerun <id>`; that is another attempt of the
 same pinned workflow, image, and secrets, not a new run. A queued or running run
 cannot be rerun. The run page lists each attempt's log, and the log URL takes
 `?attempt=N`.
+
+A run's status is `queued`, `running`, `success`, `failed`, `canceled`, or `error`,
+which the page calls **could not run**. Only the last two are not a verdict about the
+commit in the same way: a canceled run was stopped on purpose, and an `error` run
+never started.
 
 Finished runs are stored in `data/runs.db`, not on the repository's `vole` branch.
 For what happens when a runner disappears, how work is requeued, and how finished

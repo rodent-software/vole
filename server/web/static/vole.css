@@ -1295,6 +1295,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .status.failed { color: var(--bad); }
 .status.running { color: var(--running); }
 .status.queued { color: var(--warn); }
+.status.error { color: var(--warn); }
 .status.canceled { color: var(--fg-faint); }
 
 .chip {

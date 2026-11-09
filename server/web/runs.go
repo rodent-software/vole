@@ -423,6 +423,7 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 		State   string
 		Success int
 		Failed  int
+		Error   int
 		Running int
 		Queued  int
 		Total   int
@@ -430,6 +431,7 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 	}{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
 		Success: counts[runs.StatusSuccess], Failed: counts[runs.StatusFailed],
+		Error:   counts[runs.StatusError],
 		Running: counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
 		Total: total, Pager: pg,
 	}, 0)
@@ -449,4 +451,14 @@ func runListURL(name, state string, page int) string {
 		return "/" + name + "/runs?" + q
 	}
 	return "/" + name + "/runs"
+}
+
+// runStatusLabel is the stored status as a reader should see it. The value stays the
+// key the gate and the list filters use; "error" is the one that needs words, because
+// a run that never started is not a run that failed.
+func runStatusLabel(status string) string {
+	if status == runs.StatusError {
+		return "could not run"
+	}
+	return status
 }

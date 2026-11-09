@@ -38,6 +38,11 @@ const (
 	StatusSuccess  = "success"
 	StatusFailed   = "failed"
 	StatusCanceled = "canceled"
+	// StatusError is an attempt that ended before the job's first step ran: the
+	// runner could not build the image or start the container. Nothing about the
+	// commit was tested, so it is not StatusFailed and a required check does not
+	// read it as a failure.
+	StatusError = "error"
 
 	// MaxAttempts stops one broken job from cycling forever: after this many
 	// leases without a finish, the run is failed rather than requeued.
@@ -156,6 +161,12 @@ type Run struct {
 	Started     time.Time
 	Finished    time.Time
 	ExitCode    int
+	// Failure and FailureMessage mirror the newest attempt when it never reached the
+	// job's first step: FailureSetup, and the runner's own one-line reason. A page
+	// shows them so a reader does not have to open the log to learn whether the
+	// machine or the commit was the problem.
+	Failure        string
+	FailureMessage string
 	// OS and Arch are the machine that ran the newest attempt, mirrored from its
 	// record so a page needs no tree walk. Empty for runs recorded before the
 	// machine was recorded.
@@ -181,7 +192,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -369,7 +380,9 @@ CREATE TABLE IF NOT EXISTS runs (
   env              TEXT NOT NULL DEFAULT '{}',
   services         TEXT NOT NULL DEFAULT '[]',
   cancel_requested INTEGER NOT NULL DEFAULT 0,
-  cancel_actor     TEXT NOT NULL DEFAULT ''
+  cancel_actor     TEXT NOT NULL DEFAULT '',
+  failure          TEXT NOT NULL DEFAULT '',
+  failure_message  TEXT NOT NULL DEFAULT ''
 );
 -- runs_once is created after the column migrations below: an older database gains
 -- the occurrence column there, and the key has to be rebuilt to include it.
@@ -446,6 +459,8 @@ CREATE TABLE IF NOT EXISTS run_attempts (
   runtime      TEXT NOT NULL DEFAULT '',
   secrets      TEXT NOT NULL DEFAULT '[]',
   log_size     INTEGER NOT NULL DEFAULT 0,
+  failure      TEXT NOT NULL DEFAULT '',
+  failure_message TEXT NOT NULL DEFAULT '',
   digest       TEXT NOT NULL,
   created      INTEGER NOT NULL,
   PRIMARY KEY (run_id, attempt)
@@ -561,6 +576,10 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_attempts ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE run_attempts ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
@@ -1340,7 +1359,7 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	// A stop request outlives the attempt: the runner's exit code says how the process
 	// ended, and the run's status says that a maintainer stopped it. Mapping the exit
 	// code here would turn a canceled run into a failed one, which is the wrong promise.
-	result := StatusOf(rec.Exit)
+	result := StatusOfRecord(rec)
 	if cancelRequested != 0 {
 		result = StatusCanceled
 	}
@@ -1353,12 +1372,12 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 		if _, err := tx.Exec(`INSERT INTO run_attempts
 			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-			 secrets, log_size, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 secrets, log_size, failure, failure_message, digest, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
 			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
 			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
-			string(secrets), rec.LogSize, digest, now.Unix()); err != nil {
+			string(secrets), rec.LogSize, rec.Failure, rec.FailureMessage, digest, now.Unix()); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(`DELETE FROM run_steps WHERE run_id = ? AND attempt = ?`,
@@ -1418,11 +1437,11 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	}
 	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
 		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
-		runtime = ?
+		runtime = ?, failure = ?, failure_message = ?
 		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)`,
 		result, rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
-		rec.ImageFile, rec.ImageSHA, rec.Runtime, id, rec.Attempt, owner,
-		StatusRunning, StatusQueued)
+		rec.ImageFile, rec.ImageSHA, rec.Runtime, rec.Failure, rec.FailureMessage,
+		id, rec.Attempt, owner, StatusRunning, StatusQueued)
 	if err != nil {
 		return false, err
 	}
@@ -1495,10 +1514,11 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	var secrets string
 	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 		exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
-		secrets, log_size FROM run_attempts WHERE run_id = ? AND attempt = ?`,
+		secrets, log_size, failure, failure_message FROM run_attempts WHERE run_id = ? AND attempt = ?`,
 		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
 		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
-		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &secrets, &rec.LogSize)
+		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &secrets, &rec.LogSize,
+		&rec.Failure, &rec.FailureMessage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -2017,7 +2037,7 @@ func scanRun(row scannable) (*Run, error) {
 		&secrets, &services, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
-		&cancelRequested, &r.CancelActor, &r.HasLog); err != nil {
+		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if env != "" {

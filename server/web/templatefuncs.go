@@ -31,9 +31,12 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"num":      numberLabel,
 		"bytes":    format.Bytes,
 		"duration": format.Duration,
-		"credid":   identity.CredentialIDString,
-		"inc":      func(i int) int { return i + 1 },
-		"join":     strings.Join,
+		// runstatus is the stored status as a reader should see it. The value itself is
+		// the key the gate and the list filters use.
+		"runstatus": runStatusLabel,
+		"credid":    identity.CredentialIDString,
+		"inc":       func(i int) int { return i + 1 },
+		"join":      strings.Join,
 
 		// Escaping. They are not interchangeable: `esc` escapes a whole value
 		// (a ref or a query value, where a "/" becomes a segment separator),

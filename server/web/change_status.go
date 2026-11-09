@@ -38,6 +38,10 @@ type changeStatus struct {
 type changeChecks struct {
 	Pending bool
 	Failed  bool
+	// Broken says a run for this commit never started, so nothing was tested. It is
+	// a wait with a note, not a failure: a machine that could not build must not make
+	// a passing commit read as a failing one.
+	Broken bool
 }
 
 // changeStatusFor picks the single status. The order is the order of the next
@@ -66,6 +70,13 @@ func changeStatusFor(state, base string, current, required int, checks changeChe
 		return changeStatus{
 			Key: "failed", Label: "CI failed", Icon: "circle-x",
 			Note: "A run for this commit failed. Pushing a fix starts a new review.",
+		}
+	}
+	if checks.Broken {
+		return changeStatus{
+			Key: "waiting", Label: "CI could not run", Icon: "info",
+			Note: "A runner could not start a job for this commit, so nothing was tested. " +
+				"Re-run it once the machine can build; the commit is not what failed.",
 		}
 	}
 	if checks.Pending {
@@ -167,6 +178,8 @@ func (w *Web) changeChecks(m *repo.Meta, rows []requestRow) map[string]changeChe
 				checks.Failed = true
 			case runs.StatusQueued, runs.StatusRunning:
 				checks.Pending = true
+			case runs.StatusError:
+				checks.Broken = true
 			}
 		}
 		out[sha] = checks

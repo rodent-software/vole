@@ -510,6 +510,10 @@ How the queue behaves:
   `canceled` rather than becoming a failure, and its page says who asked.
 - If a runner disappears, its job is requeued. After five attempts the job fails
   instead of cycling forever.
+- A job whose attempt stops before its first step — the image build, the container,
+  the network — is recorded as `error` (the page says **could not run**) with the
+  runner's reason, not as a failure of the commit. A required check waits on it
+  rather than going red; rerunning the job clears it.
 - Deleting `data/runs.db` loses CI history and attempts that were in flight. Current
   branch and tag tips are queued again from Git, but only a backup can restore the
   finished runs.

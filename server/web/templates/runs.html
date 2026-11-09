@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Runs</h1>
-    <p class="page-sub">{{.Total}} run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed</p>
+    <p class="page-sub">{{.Total}} run(s) · {{.Queued}} queued · {{.Running}} running · {{.Success}} succeeded · {{.Failed}} failed · {{.Error}} could not run</p>
   </div>
 </div>
 
@@ -15,6 +15,7 @@
   <a class="chip{{if eq .State "running"}} active{{end}}" href="/{{.Name}}/runs?state=running">Running</a>
   <a class="chip{{if eq .State "success"}} active{{end}}" href="/{{.Name}}/runs?state=success">Succeeded</a>
   <a class="chip{{if eq .State "failed"}} active{{end}}" href="/{{.Name}}/runs?state=failed">Failed</a>
+  <a class="chip{{if eq .State "error"}} active{{end}}" href="/{{.Name}}/runs?state=error">Could not run</a>
 </div>
 
 {{if .Runs}}
@@ -26,7 +27,7 @@
   <tbody>
   {{range .Runs}}
   <tr>
-    <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
+    <td class="fit"><span class="status {{.Status}}">{{runstatus .Status}}</span></td>
     <td><a href="/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
     <td class="muted">{{.TriggerTitle}}</td>
     <td class="sha">{{short .SHA}}</td>

@@ -882,18 +882,33 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	if job.Image == "" {
 		// A run queued before images were required has no environment to start.
 		// Fail it with a record rather than guessing at the host.
-		fmt.Fprintf(log, "\nthis run has no image; re-queue it from a workflow that declares image or image-file\n")
-		s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
+		const noImage = "this run has no image; re-queue it from a workflow that declares image or image-file"
+		fmt.Fprintf(log, "\n%s\n", noImage)
+		s.finish(remote, co, job, log, stream, attemptOutcome{
+			Exit: 1, Failure: runs.FailureSetup, Message: noImage,
+		}, box)
 		return
 	}
 	jobBox := &jobSandbox{}
 	defer jobBox.Stop()
+	// The steps that ran, so a failure after them keeps what did run and a failure
+	// before them can say that nothing did.
+	var steps []runs.StepResult
 	fail := func(format string, args ...any) {
 		jobBox.StopWithLogs(log)
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
-		s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
+		out := attemptOutcome{Exit: 1, Steps: steps}
+		if len(steps) == 0 {
+			// Nothing was tested. The attempt stopped in the runner's own setup (the
+			// image build, the container, the network) or in a definition the workflow
+			// got wrong; either way the commit is not what failed, so the record says
+			// where it stopped and why.
+			out.Failure = runs.FailureSetup
+			out.Message = failureLine(msg)
+		}
+		s.finish(remote, co, job, log, stream, out, box)
 	}
 	// A job that asked to act as an account it cannot act as is broken as written, not
 	// degraded: fail it before the image is pulled and say why.
@@ -932,7 +947,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		if errors.Is(err, errCanceled) {
 			// The build was stopped on a heartbeat, and the log already says why. The
 			// attempt still has a story: report it with the work that did happen.
-			s.finish(remote, co, job, log, stream, 1, nil, nil, nil, box)
+			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: 1}, box)
 			return
 		}
 		fail("%s", err)
@@ -1075,7 +1090,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	}
 	jobBox.job = sandbox
 
-	steps := make([]runs.StepResult, 0, len(job.Steps))
+	steps = make([]runs.StepResult, 0, len(job.Steps))
 	// The job's budget starts with its first step. An image build has its own cap, so a
 	// slow pull must not eat the time the steps were given.
 	var deadline time.Time
@@ -1125,7 +1140,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			// the timings are what a reader asks for first after "what had it done".
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
-			s.finish(remote, co, job, log, stream, code, steps, nil, nil, box)
+			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
 			return
 		}
 		if code != 0 {
@@ -1134,7 +1149,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			result.Finished = time.Now().UTC()
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
-			s.finish(remote, co, job, log, stream, code, steps, nil, nil, box)
+			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
 			return
 		}
 		steps = append(steps, result)
@@ -1160,7 +1175,9 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, co, job, log, stream, 0, steps, arts, releaseArts, box)
+	s.finish(remote, co, job, log, stream, attemptOutcome{
+		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts,
+	}, box)
 }
 
 // cacheFor returns the mount for one job's cache and the lock that keeps eviction
@@ -1224,6 +1241,34 @@ func trimJobCache(ctx context.Context, root string, max int64) {
 	}
 }
 
+// attemptOutcome is what the runner has to say about a finished attempt: the exit
+// code, the steps that ran, what it published, and — when the attempt stopped before
+// its first step — where it stopped and the runner's own reason. A setup failure is
+// not a verdict about the commit, so it is carried apart from the exit code rather
+// than folded into it.
+type attemptOutcome struct {
+	Exit             int
+	Steps            []runs.StepResult
+	Artifacts        []runnerArtifact
+	ReleaseArtifacts []runnerArtifact
+	// Failure is empty when a step decided the result, or runs.FailureSetup when no
+	// step ever started. Message is the one-line reason that goes with it, already
+	// masked.
+	Failure string
+	Message string
+}
+
+// failureLine is the one line a record keeps for a failure that never reached a
+// step. The message is already masked, so this only makes it display text: one line,
+// bounded to what a record accepts.
+func failureLine(msg string) string {
+	line := strings.Join(strings.Fields(msg), " ")
+	if len(line) > runs.MaxFailureMessage {
+		line = strings.ToValidUTF8(line[:runs.MaxFailureMessage], "")
+	}
+	return line
+}
+
 // finish uploads this attempt's log, sends its record to the server with the
 // finish message, and then attaches any release pointers the build published.
 //
@@ -1236,7 +1281,7 @@ func trimJobCache(ctx context.Context, root string, max int64) {
 // A log that cannot be stored does not lose the result: the record then names no log
 // and the failure is reported on stderr rather than swallowed. A record the server
 // does not accept is not reported at all.
-func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, stream *logStream, exit int, steps []runs.StepResult, arts, releaseArts []runnerArtifact, box runnerBox) {
+func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *spool, stream *logStream, out attemptOutcome, box runnerBox) {
 	if err := log.seal(); err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: could not seal the log for %s: %v\n", job.ID, err)
 	}
@@ -1245,19 +1290,20 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		fmt.Fprintf(os.Stderr, "vole runner: log stream for %s failed: %v\n", job.ID, streamErr)
 		// The step ranges describe bytes the server does not have. Keep the timings,
 		// which are still true, and drop the claims about the log.
-		for i := range steps {
-			steps[i].LogOffset, steps[i].LogSize = 0, 0
+		for i := range out.Steps {
+			out.Steps[i].LogOffset, out.Steps[i].LogSize = 0, 0
 		}
 	}
-	artifacts := make([]runs.Artifact, 0, len(arts))
-	for _, a := range arts {
+	artifacts := make([]runs.Artifact, 0, len(out.Artifacts))
+	for _, a := range out.Artifacts {
 		artifacts = append(artifacts, runs.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
 	}
 	rec := runs.Record{
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
-		StepsSHA: job.StepsSHA, Exit: exit, Finished: time.Now().UTC(),
-		Signer: s.name, Steps: steps, Artifacts: artifacts,
+		StepsSHA: job.StepsSHA, Exit: out.Exit, Finished: time.Now().UTC(),
+		Signer: s.name, Steps: out.Steps, Artifacts: artifacts,
+		Failure: out.Failure, FailureMessage: out.Message,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess
 		// and a platform quirk for a fact the binary already knows.
@@ -1314,12 +1360,12 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	// The result is stored. A tagged build's release pointers are product metadata
 	// and still live on the branch; attach them only after the record, so a release
 	// cannot exist without the build that produced it.
-	if len(releaseArts) > 0 {
-		if err := publishReleases(remote, co, job, releaseArts, log); err != nil {
+	if len(out.ReleaseArtifacts) > 0 {
+		if err := publishReleases(remote, co, job, out.ReleaseArtifacts, log); err != nil {
 			fmt.Fprintf(os.Stderr, "vole runner: could not attach %d artifact(s) to %s: %v\n",
-				len(releaseArts), job.Tag, err)
+				len(out.ReleaseArtifacts), job.Tag, err)
 			fmt.Fprintf(log, "\nrelease: could not attach %d artifact(s) to %s: %v\n",
-				len(releaseArts), job.Tag, err)
+				len(out.ReleaseArtifacts), job.Tag, err)
 		}
 	}
 }
