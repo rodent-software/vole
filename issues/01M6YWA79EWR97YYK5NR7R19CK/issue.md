@@ -1,6 +1,6 @@
 ---
 title: "P2: runner jobs fail under the system service because podman has no systemd user manager for cgroups"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:46:14Z
 labels:

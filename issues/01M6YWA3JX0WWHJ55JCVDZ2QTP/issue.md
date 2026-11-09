@@ -1,6 +1,6 @@
 ---
 title: "P2: runner image builds fail on Debian and Ubuntu with no unqualified-search-registries"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:46:10Z
 labels:

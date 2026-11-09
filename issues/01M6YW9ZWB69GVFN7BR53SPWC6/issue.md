@@ -1,6 +1,6 @@
 ---
 title: "P1: the packaged runner unit cannot run rootless podman (NoNewPrivileges defeats setuid newuidmap)"
-state: open
+state: closed
 author: keenan
 created: 2026-11-09T00:46:06Z
 labels:

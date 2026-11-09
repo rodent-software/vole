@@ -1,6 +1,6 @@
 ---
 title: "Make the packaged runner able to create a container on Debian and Ubuntu"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9704d735dbcce94c67307e0ac4bbef76819768e8
@@ -10,6 +10,10 @@ closes:
   - 01M6YWA3JX0WWHJ55JCVDZ2QTP
   - 01M6YWA79EWR97YYK5NR7R19CK
 created: 2026-11-09T18:19:15Z
+merged_base: b7396a1155147a13c5595216f204a545e9f74202
+merged_head: 9704d735dbcce94c67307e0ac4bbef76819768e8
+merged_by: keenan
+merged_at: 2026-11-09T18:30:39Z
 ---
 Closes #237, #239, and #241 as one change: they are the three failures in a row
 between a machine built exactly as `docs/deploy/runner.md` says and a finished
