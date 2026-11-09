@@ -407,7 +407,7 @@ func (f *fixture) sshURL(name string) string {
 }
 
 func (f *fixture) httpURL(name string) string {
-	return f.http.URL + "/git/" + name + ".git"
+	return f.http.URL + "/" + name + ".git"
 }
 
 func (f *fixture) git(dir string, args ...string) (string, string, error) {
@@ -546,10 +546,10 @@ func TestPushOverSSHThenReadOverBothTransports(t *testing.T) {
 	}
 
 	// The web shows it without any login.
-	if code, body := f.get("/r/" + f.repo); code != 200 || !strings.Contains(body, "readme.md") {
+	if code, body := f.get("/" + f.repo); code != 200 || !strings.Contains(body, "readme.md") {
 		t.Fatalf("overview page: %d", code)
 	}
-	if code, body := f.get("/r/" + f.repo + "/blob/main/readme.md"); code != 200 || !strings.Contains(body, "hello from vole") {
+	if code, body := f.get("/" + f.repo + "/blob/main/readme.md"); code != 200 || !strings.Contains(body, "hello from vole") {
 		t.Fatalf("blob page: %d", code)
 	}
 	if code, _ := f.get("/"); code != 200 {
@@ -567,7 +567,7 @@ func TestPrivateRepoIsInvisible(t *testing.T) {
 		t.Fatalf("push: %v\n%s", err, errs)
 	}
 
-	for _, path := range []string{"/r/" + f.repo, "/r/" + f.repo + "/blob/main/secret.md"} {
+	for _, path := range []string{"/" + f.repo, "/" + f.repo + "/blob/main/secret.md"} {
 		if code, _ := f.get(path); code != http.StatusNotFound {
 			t.Fatalf("%s: status %d, want 404", path, code)
 		}
@@ -579,7 +579,7 @@ func TestPrivateRepoIsInvisible(t *testing.T) {
 	if _, _, err := runGit(t, "", "clone", "x", f.httpURL(f.repo), filepath.Join(t.TempDir(), "p")); err == nil {
 		// Clone of an empty/nonexistent repo may exit 0 with a warning; check the
 		// HTTP layer directly instead.
-		resp, err := http.Get(f.http.URL + "/git/" + f.repo + ".git/info/refs?service=git-upload-pack")
+		resp, err := http.Get(f.http.URL + "/" + f.repo + ".git/info/refs?service=git-upload-pack")
 		if err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusNotFound {
@@ -760,7 +760,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 		t.Fatalf("push issues: %v\n%s", err, errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/issues")
+	code, body := f.get("/" + f.repo + "/issues")
 	if code != 200 {
 		t.Fatalf("issue list: %d", code)
 	}
@@ -771,7 +771,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 		t.Fatal("issue list missing the label")
 	}
 
-	code, body = f.get("/r/" + f.repo + "/issues/" + testIssueID)
+	code, body = f.get("/" + f.repo + "/issues/" + testIssueID)
 	if code != 200 {
 		t.Fatalf("issue view: %d", code)
 	}
@@ -790,7 +790,7 @@ func TestIssuePushedThenRendered(t *testing.T) {
 		t.Fatalf("the empty comment state prints a CLI command:\n%s", body)
 	}
 	// The repo page advertises the count.
-	if _, body := f.get("/r/" + f.repo); !strings.Contains(body, "Issues") {
+	if _, body := f.get("/" + f.repo); !strings.Contains(body, "Issues") {
 		t.Fatal("repo page has no issues link")
 	}
 }
@@ -806,7 +806,7 @@ func TestIssueMarkdownIsSanitised(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	code, body := f.get("/r/" + f.repo + "/issues/" + testIssueID)
+	code, body := f.get("/" + f.repo + "/issues/" + testIssueID)
 	if code != 200 {
 		t.Fatalf("status %d", code)
 	}
@@ -967,25 +967,25 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if got := serverFile("issues/" + id + "/issue.md"); !strings.Contains(got, "  - wilbur") {
 		t.Fatalf("@ was not stripped:\n%s", got)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues?assignee=wilbur"); !strings.Contains(body, "Filed from the CLI") {
+	if _, body := f.get("/" + f.repo + "/issues?assignee=wilbur"); !strings.Contains(body, "Filed from the CLI") {
 		t.Fatal("the assignment is not filterable on the web")
 	}
 
 	if !strings.HasPrefix(f.serverIssues(t), "") {
 		t.Fatal("issues branch missing on the server")
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Filed from the CLI") {
+	if _, body := f.get("/" + f.repo + "/issues"); !strings.Contains(body, "Filed from the CLI") {
 		t.Fatalf("issue not rendered after CLI push:\n%s", body)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/issues/" + id); code != 200 {
+	if code, _ := f.get("/" + f.repo + "/issues/" + id); code != 200 {
 		t.Fatalf("issue page: %d", code)
 	}
 	// The page names the `#42` alias, and `/n/1` — the kind-agnostic route a `#1`
 	// in a body links to — lands on the same issue.
-	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "#1") {
+	if _, body := f.get("/" + f.repo + "/issues/" + id); !strings.Contains(body, "#1") {
 		t.Fatal("the issue page does not show its number")
 	}
-	if _, body := f.get("/r/" + f.repo + "/n/1"); !strings.Contains(body, "Filed from the CLI") {
+	if _, body := f.get("/" + f.repo + "/n/1"); !strings.Contains(body, "Filed from the CLI") {
 		t.Fatal("#1 does not resolve to the issue")
 	}
 
@@ -1004,7 +1004,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if _, errs, err := run("issue", "comment", "-m", "A reply from the CLI.", short); err != nil {
 		t.Fatalf("comment: %v\n%s", err, errs)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "A reply from the CLI.") {
+	if _, body := f.get("/" + f.repo + "/issues/" + id); !strings.Contains(body, "A reply from the CLI.") {
 		t.Fatal("comment not rendered")
 	}
 
@@ -1027,7 +1027,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if len(replyID) < 8 {
 		t.Fatalf("no reply id printed: %q", replyOut)
 	}
-	_, issuePage := f.get("/r/" + f.repo + "/issues/" + id)
+	_, issuePage := f.get("/" + f.repo + "/issues/" + id)
 	if !strings.Contains(issuePage, `class="comment-replies"`) || !strings.Contains(issuePage, `id="c-`+replyID+`"`) ||
 		!strings.Contains(issuePage, "A threaded answer.") {
 		t.Fatalf("the CLI reply is not nested:\n%s", issuePage)
@@ -1038,7 +1038,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if _, errs, err := run("issue", "edit-comment", short, cid, "-m", "A corrected reply."); err != nil {
 		t.Fatalf("edit-comment: %v\n%s", err, errs)
 	}
-	_, body := f.get("/r/" + f.repo + "/issues/" + id)
+	_, body := f.get("/" + f.repo + "/issues/" + id)
 	if !strings.Contains(body, "A corrected reply.") || strings.Contains(body, "A typo-ridden reply.") {
 		t.Fatalf("the edit did not replace the comment:\n%s", body)
 	}
@@ -1047,14 +1047,14 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if _, errs, err := run("issue", "edit", short, "--title", "Retitled from the CLI", "-l", "bug", "-l", "cli"); err != nil {
 		t.Fatalf("edit: %v\n%s", err, errs)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "Retitled from the CLI") ||
+	if _, body := f.get("/" + f.repo + "/issues/" + id); !strings.Contains(body, "Retitled from the CLI") ||
 		!strings.Contains(body, "A corrected reply.") {
 		t.Fatalf("the issue edit lost the title or the thread:\n%s", body)
 	}
 	if _, errs, err := run("issue", "rm-comment", short, cid); err != nil {
 		t.Fatalf("rm-comment: %v\n%s", err, errs)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues/" + id); strings.Contains(body, "A corrected reply.") {
+	if _, body := f.get("/" + f.repo + "/issues/" + id); strings.Contains(body, "A corrected reply.") {
 		t.Fatal("the deleted comment is still rendered")
 	}
 
@@ -1073,7 +1073,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if _, errs, err := run("issue", "rm-comment", short, tombstoneRoot); err != nil {
 		t.Fatalf("delete parent: %v\n%s", err, errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/issues/" + id)
+	_, body = f.get("/" + f.repo + "/issues/" + id)
 	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, `id="c-`+tombstoneReply+`"`) ||
 		!strings.Contains(body, "Still here.") || !strings.Contains(body, "a deleted comment") {
 		t.Fatalf("the deleted parent left no tombstone for its reply:\n%s", body)
@@ -1085,7 +1085,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	if _, errs, err := run("issue", "close", short); err != nil {
 		t.Fatalf("close: %v\n%s", err, errs)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues/" + id); !strings.Contains(body, "closed") {
+	if _, body := f.get("/" + f.repo + "/issues/" + id); !strings.Contains(body, "closed") {
 		t.Fatal("issue did not close")
 	}
 
@@ -1164,7 +1164,7 @@ func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
 	if strings.Contains(raw, "keenan-nemetz") {
 		t.Fatalf("the git-config guess reached the branch:\n%s", raw)
 	}
-	want := "http://forge.test/r/" + f.repo + "/issues/" + id
+	want := "http://forge.test/" + f.repo + "/issues/" + id
 	if !strings.Contains(errs, want) {
 		t.Fatalf("the CLI did not print where to read it (%q):\n%s", want, errs)
 	}
@@ -1178,7 +1178,7 @@ func TestWhoAmIAnswersFromTheInstance(t *testing.T) {
 	if !strings.Contains(errs, want+"#c-"+cid) {
 		t.Fatalf("the comment permalink is wrong:\n%s", errs)
 	}
-	_, page := f.get("/r/" + f.repo + "/issues/" + id)
+	_, page := f.get("/" + f.repo + "/issues/" + id)
 	if !strings.Contains(page, `id="c-`+cid+`"`) {
 		t.Fatalf("the page has no anchor for %s:\n%s", cid, page)
 	}
@@ -1353,7 +1353,7 @@ func TestAURLRemoteIsFetchedBeforeWriting(t *testing.T) {
 	}
 	// The second write only lands if it fetched first, so both being on the branch
 	// is the assertion.
-	_, body := f.get("/r/" + f.repo + "/issues")
+	_, body := f.get("/" + f.repo + "/issues")
 	for _, want := range []string{"from repo 0", "from repo 1"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("%q is missing from the branch:\n%s", want, body)
@@ -1369,8 +1369,8 @@ func TestEmptyStatesPrintAWorkingCommand(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	for _, c := range []struct{ path, want string }{
-		{"/r/" + f.repo + "/issues", "vole issue new --title"},
-		{"/r/" + f.repo + "/changes", "vole change new --title"},
+		{"/" + f.repo + "/issues", "vole issue new --title"},
+		{"/" + f.repo + "/changes", "vole change new --title"},
 	} {
 		code, body := f.get(c.path)
 		if code != 200 {
@@ -1421,7 +1421,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 		t.Fatalf("request push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
+	code, body := f.get("/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
@@ -1444,7 +1444,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}, "clean request"); err != nil {
 		t.Fatalf("clean request push: %v", err)
 	}
-	if _, body := f.get("/r/" + f.repo + "/changes/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
+	if _, body := f.get("/" + f.repo + "/changes/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
 		t.Fatalf("a mergeable branch was not reported as clean:\n%s", body)
 	}
 
@@ -1488,7 +1488,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}, "ghost request"); err != nil {
 		t.Fatalf("ghost request push: %v", err)
 	}
-	if code, body := f.get("/r/" + f.repo + "/changes/" + ghostID); code != 200 ||
+	if code, body := f.get("/" + f.repo + "/changes/" + ghostID); code != 200 ||
 		strings.Contains(body, "no longer merges") || strings.Contains(body, "Merges into main cleanly.") {
 		t.Fatalf("the page claimed a merge result it could not compute (%d):\n%s", code, body)
 	}
@@ -1521,7 +1521,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 
 	// An empty discussion says so, and leaves the reader at the composer rather
 	// than sending them to a clone for a command the page can take.
-	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
+	code, body := f.get("/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
@@ -1546,7 +1546,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if len(cid) != 26 {
 		t.Fatalf("no comment id printed: %q", out)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "Looks good to me.") || !strings.Contains(body, `id="c-`+cid+`"`) {
 		t.Fatalf("the comment is not rendered with an anchor:\n%s", body)
 	}
@@ -1563,7 +1563,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if len(replyID) != 26 {
 		t.Fatalf("no reply id printed: %q", replyOut)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, `class="comment-replies"`) || !strings.Contains(body, `id="c-`+replyID+`"`) ||
 		!strings.Contains(body, "A threaded reply.") {
 		t.Fatalf("the CLI request reply is not nested:\n%s", body)
@@ -1597,7 +1597,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if err := other.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "one question, rephrased\n")}, "edit own"); err != nil {
 		t.Fatalf("editing your own comment was refused: %v", err)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "one question, rephrased") || strings.Contains(body, "one question</") {
 		t.Fatalf("the edited comment was not replaced:\n%s", body)
 	}
@@ -1613,7 +1613,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if _, errs, err := f.cli(clone, "change", "rm-comment", reqID, cid); err != nil {
 		t.Fatalf("delete parent comment: %v\n%s", err, errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, "A threaded reply.") {
 		t.Fatalf("the deleted request parent left no tombstone:\n%s", body)
 	}
@@ -1669,12 +1669,12 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 	// The Files tab puts the comment beneath that line; the conversation still
 	// labels the card with where it points.
-	_, body := f.get("/r/" + f.repo + "/changes/" + reqID + "/files/code.txt")
+	_, body := f.get("/" + f.repo + "/changes/" + reqID + "/files/code.txt")
 	if !strings.Contains(body, `id="inline-c-`+newCm+`"`) || !strings.Contains(body, "#c-"+newCm) ||
 		!strings.Contains(body, "why FEATURE?") {
 		t.Fatalf("the diff has no inline note for the comment:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") ||
 		!strings.Contains(body, `class="comment-snippet"`) || !strings.Contains(body, `class="snippet-line anchor"`) ||
 		!strings.Contains(body, "View in Files") {
@@ -1730,12 +1730,12 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	if _, errs, err := f.cli(clone, "change", "update", reqID, "--head", nextHead); err != nil {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID)
+	_, body = f.get("/" + f.repo + "/changes/" + reqID)
 	if !strings.Contains(body, "the file has changed since this comment") ||
 		!strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
 		t.Fatalf("a moved file did not keep the original snippet for the stale comment:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files/code.txt")
+	_, body = f.get("/" + f.repo + "/changes/" + reqID + "/files/code.txt")
 	if strings.Contains(body, `id="inline-c-`+newCm+`"`) {
 		t.Fatalf("the stale comment kept its inline note:\n%s", body)
 	}
@@ -1773,7 +1773,7 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 		{"?state=closed", "Docs typo"},
 		{"?q=parser", "Slow parser"},
 	} {
-		code, body := f.get("/r/" + f.repo + "/issues" + c.query)
+		code, body := f.get("/" + f.repo + "/issues" + c.query)
 		if code != 200 {
 			t.Fatalf("%q: status %d", c.query, code)
 		}
@@ -1782,11 +1782,11 @@ func TestIssueFiltersAndSearch(t *testing.T) {
 		}
 	}
 	// A label filter must exclude issues without that label.
-	if _, body := f.get("/r/" + f.repo + "/issues?label=docs"); strings.Contains(body, "Segfault") {
+	if _, body := f.get("/" + f.repo + "/issues?label=docs"); strings.Contains(body, "Segfault") {
 		t.Fatal("label filter did not exclude other issues")
 	}
 	// Negation case: searching a word only in the body.
-	if _, body := f.get("/r/" + f.repo + "/issues?q=throughput"); !strings.Contains(body, "Slow parser") {
+	if _, body := f.get("/" + f.repo + "/issues?q=throughput"); !strings.Contains(body, "Slow parser") {
 		t.Fatal("body search did not match")
 	}
 }
@@ -1814,7 +1814,7 @@ func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
 	}
 
 	// The detail page shows the assignee as a link that filters.
-	code, body := f.get("/r/" + f.repo + "/issues/" + assigned)
+	code, body := f.get("/" + f.repo + "/issues/" + assigned)
 	if code != 200 {
 		t.Fatalf("issue page: %d", code)
 	}
@@ -1822,11 +1822,11 @@ func TestIssueAssigneesRenderedFilteredAndValidated(t *testing.T) {
 		t.Fatalf("assignee is not rendered as a filter link:\n%s", body)
 	}
 	// The list page offers the assignee as a filter and shows it on the row.
-	if _, body := f.get("/r/" + f.repo + "/issues"); !strings.Contains(body, "Assignee") {
+	if _, body := f.get("/" + f.repo + "/issues"); !strings.Contains(body, "Assignee") {
 		t.Fatalf("list has no assignee filters:\n%s", body)
 	}
 	// And the filter excludes issues with a different assignee.
-	_, body = f.get("/r/" + f.repo + "/issues?assignee=wilbur")
+	_, body = f.get("/" + f.repo + "/issues?assignee=wilbur")
 	if !strings.Contains(body, "assigned bug") {
 		t.Fatalf("assignee filter dropped the assigned issue:\n%s", body)
 	}
@@ -1926,7 +1926,7 @@ func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 		t.Fatalf("refusal did not name the author: %v", err)
 	}
 	// None of those refusals touched the thread.
-	if _, body := f.get("/r/" + f.repo + "/issues/" + issueID); !strings.Contains(body, "original words") {
+	if _, body := f.get("/" + f.repo + "/issues/" + issueID); !strings.Contains(body, "original words") {
 		t.Fatalf("a refused edit changed the rendered thread:\n%s", body)
 	}
 
@@ -1937,7 +1937,7 @@ func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 	if err := meta.apply(map[string]string{commentPath(wilburCm): commentFile("wilbur", created, "second draft\n")}, "edit own"); err != nil {
 		t.Fatalf("edit own comment: %v", err)
 	}
-	_, body := f.get("/r/" + f.repo + "/issues/" + issueID)
+	_, body := f.get("/" + f.repo + "/issues/" + issueID)
 	if !strings.Contains(body, "second draft") || strings.Contains(body, "first draft") {
 		t.Fatalf("own edit did not replace the body:\n%s", body)
 	}
@@ -1954,7 +1954,7 @@ func TestCommentEditsBelongToTheirAuthor(t *testing.T) {
 	if err := admin.remove(commentPath(wilburCm)); err != nil {
 		t.Fatalf("admin delete: %v", err)
 	}
-	if _, body := f.get("/r/" + f.repo + "/issues/" + issueID); strings.Contains(body, "second draft") {
+	if _, body := f.get("/" + f.repo + "/issues/" + issueID); strings.Contains(body, "second draft") {
 		t.Fatal("a deleted comment is still rendered")
 	}
 	audit, err := os.ReadFile(f.cfg.AuditLog())
@@ -1985,13 +1985,13 @@ func TestCrossReferencesLinksIssues(t *testing.T) {
 		t.Fatalf("push issues: %s", errs)
 	}
 
-	_, body := f.get("/r/" + f.repo + "/issues/" + other)
-	if !strings.Contains(body, `href="/r/demo/issues/`+target+`"`) {
+	_, body := f.get("/" + f.repo + "/issues/" + other)
+	if !strings.Contains(body, `href="/demo/issues/`+target+`"`) {
 		t.Fatalf("cross-reference not linked:\n%s", body)
 	}
 	// The reference inside a fenced block must stay literal, not become a link.
 	fence := body[strings.Index(body, "<pre>"):]
-	if strings.Contains(fence[:min(len(fence), 400)], `href="/r/demo/issues/`+target) {
+	if strings.Contains(fence[:min(len(fence), 400)], `href="/demo/issues/`+target) {
 		t.Fatal("cross-reference inside a code fence was linked")
 	}
 
@@ -2014,7 +2014,7 @@ func TestCrossReferencesLinksIssues(t *testing.T) {
 		t.Fatalf("push main: %s", errs)
 	}
 	f.publish(f.repo)
-	if _, body := f.get("/r/" + f.repo + "/issues/" + target); !strings.Contains(body, "Referenced in commits") {
+	if _, body := f.get("/" + f.repo + "/issues/" + target); !strings.Contains(body, "Referenced in commits") {
 		t.Fatalf("backlink section missing:\n%s", body)
 	}
 }
@@ -3072,14 +3072,14 @@ jobs:
 	if err != nil {
 		t.Fatalf("finished run has no log file: %v", err)
 	}
-	code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	code, body := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 	if code != 200 || !strings.Contains(body, "hello from the runner") {
 		t.Fatalf("run log page = %d, body:\n%s", code, body)
 	}
 	if body != string(stored) {
 		t.Fatalf("the served log differs from %s", logPath)
 	}
-	dlReq, dlErr := http.NewRequest(http.MethodGet, f.http.URL+"/r/"+f.repo+"/runs/"+done.ID+"/log?download=1", nil)
+	dlReq, dlErr := http.NewRequest(http.MethodGet, f.http.URL+"/"+f.repo+"/runs/"+done.ID+"/log?download=1", nil)
 	if dlErr != nil {
 		t.Fatal(dlErr)
 	}
@@ -3124,7 +3124,7 @@ jobs:
 	if rec.Steps[0].LogSize == 0 || rec.Steps[0].Duration() <= 0 {
 		t.Fatalf("the step has no timing or log range: %+v", rec.Steps[0])
 	}
-	code, stepLog := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log?step=1")
+	code, stepLog := f.get("/" + f.repo + "/runs/" + done.ID + "/log?step=1")
 	if code != 200 || !strings.Contains(stepLog, "hello from the runner") {
 		t.Fatalf("step log = %d, body:\n%s", code, stepLog)
 	}
@@ -3133,7 +3133,7 @@ jobs:
 	}
 	// The archived object is served directly, so a range request works without the
 	// server reading the whole log.
-	req, err := http.NewRequest(http.MethodGet, f.http.URL+"/r/"+f.repo+"/runs/"+done.ID+"/log", nil)
+	req, err := http.NewRequest(http.MethodGet, f.http.URL+"/"+f.repo+"/runs/"+done.ID+"/log", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3149,7 +3149,7 @@ jobs:
 	// Attribution is the boundary's, and the page says who it accepted the result from.
 	// A finished run shows each step once; the whole log is a download, not a second
 	// copy of every step's output in an accordion above them.
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
+	if _, page := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
 		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") ||
 		!strings.Contains(page, "Download full log") || !strings.Contains(page, "download=1") {
 		t.Fatalf("the run page does not show the result, the step log, or the full-log download:\n%s", page)
@@ -3195,7 +3195,7 @@ jobs:
 	run := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusRunning })
 	deadline := time.Now().Add(8 * time.Second)
 	for {
-		code, body := f.get("/r/" + f.repo + "/runs/" + run.ID + "/log?after=0")
+		code, body := f.get("/" + f.repo + "/runs/" + run.ID + "/log?after=0")
 		if code == 200 && strings.Contains(body, "first line") {
 			break
 		}
@@ -3204,12 +3204,12 @@ jobs:
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if _, page := f.get("/r/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-log-stream") ||
+	if _, page := f.get("/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-log-stream") ||
 		!strings.Contains(page, "Job output") || !strings.Contains(page, "slow") {
 		t.Fatalf("the running run page does not show the live log viewer or step accordion:\n%s", page)
 	}
 	// The live viewer polls; a running attempt must not claim the log is final.
-	resp, err := http.Get(f.http.URL + "/r/" + f.repo + "/runs/" + run.ID + "/log?after=0")
+	resp, err := http.Get(f.http.URL + "/" + f.repo + "/runs/" + run.ID + "/log?after=0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3224,11 +3224,11 @@ jobs:
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
 	}
-	code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	code, body := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 	if code != 200 || !strings.Contains(body, "first line") || !strings.Contains(body, "second line") {
 		t.Fatalf("finished log = %d, body:\n%s", code, body)
 	}
-	resp, err = http.Get(f.http.URL + "/r/" + f.repo + "/runs/" + done.ID + "/log?after=0")
+	resp, err = http.Get(f.http.URL + "/" + f.repo + "/runs/" + done.ID + "/log?after=0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3375,7 +3375,7 @@ jobs:
 	}
 
 	// The page reads the attempt, not a tree walk.
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "say hello") {
+	if _, page := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "say hello") {
 		t.Fatalf("the run page does not show the stored step:\n%s", page)
 	}
 }
@@ -3433,7 +3433,7 @@ jobs:
 		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
 	})
 	if done.Status != runs.StatusSuccess {
-		_, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+		_, body := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 		t.Fatalf("the retried run did not succeed: %s (exit %d)\n%s",
 			done.Status, done.ExitCode, body)
 	}
@@ -3512,7 +3512,7 @@ jobs:
 	// way the web does rather than expecting text in the queue row.
 	logOf := func(r *runs.Run) string {
 		t.Helper()
-		code, body := f.get("/r/" + f.repo + "/runs/" + r.ID + "/log")
+		code, body := f.get("/" + f.repo + "/runs/" + r.ID + "/log")
 		if code != 200 {
 			t.Fatalf("log of run %s = %d", r.ID, code)
 		}
@@ -3671,7 +3671,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 		t.Fatalf("the refusal does not say why:\n%s", errs)
 	}
 	// The page explains the same thing where somebody would look for it.
-	if _, page := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "does not count as a check") {
+	if _, page := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "does not count as a check") {
 		t.Fatalf("the run page does not say the result does not count:\n%s", page)
 	}
 
@@ -4004,7 +4004,7 @@ func repoID(t *testing.T, f *fixture) string {
 func TestHealthzIsAPlainProbe(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	code, body := f.get("/healthz")
+	code, body := f.get("/-/healthz")
 	if code != 200 {
 		t.Fatalf("healthz: %d", code)
 	}
@@ -4065,7 +4065,7 @@ jobs:
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("run status = %s", done.Status)
 	}
-	if code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log"); code != 200 ||
+	if code, body := f.get("/" + f.repo + "/runs/" + done.ID + "/log"); code != 200 ||
 		!strings.Contains(body, "on the right machine") {
 		t.Fatalf("run log = %d:\n%s", code, body)
 	}

@@ -43,7 +43,7 @@ func TestCommitCacheRemembersAndEvicts(t *testing.T) {
 // the same commit id, and one's summary must not answer for the other's.
 func TestCommitKeySeparatesRepositories(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
-	if commitKey("/repos/a.git", sha) == commitKey("/repos/b.git", sha) {
+	if commitKey("/-/repos/a.git", sha) == commitKey("/-/repos/b.git", sha) {
 		t.Fatal("the same commit id in two repositories shares a key")
 	}
 }

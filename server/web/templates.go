@@ -19,7 +19,7 @@ package web
 // after the element it renders. A fragment that both surfaces render keeps the
 // shared name instead (comment_thread, comment_card, tree_nodes, pager).
 //
-// Static assets are served from /static/ and never inlined into a template. The
+// Static assets are served from /-/static/ and never inlined into a template. The
 // passkey script is a static asset too; it runs under the same CSP as the rest.
 // theme.js is loaded before the stylesheet on purpose: it applies the saved
 // Everforest variant, or the system light/dark medium default, to <html> before
@@ -84,7 +84,7 @@ func newStatic() http.Handler {
 		panic(err)
 	}
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		f, ok := files[strings.TrimPrefix(r.URL.Path, "/static/")]
+		f, ok := files[strings.TrimPrefix(r.URL.Path, "/-/static/")]
 		if !ok {
 			// No directory listing and no path traversal: the embedded set is the
 			// whole surface, and a miss is a 404.

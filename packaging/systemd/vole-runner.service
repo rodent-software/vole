@@ -1,6 +1,6 @@
 [Unit]
 Description=Vole CI runner
-Documentation=https://rodent.software/r/vole
+Documentation=https://rodent.software/vole
 After=network-online.target
 Wants=network-online.target
 

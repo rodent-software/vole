@@ -99,10 +99,10 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 		auditEdit:   "web.issue.comment.edit",
 		auditRemove: "web.issue.comment.delete",
 		afterAdd: func(c *metadata.Comment) string {
-			return "/r/" + m.Name + "/issues/" + id + "#c-" + c.ID
+			return "/" + m.Name + "/issues/" + id + "#c-" + c.ID
 		},
 		afterComment: func(commentID string) string {
-			return "/r/" + m.Name + "/issues/" + id + "#c-" + commentID
+			return "/" + m.Name + "/issues/" + id + "#c-" + commentID
 		},
 	}, true
 }
@@ -116,7 +116,7 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		w.notFound(rw, r)
 		return nil, false
 	}
-	page := "/r/" + m.Name + "/changes/" + id
+	page := "/" + m.Name + "/changes/" + id
 	t := &commentTopic{
 		id: id,
 		lookup: func(commentID string) *metadata.Comment {

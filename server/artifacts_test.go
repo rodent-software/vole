@@ -56,7 +56,7 @@ func TestWorkflowArtifactsArePublished(t *testing.T) {
 	}
 
 	// The run page names them, so a download has a description of its build.
-	code, page := f.get("/r/" + f.repo + "/runs/" + done.ID)
+	code, page := f.get("/" + f.repo + "/runs/" + done.ID)
 	if code != 200 {
 		t.Fatalf("run page = %d", code)
 	}
@@ -67,7 +67,7 @@ func TestWorkflowArtifactsArePublished(t *testing.T) {
 	}
 
 	// The bytes come back out of the store, with the object id as the validator.
-	url := f.http.URL + "/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux"
+	url := f.http.URL + "/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux"
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +94,11 @@ func TestWorkflowArtifactsArePublished(t *testing.T) {
 		t.Fatalf("conditional artifact request = %d, want 304", again.StatusCode)
 	}
 
-	if code, _ := f.get("/r/" + f.repo + "/runs/" + done.ID + "/artifacts/nope"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/runs/" + done.ID + "/artifacts/nope"); code != 404 {
 		t.Fatalf("unknown artifact = %d, want 404", code)
 	}
 	// The repository page links the run, so the artifacts are reachable by clicking.
-	if _, repoPage := f.get("/r/" + f.repo); !strings.Contains(repoPage, "/runs/"+done.ID) {
+	if _, repoPage := f.get("/" + f.repo); !strings.Contains(repoPage, "/runs/"+done.ID) {
 		t.Fatalf("repository page does not link the run:\n%s", repoPage)
 	}
 }
@@ -154,8 +154,8 @@ func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
 	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
 
 	for _, path := range []string{
-		"/r/" + f.repo + "/runs/" + done.ID,
-		"/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
+		"/" + f.repo + "/runs/" + done.ID,
+		"/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
 	} {
 		if code, _ := f.get(path); code != 404 {
 			t.Fatalf("%s on a private repo = %d, want 404", path, code)
@@ -166,8 +166,8 @@ func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
 	// not keep either and serve it to an anonymous reader.
 	_, cookie := f.browserSession(t, f.ownerID)
 	for _, path := range []string{
-		"/r/" + f.repo + "/runs/" + done.ID,
-		"/r/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
+		"/" + f.repo + "/runs/" + done.ID,
+		"/" + f.repo + "/runs/" + done.ID + "/artifacts/tool-linux",
 	} {
 		resp, _ := f.browserGet(t, path, cookie)
 		if resp.StatusCode != http.StatusOK {

@@ -19,7 +19,7 @@ func TestPublicRepositoryServesGoImportMetadata(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.PublicURL = site })
 	f.publish(f.repo)
 
-	tag := fmt.Sprintf(`<meta name="go-import" content="forge.example.com/%s git %s/git/%s.git">`, f.repo, site, f.repo)
+	tag := fmt.Sprintf(`<meta name="go-import" content="forge.example.com/%s git %s/%s.git">`, f.repo, site, f.repo)
 	for _, path := range []string{
 		"/" + f.repo + "?go-get=1",
 		// A package inside the module asks at its own path first; the same tag
@@ -46,9 +46,12 @@ func TestPublicRepositoryServesGoImportMetadata(t *testing.T) {
 		t.Fatalf("content type = %q, want HTML", ct)
 	}
 
-	// Without the probe, the path is not a page: the styled 404 is unchanged.
-	if code, body := f.get("/" + f.repo); code != http.StatusNotFound || !strings.Contains(body, "Not found") {
-		t.Fatalf("/%s = %d, want the styled 404", f.repo, code)
+	// Without the probe the path is the repository page: the module path and the
+	// page a person opens are the same URL.
+	for _, path := range []string{"/" + f.repo, "/" + f.repo + "?go-get=0"} {
+		if code, _ := f.get(path); code != http.StatusOK {
+			t.Fatalf("%s = %d, want the repository page", path, code)
+		}
 	}
 }
 
@@ -71,7 +74,6 @@ func TestGoImportIgnoresPathsThatNameNoRepository(t *testing.T) {
 	for _, path := range []string{
 		"/no-such-repository?go-get=1",
 		"/no-such-repository/pkg?go-get=1",
-		"/" + f.repo + "?go-get=0",
 	} {
 		if code, _ := f.get(path); code != http.StatusNotFound {
 			t.Fatalf("%s = %d, want 404", path, code)

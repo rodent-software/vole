@@ -10,7 +10,7 @@
 {{/* The search, the status and the order are one row: the chips are links that
      keep the search, and the form carries the status and order so a search does
      not reset them. Everything is server-side, so a view can be linked. */}}
-<form class="filters" method="get" action="/u" role="search">
+<form class="filters" method="get" action="/-/u" role="search">
   <div class="chips">
     {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.Href}}">{{.Label}}</a>{{end}}
   </div>
@@ -19,7 +19,7 @@
   <div class="filters-search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search names" aria-label="Search names" autocomplete="off">
     <button type="submit">{{icon "search"}}Search</button>
-    {{if .Filtered}}<a class="button secondary" href="/u">{{icon "x"}}Clear</a>{{end}}
+    {{if .Filtered}}<a class="button secondary" href="/-/u">{{icon "x"}}Clear</a>{{end}}
   </div>
 </form>
 
@@ -39,14 +39,14 @@
     <tbody>
     {{range .Rows}}
     <tr>
-      <td><a class="people-name" href="/u/{{.Name}}">{{.Name}}</a>{{if .Bot}} <span class="state">bot</span>{{end}}{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
+      <td><a class="people-name" href="/-/u/{{.Name}}">{{.Name}}</a>{{if .Bot}} <span class="state">bot</span>{{end}}{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
       <td class="count">{{.Summary.Repos}}</td>
       <td class="count">{{.Summary.Issues}}</td>
       <td class="count">{{.Summary.Changes}}</td>
       <td class="count">{{.Summary.Reviews}}</td>
       <td class="muted nowrap">{{.Joined.Format "Jan 2006"}}</td>
       {{if $.ShowRole}}<td>{{if ne .Role "none"}}<span class="label">{{.Role}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
-      {{if $.InstanceAdmin}}<td><a href="/users/{{.Name}}">Manage</a></td>{{end}}
+      {{if $.InstanceAdmin}}<td><a href="/-/users/{{.Name}}">Manage</a></td>{{end}}
     </tr>
     {{end}}
     </tbody>

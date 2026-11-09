@@ -1,11 +1,11 @@
 {{define "accounts_body"}}
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
-<p class="muted">To change a role, inspect keys or sessions, or retire an account, open it from the <a href="/u">users directory</a>.</p>
+<p class="muted">To change a role, inspect keys or sessions, or retire an account, open it from the <a href="/-/u">users directory</a>.</p>
 
 <h2>Invite a person</h2>
 <p class="muted">Send them a one-time link: they choose a passkey, then can add an SSH key.</p>
-<form method="post" action="/users" class="form-block">
+<form method="post" action="/-/users" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Account name
@@ -18,7 +18,7 @@
 
 <h2>Create a bot account</h2>
 <p class="muted">For a runner or another automation. It acts with the SSH key you paste here and cannot sign in to the browser or become an instance admin.</p>
-<form method="post" action="/users/bots" class="form-block">
+<form method="post" action="/-/users/bots" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Account name
@@ -45,7 +45,7 @@
   </div>
   {{if not .Account.Bot}}
   <div class="page-head-actions">
-    <form class="inline" method="post" action="/users/{{.Account.Name}}/invite">
+    <form class="inline" method="post" action="/-/users/{{.Account.Name}}/invite">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit" class="secondary">{{icon "external-link"}}New enrollment link</button>
     </form>
@@ -57,7 +57,7 @@
 
 <h2>Instance role</h2>
 {{$role := .Account.Role.String}}
-<form method="post" action="/users/{{.Account.Name}}/role" class="form-block">
+<form method="post" action="/-/users/{{.Account.Name}}/role" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     {{template "role-picker" (rolePicker "role" $role (printf "Role for %s" .Account.Name) .RoleHelp .RoleScope false)}}
@@ -79,7 +79,7 @@
       <td>{{.Type}}</td>
       <td class="muted">{{.Comment}}</td>
       <td>
-        <form class="inline" method="post" action="/users/{{$.Account.Name}}/keys/remove">
+        <form class="inline" method="post" action="/-/users/{{$.Account.Name}}/keys/remove">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
           <button type="submit" class="danger">Remove</button>
@@ -99,7 +99,7 @@
 <div class="with-more">
   <h2>Sessions</h2>
   {{if .Sessions}}
-  <form class="inline" method="post" action="/users/{{.Account.Name}}/sessions/revoke">
+  <form class="inline" method="post" action="/-/users/{{.Account.Name}}/sessions/revoke">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit" class="link">Revoke all sessions</button>
   </form>
@@ -126,7 +126,7 @@
 {{end}}
 
 <h2>Danger zone</h2>
-<form method="post" action="/users/{{.Account.Name}}/retire" class="form-block">
+<form method="post" action="/-/users/{{.Account.Name}}/retire" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card danger-zone">
     <h3>Retire account</h3>
@@ -160,7 +160,7 @@
 </div>
 
 <div class="form-actions">
-  <a class="button secondary" href="/users/{{.Account.Name}}">{{icon "user"}}Back to account</a>
+  <a class="button secondary" href="/-/users/{{.Account.Name}}">{{icon "user"}}Back to account</a>
 </div>
 {{template "footer" .}}
 {{end}}

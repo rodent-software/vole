@@ -8,11 +8,11 @@
     <p class="page-sub">What {{if .Head}}<code>{{.Head}}</code>{{else}}a branch{{end}} would add to {{if .Base}}<code>{{.Base}}</code>{{else}}another branch{{end}}. Three-dot ranges use the merge base; two-dot ranges diff the endpoints.</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/r/{{.Name}}/code">{{icon "code"}}Browse</a>
+    <a class="button secondary" href="/{{.Name}}/code">{{icon "code"}}Browse</a>
   </div>
 </div>
 
-<form class="filters" method="get" action="/r/{{.Name}}/compare">
+<form class="filters" method="get" action="/{{.Name}}/compare">
   <label class="filter-field" for="compare-base">
     <span class="filter-label">Base</span>
     <input id="compare-base" name="base" list="compare-refs" value="{{.Base}}" placeholder="main" autocomplete="off">
@@ -42,8 +42,8 @@
   <tbody>
   {{range .Commits}}
   <tr>
-    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
-    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+    <td class="sha"><a href="/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
     <td class="muted">{{.Author}}</td>
     <td class="muted nowrap">{{since .When}}</td>
   </tr>

@@ -70,46 +70,46 @@ func (w *Web) Robots(rw http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(rw, `User-agent: *
 Allow: /
 
-# Account and instance-administration surfaces.
-Disallow: /account
-Disallow: /admin
-Disallow: /login
-Disallow: /register
-Disallow: /invite
-Disallow: /users
-Disallow: /dev/
-Disallow: /repos/new
-Disallow: /runners
-Disallow: /healthz
-Disallow: /search/
+# The forge's own pages live under /-/.
+Disallow: /-/account
+Disallow: /-/admin
+Disallow: /-/login
+Disallow: /-/register
+Disallow: /-/invite
+Disallow: /-/users
+Disallow: /-/dev/
+Disallow: /-/repos/new
+Disallow: /-/runners
+Disallow: /-/healthz
+Disallow: /-/search/
 
 # Repository writes, fragments and machine-readable responses.
-Disallow: /git/
-Disallow: /r/*/counts
-Disallow: /r/*/live
-Disallow: /r/*/raw/
-Disallow: /r/*/comment-form
-Disallow: /r/*/compare
-Disallow: /r/*/search
-Disallow: /r/*/issues/new
-Disallow: /r/*/issues/*/edit
-Disallow: /r/*/changes/new
-Disallow: /r/*/changes/*/edit
-Disallow: /r/*/changes/*/files
-Disallow: /r/*/changes/*/runs
-Disallow: /r/*/changes/*/live
-Disallow: /r/*/releases/new
-Disallow: /r/*/releases/edit
-Disallow: /r/*/releases/*/archive.tar
-Disallow: /r/*/releases/*/archive.tar.gz
-Disallow: /r/*/releases/*/artifacts/
-Disallow: /r/*/runs
-Disallow: /r/*/workflows/
-Disallow: /r/*/locks
-Disallow: /r/*/settings
+Disallow: /*.git/
+Disallow: /*/counts
+Disallow: /*/live
+Disallow: /*/raw/
+Disallow: /*/comment-form
+Disallow: /*/compare
+Disallow: /*/search
+Disallow: /*/issues/new
+Disallow: /*/issues/*/edit
+Disallow: /*/changes/new
+Disallow: /*/changes/*/edit
+Disallow: /*/changes/*/files
+Disallow: /*/changes/*/runs
+Disallow: /*/changes/*/live
+Disallow: /*/releases/new
+Disallow: /*/releases/edit
+Disallow: /*/releases/*/archive.tar
+Disallow: /*/releases/*/archive.tar.gz
+Disallow: /*/releases/*/artifacts/
+Disallow: /*/runs
+Disallow: /*/workflows/
+Disallow: /*/locks
+Disallow: /*/settings
 
-# /u and /u/{name} stay crawlable on purpose: those pages ask for noindex, and a
-# crawler cannot see that request through a Disallow line.
+# /-/u and /-/u/{name} stay crawlable on purpose: those pages ask for noindex, and
+# a crawler cannot see that request through a Disallow line.
 Sitemap: %s/sitemap.xml
 `, w.canonicalBase(r))
 }
@@ -128,7 +128,7 @@ func (w *Web) SitemapIndex(rw http.ResponseWriter, r *http.Request) {
 	sitemaps = append(sitemaps, sitemapRef{Loc: base + "/sitemap-pages.xml"})
 	for _, e := range entries {
 		sitemaps = append(sitemaps, sitemapRef{
-			Loc: base + "/r/" + url.PathEscape(e.Name) + "/sitemap.xml",
+			Loc: base + "/" + url.PathEscape(e.Name) + "/sitemap.xml",
 		})
 	}
 	if len(sitemaps) > sitemapMaxURLs {
@@ -147,11 +147,11 @@ func (w *Web) SitemapPages(rw http.ResponseWriter, r *http.Request) {
 	base := w.canonicalBase(r)
 	w.writeSitemap(rw, sitemapURLSet{XMLNS: sitemapNS, URLs: []sitemapURL{
 		{Loc: base + "/"},
-		{Loc: base + "/activity"},
+		{Loc: base + "/-/activity"},
 	}})
 }
 
-// RepoSitemap serves GET /r/{name}/sitemap.xml. It uses the anonymous read rule,
+// RepoSitemap serves GET /{name}/sitemap.xml. It uses the anonymous read rule,
 // not w.open, so a signed-in maintainer or admin gets the same file as everyone
 // else and a private repository's sitemap is a 404 rather than a session-scoped
 // document that a proxy could hand to a stranger.
@@ -182,7 +182,7 @@ func (w *Web) RepoSitemap(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	base := w.canonicalBase(r)
-	root := "/r/" + url.PathEscape(entry.Name)
+	root := "/" + url.PathEscape(entry.Name)
 	headMod := sitemapUnix(entry.HeadWhen)
 	urls := []sitemapURL{
 		{Loc: base + root, LastMod: headMod},

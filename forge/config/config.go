@@ -310,7 +310,7 @@ func (c *Config) ACMECachePath() string {
 }
 
 // BaseURL is PublicURL without a trailing slash, so a caller can append
-// "/r/<repo>/issues/<id>" without thinking about it.
+// "/<repo>/issues/<id>" without thinking about it.
 func (c *Config) BaseURL() string { return strings.TrimRight(c.PublicURL, "/") }
 
 // Sample renders a starter config for `vole admin init`.

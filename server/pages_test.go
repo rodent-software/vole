@@ -102,7 +102,7 @@ func TestSiteIsServedFromThePushedBranch(t *testing.T) {
 	}
 
 	// The forge UI keeps its own host: the site only owns its subdomain.
-	if code, body := f.get("/r/" + f.repo); code != 200 || !strings.Contains(body, f.repo) {
+	if code, body := f.get("/" + f.repo); code != 200 || !strings.Contains(body, f.repo) {
 		t.Fatalf("forge UI on the plain host = %d", code)
 	}
 }
@@ -116,14 +116,14 @@ func TestHeaderOffersSiteOnlyAfterADeploy(t *testing.T) {
 	f := pagesFixture(t)
 	f.publish(f.repo)
 
-	if code, body := f.get("/r/" + f.repo); code != 200 || strings.Contains(body, "Site</a>") {
+	if code, body := f.get("/" + f.repo); code != 200 || strings.Contains(body, "Site</a>") {
 		t.Fatalf("header offers Site before a deploy: %d", code)
 	}
 
 	f.pushPages(t, map[string]string{"index.html": "hello\n"})
 
 	want := "http://" + f.repo + "." + pagesDomain
-	code, body := f.get("/r/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/code")
 	if code != 200 {
 		t.Fatalf("GET code = %d", code)
 	}

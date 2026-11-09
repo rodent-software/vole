@@ -87,13 +87,13 @@ func TestACMEHTTPRedirectsOnlyKnownHosts(t *testing.T) {
 	}
 	h := a.httpHandler()
 
-	req := httptest.NewRequest(http.MethodGet, "http://forge.example.com/r/demo?tab=code", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://forge.example.com/demo?tab=code", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMovedPermanently {
 		t.Fatalf("status = %d, want 301", rec.Code)
 	}
-	if got, want := rec.Header().Get("Location"), "https://forge.example.com:8443/r/demo?tab=code"; got != want {
+	if got, want := rec.Header().Get("Location"), "https://forge.example.com:8443/demo?tab=code"; got != want {
 		t.Fatalf("Location = %q, want %q", got, want)
 	}
 

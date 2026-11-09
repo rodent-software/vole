@@ -33,9 +33,9 @@ func TestHomeIsTheGlobalDestination(t *testing.T) {
 
 	// A repository page is not the landing page. Its own header tabs carry the
 	// context, so Home must not take that role from them.
-	code, body = f.get("/r/" + f.repo)
+	code, body = f.get("/" + f.repo)
 	if code != http.StatusOK {
-		t.Fatalf("/r/%s = %d", f.repo, code)
+		t.Fatalf("/%s = %d", f.repo, code)
 	}
 	if strings.Contains(body, `class="active" href="/"`) {
 		t.Fatalf("repository page marks Home current:\n%s", body)
@@ -43,14 +43,14 @@ func TestHomeIsTheGlobalDestination(t *testing.T) {
 
 	// Activity is a different destination, so it takes over, which is what makes
 	// the bar say where you are.
-	code, body = f.get("/activity")
+	code, body = f.get("/-/activity")
 	if code != http.StatusOK {
-		t.Fatalf("/activity = %d", code)
+		t.Fatalf("/-/activity = %d", code)
 	}
 	if strings.Contains(body, `class="active" href="/"`) {
-		t.Fatalf("/activity marks Home current:\n%s", body)
+		t.Fatalf("/-/activity marks Home current:\n%s", body)
 	}
-	if !strings.Contains(body, `class="active" href="/activity"`) {
-		t.Fatalf("/activity does not mark Activity current:\n%s", body)
+	if !strings.Contains(body, `class="active" href="/-/activity"`) {
+		t.Fatalf("/-/activity does not mark Activity current:\n%s", body)
 	}
 }

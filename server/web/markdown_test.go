@@ -26,55 +26,55 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 	}{
 		{
 			name: "markdown opens rendered", doc: root, dest: "docs/guide.md",
-			want: "/r/demo/blob/main/docs/guide.md?preview=1", ok: true,
+			want: "/demo/blob/main/docs/guide.md?preview=1", ok: true,
 		},
 		{
 			name: "fragment follows the preview flag", doc: root, dest: "docs/guide.md#using-it",
-			want: "/r/demo/blob/main/docs/guide.md?preview=1#using-it", ok: true,
+			want: "/demo/blob/main/docs/guide.md?preview=1#using-it", ok: true,
 		},
 		{
 			name: "other files open as source", doc: root, dest: "LICENSE",
-			want: "/r/demo/blob/main/LICENSE", ok: true,
+			want: "/demo/blob/main/LICENSE", ok: true,
 		},
 		{
 			name: "nested non-markdown", doc: root, dest: ".vole/workflows/verify.yaml",
-			want: "/r/demo/blob/main/.vole/workflows/verify.yaml", ok: true,
+			want: "/demo/blob/main/.vole/workflows/verify.yaml", ok: true,
 		},
 		{
 			name: "a directory opens the tree", doc: root, dest: "docs/",
-			want: "/r/demo/tree/main/docs", ok: true,
+			want: "/demo/tree/main/docs", ok: true,
 		},
 		{
 			name: "the document's own directory", doc: guide, dest: "./",
-			want: "/r/demo/tree/main/docs", ok: true,
+			want: "/demo/tree/main/docs", ok: true,
 		},
 		{
 			name: "the repository root", doc: root, dest: "./",
-			want: "/r/demo/code?ref=main", ok: true,
+			want: "/demo/code?ref=main", ok: true,
 		},
 		{
 			name: "parent climbs one level", doc: guide, dest: "../LICENSE",
-			want: "/r/demo/blob/main/LICENSE", ok: true,
+			want: "/demo/blob/main/LICENSE", ok: true,
 		},
 		{
 			name: "climbing stops at the root", doc: guide, dest: "../../../LICENSE",
-			want: "/r/demo/blob/main/LICENSE", ok: true,
+			want: "/demo/blob/main/LICENSE", ok: true,
 		},
 		{
 			name: "a sibling from a subdirectory", doc: guide, dest: "sibling.md",
-			want: "/r/demo/blob/main/docs/sibling.md?preview=1", ok: true,
+			want: "/demo/blob/main/docs/sibling.md?preview=1", ok: true,
 		},
 		{
 			name: "images point at raw", doc: root, dest: "img/shot.png", image: true,
-			want: "/r/demo/raw/main/img/shot.png", ok: true,
+			want: "/demo/raw/main/img/shot.png", ok: true,
 		},
 		{
 			name: "images resolve against their own file", doc: guide, dest: "shot.png", image: true,
-			want: "/r/demo/raw/main/docs/shot.png", ok: true,
+			want: "/demo/raw/main/docs/shot.png", ok: true,
 		},
 		{
 			name: "a ref with a slash stays one segment", doc: feature, dest: "LICENSE",
-			want: "/r/demo/blob/feat%2Ftree/LICENSE", ok: true,
+			want: "/demo/blob/feat%2Ftree/LICENSE", ok: true,
 		},
 
 		// Everything below already names somewhere, so the document does not get
@@ -82,7 +82,7 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 		{name: "scheme", doc: root, dest: "https://example.com/x"},
 		{name: "mailto", doc: root, dest: "mailto:someone@example.com"},
 		{name: "protocol relative", doc: root, dest: "//example.com/x"},
-		{name: "site absolute", doc: root, dest: "/r/demo/issues/01M5JR2JK29KKMAA1T9MDNTPE1"},
+		{name: "site absolute", doc: root, dest: "/demo/issues/01M5JR2JK29KKMAA1T9MDNTPE1"},
 		{name: "same document anchor", doc: root, dest: "#why-vole"},
 		{name: "same document query", doc: root, dest: "?preview=1"},
 		{name: "empty", doc: root, dest: ""},
@@ -116,17 +116,17 @@ func TestCrossReferencesLinkBothForms(t *testing.T) {
 		{
 			name: "ulid",
 			in:   "fixed in #" + id + "\n",
-			want: "fixed in [#" + id + "](/r/demo/issues/" + id + ")\n",
+			want: "fixed in [#" + id + "](/demo/issues/" + id + ")\n",
 		},
 		{
 			name: "number",
 			in:   "see #42 for the reason\n",
-			want: "see [#42](/r/demo/n/42) for the reason\n",
+			want: "see [#42](/demo/n/42) for the reason\n",
 		},
 		{
 			name: "number at end of line",
 			in:   "closes #7",
-			want: "closes [#7](/r/demo/n/7)",
+			want: "closes [#7](/demo/n/7)",
 		},
 		{
 			name: "inside a fence is literal",
@@ -149,7 +149,7 @@ func TestCrossReferencesLinkBothForms(t *testing.T) {
 }
 
 // The instance introduction has no repository, so a `#42` in it must stay the
-// text it was written as. Linking it would produce /r//n/42, which is a page
+// text it was written as. Linking it would produce //n/42, which is a page
 // that cannot exist, and it is the kind of broken link only a reader notices.
 func TestInstanceIntroIsNotLinkedIntoARepository(t *testing.T) {
 	t.Parallel()
@@ -160,7 +160,7 @@ func TestInstanceIntroIsNotLinkedIntoARepository(t *testing.T) {
 			t.Fatalf("intro is missing %q:\n%s", want, got)
 		}
 	}
-	for _, unwanted := range []string{"<script", "/r//"} {
+	for _, unwanted := range []string{"<script", "//"} {
 		if strings.Contains(got, unwanted) {
 			t.Fatalf("intro contains %q:\n%s", unwanted, got)
 		}

@@ -62,7 +62,7 @@ func (w *Web) InvitePage(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) LegacyInvitePage(rw http.ResponseWriter, r *http.Request) {
 	w.noStore(rw)
 	token := r.PathValue("token")
-	http.Redirect(rw, r, "/invite#"+url.PathEscape(token), http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/invite#"+url.PathEscape(token), http.StatusSeeOther)
 }
 
 func authReason(a *Auth) string {

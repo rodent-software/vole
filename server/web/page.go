@@ -91,18 +91,24 @@ type instanceThemeView struct {
 // landing page is Home; a repository page belongs to Repositories, which is not
 // the same place, so the bar does not mark Home current there.
 func pageSection(path string) string {
-	switch {
-	case path == "/":
+	if path == "/" {
 		return "home"
-	case path == "/repos/new" || strings.HasPrefix(path, "/r/"):
+	}
+	// Everything the forge itself serves lives under /-/, and everything else is
+	// a repository page. A repository named "admin" is a repository.
+	if !strings.HasPrefix(path, "/-/") {
 		return "repos"
-	case strings.HasPrefix(path, "/activity"):
+	}
+	switch {
+	case path == "/-/repos/new":
+		return "repos"
+	case strings.HasPrefix(path, "/-/activity"):
 		return "activity"
-	case path == "/admin" || path == "/status" || path == "/users" || strings.HasPrefix(path, "/users/"):
+	case path == "/-/admin" || path == "/-/status" || path == "/-/users" || strings.HasPrefix(path, "/-/users/"):
 		return "admin"
-	case path == "/u" || strings.HasPrefix(path, "/u/"):
+	case path == "/-/u" || strings.HasPrefix(path, "/-/u/"):
 		return "people"
-	case strings.HasPrefix(path, "/account"):
+	case strings.HasPrefix(path, "/-/account"):
 		return "account"
 	}
 	return ""
@@ -144,7 +150,7 @@ func (w *Web) userRef(name string) userRef {
 		return ref
 	}
 	ref.Name = a.Name
-	ref.Href = "/u/" + url.PathEscape(a.Name)
+	ref.Href = "/-/u/" + url.PathEscape(a.Name)
 	ref.Known = true
 	return ref
 }

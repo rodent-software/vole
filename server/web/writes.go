@@ -60,7 +60,7 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.create", ctx.Name, m.Name, iss.ID)
-	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+iss.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/issues/"+iss.ID, http.StatusSeeOther)
 }
 
 // SetIssueLabels replaces an issue's labels. Labels are shared state, but the
@@ -107,7 +107,7 @@ func (w *Web) SetIssueLabels(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "issue_labels", w.issueSidebar(r, m, updated, ""), 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
 
 // SetIssueAssignees replaces an issue's assignees. Same rule as labels: the
@@ -159,7 +159,7 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "issue_assignees", w.issueSidebar(r, m, updated, ""), 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
 
 func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
@@ -216,7 +216,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "request_live_write", w.requestLiveWrite(r, m, updated, ""), 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // CreateChangeRequest is the browser counterpart of `vole change new`. The head
@@ -297,7 +297,7 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request %s left the request tree invalid: %v", req.ID, problems)
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+req.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+req.ID, http.StatusSeeOther)
 }
 
 // ChangeIssueState closes or reopens an issue. The author can do this without a
@@ -330,7 +330,7 @@ func (w *Web) ChangeIssueState(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.issue.state", ctx.Name, m.Name, id+" "+state)
-	http.Redirect(rw, r, "/r/"+m.Name+"/issues/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 }
 
 // ChangeRequestState closes or reopens a change request. Closing is not merging:
@@ -365,7 +365,7 @@ func (w *Web) ChangeRequestState(rw http.ResponseWriter, r *http.Request) {
 	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
 		w.Logger("web: request state %s left the request tree invalid: %v", id, problems)
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // UpdateRequestTarget moves an open request's base and the branch it follows. The
@@ -451,7 +451,7 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 			w.Logger("web: request target %s left the request tree invalid: %v", id, problems)
 		}
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // UpdateRequestIssues adds or removes one issue linked to an open change request.
@@ -535,7 +535,7 @@ func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "request_issues", w.requestSidebar(r, m, updated, "", ""), 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // landGate is the landing gate wired to the stores this process already holds. The
@@ -636,7 +636,7 @@ func (w *Web) MergeRequest(rw http.ResponseWriter, r *http.Request) {
 		w.Logger("web: merge left the request tree invalid: %v", problems)
 	}
 	// The redirect shows the request page, which now reads as merged.
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // armMerge records "merge when ready" and answers the click. The intent is a wait,
@@ -657,7 +657,7 @@ func (w *Web) armMerge(rw http.ResponseWriter, r *http.Request, m *repo.Meta, re
 		w.render(rw, "request_live_write", view, 0)
 		return
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+req.ID+"?merging=1", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+req.ID+"?merging=1", http.StatusSeeOther)
 }
 
 // CancelMerge turns off merge-when-ready. It cannot cancel a landing that already
@@ -682,7 +682,7 @@ func (w *Web) CancelMerge(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.request.merge_cancel", ctx.Name, m.Name, id)
-	http.Redirect(rw, r, "/r/"+m.Name+"/changes/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // mergeRefused renders a refusal where the reader can see the review, the conflict

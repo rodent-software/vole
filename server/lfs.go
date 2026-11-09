@@ -45,7 +45,7 @@ func (s *Server) lfsRepo(w http.ResponseWriter, r *http.Request) (*repo.Meta, bo
 	return m, true
 }
 
-// LFSBatch implements POST /git/<name>.git/info/lfs/objects/batch.
+// LFSBatch implements POST /<name>.git/info/lfs/objects/batch.
 func (s *Server) LFSBatch(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.lfsRepo(w, r)
 	if !ok {
@@ -110,7 +110,7 @@ func (s *Server) LFSBatch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// LFSObject implements GET /git/<name>.git/info/lfs/objects/<oid>. The object id
+// LFSObject implements GET /<name>.git/info/lfs/objects/<oid>. The object id
 // is its own ETag, so a client that already has the bytes never asks twice.
 func (s *Server) LFSObject(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.lfsRepo(w, r)
@@ -169,5 +169,5 @@ func (s *Server) lfsObjectBase(r *http.Request, name string) string {
 		}
 		base = scheme + "://" + r.Host
 	}
-	return base + "/git/" + name + ".git" + objectShard + "objects"
+	return base + "/" + name + ".git" + objectShard + "objects"
 }

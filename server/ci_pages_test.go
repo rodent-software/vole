@@ -98,7 +98,7 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 		t.Fatalf("site commit %q is not recognisable as a deploy", subject)
 	}
 	// The run log says what was published, so the job can be read after the fact.
-	_, log := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	_, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 	if !strings.Contains(log, "published 1 file(s) to pages") {
 		t.Fatalf("run log does not mention the deploy:\n%s", log)
 	}
@@ -161,7 +161,7 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	if stale.Status != runs.StatusFailed {
 		t.Fatalf("the stale run ended %s, want failed", stale.Status)
 	}
-	_, log := f.get("/r/" + f.repo + "/runs/" + stale.ID + "/log")
+	_, log := f.get("/" + f.repo + "/runs/" + stale.ID + "/log")
 	if !strings.Contains(log, "the site was not deployed") {
 		t.Fatalf("stale run did not explain itself:\n%s", log)
 	}
@@ -201,7 +201,7 @@ func (f *fixture) terminalRun(t *testing.T) *runs.Run {
 		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
 	})
 	if run.Status == runs.StatusFailed {
-		_, log := f.get("/r/" + f.repo + "/runs/" + run.ID + "/log")
+		_, log := f.get("/" + f.repo + "/runs/" + run.ID + "/log")
 		t.Fatalf("run %s failed (exit %d):\n%s", run.ID, run.ExitCode, log)
 	}
 	return run

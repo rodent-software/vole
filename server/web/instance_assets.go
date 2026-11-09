@@ -1,7 +1,7 @@
 package web
 
 // The instance repository's static files. A theme's CSS, favicon and assets are
-// served from /static/custom/ before the embedded set is consulted, so the URL
+// served from /-/static/custom/ before the embedded set is consulted, so the URL
 // namespace is one: a theme file never has to shadow a built-in path, and a miss
 // is still the embedded 404.
 //
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const instanceAssetPrefix = "/static/custom/"
+const instanceAssetPrefix = "/-/static/custom/"
 
 // Static serves the instance repository's files first, then the embedded assets.
 func (w *Web) Static() http.Handler {
@@ -30,7 +30,7 @@ func (w *Web) Static() http.Handler {
 	})
 }
 
-// serveInstanceAsset answers a request under /static/custom/ and reports whether
+// serveInstanceAsset answers a request under /-/static/custom/ and reports whether
 // it did. It never builds a filesystem path: the snapshot map is the whole
 // lookup, so a traversal is simply a miss.
 func (w *Web) serveInstanceAsset(rw http.ResponseWriter, r *http.Request) bool {

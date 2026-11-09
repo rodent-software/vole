@@ -90,8 +90,8 @@ func TestLoad(t *testing.T) {
 
 	// One read per repository builds its index before the run, so the first
 	// reader does not pay for the whole metadata branch inside the measurement.
-	f.get("/r/" + f.repo)
-	f.get("/r/" + seed.largeRepo)
+	f.get("/" + f.repo)
+	f.get("/" + seed.largeRepo)
 	scenarios := loadScenarios(t, f, seed)
 
 	if scenario == "all" {
@@ -151,7 +151,7 @@ func runScenario(t *testing.T, f *fixture, sc scenario, duration time.Duration, 
 func loadScenarios(t *testing.T, f *fixture, seed loadSeed) []scenario {
 	t.Helper()
 	cloneDir := t.TempDir()
-	repo := f.http.URL + "/r/" + seed.repo
+	repo := f.http.URL + "/" + seed.repo
 	siteURL := f.http.URL + "/"
 	cloneURL := f.httpURL(seed.smallRepo)
 	largeCloneURL := f.httpURL(seed.largeRepo)
@@ -171,10 +171,10 @@ func loadScenarios(t *testing.T, f *fixture, seed loadSeed) []scenario {
 		{name: "change", step: getStep(repo + "/changes/" + seed.changeID)},
 		{name: "issue", step: getStep(repo + "/issues/" + seed.issueID)},
 		{name: "activity", step: getStep(repo + "/activity")},
-		{name: "instance-activity", step: getStep(f.http.URL + "/activity")},
+		{name: "instance-activity", step: getStep(f.http.URL + "/-/activity")},
 		{name: "home", step: getStep(f.http.URL + "/")},
 		{name: "search-code", step: getStep(repo + "/search?q=revision")},
-		{name: "search-find", step: getStepWith(f.http.URL+"/search/palette?q=revision", map[string]string{"HX-Request": "true"})},
+		{name: "search-find", step: getStepWith(f.http.URL+"/-/search/palette?q=revision", map[string]string{"HX-Request": "true"})},
 		{name: "artifact", step: getStep(repo + "/releases/v1/artifacts/load-artifact.txt")},
 		{name: "artifact-range", step: getStepWith(repo+"/releases/v1/artifacts/load-artifact.txt", map[string]string{"Range": "bytes=0-1023"})},
 		{name: "site", step: siteStep(siteURL, seed.repo+"."+loadPagesDomain)},

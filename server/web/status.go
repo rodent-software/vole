@@ -2,7 +2,7 @@ package web
 
 // The status tabs on the Admin page report how much disk the instance uses, what
 // the LFS pool contains, and whether people are reading it. They expose counts and
-// sizes, never repository contents; /healthz remains the separate liveness probe.
+// sizes, never repository contents; /-/healthz remains the separate liveness probe.
 
 import (
 	"fmt"
@@ -82,7 +82,7 @@ type statusCache struct {
 // StatusRedirect keeps old links working: the status tabs now live on the Admin
 // page, and the tab name is preserved so a bookmark lands on the same section.
 func (w *Web) StatusRedirect(rw http.ResponseWriter, r *http.Request) {
-	target := "/admin"
+	target := "/-/admin"
 	if tab := adminTabFrom(r.URL.Query().Get("tab")); tab != "overview" {
 		target += "?tab=" + url.QueryEscape(tab)
 	}

@@ -31,7 +31,7 @@ func TestInstanceNameReachesThePageChrome(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.InstanceName = "Acme Forge" })
 	f.publish(f.repo)
-	for _, path := range []string{"/", "/r/" + f.repo, "/r/" + f.repo + "/issues", "/no/such/page"} {
+	for _, path := range []string{"/", "/" + f.repo, "/" + f.repo + "/issues", "/no/such/page"} {
 		code, body := f.get(path)
 		if code != 200 && code != 404 {
 			t.Fatalf("%s = %d", path, code)
@@ -69,14 +69,14 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 	for _, path := range []string{
-		"/r/" + f.repo,
-		"/r/" + f.repo + "/activity",
-		"/r/" + f.repo + "/code",
-		"/r/" + f.repo + "/issues",
-		"/r/" + f.repo + "/changes",
-		"/r/" + f.repo + "/releases",
-		"/r/" + f.repo + "/runs",
-		"/r/" + f.repo + "/locks",
+		"/" + f.repo,
+		"/" + f.repo + "/activity",
+		"/" + f.repo + "/code",
+		"/" + f.repo + "/issues",
+		"/" + f.repo + "/changes",
+		"/" + f.repo + "/releases",
+		"/" + f.repo + "/runs",
+		"/" + f.repo + "/locks",
 	} {
 		code, body := f.get(path)
 		if code != 200 {
@@ -128,7 +128,7 @@ func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
 
 	// The header is shared, so a page that shows nothing but code must carry the
 	// same counts as the lists themselves.
-	code, body := f.get("/r/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/code")
 	if code != 200 {
 		t.Fatalf("code page = %d", code)
 	}
@@ -148,7 +148,7 @@ func TestRepoTabShowsNameAndVisibility(t *testing.T) {
 
 	// A new repository is private until its ACL default is raised to read.
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
+	resp, body := f.browserGet(t, "/"+f.repo, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `class="repotab active"`) ||
 		!strings.Contains(body, `title="Private repository"`) || !strings.Contains(body, "demo</div>") {
 		t.Fatalf("private repo header = %d:\n%s", resp.StatusCode, body)
@@ -158,7 +158,7 @@ func TestRepoTabShowsNameAndVisibility(t *testing.T) {
 	}
 
 	f.publish(f.repo)
-	_, body = f.get("/r/" + f.repo + "/code")
+	_, body = f.get("/" + f.repo + "/code")
 	if !strings.Contains(body, `title="Public repository"`) || !strings.Contains(body, ">Overview</a>") {
 		t.Fatalf("public repo header does not show the globe state or Overview tab:\n%s", body)
 	}
@@ -167,7 +167,7 @@ func TestRepoTabShowsNameAndVisibility(t *testing.T) {
 func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	code, body := f.get("/static/vole.css")
+	code, body := f.get("/-/static/vole.css")
 	if code != 200 {
 		t.Fatalf("stylesheet = %d", code)
 	}
@@ -190,9 +190,9 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		t.Fatalf("landing page = %d", code)
 	}
 	for _, want := range []string{
-		`src="/static/theme.js"`,
-		`href="/static/everforest.css"`,
-		`href="/static/palettes.css"`,
+		`src="/-/static/theme.js"`,
+		`href="/-/static/everforest.css"`,
+		`href="/-/static/palettes.css"`,
 		`data-theme="everforest-dark-medium"`,
 		`data-font-scale="medium"`,
 	} {
@@ -203,14 +203,14 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	if strings.Contains(shell, "data-theme-select") {
 		t.Error("the theme picker belongs on the account page, not in the global bar")
 	}
-	if script, sheet := strings.Index(shell, "/static/theme.js"), strings.Index(shell, "/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
+	if script, sheet := strings.Index(shell, "/-/static/theme.js"), strings.Index(shell, "/-/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
 		t.Error("theme.js must run before the stylesheet so a stored choice does not flash")
 	}
 
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, account := f.browserGet(t, "/account", cookie)
+	resp, account := f.browserGet(t, "/-/account", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/account = %d", resp.StatusCode)
+		t.Fatalf("/-/account = %d", resp.StatusCode)
 	}
 	if !strings.Contains(account, "data-theme-select") || !strings.Contains(account, `value="system"`) {
 		t.Fatal("the account page does not carry the theme picker")
@@ -246,9 +246,9 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		}
 	}
 
-	code, css := f.get("/static/everforest.css")
+	code, css := f.get("/-/static/everforest.css")
 	if code != 200 {
-		t.Fatalf("/static/everforest.css = %d", code)
+		t.Fatalf("/-/static/everforest.css = %d", code)
 	}
 	for _, variant := range []string{
 		"everforest-dark-hard",
@@ -269,9 +269,9 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		t.Fatal("the Everforest sheet has an unscoped body rule and would restyle the fallback")
 	}
 
-	code, palettes := f.get("/static/palettes.css")
+	code, palettes := f.get("/-/static/palettes.css")
 	if code != 200 {
-		t.Fatalf("/static/palettes.css = %d", code)
+		t.Fatalf("/-/static/palettes.css = %d", code)
 	}
 	for _, variant := range []string{
 		"catppuccin-mocha",
@@ -293,9 +293,9 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		t.Fatal("the palette sheet has an unscoped body rule and would restyle the fallback")
 	}
 
-	code, base := f.get("/static/vole.css")
+	code, base := f.get("/-/static/vole.css")
 	if code != 200 {
-		t.Fatalf("/static/vole.css = %d", code)
+		t.Fatalf("/-/static/vole.css = %d", code)
 	}
 	for _, want := range []string{`--font-scale: 0.9`, `--font-scale: 1.1`, `font-size: calc(13.2px * var(--font-scale))`} {
 		if !strings.Contains(base, want) {
@@ -303,9 +303,9 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		}
 	}
 
-	code, script := f.get("/static/theme.js")
+	code, script := f.get("/-/static/theme.js")
 	if code != 200 {
-		t.Fatalf("/static/theme.js = %d", code)
+		t.Fatalf("/-/static/theme.js = %d", code)
 	}
 	for _, want := range []string{"localStorage", "dataset.theme", "dataset.themes", "prefers-color-scheme", "everforest-light-medium", "dataset.fontScale", "vole-font-scale"} {
 		if !strings.Contains(script, want) {
@@ -320,9 +320,9 @@ func TestAccountTablesUseThePanelSurface(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/account", cookie)
+	resp, body := f.browserGet(t, "/-/account", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/account = %d", resp.StatusCode)
+		t.Fatalf("/-/account = %d", resp.StatusCode)
 	}
 	for _, heading := range []string{"SSH keys", "Sessions"} {
 		at := strings.Index(body, "<h2>"+heading+"</h2>")
@@ -343,7 +343,7 @@ func TestAccountTablesUseThePanelSurface(t *testing.T) {
 func TestCommentCardStyleDoesNotMatchPrismTokens(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	code, css := f.get("/static/vole.css")
+	code, css := f.get("/-/static/vole.css")
 	if code != 200 {
 		t.Fatalf("stylesheet = %d", code)
 	}
@@ -369,7 +369,7 @@ func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
 		!strings.Contains(shell, `"includeIndicatorStyles":false`) {
 		t.Fatal("the shell does not turn off HTMX's inline indicator styles")
 	}
-	code, css := f.get("/static/vole.css")
+	code, css := f.get("/-/static/vole.css")
 	if code != 200 {
 		t.Fatalf("stylesheet = %d", code)
 	}
@@ -386,13 +386,13 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	f := newFixture(t)
 
 	for _, name := range []string{"logo.png", "vole-head.png", "vole-head-solid.png", "favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
-		resp, err := http.Get(f.http.URL + "/static/" + name)
+		resp, err := http.Get(f.http.URL + "/-/static/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
-			t.Fatalf("/static/%s = %d", name, resp.StatusCode)
+			t.Fatalf("/-/static/%s = %d", name, resp.StatusCode)
 		}
 		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "png") {
 			resp.Body.Close()
@@ -413,21 +413,21 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("landing page = %d", code)
 	}
-	if !strings.Contains(shell, `href="/static/favicon-32.png"`) ||
-		!strings.Contains(shell, `href="/static/favicon-32-dark.png"`) ||
-		!strings.Contains(shell, `href="/static/favicon.svg"`) ||
+	if !strings.Contains(shell, `href="/-/static/favicon-32.png"`) ||
+		!strings.Contains(shell, `href="/-/static/favicon-32-dark.png"`) ||
+		!strings.Contains(shell, `href="/-/static/favicon.svg"`) ||
 		!strings.Contains(shell, `media="(prefers-color-scheme: dark)"`) {
 		t.Error("the shell does not name the light/dark fallback and SVG favicons")
 	}
 	if !strings.Contains(shell, `<span class="mark"`) {
 		t.Error("the header does not use the head mark")
 	}
-	code, css := f.get("/static/vole.css")
+	code, css := f.get("/-/static/vole.css")
 	if code != http.StatusOK {
 		t.Fatalf("stylesheet = %d", code)
 	}
-	if !strings.Contains(css, `url("/static/vole-head.png")`) ||
-		!strings.Contains(css, `url("/static/vole-head-solid.png")`) ||
+	if !strings.Contains(css, `url("/-/static/vole-head.png")`) ||
+		!strings.Contains(css, `url("/-/static/vole-head-solid.png")`) ||
 		!strings.Contains(css, "--mark-fill: currentColor") ||
 		!strings.Contains(css, "--mark-outline: transparent") ||
 		!strings.Contains(css, "--mark-fill: var(--bg)") ||
@@ -435,14 +435,14 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 		t.Error("the head mark does not carry the emblem and light-outline treatment")
 	}
 
-	code, svg := f.get("/static/favicon.svg")
+	code, svg := f.get("/-/static/favicon.svg")
 	if code != http.StatusOK || !strings.Contains(svg, "<svg") {
-		t.Fatalf("/static/favicon.svg = %d and does not look like an SVG", code)
+		t.Fatalf("/-/static/favicon.svg = %d and does not look like an SVG", code)
 	}
 	if !strings.Contains(svg, "prefers-color-scheme") || !strings.Contains(svg, "#000") || !strings.Contains(svg, "#fff") {
 		t.Error("the SVG favicon does not switch between black and white with the browser preference")
 	}
-	if _, script := f.get("/static/theme.js"); strings.Contains(script, "favicon") {
+	if _, script := f.get("/-/static/theme.js"); strings.Contains(script, "favicon") {
 		t.Error("the app theme must not choose the favicon; the browser window preference does")
 	}
 	if strings.Contains(shell, "logo.svg") {
@@ -465,13 +465,13 @@ func TestSelfHostedFontsAreEmbedded(t *testing.T) {
 		"jetbrains-mono-italic-latin.woff2",
 		"jetbrains-mono-italic-latin-ext.woff2",
 	} {
-		resp, err := http.Get(f.http.URL + "/static/fonts/" + name)
+		resp, err := http.Get(f.http.URL + "/-/static/fonts/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
-			t.Fatalf("/static/fonts/%s = %d", name, resp.StatusCode)
+			t.Fatalf("/-/static/fonts/%s = %d", name, resp.StatusCode)
 		}
 		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "font/woff2") {
 			resp.Body.Close()
@@ -488,25 +488,25 @@ func TestSelfHostedFontsAreEmbedded(t *testing.T) {
 		}
 	}
 
-	code, css := f.get("/static/vole.css")
+	code, css := f.get("/-/static/vole.css")
 	if code != http.StatusOK {
-		t.Fatalf("/static/vole.css = %d", code)
+		t.Fatalf("/-/static/vole.css = %d", code)
 	}
 	for _, want := range []string{
 		`@font-face`,
 		`font-family: "Lexend"`,
 		`font-family: "JetBrains Mono"`,
-		`/static/fonts/lexend-latin.woff2`,
-		`/static/fonts/jetbrains-mono-latin.woff2`,
+		`/-/static/fonts/lexend-latin.woff2`,
+		`/-/static/fonts/jetbrains-mono-latin.woff2`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("the stylesheet does not carry %s", want)
 		}
 	}
 	for _, name := range []string{"OFL-Lexend.txt", "OFL-JetBrainsMono.txt"} {
-		code, body := f.get("/static/fonts/" + name)
+		code, body := f.get("/-/static/fonts/" + name)
 		if code != http.StatusOK || !strings.Contains(body, "SIL OPEN FONT LICENSE") {
-			t.Errorf("/static/fonts/%s is missing or does not look like the OFL text", name)
+			t.Errorf("/-/static/fonts/%s is missing or does not look like the OFL text", name)
 		}
 	}
 }
@@ -519,11 +519,11 @@ func TestRunsPageListsQueuedWork(t *testing.T) {
 	if _, err := f.srv.Runs.Enqueue(run, nil); err != nil {
 		t.Fatal(err)
 	}
-	code, body := f.get("/r/" + f.repo + "/runs")
+	code, body := f.get("/" + f.repo + "/runs")
 	if code != 200 {
 		t.Fatalf("runs page = %d", code)
 	}
-	for _, want := range []string{"unit-tests", "/r/" + f.repo + "/runs/" + run.ID, "Queued"} {
+	for _, want := range []string{"unit-tests", "/" + f.repo + "/runs/" + run.ID, "Queued"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("runs page does not show %q:\n%s", want, body)
 		}
@@ -541,7 +541,7 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	code, body := f.get("/r/" + f.repo)
+	code, body := f.get("/" + f.repo)
 	if code != 200 {
 		t.Fatalf("overview = %d", code)
 	}
@@ -552,12 +552,12 @@ func TestOverviewAndActivityPages(t *testing.T) {
 	}
 	// The activity tab is a separate page. Commits are not feed events: they
 	// belong to the overview and the code browser.
-	code, body = f.get("/r/" + f.repo + "/activity")
+	code, body = f.get("/" + f.repo + "/activity")
 	if code != 200 || !strings.Contains(body, "Activity") || strings.Contains(body, "committed") {
 		t.Fatalf("activity page = %d:\n%s", code, body)
 	}
 	// Code browsing moved to its own tab, and that page still lists the tree.
-	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
+	if code, codePage := f.get("/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
 		t.Fatalf("code page = %d:\n%s", code, codePage)
 	}
 }
@@ -600,15 +600,15 @@ func TestOverviewShowsRecentOpenIssuesAndChanges(t *testing.T) {
 		t.Fatalf("requests push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo)
+	code, body := f.get("/" + f.repo)
 	if code != 200 {
 		t.Fatalf("overview = %d", code)
 	}
 	for _, want := range []string{
 		"Recent issues", "Recent changes",
 		"Overview open issue", "Overview open change",
-		`href="/r/` + f.repo + `/issues/` + openIssueID + `"`,
-		`href="/r/` + f.repo + `/changes/` + openChangeID + `"`,
+		`href="/` + f.repo + `/issues/` + openIssueID + `"`,
+		`href="/` + f.repo + `/changes/` + openChangeID + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview does not show %q:\n%s", want, body)
@@ -659,15 +659,15 @@ func TestOverviewContributorsAreAccountsNotCommitAuthors(t *testing.T) {
 		t.Fatalf("push merged change: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo)
+	code, body := f.get("/" + f.repo)
 	if code != 200 {
 		t.Fatalf("overview = %d", code)
 	}
 	for _, want := range []string{
 		"Contributors",
-		`href="/u/wilbur"`,
+		`href="/-/u/wilbur"`,
 		`data-tip="1 change merged"`, `data-tip="2 issues fixed"`, `data-tip="1 issue reported"`,
-		`href="/u/keenan"`, `data-tip="1 review"`,
+		`href="/-/u/keenan"`, `data-tip="1 review"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview does not show %q:\n%s", want, body)
@@ -688,7 +688,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/code")
 	if code != 200 {
 		t.Fatalf("code browser = %d", code)
 	}
@@ -702,7 +702,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 	}
 
 	// A file click is a fragment: the tree stays put and the main pane is replaced.
-	resp, fragment := f.htmxGet(t, "/r/"+f.repo+"/blob/main/internal/run.go", "")
+	resp, fragment := f.htmxGet(t, "/"+f.repo+"/blob/main/internal/run.go", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="code-main"`) ||
 		!strings.Contains(fragment, `data-mode="blob"`) ||
 		strings.Contains(fragment, "<!doctype html>") ||
@@ -713,25 +713,25 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 
 	// A directory click replaces the main pane with a listing whose child links
 	// carry the directory path rather than only the leaf name.
-	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/tree/main/internal", "")
+	resp, fragment = f.htmxGet(t, "/"+f.repo+"/tree/main/internal", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="tree"`) ||
-		!strings.Contains(fragment, "/r/"+f.repo+"/blob/main/internal/run.go") {
+		!strings.Contains(fragment, "/"+f.repo+"/blob/main/internal/run.go") {
 		t.Fatalf("tree fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
 
 	// The branch crumb returns to the Code overview, not a second directory
 	// listing inside the main pane.
-	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/code?ref=main", "")
+	resp, fragment = f.htmxGet(t, "/"+f.repo+"/code?ref=main", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="overview"`) ||
 		!strings.Contains(fragment, "<h1>Code browser</h1>") {
 		t.Fatalf("branch crumb fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
-	if !strings.Contains(body, `href="/r/`+f.repo+`/code?ref=main"`) {
+	if !strings.Contains(body, `href="/`+f.repo+`/code?ref=main"`) {
 		t.Fatalf("branch crumb does not target the code overview:\n%s", body)
 	}
 
 	// The branch root still has its own directory URL, used by the ".." row.
-	resp, fragment = f.htmxGet(t, "/r/"+f.repo+"/tree/main", "")
+	resp, fragment = f.htmxGet(t, "/"+f.repo+"/tree/main", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="tree"`) ||
 		!strings.Contains(fragment, "main.go") {
 		t.Fatalf("root tree fragment = %d:\n%s", resp.StatusCode, fragment)
@@ -739,7 +739,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 
 	// A direct directory visit renders the same shell, with the folder open in
 	// the tree and a link back to its parent.
-	code, body = f.get("/r/" + f.repo + "/tree/main/internal")
+	code, body = f.get("/" + f.repo + "/tree/main/internal")
 	if code != 200 || !strings.Contains(body, `id="file-tree"`) ||
 		!strings.Contains(body, "internal/run.go") || !strings.Contains(body, "..") {
 		t.Fatalf("directory page = %d:\n%s", code, body)
@@ -760,7 +760,7 @@ func TestCodeBrowserRefPickers(t *testing.T) {
 
 	// Search and the ref pickers share one row under the page header, and the
 	// tag picker lists tags beside the branch picker.
-	code, body := f.get("/r/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/code")
 	if code != 200 {
 		t.Fatalf("code page = %d", code)
 	}
@@ -779,7 +779,7 @@ func TestCodeBrowserRefPickers(t *testing.T) {
 
 	// Opening a tag selects it in the tag picker and leaves the branch picker
 	// unclaimed rather than pretending the first branch is open.
-	code, body = f.get("/r/" + f.repo + "/code?ref=v1.0.0")
+	code, body = f.get("/" + f.repo + "/code?ref=v1.0.0")
 	if code != 200 {
 		t.Fatalf("tag page = %d", code)
 	}
@@ -820,9 +820,9 @@ func TestFilterRowsShareOneShape(t *testing.T) {
 		path   string
 		labels []string
 	}{
-		{"/r/" + f.repo + "/issues", []string{"Label", "Assignee"}},
-		{"/r/" + f.repo + "/activity", []string{"Actor", "Assignee"}},
-		{"/r/" + f.repo + "/code", []string{"Branch"}},
+		{"/" + f.repo + "/issues", []string{"Label", "Assignee"}},
+		{"/" + f.repo + "/activity", []string{"Actor", "Assignee"}},
+		{"/" + f.repo + "/code", []string{"Branch"}},
 	} {
 		code, body := f.get(row.path)
 		if code != 200 {
@@ -848,10 +848,10 @@ func TestFilterRowsShareOneShape(t *testing.T) {
 
 	// Text search is the same button on every page: an icon and the word Search.
 	for _, path := range []string{
-		"/r/" + f.repo + "/issues",
-		"/r/" + f.repo + "/changes",
-		"/r/" + f.repo + "/search",
-		"/r/" + f.repo + "/code",
+		"/" + f.repo + "/issues",
+		"/" + f.repo + "/changes",
+		"/" + f.repo + "/search",
+		"/" + f.repo + "/code",
 	} {
 		code, body := f.get(path)
 		if code != 200 {
@@ -874,7 +874,7 @@ func TestSourceBlobNamesItsLanguageAndEscapes(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	code, body := f.get("/r/" + f.repo + "/blob/main/main.go")
+	code, body := f.get("/" + f.repo + "/blob/main/main.go")
 	if code != 200 {
 		t.Fatalf("blob = %d", code)
 	}
@@ -902,7 +902,7 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 		t.Fatalf("issues push: %s", errs)
 	}
 
-	_, body := f.get("/r/" + f.repo + "/activity")
+	_, body := f.get("/" + f.repo + "/activity")
 	for _, want := range []string{"Activity issue", "opened issue", "v1.0.0", "released"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("activity feed does not show %q:\n%s", want, body)
@@ -911,21 +911,21 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 	if strings.Contains(body, "committed") {
 		t.Fatalf("activity feed still shows commits:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/activity?kind=issues")
+	_, body = f.get("/" + f.repo + "/activity?kind=issues")
 	if !strings.Contains(body, "Activity issue") {
 		t.Fatalf("issue filter dropped the issue:\n%s", body)
 	}
 	if strings.Contains(body, "v1.0.0") {
 		t.Fatalf("issue filter kept a release:\n%s", body)
 	}
-	resp, fragment := f.htmxGet(t, "/r/"+f.repo+"/activity?kind=issues", "")
+	resp, fragment := f.htmxGet(t, "/"+f.repo+"/activity?kind=issues", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="activity-feed"`) ||
 		!strings.Contains(fragment, "Activity issue") {
 		t.Fatalf("issue activity fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
 }
 
-// Every script is a static asset: the page references it under /static/ and
+// Every script is a static asset: the page references it under /-/static/ and
 // nothing is inlined into a template, so the CSP stays script-src 'self' and the
 // script is editable as JavaScript rather than as a Go string. The passkey
 // ceremony used to be the exception and is not one any more; its old URL is gone
@@ -933,18 +933,18 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 func TestPasskeyScriptIsAStaticAsset(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	code, body := f.get("/static/auth.js")
+	code, body := f.get("/-/static/auth.js")
 	if code != 200 {
-		t.Fatalf("/static/auth.js = %d", code)
+		t.Fatalf("/-/static/auth.js = %d", code)
 	}
 	if !strings.Contains(body, "navigator.credentials") {
-		t.Fatalf("/static/auth.js is not the ceremony script:\n%s", body)
+		t.Fatalf("/-/static/auth.js is not the ceremony script:\n%s", body)
 	}
 	if code, _ := f.get("/auth.js"); code != 404 {
 		t.Fatalf("/auth.js = %d, want 404: the script has one URL", code)
 	}
-	if _, page := f.get("/login"); !strings.Contains(page, `src="/static/auth.js"`) {
-		t.Fatal("the page shell does not load the passkey script from /static/")
+	if _, page := f.get("/-/login"); !strings.Contains(page, `src="/-/static/auth.js"`) {
+		t.Fatal("the page shell does not load the passkey script from /-/static/")
 	}
 }
 
@@ -971,11 +971,11 @@ func TestFilterRowPutsFiltersBeforeSearch(t *testing.T) {
 		path  string
 		chips bool
 	}{
-		{"/r/" + f.repo + "/issues", true},
-		{"/r/" + f.repo + "/changes", true},
-		{"/r/" + f.repo + "/activity?actor=keenan", true},
-		{"/r/" + f.repo + "/code", false},
-		{"/r/" + f.repo + "/search", false},
+		{"/" + f.repo + "/issues", true},
+		{"/" + f.repo + "/changes", true},
+		{"/" + f.repo + "/activity?actor=keenan", true},
+		{"/" + f.repo + "/code", false},
+		{"/" + f.repo + "/search", false},
 	} {
 		code, body := f.get(row.path)
 		if code != 200 {

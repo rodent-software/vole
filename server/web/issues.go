@@ -138,7 +138,7 @@ func issueListURL(name, state, query, label, assignee string, page int) string {
 	if page > 1 {
 		v.Set("page", strconv.Itoa(page))
 	}
-	return "/r/" + name + "/issues?" + v.Encode()
+	return "/" + name + "/issues?" + v.Encode()
 }
 
 // issueSidebarView is the data every sidebar fragment needs. Keeping it one
@@ -219,8 +219,8 @@ func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, er
 		Name:        m.Name,
 		Section:     "issue-thread",
 		Composer:    "issue-comment-form",
-		PostURL:     "/r/" + m.Name + "/issues/" + iss.ID + "/comments",
-		BackURL:     "/r/" + m.Name + "/issues/" + iss.ID,
+		PostURL:     "/" + m.Name + "/issues/" + iss.ID + "/comments",
+		BackURL:     "/" + m.Name + "/issues/" + iss.ID,
 		Title:       "Comments",
 		EmptyText:   "No comments yet.",
 		Topic:       iss.ID,

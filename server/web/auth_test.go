@@ -42,7 +42,7 @@ func TestSafeNextOnlyAllowsLocalPaths(t *testing.T) {
 			t.Errorf("safeNext(%q)=%q, want /", in, got)
 		}
 	}
-	for _, in := range []string{"/", "/r/demo", "/r/demo?x=1#c-2"} {
+	for _, in := range []string{"/", "/demo", "/demo?x=1#c-2"} {
 		if got := safeNext(in); got != in {
 			t.Errorf("safeNext(%q)=%q, want itself", in, got)
 		}

@@ -67,7 +67,7 @@ func TestReleaseListAndNotes(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
 
-	code, body := f.get("/r/" + f.repo + "/releases")
+	code, body := f.get("/" + f.repo + "/releases")
 	if code != 200 {
 		t.Fatalf("releases page = %d", code)
 	}
@@ -81,11 +81,11 @@ func TestReleaseListAndNotes(t *testing.T) {
 		t.Fatalf("releases page does not label the lightweight tag:\n%s", body)
 	}
 	// The repository page counts releases, and counts only the annotated ones.
-	if _, repoPage := f.get("/r/" + f.repo); !strings.Contains(repoPage, "/releases") {
+	if _, repoPage := f.get("/" + f.repo); !strings.Contains(repoPage, "/releases") {
 		t.Fatalf("repository page does not link to releases:\n%s", repoPage)
 	}
 
-	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
 	if code != 200 {
 		t.Fatalf("release page = %d", code)
 	}
@@ -105,10 +105,10 @@ func TestReleaseListAndNotes(t *testing.T) {
 		t.Fatalf("release page warns about LFS in a repository that does not use it:\n%s", page)
 	}
 	// The first release has no previous tag to range over, and still renders.
-	if code, first := f.get("/r/" + f.repo + "/releases/v0.9.0"); code != 200 || !strings.Contains(first, "beta") {
+	if code, first := f.get("/" + f.repo + "/releases/v0.9.0"); code != 200 || !strings.Contains(first, "beta") {
 		t.Fatalf("first release page = %d, notes missing", code)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/releases/nope"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/releases/nope"); code != 404 {
 		t.Fatalf("unknown tag = %d, want 404", code)
 	}
 }
@@ -132,7 +132,7 @@ func TestReleaseNotesAreSanitised(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 
-	_, page := f.get("/r/" + f.repo + "/releases/v2.0.0")
+	_, page := f.get("/" + f.repo + "/releases/v2.0.0")
 	if strings.Contains(page, "<script>alert(1)</script>") {
 		t.Fatalf("release notes execute as markup:\n%s", page)
 	}
@@ -162,7 +162,7 @@ func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 
-	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
 	if code != 200 {
 		t.Fatalf("release page = %d", code)
 	}
@@ -176,7 +176,7 @@ func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
 
-	code, body := f.get("/r/" + f.repo + "/releases/v1.0.0/archive.tar")
+	code, body := f.get("/" + f.repo + "/releases/v1.0.0/archive.tar")
 	if code != 200 {
 		t.Fatalf("archive.tar = %d", code)
 	}
@@ -193,13 +193,13 @@ func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
 
 	// The first tag's tarball has the older content: this is what proves the
 	// archive is built from the tag rather than from the branch head.
-	_, older := f.get("/r/" + f.repo + "/releases/v0.9.0/archive.tar")
+	_, older := f.get("/" + f.repo + "/releases/v0.9.0/archive.tar")
 	if got := tarContents(t, strings.NewReader(older), false)[f.repo+"-v0.9.0/readme.md"]; got != "first\n" {
 		t.Fatalf("v0.9.0 tarball readme = %q", got)
 	}
 
 	// A gzipped variant, decoded, holds the same file.
-	code, gz := f.get("/r/" + f.repo + "/releases/v1.0.0/archive.tar.gz")
+	code, gz := f.get("/" + f.repo + "/releases/v1.0.0/archive.tar.gz")
 	if code != 200 {
 		t.Fatalf("archive.tar.gz = %d", code)
 	}
@@ -209,10 +209,10 @@ func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
 
 	// A lightweight tag has a tarball too: the archive is the tree, and the
 	// absence of notes does not change what the tree is.
-	if code, _ := f.get("/r/" + f.repo + "/releases/scratch-tag/archive.tar"); code != 200 {
+	if code, _ := f.get("/" + f.repo + "/releases/scratch-tag/archive.tar"); code != 200 {
 		t.Fatalf("lightweight tag archive = %d", code)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/releases/nope/archive.tar"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/releases/nope/archive.tar"); code != 404 {
 		t.Fatalf("unknown tag archive = %d, want 404", code)
 	}
 }
@@ -224,7 +224,7 @@ func TestReleaseArchiveValidators(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
 
-	url := f.http.URL + "/r/" + f.repo + "/releases/v1.0.0/archive.tar"
+	url := f.http.URL + "/" + f.repo + "/releases/v1.0.0/archive.tar"
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
@@ -266,9 +266,9 @@ func TestReleasePagesAreNotPublicForPrivateRepos(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 	for _, path := range []string{
-		"/r/" + f.repo + "/releases",
-		"/r/" + f.repo + "/releases/main",
-		"/r/" + f.repo + "/releases/main/archive.tar",
+		"/" + f.repo + "/releases",
+		"/" + f.repo + "/releases/main",
+		"/" + f.repo + "/releases/main/archive.tar",
 	} {
 		if code, _ := f.get(path); code != 404 {
 			t.Fatalf("%s on a private repo = %d, want 404", path, code)
@@ -338,7 +338,7 @@ func TestReleaseArtifactDownload(t *testing.T) {
 
 	// The page names the artifact and links to it, so a reader never has to guess
 	// a URL or hold a sha256.
-	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
 	if code != 200 {
 		t.Fatalf("release page = %d", code)
 	}
@@ -348,7 +348,7 @@ func TestReleaseArtifactDownload(t *testing.T) {
 		}
 	}
 
-	url := f.http.URL + "/r/" + f.repo + "/releases/v1.0.0/artifacts/tool-linux-amd64"
+	url := f.http.URL + "/" + f.repo + "/releases/v1.0.0/artifacts/tool-linux-amd64"
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestReleaseArtifactDownload(t *testing.T) {
 		t.Fatalf("range request = %d %q, want 206 %q", part.StatusCode, sliced, data[:4])
 	}
 
-	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/nope"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/releases/v1.0.0/artifacts/nope"); code != 404 {
 		t.Fatalf("unknown artifact = %d, want 404", code)
 	}
 }
@@ -424,7 +424,7 @@ func TestReleasePointerWithoutObjectIsRefused(t *testing.T) {
 		t.Fatalf("the refusal does not name the missing object: %v", err)
 	}
 	// And the release page does not show it, because the ref never moved.
-	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/ghost"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/releases/v1.0.0/artifacts/ghost"); code != 404 {
 		t.Fatalf("ghost artifact = %d, want 404", code)
 	}
 }
@@ -474,7 +474,7 @@ func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 	attachArtifact(t, f, "v1.0.0", "tool", []byte("secret\n"))
-	if code, _ := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/tool"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/releases/v1.0.0/artifacts/tool"); code != 404 {
 		t.Fatalf("private artifact = %d, want 404", code)
 	}
 
@@ -482,8 +482,8 @@ func TestReleaseArtifactsArePrivateForPrivateRepos(t *testing.T) {
 	// them and hand them to the next anonymous reader.
 	_, cookie := f.browserSession(t, f.ownerID)
 	for _, path := range []string{
-		"/r/" + f.repo + "/releases/v1.0.0/artifacts/tool",
-		"/r/" + f.repo + "/releases/v1.0.0/archive.tar",
+		"/" + f.repo + "/releases/v1.0.0/artifacts/tool",
+		"/" + f.repo + "/releases/v1.0.0/archive.tar",
 	} {
 		resp, _ := f.browserGet(t, path, cookie)
 		if resp.StatusCode != http.StatusOK {

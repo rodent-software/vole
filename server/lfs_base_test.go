@@ -14,12 +14,12 @@ import (
 func TestLFSObjectBasePrefersTheConfiguredOrigin(t *testing.T) {
 	t.Parallel()
 	s := &Server{Cfg: &config.Config{PublicURL: "https://forge.example.com"}}
-	r := httptest.NewRequest("POST", "/git/demo.git"+objectShard+"objects/batch", nil)
+	r := httptest.NewRequest("POST", "/demo.git"+objectShard+"objects/batch", nil)
 	r.Host = "evil.example"
 	r.Header.Set("X-Forwarded-Proto", "http")
 
 	got := s.lfsObjectBase(r, "demo")
-	if !strings.HasPrefix(got, "https://forge.example.com/git/demo.git") {
+	if !strings.HasPrefix(got, "https://forge.example.com/demo.git") {
 		t.Fatalf("lfsObjectBase = %q, want the configured origin", got)
 	}
 	if strings.Contains(got, "evil.example") {
@@ -29,7 +29,7 @@ func TestLFSObjectBasePrefersTheConfiguredOrigin(t *testing.T) {
 
 func TestLFSObjectBaseHonoursForwardedHeadersOnlyBehindAProxy(t *testing.T) {
 	t.Parallel()
-	r := httptest.NewRequest("POST", "/git/demo.git"+objectShard+"objects/batch", nil)
+	r := httptest.NewRequest("POST", "/demo.git"+objectShard+"objects/batch", nil)
 	r.Host = "127.0.0.1:8080"
 	r.Header.Set("X-Forwarded-Proto", "https")
 

@@ -72,11 +72,11 @@ func (t treeView) Diff() bool { return t.Review != "" || t.Commit != "" }
 func (t treeView) Href(path string) string {
 	switch {
 	case t.Review != "":
-		return "/r/" + t.Name + "/changes/" + t.Review + "/files/" + pathURL(path)
+		return "/" + t.Name + "/changes/" + t.Review + "/files/" + pathURL(path)
 	case t.Commit != "":
-		return "/r/" + t.Name + "/commit/" + t.Commit + "/" + pathURL(path)
+		return "/" + t.Name + "/commit/" + t.Commit + "/" + pathURL(path)
 	}
-	return "/r/" + t.Name + "/blob/" + url.PathEscape(t.Ref) + "/" + pathURL(path)
+	return "/" + t.Name + "/blob/" + url.PathEscape(t.Ref) + "/" + pathURL(path)
 }
 
 // buildFileTree flattens the repository's blobs and folds them back into the

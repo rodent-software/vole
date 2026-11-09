@@ -8,7 +8,7 @@
     <p class="page-sub">README, recent work, releases, and contributors · default branch <code>{{.Ref}}</code></p>
   </div>
   <div class="page-head-actions">
-    <a class="button" href="/r/{{.Name}}/code">{{icon "code"}}Browse code</a>
+    <a class="button" href="/{{.Name}}/code">{{icon "code"}}Browse code</a>
   </div>
 </div>
 
@@ -17,7 +17,7 @@
     {{if .Readme}}
     <div class="filehead">
       <span>{{.ReadmeName}}</span>
-      <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{.ReadmeName}}">view source</a>
+      <a href="/{{.Name}}/blob/{{esc .Ref}}/{{.ReadmeName}}">view source</a>
     </div>
     <article class="md readme">{{.Readme}}</article>
     {{else if not .Commit}}
@@ -32,11 +32,11 @@ git push -u origin {{.Ref}}</pre>
 
   <aside class="overview-side">
     <section>
-      <h2 class="with-more"><span>{{icon "git-commit-horizontal"}}Recent commits</span> <a class="more" href="/r/{{.Name}}/commits/{{esc .Ref}}">all</a></h2>
+      <h2 class="with-more"><span>{{icon "git-commit-horizontal"}}Recent commits</span> <a class="more" href="/{{.Name}}/commits/{{esc .Ref}}">all</a></h2>
       {{if .Commits}}
       <div class="side-list">
         {{range .Commits}}
-        <a class="side-commit" href="/r/{{$.Name}}/commit/{{.SHA}}">
+        <a class="side-commit" href="/{{$.Name}}/commit/{{.SHA}}">
           <span class="side-subject">{{.Subject}}</span>
           <span class="side-meta"><span class="sha">{{short .SHA}}</span><span>{{since .When}}</span></span>
         </a>
@@ -48,11 +48,11 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
-      <h2 class="with-more"><span>{{icon "circle-dot"}}Recent issues</span> <a class="more" href="/r/{{.Name}}/issues">all</a></h2>
+      <h2 class="with-more"><span>{{icon "circle-dot"}}Recent issues</span> <a class="more" href="/{{.Name}}/issues">all</a></h2>
       {{if .RecentIssues}}
       <div class="side-list">
         {{range .RecentIssues}}
-        <a class="side-issue" href="/r/{{$.Name}}/issues/{{.ID}}">
+        <a class="side-issue" href="/{{$.Name}}/issues/{{.ID}}">
           <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
           <span class="side-meta">{{who .Author}}<span>{{since .Created.Unix}}</span></span>
         </a>
@@ -64,11 +64,11 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
-      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent changes</span> <a class="more" href="/r/{{.Name}}/changes">all</a></h2>
+      <h2 class="with-more"><span>{{icon "git-pull-request"}}Recent changes</span> <a class="more" href="/{{.Name}}/changes">all</a></h2>
       {{if .RecentRequests}}
       <div class="side-list">
         {{range .RecentRequests}}
-        <a class="side-change" href="/r/{{$.Name}}/changes/{{.ID}}">
+        <a class="side-change" href="/{{$.Name}}/changes/{{.ID}}">
           <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
           <span class="side-meta">{{who .Author}}<span>{{since .Created.Unix}}</span></span>
         </a>
@@ -80,11 +80,11 @@ git push -u origin {{.Ref}}</pre>
     </section>
 
     <section>
-      <h2 class="with-more"><span>{{icon "play"}}Recent runs</span> <a class="more" href="/r/{{.Name}}/runs">all</a></h2>
+      <h2 class="with-more"><span>{{icon "play"}}Recent runs</span> <a class="more" href="/{{.Name}}/runs">all</a></h2>
       {{if .Runs}}
       <div class="side-list">
         {{range .Runs}}
-        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+        <a class="side-run" href="/{{$.Name}}/runs/{{.ID}}">
           <span class="side-run-top">
             <span class="status {{.Status}}">{{.Status}}</span>
             <span class="side-subject">{{.JobTitle}}</span>
@@ -104,7 +104,7 @@ git push -u origin {{.Ref}}</pre>
       <div class="side-list">
         {{range .Tags}}
         <div class="side-row">
-          <a href="/r/{{$.Name}}/releases/{{.Name}}">{{.Name}}</a>
+          <a href="/{{$.Name}}/releases/{{.Name}}">{{.Name}}</a>
           <span class="muted">{{since .When}}{{if not .Annotated}} · lightweight{{end}}</span>
         </div>
         {{end}}

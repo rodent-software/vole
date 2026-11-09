@@ -1,6 +1,6 @@
 # Self-hosted fonts
 
-These WOFF2 subsets are served from `/static/fonts/` and embedded in the binary.
+These WOFF2 subsets are served from `/-/static/fonts/` and embedded in the binary.
 
 - **Lexend** (variable, weights 100–900), Latin and Latin-ext subsets.
   Source: Google Fonts, `Lexend` v26.

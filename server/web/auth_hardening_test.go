@@ -78,14 +78,14 @@ func TestHSTSFollowsTheTransportNotPasskeys(t *testing.T) {
 func TestAuthPagesAreNotCached(t *testing.T) {
 	t.Parallel()
 	w := newTestWeb(t)
-	for _, path := range []string{"/login", "/register", "/invite"} {
+	for _, path := range []string{"/-/login", "/-/register", "/-/invite"} {
 		rw := httptest.NewRecorder()
 		switch path {
-		case "/login":
+		case "/-/login":
 			w.LoginPage(rw, httptest.NewRequest("GET", path, nil))
-		case "/register":
+		case "/-/register":
 			w.RegisterPage(rw, httptest.NewRequest("GET", path, nil))
-		case "/invite":
+		case "/-/invite":
 			w.InvitePage(rw, httptest.NewRequest("GET", path, nil))
 		}
 		if got := rw.Header().Get("Cache-Control"); got != "no-store" {
@@ -140,7 +140,7 @@ func TestAuthBeginIsRateLimited(t *testing.T) {
 	w.limits.beginAddress = newRateLimiter(2, time.Minute)
 
 	attempt := func(addr string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/auth/login/begin", strings.NewReader(`{"username":"alice"}`))
+		r := httptest.NewRequest("POST", "/-/auth/login/begin", strings.NewReader(`{"username":"alice"}`))
 		r.RemoteAddr = addr
 		rw := httptest.NewRecorder()
 		w.LoginBegin(rw, r)
@@ -172,7 +172,7 @@ func TestAuthBeginIsRateLimited(t *testing.T) {
 func TestLoginBeginDoesNotSayWhetherAnAccountExists(t *testing.T) {
 	t.Parallel()
 	w := authWeb(t)
-	r := httptest.NewRequest("POST", "/auth/login/begin", strings.NewReader(`{"username":"nobody"}`))
+	r := httptest.NewRequest("POST", "/-/auth/login/begin", strings.NewReader(`{"username":"nobody"}`))
 	r.RemoteAddr = "127.0.0.1:1234"
 	rw := httptest.NewRecorder()
 	w.LoginBegin(rw, r)
@@ -222,7 +222,7 @@ func TestCeremonyStoreIsBounded(t *testing.T) {
 func TestJSONEndpointsRequireTheCSRFHeader(t *testing.T) {
 	t.Parallel()
 	w := authWeb(t)
-	r := httptest.NewRequest("POST", "/account/passkeys/begin", strings.NewReader(`{"label":"x"}`))
+	r := httptest.NewRequest("POST", "/-/account/passkeys/begin", strings.NewReader(`{"label":"x"}`))
 	r.PostForm = map[string][]string{"csrf": {"from-the-form"}}
 	if w.checkCSRF(r) {
 		t.Fatal("the JSON CSRF check accepted a form field")
@@ -242,7 +242,7 @@ func TestJSONEndpointsRequireTheCSRFHeader(t *testing.T) {
 // the instance is configured to trust, and on the connection when it is not.
 func TestClientAddressUsesTheTrustedHeader(t *testing.T) {
 	t.Parallel()
-	r := httptest.NewRequest("POST", "/auth/login/begin", nil)
+	r := httptest.NewRequest("POST", "/-/auth/login/begin", nil)
 	r.RemoteAddr = "10.0.0.1:5000"
 	r.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
 	if got := (&Web{}).clientAddress(r); got != "10.0.0.1" {
@@ -258,17 +258,17 @@ func TestClientAddressUsesTheTrustedHeader(t *testing.T) {
 // enrollment token must not put it in a log line, whatever the log is for.
 func TestInviteTokensAreRedactedFromLogs(t *testing.T) {
 	t.Parallel()
-	if got := loggablePath("/invite/" + "secret-token"); got != "/invite/[redacted]" {
+	if got := loggablePath("/-/invite/" + "secret-token"); got != "/-/invite/[redacted]" {
 		t.Fatalf("loggablePath kept the token: %q", got)
 	}
-	if got := loggablePath("/r/demo/issues"); got != "/r/demo/issues" {
+	if got := loggablePath("/demo/issues"); got != "/demo/issues" {
 		t.Fatalf("loggablePath changed an ordinary path: %q", got)
 	}
 	var lines []string
 	w := newTestWeb(t)
 	w.Logger = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	rw := httptest.NewRecorder()
-	w.serverError(rw, httptest.NewRequest("GET", "/invite/secret-token", nil), "boom")
+	w.serverError(rw, httptest.NewRequest("GET", "/-/invite/secret-token", nil), "boom")
 	if len(lines) != 1 {
 		t.Fatalf("logged %d lines, want 1", len(lines))
 	}
@@ -276,7 +276,7 @@ func TestInviteTokensAreRedactedFromLogs(t *testing.T) {
 	if strings.Contains(joined, "secret-token") {
 		t.Fatalf("the log line names the token: %q", joined)
 	}
-	if !strings.Contains(joined, "/invite/[redacted]") {
+	if !strings.Contains(joined, "/-/invite/[redacted]") {
 		t.Fatalf("the log line does not show where the request went: %q", joined)
 	}
 }
@@ -293,7 +293,7 @@ func TestContributorWritesAreBudgeted(t *testing.T) {
 		t.Fatalf("default write limit = %d, want %d", got, defaultContributorWritesPerHour)
 	}
 	w := &Web{limits: limits}
-	req := httptest.NewRequest("POST", "/r/demo/issues", nil)
+	req := httptest.NewRequest("POST", "/demo/issues", nil)
 	for i := 0; i < 2; i++ {
 		if !w.limitForm(httptest.NewRecorder(), req, w.limits.write, "write:alice") {
 			t.Fatalf("write %d was refused inside the budget", i+1)
@@ -337,7 +337,7 @@ func TestLoginBeginBoundsTheAccountName(t *testing.T) {
 	t.Parallel()
 	w := authWeb(t)
 	huge := strings.Repeat("a", 1<<19)
-	r := httptest.NewRequest("POST", "/auth/login/begin",
+	r := httptest.NewRequest("POST", "/-/auth/login/begin",
 		strings.NewReader(`{"username":"`+huge+`"}`))
 	r.RemoteAddr = "127.0.0.1:1234"
 	rw := httptest.NewRecorder()
@@ -363,7 +363,7 @@ func TestDynamicPagesArePrivate(t *testing.T) {
 	t.Parallel()
 	w := newTestWeb(t)
 	rw := httptest.NewRecorder()
-	w.notFound(rw, httptest.NewRequest("GET", "/r/example/issues/nope", nil))
+	w.notFound(rw, httptest.NewRequest("GET", "/example/issues/nope", nil))
 	if got := rw.Header().Get("Cache-Control"); !strings.Contains(got, "private") {
 		t.Fatalf("Cache-Control = %q, want a private directive", got)
 	}
@@ -375,7 +375,7 @@ func TestDynamicPagesArePrivate(t *testing.T) {
 func TestLoginBeginSupportsDiscoverableSignIn(t *testing.T) {
 	t.Parallel()
 	w := authWeb(t)
-	r := httptest.NewRequest("POST", "/auth/login/begin", strings.NewReader(`{}`))
+	r := httptest.NewRequest("POST", "/-/auth/login/begin", strings.NewReader(`{}`))
 	r.RemoteAddr = "127.0.0.1:1234"
 	rw := httptest.NewRecorder()
 	w.LoginBegin(rw, r)
@@ -406,7 +406,7 @@ func TestRegistrationRequiresDiscoverableCredentials(t *testing.T) {
 	t.Parallel()
 	w := authWeb(t)
 	w.Cfg.OpenRegistration = true
-	r := httptest.NewRequest("POST", "/auth/register/begin", strings.NewReader(`{"username":"alice"}`))
+	r := httptest.NewRequest("POST", "/-/auth/register/begin", strings.NewReader(`{"username":"alice"}`))
 	r.RemoteAddr = "127.0.0.1:1234"
 	rw := httptest.NewRecorder()
 	w.RegisterBegin(rw, r)

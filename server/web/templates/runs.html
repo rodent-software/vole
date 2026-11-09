@@ -10,11 +10,11 @@
 </div>
 
 <div class="chips">
-  <a class="chip{{if eq .State ""}} active{{end}}" href="/r/{{.Name}}/runs">All</a>
-  <a class="chip{{if eq .State "queued"}} active{{end}}" href="/r/{{.Name}}/runs?state=queued">Queued</a>
-  <a class="chip{{if eq .State "running"}} active{{end}}" href="/r/{{.Name}}/runs?state=running">Running</a>
-  <a class="chip{{if eq .State "success"}} active{{end}}" href="/r/{{.Name}}/runs?state=success">Succeeded</a>
-  <a class="chip{{if eq .State "failed"}} active{{end}}" href="/r/{{.Name}}/runs?state=failed">Failed</a>
+  <a class="chip{{if eq .State ""}} active{{end}}" href="/{{.Name}}/runs">All</a>
+  <a class="chip{{if eq .State "queued"}} active{{end}}" href="/{{.Name}}/runs?state=queued">Queued</a>
+  <a class="chip{{if eq .State "running"}} active{{end}}" href="/{{.Name}}/runs?state=running">Running</a>
+  <a class="chip{{if eq .State "success"}} active{{end}}" href="/{{.Name}}/runs?state=success">Succeeded</a>
+  <a class="chip{{if eq .State "failed"}} active{{end}}" href="/{{.Name}}/runs?state=failed">Failed</a>
 </div>
 
 {{if .Runs}}
@@ -27,13 +27,13 @@
   {{range .Runs}}
   <tr>
     <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
-    <td><a href="/r/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
+    <td><a href="/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
     <td class="muted">{{.TriggerTitle}}</td>
     <td class="sha">{{short .SHA}}</td>
     <td class="muted">{{.Attempts}}</td>
     <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="muted nowrap" title="queued {{since .Created.Unix}}">{{duration .Wait}}</td>
-    <td>{{if .HasLog}}<a href="/r/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
+    <td>{{if .HasLog}}<a href="/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
   </tr>
   {{end}}
   </tbody>

@@ -8,7 +8,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>History</h1>
-    <p class="page-sub"><a href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
+    <p class="page-sub"><a href="/{{.Name}}/code?ref={{esc .Ref}}">{{.Ref}}</a> · newest first</p>
   </div>
 </div>
 <div class="panel">
@@ -25,7 +25,7 @@
     <h1>{{.Commit.Subject}}</h1>
     <p class="page-sub">
       <span class="sha">{{.Commit.SHA}}</span> · {{.Commit.Author}} · {{since .Commit.When}}
-      {{if .Parents}} · parent {{range .Parents}}<a class="sha" href="/r/{{$.Name}}/commit/{{.}}">{{short .}}</a> {{end}}{{end}}
+      {{if .Parents}} · parent {{range .Parents}}<a class="sha" href="/{{$.Name}}/commit/{{.}}">{{short .}}</a> {{end}}{{end}}
     </p>
   </div>
 </div>

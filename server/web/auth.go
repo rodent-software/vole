@@ -199,6 +199,10 @@ func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
 	if !strings.HasPrefix(sw.Header().Get("Content-Type"), "text/html") {
 		return
 	}
+	// A module discovery probe is answered with HTML but is not a page.
+	if r.URL.Query().Get("go-get") != "" {
+		return
+	}
 	account := ""
 	if pr := w.principal(r); pr != nil {
 		account = pr.account.Name
@@ -212,7 +216,7 @@ func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
 // pages are read by the same few people watching the instance, so counting them
 // would measure administration rather than readership.
 func adminPath(path string) bool {
-	return path == "/admin" || path == "/status" || path == "/users" || strings.HasPrefix(path, "/users/")
+	return path == "/-/admin" || path == "/-/status" || path == "/-/users" || strings.HasPrefix(path, "/-/users/")
 }
 
 // sessionFromCookie returns the first valid session cookie and the name it came
@@ -444,25 +448,25 @@ func (w *Web) page(r *http.Request, title string) Page {
 				v = v[:12]
 			}
 			if len(snap.CSS) > 0 {
-				p.InstanceCSS = "/static/custom/profile/custom.css?v=" + v
+				p.InstanceCSS = "/-/static/custom/profile/custom.css?v=" + v
 			}
 			if len(snap.Favicon) > 0 {
-				p.InstanceFavicon = "/static/custom/profile/favicon.svg?v=" + v
+				p.InstanceFavicon = "/-/static/custom/profile/favicon.svg?v=" + v
 			}
 			for _, t := range snap.Themes {
 				p.InstanceThemes = append(p.InstanceThemes, instanceThemeView{
 					ID:   t.ID,
 					Name: t.Name,
-					URL:  "/static/custom/themes/" + t.ID + ".css?v=" + v,
+					URL:  "/-/static/custom/themes/" + t.ID + ".css?v=" + v,
 				})
 			}
 		}
 	}
 	if w.Repos != nil {
-		// `{name}` is a repository only under /r/. A profile (/u/{name}) and the
-		// admin account page (/users/{name}) use the same path variable for an
-		// account, and neither should cost a failed repository lookup.
-		if name := r.PathValue("name"); name != "" && strings.HasPrefix(r.URL.Path, "/r/") {
+		// A path outside /-/ names a repository in its first segment. A profile
+		// (/-/u/{name}) and the admin account page (/-/users/{name}) share the
+		// `{name}` wildcard but are the forge's own pages, not repositories.
+		if name := r.PathValue("name"); name != "" && !strings.HasPrefix(r.URL.Path, "/-/") {
 			p.RepoName = name
 			if m, err := w.repo(p.memo, name); err == nil {
 				p.CloneURL = w.cloneURL(r, name)
@@ -594,7 +598,7 @@ func (w *Web) requireHTMLUser(rw http.ResponseWriter, r *http.Request) (*princip
 	pr := w.principal(r)
 	if pr == nil {
 		next := url.QueryEscape(r.URL.RequestURI())
-		http.Redirect(rw, r, "/login?next="+next, http.StatusSeeOther)
+		http.Redirect(rw, r, "/-/login?next="+next, http.StatusSeeOther)
 		return nil, false
 	}
 	return pr, true

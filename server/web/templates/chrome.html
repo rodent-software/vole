@@ -12,30 +12,30 @@
 {{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
 <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
 <title>{{.Title}} · {{.InstanceName}}</title>
-<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" media="(prefers-color-scheme: light)">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png" media="(prefers-color-scheme: light)">
-<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16-dark.png" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/-/static/favicon-32.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="32x32" href="/-/static/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="16x16" href="/-/static/favicon-16.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="16x16" href="/-/static/favicon-16-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="/-/static/favicon.svg" sizes="any">
 {{if .InstanceFavicon}}<link rel="icon" type="image/svg+xml" href="{{.InstanceFavicon}}" sizes="any">{{end}}
-<script src="/static/theme.js"></script>
-<link rel="stylesheet" href="/static/vole.css">
-<link rel="stylesheet" href="/static/everforest.css">
-<link rel="stylesheet" href="/static/palettes.css">
+<script src="/-/static/theme.js"></script>
+<link rel="stylesheet" href="/-/static/vole.css">
+<link rel="stylesheet" href="/-/static/everforest.css">
+<link rel="stylesheet" href="/-/static/palettes.css">
 {{range .InstanceThemes}}<link rel="stylesheet" href="{{.URL}}">
 {{end}}{{if .InstanceCSS}}<link rel="stylesheet" href="{{.InstanceCSS}}">{{end}}
-<script src="/static/htmx.min.js" defer></script>
-<script src="/static/auth.js" defer></script>
-<script src="/static/app.js" defer></script>
+<script src="/-/static/htmx.min.js" defer></script>
+<script src="/-/static/auth.js" defer></script>
+<script src="/-/static/app.js" defer></script>
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="{{.InstanceName}} home"><span class="mark" aria-hidden="true"></span></a>
   <nav class="topnav" aria-label="Global">
     <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
-    <a class="{{if eq .Section "activity"}}active{{end}}" href="/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    <a class="{{if eq .Section "people"}}active{{end}}" href="/u"{{if eq .Section "people"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>
-    {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
+    <a class="{{if eq .Section "activity"}}active{{end}}" href="/-/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
+    <a class="{{if eq .Section "people"}}active{{end}}" href="/-/u"{{if eq .Section "people"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>
+    {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/-/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
   </nav>
   <div class="topsearch" role="search">
     <button type="button" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
@@ -53,14 +53,14 @@
         <span class="account-caret">{{icon "chevron-right"}}</span>
       </summary>
       <div class="account-pop">
-        <a href="/account">{{icon "user"}}Account</a>
+        <a href="/-/account">{{icon "user"}}Account</a>
         <div class="account-sep"></div>
-        <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Sign out</button></form>
+        <form method="post" action="/-/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "log-out"}}Sign out</button></form>
       </div>
     </details>
     {{else}}
-    {{if .DevLogin}}<a href="/dev/login">{{icon "user"}}Dev sign-in</a>{{end}}
-    <a href="/login">{{icon "user"}}Sign in</a>
+    {{if .DevLogin}}<a href="/-/dev/login">{{icon "user"}}Dev sign-in</a>{{end}}
+    <a href="/-/login">{{icon "user"}}Sign in</a>
     {{end}}
   </div>
 </header>
@@ -69,7 +69,7 @@
      global bar opens it; the dialog itself never navigates to a page. */}}
 <dialog class="palette" id="search-palette" aria-label="Search issues, changes and comments">
   <form class="palette-search" role="search"
-        hx-get="/search/palette" hx-trigger="input changed delay:250ms, search"
+        hx-get="/-/search/palette" hx-trigger="input changed delay:250ms, search"
         hx-target="#palette-results" hx-swap="innerHTML" hx-sync="this:replace">
     <span aria-hidden="true">{{icon "search"}}</span>
     <input type="search" name="q" id="search-palette-input"
@@ -141,19 +141,19 @@
        state. It pauses while the tab is hidden, so a forgotten page does not
        keep asking. */}}
   <nav class="tabs" aria-label="Repository"
-       hx-get="/r/{{.Name}}/counts"
+       hx-get="/{{.Name}}/counts"
        hx-trigger="every 30s [document.visibilityState === 'visible']"
        hx-sync="this:replace"
        hx-swap="none">
-    <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/r/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
-    <a href="/r/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    <a href="/r/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
-    <a href="/r/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues {{template "repo_issue_count" .}}</a>
-    <a href="/r/{{.Name}}/changes"{{if eq .Tab "changes"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes {{template "repo_request_count" .}}</a>
-    <a href="/r/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
-    <a href="/r/{{.Name}}/runs"{{if eq .Tab "runs"}} class="active" aria-current="page"{{end}}>{{icon "play"}}Runs</a>
-    <a href="/r/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
-    {{if .CanAdmin}}<a href="/r/{{.Name}}/settings"{{if eq .Tab "settings"}} class="active" aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Settings</a>{{end}}
+    <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
+    <a href="/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
+    <a href="/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
+    <a href="/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues {{template "repo_issue_count" .}}</a>
+    <a href="/{{.Name}}/changes"{{if eq .Tab "changes"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes {{template "repo_request_count" .}}</a>
+    <a href="/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
+    <a href="/{{.Name}}/runs"{{if eq .Tab "runs"}} class="active" aria-current="page"{{end}}>{{icon "play"}}Runs</a>
+    <a href="/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
+    {{if .CanAdmin}}<a href="/{{.Name}}/settings"{{if eq .Tab "settings"}} class="active" aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Settings</a>{{end}}
   </nav>
 </div>
 {{end}}

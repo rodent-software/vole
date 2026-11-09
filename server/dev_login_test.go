@@ -19,7 +19,7 @@ func TestDevLoginSignsInALoopbackBrowser(t *testing.T) {
 	// real deployment that is what http_addr names.
 	f.cfg.HTTPAddr = f.http.Listener.Addr().String()
 
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/issues", "")
+	resp, body := f.browserGet(t, "/"+f.repo+"/issues", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("issues page = %d\n%s", resp.StatusCode, body)
 	}

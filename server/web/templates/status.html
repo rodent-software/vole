@@ -47,7 +47,7 @@
   </tbody>
 </table>
 </div>
-<p class="muted"><a href="/admin?tab=audit">Read the full audit log</a></p>
+<p class="muted"><a href="/-/admin?tab=audit">Read the full audit log</a></p>
 {{else if not .RecentAudit.Err}}
 <div class="empty-state"><p>No privileged actions have been recorded yet.</p></div>
 {{end}}
@@ -67,7 +67,7 @@
   </tbody>
 </table>
 </div>
-<p class="muted"><a href="/admin?tab=configuration">See every effective setting</a></p>
+<p class="muted"><a href="/-/admin?tab=configuration">See every effective setting</a></p>
 {{end}}
 
 <h2>Page views</h2>
@@ -140,7 +140,7 @@
   <tr>
     <td>{{.Account}}</td>
     <td class="muted">{{if .Labels}}{{.Labels}}{{else}}any job{{end}}</td>
-    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/r/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/r/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
+    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
     <td class="muted">{{since .Seen.Unix}}</td>
   </tr>
   {{end}}
@@ -161,7 +161,7 @@
   <tbody>
   {{range .RunnerQueue}}
   <tr>
-    <td><a href="/r/{{.Name}}">{{.Name}}</a></td>
+    <td><a href="/{{.Name}}">{{.Name}}</a></td>
     <td class="muted">{{.Queued}}</td>
     <td class="muted">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
   </tr>
@@ -189,7 +189,7 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 {{else}}
 <p class="muted">The instance repository <code>{{.InstanceRepo.Name}}</code> does not exist yet.</p>
 {{end}}
-<form method="post" action="/admin/instance/repo" class="form-block">
+<form method="post" action="/-/admin/instance/repo" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="form-actions"><button type="submit">{{icon "plus"}}Create instance repository</button></div>
 </form>
@@ -204,7 +204,7 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
   <tr><td><code>profile/custom.css</code></td><td>Instance-wide stylesheet, loaded after the built-in ones and any theme</td></tr>
   <tr><td><code>profile/themes/&lt;id&gt;.css</code></td><td>One stylesheet per theme; the file name is its label in Account → Appearance</td></tr>
   <tr><td><code>profile/favicon.svg</code></td><td>Favicon override</td></tr>
-  <tr><td><code>assets/</code></td><td>Files served at <code>/static/custom/assets/</code></td></tr>
+  <tr><td><code>assets/</code></td><td>Files served at <code>/-/static/custom/assets/</code></td></tr>
   </tbody>
 </table>
 </div>

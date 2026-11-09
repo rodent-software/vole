@@ -7,7 +7,7 @@
     <h1>Changes</h1>
     <p class="page-sub">Proposed updates to the project, reviewed and approved before they are merged.</p>
   </div>
-  {{if .CanOpen}}<div class="page-head-actions"><a class="button" href="/r/{{.Name}}/changes/new">{{icon "plus"}}New change</a></div>{{end}}
+  {{if .CanOpen}}<div class="page-head-actions"><a class="button" href="/{{.Name}}/changes/new">{{icon "plus"}}New change</a></div>{{end}}
 </div>
 
 {{template "change_list" .}}
@@ -21,18 +21,18 @@
 {{/* One row: state chips on the left, search on the right. The chips live
      inside the form so a search keeps the state, and the whole row is replaced
      with the server's rendering after a search or a chip click. */}}
-<form method="get" action="/r/{{.Name}}/changes" class="filters" role="search" hx-get="/r/{{.Name}}/changes" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
+<form method="get" action="/{{.Name}}/changes" class="filters" role="search" hx-get="/{{.Name}}/changes" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
   <div class="chips" hx-boost="true" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">
-    <a class="chip{{if eq .State "open"}} active{{end}}" href="/r/{{.Name}}/changes?state=open{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Open <span class="chip-count">{{.Open}}</span></a>
-    <a class="chip{{if eq .State "merged"}} active{{end}}" href="/r/{{.Name}}/changes?state=merged{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Merged <span class="chip-count">{{.Merged}}</span></a>
-    <a class="chip{{if eq .State "closed"}} active{{end}}" href="/r/{{.Name}}/changes?state=closed{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Closed <span class="chip-count">{{.Closed}}</span></a>
-    <a class="chip{{if eq .State "all"}} active{{end}}" href="/r/{{.Name}}/changes?state=all{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
+    <a class="chip{{if eq .State "open"}} active{{end}}" href="/{{.Name}}/changes?state=open{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Open <span class="chip-count">{{.Open}}</span></a>
+    <a class="chip{{if eq .State "merged"}} active{{end}}" href="/{{.Name}}/changes?state=merged{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Merged <span class="chip-count">{{.Merged}}</span></a>
+    <a class="chip{{if eq .State "closed"}} active{{end}}" href="/{{.Name}}/changes?state=closed{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">Closed <span class="chip-count">{{.Closed}}</span></a>
+    <a class="chip{{if eq .State "all"}} active{{end}}" href="/{{.Name}}/changes?state=all{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">All <span class="chip-count">{{.Total}}</span></a>
   </div>
   <input type="hidden" name="state" value="{{.State}}">
   <div class="filters-search">
     <input name="q" type="search" placeholder="Search title, description and author" aria-label="Search title, description and author" value="{{.Query}}">
     <button type="submit">{{icon "search"}}Search</button>
-    {{if .Filtered}}<a class="button secondary" href="/r/{{.Name}}/changes" hx-get="/r/{{.Name}}/changes" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">{{icon "x"}}Clear</a>{{end}}
+    {{if .Filtered}}<a class="button secondary" href="/{{.Name}}/changes" hx-get="/{{.Name}}/changes" hx-target="#change-list" hx-swap="outerHTML" hx-push-url="true">{{icon "x"}}Clear</a>{{end}}
   </div>
 </form>
 
@@ -47,7 +47,7 @@
   <tr>
     <td class="fit">{{template "change_status" .Status}}</td>
     <td>
-      <a class="row-title" href="/r/{{$.Name}}/changes/{{.ID}}">{{.Title}}</a>
+      <a class="row-title" href="/{{$.Name}}/changes/{{.ID}}">{{.Title}}</a>
       <div class="row-meta">
         <span class="sha">{{num .Number}}</span>
         <span>opened by {{template "userlink" (user .Author)}} {{since .Created.Unix}}</span>
@@ -91,7 +91,7 @@
 
 {{define "request_changes"}}
     <section id="request-changes"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-      <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="more" href="/r/{{.Name}}/changes/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
+      <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="more" href="/{{.Name}}/changes/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
       {{if .FileCount}}
       <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}</p>
       {{else if .AlreadyMerged}}
@@ -107,7 +107,7 @@
      target picker, or an open composer is not thrown away. */}}
 {{define "request_aside"}}
 <div id="request-aside"
-     hx-get="/r/{{.Name}}/changes/{{.Request.ID}}/live"
+     hx-get="/{{.Name}}/changes/{{.Request.ID}}/live"
      hx-trigger="every 20s [document.visibilityState === 'visible']"
      hx-sync="this:replace"
      hx-swap="none">
@@ -158,7 +158,7 @@
 
 {{define "request_review_status"}}
 <div id="request-review-status"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-  <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/r/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
+  <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
   {{if .MergeChecked}}{{if .Conflicts}}
   <p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
   {{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
@@ -170,7 +170,7 @@
 
 {{define "request_target"}}
   {{if .CanRetarget}}
-  <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/target" class="request-target">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/target" class="request-target">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="target-fields">
       <label class="target-field">
@@ -221,14 +221,14 @@
 
 {{define "request_checks"}}
     <section id="request-checks"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-      <h2 class="with-more"><span>{{icon "circle-check"}}Checks{{template "help" "Workflow runs for the commit under review. If the base branch requires checks, a failing or missing run blocks landing."}}</span> <a class="more" href="/r/{{.Name}}/changes/{{.Request.ID}}/runs">View runs</a></h2>
+      <h2 class="with-more"><span>{{icon "circle-check"}}Checks{{template "help" "Workflow runs for the commit under review. If the base branch requires checks, a failing or missing run blocks landing."}}</span> <a class="more" href="/{{.Name}}/changes/{{.Request.ID}}/runs">View runs</a></h2>
       {{with .ContributorCI}}
       <p class="muted">CI is waiting for a maintainer to allow <code>{{.Ref}}</code> at this commit.</p>
       {{end}}
       {{if .Checks}}
       <div class="side-list">
         {{range .Checks}}
-        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+        <a class="side-run" href="/{{$.Name}}/runs/{{.ID}}">
           <span class="side-run-top">
             <span class="status {{.Status}}">{{.Status}}</span>
             <span class="side-subject">{{.JobTitle}}</span>
@@ -246,7 +246,7 @@
 {{define "request_combined"}}
     {{if .CombinedNeeded}}
     <section id="request-combined"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-      <h2 class="with-more"><span>{{icon "git-merge"}}Combined result{{template "help" "The merge that would land, built from this change and the latest base. It is tested automatically so the branch is ready when the review is. Only a conflict needs work on the branch."}}</span> {{if .CombinedSHA}}<a class="more sha" href="/r/{{.Name}}/commit/{{.CombinedSHA}}" title="combined result commit">{{short .CombinedSHA}}</a>{{end}}</h2>
+      <h2 class="with-more"><span>{{icon "git-merge"}}Combined result{{template "help" "The merge that would land, built from this change and the latest base. It is tested automatically so the branch is ready when the review is. Only a conflict needs work on the branch."}}</span> {{if .CombinedSHA}}<a class="more sha" href="/{{.Name}}/commit/{{.CombinedSHA}}" title="combined result commit">{{short .CombinedSHA}}</a>{{end}}</h2>
       {{if eq .CombinedState "passed"}}
       <p class="muted">Passed with the latest <code>{{.Request.Base}}</code>.</p>
       {{else if eq .CombinedState "testing"}}
@@ -259,7 +259,7 @@
       {{if .CombinedRuns}}
       <div class="side-list">
         {{range .CombinedRuns}}
-        <a class="side-run" href="/r/{{$.Name}}/runs/{{.ID}}">
+        <a class="side-run" href="/{{$.Name}}/runs/{{.ID}}">
           <span class="side-run-top">
             <span class="status {{.Status}}">{{.Status}}</span>
             <span class="side-subject">{{.JobTitle}}</span>
@@ -282,12 +282,12 @@
   <div class="side-list">
     {{range .LinkedIssues}}
     <div class="request-issue">
-      <a class="side-issue" href="/r/{{$.Name}}/issues/{{.ID}}">
+      <a class="side-issue" href="/{{$.Name}}/issues/{{.ID}}">
         <span class="side-subject"><span class="side-num">{{num .Number}}</span>{{.Title}}</span>
         <span class="side-meta">{{who .Author}}{{if not .Created.IsZero}}<span>{{since .Created.Unix}}</span>{{end}}</span>
       </a>
       {{if $.CanEditIssues}}
-      <form method="post" action="/r/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-post="/r/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
+      <form method="post" action="/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-post="/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="issue" value="{{.ID}}">
         <button class="link request-unlink" type="submit" name="action" value="remove" title="Unlink this issue" aria-label="Unlink {{num .Number}} from this change">{{icon "unlink"}}</button>
@@ -301,7 +301,7 @@
   {{end}}
   {{if .CanEditIssues}}
   <div class="request-issue-picker">
-    <form class="request-issue-search" hx-get="/r/{{.Name}}/changes/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
+    <form class="request-issue-search" hx-get="/{{.Name}}/changes/{{.Request.ID}}/issues/search" hx-trigger="input changed delay:250ms, search, submit" hx-target="#request-issue-results" hx-swap="innerHTML">
       <input id="request-issue-search" name="q" type="search" placeholder="Search by title, #number, or ULID" aria-label="Search issues by title, number, or ULID" autocomplete="off">
     </form>
     <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
@@ -318,7 +318,7 @@
 {{else if .Results}}
 <div class="request-issue-matches">
   {{range .Results}}
-  <form method="post" action="/r/{{$.Name}}/changes/{{$.Request.ID}}/issues" class="request-issue-match" hx-post="/r/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
+  <form method="post" action="/{{$.Name}}/changes/{{$.Request.ID}}/issues" class="request-issue-match" hx-post="/{{$.Name}}/changes/{{$.Request.ID}}/issues" hx-target="#request-issues" hx-swap="outerHTML">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input type="hidden" name="issue" value="{{.ID}}">
     <button type="submit" name="action" value="add" title="Link {{num .Number}}">
@@ -337,7 +337,7 @@
 {{define "request_inline_comment"}}
 <tr class="inline-comment">
   <td colspan="4">
-    <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/comments" class="inline-comment-form">
+    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/comments" class="inline-comment-form">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="path" value="{{.Target.Path}}">
       <input type="hidden" name="line" value="{{.Target.Line}}">
@@ -362,9 +362,9 @@
       <span class="page-num">{{num .Number}}</span>
       <h1 class="details-title-view" data-details-title-view{{if .Details.Title.Active}} hidden{{end}}>{{.Request.Title}}</h1>
       {{if .CanEdit}}
-      <a class="title-edit-toggle" href="/r/{{.Name}}/changes/{{.Request.ID}}/edit"{{if .Details.Inline}} data-title-edit{{end}}{{if .Details.Title.Active}} hidden{{end}} aria-label="Edit title" title="Edit title">{{icon "pencil"}}</a>
+      <a class="title-edit-toggle" href="/{{.Name}}/changes/{{.Request.ID}}/edit"{{if .Details.Inline}} data-title-edit{{end}}{{if .Details.Title.Active}} hidden{{end}} aria-label="Edit title" title="Edit title">{{icon "pencil"}}</a>
       {{if .Details.Inline}}
-      <form class="title-edit-form" data-title-edit-form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/r/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-head" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Title.Active}} hidden{{end}}>
+      <form class="title-edit-form" data-title-edit-form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-head" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Title.Active}} hidden{{end}}>
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="hidden" name="field" value="title">
         <input class="details-title-input" type="text" name="title" required maxlength="200" aria-label="Title" value="{{if .Details.Title.Active}}{{.Details.Title.Value}}{{else}}{{.Request.Title}}{{end}}" data-title-edit-input{{if .Details.Title.Active}} autofocus{{end}}>
@@ -402,7 +402,7 @@
 {{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{with .ContributorCI}}{{if .CanAllow}}
-  <form method="post" action="/r/{{$.Name}}/ci/allow">
+  <form method="post" action="/{{$.Name}}/ci/allow">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input type="hidden" name="request" value="{{$.Request.ID}}">
     <input type="hidden" name="ref" value="refs/heads/{{.Ref}}">
@@ -410,7 +410,7 @@
   </form>
   {{end}}{{end}}
   {{if .CanApprove}}
-  <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/approve" hx-post="/r/{{.Name}}/changes/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-post="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="base" value="{{.Request.Base}}">
     <input type="hidden" name="head" value="{{.Request.Head}}">
@@ -418,18 +418,18 @@
   </form>
   {{end}}
   {{if .MergeArmed}}
-  <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/merge/cancel">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/merge/cancel">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button class="secondary" type="submit">{{icon "circle-x"}}Cancel merge</button>
   </form>
   {{else if .CanMerge}}
-  <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/merge">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/merge">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button class="success" type="submit"{{if .MergeBlocked}} disabled{{end}}>{{icon "git-merge"}}{{if .MergePending}}Merge when ready{{else}}Merge{{end}}</button>
   </form>
   {{end}}
   {{if .CanClose}}
-  <form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/state">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/state">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="state" value="{{if eq .Request.State "open"}}closed{{else}}open{{end}}">
     <button class="{{if eq .Request.State "open"}}danger{{else}}secondary{{end}}" type="submit">{{if eq .Request.State "open"}}{{icon "circle-x"}}Close{{else}}{{icon "rotate-ccw"}}Reopen{{end}}</button>
@@ -442,9 +442,9 @@
 {{define "request_tabs"}}
 <div class="tabrow subtabs">
   <nav class="tabs" aria-label="Change sections">
-    <a class="{{if eq .Tab "conversation"}}active{{end}}" href="/r/{{.Name}}/changes/{{.Request.ID}}"{{if eq .Tab "conversation"}} aria-current="page"{{end}}>{{icon "message-square"}}Conversation</a>
-    <a class="{{if eq .Tab "files"}}active{{end}}" href="/r/{{.Name}}/changes/{{.Request.ID}}/files"{{if eq .Tab "files"}} aria-current="page"{{end}}>{{icon "file"}}Changes <span class="chip-count">{{.FileCount}}</span></a>
-    <a class="{{if eq .Tab "runs"}}active{{end}}" href="/r/{{.Name}}/changes/{{.Request.ID}}/runs"{{if eq .Tab "runs"}} aria-current="page"{{end}}>{{icon "play"}}Runs <span class="chip-count">{{len .Checks}}</span></a>
+    <a class="{{if eq .Tab "conversation"}}active{{end}}" href="/{{.Name}}/changes/{{.Request.ID}}"{{if eq .Tab "conversation"}} aria-current="page"{{end}}>{{icon "message-square"}}Conversation</a>
+    <a class="{{if eq .Tab "files"}}active{{end}}" href="/{{.Name}}/changes/{{.Request.ID}}/files"{{if eq .Tab "files"}} aria-current="page"{{end}}>{{icon "file"}}Changes <span class="chip-count">{{.FileCount}}</span></a>
+    <a class="{{if eq .Tab "runs"}}active{{end}}" href="/{{.Name}}/changes/{{.Request.ID}}/runs"{{if eq .Tab "runs"}} aria-current="page"{{end}}>{{icon "play"}}Runs <span class="chip-count">{{len .Checks}}</span></a>
   </nav>
 </div>
 {{end}}
@@ -467,7 +467,7 @@
     {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
   </div>
   {{if .CanEdit}}
-  <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/r/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/r/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Description.Active}} hidden{{end}}>
+  <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Description.Active}} hidden{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
     {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}

@@ -9,7 +9,7 @@
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
-<form method="post" action="/repos" class="form-block">
+<form method="post" action="/-/repos" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Name

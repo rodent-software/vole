@@ -153,9 +153,9 @@ func peopleURL(query, status string, order peopleSort, page int) string {
 		v.Set("page", strconv.Itoa(page))
 	}
 	if q := v.Encode(); q != "" {
-		return "/u?" + q
+		return "/-/u?" + q
 	}
-	return "/u"
+	return "/-/u"
 }
 
 // peopleColumns builds the header row: one column per sortable field, each with

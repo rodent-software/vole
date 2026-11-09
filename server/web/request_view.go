@@ -570,9 +570,9 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 		Name:        m.Name,
 		Section:     "request-discussion",
 		Composer:    "request-comment-form",
-		PostURL:     "/r/" + m.Name + "/changes/" + req.ID + "/comments",
-		PushURL:     "/r/" + m.Name + "/changes/" + req.ID,
-		BackURL:     "/r/" + m.Name + "/changes/" + req.ID,
+		PostURL:     "/" + m.Name + "/changes/" + req.ID + "/comments",
+		PushURL:     "/" + m.Name + "/changes/" + req.ID,
+		BackURL:     "/" + m.Name + "/changes/" + req.ID,
 		Title:       "Discussion",
 		EmptyText:   "No discussion yet.",
 		Topic:       req.ID,
@@ -662,7 +662,7 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 		Tab:                "conversation",
 		Description:        w.renderMarkdown(m.Name, req.Description),
 		CommentTarget:      commentTargetFromQuery(r),
-		LineCommentURL:     "/r/" + m.Name + "/changes/" + req.ID,
+		LineCommentURL:     "/" + m.Name + "/changes/" + req.ID,
 		Thread:             w.requestThreadFrom(r, m, req, commentTargetFromQuery(r), "", comments),
 	}, status)
 }

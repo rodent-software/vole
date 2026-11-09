@@ -282,7 +282,7 @@ func requestListURL(name, state, query string, page int) string {
 	if page > 1 {
 		v.Set("page", strconv.Itoa(page))
 	}
-	return "/r/" + name + "/changes?" + v.Encode()
+	return "/" + name + "/changes?" + v.Encode()
 }
 
 // NewChangePage serves the dedicated new-change form. The list page only links
@@ -360,7 +360,7 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 		c.Current = currentBlob(c.Anchor.Side, c.Anchor.Path) == c.Anchor.Blob
 		c.Snippet = buildCommentSnippet(m.Git(), c.Anchor, snippetBlobs)
 		if c.Snippet != nil {
-			c.Snippet.FilesURL = "/r/" + m.Name + "/changes/" + req.ID +
+			c.Snippet.FilesURL = "/" + m.Name + "/changes/" + req.ID +
 				"/files/" + pathURL(c.Snippet.Path) + "#inline-c-" + c.ID
 		}
 	}

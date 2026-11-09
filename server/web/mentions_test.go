@@ -15,7 +15,7 @@ func TestMentionsBecomeProfileLinks(t *testing.T) {
 	s := newSite(t)
 	html := string(s.web.renderMarkdown("demo", "hi @alice, take a look"))
 
-	if !strings.Contains(html, `href="/u/alice"`) || !strings.Contains(html, ">@alice</a>") {
+	if !strings.Contains(html, `href="/-/u/alice"`) || !strings.Contains(html, ">@alice</a>") {
 		t.Fatalf("mention was not linked:\n%s", html)
 	}
 }
@@ -38,7 +38,7 @@ func TestMentionLinksSkipWhatIsNotAnAddress(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			html := string(s.web.renderMarkdown("demo", c.src))
-			if strings.Contains(html, "/u/alice") || strings.Contains(html, "/u/nobody") {
+			if strings.Contains(html, "/-/u/alice") || strings.Contains(html, "/-/u/nobody") {
 				t.Fatalf("%s was linked:\n%s", c.name, html)
 			}
 		})
@@ -68,7 +68,7 @@ func TestDocumentationDoesNotLinkMentions(t *testing.T) {
 	s := newSite(t)
 	html := string(s.web.renderTreeMarkdown(treeDoc{Repo: "demo"}, "the @alice flag turns it on"))
 
-	if strings.Contains(html, "/u/alice") {
+	if strings.Contains(html, "/-/u/alice") {
 		t.Fatalf("a README mention became a profile link:\n%s", html)
 	}
 }
@@ -83,7 +83,7 @@ func TestMentionAtLineStartAndAfterPunctuation(t *testing.T) {
 		"(@alice) please look",
 	} {
 		html := string(s.web.renderMarkdown("demo", src))
-		if !strings.Contains(html, `href="/u/alice"`) {
+		if !strings.Contains(html, `href="/-/u/alice"`) {
 			t.Fatalf("%q was not linked:\n%s", src, html)
 		}
 	}
@@ -95,7 +95,7 @@ func TestMentionLinkSurvivesTheSanitizer(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	html := string(s.web.renderMarkdown("demo", "@alice"))
-	if !strings.Contains(html, `href="/u/alice"`) {
+	if !strings.Contains(html, `href="/-/u/alice"`) {
 		t.Fatalf("the sanitised mention is not a link:\n%s", html)
 	}
 }

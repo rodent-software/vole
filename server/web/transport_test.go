@@ -46,11 +46,11 @@ func TestSSHURLUsesTheConfiguredHost(t *testing.T) {
 func TestCloneURLPrefersTheConfiguredOrigin(t *testing.T) {
 	t.Parallel()
 	w := &Web{Cfg: &config.Config{PublicURL: "https://forge.example.com"}}
-	r := httptest.NewRequest("GET", "http://internal:8080/r/demo", nil)
+	r := httptest.NewRequest("GET", "http://internal:8080/demo", nil)
 	r.Host = "evil.example"
 	r.Header.Set("X-Forwarded-Proto", "http")
 	r.Header.Set("X-Forwarded-Host", "evil.example")
-	if got, want := w.cloneURL(r, "demo"), "https://forge.example.com/git/demo.git"; got != want {
+	if got, want := w.cloneURL(r, "demo"), "https://forge.example.com/demo.git"; got != want {
 		t.Fatalf("cloneURL = %q, want %q", got, want)
 	}
 }
@@ -59,16 +59,16 @@ func TestCloneURLPrefersTheConfiguredOrigin(t *testing.T) {
 // believed when the instance says a proxy is in front of it.
 func TestCloneURLFallsBackToTheRequestOrigin(t *testing.T) {
 	t.Parallel()
-	r := httptest.NewRequest("GET", "http://127.0.0.1:8080/r/demo", nil)
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8080/demo", nil)
 	r.Host = "127.0.0.1:8080"
 	r.Header.Set("X-Forwarded-Proto", "https")
 
 	w := &Web{Cfg: &config.Config{}}
-	if got, want := w.cloneURL(r, "demo"), "http://127.0.0.1:8080/git/demo.git"; got != want {
+	if got, want := w.cloneURL(r, "demo"), "http://127.0.0.1:8080/demo.git"; got != want {
 		t.Fatalf("cloneURL without a proxy = %q, want %q", got, want)
 	}
 	w = &Web{Cfg: &config.Config{GitHTTPClientIPHeader: "X-Forwarded-For"}}
-	if got, want := w.cloneURL(r, "demo"), "https://127.0.0.1:8080/git/demo.git"; got != want {
+	if got, want := w.cloneURL(r, "demo"), "https://127.0.0.1:8080/demo.git"; got != want {
 		t.Fatalf("cloneURL behind a declared proxy = %q, want %q", got, want)
 	}
 }
@@ -127,12 +127,12 @@ func TestSecurityHeadersCloseTheSurface(t *testing.T) {
 func TestGitSlotRefusesWhenSaturated(t *testing.T) {
 	t.Parallel()
 	w := &Web{Cfg: &config.Config{}, gitSem: make(chan struct{}, 1), gitWait: 20 * time.Millisecond}
-	release, ok := w.gitSlot(httptest.NewRecorder(), httptest.NewRequest("GET", "/r/demo/search", nil))
+	release, ok := w.gitSlot(httptest.NewRecorder(), httptest.NewRequest("GET", "/demo/search", nil))
 	if !ok {
 		t.Fatal("the first page could not take a slot")
 	}
 	rw := httptest.NewRecorder()
-	if _, ok := w.gitSlot(rw, httptest.NewRequest("GET", "/r/demo/search", nil)); ok {
+	if _, ok := w.gitSlot(rw, httptest.NewRequest("GET", "/demo/search", nil)); ok {
 		t.Fatal("a page past the pool was accepted")
 	}
 	if rw.Code != http.StatusServiceUnavailable {
@@ -142,7 +142,7 @@ func TestGitSlotRefusesWhenSaturated(t *testing.T) {
 		t.Fatal("a busy answer without Retry-After")
 	}
 	release()
-	if _, ok := w.gitSlot(httptest.NewRecorder(), httptest.NewRequest("GET", "/r/demo/search", nil)); !ok {
+	if _, ok := w.gitSlot(httptest.NewRecorder(), httptest.NewRequest("GET", "/demo/search", nil)); !ok {
 		t.Fatal("a released slot was not reusable")
 	}
 }

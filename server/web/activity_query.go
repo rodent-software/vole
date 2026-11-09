@@ -23,7 +23,7 @@ func (w *Web) activityEventFromRow(row index.EventRow, repoName string, withRepo
 	if withRepo {
 		ev.Repo = repoName
 	}
-	base := "/r/" + repoName
+	base := "/" + repoName
 	switch row.Kind {
 	case "release":
 		ev.Kind, ev.Icon, ev.Detail = "release", "tag", "released"

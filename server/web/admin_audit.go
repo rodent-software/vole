@@ -112,7 +112,7 @@ func auditPageNumber(raw string) int {
 
 func auditURL(page int) string {
 	if page <= 1 {
-		return "/admin?tab=audit"
+		return "/-/admin?tab=audit"
 	}
-	return "/admin?tab=audit&page=" + strconv.Itoa(page)
+	return "/-/admin?tab=audit&page=" + strconv.Itoa(page)
 }

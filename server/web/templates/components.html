@@ -19,8 +19,8 @@
   <tbody>
   {{range .Commits}}
   <tr>
-    <td class="sha"><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
-    <td><a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+    <td class="sha"><a href="/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+    <td><a href="/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
     <td class="muted">{{.Author}}</td>
     <td class="muted nowrap">{{since .When}}</td>
   </tr>

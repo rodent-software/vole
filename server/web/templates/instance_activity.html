@@ -9,10 +9,10 @@
 
 <div id="instance-activity">
   <div class="chips">
-    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/activity">{{icon "activity"}}All</a>
-    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/activity?kind=issues">{{icon "circle-dot"}}Issues</a>
-    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/activity?kind=changes">{{icon "git-pull-request"}}Changes</a>
-    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/activity?kind=releases">{{icon "tag"}}Releases</a>
+    <a class="chip{{if eq .Kind ""}} active{{end}}" href="/-/activity">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/-/activity?kind=issues">{{icon "circle-dot"}}Issues</a>
+    <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/-/activity?kind=changes">{{icon "git-pull-request"}}Changes</a>
+    <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/-/activity?kind=releases">{{icon "tag"}}Releases</a>
   </div>
 
   {{if .Events}}

@@ -25,7 +25,7 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/settings", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings page = %d: %s", resp.StatusCode, body)
 	}
@@ -44,8 +44,8 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 		"default_branch": {"develop"},
 		"visibility":     {"public"},
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/settings?saved=1" {
+	resp, _ = f.browserPost(t, "/"+f.repo+"/settings", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/"+f.repo+"/settings?saved=1" {
 		t.Fatalf("save = %d %q, want 303 to the saved page", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
@@ -73,7 +73,7 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 	if entry.Description != "A demo repository" || entry.DefaultBranch != "develop" || entry.ACLDefault != "read" {
 		t.Fatalf("index entry = %+v", entry)
 	}
-	if code, _ := f.get("/r/" + f.repo); code != 200 {
+	if code, _ := f.get("/" + f.repo); code != 200 {
 		t.Fatalf("public repository = %d, want 200", code)
 	}
 	audit, err := os.ReadFile(f.cfg.AuditLog())
@@ -84,17 +84,17 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 		t.Fatalf("settings change was not audited:\n%s", audit)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?saved=1", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/settings?saved=1", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Settings saved") || !strings.Contains(body, "A demo repository") {
 		t.Fatalf("saved page = %d:\n%s", resp.StatusCode, body)
 	}
 
 	form.Set("visibility", "private")
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form)
+	resp, _ = f.browserPost(t, "/"+f.repo+"/settings", cookie, form)
 	if resp.StatusCode != 303 {
 		t.Fatalf("private save = %d", resp.StatusCode)
 	}
-	if code, _ := f.get("/r/" + f.repo); code != 404 {
+	if code, _ := f.get("/" + f.repo); code != 404 {
 		t.Fatalf("private repository = %d, want 404", code)
 	}
 }
@@ -108,7 +108,7 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	}
 
 	// A private repository is a 404 to anonymous viewers, settings included.
-	if code, _ := f.get("/r/" + f.repo + "/settings"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/settings"); code != 404 {
 		t.Fatalf("anonymous private settings = %d, want 404", code)
 	}
 
@@ -116,7 +116,7 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	// repository's own fields stay with its admins.
 	f.addWriter(t)
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
-	resp, writerBody := f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	resp, writerBody := f.browserGet(t, "/"+f.repo+"/settings", writerCookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("maintainer settings = %d, want 200", resp.StatusCode)
 	}
@@ -125,7 +125,7 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 			t.Fatalf("a maintainer was offered %q", adminOnly)
 		}
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/settings", writerCookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/settings", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "description": {"hijack"}, "default_branch": {"main"}, "visibility": {"public"},
 	})
 	if resp.StatusCode != 404 {
@@ -133,14 +133,14 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", cookie); resp.StatusCode != 200 {
+	if resp, _ := f.browserGet(t, "/"+f.repo+"/settings", cookie); resp.StatusCode != 200 {
 		t.Fatalf("admin settings = %d, want 200", resp.StatusCode)
 	}
 
 	bad := url.Values{
 		"csrf": {sess.CSRF}, "description": {"changed"}, "default_branch": {"nope"}, "visibility": {"public"},
 	}
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad)
+	resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad)
 	if resp.StatusCode != 400 || !strings.Contains(body, "does not exist") {
 		t.Fatalf("unknown branch = %d:\n%s", resp.StatusCode, body)
 	}
@@ -153,17 +153,17 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	}
 
 	bad.Set("default_branch", "contrib/keenan/topic")
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "contributor branch") {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "contributor branch") {
 		t.Fatalf("contributor branch = %d:\n%s", resp.StatusCode, body)
 	}
 	bad.Set("default_branch", "main")
 	bad.Set("description", strings.Repeat("a", 501))
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "500 characters") {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "500 characters") {
 		t.Fatalf("long description = %d:\n%s", resp.StatusCode, body)
 	}
 	bad.Set("description", "ok")
 	bad.Del("csrf")
-	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 403 {
+	if resp, _ := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }
@@ -174,17 +174,17 @@ func TestRepositoryRenameAndDelete(t *testing.T) {
 	sess, cookie := f.browserSession(t, f.ownerID)
 
 	form := url.Values{"csrf": {sess.CSRF}, "name": {"demo-renamed"}, "confirm": {"no"}}
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "Confirm") {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "Confirm") {
 		t.Fatalf("rename without confirmation = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("confirm", "yes")
 	form.Set("name", "Bad Name")
-	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 {
+	if resp, _ := f.browserPost(t, "/"+f.repo+"/settings/rename", cookie, form); resp.StatusCode != 400 {
 		t.Fatalf("invalid rename = %d, want 400", resp.StatusCode)
 	}
 	form.Set("name", "demo-renamed")
-	resp, _ := f.browserPost(t, "/r/"+f.repo+"/settings/rename", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/demo-renamed/settings" {
+	resp, _ := f.browserPost(t, "/"+f.repo+"/settings/rename", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/demo-renamed/settings" {
 		t.Fatalf("rename = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if _, err := f.srv.Repos.Open(f.repo); err == nil {
@@ -200,16 +200,16 @@ func TestRepositoryRenameAndDelete(t *testing.T) {
 	if _, err := f.srv.Index.Get("demo-renamed"); err != nil {
 		t.Fatalf("renamed repository is missing from the index: %v", err)
 	}
-	if resp, _ := f.browserGet(t, "/r/demo-renamed", cookie); resp.StatusCode != 200 {
+	if resp, _ := f.browserGet(t, "/demo-renamed", cookie); resp.StatusCode != 200 {
 		t.Fatalf("renamed page = %d, want 200", resp.StatusCode)
 	}
 
-	if resp, body := f.browserPost(t, "/r/demo-renamed/settings/delete", cookie, url.Values{
+	if resp, body := f.browserPost(t, "/demo-renamed/settings/delete", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wrong"},
 	}); resp.StatusCode != 400 || !strings.Contains(body, "Type the repository name") {
 		t.Fatalf("delete without confirmation = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/r/demo-renamed/settings/delete", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/demo-renamed/settings/delete", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"demo-renamed"},
 	})
 	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/" {
@@ -221,7 +221,7 @@ func TestRepositoryRenameAndDelete(t *testing.T) {
 	if _, err := f.srv.Index.Get("demo-renamed"); err == nil {
 		t.Fatal("deleted repository still has an index row")
 	}
-	if resp, _ := f.browserGet(t, "/r/demo-renamed", cookie); resp.StatusCode != 404 {
+	if resp, _ := f.browserGet(t, "/demo-renamed", cookie); resp.StatusCode != 404 {
 		t.Fatalf("deleted page = %d, want 404", resp.StatusCode)
 	}
 	audit, err := os.ReadFile(f.cfg.AuditLog())
@@ -268,7 +268,7 @@ func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
 		"default_branch": {"main"},
 		"visibility":     {"public"},
 	}
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/settings", cookie, form); resp.StatusCode != 303 {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, form); resp.StatusCode != 303 {
 		t.Fatalf("save = %d:\n%s", resp.StatusCode, body)
 	}
 
@@ -306,7 +306,7 @@ func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
 	// A repository admin who is not an instance admin owns the repository's own
 	// fields, the secrets its jobs read, and the destructive operations. Access
 	// rules stay with the instance.
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/settings", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings = %d:\n%s", resp.StatusCode, body)
 	}
@@ -321,8 +321,8 @@ func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
 
 	// A guessed tab the viewer cannot open falls back to the first one instead
 	// of rendering an empty page or confirming that the section exists.
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, `action="/r/`+f.repo+`/settings"`) {
+	resp, body = f.browserGet(t, "/"+f.repo+"/settings?tab=access", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `action="/`+f.repo+`/settings"`) {
 		t.Fatalf("guessed tab = %d:\n%s", resp.StatusCode, body)
 	}
 	if strings.Contains(body, `id="access"`) {
@@ -331,7 +331,7 @@ func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
 
 	// A maintainer's whole page is the secrets tab, so it is drawn without a row.
 	_, writerCookie := f.browserSession(t, f.writerID)
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings", writerCookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/settings", writerCookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="secrets"`) {
 		t.Fatalf("maintainer settings = %d:\n%s", resp.StatusCode, body)
 	}
@@ -343,7 +343,7 @@ func TestSettingsTabsFollowTheViewersRole(t *testing.T) {
 	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=access", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/settings?tab=access", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="access"`) {
 		t.Fatalf("instance-admin access tab = %d:\n%s", resp.StatusCode, body)
 	}

@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form method="post" action="/r/{{.Name}}/changes" class="form-block">
+<form method="post" action="/{{.Name}}/changes" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Title
@@ -41,7 +41,7 @@
     {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-name&gt;/</code>.</p>{{end}}
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}/changes">{{icon "x"}}Cancel</a>
+    <a class="button secondary" href="/{{.Name}}/changes">{{icon "x"}}Cancel</a>
     <button type="submit"{{if not .HeadBranches}} disabled{{end}}>{{icon "plus"}}Open change</button>
   </div>
 </form>

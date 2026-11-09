@@ -25,7 +25,7 @@ func TestFileHistoryAndBlame(t *testing.T) {
 		t.Fatalf("second push: %s", errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/commits/main/readme.md")
+	code, body := f.get("/" + f.repo + "/commits/main/readme.md")
 	if code != 200 {
 		t.Fatalf("history = %d", code)
 	}
@@ -35,7 +35,7 @@ func TestFileHistoryAndBlame(t *testing.T) {
 		}
 	}
 
-	code, body = f.get("/r/" + f.repo + "/blame/main/readme.md")
+	code, body = f.get("/" + f.repo + "/blame/main/readme.md")
 	if code != 200 {
 		t.Fatalf("blame = %d", code)
 	}
@@ -45,13 +45,13 @@ func TestFileHistoryAndBlame(t *testing.T) {
 		}
 	}
 
-	if code, body := f.get("/r/" + f.repo + "/blob/main/readme.md"); code != 200 || !strings.Contains(body, "/blame/main/readme.md") || !strings.Contains(body, "/commits/main/readme.md") {
+	if code, body := f.get("/" + f.repo + "/blob/main/readme.md"); code != 200 || !strings.Contains(body, "/blame/main/readme.md") || !strings.Contains(body, "/commits/main/readme.md") {
 		t.Fatalf("blob page has no history/blame links: %d\n%s", code, body)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/commits/main/nope.md"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/commits/main/nope.md"); code != 404 {
 		t.Fatalf("unknown file history = %d, want 404", code)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/blame/main/nope.md"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/blame/main/nope.md"); code != 404 {
 		t.Fatalf("unknown blame = %d, want 404", code)
 	}
 }

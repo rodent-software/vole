@@ -192,7 +192,7 @@ func TestALockRefusesAPushUntilItIsReleased(t *testing.T) {
 	}
 
 	// The page is the other half: an anonymous reader can now see who holds what.
-	code2, body := f.get("/r/" + f.repo + "/locks")
+	code2, body := f.get("/" + f.repo + "/locks")
 	if code2 != 200 || !strings.Contains(body, "art.psd") || !strings.Contains(body, "keenan") {
 		t.Fatalf("locks page = %d:\n%s", code2, body)
 	}
@@ -214,7 +214,7 @@ func TestALockRefusesAPushUntilItIsReleased(t *testing.T) {
 	if _, errs, err := f.gitWithKey(writerKey, writerRepo, "push", f.sshURL(f.repo), "main:refs/heads/other"); err != nil {
 		t.Fatalf("the push was refused after the lock was released: %s", errs)
 	}
-	if _, body := f.get("/r/" + f.repo + "/locks"); strings.Contains(body, "art.psd") {
+	if _, body := f.get("/" + f.repo + "/locks"); strings.Contains(body, "art.psd") {
 		t.Fatalf("the released lock is still listed:\n%s", body)
 	}
 }
@@ -225,7 +225,7 @@ func TestLocksPageIsNotShownWithoutLocks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
-	code, body := f.get("/r/" + f.repo + "/locks")
+	code, body := f.get("/" + f.repo + "/locks")
 	if code != 200 {
 		t.Fatalf("locks page = %d", code)
 	}
@@ -234,7 +234,7 @@ func TestLocksPageIsNotShownWithoutLocks(t *testing.T) {
 	}
 	// Locks are a permanent tab, so the page is discoverable before the first lock
 	// exists; the page itself is what says there are none.
-	if _, page := f.get("/r/" + f.repo); !strings.Contains(page, "/locks") {
+	if _, page := f.get("/" + f.repo); !strings.Contains(page, "/locks") {
 		t.Fatalf("the repository page does not link to locks:\n%s", page)
 	}
 }

@@ -23,7 +23,7 @@ func TestActivityShowsAReleasePushedAsATag(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 
-	_, body := f.get("/r/" + f.repo + "/activity")
+	_, body := f.get("/" + f.repo + "/activity")
 	if !strings.Contains(body, "released") || !strings.Contains(body, "v1.0.0") {
 		t.Fatalf("the pushed tag is not in the activity feed:\n%s", body)
 	}
@@ -38,7 +38,7 @@ func TestActivityShowsAReleaseCreatedInTheBrowser(t *testing.T) {
 		t.Fatalf("push main: %s", errs)
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/releases", cookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/releases", cookie, url.Values{
 		"csrf": {sess.CSRF}, "tag": {"v2.0.0"}, "target": {"main"},
 		"notes": {"second release\n"},
 	})
@@ -47,7 +47,7 @@ func TestActivityShowsAReleaseCreatedInTheBrowser(t *testing.T) {
 	}
 	// The write refreshes the release events before it answers, so the feed is
 	// current on the next read.
-	_, body = f.get("/r/" + f.repo + "/activity")
+	_, body = f.get("/" + f.repo + "/activity")
 	if !strings.Contains(body, "released") || !strings.Contains(body, "v2.0.0") {
 		t.Fatalf("the browser release is not in the activity feed:\n%s", body)
 	}

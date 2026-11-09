@@ -12,7 +12,7 @@
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
 {{if .Workflow}}
-<form method="post" action="/r/{{.Name}}/workflows/dispatch" class="form-block">
+<form method="post" action="/{{.Name}}/workflows/dispatch" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="workflow" value="{{.Workflow.Path}}">
   <div class="card form-card">
@@ -42,7 +42,7 @@
     {{end}}
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}/runs">{{icon "x"}}Cancel</a>
+    <a class="button secondary" href="/{{.Name}}/runs">{{icon "x"}}Cancel</a>
     <button type="submit">{{icon "play"}}Run workflow</button>
   </div>
 </form>

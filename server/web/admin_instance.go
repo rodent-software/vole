@@ -88,9 +88,9 @@ func (w *Web) CreateInstanceRepo(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !created {
-		http.Redirect(rw, r, "/admin?tab=configuration", http.StatusSeeOther)
+		http.Redirect(rw, r, "/-/admin?tab=configuration", http.StatusSeeOther)
 		return
 	}
 	w.audit("web.admin.instance.repo", pr.account.Name, name, "created")
-	http.Redirect(rw, r, "/admin?tab=configuration&created=1", http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/admin?tab=configuration&created=1", http.StatusSeeOther)
 }

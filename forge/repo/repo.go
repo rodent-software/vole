@@ -28,6 +28,18 @@ const (
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
+// reservedNames are the root paths the forge itself must keep. A repository owns
+// the root of the URL space otherwise (/<name> is its page and /<name>.git its
+// transport), so these are the only names it cannot take. The forge's own pages
+// are all below /-/ and cannot collide with a name at all: a repository may be
+// called "admin" or "u".
+var reservedNames = map[string]string{
+	"static":            "the asset route /-/static/ serves from the root",
+	"robots.txt":        "crawlers only look for /robots.txt at the root",
+	"sitemap.xml":       "crawlers only look for /sitemap.xml at the root",
+	"sitemap-pages.xml": "crawlers only look for /sitemap-pages.xml at the root",
+}
+
 // ValidateName enforces a repo naming scheme that is safe as a directory name
 // and as a URL path segment.
 func ValidateName(name string) error {
@@ -39,6 +51,9 @@ func ValidateName(name string) error {
 	}
 	if strings.Contains(name, "..") {
 		return fmt.Errorf("invalid repo name %q", name)
+	}
+	if why, ok := reservedNames[name]; ok {
+		return fmt.Errorf("invalid repo name %q: %s; choose another name", name, why)
 	}
 	return nil
 }

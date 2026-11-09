@@ -29,7 +29,7 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.key.add", pr.account.Name, "", fp)
-	http.Redirect(rw, r, "/account", http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/account", http.StatusSeeOther)
 }
 
 // RemoveAccountKey detaches one of the signed-in account's own keys. It is the
@@ -49,5 +49,5 @@ func (w *Web) RemoveAccountKey(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.key.remove", pr.account.Name, "", fp)
-	http.Redirect(rw, r, "/account", http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/account", http.StatusSeeOther)
 }

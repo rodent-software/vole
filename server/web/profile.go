@@ -213,7 +213,7 @@ func profileURL(name, typ string) func(int) string {
 		if n > 1 {
 			v.Set("page", strconv.Itoa(n))
 		}
-		base := "/u/" + url.PathEscape(name)
+		base := "/-/u/" + url.PathEscape(name)
 		if q := v.Encode(); q != "" {
 			return base + "?" + q
 		}

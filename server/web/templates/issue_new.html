@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form method="post" action="/r/{{.Name}}/issues" class="form-block">
+<form method="post" action="/{{.Name}}/issues" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Title
@@ -26,7 +26,7 @@
     </label>
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}/issues">{{icon "x"}}Cancel</a>
+    <a class="button secondary" href="/{{.Name}}/issues">{{icon "x"}}Cancel</a>
     <button type="submit">{{icon "plus"}}Open issue</button>
   </div>
 </form>

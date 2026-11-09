@@ -25,8 +25,8 @@ func TestInstanceRepoSuppliesThePage(t *testing.T) {
 	_, body := f.get("/")
 	for _, want := range []string{
 		"From the repo", "Custom words.",
-		`href="/static/custom/profile/custom.css?v=`,
-		`href="/static/custom/profile/favicon.svg?v=`,
+		`href="/-/static/custom/profile/custom.css?v=`,
+		`href="/-/static/custom/profile/favicon.svg?v=`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing %q:\n%s", want, body)
@@ -48,16 +48,16 @@ func TestInstanceRepoSuppliesThePage(t *testing.T) {
 		t.Fatalf("signed-in home did not use the private README:\n%s", signed)
 	}
 
-	resp, css := f.get("/static/custom/profile/custom.css")
+	resp, css := f.get("/-/static/custom/profile/custom.css")
 	if resp != 200 || !strings.Contains(css, "--accent") {
 		t.Fatalf("custom.css = %d %q", resp, css)
 	}
-	resp, png := f.get("/static/custom/assets/logo.png")
+	resp, png := f.get("/-/static/custom/assets/logo.png")
 	if resp != 200 || png != "PNG" {
 		t.Fatalf("asset = %d %q", resp, png)
 	}
 	// A same-origin script is not an asset.
-	if resp, _ := f.get("/static/custom/assets/evil.js"); resp != 404 {
+	if resp, _ := f.get("/-/static/custom/assets/evil.js"); resp != 404 {
 		t.Fatalf("a script under assets/ = %d, want 404", resp)
 	}
 }
@@ -72,16 +72,16 @@ func TestInstanceThemesAppearInAppearance(t *testing.T) {
 	})
 
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, account := f.browserGet(t, "/account", cookie)
+	resp, account := f.browserGet(t, "/-/account", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/account = %d", resp.StatusCode)
+		t.Fatalf("/-/account = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
 		`value="acme-ocean"`, `Acme Ocean`,
 		`value="acme-paper"`, `Acme Paper`,
 		`data-themes="acme-ocean,acme-paper"`,
-		`href="/static/custom/themes/acme-ocean.css?v=`,
-		`href="/static/custom/themes/acme-paper.css?v=`,
+		`href="/-/static/custom/themes/acme-ocean.css?v=`,
+		`href="/-/static/custom/themes/acme-paper.css?v=`,
 	} {
 		if !strings.Contains(account, want) {
 			t.Errorf("Account is missing %q:\n%s", want, account)
@@ -91,11 +91,11 @@ func TestInstanceThemesAppearInAppearance(t *testing.T) {
 		t.Error("a non-CSS file under themes/ became a picker option")
 	}
 
-	code, css := f.get("/static/custom/themes/acme-ocean.css")
+	code, css := f.get("/-/static/custom/themes/acme-ocean.css")
 	if code != 200 || !strings.Contains(css, "#38bdf8") {
 		t.Fatalf("theme stylesheet = %d %q", code, css)
 	}
-	if code, _ := f.get("/static/custom/themes/notes.css"); code != 404 {
+	if code, _ := f.get("/-/static/custom/themes/notes.css"); code != 404 {
 		t.Fatalf("a missing theme file = %d, want 404", code)
 	}
 }
@@ -110,10 +110,10 @@ func TestInstanceRepoIsListedLikeAnyOtherRepository(t *testing.T) {
 	f.publish(f.cfg.InstanceRepo)
 
 	_, body := f.get("/")
-	if !strings.Contains(body, `href="/r/`+f.cfg.InstanceRepo+`"`) {
+	if !strings.Contains(body, `href="/`+f.cfg.InstanceRepo+`"`) {
 		t.Fatalf("the instance repository is missing from the repository list:\n%s", body)
 	}
-	if !strings.Contains(body, `href="/r/demo"`) {
+	if !strings.Contains(body, `href="/demo"`) {
 		t.Fatalf("the project repository disappeared:\n%s", body)
 	}
 }
@@ -126,13 +126,13 @@ func TestAdminCreatesTheInstanceRepository(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/admin?tab=configuration", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, `action="/admin/instance/repo"`) ||
+	resp, body := f.browserGet(t, "/-/admin?tab=configuration", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `action="/-/admin/instance/repo"`) ||
 		!strings.Contains(body, "does not exist yet") {
 		t.Fatalf("configuration tab has no create action = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/admin/instance/repo", cookie, url.Values{"csrf": {sess.CSRF}})
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/admin?tab=configuration&created=1" {
+	resp, _ = f.browserPost(t, "/-/admin/instance/repo", cookie, url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/-/admin?tab=configuration&created=1" {
 		t.Fatalf("create = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	m, err := f.srv.Repos.Open(f.cfg.InstanceRepo)
@@ -143,7 +143,7 @@ func TestAdminCreatesTheInstanceRepository(t *testing.T) {
 	if err != nil || !strings.Contains(string(blob), "landing page introduction") {
 		t.Fatalf("scaffold profile/README.md = %q, %v", blob, err)
 	}
-	_, body = f.browserGet(t, "/admin?tab=configuration", cookie)
+	_, body = f.browserGet(t, "/-/admin?tab=configuration", cookie)
 	if !strings.Contains(body, "Loaded from") {
 		t.Fatalf("configuration tab does not show the loaded repository:\n%s", body)
 	}

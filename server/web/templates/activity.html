@@ -18,12 +18,12 @@
   {{/* One row: kind chips and the actor/assignee pickers on the left, the clear
        action on the right. The chips sit inside the form so a filter change
        keeps the kind. */}}
-  <form class="filters" method="get" action="/r/{{.Name}}/activity" hx-get="/r/{{.Name}}/activity" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
+  <form class="filters" method="get" action="/{{.Name}}/activity" hx-get="/{{.Name}}/activity" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
     <div class="chips" hx-boost="true" hx-target="#activity-feed" hx-swap="outerHTML" hx-push-url="true">
-      <a class="chip{{if eq .Kind ""}} active{{end}}" href="/r/{{.Name}}/activity?kind=all{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "activity"}}All</a>
-      <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/r/{{.Name}}/activity?kind=issues{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "circle-dot"}}Issues</a>
-      <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/r/{{.Name}}/activity?kind=changes{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "git-pull-request"}}Changes</a>
-      <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/r/{{.Name}}/activity?kind=releases{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "tag"}}Releases</a>
+      <a class="chip{{if eq .Kind ""}} active{{end}}" href="/{{.Name}}/activity?kind=all{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "activity"}}All</a>
+      <a class="chip{{if eq .Kind "issue"}} active{{end}}" href="/{{.Name}}/activity?kind=issues{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "circle-dot"}}Issues</a>
+      <a class="chip{{if eq .Kind "change"}} active{{end}}" href="/{{.Name}}/activity?kind=changes{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "git-pull-request"}}Changes</a>
+      <a class="chip{{if eq .Kind "release"}} active{{end}}" href="/{{.Name}}/activity?kind=releases{{if .Actor}}&amp;actor={{urlquery .Actor}}{{end}}{{if .Assignee}}&amp;assignee={{urlquery .Assignee}}{{end}}">{{icon "tag"}}Releases</a>
     </div>
     <input type="hidden" name="kind" value="{{.Kind}}">
     <label class="filter-field">
@@ -42,7 +42,7 @@
       </select>
     </label>
     {{end}}
-    {{if or .Actor .Assignee}}<div class="filters-search"><a class="button secondary" href="/r/{{.Name}}/activity{{if .Kind}}?kind={{.Kind}}{{end}}">{{icon "x"}}Clear</a></div>{{end}}
+    {{if or .Actor .Assignee}}<div class="filters-search"><a class="button secondary" href="/{{.Name}}/activity{{if .Kind}}?kind={{.Kind}}{{end}}">{{icon "x"}}Clear</a></div>{{end}}
   </form>
 
   {{if .Events}}
@@ -70,7 +70,7 @@
     <div class="activity-body">
       <a class="activity-title" href="{{.URL}}">{{.Title}}</a>
       <div class="activity-meta">
-        {{if .Repo}}<a href="/r/{{.Repo}}">{{.Repo}}</a> · {{end}}{{if .Actor}}{{if .ActorName}}{{template "userlink" (user .ActorName)}}{{else}}{{.Actor}}{{end}} · {{end}}{{.Detail}} · {{since .Time.Unix}}
+        {{if .Repo}}<a href="/{{.Repo}}">{{.Repo}}</a> · {{end}}{{if .Actor}}{{if .ActorName}}{{template "userlink" (user .ActorName)}}{{else}}{{.Actor}}{{end}} · {{end}}{{.Detail}} · {{since .Time.Unix}}
       </div>
     </div>
   </article>

@@ -77,7 +77,7 @@ func Template(repoName string) map[string][]byte {
 	intro := "This is the landing page introduction. Tell people what this forge is for."
 	if repoName != "" {
 		intro = "This is the landing page introduction. To customize it, edit `profile/README.md` in the [" +
-			repoName + "](/r/" + url.PathEscape(repoName) + ") repository; its README lists every file Vole reads."
+			repoName + "](/" + url.PathEscape(repoName) + ") repository; its README lists every file Vole reads."
 	}
 	return map[string][]byte{
 		"README.md": []byte(`# Instance customization
@@ -93,7 +93,7 @@ notes can live here too.
     profile/custom.css          instance-wide styles, loaded after the theme
     profile/themes/<id>.css     one stylesheet per theme in Account -> Appearance
     profile/favicon.svg         replaces the built-in favicon
-    assets/                     served at /static/custom/assets/
+    assets/                     served at /-/static/custom/assets/
 
 Edit a file here and push, or open it in the web interface and use the editor.
 This repository has the usual pages, history, issues, and change requests. Its

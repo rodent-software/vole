@@ -176,7 +176,7 @@ jobs:
 		t.Fatalf("push: %s", errs)
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/workflows/dispatch?workflow=.vole/workflows/ci.yaml", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/workflows/dispatch?workflow=.vole/workflows/ci.yaml", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("dispatch page = %d\n%s", resp.StatusCode, body)
 	}
@@ -185,7 +185,7 @@ jobs:
 			t.Fatalf("dispatch page does not show %q:\n%s", want, body)
 		}
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/workflows/dispatch", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/workflows/dispatch", cookie, url.Values{
 		"csrf": {sess.CSRF}, "workflow": {".vole/workflows/ci.yaml"},
 		"ref": {"main"}, "environment": {"production"},
 	})

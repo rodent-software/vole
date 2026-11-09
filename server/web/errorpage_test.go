@@ -22,7 +22,7 @@ func newTestWeb(t *testing.T) *Web {
 func TestNotFoundPageIsStyled(t *testing.T) {
 	w := newTestWeb(t)
 	rw := httptest.NewRecorder()
-	w.notFound(rw, httptest.NewRequest("GET", "/r/example/issues/nope", nil))
+	w.notFound(rw, httptest.NewRequest("GET", "/example/issues/nope", nil))
 
 	if rw.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rw.Code)
@@ -43,7 +43,7 @@ func TestServerErrorPageIsStyledAndHidesTheDetail(t *testing.T) {
 	}
 
 	rw := httptest.NewRecorder()
-	w.serverError(rw, httptest.NewRequest("GET", "/r/example/issues", nil), "store at /srv/data failed")
+	w.serverError(rw, httptest.NewRequest("GET", "/example/issues", nil), "store at /srv/data failed")
 
 	if rw.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rw.Code)
@@ -60,7 +60,7 @@ func TestServerErrorPageIsStyledAndHidesTheDetail(t *testing.T) {
 	if strings.Contains(body, "/srv/data") {
 		t.Fatalf("500 page leaked the internal detail:\n%s", body)
 	}
-	if !strings.Contains(logged, "/srv/data") || !strings.Contains(logged, "/r/example/issues") {
+	if !strings.Contains(logged, "/srv/data") || !strings.Contains(logged, "/example/issues") {
 		t.Fatalf("error detail was not logged with the request: %q", logged)
 	}
 }

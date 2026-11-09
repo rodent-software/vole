@@ -331,7 +331,7 @@ func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, acl *access.
 			AssigneesAdded: added, AssigneesRemoved: removed,
 			Mentions: metadata.Mentions(newIssue.Description),
 			Body:     body, BodyTruncated: clipped,
-			URL: "/r/" + m.Name + "/issues/" + newIssue.ID,
+			URL: "/" + m.Name + "/issues/" + newIssue.ID,
 		},
 	}
 	for _, action := range actions {
@@ -395,7 +395,7 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 	var url string
 	if request {
 		if req, ok, _ := metadata.LoadRequestAt(m.Git(), c.SHA, entityID); ok && req != nil {
-			url = "/r/" + m.Name + "/changes/" + req.ID
+			url = "/" + m.Name + "/changes/" + req.ID
 			body, clipped := clipBody(req.Description)
 			change = &payloadRequest{ID: req.ID, Title: req.Title, State: req.State, Author: req.Author,
 				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef,
@@ -403,7 +403,7 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 				BodyTruncated: clipped, URL: url}
 		}
 	} else if iss, ok, _ := metadata.LoadIssueAtCommit(m.Git(), c.SHA, entityID); ok && iss != nil {
-		url = "/r/" + m.Name + "/issues/" + iss.ID
+		url = "/" + m.Name + "/issues/" + iss.ID
 		body, clipped := clipBody(iss.Description)
 		issue = &payloadIssue{ID: iss.ID, Title: iss.Title, State: iss.State, Author: iss.Author,
 			Labels: iss.Labels, Assignees: iss.Assignees, Mentions: metadata.Mentions(iss.Description),
@@ -485,7 +485,7 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 		Change: &payloadRequest{ID: newReq.ID, Title: newReq.Title, State: newReq.State,
 			Author: newReq.Author, Base: newReq.Base, Head: newReq.Head, HeadRef: newReq.HeadRef,
 			Mentions: metadata.Mentions(newReq.Description),
-			Body:     body, BodyTruncated: clipped, URL: "/r/" + m.Name + "/changes/" + newReq.ID},
+			Body:     body, BodyTruncated: clipped, URL: "/" + m.Name + "/changes/" + newReq.ID},
 	}
 	actions := []string{}
 	switch {

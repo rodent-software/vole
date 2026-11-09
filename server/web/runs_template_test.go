@@ -33,7 +33,7 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 			{ID: "second", Job: "verify", JobName: "verify", Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main", SHA: "2222222222", Trigger: "change_request", TriggerAction: "opened", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second)},
 		},
 		"Pager": newPager(148, listPageSize, 2, func(n int) string {
-			return fmt.Sprintf("/r/demo/runs?page=%d", n)
+			return fmt.Sprintf("/demo/runs?page=%d", n)
 		}),
 	}
 

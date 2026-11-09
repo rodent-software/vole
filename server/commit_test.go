@@ -52,7 +52,7 @@ func TestCommitPageOpensOneFileAtATime(t *testing.T) {
 		t.Fatalf("second push: %s", errs)
 	}
 	sha := mustSHA(t, work)
-	commitURL := "/r/" + f.repo + "/commit/" + sha
+	commitURL := "/" + f.repo + "/commit/" + sha
 
 	// The commit page is the tree beside one file's diff, not every diff at once.
 	code, page := f.get(commitURL)
@@ -149,7 +149,7 @@ func TestCommitPageShowsADeletedFile(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	commitURL := "/r/" + f.repo + "/commit/" + mustSHA(t, work)
+	commitURL := "/" + f.repo + "/commit/" + mustSHA(t, work)
 
 	code, page := f.get(commitURL)
 	if code != http.StatusOK {
@@ -199,7 +199,7 @@ func TestCommitPageShowsTheWholeOfOneFilesPatch(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 	sha := mustSHA(t, work)
-	commitURL := "/r/" + f.repo + "/commit/" + sha
+	commitURL := "/" + f.repo + "/commit/" + sha
 
 	_, page := f.get(commitURL + "/big.txt")
 	if !strings.Contains(page, "END-OF-BIG-FILE") {

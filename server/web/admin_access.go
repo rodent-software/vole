@@ -162,7 +162,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.audit("web.admin.acl", pr.account.Name, m.Name, "")
-	http.Redirect(rw, r, "/r/"+m.Name+"/settings?tab=access&saved=access#access", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/settings?tab=access&saved=access#access", http.StatusSeeOther)
 }
 
 // AddRepositoryAccess grants one account a repository role and saves
@@ -216,7 +216,7 @@ func (w *Web) AddRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.audit("web.admin.acl.add", pr.account.Name, m.Name, acct.Name+"="+role.String())
-	http.Redirect(rw, r, "/r/"+m.Name+"/settings?tab=access&saved=added#access", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/settings?tab=access&saved=added#access", http.StatusSeeOther)
 }
 
 // accessFailure re-renders the access form with the page's current values and a

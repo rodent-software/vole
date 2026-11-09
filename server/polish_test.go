@@ -31,10 +31,10 @@ func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, body := f.get("/?q=notes"); !strings.Contains(body, `href="/r/notes"`) || strings.Contains(body, "secret") {
+	if _, body := f.get("/?q=notes"); !strings.Contains(body, `href="/notes"`) || strings.Contains(body, "secret") {
 		t.Fatalf("name search = %q", body)
 	}
-	if _, body := f.get("/?q=RELEASE"); !strings.Contains(body, `href="/r/notes"`) {
+	if _, body := f.get("/?q=RELEASE"); !strings.Contains(body, `href="/notes"`) {
 		t.Fatalf("case-insensitive description search missed notes:\n%s", body)
 	}
 	if _, body := f.get("/?q=hidden"); strings.Contains(body, "secret") {
@@ -66,14 +66,14 @@ func TestIssueListPaginates(t *testing.T) {
 		t.Fatalf("issues push: %s", errs)
 	}
 
-	_, page1 := f.get("/r/" + f.repo + "/issues")
+	_, page1 := f.get("/" + f.repo + "/issues")
 	if !strings.Contains(page1, "Issue 27") || strings.Contains(page1, "Issue 01") {
 		t.Fatalf("page 1 has the wrong issues:\n%s", page1)
 	}
 	if !strings.Contains(page1, "page 1 of 2") || !strings.Contains(page1, ">Next<") {
 		t.Fatalf("page 1 has no next link:\n%s", page1)
 	}
-	_, page2 := f.get("/r/" + f.repo + "/issues?page=2")
+	_, page2 := f.get("/" + f.repo + "/issues?page=2")
 	if !strings.Contains(page2, "Issue 01") || !strings.Contains(page2, "Issue 02") {
 		t.Fatalf("page 2 is missing the oldest issues:\n%s", page2)
 	}
@@ -98,7 +98,7 @@ func TestCodeSearchFindsNamesAndContents(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/search?q=needle&ref=main")
+	code, body := f.get("/" + f.repo + "/search?q=needle&ref=main")
 	if code != 200 {
 		t.Fatalf("search page = %d", code)
 	}
@@ -110,13 +110,13 @@ func TestCodeSearchFindsNamesAndContents(t *testing.T) {
 	if !strings.Contains(body, "main.go#L2") {
 		t.Fatalf("content search has no line anchor:\n%s", body)
 	}
-	if _, body := f.get("/r/" + f.repo + "/search?q=guide&ref=main"); !strings.Contains(body, "docs/guide.md") {
+	if _, body := f.get("/" + f.repo + "/search?q=guide&ref=main"); !strings.Contains(body, "docs/guide.md") {
 		t.Fatalf("file name search missed docs/guide.md:\n%s", body)
 	}
-	if _, body := f.get("/r/" + f.repo + "/search?q=nothingmatches&ref=main"); !strings.Contains(body, "No file names match") || !strings.Contains(body, "No file content matches") {
+	if _, body := f.get("/" + f.repo + "/search?q=nothingmatches&ref=main"); !strings.Contains(body, "No file names match") || !strings.Contains(body, "No file content matches") {
 		t.Fatalf("empty search state missing:\n%s", body)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/search?q=needle&ref=nope"); code != 200 {
+	if code, _ := f.get("/" + f.repo + "/search?q=needle&ref=nope"); code != 200 {
 		t.Fatalf("unknown ref = %d, want an empty search page", code)
 	}
 }
@@ -154,10 +154,10 @@ func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
 	}
 
 	_, body := f.get("/")
-	if !strings.Contains(body, "Public issue marker") || !strings.Contains(body, `href="/r/demo"`) {
+	if !strings.Contains(body, "Public issue marker") || !strings.Contains(body, `href="/demo"`) {
 		t.Fatalf("home feed does not show the public repository:\n%s", body)
 	}
-	if strings.Contains(body, "Private issue marker") || strings.Contains(body, `href="/r/secret"`) {
+	if strings.Contains(body, "Private issue marker") || strings.Contains(body, `href="/secret"`) {
 		t.Fatalf("home feed leaked a private repository:\n%s", body)
 	}
 }

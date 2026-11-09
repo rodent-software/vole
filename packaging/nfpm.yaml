@@ -13,7 +13,7 @@ section: devel
 priority: optional
 maintainer: Keenan Nemetz <keenan.nemetz@gmail.com>
 vendor: Rodent Software
-homepage: https://rodent.software/r/vole
+homepage: https://rodent.software/vole
 license: Apache-2.0
 description: |
   A forge that lives in your Git repo.

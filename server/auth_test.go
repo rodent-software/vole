@@ -109,11 +109,11 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 
-	resp, body := f.browserGet(t, "/login?next=/r/demo", "")
+	resp, body := f.browserGet(t, "/-/login?next=/demo", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Use a passkey") {
 		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `data-next="/r/demo"`) {
+	if !strings.Contains(body, `data-next="/demo"`) {
 		t.Fatalf("login page lost the next path: %s", body)
 	}
 
@@ -124,7 +124,7 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 	// The token is in the fragment, so the server sees only /invite: the page is
 	// identical for a valid link and a stale one, and nothing about the token
 	// reaches a log. InviteBegin is what answers whether it is still good.
-	resp, body = f.browserGet(t, "/invite", "")
+	resp, body = f.browserGet(t, "/-/invite", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create a passkey") {
 		t.Fatalf("invite page: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -135,8 +135,8 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 		t.Fatalf("invite page referrer policy = %q", got)
 	}
 	// A link in the old shape still works: it is redirected into the fragment.
-	resp, _ = f.browserGet(t, "/invite/"+inv.Token, "")
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/invite#"+inv.Token {
+	resp, _ = f.browserGet(t, "/-/invite/"+inv.Token, "")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/invite#"+inv.Token {
 		t.Fatalf("legacy invite link = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
@@ -144,11 +144,11 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 func TestLoginIsDisabledWithoutHTTPS(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	resp, body := f.browserGet(t, "/login", "")
+	resp, body := f.browserGet(t, "/-/login", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "public_url") {
 		t.Fatalf("disabled login page: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserGet(t, "/invite", "")
+	resp, body = f.browserGet(t, "/-/invite", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "public_url") {
 		t.Fatalf("disabled invite page: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -160,21 +160,21 @@ func TestSessionVisibilityAndLogoutCSRF(t *testing.T) {
 	sess, cookie := f.browserSession(t, f.ownerID)
 
 	// Anonymous still gets a private repository's 404.
-	resp, _ := f.browserGet(t, "/r/"+f.repo, "")
+	resp, _ := f.browserGet(t, "/"+f.repo, "")
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("anonymous private repo status = %d, want 404", resp.StatusCode)
 	}
-	resp, body := f.browserGet(t, "/r/"+f.repo, cookie)
+	resp, body := f.browserGet(t, "/"+f.repo, cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "keenan") || !strings.Contains(body, "account") {
 		t.Fatalf("logged-in repo page: status=%d body=%s", resp.StatusCode, body)
 	}
 
 	// Logout is a state-changing POST and needs the session's CSRF token.
-	resp, _ = f.browserPost(t, "/logout", cookie, url.Values{})
+	resp, _ = f.browserPost(t, "/-/logout", cookie, url.Values{})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("logout without CSRF status = %d, want 403", resp.StatusCode)
 	}
-	resp, _ = f.browserPost(t, "/logout", cookie, url.Values{"csrf": {sess.CSRF}})
+	resp, _ = f.browserPost(t, "/-/logout", cookie, url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("logout status = %d, want 303", resp.StatusCode)
 	}
@@ -188,17 +188,17 @@ func TestWebIssueAndCommentWritesUseSessionIdentity(t *testing.T) {
 	f := browserFixture(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Browser filed issue"}, "body": {"Written from the web."},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create issue: status=%d body=%s", resp.StatusCode, body)
 	}
 	loc := resp.Header.Get("Location")
-	if !strings.HasPrefix(loc, "/r/"+f.repo+"/issues/") {
+	if !strings.HasPrefix(loc, "/"+f.repo+"/issues/") {
 		t.Fatalf("create issue redirect = %q", loc)
 	}
-	id := strings.TrimPrefix(loc, "/r/"+f.repo+"/issues/")
+	id := strings.TrimPrefix(loc, "/"+f.repo+"/issues/")
 
 	resp, body = f.browserGet(t, loc, cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Browser filed issue") || !strings.Contains(body, "Written from the web.") {
@@ -225,7 +225,7 @@ func TestWebIssueAndCommentWritesUseSessionIdentity(t *testing.T) {
 	}
 
 	// A write without the token is refused before anything is committed.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/issues", cookie, url.Values{
 		"title": {"forged"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -248,7 +248,7 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
@@ -282,7 +282,7 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {stale}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale approval: status=%d body=%s", resp.StatusCode, body)
@@ -296,7 +296,7 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	if _, err := metadata.SetRequestBase(m.Git(), req.ID, "other", f.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale base approval: status=%d body=%s", resp.StatusCode, body)
@@ -328,7 +328,7 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 	if err := f.srv.Identity.AddCredential(f.ownerID, identity.Credential{ID: id, PublicKey: pub, Label: "test"}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	resp, out := f.browserJSON(t, "/auth/login/begin", "", "", map[string]string{"username": "keenan"})
+	resp, out := f.browserJSON(t, "/-/auth/login/begin", "", "", map[string]string{"username": "keenan"})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("login begin: status=%d body=%v", resp.StatusCode, out)
 	}
@@ -337,18 +337,18 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, out = f.browserJSON(t, "/auth/invite/begin", "", "", map[string]string{"token": inv.Token})
+	resp, out = f.browserJSON(t, "/-/auth/invite/begin", "", "", map[string]string{"token": inv.Token})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("invite begin: status=%d body=%v", resp.StatusCode, out)
 	}
 
 	// Account registration is state-changing and must demand the CSRF token.
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, _ = f.browserJSON(t, "/account/passkeys/begin", cookie, "", map[string]string{"label": "phone"})
+	resp, _ = f.browserJSON(t, "/-/account/passkeys/begin", cookie, "", map[string]string{"label": "phone"})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("passkey begin without CSRF status = %d, want 403", resp.StatusCode)
 	}
-	resp, out = f.browserJSON(t, "/account/passkeys/begin", cookie, sess.CSRF, map[string]string{"label": "phone"})
+	resp, out = f.browserJSON(t, "/-/account/passkeys/begin", cookie, sess.CSRF, map[string]string{"label": "phone"})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("passkey begin: status=%d body=%v", resp.StatusCode, out)
 	}
@@ -394,19 +394,19 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 
 	sess, cookie := f.browserSession(t, contrib.Name)
 	// Contributors can discuss without access to shared branches.
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor issue"}, "body": {"from outside"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("contributor issue: status=%d body=%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/new", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/changes/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, headRef) || !strings.Contains(body, "Open change") {
 		t.Fatalf("request form: status=%d body=%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "body": {"please review"},
 		"base": {"main"}, "head": {headRef},
 	})
@@ -427,7 +427,7 @@ func TestContributorNamespaceAndRequestUseTheAccountName(t *testing.T) {
 
 	// The handler refuses a head outside the contributor namespace even if the
 	// form is edited by hand.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Wrong branch"}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -471,7 +471,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, contrib.Name)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Contributor patch"}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -508,11 +508,11 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	// The control is offered, with the contributor's own branch as a choice.
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+id, cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("request page: status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `action="/r/`+f.repo+`/changes/`+id+`/target"`) || !strings.Contains(body, headRef) {
+	if !strings.Contains(body, `action="/`+f.repo+`/changes/`+id+`/target"`) || !strings.Contains(body, headRef) {
 		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
 	// The Review header carries the head commit under review.
@@ -520,7 +520,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 		t.Fatalf("the Review header does not show the head commit:\n%s", body)
 	}
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -536,7 +536,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 
 	// The namespace rule is the one the create form applies: a contributor cannot
 	// point their request at a branch they could not have pushed.
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -549,7 +549,7 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	// A maintainer may move any open request, including a contributor's.
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
 	mainTip, _ := m.Git().RevParse("refs/heads/main")
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", ownerCookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/target", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "base": {"main"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -565,11 +565,11 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/parent"); err != nil {
 		t.Fatalf("parent push: %v\n%s", err, errs)
 	}
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/changes/"+id, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/r/`+f.repo+`/changes/`+id+`/target"`) {
+	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+id, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/`+f.repo+`/changes/`+id+`/target"`) {
 		t.Fatalf("the request page does not offer the target control:\n%s", body)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"parent"}, "head": {"main"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -580,13 +580,13 @@ func TestContributorRepointsRequestTarget(t *testing.T) {
 	}
 
 	// Closed requests are settled: the head and base are history, not settings.
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/state", cookie, url.Values{
 		"csrf": {sess.CSRF}, "state": {"closed"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/target", cookie, url.Values{
 		"csrf": {sess.CSRF}, "base": {"main"}, "head": {headRef},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -652,7 +652,7 @@ jobs:
 	}
 
 	contribSess, contribCookie := f.browserSession(t, contrib.Name)
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/changes", contribCookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes", contribCookie, url.Values{
 		"csrf": {contribSess.CSRF}, "title": {"CI gate"}, "body": {"please review"},
 		"base": {"main"}, "head": {ref},
 	})
@@ -664,10 +664,10 @@ jobs:
 		t.Fatalf("requests = %v, err = %v", list, err)
 	}
 	requestID := list[0].ID
-	requestURL := "/r/" + f.repo + "/changes/" + requestID
+	requestURL := "/" + f.repo + "/changes/" + requestID
 
 	// The Runs tab is history only; the approval belongs with the code under review.
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs", contribCookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/runs", contribCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "waiting for a maintainer") || strings.Contains(body, "Allow CI</button>") {
 		t.Fatalf("runs tab still owns CI approval: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -678,7 +678,7 @@ jobs:
 	if strings.Contains(body, "Allow CI</button>") {
 		t.Fatalf("contributor saw the Allow CI control: body=%s", body)
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/ci/allow", contribCookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/ci/allow", contribCookie, url.Values{
 		"csrf": {contribSess.CSRF}, "ref": {"refs/heads/" + ref}, "request": {requestID},
 	})
 	if resp.StatusCode != http.StatusForbidden {
@@ -692,15 +692,15 @@ jobs:
 		!strings.Contains(body, `class="success"`) || !strings.Contains(body, "View runs") {
 		t.Fatalf("maintainer actions missing from request: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, runsPage := f.browserGet(t, "/r/"+f.repo+"/runs", ownerCookie)
+	resp, runsPage := f.browserGet(t, "/"+f.repo+"/runs", ownerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(runsPage, "Allow CI</button>") || strings.Contains(runsPage, "Awaiting CI approval") {
 		t.Fatalf("runs tab should not show contributor CI approval: status=%d body=%s", resp.StatusCode, runsPage)
 	}
-	resp, codePage := f.browserGet(t, "/r/"+f.repo+"/code", ownerCookie)
+	resp, codePage := f.browserGet(t, "/"+f.repo+"/code", ownerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI</button>") {
 		t.Fatalf("contributor CI control should not be in the code browser: status=%d body=%s", resp.StatusCode, codePage)
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/ci/allow", ownerCookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/ci/allow", ownerCookie, url.Values{
 		"csrf": {ownerSess.CSRF}, "ref": {"refs/heads/" + ref}, "request": {requestID},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -729,23 +729,23 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 		c.OpenRegistration = true
 	})
 
-	resp, body := f.browserGet(t, "/login", "")
+	resp, body := f.browserGet(t, "/-/login", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create one") {
 		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserGet(t, "/register", "")
+	resp, body = f.browserGet(t, "/-/register", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create account and passkey") {
 		t.Fatalf("register page: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, out := f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie"})
+	resp, out := f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "newbie"})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("register begin: status=%d body=%v", resp.StatusCode, out)
 	}
-	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "keenan"})
+	resp, _ = f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "keenan"})
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("taken name status = %d, want 409", resp.StatusCode)
 	}
-	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "Not A Name"})
+	resp, _ = f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "Not A Name"})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid name status = %d, want 400", resp.StatusCode)
 	}
@@ -759,15 +759,15 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 func TestOpenRegistrationIsOffByDefault(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
-	resp, body := f.browserGet(t, "/login", "")
+	resp, body := f.browserGet(t, "/-/login", "")
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "Create one") {
 		t.Fatalf("login page offered registration while disabled: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserGet(t, "/register", "")
+	resp, _ = f.browserGet(t, "/-/register", "")
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("register page status = %d, want 404", resp.StatusCode)
 	}
-	resp, _ = f.browserJSON(t, "/auth/register/begin", "", "", map[string]string{"username": "newbie"})
+	resp, _ = f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "newbie"})
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("register begin status = %d, want 503", resp.StatusCode)
 	}
@@ -784,7 +784,7 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	}
 	fp := ssh.FingerprintSHA256(k)
 
-	resp, body := f.browserPost(t, "/account/keys", cookie, url.Values{
+	resp, body := f.browserPost(t, "/-/account/keys", cookie, url.Values{
 		"csrf": {sess.CSRF}, "key": {pub},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -804,7 +804,7 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 		t.Fatalf("added key %s is not on the account: %+v", fp, a.Keys)
 	}
 
-	resp, body = f.browserPost(t, "/account/keys/remove", cookie, url.Values{
+	resp, body = f.browserPost(t, "/-/account/keys/remove", cookie, url.Values{
 		"csrf": {sess.CSRF}, "fingerprint": {fp},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -824,7 +824,7 @@ func TestDisplayNameRouteIsGone(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, _ := f.browserPost(t, "/account/display", cookie, url.Values{"display": {"Keenan O'Brien"}})
+	resp, _ := f.browserPost(t, "/-/account/display", cookie, url.Values{"display": {"Keenan O'Brien"}})
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("display route status = %d, want 404", resp.StatusCode)
 	}
@@ -837,7 +837,7 @@ func TestLogoutRefusesAnOversizedBody(t *testing.T) {
 	f := browserFixture(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	req, err := http.NewRequest("POST", f.http.URL+"/logout",
+	req, err := http.NewRequest("POST", f.http.URL+"/-/logout",
 		strings.NewReader("csrf="+sess.CSRF+"&padding="+strings.Repeat("a", 128<<10)))
 	if err != nil {
 		t.Fatal(err)
@@ -865,7 +865,7 @@ func TestLoginBeginIsRateLimited(t *testing.T) {
 
 	var sawOK, sawLimited bool
 	for i := 0; i < 100; i++ {
-		resp, _ := f.browserJSON(t, "/auth/login/begin", "", "", map[string]string{"username": "nobody"})
+		resp, _ := f.browserJSON(t, "/-/auth/login/begin", "", "", map[string]string{"username": "nobody"})
 		switch resp.StatusCode {
 		case http.StatusOK:
 			if sawLimited {
@@ -895,7 +895,7 @@ func TestAccountPageIsNotCached(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, _ := f.browserGet(t, "/account", cookie)
+	resp, _ := f.browserGet(t, "/-/account", cookie)
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("account page Cache-Control = %q", got)
 	}
@@ -914,7 +914,7 @@ func TestCrossOriginPostIsRefused(t *testing.T) {
 
 	post := func(origin string) *http.Response {
 		body := strings.NewReader(url.Values{"csrf": {sess.CSRF}}.Encode())
-		req, err := http.NewRequest("POST", f.http.URL+"/logout", body)
+		req, err := http.NewRequest("POST", f.http.URL+"/-/logout", body)
 		if err != nil {
 			t.Fatal(err)
 		}

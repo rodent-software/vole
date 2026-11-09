@@ -11,7 +11,7 @@
 
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 
-<form method="post" action="{{if .Editing}}/r/{{.Name}}/releases/edit{{else}}/r/{{.Name}}/releases{{end}}" class="form-block">
+<form method="post" action="{{if .Editing}}/{{.Name}}/releases/edit{{else}}/{{.Name}}/releases{{end}}" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     {{if .Editing}}<input type="hidden" name="tag" value="{{.Tag}}">{{end}}
@@ -27,7 +27,7 @@
     </label>
   </div>
   <div class="form-actions">
-    <a class="button secondary" href="/r/{{.Name}}/releases">Cancel</a>
+    <a class="button secondary" href="/{{.Name}}/releases">Cancel</a>
     {{if not .Locked}}<button type="submit">{{icon "tag"}}{{if .Editing}}Save notes{{else}}Create release{{end}}</button>{{end}}
   </div>
 </form>

@@ -157,23 +157,16 @@ func (w *Web) notFound(rw http.ResponseWriter, r *http.Request) {
 	}{w.page(r, "Not found"), "That page does not exist, or you do not have access to it."}, http.StatusNotFound)
 }
 
-// NotFoundPage is the catch-all route. A Go module lookup arrives here, because
-// <host>/<repository> is a module path rather than a page the forge serves; the
-// discovery probe is answered before the path falls through to the styled 404.
-func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) {
-	if w.goModuleMeta(rw, r) {
-		return
-	}
-	w.notFound(rw, r)
-}
+// NotFoundPage is the catch-all route. It uses the same view as every other 404.
+func (w *Web) NotFoundPage(rw http.ResponseWriter, r *http.Request) { w.notFound(rw, r) }
 
 // loggablePath is a request path with any secret in it removed. An enrollment
 // link used to carry its token as a path segment, and a log is read by far more
 // people than a link is sent to; a client following an old link must not be able
 // to put that secret in the log by making the page fail.
 func loggablePath(p string) string {
-	if strings.HasPrefix(p, "/invite/") {
-		return "/invite/[redacted]"
+	if strings.HasPrefix(p, "/-/invite/") {
+		return "/-/invite/[redacted]"
 	}
 	return p
 }

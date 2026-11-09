@@ -92,12 +92,12 @@ func (w *Web) DeleteSecret(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) redirectSecrets(rw http.ResponseWriter, r *http.Request, ctx *settingsContext, saved, deleted string) {
-	target := "/r/" + ctx.m.Name + "/settings?tab=secrets#secrets"
+	target := "/" + ctx.m.Name + "/settings?tab=secrets#secrets"
 	switch {
 	case saved != "":
-		target = "/r/" + ctx.m.Name + "/settings?tab=secrets&secret_saved=" + url.QueryEscape(saved) + "#secrets"
+		target = "/" + ctx.m.Name + "/settings?tab=secrets&secret_saved=" + url.QueryEscape(saved) + "#secrets"
 	case deleted != "":
-		target = "/r/" + ctx.m.Name + "/settings?tab=secrets&secret_deleted=" + url.QueryEscape(deleted) + "#secrets"
+		target = "/" + ctx.m.Name + "/settings?tab=secrets&secret_deleted=" + url.QueryEscape(deleted) + "#secrets"
 	}
 	http.Redirect(rw, r, target, http.StatusSeeOther)
 }

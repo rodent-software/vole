@@ -32,7 +32,7 @@ func TestActivityFeedIsPaginatedAcrossItsWholeHistory(t *testing.T) {
 	count := func(body string) int { return strings.Count(body, `class="activity-event"`) }
 
 	// Repository feed: page one is the newest 50 of 55, page two is the rest.
-	code, body := f.get("/r/" + f.repo + "/activity")
+	code, body := f.get("/" + f.repo + "/activity")
 	if code != 200 {
 		t.Fatalf("activity page = %d", code)
 	}
@@ -46,7 +46,7 @@ func TestActivityFeedIsPaginatedAcrossItsWholeHistory(t *testing.T) {
 		t.Fatalf("page one has no pager:\n%s", body)
 	}
 
-	_, body = f.get("/r/" + f.repo + "/activity?page=2")
+	_, body = f.get("/" + f.repo + "/activity?page=2")
 	if n := count(body); n != 5 {
 		t.Fatalf("page two shows %d events, want 5", n)
 	}
@@ -58,17 +58,17 @@ func TestActivityFeedIsPaginatedAcrossItsWholeHistory(t *testing.T) {
 	}
 
 	// The instance feed carries the same history.
-	_, body = f.get("/activity")
+	_, body = f.get("/-/activity")
 	if n := count(body); n != 50 {
 		t.Fatalf("instance page one shows %d events, want 50", n)
 	}
-	_, body = f.get("/activity?page=2")
+	_, body = f.get("/-/activity?page=2")
 	if n := count(body); n != 5 || !strings.Contains(body, "issue 00") {
 		t.Fatalf("instance page two shows %d events:\n%s", n, body)
 	}
 
 	// A filter travels with the page links, so paging never widens the feed.
-	_, body = f.get("/r/" + f.repo + "/activity?kind=issues&actor=keenan")
+	_, body = f.get("/" + f.repo + "/activity?kind=issues&actor=keenan")
 	if !strings.Contains(body, "kind=issue") || !strings.Contains(body, "actor=keenan") || !strings.Contains(body, "page=2") {
 		t.Fatalf("filtered pager lost a filter:\n%s", body)
 	}

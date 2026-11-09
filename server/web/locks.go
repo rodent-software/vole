@@ -32,7 +32,7 @@ type lockView struct {
 	Ref   string
 }
 
-// LocksPage serves GET /r/<name>/locks.
+// LocksPage serves GET /<name>/locks.
 func (w *Web) LocksPage(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {

@@ -147,7 +147,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 
 	// The owner is a repository admin, and an admin is a maintainer, so the
 	// section is theirs too.
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings?tab=secrets", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/settings?tab=secrets", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, `id="secrets"`) {
 		t.Fatalf("settings page has no secrets section: %d\n%s", resp.StatusCode, body)
 	}
@@ -158,7 +158,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 		"secret_name":  {"PRIVATE_KEY"},
 		"secret_value": {strings.ReplaceAll(value, "\n", "\r\n")},
 	}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/settings/secrets", cookie, form)
+	resp, body = f.browserPost(t, "/"+f.repo+"/settings/secrets", cookie, form)
 	if resp.StatusCode != 303 {
 		t.Fatalf("save = %d: %s", resp.StatusCode, body)
 	}
@@ -166,7 +166,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 		t.Fatalf("save redirected to %q", loc)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/settings?tab=secrets&secret_saved=PRIVATE_KEY+v1", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/settings?tab=secrets&secret_saved=PRIVATE_KEY+v1", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("settings after save = %d", resp.StatusCode)
 	}
@@ -198,7 +198,7 @@ func TestSecretsOnTheSettingsPage(t *testing.T) {
 	}
 
 	deleteForm := url.Values{"csrf": {owner.CSRF}, "secret_name": {"PRIVATE_KEY"}}
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/settings/secrets/delete", cookie, deleteForm)
+	resp, body = f.browserPost(t, "/"+f.repo+"/settings/secrets/delete", cookie, deleteForm)
 	if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "secret_deleted=PRIVATE_KEY") {
 		t.Fatalf("delete = %d %q: %s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
@@ -213,7 +213,7 @@ func TestAMaintainerSeesTheSettingsTabForSecrets(t *testing.T) {
 	f.addWriter(t)
 	_, cookie := f.browserSession(t, f.writerID)
 
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/settings", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/settings", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("a maintainer's settings page = %d\n%s", resp.StatusCode, body)
 	}
@@ -234,7 +234,7 @@ func TestAMaintainerSeesTheSettingsTabForSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, robinCookie := f.browserSession(t, robin.Name)
-	if resp, _ := f.browserGet(t, "/r/"+f.repo+"/settings", robinCookie); resp.StatusCode != 404 {
+	if resp, _ := f.browserGet(t, "/"+f.repo+"/settings", robinCookie); resp.StatusCode != 404 {
 		t.Fatalf("a non-maintainer's settings page = %d, want 404", resp.StatusCode)
 	}
 }
@@ -273,14 +273,14 @@ jobs:
 		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
 	})
 	if done.Status != runs.StatusSuccess {
-		code, body := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+		code, body := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 		t.Fatalf("run = %s (exit %d), log %d:\n%s", done.Status, done.ExitCode, code, body)
 	}
 	if len(done.Secrets) != 2 || done.Secrets[0] != "DEPLOY_TOKEN" || done.Secrets[1] != "NOT_SET" {
 		t.Fatalf("pinned secrets = %v", done.Secrets)
 	}
 
-	code, log := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 	if code != 200 {
 		t.Fatalf("log = %d", code)
 	}
@@ -334,7 +334,7 @@ jobs:
 	if done.Status != runs.StatusSuccess {
 		t.Fatalf("a job with an unset secret did not run: %s", done.Status)
 	}
-	_, log := f.get("/r/" + f.repo + "/runs/" + done.ID + "/log")
+	_, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
 	if !strings.Contains(log, "value=unset") {
 		t.Fatalf("the variable was not left unset:\n%s", log)
 	}

@@ -371,7 +371,7 @@ func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
 // information available, and forwarded headers are honoured only when the instance
 // declares a trusted proxy.
 func (w *Web) cloneBase(r *http.Request) string {
-	return w.canonicalBase(r) + "/git/"
+	return w.canonicalBase(r) + "/"
 }
 
 func (w *Web) cloneURL(r *http.Request, name string) string {

@@ -18,7 +18,7 @@ import (
 	"rodent.software/vole/ci/runs"
 )
 
-// RunLog serves GET /r/<name>/runs/<id>/log.
+// RunLog serves GET /<name>/runs/<id>/log.
 //
 // The response is the runner's archived text, streamed from the object store rather
 // than read into the page. ?attempt=N opens one attempt and ?step=N opens one step's
@@ -164,7 +164,7 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 				Label: label, Duration: step.Duration(),
 			}
 			if step.LogSize > 0 {
-				v.LogURL = fmt.Sprintf("/r/%s/runs/%s/log?attempt=%d&step=%d",
+				v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&step=%d",
 					repo, run.ID, rec.Attempt, i+1)
 			}
 			out = append(out, v)
@@ -446,7 +446,7 @@ func runListURL(name, state string, page int) string {
 		v.Set("page", strconv.Itoa(page))
 	}
 	if q := v.Encode(); q != "" {
-		return "/r/" + name + "/runs?" + q
+		return "/" + name + "/runs?" + q
 	}
-	return "/r/" + name + "/runs"
+	return "/" + name + "/runs"
 }

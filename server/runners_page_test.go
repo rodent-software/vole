@@ -47,15 +47,15 @@ func TestAdminRunnersTabShowsAHeldJobAndTheQueueDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/admin?tab=runners")
+	code, body := f.adminGet(t, "/-/admin?tab=runners")
 	if code != 200 {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
 	for _, want := range []string{
-		"keenan",                      // the account the key resolved to
-		"/r/demo/runs/" + building.ID, // the job it is building, linked
-		"building",                    // its job name
-		"Waiting", "Running", "demo",  // the queue, per repository
+		"keenan",                     // the account the key resolved to
+		"/demo/runs/" + building.ID,  // the job it is building, linked
+		"building",                   // its job name
+		"Waiting", "Running", "demo", // the queue, per repository
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the runners page does not mention %q:\n%s", want, body)
@@ -93,7 +93,7 @@ func TestAdminRunnersTabSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/admin?tab=runners")
+	code, body := f.adminGet(t, "/-/admin?tab=runners")
 	if code != 200 {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
@@ -105,11 +105,11 @@ func TestAdminRunnersTabSaysWhenARepositoryIsAtItsCap(t *testing.T) {
 func TestRunnersRedirectsToAdmin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	resp, _ := f.browserGet(t, "/runners", "")
+	resp, _ := f.browserGet(t, "/-/runners", "")
 	if resp.StatusCode != http.StatusMovedPermanently {
 		t.Fatalf("GET /runners = %d, want a redirect", resp.StatusCode)
 	}
-	if got := resp.Header.Get("Location"); got != "/admin?tab=runners" {
+	if got := resp.Header.Get("Location"); got != "/-/admin?tab=runners" {
 		t.Fatalf("GET /runners redirected to %q", got)
 	}
 }
@@ -130,7 +130,7 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, body := f.adminGet(t, "/admin?tab=runners")
+	code, body := f.adminGet(t, "/-/admin?tab=runners")
 	if code != 200 {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}

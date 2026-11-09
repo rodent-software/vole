@@ -53,7 +53,7 @@
       <td class="muted">{{.Type}}</td>
       <td class="muted">{{.Comment}}</td>
       <td>
-        <form method="post" action="/account/keys/remove">
+        <form method="post" action="/-/account/keys/remove">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
           <button class="link" type="submit">remove</button>
@@ -67,7 +67,7 @@
 {{else}}
 <div class="empty-state"><p>No SSH keys yet.</p></div>
 {{end}}
-<form method="post" action="/account/keys" class="form-block">
+<form method="post" action="/-/account/keys" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="public-key">Add public key</label>
   <div class="card form-card key-card">

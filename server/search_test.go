@@ -24,16 +24,16 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserPost(t, "/r/"+f.repo+"/issues", cookie, url.Values{
+	resp, body := f.browserPost(t, "/"+f.repo+"/issues", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Widget telemetry"}, "body": {"the telemetry is noisy\n"},
 	})
 	if resp.StatusCode != 303 {
 		t.Fatalf("create issue: %d\n%s", resp.StatusCode, body)
 	}
 	issueURL := resp.Header.Get("Location")
-	issueID := strings.TrimPrefix(issueURL, "/r/"+f.repo+"/issues/")
+	issueID := strings.TrimPrefix(issueURL, "/"+f.repo+"/issues/")
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/changes", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes", cookie, url.Values{
 		"csrf": {sess.CSRF}, "title": {"Reduce widget telemetry"}, "body": {"fewer events\n"},
 		"base": {"main"}, "head": {"feature"},
 	})
@@ -42,7 +42,7 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 	}
 	changeURL := resp.Header.Get("Location")
 
-	resp, body = f.browserPost(t, "/r/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
+	resp, body = f.browserPost(t, "/"+f.repo+"/issues/"+issueID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"a mandolin is not a widget\n"},
 	})
 	if resp.StatusCode >= 400 {
@@ -82,7 +82,7 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 
 	// The fragment URL is also a browser location. A reader who opens it gets
 	// the shell, not a bare list.
-	bare, _ := f.browserGet(t, "/search/palette?q=mandolin", cookie)
+	bare, _ := f.browserGet(t, "/-/search/palette?q=mandolin", cookie)
 	if bare.StatusCode != http.StatusFound || bare.Header.Get("Location") != "/" {
 		t.Fatalf("palette without the HTMX header = %d %q, want a redirect home", bare.StatusCode, bare.Header.Get("Location"))
 	}
@@ -107,7 +107,7 @@ func TestSearchPaletteIsWiredIntoTheTopBar(t *testing.T) {
 		`aria-keyshortcuts="Control+K Meta+K"`,
 		`id="search-palette"`,
 		`id="search-palette-input"`,
-		`hx-get="/search/palette"`,
+		`hx-get="/-/search/palette"`,
 		`id="palette-results"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -158,7 +158,7 @@ func TestSearchDoesNotShowPrivateRepositories(t *testing.T) {
 // palette fetches the command palette's fragment the way HTMX does.
 func (f *fixture) palette(t *testing.T, query, cookie string) string {
 	t.Helper()
-	req, err := http.NewRequest("GET", f.http.URL+"/search/palette?q="+url.QueryEscape(query), nil)
+	req, err := http.NewRequest("GET", f.http.URL+"/-/search/palette?q="+url.QueryEscape(query), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,14 +36,14 @@ func seedAudit(t *testing.T, path string, n int, detail string) {
 func TestAdminPageIsOnePageWithEveryTab(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	code, body := f.adminGet(t, "/admin")
+	code, body := f.adminGet(t, "/-/admin")
 	if code != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", code, body)
 	}
 	for _, want := range []string{
 		"Overview", "Storage", "Runners", "Configuration", "Accounts", "Audit log",
-		"/admin?tab=storage", "/admin?tab=runners", "/admin?tab=configuration",
-		"/admin?tab=accounts", "/admin?tab=audit",
+		"/-/admin?tab=storage", "/-/admin?tab=runners", "/-/admin?tab=configuration",
+		"/-/admin?tab=accounts", "/-/admin?tab=audit",
 		"Storage used", "Page views",
 	} {
 		if !strings.Contains(body, want) {
@@ -52,18 +52,18 @@ func TestAdminPageIsOnePageWithEveryTab(t *testing.T) {
 	}
 
 	// Accounts is a tab now, not a separate page.
-	code, accounts := f.adminGet(t, "/admin?tab=accounts")
+	code, accounts := f.adminGet(t, "/-/admin?tab=accounts")
 	if code != http.StatusOK || !strings.Contains(accounts, "Invite a person") ||
-		!strings.Contains(accounts, `href="/admin?tab=accounts" aria-current="page"`) {
+		!strings.Contains(accounts, `href="/-/admin?tab=accounts" aria-current="page"`) {
 		t.Fatalf("accounts tab = %d:\n%s", code, accounts)
 	}
 	if strings.Contains(accounts, "Storage used") {
 		t.Fatalf("accounts tab shows overview content:\n%s", accounts)
 	}
 
-	code, log := f.adminGet(t, "/admin?tab=audit")
+	code, log := f.adminGet(t, "/-/admin?tab=audit")
 	if code != http.StatusOK || !strings.Contains(log, "Audit log") ||
-		!strings.Contains(log, `href="/admin?tab=audit" aria-current="page"`) {
+		!strings.Contains(log, `href="/-/admin?tab=audit" aria-current="page"`) {
 		t.Fatalf("audit tab = %d:\n%s", code, log)
 	}
 }
@@ -74,12 +74,12 @@ func TestAdminPageRequiresInstanceAdmin(t *testing.T) {
 	f.addWriter(t)
 	_, writerCookie := f.browserSession(t, f.writerID)
 
-	if resp, _ := f.browserGet(t, "/admin", ""); resp.StatusCode != http.StatusSeeOther ||
-		!strings.Contains(resp.Header.Get("Location"), "/login") {
+	if resp, _ := f.browserGet(t, "/-/admin", ""); resp.StatusCode != http.StatusSeeOther ||
+		!strings.Contains(resp.Header.Get("Location"), "/-/login") {
 		t.Fatalf("anonymous GET /admin = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	for _, tab := range []string{"", "?tab=accounts", "?tab=audit"} {
-		if resp, _ := f.browserGet(t, "/admin"+tab, writerCookie); resp.StatusCode != http.StatusNotFound {
+		if resp, _ := f.browserGet(t, "/-/admin"+tab, writerCookie); resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("non-admin GET /admin%s = %d, want 404", tab, resp.StatusCode)
 		}
 	}
@@ -90,12 +90,12 @@ func TestAdminPageRequiresInstanceAdmin(t *testing.T) {
 func TestAdminRedirectsKeepOldLinksWorking(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	if resp, _ := f.browserGet(t, "/status?tab=storage", ""); resp.StatusCode != http.StatusMovedPermanently ||
-		resp.Header.Get("Location") != "/admin?tab=storage" {
+	if resp, _ := f.browserGet(t, "/-/status?tab=storage", ""); resp.StatusCode != http.StatusMovedPermanently ||
+		resp.Header.Get("Location") != "/-/admin?tab=storage" {
 		t.Fatalf("GET /status?tab=storage = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if resp, _ := f.browserGet(t, "/status", ""); resp.StatusCode != http.StatusMovedPermanently ||
-		resp.Header.Get("Location") != "/admin" {
+	if resp, _ := f.browserGet(t, "/-/status", ""); resp.StatusCode != http.StatusMovedPermanently ||
+		resp.Header.Get("Location") != "/-/admin" {
 		t.Fatalf("GET /status = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
@@ -103,8 +103,8 @@ func TestAdminRedirectsKeepOldLinksWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, cookie := f.browserSession(t, f.ownerID)
-	if resp, _ := f.browserGet(t, "/users", cookie); resp.StatusCode != http.StatusMovedPermanently ||
-		resp.Header.Get("Location") != "/admin?tab=accounts" {
+	if resp, _ := f.browserGet(t, "/-/users", cookie); resp.StatusCode != http.StatusMovedPermanently ||
+		resp.Header.Get("Location") != "/-/admin?tab=accounts" {
 		t.Fatalf("GET /users = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
@@ -120,7 +120,7 @@ func TestAdminAuditLogPagesNewestFirst(t *testing.T) {
 	// audited, and this test is about which end of the log a page shows.
 	seedAudit(t, f.cfg.AuditLog(), 150, "paging")
 
-	resp, first := f.browserGet(t, "/admin?tab=audit", cookie)
+	resp, first := f.browserGet(t, "/-/admin?tab=audit", cookie)
 	code := resp.StatusCode
 	if code != http.StatusOK {
 		t.Fatalf("audit tab = %d:\n%s", code, first)
@@ -134,14 +134,14 @@ func TestAdminAuditLogPagesNewestFirst(t *testing.T) {
 	if strings.Index(first, "paging-149") > strings.Index(first, "paging-50") {
 		t.Fatal("the audit tab is not newest first")
 	}
-	if !strings.Contains(first, "/admin?tab=audit&amp;page=2") {
+	if !strings.Contains(first, "/-/admin?tab=audit&amp;page=2") {
 		t.Fatalf("the first page has no link to older records:\n%s", first)
 	}
 	if strings.Contains(first, ">Newer</a>") {
 		t.Fatalf("the first page offers a newer page:\n%s", first)
 	}
 
-	resp, second := f.browserGet(t, "/admin?tab=audit&page=2", cookie)
+	resp, second := f.browserGet(t, "/-/admin?tab=audit&page=2", cookie)
 	code = resp.StatusCode
 	if code != http.StatusOK || !strings.Contains(second, "paging-49") ||
 		!strings.Contains(second, "paging-0") {
@@ -150,7 +150,7 @@ func TestAdminAuditLogPagesNewestFirst(t *testing.T) {
 	if strings.Contains(second, "paging-50") {
 		t.Fatalf("the second page repeated the first:\n%s", second)
 	}
-	if !strings.Contains(second, "/admin?tab=audit\"") || !strings.Contains(second, ">Newer</a>") {
+	if !strings.Contains(second, "/-/admin?tab=audit\"") || !strings.Contains(second, ">Newer</a>") {
 		t.Fatalf("the second page has no link back to newer records:\n%s", second)
 	}
 	if strings.Contains(second, ">Older</a>") {
@@ -167,13 +167,13 @@ func TestAdminAuditLogEmptyAndBadPage(t *testing.T) {
 	_, cookie := f.browserSession(t, f.ownerID)
 	seedAudit(t, f.cfg.AuditLog(), 0, "unused")
 
-	resp, body := f.browserGet(t, "/admin?tab=audit", cookie)
+	resp, body := f.browserGet(t, "/-/admin?tab=audit", cookie)
 	code := resp.StatusCode
 	if code != http.StatusOK || !strings.Contains(body, "No privileged actions have been recorded yet.") {
 		t.Fatalf("empty audit log = %d:\n%s", code, body)
 	}
 
-	resp, body = f.browserGet(t, "/admin?tab=audit&page=3", cookie)
+	resp, body = f.browserGet(t, "/-/admin?tab=audit&page=3", cookie)
 	code = resp.StatusCode
 	if code != http.StatusOK || !strings.Contains(body, "No entries on this page.") {
 		t.Fatalf("past-the-end page = %d:\n%s", code, body)
@@ -192,7 +192,7 @@ func TestAdminAuditLogEscapesDetailAndIsNotCached(t *testing.T) {
 	_, cookie := f.browserSession(t, f.ownerID)
 	seedAudit(t, f.cfg.AuditLog(), 1, "<script>alert(1)</script>")
 
-	resp, body := f.browserGet(t, "/admin?tab=audit", cookie)
+	resp, body := f.browserGet(t, "/-/admin?tab=audit", cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("audit tab = %d:\n%s", resp.StatusCode, body)
 	}
@@ -246,7 +246,7 @@ func TestAdminOverviewSummarizesAccountsAndRecentActivity(t *testing.T) {
 	_, cookie := f.browserSession(t, f.ownerID)
 	seedAudit(t, f.cfg.AuditLog(), 8, "overview")
 
-	resp, body := f.browserGet(t, "/admin", cookie)
+	resp, body := f.browserGet(t, "/-/admin", cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
 	}
@@ -287,7 +287,7 @@ func TestAdminOverviewShowsConfigurationWarnings(t *testing.T) {
 	}
 	_, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/admin", cookie)
+	resp, body := f.browserGet(t, "/-/admin", cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
 	}
@@ -311,7 +311,7 @@ func TestAdminOverviewOmitsConfigurationAttentionWhenClean(t *testing.T) {
 	}
 	_, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/admin", cookie)
+	resp, body := f.browserGet(t, "/-/admin", cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
 	}

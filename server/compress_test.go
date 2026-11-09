@@ -51,7 +51,7 @@ func TestPagesAreCompressedWhenTheClientAsks(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	resp := f.gzipGet(t, "/r/"+f.repo+"/code", nil)
+	resp := f.gzipGet(t, "/"+f.repo+"/code", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("code page = %d", resp.StatusCode)
 	}
@@ -82,7 +82,7 @@ func TestCompressionIsOptional(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	resp := f.gzipGet(t, "/r/"+f.repo+"/code", map[string]string{"Accept-Encoding": "identity"})
+	resp := f.gzipGet(t, "/"+f.repo+"/code", map[string]string{"Accept-Encoding": "identity"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("code page = %d", resp.StatusCode)
 	}
@@ -105,7 +105,7 @@ func TestStaticAssetsRevalidate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	resp := f.gzipGet(t, "/static/vole.css", map[string]string{"Accept-Encoding": "identity"})
+	resp := f.gzipGet(t, "/-/static/vole.css", map[string]string{"Accept-Encoding": "identity"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("stylesheet = %d", resp.StatusCode)
 	}
@@ -124,7 +124,7 @@ func TestStaticAssetsRevalidate(t *testing.T) {
 		t.Fatal("stylesheet is empty")
 	}
 
-	notModified := f.gzipGet(t, "/static/vole.css", map[string]string{
+	notModified := f.gzipGet(t, "/-/static/vole.css", map[string]string{
 		"Accept-Encoding": "identity",
 		"If-None-Match":   etag,
 	})
@@ -137,7 +137,7 @@ func TestStaticAssetsRevalidate(t *testing.T) {
 
 	// The compressed representation keeps the same validator, so a cache keys the
 	// two variants by Vary rather than by ETag.
-	compressed := f.gzipGet(t, "/static/vole.css", nil)
+	compressed := f.gzipGet(t, "/-/static/vole.css", nil)
 	if compressed.Header.Get("ETag") != etag {
 		t.Fatalf("compressed ETag = %q, want %q", compressed.Header.Get("ETag"), etag)
 	}
@@ -154,7 +154,7 @@ func TestStaticAssetsRevalidate(t *testing.T) {
 func TestStaticServesOnlyTheEmbeddedSet(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	for _, path := range []string{"/static/", "/static/nope.js", "/static/../go.mod"} {
+	for _, path := range []string{"/-/static/", "/-/static/nope.js", "/-/static/../go.mod"} {
 		resp := f.gzipGet(t, path, map[string]string{"Accept-Encoding": "identity"})
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("%s = %d, want 404", path, resp.StatusCode)

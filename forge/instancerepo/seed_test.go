@@ -15,7 +15,7 @@ func TestTemplateIntroductionHasNoHeaderAndLinksItsRepository(t *testing.T) {
 		t.Fatalf("profile/README.md starts with a header: %q", readme)
 	}
 	if !strings.Contains(readme, "`profile/README.md`") ||
-		!strings.Contains(readme, "](/r/acme-instance)") {
+		!strings.Contains(readme, "](/acme-instance)") {
 		t.Fatalf("profile/README.md does not explain how to customize the introduction: %q", readme)
 	}
 }

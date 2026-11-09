@@ -28,7 +28,7 @@ func TestCompareShowsCommitsAndDiff(t *testing.T) {
 		t.Fatalf("feature push: %s", errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/compare/main...feature/x")
+	code, body := f.get("/" + f.repo + "/compare/main...feature/x")
 	if code != 200 {
 		t.Fatalf("compare = %d", code)
 	}
@@ -38,16 +38,16 @@ func TestCompareShowsCommitsAndDiff(t *testing.T) {
 		}
 	}
 
-	if code, body := f.get("/r/" + f.repo + "/compare?base=main&head=feature/x"); code != 200 || !strings.Contains(body, "change on feature") {
+	if code, body := f.get("/" + f.repo + "/compare?base=main&head=feature/x"); code != 200 || !strings.Contains(body, "change on feature") {
 		t.Fatalf("query compare = %d:\n%s", code, body)
 	}
-	if code, body := f.get("/r/" + f.repo + "/compare?base=main&head=main"); code != 200 || !strings.Contains(body, "No differences") {
+	if code, body := f.get("/" + f.repo + "/compare?base=main&head=main"); code != 200 || !strings.Contains(body, "No differences") {
 		t.Fatalf("empty compare = %d:\n%s", code, body)
 	}
-	if code, body := f.get("/r/" + f.repo + "/compare?base=main&head=nope"); code != 400 || !strings.Contains(body, "does not exist") {
+	if code, body := f.get("/" + f.repo + "/compare?base=main&head=nope"); code != 400 || !strings.Contains(body, "does not exist") {
 		t.Fatalf("unknown head = %d:\n%s", code, body)
 	}
-	if code, body := f.get("/r/" + f.repo + "/compare"); code != 200 || !strings.Contains(body, "Compare") {
+	if code, body := f.get("/" + f.repo + "/compare"); code != 200 || !strings.Contains(body, "Compare") {
 		t.Fatalf("compare form = %d:\n%s", code, body)
 	}
 }

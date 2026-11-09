@@ -215,7 +215,7 @@ func TestLFSBatchProtocol(t *testing.T) {
 	}
 
 	// The object endpoint refuses unknown ids rather than looking them up.
-	if code, _ := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + strings.Repeat("b", 64)); code != 404 {
+	if code, _ := f.get("/" + f.repo + ".git/info/lfs/objects/" + strings.Repeat("b", 64)); code != 404 {
 		t.Fatalf("GET of an absent object = %d, want 404", code)
 	}
 }
@@ -229,7 +229,7 @@ func TestLFSIsHiddenInPrivateRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, body := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + oid); code != 404 {
+	if code, body := f.get("/" + f.repo + ".git/info/lfs/objects/" + oid); code != 404 {
 		t.Fatalf("object GET in a private repo = %d: %s", code, body)
 	}
 	raw, _ := json.Marshal(lfs.BatchRequest{Operation: "download", Objects: []lfs.Object{{OID: oid}}})
@@ -264,7 +264,7 @@ func TestAnObjectIsNotFetchableThroughAnotherRepository(t *testing.T) {
 		t.Fatalf("the fixture did not store the object: %v", err)
 	}
 	// But not through this repository.
-	code, _ := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + oid)
+	code, _ := f.get("/" + f.repo + ".git/info/lfs/objects/" + oid)
 	if code != 404 {
 		t.Fatalf("another repository's object answered %d, want 404", code)
 	}
@@ -273,7 +273,7 @@ func TestAnObjectIsNotFetchableThroughAnotherRepository(t *testing.T) {
 	if _, _, err := f.srv.LFS.Put(f.repo, oid, int64(len(secret)), bytes.NewReader(secret)); err != nil {
 		t.Fatal(err)
 	}
-	code, body := f.get("/git/" + f.repo + ".git/info/lfs/objects/" + oid)
+	code, body := f.get("/" + f.repo + ".git/info/lfs/objects/" + oid)
 	if code != 200 || body != string(secret) {
 		t.Fatalf("own object = %d %q", code, body)
 	}

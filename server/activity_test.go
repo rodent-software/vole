@@ -30,7 +30,7 @@ func TestActivityShowsStateChangesAndFilters(t *testing.T) {
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	for _, state := range []string{"closed", "open"} {
-		resp, _ := f.browserPost(t, "/r/"+f.repo+"/issues/"+closedID+"/state", cookie, url.Values{
+		resp, _ := f.browserPost(t, "/"+f.repo+"/issues/"+closedID+"/state", cookie, url.Values{
 			"csrf": {sess.CSRF}, "state": {state},
 		})
 		if resp.StatusCode != 303 {
@@ -38,22 +38,22 @@ func TestActivityShowsStateChangesAndFilters(t *testing.T) {
 		}
 	}
 
-	_, body := f.get("/r/" + f.repo + "/activity?kind=issues")
+	_, body := f.get("/" + f.repo + "/activity?kind=issues")
 	for _, want := range []string{"closed issue", "reopened issue", "Closed then reopened", "Assigned issue"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("activity does not show %q:\n%s", want, body)
 		}
 	}
 
-	_, body = f.get("/r/" + f.repo + "/activity?kind=issues&actor=keenan")
+	_, body = f.get("/" + f.repo + "/activity?kind=issues&actor=keenan")
 	if !strings.Contains(body, "closed issue") || !strings.Contains(body, "Assigned issue") {
 		t.Fatalf("actor filter dropped keenan's events:\n%s", body)
 	}
-	if _, body := f.get("/r/" + f.repo + "/activity?kind=issues&actor=wilbur"); strings.Contains(body, "Closed then reopened") {
+	if _, body := f.get("/" + f.repo + "/activity?kind=issues&actor=wilbur"); strings.Contains(body, "Closed then reopened") {
 		t.Fatalf("actor filter kept another account's events:\n%s", body)
 	}
 
-	_, body = f.get("/r/" + f.repo + "/activity?kind=issues&assignee=wilbur")
+	_, body = f.get("/" + f.repo + "/activity?kind=issues&assignee=wilbur")
 	if !strings.Contains(body, "Assigned issue") {
 		t.Fatalf("assignee filter dropped the assigned issue:\n%s", body)
 	}

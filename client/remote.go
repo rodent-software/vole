@@ -297,7 +297,7 @@ func (a *Actor) Page(kind, id, anchor string) string {
 	if a == nil || a.URL == "" || a.Repo == "" {
 		return ""
 	}
-	u := fmt.Sprintf("%s/r/%s/%s/%s", a.URL, url.PathEscape(a.Repo), kind, id)
+	u := fmt.Sprintf("%s/%s/%s/%s", a.URL, url.PathEscape(a.Repo), kind, id)
 	if anchor != "" {
 		u += "#" + anchor
 	}

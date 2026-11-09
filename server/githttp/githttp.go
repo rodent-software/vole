@@ -114,13 +114,12 @@ func (p *Proxy) Stats() map[string]int64 {
 	}
 }
 
-// Route parses /git/<name>.git/<rest>.
-func Route(path string) (name, rest string, ok bool) {
-	const prefix = "/git/"
-	if !strings.HasPrefix(path, prefix) {
-		return "", "", false
-	}
-	trimmed := strings.TrimPrefix(path, prefix)
+// Route parses /<name>.git/<rest>, a repository's transport. The suffix is what
+// keeps the transport apart from the page at /<name>: a repository name may not
+// end in ".git" (see repo.ValidateName), so the two can never name the same
+// repository.
+func Route(p string) (name, rest string, ok bool) {
+	trimmed := strings.TrimPrefix(p, "/")
 	i := strings.IndexByte(trimmed, '/')
 	if i <= 0 {
 		return "", "", false
@@ -131,8 +130,8 @@ func Route(path string) (name, rest string, ok bool) {
 		return "", "", false
 	}
 	name = strings.TrimSuffix(name, ".git")
-	// "/git/.git/info/refs" names no repository. The store refuses an empty name
-	// as well, but a route that answers ok has to mean a name the rest of the path
+	// "/.git/info/refs" names no repository. The store refuses an empty name as
+	// well, but a route that answers ok has to mean a name the rest of the path
 	// can be applied to, or the next caller has to remember to check.
 	if name == "" {
 		return "", "", false

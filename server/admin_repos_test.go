@@ -18,7 +18,7 @@ func TestAdminCreatesRepository(t *testing.T) {
 	f.addWriter(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/repos/new", cookie)
+	resp, body := f.browserGet(t, "/-/repos/new", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "New repository") || !strings.Contains(body, "wilbur") {
 		t.Fatalf("new repository page = %d:\n%s", resp.StatusCode, body)
 	}
@@ -29,8 +29,8 @@ func TestAdminCreatesRepository(t *testing.T) {
 		"owner":       {"wilbur"},
 		"description": {"second repository"},
 	}
-	resp, _ = f.browserPost(t, "/repos", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/demo-two/settings" {
+	resp, _ = f.browserPost(t, "/-/repos", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/demo-two/settings" {
 		t.Fatalf("create = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	m, err := f.srv.Repos.Open("demo-two")
@@ -66,20 +66,20 @@ func TestAdminCreatesRepository(t *testing.T) {
 	}
 
 	form.Set("csrf", sess.CSRF)
-	if resp, body := f.browserPost(t, "/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "already exists") {
+	if resp, body := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "already exists") {
 		t.Fatalf("duplicate = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("name", "Bad Name")
-	if resp, _ := f.browserPost(t, "/repos", cookie, form); resp.StatusCode != 400 {
+	if resp, _ := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 {
 		t.Fatalf("invalid name = %d, want 400", resp.StatusCode)
 	}
 	form.Set("name", "third")
 	form.Set("owner", "nobody")
-	if resp, body := f.browserPost(t, "/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "active account") {
+	if resp, body := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "active account") {
 		t.Fatalf("unknown owner = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Del("csrf")
-	if resp, _ := f.browserPost(t, "/repos", cookie, form); resp.StatusCode != 403 {
+	if resp, _ := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }

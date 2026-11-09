@@ -76,14 +76,14 @@ func TestTagPushBuildsARelease(t *testing.T) {
 
 	// The release page is the proof: the runner committed the pointers, and the web
 	// reads them exactly as it reads a person's `vole release attach`.
-	code, page := f.get("/r/" + f.repo + "/releases/v1.0.0")
+	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
 	if code != 200 {
 		t.Fatalf("release page = %d", code)
 	}
 	if !strings.Contains(page, "tool-linux") {
 		t.Fatalf("release page does not show the built artifact:\n%s", page)
 	}
-	code, body := f.get("/r/" + f.repo + "/releases/v1.0.0/artifacts/tool-linux")
+	code, body := f.get("/" + f.repo + "/releases/v1.0.0/artifacts/tool-linux")
 	if code != 200 || body != "release binary\n" {
 		t.Fatalf("artifact download = %d %q", code, body)
 	}
@@ -103,7 +103,7 @@ func TestTagPushBuildsARelease(t *testing.T) {
 		t.Fatalf("the release commit still carries a run record; it has:\n%s", tip)
 	}
 	// And the run page shows the tag it built for.
-	if _, runPage := f.get("/r/" + f.repo + "/runs/" + done.ID); !strings.Contains(runPage, "tag v1.0.0") {
+	if _, runPage := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(runPage, "tag v1.0.0") {
 		t.Fatalf("run page does not show the tag:\n%s", runPage)
 	}
 }
@@ -130,12 +130,12 @@ func TestTagPushRefusesALightweightTag(t *testing.T) {
 	}
 	f.runOnce(t)
 	failed := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusFailed })
-	_, log := f.get("/r/" + f.repo + "/runs/" + failed.ID + "/log")
+	_, log := f.get("/" + f.repo + "/runs/" + failed.ID + "/log")
 	if !strings.Contains(log, "lightweight tag") {
 		t.Fatalf("the failure does not explain itself:\n%s", log)
 	}
 	// Nothing was published, so the release page has no artifacts.
-	if _, page := f.get("/r/" + f.repo + "/releases/v2.0.0"); strings.Contains(page, "tool-linux") {
+	if _, page := f.get("/" + f.repo + "/releases/v2.0.0"); strings.Contains(page, "tool-linux") {
 		t.Fatalf("a lightweight tag got release artifacts:\n%s", page)
 	}
 }

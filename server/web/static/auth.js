@@ -16,11 +16,11 @@
   async function post(url,body,withCSRF){const h={'Content-Type':'application/json'};if(withCSRF)h['X-Vole-CSRF']=csrf;const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),credentials:'same-origin'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||r.statusText);return d}
   function fail(form,err){const e=form.querySelector('[data-auth-error]')||document.querySelector('[data-auth-error]');if(e)e.textContent=err.message||String(err);else alert(err.message||String(err))}
   async function signInWithPasskey(form,username,mediation){
-    const b=await post('/auth/login/begin',username?{username:username}:{});
+    const b=await post('/-/auth/login/begin',username?{username:username}:{});
     const opts={publicKey:prepGet(b)};
     if(mediation)opts.mediation=mediation;
     const c=await navigator.credentials.get(opts);
-    await post('/auth/login/finish',resp(c));
+    await post('/-/auth/login/finish',resp(c));
     location.href=form.dataset.next||'/';
   }
   document.querySelectorAll('form[data-auth]').forEach(function(form){
@@ -34,19 +34,19 @@
           // server in a request line or a Referer. It is read here and posted.
           const token=location.hash.replace(/^#/,'');
           if(!token)throw new Error('This enrollment link is incomplete. Ask an instance admin for a new one.');
-          const b=await post('/auth/invite/begin',{token:token});
+          const b=await post('/-/auth/invite/begin',{token:token});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/auth/invite/finish',resp(c));
+          await post('/-/auth/invite/finish',resp(c));
           location.href='/';
         }else if(form.dataset.auth==='register'){
-          const b=await post('/auth/register/begin',{username:form.username.value.trim()});
+          const b=await post('/-/auth/register/begin',{username:form.username.value.trim()});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/auth/register/finish',resp(c));
+          await post('/-/auth/register/finish',resp(c));
           location.href='/';
         }else if(form.dataset.auth==='passkey'){
-          const b=await post('/account/passkeys/begin',{label:form.label.value.trim()},true);
+          const b=await post('/-/account/passkeys/begin',{label:form.label.value.trim()},true);
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/account/passkeys/finish',resp(c),true);
+          await post('/-/account/passkeys/finish',resp(c),true);
           location.reload();
         }
       }catch(err){fail(form,err);if(btn)btn.disabled=false}

@@ -39,7 +39,7 @@ func TestRateLimitKeysAreBounded(t *testing.T) {
 func TestClientAddressIsBounded(t *testing.T) {
 	t.Parallel()
 	w := &Web{Cfg: &config.Config{GitHTTPClientIPHeader: "X-Forwarded-For"}}
-	r := httptest.NewRequest("POST", "/auth/login/begin", nil)
+	r := httptest.NewRequest("POST", "/-/auth/login/begin", nil)
 	r.Header.Set("X-Forwarded-For", strings.Repeat("a", 1<<20))
 	if got := w.clientAddress(r); len(got) > maxClientAddressBytes {
 		t.Fatalf("client address is %d bytes, limit %d", len(got), maxClientAddressBytes)

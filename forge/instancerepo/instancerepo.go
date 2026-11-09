@@ -40,7 +40,7 @@ const (
 	ThemesDir = "profile/themes/"
 	// FaviconPath replaces the built-in favicon links when it exists.
 	FaviconPath = "profile/favicon.svg"
-	// AssetsPrefix is served under /static/custom/assets/.
+	// AssetsPrefix is served under /-/static/custom/assets/.
 	AssetsPrefix = "assets/"
 
 	// The caps keep one repository from turning into a large allocation on every

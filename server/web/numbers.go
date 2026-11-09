@@ -92,7 +92,7 @@ func (w *Web) resolveCloses(m *repo.Meta, values []string) ([]string, error) {
 	return out, nil
 }
 
-// NumberAlias is /r/<name>/n/<number>: one link that works for an issue and for a
+// NumberAlias is /<name>/n/<number>: one link that works for an issue and for a
 // change request. A body can say `#42` before anyone knows which kind it is, and
 // the redirect resolves the question from the index instead of guessing.
 func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
@@ -118,5 +118,5 @@ func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
 	if kind == metadata.KindRequest {
 		section = "changes"
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/"+section+"/"+id, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/"+section+"/"+id, http.StatusSeeOther)
 }

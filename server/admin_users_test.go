@@ -19,44 +19,44 @@ func TestAdminUsersLifecycle(t *testing.T) {
 
 	// The admin tab creates accounts; it does not list the roster, which is now
 	// the paginated users directory.
-	resp, body := f.browserGet(t, "/admin?tab=accounts", cookie)
+	resp, body := f.browserGet(t, "/-/admin?tab=accounts", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Invite a person") ||
-		strings.Contains(body, `<a href="/users/keenan">Manage</a>`) {
+		strings.Contains(body, `<a href="/-/users/keenan">Manage</a>`) {
 		t.Fatalf("accounts tab = %d:\n%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, `href="/admin?tab=accounts" aria-current="page"`) {
+	if !strings.Contains(body, `href="/-/admin?tab=accounts" aria-current="page"`) {
 		t.Fatalf("accounts tab is missing the active top-nav link:\n%s", body)
 	}
-	resp, body = f.browserGet(t, "/u", cookie)
+	resp, body = f.browserGet(t, "/-/u", cookie)
 	if resp.StatusCode != 200 ||
-		!strings.Contains(body, `<a class="people-name" href="/u/keenan">keenan</a>`) ||
-		!strings.Contains(body, `<a href="/users/keenan">Manage</a>`) {
+		!strings.Contains(body, `<a class="people-name" href="/-/u/keenan">keenan</a>`) ||
+		!strings.Contains(body, `<a href="/-/users/keenan">Manage</a>`) {
 		t.Fatalf("users directory = %d:\n%s", resp.StatusCode, body)
 	}
-	if _, home := f.browserGet(t, "/", cookie); !strings.Contains(home, `href="/admin"`) {
+	if _, home := f.browserGet(t, "/", cookie); !strings.Contains(home, `href="/-/admin"`) {
 		t.Fatal("the top navigation does not link to Users for an instance admin")
 	}
 
 	create := url.Values{
 		"csrf": {sess.CSRF}, "name": {"newbie"}, "display": {"New Bie"}, "role": {"contribute"},
 	}
-	resp, body = f.browserPost(t, "/users", cookie, create)
+	resp, body = f.browserPost(t, "/-/users", cookie, create)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Enrollment link") || !strings.Contains(body, "newbie") {
 		t.Fatalf("create user = %d:\n%s", resp.StatusCode, body)
 	}
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("enrollment page cache header = %q", resp.Header.Get("Cache-Control"))
 	}
-	idx := strings.Index(body, "/invite#")
+	idx := strings.Index(body, "/-/invite#")
 	if idx < 0 {
 		t.Fatalf("enrollment page has no link:\n%s", body)
 	}
-	rest := body[idx+len("/invite#"):]
+	rest := body[idx+len("/-/invite#"):]
 	token := rest[:strings.IndexAny(rest, "<\" ")]
 	if token == "" {
 		t.Fatal("enrollment link carries no token")
 	}
-	if resp, page := f.browserGet(t, "/invite", ""); resp.StatusCode != 200 || !strings.Contains(page, "Create a passkey") {
+	if resp, page := f.browserGet(t, "/-/invite", ""); resp.StatusCode != 200 || !strings.Contains(page, "Create a passkey") {
 		t.Fatalf("enrollment page = %d:\n%s", resp.StatusCode, page)
 	}
 
@@ -71,16 +71,16 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	form := url.Values{
 		"csrf": {sess.CSRF}, "name": {"newbie"}, "display": {""},
 	}
-	if resp, page := f.browserPost(t, "/users", cookie, form); resp.StatusCode != 400 || !strings.Contains(page, "belongs") {
+	if resp, page := f.browserPost(t, "/-/users", cookie, form); resp.StatusCode != 400 || !strings.Contains(page, "belongs") {
 		t.Fatalf("duplicate name = %d:\n%s", resp.StatusCode, page)
 	}
 
-	resp, body = f.browserGet(t, "/users/"+acct.Name, cookie)
+	resp, body = f.browserGet(t, "/-/users/"+acct.Name, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "No SSH keys") || !strings.Contains(body, "No browser sessions") {
 		t.Fatalf("account page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/"+acct.Name+"/role", cookie, url.Values{
 		"csrf": {sess.CSRF}, "role": {"maintain"},
 	})
 	if resp.StatusCode != 303 {
@@ -89,20 +89,20 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if acct, err = f.srv.Identity.Find(acct.Name); err != nil || acct.Role != access.Maintain {
 		t.Fatalf("role after set = %+v, %v", acct, err)
 	}
-	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/"+acct.Name+"/role", cookie, url.Values{
 		"csrf": {sess.CSRF}, "role": {"admin"},
 	})
 	if resp.StatusCode != 303 || !f.srv.Identity.IsAdmin(acct.Name) {
 		t.Fatalf("grant admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
 	}
-	resp, _ = f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/"+acct.Name+"/role", cookie, url.Values{
 		"csrf": {sess.CSRF}, "role": {"none"},
 	})
 	if resp.StatusCode != 303 || f.srv.Identity.IsAdmin(acct.Name) {
 		t.Fatalf("revoke admin = %d, admin=%t", resp.StatusCode, f.srv.Identity.IsAdmin(acct.Name))
 	}
 
-	resp, body = f.browserPost(t, "/users/"+acct.Name+"/invite", cookie, url.Values{"csrf": {sess.CSRF}})
+	resp, body = f.browserPost(t, "/-/users/"+acct.Name+"/invite", cookie, url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 200 || !strings.Contains(body, "Enrollment link") {
 		t.Fatalf("refresh invite = %d:\n%s", resp.StatusCode, body)
 	}
@@ -120,18 +120,18 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	if _, err := f.srv.Sessions.Create(writer.Name, nil, "test-browser"); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserGet(t, "/users/"+writer.Name, cookie)
+	resp, body = f.browserGet(t, "/-/users/"+writer.Name, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "ssh-ed25519") || !strings.Contains(body, "test-browser") {
 		t.Fatalf("account detail with key and session = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/users/"+writer.Name+"/sessions/revoke", cookie, url.Values{"csrf": {sess.CSRF}})
+	resp, _ = f.browserPost(t, "/-/users/"+writer.Name+"/sessions/revoke", cookie, url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 303 {
 		t.Fatalf("revoke sessions = %d", resp.StatusCode)
 	}
 	if list, err := f.srv.Sessions.List(writer.Name); err != nil || len(list) != 0 {
 		t.Fatalf("sessions after revoke = %d, %v", len(list), err)
 	}
-	resp, _ = f.browserPost(t, "/users/"+writer.Name+"/keys/remove", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/"+writer.Name+"/keys/remove", cookie, url.Values{
 		"csrf": {sess.CSRF}, "fingerprint": {writer.Keys[0].Fingerprint},
 	})
 	if resp.StatusCode != 303 {
@@ -145,16 +145,16 @@ func TestAdminUsersLifecycle(t *testing.T) {
 		t.Fatalf("writer still has %d key(s)", len(writer.Keys))
 	}
 
-	resp, body = f.browserPost(t, "/users/"+writer.Name+"/retire", cookie, url.Values{
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/retire", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wrong"},
 	})
 	if resp.StatusCode != 400 || !strings.Contains(body, "Type the account name") {
 		t.Fatalf("retire without confirmation = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = f.browserPost(t, "/users/"+writer.Name+"/retire", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/"+writer.Name+"/retire", cookie, url.Values{
 		"csrf": {sess.CSRF}, "confirm": {"wilbur"},
 	})
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/admin?tab=accounts" {
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/-/admin?tab=accounts" {
 		t.Fatalf("retire = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	writer, err = f.srv.Identity.Find(writer.Name)
@@ -166,7 +166,7 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 
 	// CSRF is checked before any mutation.
-	if resp, _ := f.browserPost(t, "/users/"+acct.Name+"/role", cookie, url.Values{"role": {"admin"}}); resp.StatusCode != 403 {
+	if resp, _ := f.browserPost(t, "/-/users/"+acct.Name+"/role", cookie, url.Values{"role": {"admin"}}); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)
 	}
 }
@@ -182,8 +182,8 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/admin?tab=accounts", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Create a bot account") || !strings.Contains(body, `action="/users/bots"`) {
+	resp, body := f.browserGet(t, "/-/admin?tab=accounts", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Create a bot account") || !strings.Contains(body, `action="/-/users/bots"`) {
 		t.Fatalf("users page has no bot form (%d):\n%s", resp.StatusCode, body)
 	}
 
@@ -191,8 +191,8 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	form := url.Values{
 		"csrf": {sess.CSRF}, "name": {"ci-runner"}, "role": {"contribute"}, "key": {botKey},
 	}
-	resp, body = f.browserPost(t, "/users/bots", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/users/ci-runner" {
+	resp, body = f.browserPost(t, "/-/users/bots", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/-/users/ci-runner" {
 		t.Fatalf("create bot = %d %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
 	acct, err := f.srv.Identity.Find("ci-runner")
@@ -202,14 +202,14 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	if !acct.Bot() || acct.Role != access.Contribute || len(acct.Keys) != 1 || acct.Keys[0].Line != botKey {
 		t.Fatalf("created bot = %+v", acct)
 	}
-	if _, list := f.browserGet(t, "/u", cookie); !strings.Contains(list, `<a class="people-name" href="/u/ci-runner">ci-runner</a> <span class="state">bot</span>`) ||
-		!strings.Contains(list, `<a href="/users/ci-runner">Manage</a>`) {
+	if _, list := f.browserGet(t, "/-/u", cookie); !strings.Contains(list, `<a class="people-name" href="/-/u/ci-runner">ci-runner</a> <span class="state">bot</span>`) ||
+		!strings.Contains(list, `<a href="/-/users/ci-runner">Manage</a>`) {
 		t.Fatalf("the users directory does not mark the bot or offer Manage:\n%s", list)
 	}
 
 	// The page that manages the bot says what it is and offers only actions a bot
 	// can use: no enrollment link, and no instance-admin role.
-	resp, body = f.browserGet(t, "/users/ci-runner", cookie)
+	resp, body = f.browserGet(t, "/-/users/ci-runner", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "ssh-ed25519") {
 		t.Fatalf("bot page = %d:\n%s", resp.StatusCode, body)
 	}
@@ -227,7 +227,7 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	// an account nobody can act as.
 	form.Set("name", "keyless-bot")
 	form.Del("key")
-	resp, body = f.browserPost(t, "/users/bots", cookie, form)
+	resp, body = f.browserPost(t, "/-/users/bots", cookie, form)
 	if resp.StatusCode != 400 || !strings.Contains(body, "Paste a public key for the bot") {
 		t.Fatalf("keyless bot = %d:\n%s", resp.StatusCode, body)
 	}
@@ -240,7 +240,7 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	form.Set("name", "admin-bot")
 	form.Set("role", "admin")
 	form.Set("key", adminKey)
-	resp, body = f.browserPost(t, "/users/bots", cookie, form)
+	resp, body = f.browserPost(t, "/-/users/bots", cookie, form)
 	if resp.StatusCode != 400 || !strings.Contains(body, "cannot hold that role") {
 		t.Fatalf("admin bot = %d:\n%s", resp.StatusCode, body)
 	}
@@ -253,7 +253,7 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
 	form.Set("name", "writer-bot")
 	form.Set("role", "none")
-	resp, _ = f.browserPost(t, "/users/bots", writerCookie, url.Values{
+	resp, _ = f.browserPost(t, "/-/users/bots", writerCookie, url.Values{
 		"csrf": {writerSess.CSRF}, "name": {"writer-bot"}, "role": {"none"}, "key": {adminKey},
 	})
 	if resp.StatusCode != 404 {
@@ -264,12 +264,12 @@ func TestAdminCreatesBotAccount(t *testing.T) {
 func TestAdminUsersRequiresInstanceAdmin(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
-	if resp, _ := f.browserGet(t, "/users", ""); resp.StatusCode != 303 {
+	if resp, _ := f.browserGet(t, "/-/users", ""); resp.StatusCode != 303 {
 		t.Fatalf("anonymous users page = %d, want login redirect", resp.StatusCode)
 	}
 	f.addWriter(t)
 	_, writerCookie := f.browserSession(t, f.writerID)
-	if resp, _ := f.browserGet(t, "/users", writerCookie); resp.StatusCode != 404 {
+	if resp, _ := f.browserGet(t, "/-/users", writerCookie); resp.StatusCode != 404 {
 		t.Fatalf("non-admin users page = %d, want 404", resp.StatusCode)
 	}
 }
@@ -281,11 +281,11 @@ func TestUsersDirectoryHidesManageFromNonAdmins(t *testing.T) {
 	f := browserFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/u", cookie)
+	resp, body := f.browserGet(t, "/-/u", cookie)
 	if resp.StatusCode != 200 {
 		t.Fatalf("GET /u = %d:\n%s", resp.StatusCode, body)
 	}
-	for _, gone := range []string{"<th>Manage</th>", `href="/users/keenan">Manage</a>`} {
+	for _, gone := range []string{"<th>Manage</th>", `href="/-/users/keenan">Manage</a>`} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("a non-admin sees %q in the users directory:\n%s", gone, body)
 		}
@@ -294,8 +294,8 @@ func TestUsersDirectoryHidesManageFromNonAdmins(t *testing.T) {
 	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, body := f.browserGet(t, "/u", cookie); !strings.Contains(body, "<th>Manage</th>") ||
-		!strings.Contains(body, `href="/users/keenan">Manage</a>`) {
+	if _, body := f.browserGet(t, "/-/u", cookie); !strings.Contains(body, "<th>Manage</th>") ||
+		!strings.Contains(body, `href="/-/users/keenan">Manage</a>`) {
 		t.Fatalf("an instance admin has no Manage action in the users directory:\n%s", body)
 	}
 }

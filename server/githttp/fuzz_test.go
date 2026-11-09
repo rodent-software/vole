@@ -15,16 +15,16 @@ import (
 // every input rather than for the ones in the table.
 func FuzzRoute(f *testing.F) {
 	for _, seed := range []string{
-		"/git/demo.git/info/refs",
-		"/git/demo.git/git-upload-pack",
-		"/git/demo.git/git-receive-pack",
-		"/git/demo.git/",
-		"/git/demo.git",
-		"/git/.git/info/refs",
-		"/git/demo/info/refs",
-		"/git/demo.git/%2e%2e/info/refs",
-		"/git/../demo.git/info/refs",
-		"/git/a.git//info/refs",
+		"/demo.git/info/refs",
+		"/demo.git/git-upload-pack",
+		"/demo.git/git-receive-pack",
+		"/demo.git/",
+		"/demo.git",
+		"/.git/info/refs",
+		"/demo/info/refs",
+		"/demo.git/%2e%2e/info/refs",
+		"/../demo.git/info/refs",
+		"/a.git//info/refs",
 		"git/demo.git/info/refs",
 		"",
 	} {
@@ -44,7 +44,7 @@ func FuzzRoute(f *testing.F) {
 		// The same request has to route the same way when it is written back out
 		// from its own parts. That is what makes the split a route rather than a
 		// prefix that happens to match once.
-		name2, rest2, ok2 := Route("/git/" + name + ".git/" + rest)
+		name2, rest2, ok2 := Route("/" + name + ".git/" + rest)
 		if !ok2 || name2 != name || rest2 != rest {
 			t.Fatalf("Route(%q) = (%q, %q), but routing from those parts gives (%q, %q, %v)", path, name, rest, name2, rest2, ok2)
 		}

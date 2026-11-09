@@ -71,7 +71,7 @@ func (w *Web) WorkflowDispatch(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.workflow.dispatch", ctx.Name, m.Name, workflow+" "+ref)
-	http.Redirect(rw, r, "/r/"+m.Name+"/runs", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/runs", http.StatusSeeOther)
 }
 
 func (w *Web) canDispatch(rw http.ResponseWriter, r *http.Request, repoName string) bool {

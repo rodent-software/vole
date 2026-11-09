@@ -65,7 +65,7 @@ func (w *Web) CancelRun(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("run.cancel", accountID, m.Name, run.ID)
-	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }
 
 func (w *Web) Rerun(rw http.ResponseWriter, r *http.Request) {
@@ -87,5 +87,5 @@ func (w *Web) Rerun(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("run.rerun", accountID, m.Name, run.ID)
-	http.Redirect(rw, r, "/r/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/runs/"+run.ID, http.StatusSeeOther)
 }

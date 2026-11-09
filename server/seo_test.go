@@ -26,11 +26,11 @@ func TestRobotsTxtDescribesThePublicSurface(t *testing.T) {
 	for _, want := range []string{
 		"User-agent: *",
 		"Allow: /",
-		"Disallow: /admin",
-		"Disallow: /account",
-		"Disallow: /r/*/settings",
-		"Disallow: /r/*/issues/new",
-		"Disallow: /git/",
+		"Disallow: /-/admin",
+		"Disallow: /-/account",
+		"Disallow: /*/settings",
+		"Disallow: /*/issues/new",
+		"Disallow: /*.git/",
 		"Sitemap: " + f.http.URL + "/sitemap.xml",
 	} {
 		if !strings.Contains(body, want) {
@@ -39,7 +39,7 @@ func TestRobotsTxtDescribesThePublicSurface(t *testing.T) {
 	}
 	// Profiles are noindex pages, not disallowed ones: a crawler has to be able
 	// to fetch them to see the request.
-	for _, unwanted := range []string{"Disallow: /u\n", "Disallow: /u/"} {
+	for _, unwanted := range []string{"Disallow: /-/u\n", "Disallow: /-/u/"} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("robots.txt hides a noindex page with %q:\n%s", unwanted, body)
 		}
@@ -69,7 +69,7 @@ func TestSitemapListsPublicRepositoriesAndPages(t *testing.T) {
 	for _, want := range []string{
 		`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
 		"<loc>" + f.http.URL + "/sitemap-pages.xml</loc>",
-		"<loc>" + f.http.URL + "/r/demo/sitemap.xml</loc>",
+		"<loc>" + f.http.URL + "/demo/sitemap.xml</loc>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("sitemap index is missing %q:\n%s", want, body)
@@ -85,10 +85,10 @@ func TestSitemapListsPublicRepositoriesAndPages(t *testing.T) {
 	if _, signedIn := f.browserGet(t, "/sitemap.xml", cookie); strings.Contains(signedIn, "secret") {
 		t.Fatalf("a signed-in sitemap names a private repository:\n%s", signedIn)
 	}
-	if code, _ := f.get("/r/secret/sitemap.xml"); code != http.StatusNotFound {
+	if code, _ := f.get("/secret/sitemap.xml"); code != http.StatusNotFound {
 		t.Fatalf("private repository sitemap = %d, want 404", code)
 	}
-	resp, _ = f.browserGet(t, "/r/secret/sitemap.xml", cookie)
+	resp, _ = f.browserGet(t, "/secret/sitemap.xml", cookie)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("signed-in private repository sitemap = %d, want 404", resp.StatusCode)
 	}
@@ -96,7 +96,7 @@ func TestSitemapListsPublicRepositoriesAndPages(t *testing.T) {
 	_, body = f.browserGet(t, "/sitemap-pages.xml", "")
 	for _, want := range []string{
 		"<loc>" + f.http.URL + "/</loc>",
-		"<loc>" + f.http.URL + "/activity</loc>",
+		"<loc>" + f.http.URL + "/-/activity</loc>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page sitemap is missing %q:\n%s", want, body)
@@ -132,23 +132,23 @@ func TestRepoSitemapListsIssuesChangesAndReleases(t *testing.T) {
 		t.Fatalf("metadata push: %v", err)
 	}
 
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/sitemap.xml", "")
+	resp, body := f.browserGet(t, "/"+f.repo+"/sitemap.xml", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("repository sitemap = %d\n%s", resp.StatusCode, body)
 	}
 	base := f.http.URL
 	for _, want := range []string{
 		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
-		"<loc>" + base + "/r/demo</loc>",
-		"<loc>" + base + "/r/demo/activity</loc>",
-		"<loc>" + base + "/r/demo/code</loc>",
-		"<loc>" + base + "/r/demo/issues</loc>",
-		"<loc>" + base + "/r/demo/issues/" + issueID + "</loc>",
-		"<loc>" + base + "/r/demo/changes</loc>",
-		"<loc>" + base + "/r/demo/changes/" + changeID + "</loc>",
-		"<loc>" + base + "/r/demo/releases</loc>",
-		"<loc>" + base + "/r/demo/releases/v1.0.0</loc>",
-		"<loc>" + base + "/r/demo/commits/main</loc>",
+		"<loc>" + base + "/demo</loc>",
+		"<loc>" + base + "/demo/activity</loc>",
+		"<loc>" + base + "/demo/code</loc>",
+		"<loc>" + base + "/demo/issues</loc>",
+		"<loc>" + base + "/demo/issues/" + issueID + "</loc>",
+		"<loc>" + base + "/demo/changes</loc>",
+		"<loc>" + base + "/demo/changes/" + changeID + "</loc>",
+		"<loc>" + base + "/demo/releases</loc>",
+		"<loc>" + base + "/demo/releases/v1.0.0</loc>",
+		"<loc>" + base + "/demo/commits/main</loc>",
 		"<lastmod>",
 	} {
 		if !strings.Contains(body, want) {

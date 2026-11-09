@@ -120,7 +120,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 			events = append(events, activityEvent{
 				Kind: "issue", Icon: "circle-dot", Time: iss.Created,
 				Actor: w.who(iss.Author), ActorName: iss.Author, Title: iss.Title,
-				Detail: "opened issue", URL: "/r/" + m.Name + "/issues/" + iss.ID,
+				Detail: "opened issue", URL: "/" + m.Name + "/issues/" + iss.ID,
 				Assignees: iss.Assignees,
 			})
 			for _, c := range iss.Comments {
@@ -128,7 +128,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 					Kind: "issue", Icon: "message-square", Time: c.Created,
 					Actor: w.who(c.Author), ActorName: c.Author, Title: iss.Title,
 					Detail:    "commented on issue",
-					URL:       "/r/" + m.Name + "/issues/" + iss.ID + "#c-" + c.ID,
+					URL:       "/" + m.Name + "/issues/" + iss.ID + "#c-" + c.ID,
 					Assignees: iss.Assignees,
 				})
 			}
@@ -146,14 +146,14 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 			events = append(events, activityEvent{
 				Kind: "change", Icon: "git-pull-request", Time: req.Created,
 				Actor: w.who(req.Author), ActorName: req.Author, Title: req.Title,
-				Detail: "opened change", URL: "/r/" + m.Name + "/changes/" + req.ID,
+				Detail: "opened change", URL: "/" + m.Name + "/changes/" + req.ID,
 			})
 			for _, c := range req.Comments {
 				events = append(events, activityEvent{
 					Kind: "change", Icon: "message-square", Time: c.Created,
 					Actor: w.who(c.Author), ActorName: c.Author, Title: req.Title,
 					Detail: "commented on change",
-					URL:    "/r/" + m.Name + "/changes/" + req.ID + "#c-" + c.ID,
+					URL:    "/" + m.Name + "/changes/" + req.ID + "#c-" + c.ID,
 				})
 			}
 			for _, a := range req.Approvals {
@@ -161,7 +161,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 					Kind: "change", Icon: "check", Time: a.Created,
 					Actor: w.who(a.Principal), ActorName: a.Principal, Title: req.Title,
 					Detail: "approved change",
-					URL:    "/r/" + m.Name + "/changes/" + req.ID,
+					URL:    "/" + m.Name + "/changes/" + req.ID,
 				})
 			}
 		}
@@ -182,7 +182,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 			events = append(events, activityEvent{
 				Kind: "issue", Icon: "circle-dot", Time: sc.Time,
 				Actor: w.who(sc.Actor), ActorName: sc.Actor, Title: iss.Title,
-				Detail: issueStateDetail(sc.State), URL: "/r/" + m.Name + "/issues/" + sc.ID,
+				Detail: issueStateDetail(sc.State), URL: "/" + m.Name + "/issues/" + sc.ID,
 				Assignees: iss.Assignees,
 			})
 		case "request":
@@ -196,7 +196,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 			events = append(events, activityEvent{
 				Kind: "change", Icon: "git-pull-request", Time: sc.Time,
 				Actor: w.who(sc.Actor), ActorName: sc.Actor, Title: req.Title,
-				Detail: requestStateDetail(sc.State), URL: "/r/" + m.Name + "/changes/" + sc.ID,
+				Detail: requestStateDetail(sc.State), URL: "/" + m.Name + "/changes/" + sc.ID,
 			})
 		}
 	}
@@ -210,7 +210,7 @@ func (w *Web) repoActivity(memo *requestMemo, m *repo.Meta, kind, actor, assigne
 				events = append(events, activityEvent{
 					Kind: "release", Icon: "tag", Time: time.Unix(t.When, 0).UTC(),
 					Actor: t.Tagger, Title: t.Name, Detail: "released",
-					URL: "/r/" + m.Name + "/releases/" + t.Name,
+					URL: "/" + m.Name + "/releases/" + t.Name,
 				})
 			}
 		}
@@ -392,9 +392,9 @@ func repoActivityURL(name, kind, actor, assignee string) func(int) string {
 			v.Set("page", strconv.Itoa(n))
 		}
 		if q := v.Encode(); q != "" {
-			return "/r/" + name + "/activity?" + q
+			return "/" + name + "/activity?" + q
 		}
-		return "/r/" + name + "/activity"
+		return "/" + name + "/activity"
 	}
 }
 

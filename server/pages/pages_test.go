@@ -289,7 +289,7 @@ func TestNoSiteNoPages(t *testing.T) {
 		t.Fatalf("write-default repo = %d, want 200", rec.Code)
 	}
 	// ... and the forge UI is untouched by any of this.
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req := httptest.NewRequest(http.MethodGet, "/-/healthz", nil)
 	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	f.srv.ServeHTTP(rec, req)

@@ -8,8 +8,8 @@
     <p class="page-sub">Line attribution on <code>{{.Ref}}</code> · {{.Lines}} line(s){{if .Truncated}} · showing the first 1 MiB{{end}}</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
-    <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">{{icon "history"}}History</a>
+    <a class="button secondary" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
+    <a class="button secondary" href="/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">{{icon "history"}}History</a>
   </div>
 </div>
 
@@ -22,7 +22,7 @@
   <tr>
     {{if eq $i 0}}
     <td class="blame-meta" rowspan="{{len $block.Lines}}">
-      <a class="sha" href="/r/{{$.Name}}/commit/{{$block.SHA}}">{{short $block.SHA}}</a>
+      <a class="sha" href="/{{$.Name}}/commit/{{$block.SHA}}">{{short $block.SHA}}</a>
       <div>{{who $block.Author}}</div>
       <div class="muted">{{since $block.When}}</div>
     </td>

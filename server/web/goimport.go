@@ -17,10 +17,10 @@ import (
 	"rodent.software/vole/forge/access"
 )
 
-// goModuleMeta answers the go command's discovery probe. It is tried from the
-// catch-all route, because a module path is not a page the forge serves: the
-// first segment names a repository and any segments after it name packages
-// inside it.
+// GoModuleMeta answers the go command's discovery probe. It is tried before the
+// router (server/forgepaths.go), because a module path is not a page the forge
+// serves: the first segment names a repository and any segments after it name
+// packages inside it.
 //
 // Only a repository an anonymous reader can read answers. The tag itself is
 // fetched without credentials — that is the protocol — so a tag for a private
@@ -30,7 +30,7 @@ import (
 //
 // It reports whether it wrote a response; false falls through to the 404 the
 // catch-all would have rendered anyway.
-func (w *Web) goModuleMeta(rw http.ResponseWriter, r *http.Request) bool {
+func (w *Web) GoModuleMeta(rw http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Query().Get("go-get") != "1" {
 		return false
 	}
@@ -75,7 +75,7 @@ func (w *Web) goModuleMeta(rw http.ResponseWriter, r *http.Request) bool {
 		template.HTMLEscapeString(repoURL),
 		template.HTMLEscapeString(prefix),
 		template.HTMLEscapeString(prefix),
-		template.HTMLEscapeString("/r/"+name),
+		template.HTMLEscapeString("/"+name),
 		template.HTMLEscapeString(prefix),
 	)
 	return true

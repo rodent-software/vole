@@ -321,7 +321,7 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		}
 		w.audit("web.repo.settings", pr.account.Name, m.Name, detail)
 	}
-	http.Redirect(rw, r, "/r/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+m.Name+"/settings?saved=1", http.StatusSeeOther)
 }
 
 // focusTab points a re-rendered page at the tab whose form failed. A POST has no
@@ -386,7 +386,7 @@ func (w *Web) RenameRepository(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.audit("web.repo.rename", pr.account.Name, m.Name, "-> "+next)
-	http.Redirect(rw, r, "/r/"+next+"/settings", http.StatusSeeOther)
+	http.Redirect(rw, r, "/"+next+"/settings", http.StatusSeeOther)
 }
 
 func (w *Web) DeleteRepository(rw http.ResponseWriter, r *http.Request) {

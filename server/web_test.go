@@ -33,7 +33,7 @@ func TestCommitPageShowsThePatch(t *testing.T) {
 	}
 	sha := mustSHA(t, work)
 
-	code, body := f.get("/r/" + f.repo + "/commit/" + sha)
+	code, body := f.get("/" + f.repo + "/commit/" + sha)
 	if code != 200 {
 		t.Fatalf("commit page = %d", code)
 	}
@@ -56,11 +56,11 @@ func TestCommitPageShowsThePatch(t *testing.T) {
 	}
 	// The subject links back from the commit list, so the page is reachable by
 	// clicking rather than by knowing a sha.
-	if code, body := f.get("/r/" + f.repo + "/commits/main"); code != 200 || !strings.Contains(body, "/commit/"+sha) {
+	if code, body := f.get("/" + f.repo + "/commits/main"); code != 200 || !strings.Contains(body, "/commit/"+sha) {
 		t.Fatalf("commits page does not link to the commit (%d)", code)
 	}
 	// A sha that does not exist is a 404, not a 500.
-	if code, _ := f.get("/r/" + f.repo + "/commit/deadbeefdeadbeef"); code != 404 {
+	if code, _ := f.get("/" + f.repo + "/commit/deadbeefdeadbeef"); code != 404 {
 		t.Fatalf("unknown commit = %d, want 404", code)
 	}
 }
@@ -90,7 +90,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 		t.Fatalf("request push: %v", err)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
+	code, body := f.get("/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
@@ -100,7 +100,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 		}
 	}
 
-	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files")
+	code, body = f.get("/" + f.repo + "/changes/" + reqID + "/files")
 	if code != 200 {
 		t.Fatalf("request files page = %d", code)
 	}
@@ -121,7 +121,7 @@ func TestRequestPageShowsWhatWouldLand(t *testing.T) {
 	}
 	// Each file is a review of its own: the top of the list is selected by default,
 	// and any other row opens the same surface.
-	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files/readme.md")
+	code, body = f.get("/" + f.repo + "/changes/" + reqID + "/files/readme.md")
 	if code != 200 {
 		t.Fatalf("request file page = %d", code)
 	}
@@ -177,7 +177,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 		}
 	}
 
-	code, body := f.get("/r/" + f.repo + "/changes/" + reqID)
+	code, body := f.get("/" + f.repo + "/changes/" + reqID)
 	if code != 200 {
 		t.Fatalf("merged request page = %d", code)
 	}
@@ -189,7 +189,7 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 	if strings.Contains(body, "1 file(s) changed · merged into") {
 		t.Fatalf("the changes panel repeats the merged target the header already gives:\n%s", body)
 	}
-	code, body = f.get("/r/" + f.repo + "/changes/" + reqID + "/files")
+	code, body = f.get("/" + f.repo + "/changes/" + reqID + "/files")
 	if code != 200 {
 		t.Fatalf("merged request files page = %d", code)
 	}
@@ -245,14 +245,14 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 		}
 	}
 
-	code, body := f.get("/r/" + f.repo + "/changes/" + id)
+	code, body := f.get("/" + f.repo + "/changes/" + id)
 	if code != 200 {
 		t.Fatalf("request page = %d", code)
 	}
 	if !strings.Contains(body, ">feature</code>") {
 		t.Fatalf("the request page does not name the branch it came from:\n%s", body)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes")
+	_, body = f.get("/" + f.repo + "/changes")
 	if !strings.Contains(body, ">feature</code>") {
 		t.Fatalf("the request list does not name the branch it came from:\n%s", body)
 	}
@@ -291,7 +291,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	if !strings.Contains(record, "head: "+second) {
 		t.Fatalf("the request did not follow the branch to %s:\n%s", second, record)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + id)
+	_, body = f.get("/" + f.repo + "/changes/" + id)
 	if !strings.Contains(body, "/commit/"+second) {
 		t.Fatalf("the page does not show the followed tip %s:\n%s", second, body)
 	}
@@ -301,7 +301,7 @@ func TestRequestRecordsTheBranchItCameFrom(t *testing.T) {
 	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), ":refs/heads/feature"); err != nil {
 		t.Fatalf("delete branch: %s", errs)
 	}
-	_, body = f.get("/r/" + f.repo + "/changes/" + id)
+	_, body = f.get("/" + f.repo + "/changes/" + id)
 	if !strings.Contains(body, "branch deleted") || !strings.Contains(body, ">feature</code>") ||
 		!strings.Contains(body, "/commit/"+second) {
 		t.Fatalf("a deleted branch is not labelled, or its last head is gone:\n%s", body)
@@ -346,7 +346,7 @@ func TestCommitPageEscapesFileContent(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	_, body := f.get("/r/" + f.repo + "/commit/" + mustSHA(t, work))
+	_, body := f.get("/" + f.repo + "/commit/" + mustSHA(t, work))
 	if strings.Contains(body, "<script>alert(1)</script>") {
 		t.Fatalf("the diff put live markup into the page:\n%s", body)
 	}
@@ -368,7 +368,7 @@ func TestReadmeIsTheProjectOverview(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	code, body := f.get("/r/" + f.repo)
+	code, body := f.get("/" + f.repo)
 	if code != 200 {
 		t.Fatalf("overview page = %d", code)
 	}
@@ -376,25 +376,25 @@ func TestReadmeIsTheProjectOverview(t *testing.T) {
 		t.Fatalf("README was not rendered on the overview page:\n%s", body)
 	}
 	// The feed has its own tab, and the code tab still renders the README too.
-	if code, feed := f.get("/r/" + f.repo + "/activity"); code != 200 || !strings.Contains(feed, "Activity") {
+	if code, feed := f.get("/" + f.repo + "/activity"); code != 200 || !strings.Contains(feed, "Activity") {
 		t.Fatalf("repo activity page = %d", code)
 	}
-	if code, codePage := f.get("/r/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "Demo project") {
+	if code, codePage := f.get("/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "Demo project") {
 		t.Fatalf("code page = %d", code)
 	}
 	// Markdown opens as source like any other file; rendering is an explicit
 	// preview choice, not the default.
-	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md"); code != 200 ||
+	if code, body := f.get("/" + f.repo + "/blob/main/README.md"); code != 200 ||
 		!strings.Contains(body, `data-highlight="markdown"`) || strings.Contains(body, "<h1>Demo project</h1>") {
 		t.Fatalf("markdown source blob = %d:\n%s", code, body)
 	}
-	if code, body := f.get("/r/" + f.repo + "/blob/main/README.md?preview=1"); code != 200 ||
+	if code, body := f.get("/" + f.repo + "/blob/main/README.md?preview=1"); code != 200 ||
 		!strings.Contains(body, "<h1>Demo project</h1>") {
 		t.Fatalf("markdown preview blob = %d:\n%s", code, body)
 	}
 	// The blob names its language and the browser colours it, so the server sends
 	// no token spans; what matters is that it is code, not rendered markdown.
-	if code, body := f.get("/r/" + f.repo + "/blob/main/main.go"); code != 200 ||
+	if code, body := f.get("/" + f.repo + "/blob/main/main.go"); code != 200 ||
 		!strings.Contains(body, `data-highlight="go"`) || !strings.Contains(body, "package main") ||
 		strings.Contains(body, `class="token`) {
 		t.Fatalf("source blob = %d", code)
@@ -413,15 +413,15 @@ func TestReadmeIsSanitised(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	_, body := f.get("/r/" + f.repo)
+	_, body := f.get("/" + f.repo)
 	if strings.Contains(body, "<script>alert(1)</script>") {
 		t.Fatalf("rendered README executed a tag:\n%s", body)
 	}
 }
 
 // TestReadmeRelativeLinksOpenTheFileTheyName is the bug this fixes: a relative
-// link in a README resolves against the page it is rendered on, so `/r/demo` sent
-// `docs/guide.md` to `/r/demo/docs/guide.md`. It has to resolve against the
+// link in a README resolves against the page it is rendered on, so `/demo` sent
+// `docs/guide.md` to `/demo/docs/guide.md`. It has to resolve against the
 // document instead, on both surfaces that render the README, and a document in a
 // subdirectory has to resolve its own links the same way.
 func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
@@ -442,15 +442,15 @@ func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
 	}
 
 	want := []string{
-		`href="/r/demo/blob/main/docs/guide.md?preview=1"`,
-		`href="/r/demo/blob/main/LICENSE"`,
-		`href="/r/demo/blob/main/.vole/workflows/verify.yaml"`,
-		`href="/r/demo/tree/main/docs"`,
+		`href="/demo/blob/main/docs/guide.md?preview=1"`,
+		`href="/demo/blob/main/LICENSE"`,
+		`href="/demo/blob/main/.vole/workflows/verify.yaml"`,
+		`href="/demo/tree/main/docs"`,
 		`href="https://example.com/x"`,
 		`href="#demo"`,
-		`src="/r/demo/raw/main/img/shot.png"`,
+		`src="/demo/raw/main/img/shot.png"`,
 	}
-	for _, page := range []string{"/r/" + f.repo, "/r/" + f.repo + "/code"} {
+	for _, page := range []string{"/" + f.repo, "/" + f.repo + "/code"} {
 		code, body := f.get(page)
 		if code != 200 {
 			t.Fatalf("%s = %d", page, code)
@@ -463,13 +463,13 @@ func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
 	}
 
 	// A document below the root resolves against its own directory.
-	code, body := f.get("/r/" + f.repo + "/blob/main/docs/guide.md?preview=1")
+	code, body := f.get("/" + f.repo + "/blob/main/docs/guide.md?preview=1")
 	if code != 200 {
 		t.Fatalf("guide preview = %d", code)
 	}
 	for _, w := range []string{
-		`href="/r/demo/blob/main/README.md?preview=1"`,
-		`src="/r/demo/raw/main/docs/shot.png"`,
+		`href="/demo/blob/main/README.md?preview=1"`,
+		`src="/demo/raw/main/docs/shot.png"`,
 	} {
 		if !strings.Contains(body, w) {
 			t.Fatalf("guide preview does not contain %s:\n%s", w, body)
@@ -478,8 +478,8 @@ func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
 
 	// The source view shows the file's bytes, so the link stays as it was written
 	// there rather than becoming the URL the preview would use.
-	if _, body := f.get("/r/" + f.repo + "/blob/main/README.md"); !strings.Contains(body, "docs/guide.md") ||
-		strings.Contains(body, `href="/r/demo/blob/main/docs/guide.md?preview=1"`) {
+	if _, body := f.get("/" + f.repo + "/blob/main/README.md"); !strings.Contains(body, "docs/guide.md") ||
+		strings.Contains(body, `href="/demo/blob/main/docs/guide.md?preview=1"`) {
 		t.Fatalf("the source view is not the file as written:\n%s", body)
 	}
 }
@@ -516,7 +516,7 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 		t.Fatalf("merge: %v\n%s", err, errs)
 	}
 
-	code, body := f.get("/r/" + f.repo + "/changes?state=merged")
+	code, body := f.get("/" + f.repo + "/changes?state=merged")
 	if code != 200 {
 		t.Fatalf("merged list = %d", code)
 	}
@@ -538,7 +538,7 @@ func TestChangeListFiltersMergedRequests(t *testing.T) {
 
 	// Closed means closed, not "no longer open": a landing is reachable through
 	// its own filter and is not counted twice.
-	code, body = f.get("/r/" + f.repo + "/changes?state=closed")
+	code, body = f.get("/" + f.repo + "/changes?state=closed")
 	if code != 200 {
 		t.Fatalf("closed list = %d", code)
 	}

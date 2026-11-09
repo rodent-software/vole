@@ -74,7 +74,7 @@ func (w *Web) renderInstanceMarkdown(src string) template.HTML {
 // renderTreeMarkdown is renderMarkdown for a document that has a place in the
 // tree. A README is rendered from the repository overview and from the code
 // browser, so a link written as `docs/getting-started.md` would resolve under
-// `/r/<repo>` and 404; here it is resolved against the document's own directory
+// `/<repo>` and 404; here it is resolved against the document's own directory
 // and pointed at the code browser, which is the surface that serves files.
 func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
 	// #123 names an issue in a repository. An instance-level document has no
@@ -160,7 +160,7 @@ func docHref(doc treeDoc, dest string, image bool) (string, bool) {
 		target = ""
 	}
 
-	base := "/r/" + url.PathEscape(doc.Repo) + "/"
+	base := "/" + url.PathEscape(doc.Repo) + "/"
 	ref := url.PathEscape(doc.Ref)
 	switch {
 	case image:
@@ -196,11 +196,11 @@ func linkCrossReferences(repoName, src string) string {
 		out.WriteString(xrefRE.ReplaceAllStringFunc(line, func(m string) string {
 			groups := xrefRE.FindStringSubmatch(m)
 			if groups[1] != "" {
-				return "[#" + groups[1] + "](/r/" + repoName + "/issues/" + groups[1] + ")"
+				return "[#" + groups[1] + "](/" + repoName + "/issues/" + groups[1] + ")"
 			}
 			// A number is kind-agnostic: it may name an issue or a change request, and
 			// only the server can say which. One route answers both.
-			return "[#" + groups[2] + "](/r/" + repoName + "/n/" + groups[2] + ")"
+			return "[#" + groups[2] + "](/" + repoName + "/n/" + groups[2] + ")"
 		}))
 	}
 	return out.String()

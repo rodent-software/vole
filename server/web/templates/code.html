@@ -8,8 +8,8 @@
     <p class="page-sub">{{.Count}} commit(s) on <code>{{.Ref}}</code></p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/r/{{.Name}}/compare">{{icon "git-branch"}}Compare</a>
-    <a class="button secondary" href="/r/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
+    <a class="button secondary" href="/{{.Name}}/compare">{{icon "git-branch"}}Compare</a>
+    <a class="button secondary" href="/{{.Name}}/commits/{{esc .Ref}}">{{icon "history"}}History</a>
   </div>
 </div>
 
@@ -18,7 +18,7 @@
      right. */}}
 <div class="filters">
   {{if .Branches}}
-  <form method="get" action="/r/{{.Name}}/code" class="inline">
+  <form method="get" action="/{{.Name}}/code" class="inline">
     <label class="filter-field">
       <span class="filter-label">Branch</span>
       <select name="ref" data-autosubmit>
@@ -29,7 +29,7 @@
   </form>
   {{end}}
   {{if .Tags}}
-  <form method="get" action="/r/{{.Name}}/code" class="inline">
+  <form method="get" action="/{{.Name}}/code" class="inline">
     <label class="filter-field">
       <span class="filter-label">Tag</span>
       <select name="ref" data-autosubmit>
@@ -40,7 +40,7 @@
   </form>
   {{end}}
   <div class="filters-search">
-    <form method="get" action="/r/{{.Name}}/search" class="inline" role="search">
+    <form method="get" action="/{{.Name}}/search" class="inline" role="search">
       <input type="hidden" name="ref" value="{{.Ref}}">
       <input type="search" name="q" placeholder="Search code" aria-label="Search code">
       <button type="submit">{{icon "search"}}Search</button>
@@ -50,9 +50,9 @@
 
 {{range .Latest}}
 <div class="latest">
-  <a href="/r/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a>
+  <a href="/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a>
   <span class="muted">{{.Author}} · {{since .When}}</span>
-  <a class="sha" href="/r/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a>
+  <a class="sha" href="/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a>
 </div>
 {{end}}
 
@@ -93,22 +93,22 @@
 <div class="code-tabbar">
   <span class="code-tab-icon">{{if or (eq .Mode "tree") (and (eq .Mode "overview") (not .Readme))}}{{icon "folder"}}{{else if eq .Mode "blob"}}{{icon "file"}}{{else}}{{icon "book-open"}}{{end}}</span>
   <nav class="code-crumbs" aria-label="Breadcrumb">
-    <a href="/r/{{.Name}}/code?ref={{esc .Ref}}" hx-get="/r/{{.Name}}/code?ref={{esc .Ref}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{.Ref}}</a>
-    {{range $i, $c := .Crumbs}}<span class="sep">/</span>{{if eq (inc $i) (len $.Crumbs)}}<span class="current" title="{{$c.Path}}">{{$c.Name}}</span>{{else}}<a href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-get="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{$c.Name}}</a>{{end}}{{end}}
+    <a href="/{{.Name}}/code?ref={{esc .Ref}}" hx-get="/{{.Name}}/code?ref={{esc .Ref}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{.Ref}}</a>
+    {{range $i, $c := .Crumbs}}<span class="sep">/</span>{{if eq (inc $i) (len $.Crumbs)}}<span class="current" title="{{$c.Path}}">{{$c.Name}}</span>{{else}}<a href="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-get="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{$c.Name}}</a>{{end}}{{end}}
     {{if not .Crumbs}}<span class="sep">/</span><span class="current">Files</span>{{end}}
   </nav>
   <span class="code-tab-actions">
     {{if eq .Mode "blob"}}
     {{if and .IsMarkdown (not .Truncated)}}
-    <a class="{{if not .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">source</a>
-    <a class="{{if .Preview}}active{{end}}" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-get="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">preview</a>
+    <a class="{{if not .Preview}}active{{end}}" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-get="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">source</a>
+    <a class="{{if .Preview}}active{{end}}" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-get="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">preview</a>
     {{end}}
-    <a href="/r/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">history</a>
-    <a href="/r/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">blame</a>
-    <a href="/r/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">raw</a>
+    <a href="/{{.Name}}/commits/{{esc .Ref}}/{{pathurl .Path}}">history</a>
+    <a href="/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">blame</a>
+    <a href="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">raw</a>
     <span class="muted">{{bytes .Size}}</span>
     {{else if and (eq .Mode "overview") .Readme}}
-    <a href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .ReadmeName}}">source</a>
+    <a href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .ReadmeName}}">source</a>
     {{else if .Entries}}
     <span class="muted">{{len .Entries}} item(s)</span>
     {{end}}
@@ -140,15 +140,15 @@ git push -u origin {{.Ref}}</pre>
 <table>
   <tbody>
   {{if .Path}}
-  <tr><td><a class="dir parent" href="{{if .Parent}}/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/r/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-get="{{if .Parent}}/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/r/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">..</a></td></tr>
+  <tr><td><a class="dir parent" href="{{if .Parent}}/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-get="{{if .Parent}}/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl .Parent}}{{else}}/{{$.Name}}/tree/{{esc $.Ref}}{{end}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">..</a></td></tr>
   {{end}}
   {{range .Entries}}
   <tr>
     <td>
       {{if eq .Type "tree"}}
-      <a class="dir" href="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/r/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "folder"}}{{.Name}}/</a>
+      <a class="dir" href="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon "folder"}}{{.Name}}/</a>
       {{else}}
-      <a class="file {{fileclass .Name}}" href="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/r/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon (fileicon .Name)}}{{.Name}}</a>
+      <a class="file {{fileclass .Name}}" href="/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-get="/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl (pathjoin $.Path .Name)}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{icon (fileicon .Name)}}{{.Name}}</a>
       {{end}}
     </td>
   </tr>
@@ -166,7 +166,7 @@ git push -u origin {{.Ref}}</pre>
 {{if .Binary}}
 <div class="card">
   <p class="muted">Binary file · {{bytes .Size}}. It is not shown inline.</p>
-  <p><a class="button secondary" href="/r/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">Download</a></p>
+  <p><a class="button secondary" href="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">Download</a></p>
 </div>
 {{else}}
 {{if .Truncated}}<p class="muted">Showing the first 1 MiB.</p>{{end}}

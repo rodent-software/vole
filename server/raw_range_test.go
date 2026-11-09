@@ -24,7 +24,7 @@ func TestRawAnswersByteRanges(t *testing.T) {
 
 	get := func(rangeHeader string) (int, string, http.Header) {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, f.http.URL+"/r/"+f.repo+"/raw/main/data.txt", nil)
+		req, err := http.NewRequest(http.MethodGet, f.http.URL+"/"+f.repo+"/raw/main/data.txt", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

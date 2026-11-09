@@ -161,7 +161,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	if wp.Auth != nil && !wp.Auth.Enabled() {
 		log.Info("browser login disabled", "reason", wp.Auth.Disabled)
 	} else if cfg.OpenRegistration {
-		log.Info("open registration enabled", "url", cfg.BaseURL()+"/register")
+		log.Info("open registration enabled", "url", cfg.BaseURL()+"/-/register")
 	}
 
 	s := &Server{
@@ -225,7 +225,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 // forge UI does its own, inside its middleware, because the compressor has to sit
 // under the status recorder there.
 func (s *Server) Handler() http.Handler {
-	forge := s.Web.Middleware(s.mux)
+	forge := s.Web.Middleware(s.forgeHandler(s.mux))
 	if s.Pages == nil {
 		return forge
 	}

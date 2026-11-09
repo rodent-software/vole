@@ -48,7 +48,7 @@ func newProxyWith(t *testing.T, tweak func(*Config)) (*Proxy, string) {
 func TestOversizedBodyRefused(t *testing.T) {
 	t.Parallel()
 	p := newProxy(t, true)
-	req := httptest.NewRequest(http.MethodPost, "/git/demo.git/git-upload-pack",
+	req := httptest.NewRequest(http.MethodPost, "/demo.git/git-upload-pack",
 		strings.NewReader(strings.Repeat("x", maxUploadPackBody+1)))
 	req.ContentLength = maxUploadPackBody + 1
 	rec := httptest.NewRecorder()
@@ -61,7 +61,7 @@ func TestOversizedBodyRefused(t *testing.T) {
 func TestEmptyPostRefused(t *testing.T) {
 	t.Parallel()
 	p := newProxy(t, true)
-	req := httptest.NewRequest(http.MethodPost, "/git/demo.git/git-upload-pack", strings.NewReader(""))
+	req := httptest.NewRequest(http.MethodPost, "/demo.git/git-upload-pack", strings.NewReader(""))
 	req.ContentLength = 0
 	rec := httptest.NewRecorder()
 	p.ServeHTTP(rec, req)
@@ -80,17 +80,17 @@ func TestOnlyTheTwoEndpointsExist(t *testing.T) {
 		method, target string
 		code           int
 	}{
-		{http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack", http.StatusOK},
-		{http.MethodGet, "/git/demo.git/info/refs", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack&service=evil", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/git-upload-pack", http.StatusNotFound},
-		{http.MethodPost, "/git/demo.git/info/refs?service=git-upload-pack", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/git-upload-pack/../../git-receive-pack", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/../demo.git/info/refs", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/git-upload-pack/objects/info/packs", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/objects/info/packs", http.StatusNotFound},
-		{http.MethodGet, "/git/demo.git/HEAD", http.StatusNotFound},
-		{http.MethodPost, "/git/demo.git/git-receive-pack", http.StatusForbidden},
+		{http.MethodGet, "/demo.git/info/refs?service=git-upload-pack", http.StatusOK},
+		{http.MethodGet, "/demo.git/info/refs", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/info/refs?service=git-upload-pack&service=evil", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/git-upload-pack", http.StatusNotFound},
+		{http.MethodPost, "/demo.git/info/refs?service=git-upload-pack", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/git-upload-pack/../../git-receive-pack", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/../demo.git/info/refs", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/git-upload-pack/objects/info/packs", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/objects/info/packs", http.StatusNotFound},
+		{http.MethodGet, "/demo.git/HEAD", http.StatusNotFound},
+		{http.MethodPost, "/demo.git/git-receive-pack", http.StatusForbidden},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequest(c.method, c.target, nil)
@@ -114,7 +114,7 @@ func TestConcurrentClonesAreBounded(t *testing.T) {
 	p.sem <- struct{}{}
 	t.Cleanup(func() { <-p.sem })
 
-	req := httptest.NewRequest(http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack", nil)
+	req := httptest.NewRequest(http.MethodGet, "/demo.git/info/refs?service=git-upload-pack", nil)
 	rec := httptest.NewRecorder()
 	p.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -137,7 +137,7 @@ func TestPerClientClonesAreBounded(t *testing.T) {
 	p.perClient[ip] = 1
 	p.mu.Unlock()
 
-	req := httptest.NewRequest(http.MethodGet, "/git/demo.git/info/refs?service=git-upload-pack", nil)
+	req := httptest.NewRequest(http.MethodGet, "/demo.git/info/refs?service=git-upload-pack", nil)
 	rec := httptest.NewRecorder()
 	p.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -179,7 +179,7 @@ func stalledFetch(t *testing.T, dir string) (*http.Request, func()) {
 		strings.NewReader("want "+sha+" side-band-64k ofs-delta agent=git/2.0\n"),
 		pr,
 	)
-	req := httptest.NewRequest(http.MethodPost, "/git/demo.git/git-upload-pack", pipeBody{r: body, c: pr})
+	req := httptest.NewRequest(http.MethodPost, "/demo.git/git-upload-pack", pipeBody{r: body, c: pr})
 	req.ContentLength = 4096
 	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 	return req, func() { pw.Close() }

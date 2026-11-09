@@ -111,9 +111,9 @@ func (s *site) repo(t *testing.T, name, owner string, readableByAnyone bool, iss
 func (s *site) serve(t *testing.T, as *identity.Account, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /u", s.web.PeoplePage)
-	mux.HandleFunc("GET /u/{$}", s.web.PeoplePage)
-	mux.HandleFunc("GET /u/{name}", s.web.ProfilePage)
+	mux.HandleFunc("GET /-/u", s.web.PeoplePage)
+	mux.HandleFunc("GET /-/u/{$}", s.web.PeoplePage)
+	mux.HandleFunc("GET /-/u/{name}", s.web.ProfilePage)
 	r := httptest.NewRequest("GET", path, nil)
 	if as != nil {
 		r = r.WithContext(context.WithValue(r.Context(), principalKey{},
@@ -140,7 +140,7 @@ func TestProfileCountsOnlyWhatTheViewerCanRead(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 
-	anon := s.serve(t, nil, "/u/alice")
+	anon := s.serve(t, nil, "/-/u/alice")
 	if anon.Code != http.StatusOK {
 		t.Fatalf("anonymous profile = %d: %s", anon.Code, anon.Body)
 	}
@@ -160,7 +160,7 @@ func TestProfileCountsOnlyWhatTheViewerCanRead(t *testing.T) {
 		t.Fatalf("the profile does not ask crawlers to leave it alone:\n%s", body)
 	}
 
-	signed := s.serve(t, s.account(t, "alice"), "/u/alice")
+	signed := s.serve(t, s.account(t, "alice"), "/-/u/alice")
 	if signed.Code != http.StatusOK {
 		t.Fatalf("signed-in profile = %d", signed.Code)
 	}
@@ -172,7 +172,7 @@ func TestProfileCountsOnlyWhatTheViewerCanRead(t *testing.T) {
 func TestProfileOfAnUnknownNameIsNotFound(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
-	rw := s.serve(t, nil, "/u/nobody")
+	rw := s.serve(t, nil, "/-/u/nobody")
 	if rw.Code != http.StatusNotFound {
 		t.Fatalf("unknown name = %d, want 404", rw.Code)
 	}
@@ -189,7 +189,7 @@ func TestRetiredProfileStillOpens(t *testing.T) {
 	if _, err := s.ident.Retire("bob", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	rw := s.serve(t, nil, "/u/bob")
+	rw := s.serve(t, nil, "/-/u/bob")
 	if rw.Code != http.StatusOK {
 		t.Fatalf("retired profile = %d", rw.Code)
 	}
@@ -201,12 +201,12 @@ func TestRetiredProfileStillOpens(t *testing.T) {
 func TestProfileFilterLinksAndHeading(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
-	body := s.serve(t, nil, "/u/alice").Body.String()
+	body := s.serve(t, nil, "/-/u/alice").Body.String()
 	for _, want := range []string{
-		`href="/u/alice?type=issues"`,
-		`href="/u/alice?type=changes"`,
-		`href="/u/alice?type=reviews"`,
-		`href="/u/alice?type=comments"`,
+		`href="/-/u/alice?type=issues"`,
+		`href="/-/u/alice?type=changes"`,
+		`href="/-/u/alice?type=reviews"`,
+		`href="/-/u/alice?type=comments"`,
 		"Issues opened",
 		"Changes reviewed",
 	} {
@@ -216,8 +216,8 @@ func TestProfileFilterLinksAndHeading(t *testing.T) {
 	}
 	// The filtered page says which filter is on, so a bookmarked URL is not a
 	// mystery.
-	filtered := s.serve(t, nil, "/u/alice?type=reviews").Body.String()
-	if !strings.Contains(filtered, `class="chip active" href="/u/alice?type=reviews"`) {
+	filtered := s.serve(t, nil, "/-/u/alice?type=reviews").Body.String()
+	if !strings.Contains(filtered, `class="chip active" href="/-/u/alice?type=reviews"`) {
 		t.Fatalf("the reviews filter is not marked active:\n%s", filtered)
 	}
 }
@@ -226,7 +226,7 @@ func TestPeopleListsEveryAccountAndFilters(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 
-	all := s.serve(t, nil, "/u")
+	all := s.serve(t, nil, "/-/u")
 	if all.Code != http.StatusOK {
 		t.Fatalf("directory = %d: %s", all.Code, all.Body)
 	}
@@ -241,12 +241,12 @@ func TestPeopleListsEveryAccountAndFilters(t *testing.T) {
 		t.Fatal("the directory does not ask crawlers to leave it alone")
 	}
 
-	filtered := s.serve(t, nil, "/u?q=ali").Body.String()
+	filtered := s.serve(t, nil, "/-/u?q=ali").Body.String()
 	if !strings.Contains(filtered, "alice") || strings.Contains(filtered, "adam") {
 		t.Fatalf("the name filter returned the wrong people:\n%s", filtered)
 	}
 
-	empty := s.serve(t, nil, "/u?q=nobody").Body.String()
+	empty := s.serve(t, nil, "/-/u?q=nobody").Body.String()
 	if !strings.Contains(empty, "No one matches") {
 		t.Fatalf("an empty search has no empty state:\n%s", empty)
 	}
@@ -261,17 +261,17 @@ func TestRetiredAccountsAreMarkedAndFilterable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	everyone := s.serve(t, nil, "/u").Body.String()
-	if !strings.Contains(everyone, `href="/u/bob"`) || !strings.Contains(everyone, `class="state retired"`) {
+	everyone := s.serve(t, nil, "/-/u").Body.String()
+	if !strings.Contains(everyone, `href="/-/u/bob"`) || !strings.Contains(everyone, `class="state retired"`) {
 		t.Fatalf("the retired account is not marked in the table:\n%s", everyone)
 	}
 
-	active := s.serve(t, nil, "/u?status=active").Body.String()
-	if strings.Contains(active, `href="/u/bob"`) {
+	active := s.serve(t, nil, "/-/u?status=active").Body.String()
+	if strings.Contains(active, `href="/-/u/bob"`) {
 		t.Fatalf("the active filter kept a retired account:\n%s", active)
 	}
-	retired := s.serve(t, nil, "/u?status=retired").Body.String()
-	if !strings.Contains(retired, `href="/u/bob"`) || strings.Contains(retired, `href="/u/alice"`) {
+	retired := s.serve(t, nil, "/-/u?status=retired").Body.String()
+	if !strings.Contains(retired, `href="/-/u/bob"`) || strings.Contains(retired, `href="/-/u/alice"`) {
 		t.Fatalf("the retired filter returned the wrong accounts:\n%s", retired)
 	}
 }
@@ -284,10 +284,10 @@ func TestDirectorySortsByItsHeaders(t *testing.T) {
 
 	// Default is the name, A to Z. alice opened the fixture's issues; adam and bob
 	// have none, so a count order is a different question.
-	body := s.serve(t, nil, "/u").Body.String()
-	adam := strings.Index(body, `href="/u/adam"`)
-	alice := strings.Index(body, `href="/u/alice"`)
-	bob := strings.Index(body, `href="/u/bob"`)
+	body := s.serve(t, nil, "/-/u").Body.String()
+	adam := strings.Index(body, `href="/-/u/adam"`)
+	alice := strings.Index(body, `href="/-/u/alice"`)
+	bob := strings.Index(body, `href="/-/u/bob"`)
 	if adam < 0 || alice < 0 || bob < 0 || !(adam < alice && alice < bob) {
 		t.Fatalf("the default order is not A to Z: adam=%d alice=%d bob=%d", adam, alice, bob)
 	}
@@ -299,8 +299,8 @@ func TestDirectorySortsByItsHeaders(t *testing.T) {
 		t.Fatalf("the Issues header does not ask for the largest first:\n%s", body)
 	}
 
-	ordered := s.serve(t, nil, "/u?sort=issues&dir=desc").Body.String()
-	if strings.Index(ordered, `href="/u/alice"`) > strings.Index(ordered, `href="/u/adam"`) {
+	ordered := s.serve(t, nil, "/-/u?sort=issues&dir=desc").Body.String()
+	if strings.Index(ordered, `href="/-/u/alice"`) > strings.Index(ordered, `href="/-/u/adam"`) {
 		t.Fatalf("the issues order does not put the only author first:\n%s", ordered)
 	}
 	if !strings.Contains(ordered, `aria-sort="descending"`) {
@@ -422,22 +422,22 @@ func TestParseProfileFilter(t *testing.T) {
 
 func TestProfileAndPeopleURLsKeepTheFilter(t *testing.T) {
 	t.Parallel()
-	if got := profileURL("alice", "")(1); got != "/u/alice" {
+	if got := profileURL("alice", "")(1); got != "/-/u/alice" {
 		t.Fatalf("first page = %q", got)
 	}
 	// A filtered page keeps the filter the reader chose, in the page's spelling.
-	if got := profileURL("alice", "reviews")(2); got != "/u/alice?page=2&type=reviews" {
+	if got := profileURL("alice", "reviews")(2); got != "/-/u/alice?page=2&type=reviews" {
 		t.Fatalf("filtered page = %q", got)
 	}
 	// The default directory URL stays short.
-	if got := peopleURL("", "", peopleSort{key: sortName}, 1); got != "/u" {
+	if got := peopleURL("", "", peopleSort{key: sortName}, 1); got != "/-/u" {
 		t.Fatalf("directory first page = %q", got)
 	}
-	if got := peopleURL("ali", "", peopleSort{key: sortName}, 2); got != "/u?page=2&q=ali" {
+	if got := peopleURL("ali", "", peopleSort{key: sortName}, 2); got != "/-/u?page=2&q=ali" {
 		t.Fatalf("searched page = %q", got)
 	}
 	// The search, the status and the order all survive a page link.
-	if got := peopleURL("a", "active", peopleSort{key: sortReviews, desc: true}, 2); got != "/u?dir=desc&page=2&q=a&sort=reviews&status=active" {
+	if got := peopleURL("a", "active", peopleSort{key: sortReviews, desc: true}, 2); got != "/-/u?dir=desc&page=2&q=a&sort=reviews&status=active" {
 		t.Fatalf("filtered and sorted page = %q", got)
 	}
 }
@@ -451,7 +451,7 @@ func TestUserRefLinksOnlyAccounts(t *testing.T) {
 	w := s.web
 
 	known := w.userRef("alice")
-	if !known.Known || known.Href != "/u/alice" || known.Name != "alice" {
+	if !known.Known || known.Href != "/-/u/alice" || known.Name != "alice" {
 		t.Fatalf("known account = %+v", known)
 	}
 	unknown := w.userRef("someone-who-never-registered")
@@ -474,15 +474,15 @@ func TestDirectoryPaginates(t *testing.T) {
 		}
 	}
 
-	first := s.serve(t, nil, "/u").Body.String()
+	first := s.serve(t, nil, "/-/u").Body.String()
 	if got := strings.Count(first, `class="people-name"`); got != peoplePage {
 		t.Fatalf("first page shows %d rows, want %d", got, peoplePage)
 	}
-	if !strings.Contains(first, `href="/u?page=2"`) {
+	if !strings.Contains(first, `href="/-/u?page=2"`) {
 		t.Fatalf("the first page has no link to the second:\n%s", first)
 	}
 
-	second := s.serve(t, nil, "/u?sort=joined&dir=desc&page=2").Body.String()
+	second := s.serve(t, nil, "/-/u?sort=joined&dir=desc&page=2").Body.String()
 	want := 3 + peoplePage + 5 - peoplePage // the fixture's accounts plus the extra ones
 	if got := strings.Count(second, `class="people-name"`); got != want {
 		t.Fatalf("second page shows %d rows, want %d", got, want)

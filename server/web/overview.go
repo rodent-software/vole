@@ -355,7 +355,7 @@ func (w *Web) readmeAt(m *repo.Meta, ref, commit string) (template.HTML, string)
 			// Name the file and the size: a README block that is silently absent
 			// looks like a bug in the forge rather than a decision about the file.
 			note := template.HTML(fmt.Sprintf(
-				`<p class="muted">%s is %s, past the %s this page renders. <a href="/r/%s/blob/%s/%s">View the source</a>.</p>`,
+				`<p class="muted">%s is %s, past the %s this page renders. <a href="/%s/blob/%s/%s">View the source</a>.</p>`,
 				template.HTMLEscapeString(name), format.Bytes(size), format.Bytes(maxReadmeBytes),
 				template.HTMLEscapeString(m.Name), template.HTMLEscapeString(ref),
 				template.HTMLEscapeString(name)))

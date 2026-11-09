@@ -42,7 +42,7 @@ jobs:
 		pushed.JobName != "Unit tests" || pushed.JobDescription != "Runs the test suite." {
 		t.Fatalf("pinned display metadata = %+v", pushed)
 	}
-	code, body := f.get("/r/" + f.repo + "/runs/" + pushed.ID)
+	code, body := f.get("/" + f.repo + "/runs/" + pushed.ID)
 	if code != 200 {
 		t.Fatalf("pushed run page = %d", code)
 	}
@@ -51,11 +51,11 @@ jobs:
 			t.Fatalf("run page does not show %q:\n%s", want, body)
 		}
 	}
-	workflowURL := "/r/" + f.repo + "/blob/" + pushed.SHA + "/.vole/workflows/ci.yaml"
+	workflowURL := "/" + f.repo + "/blob/" + pushed.SHA + "/.vole/workflows/ci.yaml"
 	if !strings.Contains(body, `href="`+workflowURL+`"`) {
 		t.Fatalf("run page does not link the workflow definition at %s:\n%s", workflowURL, body)
 	}
-	if code, _ := f.get("/r/" + f.repo + "/workflows"); code != http.StatusNotFound {
+	if code, _ := f.get("/" + f.repo + "/workflows"); code != http.StatusNotFound {
 		t.Fatalf("the removed workflows page = %d, want 404", code)
 	}
 
@@ -79,7 +79,7 @@ jobs:
 	enqueue("01M5R8XR12EZ5WYJDM0F1928D1", runs.StatusQueued)
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Cancel queued run") || strings.Contains(body, ">Rerun<") {
 		t.Fatalf("queued run actions = %d:\n%s", resp.StatusCode, body)
 	}
@@ -87,7 +87,7 @@ jobs:
 		t.Fatalf("queued run page does not show its services:\n%s", body)
 	}
 
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/cancel", cookie,
+	resp, _ = f.browserPost(t, "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/cancel", cookie,
 		url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 303 {
 		t.Fatalf("cancel = %d", resp.StatusCode)
@@ -96,16 +96,16 @@ jobs:
 	if err != nil || run.Status != runs.StatusCanceled {
 		t.Fatalf("canceled run = %+v, %v", run, err)
 	}
-	if resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Rerun") {
+	if resp, body := f.browserGet(t, "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Rerun") {
 		t.Fatalf("canceled run page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/rerun", cookie,
+	resp, _ = f.browserPost(t, "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1/rerun", cookie,
 		url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 303 {
 		t.Fatalf("rerun = %d", resp.StatusCode)
 	}
-	if resp.Header.Get("Location") != "/r/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1" {
+	if resp.Header.Get("Location") != "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1" {
 		t.Fatalf("rerun location = %q", resp.Header.Get("Location"))
 	}
 	next, err := f.srv.Runs.Get("01M5R8XR12EZ5WYJDM0F1928D1")
@@ -117,12 +117,12 @@ jobs:
 		t.Fatalf("rerun labels = %v, %v", labels, err)
 	}
 
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+next.ID+"/rerun", cookie,
+	resp, _ = f.browserPost(t, "/"+f.repo+"/runs/"+next.ID+"/rerun", cookie,
 		url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 400 {
 		t.Fatalf("rerun queued = %d, want 400", resp.StatusCode)
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+next.ID+"/cancel", cookie, url.Values{})
+	resp, _ = f.browserPost(t, "/"+f.repo+"/runs/"+next.ID+"/cancel", cookie, url.Values{})
 	if resp.StatusCode != 403 {
 		t.Fatalf("cancel without CSRF = %d, want 403", resp.StatusCode)
 	}
@@ -156,12 +156,12 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/runs/"+id, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Stop running run") {
 		t.Fatalf("running run page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/runs/"+id+"/cancel", cookie,
+	resp, _ = f.browserPost(t, "/"+f.repo+"/runs/"+id+"/cancel", cookie,
 		url.Values{"csrf": {sess.CSRF}})
 	if resp.StatusCode != 303 {
 		t.Fatalf("stop running run = %d", resp.StatusCode)
@@ -175,7 +175,7 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 	}
 
 	// The page says the stop is on its way, and does not offer the button again.
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/runs/"+id, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Stopping") ||
 		!strings.Contains(body, f.ownerID) || strings.Contains(body, "Stop running run") {
 		t.Fatalf("page while stopping = %d:\n%s", resp.StatusCode, body)
@@ -186,7 +186,7 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 	if ok, err := f.srv.Runs.Finish(id, f.ownerID, 1, now.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("finish = %t, %v", ok, err)
 	}
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/runs/"+id, cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/runs/"+id, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "canceled") ||
 		!strings.Contains(body, "Stopped while running") || !strings.Contains(body, f.ownerID) {
 		t.Fatalf("page after the stop = %d:\n%s", resp.StatusCode, body)

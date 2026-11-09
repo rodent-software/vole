@@ -30,8 +30,8 @@ func TestHomeIsALandingPage(t *testing.T) {
 	for _, want := range []string{
 		`class="hero"`, "<h1>Acme Forge</h1>",
 		`readme-card`, `class="md readme-body"`, "What this forge is for.",
-		"Repositories", `class="repo-card"`, `href="/r/demo"`,
-		"Latest", `href="/activity"`,
+		"Repositories", `class="repo-card"`, `href="/demo"`,
+		"Latest", `href="/-/activity"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing %q:\n%s", want, body)
@@ -80,7 +80,7 @@ func TestHomePutsNewRepositoryInTheHero(t *testing.T) {
 	_, body := f.browserGet(t, "/", cookie)
 
 	hero := strings.Index(body, `class="hero"`)
-	button := strings.Index(body, `href="/repos/new"`)
+	button := strings.Index(body, `href="/-/repos/new"`)
 	grid := strings.Index(body, `class="home-grid"`)
 	if hero < 0 || button < 0 || grid < 0 || hero > button || button > grid {
 		t.Fatalf("the New repository action is not in the page header (hero=%d button=%d grid=%d):\n%s", hero, button, grid, body)
@@ -94,14 +94,14 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 
 	_, body := f.get("/")
 	for _, want := range []string{
-		`class="topbar"`, `class="topnav"`, `href="/activity"`,
-		`class="topsearch"`, `class="topsearch-box"`, `href="/login"`,
+		`class="topbar"`, `class="topnav"`, `href="/-/activity"`,
+		`class="topsearch"`, `class="topsearch-box"`, `href="/-/login"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{`class="rail"`, `src="/static/nav.js"`, `>Projects</a>`, `>Repositories</a>`, `href="/runners"`, `href="/admin"`} {
+	for _, unwanted := range []string{`class="rail"`, `src="/-/static/nav.js"`, `>Projects</a>`, `>Repositories</a>`, `href="/-/runners"`, `href="/-/admin"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("home still has %q:\n%s", unwanted, body)
 		}
@@ -109,12 +109,12 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 
 	_, cookie := f.browserSession(t, f.ownerID)
 	_, body = f.browserGet(t, "/", cookie)
-	for _, want := range []string{`class="account-menu"`, `class="account-pop"`, `href="/account"`, `action="/logout"`} {
+	for _, want := range []string{`class="account-menu"`, `class="account-pop"`, `href="/-/account"`, `action="/-/logout"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("signed-in top bar is missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `href="/admin"`) {
+	if strings.Contains(body, `href="/-/admin"`) {
 		t.Fatalf("non-admin sees the Status link:\n%s", body)
 	}
 
@@ -122,7 +122,7 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, body = f.browserGet(t, "/", cookie)
-	if !strings.Contains(body, `href="/admin"`) {
+	if !strings.Contains(body, `href="/-/admin"`) {
 		t.Fatalf("instance admin does not see the Status link:\n%s", body)
 	}
 }
@@ -133,7 +133,7 @@ func TestHomeSearchShowsProjectCards(t *testing.T) {
 	f.publish(f.repo)
 
 	_, body := f.get("/?q=demo")
-	for _, want := range []string{"Results", `class="repo-card"`, `href="/r/demo"`, "clear search"} {
+	for _, want := range []string{"Results", `class="repo-card"`, `href="/demo"`, "clear search"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("search results are missing %q:\n%s", want, body)
 		}
@@ -194,26 +194,26 @@ func TestInstanceActivityListsOnlyVisibleRepositories(t *testing.T) {
 		t.Fatalf("private issue: %v\n%s", err, errs)
 	}
 
-	code, body := f.get("/activity")
+	code, body := f.get("/-/activity")
 	if code != 200 {
 		t.Fatalf("activity = %d", code)
 	}
-	for _, want := range []string{`href="/r/demo"`, "public-issue-marker", "v1.0.0", "released"} {
+	for _, want := range []string{`href="/demo"`, "public-issue-marker", "v1.0.0", "released"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("activity feed is missing %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{"private-issue-marker", `href="/r/secret"`, "public-commit", "private-commit", "committed"} {
+	for _, unwanted := range []string{"private-issue-marker", `href="/secret"`, "public-commit", "private-commit", "committed"} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("activity feed contains %q:\n%s", unwanted, body)
 		}
 	}
 
-	_, body = f.get("/activity?kind=issues")
+	_, body = f.get("/-/activity?kind=issues")
 	if !strings.Contains(body, "public-issue-marker") || strings.Contains(body, "v1.0.0") {
 		t.Fatalf("issue filter is wrong:\n%s", body)
 	}
-	_, body = f.get("/activity?kind=releases")
+	_, body = f.get("/-/activity?kind=releases")
 	if !strings.Contains(body, "v1.0.0") || strings.Contains(body, "public-issue-marker") {
 		t.Fatalf("release filter is wrong:\n%s", body)
 	}
@@ -244,7 +244,7 @@ func TestFirstRunOnboardingIsAnInstanceAdminPage(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("home = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/repos/new"`} {
+	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/-/repos/new"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("first-run page is missing %q:\n%s", want, body)
 		}

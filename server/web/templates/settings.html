@@ -17,7 +17,7 @@
   <nav class="tabs" aria-label="Settings">
     {{$tab := .Tab}}
     {{range .Tabs}}
-    <a class="{{if eq .Key $tab}}active{{end}}" href="/r/{{$.Name}}/settings{{if ne .Key "general"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+    <a class="{{if eq .Key $tab}}active{{end}}" href="/{{$.Name}}/settings{{if ne .Key "general"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
     {{end}}
   </nav>
 </div>
@@ -27,7 +27,7 @@
 {{if .Saved}}<div class="flash good">Settings saved.</div>{{end}}
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
 {{if .RepoAdmin}}
-<form method="post" action="/r/{{.Name}}/settings" class="form-block">
+<form method="post" action="/{{.Name}}/settings" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     <label>Description
@@ -61,7 +61,7 @@
 {{if .Saved}}<div class="flash good">Access rules saved.</div>{{end}}
 {{if .Added}}<div class="flash good">Account added.</div>{{end}}
 
-<form method="post" action="/r/{{$.Name}}/settings/access" class="form-block">
+<form method="post" action="/{{$.Name}}/settings/access" class="form-block">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card">
     {{template "role-picker" (rolePicker "default" .Default "Default role" "read or higher makes the repository public." "repo" false)}}
@@ -110,7 +110,7 @@
 
 {{if .AddAccounts}}
 <h2>Add account</h2>
-<form method="post" action="/r/{{$.Name}}/settings/access/add" class="form-block">
+<form method="post" action="/{{$.Name}}/settings/access/add" class="form-block">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card">
     <label>Account
@@ -151,7 +151,7 @@
       <td class="muted">{{who .UpdatedBy}} · {{since .Updated.Unix}}</td>
       <td class="muted">{{if .LastRead.IsZero}}never{{else}}{{since .LastRead.Unix}}{{end}}</td>
       <td>
-        <form class="inline" method="post" action="/r/{{$.Name}}/settings/secrets/delete">
+        <form class="inline" method="post" action="/{{$.Name}}/settings/secrets/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="secret_name" value="{{.Name}}">
           <button type="submit" class="danger">Delete</button>
@@ -166,7 +166,7 @@
 <div class="empty-state"><p>No secrets yet.</p></div>
 {{end}}
 
-<form method="post" action="/r/{{.Name}}/settings/secrets" class="form-block">
+<form method="post" action="/{{.Name}}/settings/secrets" class="form-block">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card">
     <label>Name
@@ -187,7 +187,7 @@
 {{if .RepoAdmin}}
 <div id="danger">
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
-<form method="post" action="/r/{{.Name}}/settings/rename" class="form-block danger-form">
+<form method="post" action="/{{.Name}}/settings/rename" class="form-block danger-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card danger-zone">
     <h3>Rename repository</h3>
@@ -200,7 +200,7 @@
   <div class="form-actions"><button type="submit" class="danger">{{icon "sliders-horizontal"}}Rename repository</button></div>
 </form>
 
-<form method="post" action="/r/{{.Name}}/settings/delete" class="form-block danger-form">
+<form method="post" action="/{{.Name}}/settings/delete" class="form-block danger-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card danger-zone">
     <h3>Delete repository</h3>

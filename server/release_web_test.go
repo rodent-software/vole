@@ -16,7 +16,7 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/r/"+f.repo+"/releases/new", cookie)
+	resp, body := f.browserGet(t, "/"+f.repo+"/releases/new", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "New release") {
 		t.Fatalf("new release page = %d:\n%s", resp.StatusCode, body)
 	}
@@ -24,8 +24,8 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 		"csrf": {sess.CSRF}, "tag": {"v1.0.0"}, "target": {"main"},
 		"notes": {"## v1.0.0\n\nFirst release.\n"},
 	}
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/releases", cookie, form)
-	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/r/"+f.repo+"/releases/v1.0.0" {
+	resp, _ = f.browserPost(t, "/"+f.repo+"/releases", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/"+f.repo+"/releases/v1.0.0" {
 		t.Fatalf("create release = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	m, err := f.srv.Repos.Open(f.repo)
@@ -39,17 +39,17 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	if !tag.Annotated || !strings.Contains(tag.Message, "First release.") || tag.Tagger != "keenan" {
 		t.Fatalf("created tag = %+v", tag)
 	}
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/releases/v1.0.0", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "First release") || !strings.Contains(body, "Edit notes") {
 		t.Fatalf("release page = %d:\n%s", resp.StatusCode, body)
 	}
 
-	resp, body = f.browserGet(t, "/r/"+f.repo+"/releases/edit?tag=v1.0.0", cookie)
+	resp, body = f.browserGet(t, "/"+f.repo+"/releases/edit?tag=v1.0.0", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "First release") {
 		t.Fatalf("edit release page = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("notes", "## v1.0.0\n\nRevised notes.\n")
-	resp, _ = f.browserPost(t, "/r/"+f.repo+"/releases/edit", cookie, form)
+	resp, _ = f.browserPost(t, "/"+f.repo+"/releases/edit", cookie, form)
 	if resp.StatusCode != 303 {
 		t.Fatalf("edit release = %d", resp.StatusCode)
 	}
@@ -63,16 +63,16 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 
 	form.Set("tag", "v1.0.0")
 	form.Set("notes", "duplicate")
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "already exists") {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "already exists") {
 		t.Fatalf("duplicate release = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("tag", "bad tag")
-	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 {
+	if resp, _ := f.browserPost(t, "/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 {
 		t.Fatalf("invalid tag = %d, want 400", resp.StatusCode)
 	}
 	form.Set("tag", "v1.1.0")
 	form.Set("notes", "  ")
-	if resp, body := f.browserPost(t, "/r/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "needs notes") {
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "needs notes") {
 		t.Fatalf("empty notes = %d:\n%s", resp.StatusCode, body)
 	}
 
@@ -80,12 +80,12 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	if err := m.Git().UpdateRef("refs/tags/light", commit); err != nil {
 		t.Fatal(err)
 	}
-	if resp, body := f.browserGet(t, "/r/"+f.repo+"/releases/edit?tag=light", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Lightweight tags have no notes") {
+	if resp, body := f.browserGet(t, "/"+f.repo+"/releases/edit?tag=light", cookie); resp.StatusCode != 200 || !strings.Contains(body, "Lightweight tags have no notes") {
 		t.Fatalf("lightweight edit page = %d:\n%s", resp.StatusCode, body)
 	}
 	form.Set("tag", "light")
 	form.Set("notes", "cannot")
-	if resp, _ := f.browserPost(t, "/r/"+f.repo+"/releases/edit", cookie, form); resp.StatusCode != 400 {
+	if resp, _ := f.browserPost(t, "/"+f.repo+"/releases/edit", cookie, form); resp.StatusCode != 400 {
 		t.Fatalf("lightweight edit = %d, want 400", resp.StatusCode)
 	}
 }

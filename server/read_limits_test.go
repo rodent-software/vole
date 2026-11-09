@@ -34,7 +34,7 @@ func TestLargeBlobIsBounded(t *testing.T) {
 
 	// The inline view is a preview: the first MiB, and the file's real size stated
 	// rather than the size of the preview.
-	code, page := f.get("/r/" + f.repo + "/blob/main/big.txt")
+	code, page := f.get("/" + f.repo + "/blob/main/big.txt")
 	if code != http.StatusOK {
 		t.Fatalf("blob page = %d", code)
 	}
@@ -52,7 +52,7 @@ func TestLargeBlobIsBounded(t *testing.T) {
 
 	// The raw download carries all of it, streamed, with a length the client can
 	// trust before the first byte arrives.
-	resp, err := http.Get(f.http.URL + "/r/" + f.repo + "/raw/main/big.txt")
+	resp, err := http.Get(f.http.URL + "/" + f.repo + "/raw/main/big.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestLargeBlobIsBounded(t *testing.T) {
 
 	// A README past the cap is named and measured instead of rendered: silently
 	// dropping it would look like a bug in the forge.
-	code, overview := f.get("/r/" + f.repo)
+	code, overview := f.get("/" + f.repo)
 	if code != http.StatusOK {
 		t.Fatalf("overview = %d", code)
 	}
@@ -85,7 +85,7 @@ func TestLargeBlobIsBounded(t *testing.T) {
 	}
 
 	// Small files are unaffected.
-	if code, body := f.get("/r/" + f.repo + "/blob/main/small.txt"); code != http.StatusOK || !strings.Contains(body, "small") {
+	if code, body := f.get("/" + f.repo + "/blob/main/small.txt"); code != http.StatusOK || !strings.Contains(body, "small") {
 		t.Fatalf("small blob = %d", code)
 	}
 }

@@ -156,7 +156,7 @@ func searchKindLabel(kind string) string {
 // searchResultURL is the page a result names, with the comment fragment when the
 // result is a comment.
 func searchResultURL(repoName string, res index.SearchResult) string {
-	base := "/r/" + repoName
+	base := "/" + repoName
 	switch res.Kind {
 	case index.KindIssue:
 		return base + "/issues/" + res.ID

@@ -8,9 +8,9 @@
     <p class="page-sub">History on <code>{{.Ref}}</code> · {{len .Commits}} commit(s)</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/r/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
-    {{if .IsBlob}}<a class="button secondary" href="/r/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">{{icon "git-commit-horizontal"}}Blame</a>{{end}}
-    <a class="button secondary" href="/r/{{.Name}}/code?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
+    <a class="button secondary" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>
+    {{if .IsBlob}}<a class="button secondary" href="/{{.Name}}/blame/{{esc .Ref}}/{{pathurl .Path}}">{{icon "git-commit-horizontal"}}Blame</a>{{end}}
+    <a class="button secondary" href="/{{.Name}}/code?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
   </div>
 </div>
 

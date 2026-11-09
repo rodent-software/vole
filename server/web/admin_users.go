@@ -54,7 +54,7 @@ func (w *Web) adminInviteView(r *http.Request, acct *identity.Account, inv *iden
 	// The token is in the fragment, so it is not sent to the server, not written to
 	// an access log in front of it, and not carried in a Referer when the page
 	// links anywhere.
-	link := "/invite#" + inv.Token
+	link := "/-/invite#" + inv.Token
 	if base := w.Cfg.BaseURL(); base != "" {
 		link = base + link
 	}
@@ -86,7 +86,7 @@ func (w *Web) AdminUsersPage(rw http.ResponseWriter, r *http.Request) {
 	if _, ok := w.requireInstanceAdmin(rw, r); !ok {
 		return
 	}
-	http.Redirect(rw, r, "/admin?tab=accounts", http.StatusMovedPermanently)
+	http.Redirect(rw, r, "/-/admin?tab=accounts", http.StatusMovedPermanently)
 }
 
 func (w *Web) CreateAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -133,7 +133,7 @@ func (w *Web) CreateAdminBot(rw http.ResponseWriter, r *http.Request) {
 		w.renderAdminTab(rw, r, "accounts", err.Error(), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) AdminUserPage(rw http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func (w *Web) SetAdminUserRole(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -178,7 +178,7 @@ func (w *Web) RetireAdminUser(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/admin?tab=accounts", http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/admin?tab=accounts", http.StatusSeeOther)
 }
 
 func (w *Web) InviteAdminUser(rw http.ResponseWriter, r *http.Request) {
@@ -208,7 +208,7 @@ func (w *Web) RevokeAdminUserSessions(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot revoke sessions: "+err.Error())
 		return
 	}
-	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
 }
 
 func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
@@ -225,5 +225,5 @@ func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(rw, r, "/users/"+acct.Name, http.StatusSeeOther)
+	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
 }

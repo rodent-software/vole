@@ -346,9 +346,9 @@ func instanceActivityURL(kind string) func(int) string {
 			v.Set("page", strconv.Itoa(n))
 		}
 		if q := v.Encode(); q != "" {
-			return "/activity?" + q
+			return "/-/activity?" + q
 		}
-		return "/activity"
+		return "/-/activity"
 	}
 }
 
