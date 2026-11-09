@@ -1,6 +1,6 @@
 ---
 title: "Let people rename and remove their own passkeys"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7d7718fac3edfc9b8e27d1e55721a6f9ca9106af
@@ -8,6 +8,10 @@ head_ref: passkey-manage
 closes:
   - 01M6SASJYFVH6Z3P6BXTEMA83F
 created: 2026-11-09T19:27:12Z
+merged_base: 11ee410e11b693ed42473319c218123b3c9281db
+merged_head: 4b8c9e1d14fae7eea56d609b1a1f0d354260fe1e
+merged_by: keenan
+merged_at: 2026-11-09T19:33:30Z
 ---
 Closes #215. The Account page listed and added passkeys and could do nothing else: a
 lost or shared device, or a label typo, needed an instance admin and the CLI. Both are

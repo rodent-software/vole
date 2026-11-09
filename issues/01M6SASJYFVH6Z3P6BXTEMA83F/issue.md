@@ -1,6 +1,6 @@
 ---
 title: "P2: Let people remove and rename their passkeys from Account"
-state: open
+state: closed
 author: keenan
 created: 2026-11-06T21:03:51Z
 labels:
