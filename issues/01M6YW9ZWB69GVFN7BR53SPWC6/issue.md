@@ -59,5 +59,5 @@ where `newuidmap` is setuid rather than file-capability based.
 A clean Ubuntu 24.04 (and Debian 13) machine, following only the documented steps, leases a
 job and runs it to completion with no manual unit edit.
 
-Related: #238 and #239 are the next two failures in the same setup; a machine needs all
+Related: #239 and #241 are the next two failures in the same setup; a machine needs all
 three fixed before it finishes a job.
