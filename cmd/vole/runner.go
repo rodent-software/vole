@@ -14,133 +14,85 @@ import (
 	"rodent.software/vole/client"
 )
 
-func runnerUsage() string {
-	return `usage: vole runner --remote ssh://git@host[:port] [--once] [--jobs n] [--dir path]
-                     [--repos name]... [--label name]...
-                     [--container-runtime docker|podman|nerdctl]
-                     [--container-network none|bridge] [--container-pull missing|always|never]
-                     [--container-user uid:gid] [--container-userns mode]
-                     [--container-memory size] [--container-cpus n] [--container-pids n]
-                     [--cache-size size] [--git-cache-size size] [--no-cache]
-                     [--known-hosts path | --insecure-host-key]
-
-Leases CI jobs from a Vole instance and runs them. Authentication is the SSH key
-you would push with, so there is no token to configure. A runner may only run jobs
-for repositories whose runner allowlist its account is on (admins are implicit):
-running a job executes that repository's code, which is a bigger power than
-writing to it.
-
-Every finished attempt commits a record to the repository's metadata branch,
-together with the artifacts the build published, in one push: the runner is the
-party that did the work, so the runner is the party that states the result. The
-push authenticates with the same key, and pre-receive checks the allowlist.
-
-  --once   run one job, then exit (useful for a container that is scheduled per job)
-  --jobs   how many jobs to run at once (default 1). Each job gets a session of its
-           own, and the container limits below apply to each one, so a machine
-           running n jobs needs room for n of them. With --once, every job started
-           this way is finished before the runner exits.
-  --dir    where to keep checkouts (default: os.UserCacheDir()/vole-runner)
-  --repos  only take jobs for these repositories (repeatable). It narrows what the
-           account's runner allowlist grants; it can never add to it. Without it a
-           runner takes any repository it is allowed to run.
-  --label  what this machine is, e.g. linux or arm64 (repeatable). A workflow asks
-           for a machine with runs-on, and a job is only given to a runner carrying
-           every label it asks for. Without labels a runner only takes jobs that ask
-           for nothing, which is what every job did before runs-on existed.
-
-Host key:
-  A runner executes repository code, so the instance it trusts is a security
-  boundary. The SSH host key is verified against your known_hosts, and an unknown
-  or changed host is refused. Populate the file with:
-      ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts
-
-  --known-hosts       a known_hosts file to check against instead of the default
-  --insecure-host-key turn verification off. For tests and throwaway instances
-                      only: it accepts any host that answers.
-
-Container execution:
-  A runner always needs an OCI runtime. Each job names its image in the workflow,
-  and the runner starts one container per job and removes it afterward. The runner's
-  key and trusted checkout stay outside the container. The image must have /bin/sh
-  and a POSIX sleep, because Vole runs shell steps and keeps the container alive
-  between them. A workflow image-file definition is built locally before the job
-  starts and cached by definition digest; the image build uses the runtime's own
-  network, not --container-network.
-
-  --container-runtime  docker (default), podman, or nerdctl.
-  The runtime is checked at startup rather than on the first job: the runner runs
-  "<runtime> info" once and refuses to serve when that fails, because a binary on
-  PATH is not a runtime that can create a container. The error is the runtime's own
-  last line, so an unwritable run root or a missing OCI runtime reads as what it is
-  instead of as a repository whose build failed. vole workflow run checks the same
-  way before a local run.
-  --container-network  none (default) or bridge: what this machine can give a job.
-           A job's own network: decides what it gets, so a bridge runner can still
-           run a job that asks for none, and a job that asks for bridge waits for a
-           runner that can provide one. The image is expected to contain its
-           dependencies.
-  --container-pull     missing (default), always, or never.
-  --container-user     uid:gid the steps run as (default: this user).
-  --container-userns   user namespace mode passed to the runtime. Defaults to
-           keep-id for rootless Podman so the job tree is writable by this user.
-  --container-memory, --container-cpus, --container-pids
-           resource limits passed to the runtime. --container-pids defaults to 2048
-           and cannot be removed: a job that can fork without a bound is a fork bomb
-           away from taking the machine.
-  --container-tmpfs  size of the job's /tmp (default 1G). It is a tmpfs, so it is
-           memory: an unsized one lets a build fill the machine's RAM without writing
-           to the workspace. Raise it for a build that writes large temporary files.
-
-Job cache:
-  Each job gets a writable directory at /cache, kept under --dir/cache and reused
-  by later jobs of the same repository and image. The runner mounts it and sets no
-  variables: a job opts in by pointing its own at /cache, in the image's env: (for
-  example GOCACHE=/cache/go-build) or in the step. Namespaces are per repository,
-  and contributor branches get their own, so one branch cannot seed another's
-  cache.
-
-  --cache-size  cap for the cache (default 5G). Whole namespaces are evicted,
-           least recently written first, so a cache is never left half-deleted.
-  --no-cache    mount the same directory but empty it after every job.
-
-Saved checkouts:
-  The first job for a repository clones it once into --dir and keeps that clone, so
-  a later job clones from disk and only commits it does not have cross the network.
-  The clone is never mounted into a job: the workflow's checkout is a copy with its
-  own .git, so a hook or a changed config dies with the job.
-
-  --git-cache-size  cap for the saved checkouts (default 10G). A checkout that is
-           most of the cap is repacked first, which drops history no branch or tag
-           can reach any more and costs nothing to re-download; when the cap is
-           still reached, the least recently used repository's checkout is deleted
-           and its next job downloads it again. 0 keeps every saved checkout.
-  --disk-reserve  free space to keep under --dir (default 2G, 0 disables). A job
-           that takes the filesystem below it is stopped while it runs. A job tree is
-           a host directory the runtime cannot quota, and a build that fills the disk
-           takes the runner out of service for every repository it serves.`
+var runnerGroup = &group{
+	Name:    "runner",
+	Summary: "lease jobs from an instance and run them in containers",
+	Flags: []flagSpec{
+		{long: "remote", short: "r", arg: "<url>", desc: "the instance to lease jobs from, as ssh://git@host:port"},
+		{long: "dir", arg: "<path>", desc: "where checkouts and the cache live (default: the user cache directory, under vole-runner)"},
+		{long: "repos", arg: "<name>", desc: "only take jobs for this repository; repeatable, and it cannot grant access"},
+		{long: "label", arg: "<name>", desc: "a label this machine carries, such as linux or arm64; repeatable"},
+		{long: "once", boolean: true, desc: "run one job, then exit"},
+		{long: "jobs", arg: "<n>", desc: "how many jobs to run at once (default 1)"},
+		{long: "container-runtime", arg: "<name>", desc: "docker (default), podman, or nerdctl"},
+		{long: "container-network", arg: "<mode>", desc: "none (default) or bridge: the most this machine offers a job"},
+		{long: "container-pull", arg: "<mode>", desc: "missing (default), always, or never"},
+		{long: "container-user", arg: "<uid:gid>", desc: "the user the steps run as (default: this user)"},
+		{long: "container-userns", arg: "<mode>", desc: "user namespace mode; defaults to keep-id for rootless Podman"},
+		{long: "container-memory", arg: "<size>", desc: "memory limit per job (the runtime's default is the whole machine)"},
+		{long: "container-cpus", arg: "<n>", desc: "CPU limit per job"},
+		{long: "container-pids", arg: "<n>", desc: "process limit per job (default 2048, and it cannot be removed)"},
+		{long: "container-tmpfs", arg: "<size>", desc: "size of the job's /tmp, which is a tmpfs and therefore memory (default 1G)"},
+		{long: "disk-reserve", arg: "<size>", desc: "free space kept under --dir (default 2G; 0 disables the check)"},
+		{long: "cache-size", arg: "<size>", desc: "cap for the job cache (default 5G)"},
+		{long: "git-cache-size", arg: "<size>", desc: "cap for the saved checkouts (default 10G; 0 keeps every one)"},
+		{long: "no-cache", boolean: true, desc: "mount the cache but empty it after every job"},
+		{long: "known-hosts", arg: "<path>", desc: "a known_hosts file to verify the instance against"},
+		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
+	},
+	Subs: []subcommand{{
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "no-cache", "known-hosts", "insecure-host-key"},
+	}},
+	Notes: []string{
+		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
+			"key you would push with, so there is no token to configure. A runner may only\n" +
+			"run jobs for repositories whose runner allowlist its account is on (admins are\n" +
+			"implicit): running a job executes that repository's code, which is a bigger\n" +
+			"power than writing to it.",
+		"Every finished attempt commits a record to the repository's metadata branch,\n" +
+			"together with the artifacts the build published, in one push: the runner is the\n" +
+			"party that did the work, so the runner is the party that states the result. The\n" +
+			"push authenticates with the same key, and pre-receive checks the allowlist.",
+		"Host key. A runner executes repository code, so the instance it trusts is a\n" +
+			"security boundary. The SSH host key is verified against your known_hosts, and an\n" +
+			"unknown or changed host is refused. Populate the file with\n" +
+			"`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.",
+		"Container execution. A runner always needs an OCI runtime. Each job names its\n" +
+			"image in the workflow, and the runner starts one container per job and removes\n" +
+			"it afterward; the runner's key and trusted checkout stay outside the container.\n" +
+			"The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and\n" +
+			"keeps the container alive between them. A workflow image-file definition is\n" +
+			"built locally before the job starts and cached by definition digest; the build\n" +
+			"uses the runtime's own network, not --container-network. The runtime is checked\n" +
+			"at startup with `<runtime> info`, and the runner refuses to serve when that\n" +
+			"fails.",
+		"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
+			"and reused by later jobs of the same repository and image. The runner mounts it\n" +
+			"and sets no variables: a job opts in by pointing its own at /cache, in the\n" +
+			"image's env: (for example GOCACHE=/cache/go-build) or in the step. Namespaces\n" +
+			"are per repository, and contributor branches get their own, so one branch\n" +
+			"cannot seed another's cache.",
+		"Saved checkouts. The first job for a repository clones it once into --dir and\n" +
+			"keeps that clone, so a later job clones from disk and only commits it does not\n" +
+			"have cross the network. The clone is never mounted into a job: the workflow's\n" +
+			"checkout is a copy with its own .git, so a hook or a changed config dies with\n" +
+			"the job.",
+	},
+	See: []seeAlso{{"CI runners", "deploy/runner.md"}, {"Runners", "runner.md"}},
 }
 
 func cmdRunner(args []string) error {
-	f, err := parseFlags(args, flagSpec{long: "remote", short: "r"}, flagSpec{long: "dir"},
-		flagSpec{long: "repos"}, flagSpec{long: "label"},
-		flagSpec{long: "container-runtime"},
-		flagSpec{long: "container-network"}, flagSpec{long: "container-pull"},
-		flagSpec{long: "container-user"}, flagSpec{long: "container-userns"},
-		flagSpec{long: "container-memory"},
-		flagSpec{long: "container-cpus"}, flagSpec{long: "container-pids"},
-		flagSpec{long: "container-tmpfs"}, flagSpec{long: "disk-reserve"},
-		flagSpec{long: "cache-size"}, flagSpec{long: "git-cache-size"},
-		flagSpec{long: "no-cache", boolean: true},
-		flagSpec{long: "once", boolean: true},
-		flagSpec{long: "jobs"},
-		flagSpec{long: "known-hosts"}, flagSpec{long: "insecure-host-key", boolean: true})
+	f, err := parseFlags(args, runnerGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, runnerUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(runnerGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole runner"); err != nil {
+		return err
 	}
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])

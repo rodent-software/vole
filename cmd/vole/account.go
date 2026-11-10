@@ -12,24 +12,45 @@ import (
 	"rodent.software/vole/forge/identity"
 )
 
-// accountUsage is the help for the account command group. The admin namespace prints
-// the shortest useful summary in adminUsage; this is what `-h` expands.
-const accountUsage = `usage: vole admin account <command> [options] [args]
-
-  create [--key <file|->] [--role <role>] [--bot] <name>
-  invite <name>
-  role <name> <none|read|contribute|maintain|admin>
-  credentials <name>
-  rm-credential <name> <credential-id>
-  sessions <name>
-  revoke-sessions [--all | <name>]
-  add-key --key <file|-> <name>
-  rm-key <name> <fingerprint>
-  retire <name>
-  grant-admin|revoke-admin <name>
-  show <name>
-  list
-  backup <path>`
+// accountGroup is the account command table. The admin namespace prints the
+// shortest useful summary in adminGroup; this is what `-h` expands.
+var accountGroup = &group{
+	Name:    "account",
+	Parent:  "admin",
+	Summary: "accounts, their keys, passkeys, and sessions",
+	Flags: []flagSpec{
+		configFlag(),
+		{long: "key", short: "k", arg: "<file|->", desc: "the public key to use; - reads standard input"},
+		{long: "role", arg: "<role>", desc: "instance-wide role: none, read, contribute, maintain, or admin"},
+		{long: "bot", boolean: true, desc: "an automation account: no browser sign-in, and a key is required"},
+		{long: "all", boolean: true, desc: "revoke every account's sessions, not just one account's"},
+	},
+	Subs: []subcommand{
+		{Name: "create", Synopsis: "admin account create [--key <file|->] [--role <role>] [--bot] <name>", Flags: []string{"config", "key", "role", "bot"}},
+		{Name: "invite", Synopsis: "admin account invite <name>", Flags: []string{"config"}, Notes: []string{"Prints a fresh one-time enrollment link for an existing account, which is how a passkey gets registered. Keep the link private: it is the one thing that grants browser access."}},
+		{Name: "role", Synopsis: "admin account role <name> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
+		{Name: "credentials", Synopsis: "admin account credentials <name>", Flags: []string{"config"}, Notes: []string{"Lists the account's passkeys and when each was last used. A credential id is what `rm-credential` takes."}},
+		{Name: "rm-credential", Synopsis: "admin account rm-credential <name> <credential-id>", Flags: []string{"config"}, Notes: []string{"Revokes one passkey. Any prefix of the credential id is enough."}},
+		{Name: "sessions", Synopsis: "admin account sessions <name>", Flags: []string{"config"}},
+		{Name: "revoke-sessions", Synopsis: "admin account revoke-sessions [--all | <name>]", Flags: []string{"config", "all"}},
+		{Name: "add-key", Synopsis: "admin account add-key --key <file|-> <name>", Flags: []string{"config", "key"}},
+		{Name: "rm-key", Synopsis: "admin account rm-key <name> <fingerprint>", Flags: []string{"config"}},
+		{Name: "retire|rm|delete", Synopsis: "admin account retire <name>", Flags: []string{"config"}, Notes: []string{"Retiring is the closest thing to deleting an account: its keys stop working within five seconds, and the name is never reissued. `rm` and `delete` are accepted for the same command."}},
+		{Name: "grant-admin|revoke-admin", Synopsis: "admin account grant-admin <name>", Flags: []string{"config"}},
+		{Name: "show", Synopsis: "admin account show <name>", Flags: []string{"config"}},
+		{Name: "list", Synopsis: "admin account list", Flags: []string{"config"}},
+		{Name: "backup", Synopsis: "admin account backup <path>", Flags: []string{"config"}, Notes: []string{"Writes the account database to <path> on the host, so it is local-only. The copy holds accounts, keys and passkeys; session and invite tokens are hashed, and VACUUM INTO keeps it consistent while the instance runs."}},
+		{Name: "rename|display", Synopsis: "admin account rename <name>", Flags: []string{"config"}, Notes: []string{"Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued."}},
+	},
+	Notes: []string{
+		"Omitting `--key` creates a browser-only account and prints a one-time enrollment\n" +
+			"link. `--bot` creates an automation account instead: it has no browser sign-in\n" +
+			"and cannot be an instance admin, so it must be created with a key. `--role`\n" +
+			"sets the account's instance-wide role; it applies to public repositories, while\n" +
+			"`admin` applies to every repository. `account role` changes it later.",
+	},
+	See: []seeAlso{{"Accounts and access", "accounts-and-access.md"}},
+}
 
 const accountUsageCreate = "usage: vole admin account create [--key <file|->] [--role <none|read|contribute|maintain|admin>] [--bot] <name>"
 
@@ -67,17 +88,15 @@ func cmdAccount(args []string) error {
 		return err
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, accountUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(accountGroup))
 		return usageErr{msg: "no account subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, accountUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(accountGroup))
 		return nil
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(),
-		flagSpec{long: "key", short: "k"}, flagSpec{long: "all", boolean: true},
-		flagSpec{long: "role"}, flagSpec{long: "bot", boolean: true})
+	f, err := parseFlags(args[1:], accountGroup.Flags...)
 	if err != nil {
 		return err
 	}
@@ -87,39 +106,14 @@ func cmdAccount(args []string) error {
 		f.cfgPath = cfgPath
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, accountUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(accountGroup))
 		return nil
 	}
-	accountFlags := map[string][]string{
-		"create":          {"config", "key", "role", "bot"},
-		"invite":          {"config"},
-		"role":            {"config"},
-		"credentials":     {"config"},
-		"rm-credential":   {"config"},
-		"sessions":        {"config"},
-		"revoke-sessions": {"config", "all"},
-		"add-key":         {"config", "key"},
-		"rm-key":          {"config"},
-		// Accepted only to explain the change: names used to be renameable and
-		// now they are not, so an old script gets an answer rather than a parse
-		// error.
-		"rename":       {"config"},
-		"display":      {"config"},
-		"retire":       {"config"},
-		"rm":           {"config"},
-		"delete":       {"config"},
-		"grant-admin":  {"config"},
-		"revoke-admin": {"config"},
-		"show":         {"config"},
-		"list":         {"config"},
-		"backup":       {"config"},
-	}
-	names, ok := accountFlags[sub]
-	if !ok {
-		fmt.Fprintln(os.Stderr, accountUsage)
+	if !hasSubcommand("admin account", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(accountGroup))
 		return usagef("unknown account subcommand %q", sub)
 	}
-	if err := f.checkAllowed("vole admin account "+sub, names...); err != nil {
+	if err := f.checkAllowed("vole admin account " + sub); err != nil {
 		return err
 	}
 	st, err := forge.OpenPath(f.cfgPath)
@@ -418,6 +412,6 @@ func cmdAccount(args []string) error {
 		}
 		return nil
 	}
-	fmt.Fprintln(os.Stderr, accountUsage)
+	fmt.Fprint(os.Stderr, renderHelpText(accountGroup))
 	return usagef("unknown account subcommand %q", sub)
 }

@@ -11,20 +11,35 @@ import (
 
 // ---------- init ----------
 
-const initUsage = `usage: vole admin init [--dir <path> | --config <path>]
-
---dir creates an instance in <path>: the config at <path>/vole.toml, the data
-beside it. --config prepares the instance an existing config names, which is how
-a package ships /etc/vole/vole.toml and lets init create the database and
-repository tree it points at. Give one or the other, not both.`
+var initGroup = &group{
+	Name:    "init",
+	Parent:  "admin",
+	Summary: "create an instance: a config file and a directory of state",
+	Flags: []flagSpec{
+		{long: "dir", short: "d", arg: "<path>", desc: "create the instance here: <path>/vole.toml and the data beside it"},
+		{long: "config", arg: "<path>", desc: "prepare the instance an existing config names"},
+	},
+	Subs: []subcommand{{
+		Synopsis: "admin init [--dir <path> | --config <path>]",
+		Flags:    []string{"dir", "config"},
+		Notes: []string{
+			"`--dir` creates an instance in <path>: the config at <path>/vole.toml, the\n" +
+				"data beside it. `--config` prepares the instance an existing config names,\n" +
+				"which is how a package ships /etc/vole/vole.toml and lets init create the\n" +
+				"database and repository tree it points at. Give one or the other, not both.\n" +
+				"It is local-only: it is not available over --remote.",
+		},
+	}},
+	See: []seeAlso{{"Quickstart", "getting-started.md"}, {"Packages", "packaging.md"}},
+}
 
 func cmdInit(args []string) error {
-	f, err := parseFlags(args, flagSpec{long: "dir", short: "d"}, flagSpec{long: "config"})
+	f, err := parseFlags(args, initGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, initUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(initGroup))
 		return nil
 	}
 	if len(f.rest) > 0 {

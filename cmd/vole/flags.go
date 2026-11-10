@@ -20,8 +20,14 @@ import (
 // surprises people: `-title` looks like `-t -i -t -l -e` to anything that thinks
 // like getopt.
 type flagSpec struct {
-	long    string
-	short   string
+	long  string
+	short string
+	// arg names the value in help and in the reference, such as "<path>". A
+	// boolean flag has no argument and takes no value.
+	arg string
+	// desc is the one line shown beside the flag in `vole <group> -h` and in
+	// the generated reference. A flag without one fails TestFlagsDocumented.
+	desc    string
 	boolean bool
 }
 
@@ -173,10 +179,14 @@ func (f *flags) given(name string) bool { _, ok := f.vals[name]; return ok }
 // checkAllowed rejects options that the chosen subcommand does not take. Git
 // gives each subcommand its own option table; sharing one table across a group
 // would make `vole issue close --title x` look accepted while doing nothing.
-func (f *flags) checkAllowed(command string, names ...string) error {
-	allowed := make(map[string]bool, len(names))
-	for _, name := range names {
-		allowed[name] = true
+//
+// The table is the help table, not a second list beside it: a flag the parser
+// accepts but the documentation does not name is a refusal here, so the two
+// cannot drift apart.
+func (f *flags) checkAllowed(command string) error {
+	allowed, ok := documentedFlags(command)
+	if !ok {
+		return fmt.Errorf("no help entry for %q: every command that accepts flags needs one", command)
 	}
 	var extra []string
 	for name := range f.vals {
@@ -197,4 +207,11 @@ func (f *flags) checkAllowed(command string, names ...string) error {
 }
 
 // common specs shared by the commands that read vole.toml.
-func configFlag() flagSpec { return flagSpec{long: "config", short: "c"} }
+func configFlag() flagSpec {
+	return flagSpec{
+		long:  "config",
+		short: "c",
+		arg:   "<path>",
+		desc:  "the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml",
+	}
+}

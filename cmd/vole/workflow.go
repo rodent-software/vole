@@ -9,44 +9,50 @@ import (
 	"rodent.software/vole/client"
 )
 
-func workflowUsage() string {
-	return `usage: vole workflow <command>
-
-  check   [--dir <path>]                validate .vole/workflows in a working tree
-  list    [--dir <path>]                show what each workflow runs on
-  run     [--dir <path>] [<workflow>...]  run workflows locally, without a server
-  dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
-                                           queue a manual run on the instance
-          [--job <id>]...                 only jobs with this id
-          [--container-runtime <name>]    docker (default), podman, or nerdctl
-          [--container-network <mode>]    bridge (default here): what this run can give a
-                                          job whose workflow asks for a network
-          [--container-pull <mode>]       missing (default), always, or never
-          [--container-user <uid:gid>]    user to run as
-          [--container-userns <mode>]     user namespace mode, e.g. keep-id
-          [--cache-size <size>]           cap for the reused job cache (default 5G)
-          [--no-cache]                    run with an empty cache
-
-A local run executes the steps in the image the workflow names, bound to this
-working tree, and stops at the first failure. That makes it the run CI performs,
-not a rehearsal on whatever this machine has installed, so it needs a container
-runtime. It still ignores trigger filters and runs-on, publishes no artifacts, and
-deploys no site.
-
-Each job gets a cache at /cache, kept under the user cache directory and reused by
-later runs of the same repository and image. As on a runner, nothing is cached
-until the image's env: (or the step) points a tool at /cache; --no-cache mounts it
-and empties it after every job.
-
-The same validator runs in pre-receive, so a file that passes check will not be
-rejected at push time for its contents.`
+var workflowGroup = &group{
+	Name:    "workflow",
+	Summary: "validate workflow files, run them locally, and queue a manual run",
+	Flags: []flagSpec{
+		configFlag(),
+		{long: "dir", short: "C", arg: "<path>", desc: "the working tree to read .vole/workflows from (default the current directory)"},
+		{long: "remote", arg: "<name|url>", desc: "the remote naming the instance"},
+		{long: "workflow", arg: "<path>", desc: "the workflow file to queue"},
+		{long: "ref", arg: "<branch>", desc: "the branch to run it on; default the default branch"},
+		{long: "input", arg: "<k=v>", desc: "a declared input; repeatable"},
+		{long: "job", short: "j", arg: "<id>", desc: "only jobs with this id; repeatable"},
+		{long: "container-runtime", arg: "<name>", desc: "docker (default), podman, or nerdctl"},
+		{long: "container-network", arg: "<mode>", desc: "none, or bridge (the default for a local run)"},
+		{long: "container-pull", arg: "<mode>", desc: "missing (default), always, or never"},
+		{long: "container-user", arg: "<uid:gid>", desc: "the user steps run as"},
+		{long: "container-userns", arg: "<mode>", desc: "user namespace mode, such as keep-id"},
+		{long: "cache-size", arg: "<size>", desc: "cap for the reused job cache (default 5G)"},
+		{long: "no-cache", boolean: true, desc: "run with an empty cache"},
+	},
+	Subs: []subcommand{
+		{Name: "check", Synopsis: "workflow check [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
+		{Name: "list", Synopsis: "workflow list [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
+		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's container against this checkout, and it stops at the first failure."}},
+		{Name: "dispatch", Synopsis: "workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...", Flags: []string{"config", "dir", "remote", "workflow", "ref", "input"}, Notes: []string{"Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch."}},
+	},
+	Notes: []string{
+		"A local run executes the steps in the image the workflow names, bound to this\n" +
+			"working tree, and stops at the first failure. That makes it the run CI performs,\n" +
+			"not a rehearsal on whatever this machine has installed, so it needs a container\n" +
+			"runtime. It ignores trigger filters and runs-on, publishes no artifacts, and\n" +
+			"deploys no site.",
+		"Each job gets a cache at /cache, kept under the user cache directory and reused\n" +
+			"by later runs of the same repository and image. As on a runner, nothing is\n" +
+			"cached until the image's env: (or the step) points a tool at /cache; --no-cache\n" +
+			"mounts it and empties it after every job.",
+	},
+	See: []seeAlso{{"Workflows", "workflows.md"}, {"Workflow reference", "reference/workflow-reference.md"}},
 }
 
 // cmdWorkflow validates and runs workflow files locally. Validation is the same
 // code the hook runs, so the two cannot disagree about what a valid workflow is.
 func cmdWorkflow(args []string) error {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(os.Stdout, workflowUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(workflowGroup))
 		return nil
 	}
 	sub := "check"
@@ -55,41 +61,23 @@ func cmdWorkflow(args []string) error {
 		args = args[1:]
 	}
 	if sub == "help" {
-		fmt.Fprintln(os.Stdout, workflowUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(workflowGroup))
 		return nil
 	}
-	if sub != "check" && sub != "list" && sub != "run" && sub != "dispatch" {
-		fmt.Fprintln(os.Stderr, workflowUsage())
+	if !hasSubcommand("workflow", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(workflowGroup))
 		return usagef("unknown workflow subcommand %q", sub)
 	}
-	specs := []flagSpec{configFlag(), {long: "dir", short: "C"}}
-	if sub == "dispatch" {
-		specs = append(specs,
-			flagSpec{long: "remote"},
-			flagSpec{long: "workflow"},
-			flagSpec{long: "ref"},
-			flagSpec{long: "input"},
-		)
-	}
-	if sub == "run" {
-		specs = append(specs,
-			flagSpec{long: "job", short: "j"},
-			flagSpec{long: "container-runtime"},
-			flagSpec{long: "container-network"},
-			flagSpec{long: "container-pull"},
-			flagSpec{long: "container-user"},
-			flagSpec{long: "container-userns"},
-			flagSpec{long: "cache-size"},
-			flagSpec{long: "no-cache", boolean: true},
-		)
-	}
-	f, err := parseFlags(args, specs...)
+	f, err := parseFlags(args, workflowGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, workflowUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(workflowGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole workflow " + sub); err != nil {
+		return err
 	}
 	if sub == "check" || sub == "list" || sub == "dispatch" {
 		if len(f.rest) > 0 {

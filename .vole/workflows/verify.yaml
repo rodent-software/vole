@@ -76,6 +76,15 @@ jobs:
         timeout: 5m
       - name: markdown links
         run: python3 scripts/check-links.py
+      # docs/cli.md is generated from the command table in cmd/vole, so a stale
+      # page means the help and the reference disagree. Regenerate it here and
+      # fail on any difference rather than trusting whoever edited the CLI.
+      - name: cli reference
+        run: |
+          set -eu
+          go run -tags libsqlite3,sqlite_fts5 ./cmd/vole help --markdown > "${TMPDIR:-/tmp}/cli.md"
+          diff -u docs/cli.md "${TMPDIR:-/tmp}/cli.md"
+        timeout: 10m
       - name: test
         run: go test -race -count=1 ./...
         timeout: 30m

@@ -18,70 +18,57 @@ import (
 	"rodent.software/vole/client"
 )
 
-func secretUsage() string {
-	return `usage: vole secret list <repository> [--remote <name|url>]
-   or: vole secret get <repository> <name> [--remote <name|url>]
-   or: vole secret set <repository> <name> [--from-file <path>] [--remote <name|url>]
-   or: vole secret rm <repository> <name> [--remote <name|url>]
-
-A secret is a value this repository keeps out of its code: a deploy key, a
-registry token, a staging password. It is stored encrypted on the instance, and
-its name is upper-case letters, digits and ` + "`_`" + `, so it can be read as an
-environment variable.
-
-` + "`set`" + ` takes the value from stdin, or from --from-file; --from-file - reads
-stdin. One trailing newline is removed from a piped value, so
-` + "`echo token | vole secret set …`" + ` stores the token.
-
-` + "`get`" + ` writes the value and nothing else, so it can be redirected to a file.
-` + "`list`" + ` shows names, versions and read times; it never shows a value.
-
-These commands run against the instance the remote points at (default: origin).
-Reading and writing both need the maintainer role in that repository.`
+var secretGroup = &group{
+	Name:    "secret",
+	Summary: "repository secrets, stored encrypted on the instance",
+	Flags: []flagSpec{
+		{long: "remote", arg: "<name|url>", desc: "the remote naming the instance (default origin)"},
+		{long: "from-file", short: "F", arg: "<path|->", desc: "read the value from a file; - reads standard input"},
+	},
+	Subs: []subcommand{
+		{Name: "list", Synopsis: "secret list <repository> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Shows names, versions and read times. It never shows a value."}},
+		{Name: "get", Synopsis: "secret get <repository> <name> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Writes the value and nothing else, so it can be redirected to a file."}},
+		{Name: "set", Synopsis: "secret set <repository> <name> [--from-file <path>] [--remote <name|url>]", Flags: []string{"remote", "from-file"}, Notes: []string{"Takes the value from standard input, or from --from-file; --from-file - reads standard input. One trailing newline is removed from a piped value, so `echo token | vole secret set …` stores the token. The value never comes from an argument, which would be visible to every process on the host and would land in shell history."}},
+		{Name: "rm", Synopsis: "secret rm <repository> <name> [--remote <name|url>]", Flags: []string{"remote"}},
+	},
+	Notes: []string{
+		"A secret is a value this repository keeps out of its code: a deploy key, a\n" +
+			"registry token, a staging password. It is stored encrypted on the instance, and\n" +
+			"its name is upper-case letters, digits and `_`, so it can be read as an\n" +
+			"environment variable.",
+		"These commands run against the instance the remote points at (default: origin).\n" +
+			"Reading and writing both need the maintainer role in that repository, and every\n" +
+			"read and change is recorded in `data/audit.log`.",
+		"A value is limited to 128 KiB, the most one environment variable can carry. The\n" +
+			"same values appear on the repository's Settings tab, which is write-only.",
+	},
+	See: []seeAlso{{"Workflows § Secrets", "workflows.md#secrets"}},
 }
 
 func cmdSecret(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, secretUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(secretGroup))
 		return usageErr{msg: "no secret subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, secretUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(secretGroup))
 		return nil
 	}
 	sub := args[0]
-	specs := []flagSpec{
-		{long: "remote"},
-		{long: "from-file", short: "F"},
-	}
-	f, err := parseFlags(args[1:], specs...)
+	f, err := parseFlags(args[1:], secretGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, secretUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(secretGroup))
 		return nil
 	}
-	switch sub {
-	case "list":
-		if err := f.checkAllowed("vole secret list", "remote"); err != nil {
-			return err
-		}
-	case "get":
-		if err := f.checkAllowed("vole secret get", "remote"); err != nil {
-			return err
-		}
-	case "set":
-		if err := f.checkAllowed("vole secret set", "remote", "from-file"); err != nil {
-			return err
-		}
-	case "rm":
-		if err := f.checkAllowed("vole secret rm", "remote"); err != nil {
-			return err
-		}
-	default:
-		fmt.Fprint(os.Stderr, secretUsage()+"\n")
+	if !hasSubcommand("secret", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(secretGroup))
 		return usagef("unknown secret subcommand %q", sub)
+	}
+	if err := f.checkAllowed("vole secret " + sub); err != nil {
+		return err
 	}
 
 	remote := f.one("remote")
@@ -96,7 +83,7 @@ func cmdSecret(args []string) error {
 		return nil
 	case sub != "list" && len(rest) == 2:
 	default:
-		fmt.Fprint(os.Stderr, secretUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(secretGroup))
 		if sub == "list" {
 			return usageErr{msg: "list takes a repository"}
 		}

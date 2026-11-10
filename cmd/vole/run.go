@@ -10,31 +10,35 @@ import (
 	"rodent.software/vole/internal/format"
 )
 
-func runUsage() string {
-	return `usage: vole run <command>
-
-  list   [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>]
-         [--format <fmt>] [--remote <name|url>]
-                        list this repository's runs, newest first
-  show   <id> [--remote <name|url>]
-                        show one run: status, steps, logs and artifacts
-  logs   <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
-                        write one attempt's log, or one step's range, to stdout
-  cancel <id> [--remote <name|url>]
-                        cancel a queued run, or ask a running one to stop
-  rerun  <id> [--remote <name|url>]
-                        queue a finished run again with the same pinned job
-
-The id is the 26-character one in the run page URL. ` + "`list`" + ` narrows by the
-status, branch or commit prefix a failure gives you; ` + "`--format`" + ` understands
-%(id), %(shortid), %(status), %(workflow), %(job), %(branch), %(sha), %(trigger),
-%(trigger_title), %(exit), %(attempts), %(log) and %(created).
-
-` + "`logs`" + ` defaults to the attempt the run is on, or its newest logged attempt
-once it has finished, and writes the bytes the runner wrote. ` + "`--step`" + ` narrows
-that to one step's output. A queued run is canceled outright; a running one is asked
-to stop, and its runner stops at the next heartbeat. Only a finished run can be
-rerun, and only a maintainer or instance admin may cancel or rerun.`
+var runGroup = &group{
+	Name:    "run",
+	Summary: "list runs, read a log, cancel one, or queue it again",
+	Flags: []flagSpec{
+		{long: "remote", arg: "<name|url>", desc: "the remote naming the instance (default origin)"},
+		{long: "state", arg: "<state>", desc: "queued, running, success, failed, canceled, error, or all"},
+		{long: "branch", arg: "<branch>", desc: "only runs on this branch"},
+		{long: "commit", arg: "<sha>", desc: "only runs for this commit id or prefix"},
+		{long: "limit", arg: "<n>", desc: "how many runs to show (default 20)"},
+		{long: "format", arg: "<fmt>", desc: "a template such as '%(id) %(status)'"},
+		{long: "attempt", arg: "<n>", desc: "which attempt's log; default is the current or newest one"},
+		{long: "step", arg: "<n>", desc: "only this step's range of the log"},
+	},
+	Subs: []subcommand{
+		{Name: "list", Synopsis: "run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]", Flags: []string{"remote", "state", "branch", "commit", "limit", "format"}, Notes: []string{"`--format` understands `%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`, `%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`."}},
+		{Name: "show", Synopsis: "run show <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, and whether the result counts as a check."}},
+		{Name: "logs", Synopsis: "run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]", Flags: []string{"remote", "attempt", "step"}, Notes: []string{"Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished."}},
+		{Name: "cancel", Synopsis: "run cancel <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"A queued run is canceled outright; a running one is asked to stop, and its runner stops at the next heartbeat. Only a maintainer or instance admin may cancel, and `data/audit.log` records the account, the repository and the run."}},
+		{Name: "rerun", Synopsis: "run rerun <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Queues a finished run again with the same pinned job. Only a maintainer or instance admin may rerun, and the audit log records it."}},
+	},
+	Notes: []string{
+		"The id is the 26-character one in the run page URL. `run list` narrows by\n" +
+			"status, branch, or a commit id or prefix. The queue lives on the instance, so\n" +
+			"every subcommand reads it over the key you push with, and any account that may\n" +
+			"read the repository may use them.",
+		"`vole change show` lists the head's runs, and the combined result's runs when\n" +
+			"there is one, so a reviewer can copy a failing id without opening the browser.",
+	},
+	See: []seeAlso{{"Workflows", "workflows.md"}, {"Runners", "runner.md"}},
 }
 
 // cmdRun is the CLI half of the run page. The queue and its logs live on the
@@ -43,30 +47,20 @@ rerun, and only a maintainer or instance admin may cancel or rerun.`
 // the two that change the queue.
 func cmdRun(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, runUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(runGroup))
 		return usageErr{msg: "no run subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, runUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(runGroup))
 		return nil
 	}
 	sub := args[0]
-	specs := []flagSpec{
-		{long: "remote"},
-		{long: "state"},
-		{long: "branch"},
-		{long: "commit"},
-		{long: "limit"},
-		{long: "format"},
-		{long: "attempt"},
-		{long: "step"},
-	}
-	f, err := parseFlags(args[1:], specs...)
+	f, err := parseFlags(args[1:], runGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, runUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(runGroup))
 		return nil
 	}
 	switch sub {
@@ -79,13 +73,13 @@ func cmdRun(args []string) error {
 	case "cancel", "rerun":
 		return runAction(sub, f)
 	default:
-		fmt.Fprint(os.Stderr, runUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(runGroup))
 		return usagef("unknown run subcommand %q", sub)
 	}
 }
 
 func runList(f *flags) error {
-	if err := f.checkAllowed("vole run list", "remote", "state", "branch", "commit", "limit", "format"); err != nil {
+	if err := f.checkAllowed("vole run list"); err != nil {
 		return err
 	}
 	if len(f.rest) != 0 {
@@ -130,7 +124,7 @@ func runList(f *flags) error {
 }
 
 func runShow(f *flags) error {
-	if err := f.checkAllowed("vole run show", "remote"); err != nil {
+	if err := f.checkAllowed("vole run show"); err != nil {
 		return err
 	}
 	if len(f.rest) != 1 {
@@ -145,7 +139,7 @@ func runShow(f *flags) error {
 }
 
 func runLogs(f *flags) error {
-	if err := f.checkAllowed("vole run logs", "remote", "attempt", "step"); err != nil {
+	if err := f.checkAllowed("vole run logs"); err != nil {
 		return err
 	}
 	if len(f.rest) != 1 {
@@ -163,7 +157,7 @@ func runLogs(f *flags) error {
 }
 
 func runAction(sub string, f *flags) error {
-	if err := f.checkAllowed("vole run "+sub, "remote"); err != nil {
+	if err := f.checkAllowed("vole run " + sub); err != nil {
 		return err
 	}
 	if len(f.rest) != 1 {

@@ -14,26 +14,33 @@ import (
 	"rodent.software/vole/client"
 )
 
-func whoamiUsage() string {
-	return `usage: vole whoami [--remote <name>] [--role]
-
-Asks the instance which account the SSH key you push with belongs to. That
-mapping exists only on the instance; git config holds a name somebody typed.
-
-With --role, prints the effective role that account holds on the repository
-named by the remote, instead of the account name.
-
-  --remote   the remote naming the instance (name or ssh:// URL); default origin
-  --role     print the effective role on this repository`
+var whoamiGroup = &group{
+	Name:    "whoami",
+	Summary: "ask the instance which account your key belongs to",
+	Flags: []flagSpec{
+		{long: "remote", arg: "<name>", desc: "the remote naming the instance (name or ssh:// URL); default origin"},
+		{long: "role", boolean: true, desc: "print the effective role on this repository instead of the name"},
+	},
+	Subs: []subcommand{{
+		Synopsis: "whoami [--remote <name>] [--role]",
+		Flags:    []string{"remote", "role"},
+		Notes: []string{
+			"Asks the instance which account the SSH key you push with belongs to. That\n" +
+				"mapping exists only on the instance; git config holds a name somebody typed.",
+			"With --role, prints the effective role that account holds on the repository\n" +
+				"named by the remote, instead of the account name.",
+		},
+	}},
+	See: []seeAlso{{"Accounts and access", "accounts-and-access.md#remote-administration"}},
 }
 
 func cmdWhoami(args []string) error {
-	f, err := parseFlags(args, flagSpec{long: "remote"}, flagSpec{long: "role", boolean: true})
+	f, err := parseFlags(args, whoamiGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, whoamiUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(whoamiGroup))
 		return nil
 	}
 	if len(f.rest) > 0 {

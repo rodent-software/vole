@@ -12,82 +12,71 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-func issueUsage() string {
-	return `usage: vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...
-   or: vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
-   or: vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
-   or: vole issue rm-comment <id> <comment-id>
-   or: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]...
-                         [-a <account>]... [--unassign <account>]...
-   or: vole issue assign <id> <account>...
-   or: vole issue unassign <id> <account>...
-   or: vole issue close <id>
-   or: vole issue reopen <id>
-   or: vole issue list [--state <state>] [-l <label>]... [--assignee <account>]... [--format <fmt>]
-   or: vole issue show <id>
-
-Multiple -l, -a and --assignee options are allowed. --format understands
-%(number), %(id), %(shortid), %(state), %(author), %(title), %(labels),
-%(assignees) and %(created). A comment id takes a prefix. An issue id takes a
-prefix or the #42 number: numbers are one sequence shared with change
-requests, oldest first. Deleting a comment leaves the text in git; only its
-author (or an admin, audited) can edit or delete it.`
+var issueGroup = &group{
+	Name:    "issue",
+	Summary: "file, comment on, edit, and close issues",
+	Flags: []flagSpec{
+		{long: "title", short: "t", arg: "<title>", desc: "the issue title"},
+		{long: "message", short: "m", arg: "<text>", desc: "the body text; an alternative to -F"},
+		{long: "file", short: "F", arg: "<file|->", desc: "read the body from a file; - reads standard input"},
+		{long: "reply-to", arg: "<comment-id>", desc: "the comment this one replies to"},
+		{long: "label", short: "l", arg: "<label>", desc: "a label to add; repeatable"},
+		{long: "assign", short: "a", arg: "<account>", desc: "an account to assign; repeatable"},
+		{long: "unassign", arg: "<account>", desc: "an account to remove from the assignees; repeatable"},
+		{long: "assignee", arg: "<account>", desc: "only issues assigned to this account; repeatable"},
+		{long: "state", arg: "<state>", desc: "open, closed, or all (default open)"},
+		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
+		{long: "format", arg: "<fmt>", desc: "a template such as '%(number) %(title)'"},
+		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
+	},
+	Subs: []subcommand{
+		{Name: "new", Synopsis: "issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...", Flags: []string{"title", "message", "file", "label", "assign", "remote", "no-push"}},
+		{Name: "comment", Synopsis: "issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]", Flags: []string{"message", "file", "reply-to", "remote", "no-push"}},
+		{Name: "edit-comment", Synopsis: "issue edit-comment <id> <comment-id> [-m <text> | -F <file>]", Flags: []string{"message", "file", "remote", "no-push"}},
+		{Name: "rm-comment", Synopsis: "issue rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
+		{Name: "edit", Synopsis: "issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]...", Flags: []string{"title", "message", "file", "label", "assign", "unassign", "remote", "no-push"}},
+		{Name: "assign", Synopsis: "issue assign <id> <account>...", Flags: []string{"remote", "no-push"}},
+		{Name: "unassign", Synopsis: "issue unassign <id> <account>...", Flags: []string{"remote", "no-push"}},
+		{Name: "close", Synopsis: "issue close <id>", Flags: []string{"remote", "no-push"}},
+		{Name: "reopen", Synopsis: "issue reopen <id>", Flags: []string{"remote", "no-push"}},
+		{Name: "list", Synopsis: "issue list [--state <state>] [-l <label>]... [--assignee <account>]... [--format <fmt>]", Flags: []string{"state", "label", "assignee", "format", "remote"}, Notes: []string{"`--format` understands `%(number)`, `%(id)`, `%(shortid)`, `%(state)`, `%(author)`, `%(title)`, `%(labels)`, `%(assignees)` and `%(created)`."}},
+		{Name: "show", Synopsis: "issue show <id>", Flags: []string{"remote"}},
+	},
+	Notes: []string{
+		"Multiple `-l`, `-a` and `--assignee` options are allowed. A comment id takes a\n" +
+			"prefix. An issue id takes a prefix or the #42 number: numbers are one sequence\n" +
+			"shared with change requests, oldest first.",
+		"Deleting a comment leaves the text in git; only its author (or an admin, audited)\n" +
+			"can edit or delete it.",
+	},
+	See: []seeAlso{{"Issues", "issues.md"}},
 }
 
 func cmdIssue(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, issueUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(issueGroup))
 		return usageErr{msg: "no issue subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, issueUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(issueGroup))
 		return nil
 	}
 	sub := args[0]
-	specs := []flagSpec{
-		{long: "title", short: "t"},
-		{long: "message", short: "m"},
-		{long: "file", short: "F"},
-		{long: "reply-to"},
-		{long: "label", short: "l"},
-		{long: "assign", short: "a"},
-		{long: "unassign"},
-		{long: "assignee"},
-		{long: "state"},
-		{long: "remote"},
-		{long: "format"},
-		{long: "no-push", boolean: true},
-	}
-	f, err := parseFlags(args[1:], specs...)
+	f, err := parseFlags(args[1:], issueGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, issueUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(issueGroup))
 		return nil
 	}
-	issueFlags := map[string][]string{
-		"new":          {"title", "message", "file", "label", "assign", "remote", "no-push"},
-		"comment":      {"message", "file", "reply-to", "remote", "no-push"},
-		"edit-comment": {"message", "file", "remote", "no-push"},
-		"rm-comment":   {"remote", "no-push"},
-		"edit":         {"title", "message", "file", "label", "assign", "unassign", "remote", "no-push"},
-		"assign":       {"remote", "no-push"},
-		"unassign":     {"remote", "no-push"},
-		"close":        {"remote", "no-push"},
-		"reopen":       {"remote", "no-push"},
-		"list":         {"state", "label", "assignee", "format", "remote"},
-		"show":         {"remote"},
-	}
-	if names, ok := issueFlags[sub]; ok {
-		if err := f.checkAllowed("vole issue "+sub, names...); err != nil {
-			return err
-		}
-	} else {
-		fmt.Fprint(os.Stderr, issueUsage()+"\n")
+	if !hasSubcommand("issue", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(issueGroup))
 		return usagef("unknown issue subcommand %q", sub)
 	}
-
+	if err := f.checkAllowed("vole issue " + sub); err != nil {
+		return err
+	}
 	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
 	if err != nil {
 		return err
@@ -454,7 +443,7 @@ func cmdIssue(args []string) error {
 		}
 		return fmt.Errorf("no issue matching %q", id)
 	}
-	fmt.Fprint(os.Stderr, issueUsage()+"\n")
+	fmt.Fprint(os.Stderr, renderHelpText(issueGroup))
 	return usagef("unknown issue subcommand %q", sub)
 }
 

@@ -22,22 +22,31 @@ import (
 	"rodent.software/vole/internal/format"
 )
 
-func pagesUsage() string {
-	return `usage: vole pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run] [--remote <name>]
-   or: vole pages status [--branch <name>] [--remote <name>]
-   or: vole pages unpublish [--branch <name>] [--remote <name>]
-
-A site is a branch: deploy replaces its tree with <dir> (default the current
-directory), status reports what is published, and unpublish deletes the branch so
-the site answers 404.
-
-The site is served at <repo>.<pages_domain>, which the instance configures; if the
-operator changed pages_ref, pass the same branch name here.`
+var pagesGroup = &group{
+	Name:    "pages",
+	Summary: "publish a branch as a static website",
+	Flags: []flagSpec{
+		{long: "branch", arg: "<name>", desc: "the branch that holds the site (default pages, or the instance's pages_ref)"},
+		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
+		{long: "message", short: "m", arg: "<text>", desc: "commit message for the publish"},
+		{long: "file", short: "F", arg: "<file>", desc: "read the commit message from a file"},
+		{long: "dry-run", boolean: true, desc: "report what deploy would publish, and publish nothing"},
+	},
+	Subs: []subcommand{
+		{Name: "deploy", Synopsis: "pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run] [--remote <name>]", Flags: []string{"branch", "remote", "message", "file", "dry-run"}, Notes: []string{"Replaces the branch's tree with <dir> (default the current directory), so a page deleted from the build stops being served."}},
+		{Name: "status|show", Synopsis: "pages status [--branch <name>] [--remote <name>]", Flags: []string{"branch", "remote"}, Notes: []string{"Reports what is published on the branch."}},
+		{Name: "unpublish|rm|remove", Synopsis: "pages unpublish [--branch <name>] [--remote <name>]", Flags: []string{"branch", "remote"}, Notes: []string{"Deletes the branch, so the site answers 404. `rm` and `remove` are accepted for the same command."}},
+	},
+	Notes: []string{
+		"The site is served at <repo>.<pages_domain>, which the instance configures;\n" +
+			"if the operator changed `pages_ref`, pass the same branch name here.",
+	},
+	See: []seeAlso{{"Sites", "sites.md"}},
 }
 
 func cmdPages(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, pagesUsage())
+		fmt.Fprint(os.Stderr, renderHelpText(pagesGroup))
 		return usageErr{msg: "no pages subcommand given"}
 	}
 	switch args[0] {
@@ -48,20 +57,16 @@ func cmdPages(args []string) error {
 	case "unpublish", "rm", "remove":
 		return cmdPagesUnpublish(args[1:])
 	case "-h", "--help", "help":
-		fmt.Println(pagesUsage())
+		fmt.Print(renderHelpText(pagesGroup))
 		return nil
 	}
-	fmt.Fprintln(os.Stderr, pagesUsage())
+	fmt.Fprint(os.Stderr, renderHelpText(pagesGroup))
 	return usagef("unknown pages subcommand %q", args[0])
 }
 
 // siteFlags are the options all three subcommands share.
 func siteFlags(args []string) (*flags, error) {
-	return parseFlags(args,
-		flagSpec{long: "branch"},
-		flagSpec{long: "remote"},
-		flagSpec{long: "help", short: "h", boolean: true},
-	)
+	return parseFlags(args, pagesGroup.Flags...)
 }
 
 // checkBranch rejects a name git would refuse, before it becomes a ref update.
@@ -97,19 +102,17 @@ func siteCLI(f *flags) (*client.Branch, string, error) {
 
 func cmdPagesDeploy(args []string) error {
 	f, err := parseFlags(args,
-		flagSpec{long: "branch"},
-		flagSpec{long: "remote"},
-		flagSpec{long: "message", short: "m"},
-		flagSpec{long: "file", short: "F"},
-		flagSpec{long: "dry-run", boolean: true},
-		flagSpec{long: "help", short: "h", boolean: true},
+		pagesGroup.Flags...,
 	)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Println(pagesUsage())
+		fmt.Print(renderHelpText(pagesGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole pages deploy"); err != nil {
+		return err
 	}
 	if len(f.rest) > 1 {
 		return usageErr{msg: "usage: vole pages deploy [<dir>] [--branch <name>] [-m <text> | -F <file>] [--dry-run]"}
@@ -149,8 +152,11 @@ func cmdPagesStatus(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Println(pagesUsage())
+		fmt.Print(renderHelpText(pagesGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole pages status"); err != nil {
+		return err
 	}
 	if len(f.rest) != 0 {
 		return usageErr{msg: "usage: vole pages status [--branch <name>] [--remote <name>]"}
@@ -204,8 +210,11 @@ func cmdPagesUnpublish(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Println(pagesUsage())
+		fmt.Print(renderHelpText(pagesGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole pages unpublish"); err != nil {
+		return err
 	}
 	if len(f.rest) != 0 {
 		return usageErr{msg: "usage: vole pages unpublish [--branch <name>] [--remote <name>]"}

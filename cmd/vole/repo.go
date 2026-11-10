@@ -10,14 +10,25 @@ import (
 
 // ---------- repo ----------
 
-// repoUsage is the help for the repository command group.
-const repoUsage = `usage: vole admin repo <command> [options] [args]
-
-  create --owner <account> <name> [--description <text>]
-  list
-  show <name>
-  rename <old> <new>
-  delete <name>`
+var repoGroup = &group{
+	Name:    "repo",
+	Parent:  "admin",
+	Summary: "create, inspect, rename, and delete repositories",
+	Flags: []flagSpec{
+		configFlag(),
+		{long: "owner", short: "o", arg: "<account>", desc: "the account that owns the new repository and becomes its first admin"},
+		{long: "description", short: "d", arg: "<text>", desc: "one line shown beside the repository"},
+	},
+	Subs: []subcommand{
+		{Name: "create", Synopsis: "admin repo create --owner <account> <name> [--description <text>]", Flags: []string{"config", "owner", "description"}},
+		{Name: "list", Synopsis: "admin repo list", Flags: []string{"config"}},
+		{Name: "show", Synopsis: "admin repo show <name>", Flags: []string{"config"}},
+		{Name: "rename", Synopsis: "admin repo rename <old> <new>", Flags: []string{"config"}},
+		{Name: "delete", Synopsis: "admin repo delete <name>", Flags: []string{"config"}, Notes: []string{"Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo."}},
+	},
+	Notes: []string{"New repositories are private. The owner becomes the first admin."},
+	See:   []seeAlso{{"Accounts and access", "accounts-and-access.md"}},
+}
 
 func cmdRepo(args []string) error {
 	cfgPath, args, err := peelConfig(args)
@@ -25,17 +36,15 @@ func cmdRepo(args []string) error {
 		return err
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, repoUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(repoGroup))
 		return usageErr{msg: "no repo subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, repoUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(repoGroup))
 		return nil
 	}
 	sub := args[0]
-	f, err := parseFlags(args[1:], configFlag(),
-		flagSpec{long: "owner", short: "o"},
-		flagSpec{long: "description", short: "d"})
+	f, err := parseFlags(args[1:], repoGroup.Flags...)
 	if err != nil {
 		return err
 	}
@@ -43,22 +52,14 @@ func cmdRepo(args []string) error {
 		f.cfgPath = cfgPath
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, repoUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(repoGroup))
 		return nil
 	}
-	repoFlags := map[string][]string{
-		"create": {"config", "owner", "description"},
-		"list":   {"config"},
-		"show":   {"config"},
-		"rename": {"config"},
-		"delete": {"config"},
-	}
-	names, ok := repoFlags[sub]
-	if !ok {
-		fmt.Fprintln(os.Stderr, repoUsage)
+	if !hasSubcommand("admin repo", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(repoGroup))
 		return usagef("unknown repo subcommand %q", sub)
 	}
-	if err := f.checkAllowed("vole admin repo "+sub, names...); err != nil {
+	if err := f.checkAllowed("vole admin repo " + sub); err != nil {
 		return err
 	}
 	st, err := forge.OpenPath(f.cfgPath)
@@ -156,6 +157,6 @@ func cmdRepo(args []string) error {
 		fmt.Println("deleted")
 		return nil
 	}
-	fmt.Fprintln(os.Stderr, repoUsage)
+	fmt.Fprint(os.Stderr, renderHelpText(repoGroup))
 	return usagef("unknown repo subcommand %q", sub)
 }

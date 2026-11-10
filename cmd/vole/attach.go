@@ -22,26 +22,17 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-func releaseAttachUsage() string {
-	return `usage: vole release attach <tag> <file>... [--remote <name>]
-
-Uploads each file over SSH into the instance's object store and records it on
-the metadata branch as releases/<tag>/<name>. Nothing is published until the
-pointer is pushed, and a pointer whose bytes are missing is refused by the
-server, so attach after ` + "`git push --follow-tags`" + `, not before.`
-}
-
 func cmdReleaseAttach(args []string) error {
-	f, err := parseFlags(args,
-		flagSpec{long: "remote"},
-		flagSpec{long: "help", short: "h", boolean: true},
-	)
+	f, err := parseFlags(args, releaseGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Println(releaseAttachUsage())
+		fmt.Print(renderHelpText(releaseGroup))
 		return nil
+	}
+	if err := f.checkAllowed("vole release attach"); err != nil {
+		return err
 	}
 	if len(f.rest) < 2 {
 		return usageErr{msg: "usage: vole release attach <tag> <file>... [--remote <name>]"}

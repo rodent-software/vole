@@ -17,28 +17,41 @@ import (
 	"rodent.software/vole/internal/format"
 )
 
-const gcUsage = `usage: vole admin gc [--dry-run] [--grace duration]
-
-Marks LFS objects reachable from any ref in any repository, and from archived CI
-logs and published artifacts in the run queue, then removes the rest. Objects younger than --grace
-(default 1h) are kept: an upload that has not been pushed yet is not garbage.
-
-An object is served through a per-repository namespace, so a sweep also reconciles
-those links: it links what a repository reaches and unlinks what it no longer does.
-That is the repair path for a store whose links are missing — vole admin gc restores
-them, and the server does the same once on first boot after an upgrade.
-`
+var gcGroup = &group{
+	Name:    "gc",
+	Parent:  "admin",
+	Summary: "drop stored files nothing reaches, and repair the store's links",
+	Flags: []flagSpec{
+		configFlag(),
+		{long: "dry-run", short: "n", boolean: true, desc: "report what would be removed, and remove nothing"},
+		{long: "grace", short: "g", arg: "<duration>", desc: "keep objects younger than this (default 1h)"},
+	},
+	Subs: []subcommand{{
+		Synopsis: "admin gc [--dry-run] [--grace <duration>]",
+		Flags:    []string{"config", "dry-run", "grace"},
+		Notes: []string{
+			"Marks LFS objects reachable from any ref in any repository, and from archived\n" +
+				"CI logs and published artifacts in the run queue, then removes the rest.\n" +
+				"Objects younger than --grace (default 1h) are kept: an upload that has not\n" +
+				"been pushed yet is not garbage.",
+			"An object is served through a per-repository namespace, so a sweep also\n" +
+				"reconciles those links: it links what a repository reaches and unlinks what\n" +
+				"it no longer does. That is the repair path for a store whose links are\n" +
+				"missing — vole admin gc restores them, and the server does the same once on\n" +
+				"first boot after an upgrade.",
+			"Local-only: it is not available over --remote.",
+		},
+	}},
+	See: []seeAlso{{"Operations", "operations.md"}},
+}
 
 func cmdGC(args []string) error {
-	f, err := parseFlags(args, configFlag(),
-		flagSpec{long: "dry-run", short: "n", boolean: true},
-		flagSpec{long: "grace", short: "g"},
-	)
+	f, err := parseFlags(args, gcGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Print(gcUsage)
+		fmt.Print(renderHelpText(gcGroup))
 		return nil
 	}
 	if len(f.rest) != 0 {
