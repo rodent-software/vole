@@ -3,7 +3,7 @@ title: "Generate the CLI reference and help from one command table"
 state: open
 author: keenan
 base: main
-head: f380ab70420ddf24f68931fa26e1288aff4acca6
+head: ccaec20cfec1bed405090aef442c0a34158ac579
 head_ref: cli-help-table
 closes:
   - 01M7359KQ6Z8W91N8WNWVV120B
