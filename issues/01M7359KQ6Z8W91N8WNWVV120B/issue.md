@@ -1,6 +1,6 @@
 ---
 title: "Generate the CLI reference and help from one command table"
-state: open
+state: closed
 author: keenan
 created: 2026-11-10T16:40:09Z
 labels:

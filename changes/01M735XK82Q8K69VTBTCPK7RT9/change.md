@@ -1,6 +1,6 @@
 ---
 title: "Generate the CLI reference and help from one command table"
-state: open
+state: merged
 author: keenan
 base: main
 head: ccaec20cfec1bed405090aef442c0a34158ac579
@@ -8,6 +8,10 @@ head_ref: cli-help-table
 closes:
   - 01M7359KQ6Z8W91N8WNWVV120B
 created: 2026-11-10T16:51:04Z
+merged_base: e48543eec150817b20c17a8b3d4f663be1c11609
+merged_head: 50423b7f382edb08fedba068ceff126c367805d0
+merged_by: keenan
+merged_at: 2026-11-10T17:57:27Z
 ---
 Every CLI surface now comes from the command table in `cmd/vole`: the summary `vole help` prints, each group's `-h`, and the generated `docs/cli.md`. The table holds each subcommand's synopsis, the flags it accepts, and the prose that explains it; a flag's one-line description sits at the spec that parses it.
 
