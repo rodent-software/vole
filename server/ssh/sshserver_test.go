@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,16 @@ func newHarness(t *testing.T) *harness { return newHarnessWith(t, nil) }
 // which is how the handshake, connection and process caps get exercised at a
 // size a test can reach.
 func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
+	t.Helper()
+	h, _ := newRecordingHarness(t, tweak)
+	return h
+}
+
+// newRecordingHarness is newHarnessWith, plus the listener the server accepted
+// from, so a test can see what the server did to the connection — the handshake
+// deadline it set, and whether it cleared it — instead of inferring it from a
+// clock that a loaded machine does not keep.
+func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordingListener) {
 	t.Helper()
 	dir := t.TempDir()
 	usersDB := filepath.Join(dir, "users.db")
@@ -173,14 +184,67 @@ func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go srv.Serve(ln)
+	rec := &recordingListener{Listener: ln}
+	go srv.Serve(rec)
 	t.Cleanup(func() { srv.Close() })
 
 	return &harness{
 		t: t, dir: dir, addr: ln.Addr().String(), ident: ident, repos: rs,
 		srv: srv, keyPath: writer, roKey: reader, repoName: "demo",
 		runs: queue, logs: logStore, objects: objects, writerID: writerID,
+	}, rec
+}
+
+// recordingListener wraps the accepted connections in a recordingConn, so a test
+// can read back the deadlines the server set on them.
+type recordingListener struct {
+	net.Listener
+	mu    sync.Mutex
+	conns []*recordingConn
+}
+
+func (l *recordingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
 	}
+	rec := &recordingConn{Conn: c}
+	l.mu.Lock()
+	l.conns = append(l.conns, rec)
+	l.mu.Unlock()
+	return rec, nil
+}
+
+// first returns the connection the test's client dialled.
+func (l *recordingListener) first(t *testing.T) *recordingConn {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.conns) == 0 {
+		t.Fatal("the server accepted no connection")
+	}
+	return l.conns[0]
+}
+
+// recordingConn records the deadlines the server set on one connection.
+type recordingConn struct {
+	net.Conn
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (c *recordingConn) SetDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.deadlines = append(c.deadlines, t)
+	c.mu.Unlock()
+	return c.Conn.SetDeadline(t)
+}
+
+// deadlinesSeen returns what the server set, in order.
+func (c *recordingConn) deadlinesSeen() []time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]time.Time(nil), c.deadlines...)
 }
 
 // keypair writes an OpenSSH private key and returns its path plus the public

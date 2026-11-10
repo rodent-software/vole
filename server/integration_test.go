@@ -3539,6 +3539,31 @@ func (f *fixture) runnerCmd(t *testing.T, args ...string) *exec.Cmd {
 	}, args...)...)
 }
 
+// TestTestRunnersComeFromRunnerCmd protects the rule runnerCmd documents: a runner
+// a test starts directly keeps the 2G disk reserve, and a test's --dir is on /tmp,
+// which inside a CI job is the runtime's 1G tmpfs. The reserve then stops every
+// nested job at its first one-second check, and the test fails for a reason that has
+// nothing to do with what it is testing. It is invisible on a workstation, because
+// /tmp is big there.
+func TestTestRunnersComeFromRunnerCmd(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Split so this test does not find itself.
+	needle := []byte(`exec.Command(binPath, ` + `"runner"`)
+	for _, name := range files {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(src, needle) {
+			t.Errorf("%s starts a runner with exec.Command instead of f.runnerCmd, "+
+				"so it keeps the disk reserve a CI job's /tmp cannot meet", name)
+		}
+	}
+}
+
 // runOnce executes one queued job with a real agent.
 func (f *fixture) runOnce(t *testing.T) { f.runOnceAs(t, f.keyPath) }
 

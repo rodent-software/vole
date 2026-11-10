@@ -261,24 +261,44 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+// The handshake is the one part of a connection with a deadline, and it has to
+// come off when the handshake completes: an idle session that outlived the bound
+// would be cut in the middle of its work.
+//
+// The test reads the deadlines the server set rather than sleeping past one. That
+// is what makes it a test of this property and not of the machine: waiting for a
+// short deadline fails on a loaded host for having cut the test's own handshake,
+// which says nothing about whether the deadline was cleared. Deleting the clearing
+// in serveConn fails this test directly.
 func TestHandshakeDeadlineIsClearedForTheSession(t *testing.T) {
 	t.Parallel()
-	h := newHarnessWith(t, func(c *Config) { c.HandshakeTimeout = 100 * time.Millisecond })
+	h, rec := newRecordingHarness(t, func(c *Config) { c.HandshakeTimeout = 30 * time.Second })
 	client := h.dial(t, h.keyPath)
 
 	sess, err := client.NewSession()
 	if err != nil {
 		t.Fatalf("a session after the handshake: %v", err)
 	}
-	// Outlive the handshake deadline on a session that is open but idle. If the
-	// deadline survived the handshake, this channel would be cut when it ran.
-	time.Sleep(300 * time.Millisecond)
+	defer sess.Close()
+
+	seen := rec.first(t).deadlinesSeen()
+	if len(seen) < 2 {
+		t.Fatalf("the server set %d deadlines on the connection, want the handshake bound and its removal", len(seen))
+	}
+	if seen[0].IsZero() {
+		t.Fatal("the handshake ran with no deadline, so an idle client could hold it open")
+	}
+	if !seen[len(seen)-1].IsZero() {
+		t.Fatalf("the deadline was not cleared after the handshake: %v", seen)
+	}
+
+	// And the session is usable once the bound is gone, which is what an idle
+	// session depends on.
 	out, err := sess.Output("vole-whoami")
 	if err != nil {
-		t.Fatalf("the session was cut by the handshake deadline: %v", err)
+		t.Fatalf("the session did not run after the handshake: %v", err)
 	}
 	if !strings.Contains(string(out), "writer") {
 		t.Fatalf("vole-whoami answered %q", out)
 	}
-	sess.Close()
 }

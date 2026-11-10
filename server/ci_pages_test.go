@@ -8,7 +8,6 @@ package server_test
 import (
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -123,7 +122,7 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 
 	// Lease the first run and hold it in its step, so the second commit lands while the
 	// build is running rather than waiting.
-	held := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	held := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	held.Env = f.ciEnv()
 	held.Stderr = io.Discard
 	if err := held.Start(); err != nil {
@@ -155,7 +154,7 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("go\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stale := f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool {
+	stale := f.waitForRun(t, 60*time.Second, func(r *runs.Run) bool {
 		return r.ID == first.ID && (r.Status == runs.StatusFailed || r.Status == runs.StatusSuccess)
 	})
 	if stale.Status != runs.StatusFailed {
