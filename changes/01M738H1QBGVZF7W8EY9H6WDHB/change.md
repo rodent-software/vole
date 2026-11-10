@@ -1,6 +1,6 @@
 ---
 title: "Test the handshake deadline and the site guard, not the machine"
-state: open
+state: merged
 author: keenan
 base: main
 head: e48543eec150817b20c17a8b3d4f663be1c11609
@@ -8,6 +8,10 @@ head_ref: fix-slow-host-tests
 closes:
   - 01M7389DZ8JY77W3AF1P10ZDRT
 created: 2026-11-10T17:36:38Z
+merged_base: c284cb2ca75465d85c5c07657d30c0ad31eb7af2
+merged_head: e48543eec150817b20c17a8b3d4f663be1c11609
+merged_by: keenan
+merged_at: 2026-11-10T17:57:09Z
 ---
 Two tests failed on `cli-help-table` because they were testing the machine rather than their subject. Both are test-only changes; no product behaviour moves.
 

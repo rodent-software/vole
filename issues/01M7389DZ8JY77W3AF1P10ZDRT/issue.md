@@ -1,6 +1,6 @@
 ---
 title: "Two server tests fail on a slow host instead of testing their subject"
-state: open
+state: closed
 author: keenan
 created: 2026-11-10T17:32:29Z
 labels:
