@@ -1,6 +1,6 @@
 ---
 title: "P1: Test-spawned runners abort jobs on the job's 1 GiB /tmp"
-state: open
+state: closed
 author: keenan
 created: 2026-11-10T01:14:13Z
 labels:

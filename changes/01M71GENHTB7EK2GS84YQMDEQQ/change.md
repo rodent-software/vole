@@ -1,6 +1,6 @@
 ---
 title: "Turn off the disk reserve for test-spawned runners"
-state: open
+state: merged
 author: keenan
 base: main
 head: c284cb2ca75465d85c5c07657d30c0ad31eb7af2
@@ -8,6 +8,10 @@ head_ref: nested-runner-disk-reserve
 closes:
   - 01M71GA6FXJ2QG68SS2WZ3Q7K5
 created: 2026-11-10T01:16:40Z
+merged_base: 322901140fcde483a267b4fc5566c726d30db6b4
+merged_head: c284cb2ca75465d85c5c07657d30c0ad31eb7af2
+merged_by: keenan
+merged_at: 2026-11-10T01:22:41Z
 ---
 ## What
 
