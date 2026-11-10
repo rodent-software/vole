@@ -18,20 +18,28 @@ import (
 // get the annotation wrong (lightweight tag, empty message, wrong tagger), and
 // saying so once is cheaper than teaching each user separately.
 
-func releaseUsage() string {
-	return `usage: vole release create <tag> (-m <text> | -F <file|->)
-   or: vole release attach <tag> <file>... [--remote <name>]
-
-A release is an annotated tag: its message is the release notes and its tree is
-the source tarball, so both travel with any clone. This writes the tag in the
-current repository. Push it with:
-
-  git push --follow-tags`
+var releaseGroup = &group{
+	Name:    "release",
+	Summary: "an annotated tag, with notes and attached files",
+	Flags: []flagSpec{
+		{long: "message", short: "m", arg: "<text>", desc: "the release notes"},
+		{long: "file", short: "F", arg: "<file|->", desc: "read the release notes from a file; - reads standard input"},
+		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
+	},
+	Subs: []subcommand{
+		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag."}},
+		{Name: "attach", Synopsis: "release attach <tag> <file>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file over SSH and records it as `releases/<tag>/<name>` on the metadata branch. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
+	},
+	Notes: []string{
+		"A release is an annotated tag: its message is the release notes and its tree is\n" +
+			"the source tarball, so both travel with any clone.",
+	},
+	See: []seeAlso{{"Releases", "releases.md"}},
 }
 
 func cmdRelease(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, releaseUsage())
+		fmt.Fprint(os.Stderr, renderHelpText(releaseGroup))
 		return usageErr{msg: "no release subcommand given"}
 	}
 	switch args[0] {
@@ -40,10 +48,10 @@ func cmdRelease(args []string) error {
 	case "attach":
 		return cmdReleaseAttach(args[1:])
 	case "-h", "--help", "help":
-		fmt.Println(releaseUsage())
+		fmt.Print(renderHelpText(releaseGroup))
 		return nil
 	}
-	fmt.Fprintln(os.Stderr, releaseUsage())
+	fmt.Fprint(os.Stderr, renderHelpText(releaseGroup))
 	return usagef("unknown release subcommand %q", args[0])
 }
 
@@ -57,7 +65,7 @@ func cmdReleaseCreate(args []string) error {
 		return err
 	}
 	if f.help {
-		fmt.Println(releaseUsage())
+		fmt.Print(renderHelpText(releaseGroup))
 		return nil
 	}
 	if len(f.rest) != 1 {

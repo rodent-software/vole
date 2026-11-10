@@ -7,96 +7,78 @@ secure or keep in sync.
 Run `vole help` for the built-in summary. If you make a usage mistake, Vole exits
 with code `129`, just like Git.
 
-## Common options
-
-| Option | Used by | Meaning |
-|---|---|---|
-| `--config <path>` | Local server management | Use a different `vole.toml` (default: `./vole.toml`, then `~/.vole/vole.toml`; `VOLE_CONFIG` overrides both) |
-| `--remote <name\|url>` | `admin`, issue, change, release, and pages commands | Git remote or instance SSH URL to talk to |
-| `--json` | `admin --remote` | Print the server's JSON response |
-| `--no-push` | `issue`, `change` | Commit locally without pushing |
-| `--dir <path>` | `init`, `workflow`, `runner` | Working or checkout directory |
-| `--branch <name>` | `pages` | Site branch (default `pages`) |
-| `--format <fmt>` | `issue list`, `change list` | Output fields such as `%(id)`, `%(number)` and `%(title)`, or `json` |
-| `-h`, `--help` | All | Print usage |
+This page is generated: `vole help --markdown > docs/cli.md`. Do not edit it by
+hand; the verify workflow fails when it differs from what the binary prints.
 
 Options follow Git's conventions: `--long value`, `--long=value`, `-o value`,
 `-ovalue`, bundled short options such as `-am`, repeated options, and `--` to
-end option parsing. Options may appear before or after arguments. `vole help
-<command>` and `vole <command> -h` print that command's usage.
-
-## Secrets
-
-A repository's secrets are the values its maintainers share, stored on the
-instance, encrypted, and never in the repository:
-
-```sh
-vole secret list <repo>
-vole secret set <repo> <NAME>                 # the value is read from stdin
-vole secret set <repo> <NAME> --from-file key.pem
-vole secret get <repo> <NAME>                 # the value, and nothing else
-vole secret rm <repo> <NAME>
-```
-
-`set` reads the value from standard input or a file and never from the command
-line: an argument is visible to every process on the host and lands in shell
-history. On a terminal it prompts without echoing; from a pipe it removes one
-trailing newline, so `echo "$TOKEN" | vole secret set demo DEPLOY_KEY` stores the
-token and not the line ending. `get` writes the value with no newline added, so it
-can be redirected to a file.
-
-`set` needs the maintainer role in that repository, and every read and change is
-recorded in `data/audit.log`. `list` shows names, versions, who last changed one,
-and when a value was last read — never a value. The same values appear on the
-repository's **Settings** tab, which is write-only: a saved value is not shown
-again.
-
-Names are upper-case letters, digits and `_`, so a name can be read as an
-environment variable. A value is limited to 128 KiB, the most one environment
-variable can carry.
+end option parsing. Options may appear before or after arguments. `-h`,
+`--help` prints any command's usage, and `vole help <command>` is the same
+thing.
 
 ## Instance
 
 ```sh
-vole admin init [--dir <path> | --config <path>]
-vole serve [--config <path>] [--log debug]
-vole version
+vole serve [--config <path>] [--log <level>]
 ```
+
+The listeners come from vole.toml: SSH for authenticated Git writes, HTTP
+for the web and anonymous clone. It runs in the foreground and stops on
+interrupt.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `--log <level>` | — | log level: debug, or the default info |
+
+See [Configuration](configuration.md), [Deploying](deploy/README.md).
 
 ## Server management
 
-`vole admin` is the single namespace for account, repository (`repo`), and access
-(`acl`) management.
-Without `--remote`, it changes the instance named by the local `vole.toml`. With
-`--remote`, it sends the same command over SSH and must be run by an instance
-admin.
+`vole admin` is the single namespace for account, repository (`repo`), and
+access (`acl`) management. Without `--remote`, it changes the instance named
+by the local `vole.toml`. With `--remote`, it sends the same command over SSH
+and must be run by an instance admin. `--remote` accepts a Git remote name or
+an instance URL such as `ssh://git@forge.example.com:2222`; `--json` prints the
+server's JSON response instead of text.
 
 ```sh
-vole admin account create alice --key ~/.ssh/id_ed25519.pub
-vole admin --config /srv/vole/vole.toml account list
-vole admin --remote origin account create bob --key bob.pub
-vole admin --remote ssh://git@forge.example.com:2222 account list
+vole admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...
 ```
 
-`--config` names a `vole.toml` other than the one discovery finds, and may sit on
-either side of the command (`vole admin --config P account list` and `vole admin
-account list --config P` are the same). It is local only: with `--remote` the
-server's own config is the one that applies.
+| Option | Used by | Meaning |
+|---|---|---|
+| `--remote <name\|ssh-url>` | — | run the command on the instance this remote names, as an instance admin |
+| `--config <path>` | — | the vole.toml to read; local only, and refused with --remote |
+| `--json` | — | print the server's JSON response instead of text (needs --remote) |
 
-See [Accounts and access](accounts-and-access.md#remote-administration).
+See [Accounts and access § Remote administration](accounts-and-access.md#remote-administration).
 
-`vole admin account` is the documented spelling. The old `vole admin user` form
-and the pre-admin aliases (`vole account`, `vole user`, `vole repo`, `vole acl`,
-`vole index`, and `vole gc`) remain for compatibility; documentation and help use
-`vole admin account`.
+### admin init
 
-### Accounts
+```sh
+vole admin init [--dir <path> | --config <path>]
+```
 
-The `account` commands manage accounts.
+`--dir` creates an instance in <path>: the config at <path>/vole.toml, the
+data beside it. `--config` prepares the instance an existing config names,
+which is how a package ships /etc/vole/vole.toml and lets init create the
+database and repository tree it points at. Give one or the other, not both.
+It is local-only: it is not available over --remote.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-d, --dir <path>` | — | create the instance here: <path>/vole.toml and the data beside it |
+| `--config <path>` | — | prepare the instance an existing config names |
+
+See [Quickstart](getting-started.md), [Packages](packaging.md).
+
+### admin account
 
 ```sh
 vole admin account create [--key <file|->] [--role <role>] [--bot] <name>
 vole admin account invite <name>
+vole admin account role <name> <none|read|contribute|maintain|admin>
 vole admin account credentials <name>
 vole admin account rm-credential <name> <credential-id>
 vole admin account sessions <name>
@@ -104,34 +86,42 @@ vole admin account revoke-sessions [--all | <name>]
 vole admin account add-key --key <file|-> <name>
 vole admin account rm-key <name> <fingerprint>
 vole admin account retire <name>
-vole admin account role <name> <none|read|contribute|maintain|admin>
 vole admin account grant-admin <name>
-vole admin account revoke-admin <name>
 vole admin account show <name>
 vole admin account list
 vole admin account backup <path>
-vole whoami [--remote <name>] [--role]
+vole admin account rename <name>
 ```
 
 Omitting `--key` creates a browser-only account and prints a one-time enrollment
-link. `--bot` creates an automation account instead: it has no browser sign-in and
-cannot be an instance admin, so it must be created with a key. `--role` sets the
-account's instance-wide role; it applies to public repositories, while `admin`
-applies to every repository. `account role` changes it later. `account invite`
-issues a fresh link for an existing account. `account backup` writes a file on the
-host, so it is local-only.
+link. `--bot` creates an automation account instead: it has no browser sign-in
+and cannot be an instance admin, so it must be created with a key. `--role`
+sets the account's instance-wide role; it applies to public repositories, while
+`admin` applies to every repository. `account role` changes it later.
 
-The account name is the only identifier an account has. It cannot be changed: it
-is the folder a `contribute` account's branches live under, so it is fixed at
-creation and never reissued.
+`invite` — Prints a fresh one-time enrollment link for an existing account, which is how a passkey gets registered. Keep the link private: it is the one thing that grants browser access.
 
-`vole whoami` prints the account name. With `--role` it prints the effective role
-on the repository named by the remote: the repository's default and per-account
-rules, with the account's instance-wide role applied where the repository is
-public. A private repository the account cannot read is reported as not found,
-the same as a fetch.
+`credentials` — Lists the account's passkeys and when each was last used. A credential id is what `rm-credential` takes.
 
-### Repositories
+`rm-credential` — Revokes one passkey. Any prefix of the credential id is enough.
+
+`retire`, `rm`, `delete` — Retiring is the closest thing to deleting an account: its keys stop working within five seconds, and the name is never reissued. `rm` and `delete` are accepted for the same command.
+
+`backup` — Writes the account database to <path> on the host, so it is local-only. The copy holds accounts, keys and passkeys; session and invite tokens are hashed, and VACUUM INTO keeps it consistent while the instance runs.
+
+`rename`, `display` — Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `-k, --key <file\|->` | create, add-key | the public key to use; - reads standard input |
+| `--role <role>` | create | instance-wide role: none, read, contribute, maintain, or admin |
+| `--bot` | create | an automation account: no browser sign-in, and a key is required |
+| `--all` | revoke-sessions | revoke every account's sessions, not just one account's |
+
+See [Accounts and access](accounts-and-access.md).
+
+### admin repo
 
 ```sh
 vole admin repo create --owner <account> <name> [--description <text>]
@@ -143,30 +133,32 @@ vole admin repo delete <name>
 
 New repositories are private. The owner becomes the first admin.
 
-### Access
+`delete` — Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo.
 
-Instance-wide roles are account standing; repository rules are set with `acl`:
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `-o, --owner <account>` | create | the account that owns the new repository and becomes its first admin |
+| `-d, --description <text>` | create | one line shown beside the repository |
+
+See [Accounts and access](accounts-and-access.md).
+
+### admin acl
 
 ```sh
-vole admin account role <name> <none|read|contribute|maintain|admin>
-
 vole admin acl show <repo>
 vole admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>
 vole admin acl set-default-role <repo> <none|read|contribute|maintain|admin>
 vole admin acl set-approvals <repo> <n>
-
 vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>
-
 vole admin acl require-issues enable <repo>
 vole admin acl require-issues disable <repo>
-
 vole admin acl protect list <repo>
 vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
 vole admin acl protect set <repo> <ref-pattern>...
 vole admin acl protect clear <repo>
-
 vole admin acl runners list <repo>
 vole admin acl runners add <repo> <account>...
 vole admin acl runners remove <repo> <account>...
@@ -176,31 +168,83 @@ vole admin acl runners clear <repo>
 
 `set-role` and `set-default-role` accept `none` to remove access. `protect set`
 and `runners set` replace the whole list; the `add` and `remove` forms change one
-entry at a time. `require-issues enable` makes a linked issue mandatory when a
-new change request is opened.
+entry at a time.
 
 A protected ref pattern is either an exact ref (`refs/heads/main`) or a ref
 prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook
 understands. `protect add` and `protect set` refuse anything else, because a
-pattern that can never match would leave the branch open while `acl show` listed
-it as protected. A misspelled category is named in the refusal:
+pattern that can never match would leave the branch open while `acl show`
+listed it as protected.
 
-```console
-$ vole admin acl protect add demo refs/head/main
-vole: protected pattern "refs/head/main" cannot match any ref: did you mean "refs/heads/main"?
-```
+`set-approvals` — How many approvals landing a change request needs.
 
-See [Accounts and access](accounts-and-access.md) and
-[Runners](runner.md#who-can-run-jobs-and-report-results).
+`require-issues enable` — Makes a linked issue mandatory when a new change request is opened.
 
-### Maintenance
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+
+See [Accounts and access](accounts-and-access.md), [Runners](runner.md#who-can-run-jobs-and-report-results).
+
+### admin gc
 
 ```sh
 vole admin gc [--dry-run] [--grace <duration>]
+```
+
+Marks LFS objects reachable from any ref in any repository, and from archived
+CI logs and published artifacts in the run queue, then removes the rest.
+Objects younger than --grace (default 1h) are kept: an upload that has not
+been pushed yet is not garbage.
+
+An object is served through a per-repository namespace, so a sweep also
+reconciles those links: it links what a repository reaches and unlinks what
+it no longer does. That is the repair path for a store whose links are
+missing — vole admin gc restores them, and the server does the same once on
+first boot after an upgrade.
+
+Local-only: it is not available over --remote.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `-n, --dry-run` | — | report what would be removed, and remove nothing |
+| `-g, --grace <duration>` | — | keep objects younger than this (default 1h) |
+
+See [Operations](operations.md).
+
+### admin index
+
+```sh
 vole admin index rebuild
 ```
 
-These are local-only. See [Operations](operations.md).
+Rebuilds the index every search and listing reads. It is derived, so this
+repairs it rather than losing anything. Local-only: it is not available over
+--remote.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+
+### whoami
+
+```sh
+vole whoami [--remote <name>] [--role]
+```
+
+Asks the instance which account the SSH key you push with belongs to. That
+mapping exists only on the instance; git config holds a name somebody typed.
+
+With --role, prints the effective role that account holds on the repository
+named by the remote, instead of the account name.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--remote <name>` | — | the remote naming the instance (name or ssh:// URL); default origin |
+| `--role` | — | print the effective role on this repository instead of the name |
+
+See [Accounts and access](accounts-and-access.md#remote-administration).
 
 ## Issues
 
@@ -214,17 +258,41 @@ vole issue assign <id> <account>...
 vole issue unassign <id> <account>...
 vole issue close <id>
 vole issue reopen <id>
-vole issue list [--state open|closed|all] [-l <label>]... [--assignee <account>]... [--format <fmt>]
+vole issue list [--state <state>] [-l <label>]... [--assignee <account>]... [--format <fmt>]
 vole issue show <id>
 ```
 
-Ids and comment ids accept a unique prefix. See [Issues](issues.md).
+Multiple `-l`, `-a` and `--assignee` options are allowed. A comment id takes a
+prefix. An issue id takes a prefix or the #42 number: numbers are one sequence
+shared with change requests, oldest first.
+
+Deleting a comment leaves the text in git; only its author (or an admin, audited)
+can edit or delete it.
+
+`list` — `--format` understands `%(number)`, `%(id)`, `%(shortid)`, `%(state)`, `%(author)`, `%(title)`, `%(labels)`, `%(assignees)` and `%(created)`.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-t, --title <title>` | new, edit | the issue title |
+| `-m, --message <text>` | new, comment, edit-comment, edit | the body text; an alternative to -F |
+| `-F, --file <file\|->` | new, comment, edit-comment, edit | read the body from a file; - reads standard input |
+| `--reply-to <comment-id>` | comment | the comment this one replies to |
+| `-l, --label <label>` | new, edit, list | a label to add; repeatable |
+| `-a, --assign <account>` | new, edit | an account to assign; repeatable |
+| `--unassign <account>` | edit | an account to remove from the assignees; repeatable |
+| `--assignee <account>` | list | only issues assigned to this account; repeatable |
+| `--state <state>` | list | open, closed, or all (default open) |
+| `--remote <name>` | all | the remote naming the instance (default origin) |
+| `--format <fmt>` | list | a template such as '%(number) %(title)' |
+| `--no-push` | new, comment, edit-comment, rm-comment, edit, assign, unassign, close, reopen | commit locally without pushing |
+
+See [Issues](issues.md).
 
 ## Change requests
 
 ```sh
 vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]
-vole change list [--state open|closed|all] [--format <fmt>]
+vole change list [--state <state>] [--format <fmt>]
 vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
@@ -236,21 +304,47 @@ vole change close <id>
 vole change reopen <id>
 ```
 
-`change` also accepts `request`, `requests` and `cr` as compatibility aliases. An
-approval is only accepted from the account it names. `--closes` takes a full
-issue id (repeatable, comma lists accepted) and names the issues landing the
-request closes; it replaces the list on `update`, and `--no-closes` clears it.
-A request opened with `--head <branch>` follows that branch: a later push moves its
-head and invalidates the old approvals and checks. `--head <commit>` (or a tag)
-pins the request to that commit instead. `--base <branch>` on `update` retargets an
-open request, which is how a stacked request moves onto `main` after the branch
-below it lands; approvals named the old base and stop counting. See
-[Change requests](change-requests.md).
+`change` also accepts `request`, `requests` and `cr` as compatibility aliases.
+An id takes a prefix or the #42 number: numbers are one sequence shared with
+issues, oldest first.
 
-`change merge` lands the request. When the combined result is still building it
-prints that the request will merge when the result passes, which is the same
-"merge when ready" a click on the page arms. `change show` prints the combined
-result and whether the landing is ready.
+A request opened with `--head <branch>` follows that branch: a later push moves
+its head and invalidates the old approvals and checks. `--head <commit>` (or a
+tag) pins the request to that commit instead.
+
+`--no-push` commits locally without pushing. A comment is yours to edit or
+delete; an admin may repair somebody else's, audited.
+
+`list` — `--format json` prints one JSON object per request; any other value is used as a template.
+
+`show` — Prints the combined result and whether the landing is ready.
+
+`update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it.
+
+`approve` — An approval is only accepted from the account it names, and never by the author's own account.
+
+`merge` — Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-t, --title <title>` | new | the request title |
+| `-b, --base <branch>` | new, update | the branch the change lands on |
+| `-H, --head <rev>` | new, update | the branch that follows the request, or a commit or tag to pin it to |
+| `--closes <issue>` | new, update | an issue the request closes; repeatable, and comma lists are accepted |
+| `-m, --message <text>` | new, comment, edit-comment | the text; an alternative to -F |
+| `-F, --file <file\|->` | new, comment, edit-comment | read the text from a file; - reads standard input |
+| `--as <account>` | approve | the account an approval is made for |
+| `--path <file>` | comment | the file a review comment is on |
+| `--line <n>` | comment | the line the comment is on; needs --path |
+| `--side <side>` | comment | new or old side of the diff (default new) |
+| `--reply-to <comment-id>` | comment | the comment this one replies to |
+| `--state <state>` | list | open, closed, or all (default open) |
+| `--remote <name>` | all | the remote naming the instance (default origin) |
+| `--format <fmt>` | list | a template, or json |
+| `--no-push` | new, comment, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
+| `--no-closes` | update | clear the issues the request closes |
+
+See [Change requests](change-requests.md).
 
 ## Releases
 
@@ -259,8 +353,54 @@ vole release create <tag> (-m <text> | -F <file|->)
 vole release attach <tag> <file>... [--remote <name>]
 ```
 
-`create` writes the annotated tag in the current repository; push it with
-`git push --follow-tags`. See [Releases](releases.md).
+A release is an annotated tag: its message is the release notes and its tree is
+the source tarball, so both travel with any clone.
+
+`create` — Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag.
+
+`attach` — Uploads each file over SSH and records it as `releases/<tag>/<name>` on the metadata branch. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-m, --message <text>` | create | the release notes |
+| `-F, --file <file\|->` | create | read the release notes from a file; - reads standard input |
+| `--remote <name>` | attach | the remote naming the instance (default origin) |
+
+See [Releases](releases.md).
+
+## Secrets
+
+```sh
+vole secret list <repository> [--remote <name|url>]
+vole secret get <repository> <name> [--remote <name|url>]
+vole secret set <repository> <name> [--from-file <path>] [--remote <name|url>]
+vole secret rm <repository> <name> [--remote <name|url>]
+```
+
+A secret is a value this repository keeps out of its code: a deploy key, a
+registry token, a staging password. It is stored encrypted on the instance, and
+its name is upper-case letters, digits and `_`, so it can be read as an
+environment variable.
+
+These commands run against the instance the remote points at (default: origin).
+Reading and writing both need the maintainer role in that repository, and every
+read and change is recorded in `data/audit.log`.
+
+A value is limited to 128 KiB, the most one environment variable can carry. The
+same values appear on the repository's Settings tab, which is write-only.
+
+`list` — Shows names, versions and read times. It never shows a value.
+
+`get` — Writes the value and nothing else, so it can be redirected to a file.
+
+`set` — Takes the value from standard input, or from --from-file; --from-file - reads standard input. One trailing newline is removed from a piped value, so `echo token | vole secret set …` stores the token. The value never comes from an argument, which would be visible to every process on the host and would land in shell history.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--remote <name\|url>` | all | the remote naming the instance (default origin) |
+| `-F, --from-file <path\|->` | set | read the value from a file; - reads standard input |
+
+See [Workflows § Secrets](workflows.md#secrets).
 
 ## Pages
 
@@ -270,80 +410,213 @@ vole pages status [--branch <name>] [--remote <name>]
 vole pages unpublish [--branch <name>] [--remote <name>]
 ```
 
+The site is served at <repo>.<pages_domain>, which the instance configures;
+if the operator changed `pages_ref`, pass the same branch name here.
+
+`deploy` — Replaces the branch's tree with <dir> (default the current directory), so a page deleted from the build stops being served.
+
+`status`, `show` — Reports what is published on the branch.
+
+`unpublish`, `rm`, `remove` — Deletes the branch, so the site answers 404. `rm` and `remove` are accepted for the same command.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--branch <name>` | all | the branch that holds the site (default pages, or the instance's pages_ref) |
+| `--remote <name>` | all | the remote naming the instance (default origin) |
+| `-m, --message <text>` | deploy | commit message for the publish |
+| `-F, --file <file>` | deploy | read the commit message from a file |
+| `--dry-run` | deploy | report what deploy would publish, and publish nothing |
+
 See [Sites](sites.md).
 
 ## CI
 
+### runner
+
 ```sh
-vole runner --remote <ssh-url> [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]...
-            [--container-runtime <name>] [--container-network none|bridge]
-            [--container-pull missing|always|never] [--container-user <uid:gid>] [--container-userns <mode>]
-            [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>]
-            [--cache-size <size>] [--git-cache-size <size>] [--no-cache]
-vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>]
-            [--format <fmt>] [--remote <name|url>]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+```
+
+Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
+key you would push with, so there is no token to configure. A runner may only
+run jobs for repositories whose runner allowlist its account is on (admins are
+implicit): running a job executes that repository's code, which is a bigger
+power than writing to it.
+
+Every finished attempt commits a record to the repository's metadata branch,
+together with the artifacts the build published, in one push: the runner is the
+party that did the work, so the runner is the party that states the result. The
+push authenticates with the same key, and pre-receive checks the allowlist.
+
+Host key. A runner executes repository code, so the instance it trusts is a
+security boundary. The SSH host key is verified against your known_hosts, and an
+unknown or changed host is refused. Populate the file with
+`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
+
+Container execution. A runner always needs an OCI runtime. Each job names its
+image in the workflow, and the runner starts one container per job and removes
+it afterward; the runner's key and trusted checkout stay outside the container.
+The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and
+keeps the container alive between them. A workflow image-file definition is
+built locally before the job starts and cached by definition digest; the build
+uses the runtime's own network, not --container-network. The runtime is checked
+at startup with `<runtime> info`, and the runner refuses to serve when that
+fails.
+
+Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
+and reused by later jobs of the same repository and image. The runner mounts it
+and sets no variables: a job opts in by pointing its own at /cache, in the
+image's env: (for example GOCACHE=/cache/go-build) or in the step. Namespaces
+are per repository, and contributor branches get their own, so one branch
+cannot seed another's cache.
+
+Saved checkouts. The first job for a repository clones it once into --dir and
+keeps that clone, so a later job clones from disk and only commits it does not
+have cross the network. The clone is never mounted into a job: the workflow's
+checkout is a copy with its own .git, so a hook or a changed config dies with
+the job.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-r, --remote <url>` | — | the instance to lease jobs from, as ssh://git@host:port |
+| `--dir <path>` | — | where checkouts and the cache live (default: the user cache directory, under vole-runner) |
+| `--repos <name>` | — | only take jobs for this repository; repeatable, and it cannot grant access |
+| `--label <name>` | — | a label this machine carries, such as linux or arm64; repeatable |
+| `--once` | — | run one job, then exit |
+| `--jobs <n>` | — | how many jobs to run at once (default 1) |
+| `--container-runtime <name>` | — | docker (default), podman, or nerdctl |
+| `--container-network <mode>` | — | none (default) or bridge: the most this machine offers a job |
+| `--container-pull <mode>` | — | missing (default), always, or never |
+| `--container-user <uid:gid>` | — | the user the steps run as (default: this user) |
+| `--container-userns <mode>` | — | user namespace mode; defaults to keep-id for rootless Podman |
+| `--container-memory <size>` | — | memory limit per job (the runtime's default is the whole machine) |
+| `--container-cpus <n>` | — | CPU limit per job |
+| `--container-pids <n>` | — | process limit per job (default 2048, and it cannot be removed) |
+| `--container-tmpfs <size>` | — | size of the job's /tmp, which is a tmpfs and therefore memory (default 1G) |
+| `--disk-reserve <size>` | — | free space kept under --dir (default 2G; 0 disables the check) |
+| `--cache-size <size>` | — | cap for the job cache (default 5G) |
+| `--git-cache-size <size>` | — | cap for the saved checkouts (default 10G; 0 keeps every one) |
+| `--no-cache` | — | mount the cache but empty it after every job |
+| `--known-hosts <path>` | — | a known_hosts file to verify the instance against |
+| `--insecure-host-key` | — | accept any host key; for tests and throwaway instances only |
+
+See [CI runners](deploy/runner.md), [Runners](runner.md).
+
+### run
+
+```sh
+vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]
 vole run show <id> [--remote <name|url>]
 vole run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
 vole run cancel <id> [--remote <name|url>]
 vole run rerun <id> [--remote <name|url>]
-vole workflow check [--dir <path>]
-vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]...
-            [--container-runtime <name>]
-            [--container-network none|bridge] [--container-pull missing|always|never]
-            [--container-user <uid:gid>] [--container-userns <mode>]
-            [--cache-size <size>] [--no-cache]
-vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>]
-            [--input name=value]...
 ```
 
-`--jobs` is how many jobs one runner process runs at once (default 1). Each is a
-session of its own, so the container limits are per job and a machine running four
-jobs needs room for four containers. Under `--once` the runner still starts `--jobs`
-jobs, and exits when they all finish.
+The id is the 26-character one in the run page URL. `run list` narrows by
+status, branch, or a commit id or prefix. The queue lives on the instance, so
+every subcommand reads it over the key you push with, and any account that may
+read the repository may use them.
 
-`workflow run` executes steps in the working tree, in the job's image. It needs no
-runner, but it does read the secrets its jobs declare from the instance the
-checkout's `origin` names, using your key; a value it cannot read is left unset with
-a note, and the values it did read are masked in the output. It needs a container
-runtime; there is no host mode. Both it and
-`vole runner` reuse a job cache (see [Runners § Caching](runner.md#caching)). A
-runner also keeps a copy of every repository it builds and clones each job from it,
-so the history crosses the network once rather than once per run (see
-[Runners § Saved checkouts](runner.md#saved-checkouts)). See
-[Workflows § Check and run a workflow locally](workflows.md#check-and-run-a-workflow-locally).
+`vole change show` lists the head's runs, and the combined result's runs when
+there is one, so a reviewer can copy a failing id without opening the browser.
 
-`workflow dispatch` queues a manual run on the instance instead. The workflow must
-declare `on.workflow-dispatch`; `--ref` defaults to the default branch, and each
-`--input` is checked against the input's declared type, options, and default. Only
-a maintainer or instance admin may dispatch.
+`list` — `--format` understands `%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`, `%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`.
 
-`run list`, `run show` and `run logs` are the CLI half of the runs page and a run's
-log. The queue lives on the instance, so they read it over the key you push with; any
-account that may read the repository may use them. `run list` defaults to the newest
-20 runs and narrows by status, branch or a commit id or prefix. `--format` understands
-`%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`,
-`%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`.
+`show` — Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, and whether the result counts as a check.
 
-`run show` prints the run's status, commit, trigger, steps with their exit codes and
-durations, each attempt's log size, the published artifacts, and whether the result
-counts as a check. The id is the 26-character one on the run page; `vole change show`
-also lists the head's runs, and the combined result's runs when there is one, so a
-reviewer can copy the failing id without opening the browser.
+`logs` — Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished.
 
-`run logs` writes the bytes the runner wrote to stdout, with nothing added, so it can
-be redirected or piped. It opens the attempt the run is on, or the newest logged
-attempt once the run has finished; `--attempt` picks a retry and `--step` narrows the
-output to one step's range inside it. A refusal goes to stderr, so a redirect produces
-a log or an empty file.
+`cancel` — A queued run is canceled outright; a running one is asked to stop, and its runner stops at the next heartbeat. Only a maintainer or instance admin may cancel, and `data/audit.log` records the account, the repository and the run.
 
-`run cancel` is the CLI counterpart of the cancel button on a run page. A queued run
-is canceled outright, and a running one is asked to stop, with its runner stopping at
-the next heartbeat. `run rerun` queues a finished run again with the same pinned job.
-Only a maintainer or instance admin may do either, and `data/audit.log` records the
-account, the repository, and the run (`run.cancel` or `run.rerun`).
+`rerun` — Queues a finished run again with the same pinned job. Only a maintainer or instance admin may rerun, and the audit log records it.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--remote <name\|url>` | all | the remote naming the instance (default origin) |
+| `--state <state>` | list | queued, running, success, failed, canceled, error, or all |
+| `--branch <branch>` | list | only runs on this branch |
+| `--commit <sha>` | list | only runs for this commit id or prefix |
+| `--limit <n>` | list | how many runs to show (default 20) |
+| `--format <fmt>` | list | a template such as '%(id) %(status)' |
+| `--attempt <n>` | logs | which attempt's log; default is the current or newest one |
+| `--step <n>` | logs | only this step's range of the log |
+
+See [Workflows](workflows.md), [Runners](runner.md).
+
+### workflow
+
+```sh
+vole workflow check [--dir <path>]
+vole workflow list [--dir <path>]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]
+vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
+```
+
+A local run executes the steps in the image the workflow names, bound to this
+working tree, and stops at the first failure. That makes it the run CI performs,
+not a rehearsal on whatever this machine has installed, so it needs a container
+runtime. It ignores trigger filters and runs-on, publishes no artifacts, and
+deploys no site.
+
+Each job gets a cache at /cache, kept under the user cache directory and reused
+by later runs of the same repository and image. As on a runner, nothing is
+cached until the image's env: (or the step) points a tool at /cache; --no-cache
+mounts it and empties it after every job.
+
+`check` — The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
+
+`list` — Shows what each workflow in the tree runs on.
+
+`run` — Runs workflows locally, without a server: the steps run in the job's container against this checkout, and it stops at the first failure.
+
+`dispatch` — Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `-C, --dir <path>` | all | the working tree to read .vole/workflows from (default the current directory) |
+| `--remote <name\|url>` | dispatch | the remote naming the instance |
+| `--workflow <path>` | dispatch | the workflow file to queue |
+| `--ref <branch>` | dispatch | the branch to run it on; default the default branch |
+| `--input <k=v>` | dispatch | a declared input; repeatable |
+| `-j, --job <id>` | run | only jobs with this id; repeatable |
+| `--container-runtime <name>` | run | docker (default), podman, or nerdctl |
+| `--container-network <mode>` | run | none, or bridge (the default for a local run) |
+| `--container-pull <mode>` | run | missing (default), always, or never |
+| `--container-user <uid:gid>` | run | the user steps run as |
+| `--container-userns <mode>` | run | user namespace mode, such as keep-id |
+| `--cache-size <size>` | run | cap for the reused job cache (default 5G) |
+| `--no-cache` | run | run with an empty cache |
+
+See [Workflows](workflows.md), [Workflow reference](reference/workflow-reference.md).
 
 ## Internal
 
-`vole hook pre-receive|post-receive` is installed in repositories by Vole. It is
-not intended to be run by hand.
+```sh
+vole hook pre-receive|post-receive
+```
+
+Installed in each repository's hooks directory and run by git, not by hand.
+Anything the pre-receive hook cannot verify is a rejected push.
+
+## Help and version
+
+### help
+
+```sh
+vole help [<command>]
+```
+
+With no argument, prints the summary `vole help` shows. With a command name,
+prints that command's usage and options, exactly as `vole <command> -h` does.
+
+`vole help --markdown` writes the generated CLI reference (docs/cli.md).
+
+### version
+
+```sh
+vole version
+```
+
+The version is set when the binary is built, so a package or release tag
+decides what it says, not the source tree.

@@ -13,24 +13,51 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-func changeUsage() string {
-	return `usage: vole change <command> [options] [args]
-
-  new          --title <text> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]
-  list         [--state open|closed|all] [--format <fmt>]
-  show         <id>
-  comment      <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
-  edit-comment <id> <comment-id> [-m <text> | -F <file>]
-  rm-comment   <id> <comment-id>
-  update       <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
-  approve      <id> [--as <account>]
-  merge        <id>
-  close|reopen <id>
-
---no-push commits locally without pushing; -- ends option parsing. An id takes a
-prefix or the #42 number: numbers are one sequence shared with issues, oldest
-first. --closes takes an issue id or its number. A comment is yours to edit or
-delete; an admin may repair somebody else's, audited.`
+var changeGroup = &group{
+	Name:    "change",
+	Summary: "open, review, approve, and land change requests",
+	Flags: []flagSpec{
+		{long: "title", short: "t", arg: "<title>", desc: "the request title"},
+		{long: "base", short: "b", arg: "<branch>", desc: "the branch the change lands on"},
+		{long: "head", short: "H", arg: "<rev>", desc: "the branch that follows the request, or a commit or tag to pin it to"},
+		{long: "closes", arg: "<issue>", desc: "an issue the request closes; repeatable, and comma lists are accepted"},
+		{long: "message", short: "m", arg: "<text>", desc: "the text; an alternative to -F"},
+		{long: "file", short: "F", arg: "<file|->", desc: "read the text from a file; - reads standard input"},
+		{long: "as", arg: "<account>", desc: "the account an approval is made for"},
+		{long: "path", arg: "<file>", desc: "the file a review comment is on"},
+		{long: "line", arg: "<n>", desc: "the line the comment is on; needs --path"},
+		{long: "side", arg: "<side>", desc: "new or old side of the diff (default new)"},
+		{long: "reply-to", arg: "<comment-id>", desc: "the comment this one replies to"},
+		{long: "state", arg: "<state>", desc: "open, closed, or all (default open)"},
+		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
+		{long: "format", arg: "<fmt>", desc: "a template, or json"},
+		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
+		{long: "no-closes", boolean: true, desc: "clear the issues the request closes"},
+	},
+	Subs: []subcommand{
+		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]", Flags: []string{"title", "base", "head", "closes", "message", "file", "remote", "no-push"}},
+		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
+		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
+		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"}},
+		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>]", Flags: []string{"message", "file", "remote", "no-push"}},
+		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
+		{Name: "update", Synopsis: "change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]", Flags: []string{"base", "head", "closes", "no-closes", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it."}},
+		{Name: "approve", Synopsis: "change approve <id> [--as <account>]", Flags: []string{"as", "remote", "no-push"}, Notes: []string{"An approval is only accepted from the account it names, and never by the author's own account."}},
+		{Name: "merge", Synopsis: "change merge <id>", Flags: []string{"remote"}, Notes: []string{"Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms."}},
+		{Name: "close", Synopsis: "change close <id>", Flags: []string{"remote", "no-push"}},
+		{Name: "reopen", Synopsis: "change reopen <id>", Flags: []string{"remote", "no-push"}},
+	},
+	Notes: []string{
+		"`change` also accepts `request`, `requests` and `cr` as compatibility aliases.\n" +
+			"An id takes a prefix or the #42 number: numbers are one sequence shared with\n" +
+			"issues, oldest first.",
+		"A request opened with `--head <branch>` follows that branch: a later push moves\n" +
+			"its head and invalidates the old approvals and checks. `--head <commit>` (or a\n" +
+			"tag) pins the request to that commit instead.",
+		"`--no-push` commits locally without pushing. A comment is yours to edit or\n" +
+			"delete; an admin may repair somebody else's, audited.",
+	},
+	See: []seeAlso{{"Change requests", "change-requests.md"}},
 }
 
 // cmdChange implements the change-request commands. A request is a promise to
@@ -39,62 +66,29 @@ delete; an admin may repair somebody else's, audited.`
 // approval has to name the tip it actually reviewed.
 func cmdChange(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, changeUsage()+"\n")
+		fmt.Fprint(os.Stderr, renderHelpText(changeGroup))
 		return usageErr{msg: "no change subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, changeUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(changeGroup))
 		return nil
 	}
 	sub := args[0]
-	specs := []flagSpec{
-		{long: "title", short: "t"},
-		{long: "base", short: "b"},
-		{long: "head", short: "H"},
-		{long: "closes"},
-		{long: "message", short: "m"},
-		{long: "file", short: "F"},
-		{long: "as"},
-		{long: "path"},
-		{long: "line"},
-		{long: "side"},
-		{long: "reply-to"},
-		{long: "state"},
-		{long: "remote"},
-		{long: "format"},
-		{long: "no-push", boolean: true},
-		{long: "no-closes", boolean: true},
-	}
-	f, err := parseFlags(args[1:], specs...)
+	f, err := parseFlags(args[1:], changeGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, changeUsage())
+		fmt.Fprint(os.Stdout, renderHelpText(changeGroup))
 		return nil
 	}
-	changeFlags := map[string][]string{
-		"new":          {"title", "base", "head", "closes", "message", "file", "remote", "no-push"},
-		"comment":      {"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"},
-		"edit-comment": {"message", "file", "remote", "no-push"},
-		"rm-comment":   {"remote", "no-push"},
-		"list":         {"state", "format", "remote"},
-		"show":         {"remote"},
-		"update":       {"base", "head", "closes", "no-closes", "remote", "no-push"},
-		"approve":      {"as", "remote", "no-push"},
-		"merge":        {"remote"},
-		"close":        {"remote", "no-push"},
-		"reopen":       {"remote", "no-push"},
-	}
-	if names, ok := changeFlags[sub]; ok {
-		if err := f.checkAllowed("vole change "+sub, names...); err != nil {
-			return err
-		}
-	} else {
-		fmt.Fprint(os.Stderr, changeUsage()+"\n")
+	if !hasSubcommand("change", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(changeGroup))
 		return usagef("unknown change subcommand %q", sub)
 	}
-
+	if err := f.checkAllowed("vole change " + sub); err != nil {
+		return err
+	}
 	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
 	if err != nil {
 		return err
@@ -525,7 +519,7 @@ func cmdChange(args []string) error {
 		fmt.Printf("%s\t%s\t%s\n", out.ID, out.State, out.Title)
 		return c.CommitAndPush(noPush, reapply)
 	}
-	fmt.Fprintln(os.Stderr, changeUsage())
+	fmt.Fprint(os.Stderr, renderHelpText(changeGroup))
 	return usagef("unknown change subcommand %q", sub)
 }
 

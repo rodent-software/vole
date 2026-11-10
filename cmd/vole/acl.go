@@ -13,33 +13,46 @@ import (
 // ---------- acl ----------
 
 // aclUsage is the help for the access-control command group.
-const aclUsage = `usage: vole admin acl <command> [options] [args]
-
-  show <repo>
-
-  set-role <repo> <account> <none|read|contribute|maintain|admin>
-  set-default-role <repo> <none|read|contribute|maintain|admin>
-  set-approvals <repo> <n>
-
-  checks enable <repo>
-  checks disable <repo>
-
-  require-issues enable <repo>
-  require-issues disable <repo>
-
-  protect list <repo>
-  protect add <repo> <ref-pattern>...
-  protect remove <repo> <ref-pattern>...
-  protect set <repo> <ref-pattern>...
-  protect clear <repo>
-
-  runners list <repo>
-  runners add <repo> <account>...
-  runners remove <repo> <account>...
-  runners set <repo> <account>...
-  runners clear <repo>
-
-Roles: none, read, contribute, maintain, admin.`
+var aclGroup = &group{
+	Name:    "acl",
+	Parent:  "admin",
+	Summary: "repository access rules: roles, approvals, checks, and protected refs",
+	Flags:   []flagSpec{configFlag()},
+	Subs: []subcommand{
+		{Name: "show", Synopsis: "admin acl show <repo>", Flags: []string{"config"}},
+		{Name: "set-role", Synopsis: "admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
+		{Name: "set-default-role", Synopsis: "admin acl set-default-role <repo> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
+		{Name: "set-approvals", Synopsis: "admin acl set-approvals <repo> <n>", Flags: []string{"config"}, Notes: []string{"How many approvals landing a change request needs."}},
+		{Name: "checks enable", Synopsis: "admin acl checks enable <repo>", Flags: []string{"config"}},
+		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
+		{Name: "require-issues enable", Synopsis: "admin acl require-issues enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes a linked issue mandatory when a new change request is opened."}},
+		{Name: "require-issues disable", Synopsis: "admin acl require-issues disable <repo>", Flags: []string{"config"}},
+		{Name: "protect list", Synopsis: "admin acl protect list <repo>", Flags: []string{"config"}},
+		{Name: "protect add", Synopsis: "admin acl protect add <repo> <ref-pattern>...", Flags: []string{"config"}},
+		{Name: "protect remove", Synopsis: "admin acl protect remove <repo> <ref-pattern>...", Flags: []string{"config"}},
+		{Name: "protect set", Synopsis: "admin acl protect set <repo> <ref-pattern>...", Flags: []string{"config"}},
+		{Name: "protect clear", Synopsis: "admin acl protect clear <repo>", Flags: []string{"config"}},
+		{Name: "runners list", Synopsis: "admin acl runners list <repo>", Flags: []string{"config"}},
+		{Name: "runners add", Synopsis: "admin acl runners add <repo> <account>...", Flags: []string{"config"}},
+		{Name: "runners remove", Synopsis: "admin acl runners remove <repo> <account>...", Flags: []string{"config"}},
+		{Name: "runners set", Synopsis: "admin acl runners set <repo> <account>...", Flags: []string{"config"}},
+		{Name: "runners clear", Synopsis: "admin acl runners clear <repo>", Flags: []string{"config"}},
+	},
+	Notes: []string{
+		"`set-role` and `set-default-role` accept `none` to remove access. `protect set`\n" +
+			"and `runners set` replace the whole list; the `add` and `remove` forms change one\n" +
+			"entry at a time.",
+		"A protected ref pattern is either an exact ref (`refs/heads/main`) or a ref\n" +
+			"prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook\n" +
+			"understands. `protect add` and `protect set` refuse anything else, because a\n" +
+			"pattern that can never match would leave the branch open while `acl show`\n" +
+			"listed it as protected.",
+	},
+	See: []seeAlso{
+		{"Accounts and access", "accounts-and-access.md"},
+		{"Runners", "runner.md#who-can-run-jobs-and-report-results"},
+	},
+}
 
 func cmdACL(args []string) error {
 	cfgPath, args, err := peelConfig(args)
@@ -47,11 +60,11 @@ func cmdACL(args []string) error {
 		return err
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, aclUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usageErr{msg: "no acl subcommand given"}
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, aclUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(aclGroup))
 		return nil
 	}
 	sub := args[0]
@@ -63,17 +76,21 @@ func cmdACL(args []string) error {
 		f.cfgPath = cfgPath
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, aclUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(aclGroup))
 		return nil
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
 		"checks", "require-issues", "protect", "runners":
 	default:
-		fmt.Fprintln(os.Stderr, aclUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usagef("unknown acl subcommand %q", sub)
 	}
-	if err := f.checkAllowed("vole admin acl "+sub, "config"); err != nil {
+	if !hasSubcommand("admin acl", sub) {
+		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
+		return usagef("unknown acl subcommand %q", sub)
+	}
+	if err := f.checkAllowed("vole admin acl " + sub); err != nil {
 		return err
 	}
 
@@ -388,7 +405,7 @@ func cmdACL(args []string) error {
 		return nil
 	}
 
-	fmt.Fprintln(os.Stderr, aclUsage)
+	fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 	return usagef("unknown acl subcommand %q", sub)
 }
 

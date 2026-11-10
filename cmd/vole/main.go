@@ -43,63 +43,10 @@ func main() {
 	os.Exit(1)
 }
 
+// usage prints the summary of every command, built from the same tables the
+// generated reference uses.
 func usage() {
-	fmt.Fprint(os.Stdout, `vole - a small software forge built on git
-
-Git writes go over SSH, authenticated by your key. The web signs in with passkeys
-and accepts issue, comment, and approval writes.
-
-Usage:
-  vole serve [--config path]
-  vole admin [--remote <name|url>] [--json] <command>...
-      init [--dir <path>]
-      account create [--key <file|->] [--role <role>] [--bot] <name>
-      account invite|credentials|rm-credential|sessions
-      account revoke-sessions [--all | <name>]
-      account add-key|rm-key|rename|retire|role|grant-admin|revoke-admin|show|list|backup
-      repo create|show|rename|delete|list
-      acl show|set-role|set-default-role|set-approvals|checks|require-issues|protect|runners
-      gc [--dry-run] [--grace duration]
-      index rebuild
-  vole issue new --title "..." [-m text | -F file] [-l label]... [-a account]...
-  vole issue comment <id> [-m text | -F file]
-  vole issue edit-comment <id> <comment-id> [-m text | -F file]
-  vole issue rm-comment <id> <comment-id>
-  vole issue edit <id> [--title t] [-m text | -F file] [-l label]... [-a account]... [--unassign account]...
-  vole issue assign|unassign <id> <account>...
-  vole issue close|reopen <id>
-  vole issue list [--state open|closed|all] [-l label]... [--assignee account]... [--format fmt]
-  vole issue show <id>
-  vole change new --title "..." --base <branch> [--head rev] [-m text | -F file]
-  vole change list [--state open|closed|all] [--format fmt]
-  vole change show <id>
-  vole change update <id> [--base <branch>] [--head <rev>]
-  vole change approve <id> [--as <account>]
-  vole change close|reopen <id>
-  vole release create <tag> (-m <text> | -F <file|->)
-  vole release attach <tag> <file>...
-  vole secret list <repository>
-  vole secret get|set|rm <repository> <name>
-  vole pages deploy|status|unpublish [--branch <name>]
-  vole whoami [--remote <name>] [--role]
-  vole runner --remote ssh://git@host:port
-  vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]
-  vole run show <id> [--remote <name|url>]
-  vole run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
-  vole run cancel <id> [--remote <name|url>]
-  vole run rerun <id> [--remote <name|url>]
-  vole workflow check [--dir path]
-  vole workflow list [--dir path]
-  vole workflow run [--dir path] [workflow]... [--job id]...
-  vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
-
-Options follow git convention: --long value, --long=value, -o value, -ovalue,
-bundled short options (-am), repeated options. Options may appear before or
-after arguments; -- ends option parsing.
-  vole hook pre-receive|post-receive
-  vole help [<command>]
-  vole version
-`)
+	fmt.Fprint(os.Stdout, renderUsage())
 }
 
 func run(args []string) error {
@@ -154,6 +101,10 @@ func run(args []string) error {
 	case "help", "-h", "--help":
 		if len(args) == 1 {
 			usage()
+			return nil
+		}
+		if args[1] == "--markdown" {
+			fmt.Print(renderMarkdown())
 			return nil
 		}
 		return helpTopic(args[1])

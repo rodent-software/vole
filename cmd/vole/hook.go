@@ -10,6 +10,15 @@ import (
 
 // ---------- hook ----------
 
+var hookGroup = &group{
+	Name:    "hook",
+	Summary: "the pre-receive and post-receive hooks Vole installs in a repository",
+	Subs: []subcommand{{
+		Synopsis: "hook pre-receive|post-receive",
+		Notes:    []string{"Installed in each repository's hooks directory and run by git, not by hand.\nAnything the pre-receive hook cannot verify is a rejected push."},
+	}},
+}
+
 // cmdHook runs inside a git push. It must never be optimistic: anything it
 // cannot verify is a rejection.
 func cmdHook(args []string) error {

@@ -15,15 +15,32 @@ import (
 
 // ---------- serve ----------
 
-const serveUsage = `usage: vole serve [--config <path>] [--log debug]`
+var serveGroup = &group{
+	Name:    "serve",
+	Summary: "run the forge: SSH, Git over HTTP, and the web interface",
+	Flags: []flagSpec{
+		configFlag(),
+		{long: "log", arg: "<level>", desc: "log level: debug, or the default info"},
+	},
+	Subs: []subcommand{{
+		Synopsis: "serve [--config <path>] [--log <level>]",
+		Flags:    []string{"config", "log"},
+		Notes: []string{
+			"The listeners come from vole.toml: SSH for authenticated Git writes, HTTP\n" +
+				"for the web and anonymous clone. It runs in the foreground and stops on\n" +
+				"interrupt.",
+		},
+	}},
+	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploying", "deploy/README.md"}},
+}
 
 func cmdServe(args []string) error {
-	f, err := parseFlags(args, configFlag(), flagSpec{long: "log"})
+	f, err := parseFlags(args, serveGroup.Flags...)
 	if err != nil {
 		return err
 	}
 	if f.help {
-		fmt.Fprintln(os.Stdout, serveUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(serveGroup))
 		return nil
 	}
 	if len(f.rest) > 0 {

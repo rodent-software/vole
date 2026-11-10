@@ -10,26 +10,17 @@ import (
 	"rodent.software/vole/client"
 )
 
-const adminUsage = `usage: vole admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...
-
-Server management:
-  init [--dir <path>]
-  account create [--key <file|->] [--role <role>] [--bot] <name>
-                                       create an account, with a key or a passkey invite
-  account invite <name>             print a fresh one-time enrollment link
-  account credentials|rm-credential <name> [credential-id]
-  account sessions <name>
-  account revoke-sessions [--all | <name>]
-  account add-key|rm-key|retire|role|grant-admin|revoke-admin|show|list|backup
-  repo create|rename|delete|list
-  acl show|set-role|set-default-role|set-approvals|checks|protect|runners
-  gc [--dry-run] [--grace <duration>]
-  index rebuild
-
-With --remote, the command runs on the instance over SSH and must be run by an
-instance admin. --json prints the server's JSON response instead of text.
-  --remote accepts a Git remote name or an instance URL such as
-  ssh://git@forge.example.com:2222`
+var adminGroup = &group{
+	Name:    "admin",
+	Summary: "server management: accounts, repositories, access, and maintenance",
+	Banner:  "admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...",
+	Flags: []flagSpec{
+		{long: "remote", arg: "<name|ssh-url>", desc: "run the command on the instance this remote names, as an instance admin"},
+		{long: "config", arg: "<path>", desc: "the vole.toml to read; local only, and refused with --remote"},
+		{long: "json", boolean: true, desc: "print the server's JSON response instead of text (needs --remote)"},
+	},
+	See: []seeAlso{{"Accounts and access § Remote administration", "accounts-and-access.md#remote-administration"}},
+}
 
 // cmdAdmin is the single namespace for server management. Without --remote the
 // command runs against the local vole.toml; with it, the same command is sent to
@@ -40,11 +31,11 @@ func cmdAdmin(args []string) error {
 		return err
 	}
 	if len(rest) == 0 {
-		fmt.Fprintln(os.Stderr, adminUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(adminGroup))
 		return usageErr{msg: "no admin command given"}
 	}
 	if rest[0] == "-h" || rest[0] == "--help" || rest[0] == "help" {
-		fmt.Fprintln(os.Stdout, adminUsage)
+		fmt.Fprint(os.Stdout, renderHelpText(adminGroup))
 		return nil
 	}
 
@@ -56,7 +47,7 @@ func cmdAdmin(args []string) error {
 			return usagef("%s is not available over --remote", resource)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, adminUsage)
+		fmt.Fprint(os.Stderr, renderHelpText(adminGroup))
 		return usagef("unknown admin command %q", resource)
 	}
 

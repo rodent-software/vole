@@ -18,14 +18,18 @@ func issueForTest() *metadata.Issue {
 	}
 }
 
+// issueSpecs is the subset of the issue table these parser tests exercise. The
+// table itself is issueGroup.Flags, so a flag that is renamed or re-spelled is
+// renamed here too.
 func issueSpecs() []flagSpec {
-	return []flagSpec{
-		{long: "title", short: "t"},
-		{long: "message", short: "m"},
-		{long: "file", short: "F"},
-		{long: "label", short: "l"},
-		{long: "no-push", boolean: true},
+	want := map[string]bool{"title": true, "message": true, "file": true, "label": true, "no-push": true}
+	var out []flagSpec
+	for _, s := range issueGroup.Flags {
+		if want[s.long] {
+			out = append(out, s)
+		}
 	}
+	return out
 }
 
 func TestFlagForms(t *testing.T) {
@@ -246,10 +250,10 @@ func TestFlagsBelongToTheSubcommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.checkAllowed("vole issue close", "remote", "no-push"); err == nil || !isUsageErr(err) {
+	if err := f.checkAllowed("vole issue close"); err == nil || !isUsageErr(err) {
 		t.Fatalf("close with --title = %v, want a usage error", err)
 	}
-	if err := f.checkAllowed("vole issue new", "title", "message", "file", "label", "no-push"); err != nil {
+	if err := f.checkAllowed("vole issue new"); err != nil {
 		t.Fatalf("new with its own flags: %v", err)
 	}
 }
