@@ -3055,7 +3055,7 @@ jobs:
 		t.Fatal("the workflow blob was not pinned; a later edit could change what runs")
 	}
 
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("runner: %v\n%s", err, out)
@@ -3182,7 +3182,7 @@ jobs:
 	}
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnv()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -3269,7 +3269,7 @@ jobs:
 		t.Fatalf("queued image = %+v, want file:go with digest %s", queued, wantSHA)
 	}
 
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("runner: %v\n%s", err, out)
@@ -3300,7 +3300,7 @@ func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+	cmd := f.runnerCmd(t, "--once",
 		"--dir", t.TempDir(), "--repos", "some-other-repo")
 	cmd.Env = f.ciEnv()
 	out, err := cmd.CombinedOutput()
@@ -3406,7 +3406,7 @@ jobs:
 		t.Fatalf("push: %s", errs)
 	}
 
-	first := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--dir", t.TempDir())
+	first := f.runnerCmd(t, "--dir", t.TempDir())
 	first.Env = f.ciEnv()
 	first.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	first.Stderr = io.Discard
@@ -3421,7 +3421,7 @@ jobs:
 	// The lease expires and the janitor puts the job back.
 	f.waitForRun(t, 30*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 
-	second := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	second := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	second.Env = f.ciEnv()
 	second.Stderr = io.Discard
 	if err := second.Start(); err != nil {
@@ -3469,7 +3469,7 @@ jobs:
 	first := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.SHA == firstSHA })
 
 	// Lease the v1 run and hold it in its step.
-	held := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	held := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	held.Env = f.ciEnv()
 	held.Stderr = io.Discard
 	if err := held.Start(); err != nil {
@@ -3527,6 +3527,18 @@ jobs:
 	}
 }
 
+// runnerCmd is exec.Command for a runner a test spawns. Its --dir is a t.TempDir(),
+// which lives on this process's temp filesystem: inside a CI job that is the
+// runtime's tmpfs, sized by --container-tmpfs (1G) and so permanently below the
+// runner's 2G --disk-reserve default. The reserve bounds a host filesystem, so it
+// is off for a test's throwaway directory; ci/agent/disk_test.go tests the check.
+func (f *fixture) runnerCmd(t *testing.T, args ...string) *exec.Cmd {
+	t.Helper()
+	return exec.Command(binPath, append([]string{
+		"runner", "--remote", f.sshBase(), "--disk-reserve", "0",
+	}, args...)...)
+}
+
 // runOnce executes one queued job with a real agent.
 func (f *fixture) runOnce(t *testing.T) { f.runOnceAs(t, f.keyPath) }
 
@@ -3534,7 +3546,7 @@ func (f *fixture) runOnce(t *testing.T) { f.runOnceAs(t, f.keyPath) }
 // gets a result reported by somebody other than the instance's admin.
 func (f *fixture) runOnceAs(t *testing.T, keyPath string) {
 	t.Helper()
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once", "--dir", t.TempDir())
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnvFor(keyPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("runner: %v\n%s", err, out)
@@ -4038,7 +4050,7 @@ jobs:
 	}
 
 	// A one-shot runner carrying only one of the two labels must not take it.
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+	cmd := f.runnerCmd(t, "--once",
 		"--dir", t.TempDir(), "--label", "linux")
 	cmd.Env = f.ciEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -4053,7 +4065,7 @@ jobs:
 	}
 
 	// The matching runner builds it.
-	cmd = exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+	cmd = f.runnerCmd(t, "--once",
 		"--dir", t.TempDir(), "--label", "linux", "--label", "fast")
 	cmd.Env = f.ciEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -4077,7 +4089,7 @@ jobs:
 func TestABadRunnerLabelIsRefusedBeforeConnecting(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	cmd := exec.Command(binPath, "runner", "--remote", f.sshBase(), "--once",
+	cmd := f.runnerCmd(t, "--once",
 		"--dir", t.TempDir(), "--label", "Linux")
 	cmd.Env = f.ciEnv()
 	out, err := cmd.CombinedOutput()
