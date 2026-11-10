@@ -1,8 +1,13 @@
 # CLI reference
 
-The command line is Vole's admin interface. That is deliberate: if you can run
-Vole on the machine, you are the operator. There is no separate admin panel to
-secure or keep in sync.
+The command line is a way to use Vole, not only a way to administer it: issues,
+comments, change requests, approvals, runs, releases, sites and secrets all have
+commands, so a repository can be worked on entirely from a clone without the
+browser.
+
+It is also the admin interface, deliberately: if you can run Vole on the machine,
+you are the operator, and there is no separate admin panel to secure or keep in
+sync.
 
 Run `vole help` for the built-in summary. If you make a usage mistake, Vole exits
 with code `129`, just like Git.

@@ -141,9 +141,13 @@ var cliSections = []section{
 // cliRefIntro opens docs/cli.md. It is prose about the CLI as a whole, so it has
 // no home in a command table and is written here.
 var cliRefIntro = []string{
-	"The command line is Vole's admin interface. That is deliberate: if you can run\n" +
-		"Vole on the machine, you are the operator. There is no separate admin panel to\n" +
-		"secure or keep in sync.",
+	"The command line is a way to use Vole, not only a way to administer it: issues,\n" +
+		"comments, change requests, approvals, runs, releases, sites and secrets all have\n" +
+		"commands, so a repository can be worked on entirely from a clone without the\n" +
+		"browser.",
+	"It is also the admin interface, deliberately: if you can run Vole on the machine,\n" +
+		"you are the operator, and there is no separate admin panel to secure or keep in\n" +
+		"sync.",
 	"Run `vole help` for the built-in summary. If you make a usage mistake, Vole exits\n" +
 		"with code `129`, just like Git.",
 	"This page is generated: `vole help --markdown > docs/cli.md`. Do not edit it by\n" +
