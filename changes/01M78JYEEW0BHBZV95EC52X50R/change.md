@@ -1,11 +1,15 @@
 ---
 title: "Build with the Go 1.27.4 toolchain"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7c02af12901dbbdbfffcb1053216aa22780a12ad
 head_ref: ci/go-1.27.4
 created: 2026-11-12T19:14:55Z
+merged_base: 50423b7f382edb08fedba068ceff126c367805d0
+merged_head: 7c02af12901dbbdbfffcb1053216aa22780a12ad
+merged_by: keenan
+merged_at: 2026-11-12T19:35:33Z
 ---
 `govulncheck` fails every verify run with GO-2026-6859, a reachable net/http vulnerability in the Go 1.27.3 standard library. The advisory lists the fix in Go 1.27.4.
 
