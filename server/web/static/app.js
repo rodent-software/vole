@@ -172,7 +172,7 @@ const fitTextarea = (area) => {
     if (worker) return worker;
     if (typeof Worker === 'undefined') return null;
     try {
-      worker = new Worker('/static/prism-worker.js');
+      worker = new Worker('/-/static/prism-worker.js');
     } catch (err) {
       return null;
     }
@@ -757,6 +757,22 @@ const fitTextarea = (area) => {
     if (event.target !== results) return;
     selected = -1;
     select(rows().length ? 0 : -1);
+  });
+})();
+
+// HTMX compiles an hx-trigger filter with Function(), which the CSP forbids
+// (script-src 'self'). The polling elements therefore say a plain "every Ns" and
+// this guard skips a tick while the tab is hidden, which is the one thing their
+// old [document.visibilityState === 'visible'] filters did. A later filter would
+// be the CSP error again, so pages keep their triggers filter-free.
+(() => {
+  const polls = (elt) => {
+    const trigger = elt && elt.getAttribute && elt.getAttribute('hx-trigger');
+    return trigger != null && /(^|,)\s*every\s/.test(trigger);
+  };
+  document.body.addEventListener('htmx:beforeRequest', (event) => {
+    if (document.visibilityState === 'visible') return;
+    if (polls(event.detail.elt)) event.preventDefault();
   });
 })();
 

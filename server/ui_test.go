@@ -366,8 +366,9 @@ func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
 		t.Fatalf("landing page = %d", code)
 	}
 	if !strings.Contains(shell, `name="htmx-config"`) ||
-		!strings.Contains(shell, `"includeIndicatorStyles":false`) {
-		t.Fatal("the shell does not turn off HTMX's inline indicator styles")
+		!strings.Contains(shell, `"includeIndicatorStyles":false`) ||
+		!strings.Contains(shell, `"allowEval":false`) {
+		t.Fatal("the shell does not turn off HTMX's inline indicator styles or eval")
 	}
 	code, css := f.get("/-/static/vole.css")
 	if code != 200 {
@@ -922,6 +923,28 @@ func TestActivityFeedIncludesIssuesAndFilters(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `id="activity-feed"`) ||
 		!strings.Contains(fragment, "Activity issue") {
 		t.Fatalf("issue activity fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+}
+
+// The syntax highlighter is a worker, and a browser will not start one served
+// as HTML. A wrong URL falls through to the catch-all's 404 page, so this holds
+// the worker and the route to the same path under /-/static/.
+func TestPrismWorkerIsAServedStaticAsset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	resp, err := http.Get(f.http.URL + "/-/static/prism-worker.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/-/static/prism-worker.js = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Fatalf("prism-worker.js Content-Type = %q, want JavaScript", ct)
+	}
+	if code, _ := f.get("/static/prism-worker.js"); code != http.StatusNotFound {
+		t.Fatalf("/static/prism-worker.js = %d, want the 404 the worker URL must not use", code)
 	}
 }
 

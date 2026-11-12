@@ -108,7 +108,7 @@
 {{define "request_aside"}}
 <div id="request-aside"
      hx-get="/{{.Name}}/changes/{{.Request.ID}}/live"
-     hx-trigger="every 20s [document.visibilityState === 'visible']"
+     hx-trigger="every 20s"
      hx-sync="this:replace"
      hx-swap="none">
   {{template "request_sidebar" .}}
