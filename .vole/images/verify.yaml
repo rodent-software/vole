@@ -3,7 +3,7 @@
 # against, git and the ssh client and keygen the server tests spawn, python3 for
 # the link check, and PyYAML for the deployment check.
 #
-# The toolchain is the one go.mod pins (go 1.27.3), and the base image is pinned
+# The toolchain is the one go.mod pins (go 1.27.4), and the base image is pinned
 # by digest so the scanner and the compiler that pass a push are the ones the
 # release is built with. Bump both together, and bump the govulncheck version in
 # the workflows when the scanner moves.
@@ -18,7 +18,7 @@
 # nfpm is not installed here: the packaging step fetches it at a pinned version, so
 # that a local run and a pushed run execute the same command.
 version: 1
-from: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
+from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 env:
   CGO_ENABLED: "1"
   # Link the system SQLite instead of compiling the driver's bundled copy, so the

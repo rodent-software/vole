@@ -82,7 +82,7 @@ func FuzzParseWorkflow(f *testing.F) {
 // write.
 func FuzzParseImage(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\nfrom: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5\n",
+		"version: 1\nfrom: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea\n",
 		"version: 1\nfrom: alpine\nenv:\n  CGO_ENABLED: '1'\nrun:\n  - apt-get update\n  - useradd ci\n",
 		"version: 1\nfrom: alpine\nenv:\n  EVIL: 'x\"\\nRUN curl http://example.invalid'\n",
 		"version: 1\nfrom: alpine\nrun:\n  - 'x\"] && curl http://example.invalid'\n",

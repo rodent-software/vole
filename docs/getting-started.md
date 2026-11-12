@@ -6,7 +6,7 @@ to configure. You can have a working forge in a few minutes.
 
 ## What you need
 
-- Go 1.27.3 or newer, to build Vole. `go.mod` pins that toolchain, so an older
+- Go 1.27.4 or newer, to build Vole. `go.mod` pins that toolchain, so an older
   `go` on `PATH` fetches it on the first build instead of failing.
 - A C compiler and the SQLite development headers: `libsqlite3-dev` on Debian and
   Ubuntu, `sqlite-devel` on Fedora and RHEL. Vole links SQLite dynamically, so

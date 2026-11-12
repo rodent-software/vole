@@ -1,12 +1,12 @@
 # The image a release build runs in. Pinned so a tag built twice builds the same
-# way: the tag names the exact toolchain go.mod pins (go 1.27.3) and the digest
+# way: the tag names the exact toolchain go.mod pins (go 1.27.4) and the digest
 # pins the base image, so a rebuild cannot pick up a different compiler. It needs
 # no packaging tools of its own: the steps fetch a pinned nfpm, which is also what
 # makes `vole workflow run release` work locally. python3 is here for the license
 # gate, which reads the bill of materials the release builds: a tag can point at a
 # commit that never passed a push.
 version: 1
-from: golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
+from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 env:
   CGO_ENABLED: "1"
   # Link the system SQLite instead of compiling the driver's bundled copy; the
