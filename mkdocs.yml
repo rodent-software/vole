@@ -1,0 +1,66 @@
+# The documentation site. MkDocs renders docs/ into dist/site, which
+# `vole pages deploy dist/site` publishes as a snapshot.
+#
+# The theme is the local docs-theme/ directory: the same Everforest dark/medium
+# palette and typography as the forge itself, with no third-party theme or CDN
+# in the build.
+site_name: Vole
+site_description: A forge that lives in your Git repo.
+docs_dir: docs
+site_dir: dist/site
+use_directory_urls: true
+
+theme:
+  name: null
+  custom_dir: docs-theme
+  locale: en
+  # MkDocs only renders a template as a static page when it is listed here. The
+  # site is served by Vole pages, which uses the 404 page for a missing path.
+  static_templates:
+    - 404.html
+
+markdown_extensions:
+  - toc:
+      # The docs already link to heading fragments, so every heading needs a
+      # stable id. "#" is the visible permalink rather than a pilcrow.
+      permalink: "#"
+      toc_depth: 2-3
+  - tables
+  - fenced_code
+  - codehilite:
+      guess_lang: false
+  - attr_list
+  - def_list
+
+plugins:
+  - search
+
+nav:
+  - Introduction: index.md
+  - Start here:
+      - Install: install.md
+      - Quickstart: quickstart.md
+  - Using Vole:
+      - Issues: issues.md
+      - Change requests: change-requests.md
+      - Workflows: workflows.md
+      - Releases: releases.md
+      - Sites: sites.md
+      - LFS and file locking: lfs.md
+      - Go modules: go-modules.md
+  - Running an instance:
+      - Deploying: deploy/index.md
+      - CI runners: deploy/runner.md
+      - Configuration: configuration.md
+      - Accounts and access: accounts-and-access.md
+      - Runners: runner.md
+      - Operations: operations.md
+      - Packages and upgrades: packaging.md
+      - Load testing: load-testing.md
+  - Reference:
+      - CLI: cli.md
+      - Workflow reference: reference/workflow-reference.md
+      - Image reference: reference/image-reference.md
+      - Terminology and conventions: conventions.md
+  - Design:
+      - Architecture: architecture.md

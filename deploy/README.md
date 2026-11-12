@@ -1,7 +1,7 @@
 # Deployment files
 
 The files here put a Vole instance on a fresh machine. The guides are in
-[docs/deploy](../docs/deploy/README.md); this page is what is in the box.
+[docs/deploy](../docs/deploy/index.md); this page is what is in the box.
 
 | Path | What it is |
 |---|---|

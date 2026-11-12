@@ -171,15 +171,32 @@ options, which come first.
 
 ## Images and image builds
 
-An `image-file` definition is built by the configured runtime, so a rootless
-Podman runner builds rootless. The build runs with the runtime's own network
-(bridge by default), because the base image and any `run:` commands need to fetch
-packages; if builds should have no network, preload the base image and set the
-runtime's default network to none on that host. The definition is pinned by its
-digest — the runner receives the definition text and digest with the job, tags the
-built image by that digest, and reuses it — so a definition that changes after a
-job is queued is not the one that was reviewed. Pin the base image in `from:` by
-digest (`image@sha256:...`) when you need the build itself to be reproducible.
+Every job names its image in the workflow. A registry reference is used as
+written; an `image-file` definition is built locally first. The definition fields
+are described in the [Image reference](reference/image-reference.md).
+
+For a custom definition, the runner receives the pinned definition text and its
+digest from the queue, so it cannot build a definition that changed after the job
+was queued. It renders the definition to a Dockerfile, builds it with the
+configured OCI runtime — so a rootless Podman runner builds rootless — and tags
+the result by the definition digest. A later job with the same definition reuses
+that tag.
+
+With `--jobs`, jobs that name the same definition build it once: a job whose image
+another job is already building waits for that build, saying so at the top of its
+log, and keeps its lease alive while it waits. If the build fails, the jobs waiting
+on it fail with the same reason.
+
+The image build uses the runtime's own default network (bridge), because the base
+image and any `run:` commands need to fetch packages. If builds should have no
+network, preload the base image and set the runtime's default network to none on
+that host. The job's own network request applies to the job container, not to the
+build.
+
+An image definition is code. Its build runs on the runner through the OCI
+builder, so approving a contributor tip that changes a definition also approves
+that build. Prefer rootless Podman, and pin the base image in `from:` by digest
+(`image@sha256:...`) when you need the build itself to be reproducible.
 
 ## What a job may name
 
@@ -231,31 +248,6 @@ instance or kept on the runner, so each of those channels has a bound:
   log says what was left and what the reserve is. That is the promise — the runner
   notices — rather than a hard bound; for one of those, put `--dir` on its own
   filesystem and size that. The unit's `MemoryMax` is the same idea for RAM.
-
-## Images and image builds
-
-Every job names its image in the workflow. A registry reference is used as
-written; an `image-file` definition is built locally first. The definition fields
-are described in the [Image reference](reference/image-reference.md).
-
-For a custom definition, the runner receives the pinned definition text and its
-digest from the queue, so it cannot build a definition that changed after the job
-was queued. It renders the definition to a Dockerfile, builds it with the
-configured OCI runtime, and tags the result by the definition digest. A later job
-with the same definition reuses that tag.
-
-With `--jobs`, jobs that name the same definition build it once: a job whose image
-another job is already building waits for that build, saying so at the top of its
-log, and keeps its lease alive while it waits. If the build fails, the jobs waiting
-on it fail with the same reason.
-
-The image build uses the runtime's own default network, so a base image and its
-`run:` commands can fetch packages. The job's own network request applies to the job
-container, not to the build.
-
-An image definition is code. Its build runs on the runner through the OCI
-builder, so approving a contributor tip that changes a definition also approves
-that build. Prefer rootless Podman, and pin the base image by digest.
 
 ## How a job runs
 

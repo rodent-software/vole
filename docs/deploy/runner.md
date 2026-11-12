@@ -11,9 +11,9 @@ way there is one step only an admin can do, and it is per repository.
 
 ## Create a runner machine
 
-Create a server the way the [Hetzner](hetzner.md), [DigitalOcean](digitalocean.md),
-or [AWS](aws.md) guide describes, with three differences: the runner's file instead
-of the forge's, no inbound ports except 22, and a disk sized for container images.
+Create a server the way [Deploying § Create the machine](index.md#create-the-machine)
+describes, with three differences: the runner's file instead of the forge's, no
+inbound ports except 22, and a disk sized for container images.
 
 ```sh
 cd deploy/cloud-init

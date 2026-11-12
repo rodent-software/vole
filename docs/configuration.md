@@ -71,11 +71,11 @@ vole admin account list
 | `receive_max_bytes` | `1073741824` (1 GiB) | Largest whole push Vole will accept |
 | `lfs_object_max_bytes` | `2147483648` (2 GiB) | Largest single LFS object |
 | `lfs_warn_bytes` | `5242880` (5 MiB) | Warn when a large binary is committed outside LFS; `0` turns the warning off |
-| `repo_max_refs` | `500` | Branches and tags in one repository; a push that would exceed it is refused |
-| `repo_max_metadata_entries` | `2000` | Documents on the metadata branch in one repository: issues, requests, comments, approvals, and release records |
-| `repo_max_metadata_bytes` | `33554432` (32 MiB) | Total size of those files |
-| `repo_max_bytes` | `5368709120` (5 GiB) | Git objects in one repository; a repository already over it refuses further pushes |
-| `repo_max_lfs_bytes` | `10737418240` (10 GiB) | LFS objects and run artifacts in one repository, checked on upload |
+| `repo_max_refs` | `0` (no limit) | Branches and tags in one repository; a push that would exceed it is refused |
+| `repo_max_metadata_entries` | `0` (no limit) | Documents on the metadata branch in one repository: issues, requests, comments, approvals, and release records |
+| `repo_max_metadata_bytes` | `0` (no limit) | Total size of those files |
+| `repo_max_bytes` | `0` (no limit) | Git objects in one repository; a repository already over it refuses further pushes |
+| `repo_max_lfs_bytes` | `0` (no limit) | LFS objects and run artifacts in one repository, checked on upload |
 | `contributor_writes_per_hour` | `300` | Browser writes an untrusted (`contribute`) account may make in an hour: issues, comments, requests, labels, state changes. Maintainers and admins are trusted and are not budgeted |
 | `git_http` | `true` | Serve anonymous clone, fetch and LFS downloads over smart HTTP; off leaves SSH as the only transport |
 | `git_http_max_concurrent` | `16` | Simultaneous anonymous reads on that transport; past it a clone is refused with `503` and `Retry-After` |

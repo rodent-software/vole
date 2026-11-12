@@ -6,18 +6,29 @@
 go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
 ```
 
-Vole links SQLite dynamically, so a build needs a C compiler and the SQLite
-development headers (`libsqlite3-dev` on Debian and Ubuntu, `sqlite-devel` on
-Fedora and RHEL). The library must be built with FTS5, which the distributions
-above enable; global search uses it. The binary needs `libsqlite3.so.0` on the
-machine that runs it. `go.mod` pins the Go toolchain, so an older `go` on your
-`PATH` fetches the right one on the first build.
+That needs a C compiler, the SQLite development headers, and a `go` new enough for
+`go.mod`; [Install § Build from source](docs/install.md#build-from-source) lists
+them and explains the two build tags.
 
 ## Test
 
 ```sh
 go test -tags sqlite_fts5 ./...
 ```
+
+## Documentation
+
+```sh
+python3 -m venv .venv-docs
+. .venv-docs/bin/activate
+pip install -r requirements.txt
+mkdocs build --strict
+```
+
+The site is written to `dist/site`, which `vole pages deploy dist/site`
+publishes. `mkdocs serve` rebuilds it while you edit. The theme in `docs-theme/`
+uses the same Everforest dark/medium palette and fonts as the forge, so a docs
+change does not need a separate visual language.
 
 ## Before you push
 
@@ -26,8 +37,8 @@ vole workflow run verify
 ```
 
 `verify` is everything CI runs: formatting, vet, build, the license and
-vulnerability scans, the packages, the deployment files, Markdown links, and the
-tests. Its steps live in
+vulnerability scans, the packages, the deployment files, Markdown links, the
+documentation build, and the tests. Its steps live in
 [`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml), so a local run and a
 pushed run execute the same commands in the same image. That means it needs a
 container runtime (Docker, Podman, or nerdctl) rather than the tools on your

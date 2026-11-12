@@ -31,7 +31,7 @@ var serveGroup = &group{
 				"interrupt.",
 		},
 	}},
-	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploying", "deploy/README.md"}},
+	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploying", "deploy/index.md"}},
 }
 
 func cmdServe(args []string) error {

@@ -25,8 +25,8 @@ VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=16 VOLE_LOAD_DURATION=30s \
 ```
 
 The build needs `sqlite_fts5` beside `libsqlite3` (see
-[Getting started](getting-started.md)); `-tags load` on the command line replaces
-`GOFLAGS`, so both belong on it.
+[Install § Build from source](install.md#build-from-source)); `-tags load` on the
+command line replaces `GOFLAGS`, so both belong on it.
 
 ## Knobs
 

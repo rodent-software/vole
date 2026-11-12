@@ -1,30 +1,17 @@
 # Packages
 
-A release can be installed with the system package manager instead of unpacking a
-tarball. Pushing an annotated tag builds the `.deb` and the `.rpm` for `amd64` and
-`arm64` and attaches them to the release page; nothing is published anywhere else.
+A release is published as a `.deb` and an `.rpm`, for `amd64` and `arm64`, built
+when an annotated tag is pushed and attached to that release page; nothing is
+published anywhere else. [Install § Package](install.md#package) is how to install
+one.
 
-```sh
-dpkg -i vole_0.2.0-1_amd64.deb       # Debian, Ubuntu
-dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, Rocky
-```
+This page is what the package does once it is installed: the paths it writes, the
+unit it starts, how to upgrade, and how the release itself is built.
 
-There is no apt or dnf repository and no signature on these files yet. Each release
-page also carries `SHA256SUMS`; compare it before installing.
-
-To have a fresh cloud machine install and configure the package for you, use the
-[deployment guides](deploy/README.md). They need the URL of the file above, which
-is how a `.deb` from a release page is named:
-`.../vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb`, or `arm64` for an
-`arm64` machine.
-
-Both packages depend on `git` and the system SQLite library: `libsqlite3-0` on
-Debian and Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky. Vole links SQLite
-dynamically, so the library must be present where the binary runs; the package
-manager installs it with the package. The system library must include SQLite's
-FTS5 module, which every distribution listed above enables in its build; the
-command palette is what needs it, and the binary carries the tag that asks for it
-when the driver's bundled copy is used instead.
+Both packages depend on `git` and the system SQLite library (`libsqlite3-0` on
+Debian and Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky), which is the same
+requirement the standalone binary has; [Install § Release
+binary](install.md#release-binary) explains why.
 
 ## What the package installs
 

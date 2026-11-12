@@ -17,3 +17,6 @@ vole.toml
 # Editor and OS noise
 .DS_Store
 *.swp
+
+# The documentation build's virtual environment
+/.venv-docs/

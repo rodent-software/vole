@@ -36,7 +36,7 @@ interrupt.
 | `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 | `--log <level>` | — | log level: debug, or the default info |
 
-See [Configuration](configuration.md), [Deploying](deploy/README.md).
+See [Configuration](configuration.md), [Deploying](deploy/index.md).
 
 ## Server management
 
@@ -76,7 +76,7 @@ It is local-only: it is not available over --remote.
 | `-d, --dir <path>` | — | create the instance here: <path>/vole.toml and the data beside it |
 | `--config <path>` | — | prepare the instance an existing config names |
 
-See [Quickstart](getting-started.md), [Packages](packaging.md).
+See [Quickstart](quickstart.md), [Packages](packaging.md).
 
 ### admin account
 

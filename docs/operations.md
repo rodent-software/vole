@@ -238,16 +238,17 @@ the linked sections explain each in full.
 - **No development shortcuts.** `dev_only` and `dev_login` are refused together
   with a public address, and an instance that needs neither should set neither.
   The same goes for `open_registration`, which is off by default.
-- **Quotas.** Every repository is bounded, so one contributor or maintainer cannot
-  make every page slow or fill the disk: `repo_max_refs` (500), `repo_max_metadata_entries`
-  (2000) and `repo_max_metadata_bytes` (32 MiB) of documents on the metadata branch
-  (issues, requests, comments, approvals, and release records),
+- **Quotas.** No repository limit is set by default, so on a shared instance set
+  them: `repo_max_refs` (500 is a workable bound), `repo_max_metadata_entries`
+  (2000) and `repo_max_metadata_bytes` (32 MiB) of documents on the metadata
+  branch (issues, requests, comments, approvals, and release records),
   `repo_max_bytes` (5 GiB) of Git objects, and `repo_max_lfs_bytes` (10 GiB) of
-  LFS objects and artifacts. The checks run in pre-receive, so a refused push
-  moves no refs, and the object bound is enforced on upload. When one bites, the
-  message names it: raise it in `vole.toml`, delete the branches or metadata that
-  are not wanted, or run `vole admin gc` to drop unreachable objects. Per-account
-  browser writes are budgeted for the untrusted (`contribute`) role too
+  LFS objects and artifacts; `0`, the default, is no limit. The checks run in
+  pre-receive, so a refused push moves no refs, and the object bound is enforced
+  on upload. When one bites, the message names it: raise it in `vole.toml`,
+  delete the branches or metadata that are not wanted, or run `vole admin gc` to
+  drop unreachable objects. Per-account browser writes are budgeted for the
+  untrusted (`contribute`) role whether or not you set anything
   (`contributor_writes_per_hour`, 300); a person discussing never reaches it, and
   maintainers and admins are trusted roles that are not budgeted at all.
 - **Conservative limits.** The defaults are chosen for a small instance:

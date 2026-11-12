@@ -264,25 +264,17 @@ jobs:
       - run: go test ./...
 ```
 
-`image-file: go` resolves `.vole/images/go.yaml`. For the complete definition
-schema, see the [Image reference](reference/image-reference.md). A definition has:
+`image-file: go` resolves `.vole/images/go.yaml`, which needs `version: 1`, a
+base `from`, and optionally `env` and `run`. The [Image
+reference](reference/image-reference.md) has the whole schema, the limits, and a
+complete example.
 
-| Field | Meaning |
-|---|---|
-| `version` | Required; currently `1` |
-| `from` | Required base image reference |
-| `env` | Optional environment variables for the image |
-| `run` | Optional build commands; each becomes a `RUN` |
-
-Definitions are validated when the workflow is pushed, including definitions
-that are not referenced, and they are pinned with the run. The runner builds the
-image locally and tags it by the definition digest, so later jobs with the same
+A definition is validated when the workflow is pushed, including definitions that
+are not referenced, and it is pinned with the run. The runner builds the image
+locally and tags it by the definition digest, so later jobs with the same
 definition reuse the build. See [Runners § Images](runner.md#images-and-image-builds)
-for the execution, caching, and security details.
-
-An image definition is code: its build runs on the runner through the OCI
-builder, so approving a contributor tip that changes a definition also approves
-that build. Prefer rootless Podman and pin the base image by digest.
+for the execution, caching, and security details, including why a definition that
+changes on a contributor branch is a build worth reviewing.
 
 The image is the dependency manifest. It should contain the toolchains and system
 packages the builds need, plus `/bin/sh` and a POSIX `sleep` (Vole runs shell steps

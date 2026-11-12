@@ -30,7 +30,7 @@ var initGroup = &group{
 				"It is local-only: it is not available over --remote.",
 		},
 	}},
-	See: []seeAlso{{"Quickstart", "getting-started.md"}, {"Packages", "packaging.md"}},
+	See: []seeAlso{{"Quickstart", "quickstart.md"}, {"Packages", "packaging.md"}},
 }
 
 func cmdInit(args []string) error {
