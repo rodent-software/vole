@@ -61,6 +61,21 @@ func TestPrismWorkerDisablesPrismOwnMessageHandler(t *testing.T) {
 	}
 }
 
+// The worker is a static asset, so app.js must name it under /-/static/. A bare
+// /static/ URL is not a route: the catch-all answers with the HTML 404 page, and
+// the browser refuses that worker for its MIME type, leaving every blob plain
+// with nothing else failing.
+func TestPrismWorkerUsesTheStaticAssetRoute(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "new Worker('/-/static/prism-worker.js')") {
+		t.Fatal("app.js does not load the Prism worker from /-/static/prism-worker.js")
+	}
+}
+
 // A worker that goes back to importing every grammar up front still colours
 // correctly, so nothing else fails: the page just pays 565 KB and a few hundred
 // milliseconds again. This is the assertion that notices.
