@@ -3,7 +3,7 @@ title: "Rebuild the docs as a MkDocs site"
 state: open
 author: keenan
 base: main
-head: 7f740c0a1c62e1ee51e0912e9ab2c82e10d7f005
+head: 1f8afe73515d58c14774878f30f33bfe318d0c3b
 head_ref: docs/mkdocs-site
 created: 2026-11-12T19:00:14Z
 ---
