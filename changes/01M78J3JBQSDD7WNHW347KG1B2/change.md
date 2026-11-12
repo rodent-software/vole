@@ -1,11 +1,15 @@
 ---
 title: "Rebuild the docs as a MkDocs site"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1f8afe73515d58c14774878f30f33bfe318d0c3b
 head_ref: docs/mkdocs-site
 created: 2026-11-12T19:00:14Z
+merged_base: 7c02af12901dbbdbfffcb1053216aa22780a12ad
+merged_head: 1f8afe73515d58c14774878f30f33bfe318d0c3b
+merged_by: keenan
+merged_at: 2026-11-12T20:04:32Z
 ---
 The docs were an mdBook site with a stock theme. This rebuilds them with MkDocs and a local theme, so the published guides use the same Everforest dark/medium palette, fonts, and page chrome as the forge.
 
