@@ -3,7 +3,7 @@ title: "Restructure documentation around reader tasks"
 state: open
 author: keenan
 base: main
-head: 348a43c364fbb04be834af44a7cd43a0931fa280
+head: 34a6094aa42dfc5760bf3b3d737887b7b093082e
 head_ref: docs/front-door-rewrite
 closes:
   - 01M7B6X6RDYBAP3JVA5SYSA1K8
