@@ -1,55 +1,51 @@
 # Vole
 
-A free and open-source forge that lives in your Git repo.
+Vole is a self-hosted forge. One binary provides Git hosting,
+issue tracking, change requests and review, CI, releases, large-file storage,
+and static sites.
 
-Issues, change requests, reviews, and releases are files in a branch of the
-repository they belong to, not rows in somebody else's database. Clone the repo
-and you have all of it. The forge itself is one Go binary and one directory of
-state.
+## Your work stays with your repository
 
-## What you get
+Vole stores source code on ordinary Git branches and collaboration history on a
+branch named `vole`:
 
-| Part | What it does |
-|---|---|
-| **Git hosting** | Clone over SSH and HTTP, browse code, store large files with LFS and locking |
-| **Issues and review** | Issues, comments, change requests, and approvals, all in the repository |
-| **CI** | Workflows and container jobs, run by a runner you host too |
-| **Releases** | A tag with notes, with binaries and packages attached |
-| **Sites** | A branch served as a static website |
-
-## Quickstart
-
-On Debian or Ubuntu:
-
-```sh
-sudo dpkg -i vole_0.2.0-1_amd64.deb
-mkdir forge && cd forge
-vole admin init --dir .
-vole admin account create you --key ~/.ssh/id_ed25519.pub
-vole admin repo create --owner you demo
-vole serve
+```text
+main branch    Source code, tests, and workflow definitions
+vole branch    Issues and comments
+               Change requests, reviews, and approvals
+               Release records
 ```
 
-Then clone `ssh://git@127.0.0.1:2222/demo.git`, or open
-<http://127.0.0.1:8080>. The walkthrough with every step explained is
-[Quickstart](docs/quickstart.md); other ways to install are in
-[Install](docs/install.md).
+A clone includes that history, so you can read issues and reviews without
+connecting to the server. Accounts, permissions, CI records, and stored
+artifacts remain on the instance. [Architecture](docs/architecture.md#where-data-lives)
+explains the storage model and what to back up.
 
-## Status
+Vole uses SSH keys for Git writes and remote administration. The web interface
+uses passkeys for sign-in, and Git over HTTP provides anonymous reads for public
+repositories.
 
-Vole is in an early preview. It is the primary forge for Rodent Software. Use it
-at your own risk, and read [Architecture](docs/architecture.md) before you trust
-it with anything you cannot lose.
+## Project status and scope
 
-## Documentation
+Vole is an early preview used as the primary forge for Rodent Software. Use it
+at your own risk and back up an instance before relying on it.
 
-[Documentation](docs/index.md) — guides, reference, and the trust model.
+Vole is built for one team on one server. It does not provide federation,
+multiple tenants, or horizontal scaling. See
+[Architecture § Scope](docs/architecture.md#scope) for the current boundaries.
 
-## Development
+## Start here
 
-[DEVELOPMENT.md](DEVELOPMENT.md) builds and tests the source. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) before you contribute.
+| I want to… | Read |
+|---|---|
+| Build Vole and create a first repository | [Getting started](docs/quickstart.md) |
+| Install Vole on a server | [Deploying Vole](docs/deploy/index.md) |
+| Use issues, reviews, CI, releases, LFS, or sites | [User documentation](docs/index.md) |
+| Look up a command or option | [CLI reference](docs/cli.md) |
+| Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |
+| Propose a change | [Contributing to Vole](CONTRIBUTING.md) |
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+Vole source code is licensed under [Apache License 2.0](LICENSE). Vendored
+browser assets are listed in [NOTICE](NOTICE).
