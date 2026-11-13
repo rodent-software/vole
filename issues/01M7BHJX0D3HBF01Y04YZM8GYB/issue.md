@@ -1,6 +1,6 @@
 ---
 title: "Docs site renders indented fenced code as inline code"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T22:48:51Z
 labels:

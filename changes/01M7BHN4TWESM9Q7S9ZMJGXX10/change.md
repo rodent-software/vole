@@ -1,6 +1,6 @@
 ---
 title: "Keep procedure code blocks at the left margin"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6d574becea8dcf72139479270da7c417ec5330de
@@ -8,6 +8,10 @@ head_ref: docs/fenced-code-rendering
 closes:
   - 01M7BHJX0D3HBF01Y04YZM8GYB
 created: 2026-11-13T22:50:05Z
+merged_base: a01724266be31c99cf2bb9f63d1a324ddf6ff6fa
+merged_head: 6d574becea8dcf72139479270da7c417ec5330de
+merged_by: keenan
+merged_at: 2026-11-13T22:52:30Z
 ---
 Four procedure pages rendered their code blocks as one inline code span, with the
 language token and every command joined: the Workflows page showed
