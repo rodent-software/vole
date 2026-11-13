@@ -102,9 +102,26 @@ problems together.
 | `acme_directory_url` that is not HTTPS | Certificate renewal requires a secure directory URL |
 | A negative size, lease, or limit | Negative resource limits are invalid |
 
-## Data paths
+## Instance data
 
 The data directory contains both authoritative state and derived indexes. Do not
-treat every database as disposable. [Where data lives](../architecture.md#where-data-lives)
-identifies each path, its contents, and whether Vole can rebuild it;
-[Operations](../operations.md) provides backup and restore commands.
+treat every database as disposable.
+
+| Data | Where it lives | Can Vole rebuild it? |
+|---|---|---|
+| Repositories | `data/repos/<name>.git` | No; Git is the source |
+| Issues, changes, approvals, and release pointers | The `vole` branch in each repository | No; Git is the source |
+| CI runs, steps, queue state, artifact pointers, and contributor CI approvals | `data/runs.db` | No; back it up |
+| Accounts, roles, keys, passkeys, sessions, access rules, locks, and page-view counters | `data/users.db` | No; back it up |
+| Web, activity, and search indexes | `data/index.db` | Yes, with `vole admin index rebuild` |
+| CI attempt logs | `data/logs/` | No; back them up |
+| LFS files and build artifacts | `data/lfs/` | No; stored by content |
+| Privileged-action history | `data/audit.log` | No; it is the audit record |
+| Repository secrets | `data/secrets.db`, sealed by `data/secrets.key` | No; back up both and store the key separately |
+| SSH host key | `data/ssh_host_ed25519_key` | No; back it up |
+| ACME account key and certificates | `data/acme/` | No, but Vole can request new certificates |
+
+Git holds repository and collaboration history. SQLite holds accounts, CI state,
+and derived indexes. A clone does not contain accounts, permissions, CI history,
+or stored artifacts. [Operations](../operations.md#back-up-an-instance) turns
+this inventory into backup and restore procedures.

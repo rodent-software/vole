@@ -20,8 +20,8 @@ A clone includes both code and collaboration history. You can read issues and
 reviews without connecting to the server, and Git records every change to them.
 
 Accounts, permissions, CI results, and stored artifacts remain on the instance.
-[Where data lives](architecture.md#where-data-lives) explains what a clone contains
-and what an operator must back up.
+[Instance data](reference/configuration.md#instance-data) explains what a clone
+contains and what an operator must back up.
 
 Vole uses SSH keys for Git writes and remote administration. The web interface
 uses passkeys for sign-in, while Git over HTTP provides anonymous reads for
@@ -33,8 +33,7 @@ Vole is an early preview used as the primary forge for Rodent Software. Use it a
 your own risk and back up an instance before relying on it.
 
 Vole is built for one team on one server. It does not provide federation,
-multiple tenants, or horizontal scaling. [Architecture](architecture.md#scope)
-describes the current boundaries.
+multiple tenants, or horizontal scaling.
 
 ## Start here
 

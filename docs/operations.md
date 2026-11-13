@@ -251,7 +251,5 @@ or artifacts.
 ## Next
 
 - [Packages and upgrades](packaging.md) — upgrade after a restorable backup.
-- [Where data lives](architecture.md#where-data-lives) — authoritative and
+- [Instance data](reference/configuration.md#instance-data) — authoritative and
   derived storage.
-- [Load testing](load-testing.md) — measure route and resource behavior before
-  changing limits.

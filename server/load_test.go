@@ -20,7 +20,7 @@ package server_test
 //	  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
 //
 // The knobs are environment variables rather than flags so the documented
-// command has no `-args` in it. See docs/load-testing.md.
+// command has no `-args` in it. See DEVELOPMENT.md#load-test-the-server.
 
 import (
 	"bytes"

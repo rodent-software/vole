@@ -43,15 +43,13 @@ nav:
   - Collaborate:
       - Issues: issues.md
       - Change requests: change-requests.md
+      - LFS and file locking: lfs.md
   - CI and automation:
       - Workflows: workflows.md
       - Set up a runner: deploy/runner.md
-      - Workflow reference: reference/workflow-reference.md
-      - Image reference: reference/image-reference.md
   - Publish and distribute:
       - Releases: releases.md
       - Sites: sites.md
-      - LFS and file locking: lfs.md
       - Go modules: go-modules.md
   - Administer an instance:
       - Deploy a server: deploy/index.md
@@ -59,15 +57,14 @@ nav:
       - Configuration: configuration.md
       - Operations: operations.md
       - Packages and upgrades: packaging.md
-      - Load testing: load-testing.md
   - Reference:
       - CLI: cli.md
-      - Runner: runner.md
       - Issue format: reference/issue-format.md
       - Change-request semantics: reference/change-requests.md
+      - Workflow reference: reference/workflow-reference.md
+      - Image reference: reference/image-reference.md
+      - Runner reference: runner.md
       - Configuration settings: reference/configuration.md
       - Instance customization: reference/instance-customization.md
       - Access-control details: reference/accounts-and-access.md
       - Terminology and conventions: conventions.md
-  - Design:
-      - Architecture: architecture.md

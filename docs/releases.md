@@ -79,12 +79,6 @@ artifacts:
 The workflow writes the same attachment pointers as `vole release attach`. See
 [Build a release](workflows.md#build-a-release) for a complete trigger and job.
 
-Vole's own release workflow also attaches a CycloneDX SBOM and `SHA256SUMS`
-covering the packages, binaries, and SBOM. The SBOM records Go module versions,
-hashes, toolchain information, and detected license evidence. It does not record
-the host's system SQLite version; inspect the installed package for that
-dependency.
-
 ## Immutability
 
 After a file is attached, Vole refuses to move or delete the tag, remove a file,
@@ -97,6 +91,6 @@ their objects. Treat a release as permanent before publishing it.
 ## Next
 
 - [Install](install.md) — download and verify Vole's own release artifacts.
-- [Packages and upgrades](packaging.md) — inspect Vole's package and SBOM build.
+- [Packages and upgrades](packaging.md) — manage Vole's installed packages.
 - [Workflows](workflows.md#build-a-release) — automate releases from annotated
   tags.

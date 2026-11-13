@@ -57,24 +57,11 @@ auditable record on the instance.
 
 ## Where data lives
 
-| Data | Where it lives | Rebuildable? |
-|---|---|---|
-| Repositories | `data/repos/<name>.git` | It is the source |
-| Issues, requests, approvals, release pointers | The `vole` branch in each repository | It is the source |
-| CI records: finished attempts, steps, artifact pointers, and who reported them | `data/runs.db` | It is the source; back it up |
-| Accounts, instance roles, SSH keys, passkeys, enrollment links, sessions, access rules, locks, page-view counters | `data/users.db` | No; back it up |
-| Web/search index: issues, change requests, comments, state changes, activity events, default-branch summaries (head, languages, commits, authors), tags, release artifacts, and the `#42` alias numbering | `data/index.db` | Yes, with `vole admin index rebuild` |
-| CI queue, in-progress runs, contributor CI approvals | `data/runs.db` | Partly; in-progress work and approvals are lost |
-| CI logs | `data/logs/` | No; one file per attempt, back it up |
-| LFS files, build artifacts | `data/lfs/` | No; stored by content |
-| Privileged-action history | `data/audit.log` | It is the record; a privileged change that cannot be written there is refused |
-| Repository secrets | `data/secrets.db`, sealed under the key in `data/secrets.key` | No; back up both, and keep the key apart from the database |
-| SSH host key | `data/ssh_host_ed25519_key` | No; it is the secret |
-
 Git holds the repository history. SQLite holds the account database, the CI queue
-and records, and generated indexes. Anything that can be rebuilt comes from Git or
-stored files. Anything that cannot be rebuilt has an explicit backup procedure
-in [Operations](operations.md#back-up-an-instance).
+and records, and generated indexes. The user-facing
+[instance data reference](docs/reference/configuration.md#instance-data)
+inventories each path and its backup requirements;
+[Operations](docs/operations.md#back-up-an-instance) provides the procedure.
 
 The web index is derived from each repository's `vole` branch. Post-receive applies
 a push's delta as the push lands, so a page does not pay for the work the push
@@ -182,8 +169,9 @@ runtime; the server only pins the image and definition and records what ran.
 
 ## Next
 
-- [Operations](operations.md) — protect the authoritative state described above.
-- [Accounts and access](accounts-and-access.md) — apply the credential and role
-  model.
-- [Terminology and conventions](conventions.md) — use the same names as the CLI
-  and interface.
+- [Operations](docs/operations.md) — protect the authoritative state described
+  above.
+- [Accounts and access](docs/accounts-and-access.md) — apply the credential and
+  role model.
+- [Terminology and conventions](docs/conventions.md) — use the same names as the
+  CLI and interface.

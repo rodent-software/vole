@@ -220,4 +220,4 @@ and every vendored license file must be listed.
 - [Workflows](docs/workflows.md) — workflow definitions
 - [Runners](docs/runner.md) — CI execution and contributor-job trust
 - [CLI reference](docs/cli.md) — every command and option
-- [Architecture](docs/architecture.md) — trust, storage, and package layout
+- [Architecture](ARCHITECTURE.md) — trust, storage, and package layout

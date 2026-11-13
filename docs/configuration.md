@@ -229,7 +229,7 @@ single-file limit. See the
 
 `data_dir` contains repositories, account and CI databases, large files, logs,
 indexes, secrets, and host keys. Some files are authoritative and others can be
-rebuilt. [Where data lives](architecture.md#where-data-lives) is the storage
+rebuilt. [Instance data](reference/configuration.md#instance-data) is the storage
 reference; [Back up an instance](operations.md#back-up-an-instance) turns it into
 a procedure.
 

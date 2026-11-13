@@ -121,7 +121,7 @@ again. Configuration discovery and listener settings are documented in
 
 `cmd/vole` is the command-line front end. The reusable packages implement
 administration, metadata, CI, storage, clients, and network servers.
-[Architecture § Using Vole as a library](docs/architecture.md#using-vole-as-a-library)
+[Architecture § Using Vole as a library](ARCHITECTURE.md#using-vole-as-a-library)
 contains the package map, and the rest of that page explains the trust and
 storage models.
 
@@ -130,9 +130,11 @@ multiple callers in the appropriate library package.
 
 ## Update documentation
 
-The docs are a MkDocs site rendered from `docs/` into `dist/site`, which
-`vole pages deploy dist/site` publishes as a snapshot. Build it the way the
-verify workflow does before you rely on the rendered result:
+The user and operator documentation is a MkDocs site rendered from `docs/`
+into `dist/site`, which `vole pages deploy dist/site` publishes as a snapshot.
+Keep contributor-only material in root-level guides such as this document,
+`ARCHITECTURE.md`, and `RELEASING.md`, not in the published site. Build the site
+the way the verify workflow does before you rely on the rendered result:
 
 ```sh
 python3 -m venv .venv-docs
@@ -217,8 +219,88 @@ When a fuzz run finds a failure, Go writes the input under
 `testdata/fuzz/<FuzzName>/`. Commit that input with the fix so it becomes a
 regression test.
 
+## Load test the server
+
+The load harness starts a real server on loopback with temporary state and
+drives selected routes concurrently. Use it to compare a change or find a
+route's limit; do not treat loopback results as production capacity predictions.
+The `load` build tag keeps the harness out of ordinary tests and the verify
+workflow.
+
+Measure every route for five seconds with four workers:
+
+```sh
+VOLE_LOAD_SCENARIO=all VOLE_LOAD_CONCURRENCY=4 VOLE_LOAD_DURATION=5s \
+  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+```
+
+Measure clones with sixteen workers for thirty seconds:
+
+```sh
+VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=16 VOLE_LOAD_DURATION=30s \
+  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+```
+
+`sqlite_fts5` enables search support. Add `libsqlite3` to the comma-separated
+tag list when building against system SQLite; without it, the driver uses its
+bundled copy. Put every required tag on the command line because `-tags`
+replaces tag settings inherited through `GOFLAGS`.
+
+| Variable | Default | Values |
+|---|---|---|
+| `VOLE_LOAD_SCENARIO` | `clone` | `all` or one scenario name below |
+| `VOLE_LOAD_CONCURRENCY` | `4` | Number of parallel workers |
+| `VOLE_LOAD_DURATION` | `10s` | Duration each worker keeps issuing requests |
+
+Scenario names:
+
+```text
+clone             clone-large       blob-small        blob-limit
+raw-small         raw-limit         raw-range         overview
+tree              commits           compare           change
+issue             activity          instance-activity home
+search-code       search-find       artifact          artifact-range
+site              comment
+```
+
+`comment` is the only write scenario. It exercises serialized metadata-branch
+updates; use it after changing issue, review, or other metadata write paths.
+
+The harness seeds:
+
+- `demo`: 300 commits, files at several sizes, an issue with five comments, a
+  change with a 4000-line diff and review records, a release artifact, and a
+  `pages` site;
+- `small`: 50 commits and small files for quick clones;
+- `large`: 3000 commits and one 16 MiB incompressible blob.
+
+It builds the `demo` and `large` indexes before measurement. Clone workers use
+distinct forwarded client addresses so the global HTTP concurrency limit, rather
+than the per-client limit, is the one under test. Requests beyond the configured
+limit should produce `503` with `Retry-After`.
+
+Each scenario reports request count, throughput, p50/p90/p99 latency, HTTP
+statuses, failures, and peaks for process RSS, file descriptors, goroutines, and
+Git child processes. Interpret the measurements with these limits:
+
+- RSS and goroutines include the in-process harness and clients.
+- Loopback excludes network latency and TLS cost.
+- The warm-up covers index construction, not every application cache.
+- Range scenarios expect `206` and only the requested bytes.
+- Throughput for the serialized `comment` scenario should remain bounded as
+  concurrency rises; investigate rising errors or collapsing throughput.
+
+Scenarios live in `server/load_test.go`. Add a scenario name and step function;
+workers call that function until the duration expires. The file provides shared
+fixtures, resource sampling, and reporting.
+
+## Release Vole
+
+[RELEASING.md](RELEASING.md) describes the release workflow, package builds,
+checksums, SBOM, and reproducibility checks for Vole's own releases.
+
 ## Use Vole as a library
 
 You can build tools that talk to an instance or embed parts of Vole without
 running the command. See
-[Architecture § Using Vole as a library](docs/architecture.md#using-vole-as-a-library).
+[Architecture § Using Vole as a library](ARCHITECTURE.md#using-vole-as-a-library).

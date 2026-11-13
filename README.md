@@ -18,8 +18,9 @@ vole branch    Issues and comments
 
 A clone includes that history, so you can read issues and reviews without
 connecting to the server. Accounts, permissions, CI records, and stored
-artifacts remain on the instance. [Architecture](docs/architecture.md#where-data-lives)
-explains the storage model and what to back up.
+artifacts remain on the instance.
+[Instance data](docs/reference/configuration.md#instance-data) explains the
+storage model and what to back up.
 
 Vole uses SSH keys for Git writes and remote administration. The web interface
 uses passkeys for sign-in, and Git over HTTP provides anonymous reads for public
@@ -31,8 +32,7 @@ Vole is an early preview used as the primary forge for Rodent Software. Use it
 at your own risk and back up an instance before relying on it.
 
 Vole is built for one team on one server. It does not provide federation,
-multiple tenants, or horizontal scaling. See
-[Architecture § Scope](docs/architecture.md#scope) for the current boundaries.
+multiple tenants, or horizontal scaling.
 
 ## Start here
 

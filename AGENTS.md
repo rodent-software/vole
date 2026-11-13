@@ -48,4 +48,5 @@ This repository uses **Vole** as its forge. Read [CONTRIBUTING.md](CONTRIBUTING.
   approval flow
 - [docs/workflows.md](docs/workflows.md) — workflow format
 - [docs/runner.md](docs/runner.md) — CI runners and job trust
-- [docs/architecture.md](docs/architecture.md) — trust model and storage layout
+- [ARCHITECTURE.md](ARCHITECTURE.md) — trust model and storage layout
+- [RELEASING.md](RELEASING.md) — Vole release engineering
