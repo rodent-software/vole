@@ -53,56 +53,58 @@ Stopping the service interrupts web and Git access. If you cannot stop it, use
 the online-safe database backup commands below and clone each repository instead
 of copying a live repository directory.
 
-1. Create private backup directories:
+### 1. Create private backup directories
 
-   ```sh
-   install -d -m 0700 backup key-backup
-   ```
+```sh
+install -d -m 0700 backup key-backup
+```
 
-2. Copy the account and CI databases consistently:
+### 2. Copy the account and CI databases consistently
 
-   ```sh
-   vole admin account backup backup/users.db
-   sqlite3 data/runs.db ".backup 'backup/runs.db'"
-   sqlite3 data/secrets.db ".backup 'backup/secrets.db'"
-   ```
+```sh
+vole admin account backup backup/users.db
+sqlite3 data/runs.db ".backup 'backup/runs.db'"
+sqlite3 data/secrets.db ".backup 'backup/secrets.db'"
+```
 
-   These commands preserve SQLite WAL contents. A plain file copy of a live
-   database can miss recent transactions.
+These commands preserve SQLite WAL contents. A plain file copy of a live database
+can miss recent transactions.
 
-3. Copy repositories and stored files:
+### 3. Copy repositories and stored files
 
-   ```sh
-   cp -a data/repos backup/
-   cp -a data/lfs backup/
-   cp -a data/logs backup/
-   cp -a data/acme backup/ 2>/dev/null || true
-   cp data/ssh_host_ed25519_key backup/
-   cp data/audit.log backup/
-   ```
+```sh
+cp -a data/repos backup/
+cp -a data/lfs backup/
+cp -a data/logs backup/
+cp -a data/acme backup/ 2>/dev/null || true
+cp data/ssh_host_ed25519_key backup/
+cp data/audit.log backup/
+```
 
-   `data/index.db` is derived and does not need a backup. `data/runs.db` is
-   authoritative CI history and queue state; do not omit it.
+`data/index.db` is derived and does not need a backup. `data/runs.db` is
+authoritative CI history and queue state; do not omit it.
 
-4. Copy the key that decrypts repository secrets to separate protected storage:
+### 4. Copy the secrets key to separate protected storage
 
-   ```sh
-   install -m 0600 data/secrets.key key-backup/secrets.key
-   ```
+```sh
+install -m 0600 data/secrets.key key-backup/secrets.key
+```
 
-   If `secrets_key` names another path, copy that file instead.
+If `secrets_key` names another path, copy that file instead.
 
-   A copy containing both `secrets.db` and `secrets.key` is effectively a copy
-   of plaintext. Losing the key makes the restored secret database unreadable.
+A copy containing both `secrets.db` and `secrets.key` is effectively a copy of
+plaintext. Losing the key makes the restored secret database unreadable.
 
-5. Restart a packaged service:
+### 5. Restart a packaged service
 
-   ```sh
-   sudo systemctl start vole
-   ```
+```sh
+sudo systemctl start vole
+```
 
-6. Move both backups off the machine and restrict access to them. Record which
-   backup holds the encryption key and test the restore procedure below.
+### 6. Move both backups off the machine
+
+Record which backup holds the encryption key and test the restore procedure
+below.
 
 The account backup contains public keys and hashes of session and enrollment
 tokens, not plaintext sessions or passwords. Treat it as private because it also
@@ -113,51 +115,53 @@ contains account metadata and access rules.
 Stop the service before replacing its state. Restoring over a running instance
 can mix files from different points in time.
 
-1. Stop Vole and prepare an empty data directory:
+### 1. Stop Vole and prepare an empty data directory
 
-   ```sh
-   sudo systemctl stop vole
-   ```
+```sh
+sudo systemctl stop vole
+```
 
-2. Restore these paths from the same backup:
+### 2. Restore these paths from the same backup
 
-   ```text
-   data/users.db
-   data/runs.db
-   data/secrets.db
-   data/secrets.key
-   data/repos/
-   data/lfs/
-   data/logs/
-   data/ssh_host_ed25519_key
-   data/audit.log
-   data/acme/                 # when automatic HTTPS is enabled
-   ```
+```text
+data/users.db
+data/runs.db
+data/secrets.db
+data/secrets.key
+data/repos/
+data/lfs/
+data/logs/
+data/ssh_host_ed25519_key
+data/audit.log
+data/acme/                 # when automatic HTTPS is enabled
+```
 
-   Restore `secrets.key` from its separate protected copy. Ensure the restored
-   files belong to the service account and private keys have mode `0600`.
+Restore `secrets.key` from its separate protected copy. Ensure the restored files
+belong to the service account and private keys have mode `0600`.
 
-3. Rebuild derived repository and search indexes:
+### 3. Rebuild derived repository and search indexes
 
-   ```sh
-   vole admin index rebuild
-   ```
+```sh
+vole admin index rebuild
+```
 
-4. Revoke browser sessions carried by the restored account database:
+### 4. Revoke browser sessions from the restored account database
 
-   ```sh
-   vole admin account revoke-sessions --all
-   ```
+```sh
+vole admin account revoke-sessions --all
+```
 
-   Restored sessions must not outlive the cookies and revocation state of the
-   system they came from.
+Restored sessions must not outlive the cookies and revocation state of the system
+they came from.
 
-5. Start Vole and verify account sign-in, an SSH clone, a repository page, CI
-   history, a stored artifact, and any hosted sites:
+### 5. Start Vole and verify the instance
 
-   ```sh
-   sudo systemctl start vole
-   ```
+```sh
+sudo systemctl start vole
+```
+
+Then check account sign-in, an SSH clone, a repository page, CI history, a stored
+artifact, and any hosted sites.
 
 If the account database is unrecoverable, repositories remain usable, but you
 must recreate accounts, keys, passkeys, and access rules. If `runs.db` is lost,

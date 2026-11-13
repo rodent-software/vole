@@ -61,18 +61,27 @@ unit and security model.
 Database migrations run in place and cannot be rolled back by installing an
 older binary. Back up and test recovery before upgrading:
 
-1. Follow [Back up an instance](operations.md#back-up-an-instance), including
-   `users.db`, `runs.db`, secrets, repositories, objects, logs, and host keys.
-2. Install the new package with `dpkg -i`, `apt install ./<package>`, or
-   `dnf install ./<package>`.
-3. Restart the service if the package manager did not do so:
+### 1. Back up the instance
 
-   ```sh
-   sudo systemctl restart vole
-   ```
+Follow [Back up an instance](operations.md#back-up-an-instance), including
+`users.db`, `runs.db`, secrets, repositories, objects, logs, and host keys.
 
-4. Check `vole version`, the service log, account sign-in, an SSH clone, and CI
-   runner connectivity.
+### 2. Install the new package
+
+Install with `dpkg -i`, `apt install ./<package>`, or `dnf install ./<package>`.
+
+### 3. Restart the service
+
+Restart it if the package manager did not:
+
+```sh
+sudo systemctl restart vole
+```
+
+### 4. Verify the upgrade
+
+Check `vole version`, the service log, account sign-in, an SSH clone, and CI
+runner connectivity.
 
 Upgrade the instance before its runners. See
 [Set up a runner § Upgrade](deploy/runner.md#upgrade).

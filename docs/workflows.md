@@ -13,60 +13,62 @@ limit, and validation rule.
 Start from a repository clone. To run the workflow locally, you also need Docker,
 rootless Podman, or nerdctl.
 
-1. Create `.vole/workflows/verify.yaml`:
+### 1. Create `.vole/workflows/verify.yaml`
 
-   ```yaml
-   version: 1
-   name: Verify
-   on:
-     push:
-       branches: [main]
-   jobs:
-     test:
-       runs-on: [linux]
-       image: golang:1.27-bookworm
-       network: bridge
-       steps:
-         - name: test
-           run: go test ./...
-   ```
+```yaml
+version: 1
+name: Verify
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: [linux]
+    image: golang:1.27-bookworm
+    network: bridge
+    steps:
+      - name: test
+        run: go test ./...
+```
 
-   `network: bridge` lets the job download Go modules. A job without it receives
-   the network its runner offers, which is none by default. `runs-on` is
-   optional; when present, a runner must have every listed label.
+`network: bridge` lets the job download Go modules. A job without it receives the
+network its runner offers, which is none by default. `runs-on` is optional; when
+present, a runner must have every listed label.
 
-2. Validate the file and inspect its triggers:
+### 2. Validate the file and inspect its triggers
 
-   ```sh
-   vole workflow check
-   vole workflow list
-   ```
+```sh
+vole workflow check
+vole workflow list
+```
 
-   For one valid workflow, the check prints:
+For one valid workflow, the check prints:
 
-   ```text
-   ok: 1 workflow(s)
-   ```
+```text
+ok: 1 workflow(s)
+```
 
-3. Run the job against your working tree:
+### 3. Run the job against your working tree
 
-   ```sh
-   vole workflow run verify -j test
-   ```
+```sh
+vole workflow run verify -j test
+```
 
-   Vole executes the steps in the named image, not directly on your machine. It
-   mounts your uncommitted files, stops at the first failure, and returns that
-   step's exit status. Use `--container-runtime podman` to select Podman instead
-   of the default Docker.
+Vole executes the steps in the named image, not directly on your machine. It
+mounts your uncommitted files, stops at the first failure, and returns that step's
+exit status. Use `--container-runtime podman` to select Podman instead of the
+default Docker.
 
-   Local runs ignore triggers and `runs-on`, and do not publish artifacts or
-   sites. Jobs run in declaration order and share the working tree; pushed jobs
-   are independent and start from clean checkouts. See
-   [Local execution differences](reference/workflow-reference.md#validation-and-pinning)
-   and [Run a job locally](#run-a-job-locally).
+Local runs ignore triggers and `runs-on`, and do not publish artifacts or sites.
+Jobs run in declaration order and share the working tree; pushed jobs are
+independent and start from clean checkouts. See
+[Local execution differences](reference/workflow-reference.md#validation-and-pinning)
+and [Run a job locally](#run-a-job-locally).
 
-4. Commit and push the workflow. Vole validates it again in pre-receive, queues
-   matching jobs, and records each job as a separate run.
+### 4. Commit and push the workflow
+
+Vole validates it again in pre-receive, queues matching jobs, and records each
+job as a separate run.
 
 ## Run a job locally
 

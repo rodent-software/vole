@@ -148,6 +148,11 @@ list in `mkdocs.yml`, so a new page needs an entry there as well as a link. The
 theme in `docs-theme/` uses the same Everforest dark/medium palette and fonts as
 the forge, so a docs change does not need a separate visual language.
 
+Python-Markdown only recognizes a fenced block whose opening fence starts at the
+left margin. A fence indented under a list item is read as inline code, so give a
+procedure's steps headings, as `docs/quickstart.md` does, instead of nesting a
+fence inside an ordered list.
+
 Check relative Markdown links after editing documentation:
 
 ```sh

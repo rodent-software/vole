@@ -13,37 +13,38 @@ instructions install the same Vole package as the server but enable only
 
 From a Vole source checkout on your computer:
 
-1. Render the runner's first-boot configuration:
+### 1. Render the runner's first-boot configuration
 
-   ```sh
-   cd deploy/cloud-init
-   FORGE_HOST=forge.example.com \
-   VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
-     ./render.sh runner > runner-user-data.yaml
-   ```
+```sh
+cd deploy/cloud-init
+FORGE_HOST=forge.example.com \
+VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+  ./render.sh runner > runner-user-data.yaml
+```
 
-   `render.sh` requires `envsubst`, provided by `gettext-base` on Debian and
-   Ubuntu or `gettext` on other distributions. Inspect the rendered file before
-   using it.
+`render.sh` requires `envsubst`, provided by `gettext-base` on Debian and Ubuntu
+or `gettext` on other distributions. Inspect the rendered file before using it.
 
-2. Create a machine with your provider and paste `runner-user-data.yaml` into its
-   user-data or cloud-config field. Use the same Ubuntu or Debian image and
-   package architecture. Allow inbound shell SSH on port 22 only from your
-   addresses; the runner makes outbound connections to the forge and container
-   registries.
+### 2. Create the machine
 
-   Size memory for `RUNNER_JOBS × RUNNER_MEMORY`. Leave additional room for the
-   runner and host, and size disk for saved checkouts, caches, and OCI images.
+Create a machine with your provider and paste `runner-user-data.yaml` into its
+user-data or cloud-config field. Use the same Ubuntu or Debian image and package
+architecture. Allow inbound shell SSH on port 22 only from your addresses; the
+runner makes outbound connections to the forge and container registries.
 
-3. Wait for first boot to finish. Setup output is in
-   `/var/log/vole-runner-first-boot.log` on the runner. The configuration creates
-   an unprivileged `ci-runner` user, installs rootless Podman, generates the
-   runner's SSH key, pins the forge's host key, and enables the service.
+Size memory for `RUNNER_JOBS × RUNNER_MEMORY`. Leave additional room for the
+runner and host, and size disk for saved checkouts, caches, and OCI images.
 
-   First boot pins the first host key returned by `ssh-keyscan`. Before allowing
-   production jobs, compare `/etc/vole/runner_known_hosts` with the forge's host
-   key fingerprint through a trusted channel. Replace the file if it does not
-   match.
+### 3. Wait for first boot
+
+Setup output is in `/var/log/vole-runner-first-boot.log` on the runner. The
+configuration creates an unprivileged `ci-runner` user, installs rootless Podman,
+generates the runner's SSH key, pins the forge's host key, and enables the
+service.
+
+First boot pins the first host key returned by `ssh-keyscan`. Before allowing
+production jobs, compare `/etc/vole/runner_known_hosts` with the forge's host key
+fingerprint through a trusted channel. Replace the file if it does not match.
 
 ### Runner cloud-init settings
 
