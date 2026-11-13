@@ -1,6 +1,6 @@
 ---
 title: "Link the docs site back to the source repository"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T22:17:45Z
 labels:

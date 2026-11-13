@@ -1,6 +1,6 @@
 ---
 title: "Keep the docs top bar fixed while the article scrolls"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T22:17:34Z
 labels:

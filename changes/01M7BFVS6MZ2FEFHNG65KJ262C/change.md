@@ -1,6 +1,6 @@
 ---
 title: "Give the docs a fixed shell and a link to the source repository"
-state: open
+state: merged
 author: keenan
 base: main
 head: a01724266be31c99cf2bb9f63d1a324ddf6ff6fa
@@ -9,6 +9,10 @@ closes:
   - 01M7BFSKAGRTZB63PREZ6WQQN9
   - 01M7BFSY8120ZV88S9WVVDHFTK
 created: 2026-11-13T22:18:45Z
+merged_base: fbc5c5b9c89293eb2d090cc966f11896b957eb5a
+merged_head: a01724266be31c99cf2bb9f63d1a324ddf6ff6fa
+merged_by: keenan
+merged_at: 2026-11-13T22:20:57Z
 ---
 Two docs-theme changes, one commit each: the site's shell stops scrolling as a
 document (#279), and the site finally links back to the repository (#280).
