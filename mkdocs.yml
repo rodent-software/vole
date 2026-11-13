@@ -36,31 +36,38 @@ plugins:
   - search
 
 nav:
-  - Introduction: index.md
-  - Start here:
+  - Overview: index.md
+  - Get started:
       - Install: install.md
       - Quickstart: quickstart.md
-  - Using Vole:
+  - Collaborate:
       - Issues: issues.md
       - Change requests: change-requests.md
+  - CI and automation:
       - Workflows: workflows.md
+      - Set up a runner: deploy/runner.md
+      - Workflow reference: reference/workflow-reference.md
+      - Image reference: reference/image-reference.md
+  - Publish and distribute:
       - Releases: releases.md
       - Sites: sites.md
       - LFS and file locking: lfs.md
       - Go modules: go-modules.md
-  - Running an instance:
-      - Deploying: deploy/index.md
-      - CI runners: deploy/runner.md
-      - Configuration: configuration.md
+  - Administer an instance:
+      - Deploy a server: deploy/index.md
       - Accounts and access: accounts-and-access.md
-      - Runners: runner.md
+      - Configuration: configuration.md
       - Operations: operations.md
       - Packages and upgrades: packaging.md
       - Load testing: load-testing.md
   - Reference:
       - CLI: cli.md
-      - Workflow reference: reference/workflow-reference.md
-      - Image reference: reference/image-reference.md
+      - Runner: runner.md
+      - Issue format: reference/issue-format.md
+      - Change-request semantics: reference/change-requests.md
+      - Configuration settings: reference/configuration.md
+      - Instance customization: reference/instance-customization.md
+      - Access-control details: reference/accounts-and-access.md
       - Terminology and conventions: conventions.md
   - Design:
       - Architecture: architecture.md

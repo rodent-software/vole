@@ -1,56 +1,46 @@
 # Vole
 
-Vole is a forge that lives in your Git repo. It is for developers and small teams
-who want their repository to keep working even when someone else's cloud does not.
+Vole is a self-hosted forge for Git repositories, issues, change requests, CI,
+releases, large files, and static sites. One binary runs the server; one directory
+holds its state.
 
-## The one idea
+## Your work travels with the repository
 
-The tracker, the reviews, and the releases are not rows in somebody's database.
-They are files in a branch called `vole` in the repository itself:
+Vole stores source code on ordinary Git branches and collaboration history on a
+branch named `vole`:
 
 ```text
-issues/<ulid>/issue.md
-issues/<ulid>/comments/<ulid>.md
-changes/<ulid>/change.md
-changes/<ulid>/approvals/<account>.md
-releases/<tag>/<artifact>
+main branch    Source code, tests, and workflow definitions
+vole branch    Issues and comments
+               Change requests, reviews, and approvals
+               Release records
 ```
 
-The web forms and commands such as `vole issue new` write those files, and every
-write moves the branch. A clone therefore carries the code, the issues, the
-reviews, and the release notes together, and the history of that branch is the
-history of every issue and approval. There is nothing to export, and a server that
-is gone takes nothing with it.
+A clone includes both code and collaboration history. You can read issues and
+reviews without connecting to the server, and Git records every change to them.
 
-The rest follows from that. Vole is one binary, one directory of state, no
-database server, and no object store. Accounts, keys, and access rules are the
-only local settings, and they are small ([Architecture](architecture.md) lists
-every file).
+Accounts, permissions, CI results, and stored artifacts remain on the instance.
+[Where data lives](architecture.md#where-data-lives) explains what a clone contains
+and what an operator must back up.
 
-## What it is not
+Vole uses SSH keys for Git writes and remote administration. The web interface
+uses passkeys for sign-in, while Git over HTTP provides anonymous reads for
+public repositories.
 
-Vole is built for one team on one server. It does not support multiple tenants,
-federation between instances, custom domains with automatic certificates, or
-horizontal scaling, and it is in an early preview. Read
-[Architecture](architecture.md) before you trust it with anything you cannot lose.
+## Current scope
 
-## Where to start
+Vole is an early preview used as the primary forge for Rodent Software. Use it at
+your own risk and back up an instance before relying on it.
 
-**Try it on your machine.** [Install](install.md) gets you a `vole` binary, and
-[Quickstart](quickstart.md) takes it to a repository you can clone in about five
-minutes. If you have never used Vole, this is the page to read first.
+Vole is built for one team on one server. It does not provide federation,
+multiple tenants, or horizontal scaling. [Architecture](architecture.md#scope)
+describes the current boundaries.
 
-**Put it on a server for a team.** [Deploying](deploy/index.md) covers one machine
-that configures itself on first boot, from any provider that accepts user data.
+## Start here
 
-**Understand the trust model.** [Architecture](architecture.md) explains what a
-credential proves, where state lives, and why Git is the database.
-
-**Work on Vole itself.** `DEVELOPMENT.md` and `CONTRIBUTING.md` at the repository
-root build, test, and submit changes; [Conventions](conventions.md) is the shared
-vocabulary.
-
-Once it runs, pick the page that matches what you are doing. The guides are
-grouped three ways — the everyday loop, running an instance, and the reference you
-look things up in — and each page opens with what it is for; the documentation
-site's contents lists them all in order.
+- **Try Vole:** follow [Install](install.md), then [Quickstart](quickstart.md) to
+  create a repository, push a commit, and open an issue.
+- **Run a team instance:** follow [Deploy a server](deploy/index.md), then
+  [Back up an instance](operations.md#back-up-an-instance).
+- **Work on Vole itself:** use `DEVELOPMENT.md` and `CONTRIBUTING.md` in the
+  source repository.

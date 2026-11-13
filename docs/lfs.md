@@ -1,74 +1,92 @@
 # LFS and file locking
 
-Large files should not force you onto a hosted service. With Git LFS, Git keeps a
-small pointer file and Vole stores the actual file on infrastructure you control.
-Repositories share one storage pool, so the same file is kept only once even if
-several repositories use it.
+Git LFS keeps large file contents outside Git history while leaving small
+pointer files in each commit. Vole stores the contents on your instance and
+shares identical objects across repositories. File locks prevent concurrent
+edits to binary files that Git cannot merge.
 
-## Using LFS
+## Track large files
+
+Install Git LFS once per machine, then track file patterns from a repository
+clone:
 
 ```sh
-git lfs install                       # once per machine
+git lfs install
 git lfs track "*.psd"
 git add .gitattributes art/hero.psd
-git commit -m "add the hero art"
+git commit -m "Add the hero art"
 git push origin main
-
-git clone http://host/demo.git    # LFS files come through the same URL
 ```
 
-Writes use the SSH key you already push with. Reads use the normal HTTP clone URL.
-There is no token to create and no second server to configure.
+Clone through the repository's normal URL:
 
-A repository can only download the files it actually uses. Knowing the file's hash
-is not enough, because each repository has its own view of the shared storage.
+```sh
+git clone https://forge.example.com/demo.git
+```
+
+LFS reads use the same HTTP service as anonymous Git reads. Writes authenticate
+with the SSH key used for Git pushes; no separate token or storage server is
+required.
+
+A repository can download only objects referenced by its own history. Knowing an
+object hash does not grant access to another repository's file.
 
 ## Limits and warnings
 
+The instance configuration controls object size and raw-binary warnings:
+
 ```toml
-lfs_object_max_bytes = 2147483648   # one file; larger files are refused
-lfs_warn_bytes       = 5242880      # warn about raw binaries this big
+lfs_object_max_bytes = 2147483648
+lfs_warn_bytes = 5242880
 ```
 
-- If you commit a binary larger than `lfs_warn_bytes` without LFS, Vole accepts
-  the push but warns you and shows the `git lfs track` command.
-- If you push a pointer whose file was never uploaded, Vole refuses the push,
-  because nobody would be able to check out that commit.
-- Set `lfs_warn_bytes = 0` to turn the warning off.
+- Objects above `lfs_object_max_bytes` are refused.
+- A raw binary above `lfs_warn_bytes` is accepted with a warning suggesting
+  `git lfs track`.
+- A commit containing an LFS pointer whose object was not uploaded is refused so
+  the commit remains checkoutable.
+- `lfs_warn_bytes = 0` disables the raw-binary warning.
 
-## Cleaning up
+See [Set resource limits](configuration.md#set-resource-limits) for per-repository
+storage quotas.
+
+## Lock binary files
+
+Lock a path before editing artwork, audio, models, levels, or other files that
+cannot be merged:
 
 ```sh
-vole admin gc --dry-run          # show what is unused
-vole admin gc                    # remove it
+git lfs lock art/hero.psd
+git lfs locks
+git lfs unlock art/hero.psd
 ```
 
-`vole admin gc` keeps files that are still reachable from a repository, an archived CI
-log, or a published build artifact. It also repairs each repository's links into
-the shared store. Files newer than `--grace` (one hour by default) are kept,
-because an upload that has not been pushed yet is not garbage.
+While a lock exists, Vole rejects any push that changes that path. The server
+enforces the rule even when a client has no hook installed. Current locks also
+appear on `/<repo>/locks`.
 
-See [Operations](operations.md#clean-up-stored-files) for recovery and scheduling
-notes.
+An admin can override a lock, for example after its owner leaves. Vole records
+the override in `data/audit.log`. Locks are temporary server state in
+`data/users.db`; they do not travel with clones and must be included in account
+database backups.
 
-## Locking files
+## Clean up unused objects
 
-Some files cannot be merged by Git: art, audio, models, levels. You can reserve
-one before editing it. Locking uses the same SSH connection as everything else.
+Preview and run storage garbage collection from the instance host:
 
 ```sh
-git lfs lock art/hero.psd          # nobody else's push can change this path
-git lfs unlock art/hero.psd        # release it
-git lfs locks                      # show who holds what
+vole admin gc --dry-run
+vole admin gc
 ```
 
-While a file is locked, Vole refuses any push that changes it. The server enforces
-this, so it works even for a plain `git push` without a client-side hook.
+Vole retains objects reachable from repositories, archived CI logs, and published
+build artifacts. The default one-hour grace period protects recent uploads not
+yet referenced by a push. See [Clean up stored files](operations.md#clean-up-stored-files).
 
-An admin can push past a lock. That override is recorded in `data/audit.log`;
-otherwise a lock held by someone who has left would block the file forever. The
-`/<repo>/locks` page shows current locks.
+## Next
 
-Locks are not part of a clone. They live beside the account list in
-`data/users.db`, because they are temporary state and should not come back from
-history.
+- [Operations](operations.md#back-up-an-instance) — back up shared objects and
+  lock state.
+- [Releases](releases.md) — attach large versioned downloads.
+- [Workflows](workflows.md#artifacts) — store CI outputs in the same object
+  store.

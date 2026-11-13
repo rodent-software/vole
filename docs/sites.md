@@ -1,96 +1,109 @@
 # Sites
 
-A website can be a branch. That keeps publishing simple and keeps the files with
-the repository. Vole serves a repository's `pages` branch at `<repo>.<pages_domain>`.
-There is no build step on the server: change the branch and the next request sees
-the new files.
+Vole serves static files from a repository branch at
+`<repo>.<pages_domain>`. Publish a build directory as a snapshot or push the
+branch directly; Vole does not run a build when a visitor requests the site.
+
+## Enable sites
+
+An instance admin sets the site domain and branch in `vole.toml`:
+
+```toml
+pages_domain = "pages.example.com"
+pages_ref = "pages"
+pages_procs = 4
+pages_cache_bytes = 33554432
+```
+
+`pages_domain` is empty by default, which disables sites. Point a wildcard DNS
+record such as `*.pages.example.com` at the instance.
+
+With [automatic HTTPS](configuration.md#automatic-https-with-acme), Vole obtains
+a certificate for each public site host on its first request. It does not obtain
+wildcard certificates. With a TLS proxy, preserve the `Host` header so Vole can
+select the requested site; see
+[Running behind a proxy](configuration.md#running-behind-a-proxy).
+
+Use a separate registrable domain for untrusted sites—for example,
+`pages.example.net` when the forge is `forge.example.com`. A subdomain such as
+`pages.example.com` is same-site with the forge and shares browser security
+assumptions. See [Same-site risk](#same-site-risk).
 
 ## Publish a build directory
 
-Most websites are generated into a directory such as `dist/`. Vole can publish
-that directory as a snapshot, so the branch contains exactly those files. If you
-delete a page from the build, it stops being served.
+From a repository clone, build the site and deploy the output directory:
 
 ```sh
 npm run build
-vole pages deploy dist              # publish dist/ to the pages branch
-vole pages deploy dist --dry-run    # show changes without pushing
-vole pages status                   # show the current branch and files
-vole pages unpublish                # take the site down
+vole pages deploy dist
+vole pages status
 ```
 
-Publishing the same files twice does nothing. Use `--branch` if the instance
-serves a different branch than `pages`.
+`deploy` replaces the configured site branch with the files in `dist/`. A file
+removed from the build disappears from the site. Publishing identical files does
+not create another change.
 
-Dotfiles such as `.nojekyll` and `.well-known/` are published. Vole skips `.git`
-and symbolic links. A site is just files, and a link pointing outside the build
-directory would publish something you did not choose.
+Preview or remove a deployment:
 
-## Publish by hand
+```sh
+vole pages deploy dist --dry-run
+vole pages unpublish
+```
 
-Plain Git is enough:
+If the instance uses a branch other than `pages`, pass
+`--branch <branch>` to each command.
+
+Dotfiles including `.nojekyll` and `.well-known/` are published. Vole skips
+`.git` and symbolic links so deployment cannot include files outside the chosen
+build directory.
+
+## Publish with Git
+
+You can push the branch without the Vole CLI:
 
 ```sh
 git switch --orphan pages
-printf '<h1>hello</h1>\n' > index.html
+printf '<h1>Hello</h1>\n' > index.html
 git add index.html
-git commit -m "site"
-git push origin pages        # live at https://demo.pages.example.com/
+git commit -m "Publish the site"
+git push origin pages
 ```
 
-## Turn sites on
+For a repository named `demo`, the site is then
+`https://demo.pages.example.com/` when sites and TLS are configured.
 
-```toml
-pages_domain      = "pages.example.com"   # <repo>.pages.example.com
-pages_ref         = "pages"               # branch to serve
-pages_procs       = 4                     # Git reader processes per active site
-pages_cache_bytes = 33554432              # 32 MiB of cached files
-```
+A workflow can deploy its build output instead. See
+[Publish a website](workflows.md#publish-a-website); Vole rejects an older run
+that would roll back a newer branch.
 
-Set `pages_domain` to enable websites. If you change `pages_ref`, pass the same
-branch name to `vole pages deploy --branch`.
+## Serving behavior
 
-## How sites are served
-
-- A directory serves its `index.html`. A directory URL without a trailing slash
-  redirects to the version with one.
-- Vole uses the file's Git hash as its `ETag` and the commit time as
-  `Last-Modified`, so unchanged pages return `304`.
-- Vole checks the branch and repository visibility once a second, so changes take
-  effect within that window. The repository header links to the site only once
-  the pages branch exists and the repository is public; until then there is no
-  Site button, because the link would lead to a 404.
-- A private repository has no public website. There is no logged-in reader, so the
-  site returns `404`, just like its clone URL.
-
-With automatic HTTPS enabled (`https_addr`), Vole obtains a certificate for each
-site host the first time it is requested, as long as the repository exists and is
-publicly readable. A wildcard DNS record pointing at the instance is enough;
-wildcard certificates are not supported, so each host is issued separately. Without `https_addr`, terminate
-TLS in a proxy in front of `http_addr` and keep the `Host` header: it is how Vole
-knows which site was requested. See
-[Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme)
-and [Configuration § Running behind a proxy](configuration.md#running-behind-a-proxy).
-
-A workflow can publish the site as its last step. See
-[Workflows § Publish a website](workflows.md#publish-a-website).
+- A directory serves its `index.html`; a directory URL without a trailing slash
+  redirects to the slash form.
+- The file's Git hash supplies its `ETag`, and the commit time supplies
+  `Last-Modified`, allowing `304` responses for unchanged files.
+- Vole checks branch and visibility changes once per second.
+- Only public repositories have public sites. A private repository's site returns
+  `404`; there is no browser sign-in on a site host.
+- The repository header links to the site only after the configured branch exists
+  and the repository is public.
 
 ## Same-site risk
 
-A site is content somebody else wrote, served from a hostname you control. If
-`pages_domain` shares a registrable domain with the forge — `forge.example.com`
-and `*.pages.example.com`, say — then every site is *same-site* with the forge,
-and a malicious site can:
+Hosted sites contain author-controlled content on host names you control. When
+the forge and sites share a registrable domain, a malicious site is same-site
+with the forge. It can participate in top-level navigations that carry
+`SameSite=Lax` cookies, attempt window or frame interactions, and benefit from
+any future domain-wide cookie.
 
-- make the browser send the forge's `SameSite=Lax` cookies on a top-level
-  navigation (Vole's writes still need a CSRF token, so this does not authorize
-  anything on its own, but it is the assumption a weaker application would rely on);
-- open the forge in a window or frame and interact with it as a same-site
-  document, which is why `Cross-Origin-Opener-Policy` and the CSP frame rules are
-  set on every page;
-- share a cookie domain if you ever set one wider than a host.
+Vole's CSRF tokens, `Cross-Origin-Opener-Policy`, and frame rules provide
+additional boundaries, but a separate registrable domain removes the underlying
+same-site relationship. Use one whenever site publishers are not as trusted as
+the forge itself.
 
-Use a separate registrable domain for sites when the repositories publishing them
-are not all trusted: `pages.example.net` for a forge at `forge.example.com`. The
-two then cannot be same-site. If the sites are as trusted as the forge itself, a
-subdomain is fine and keeps certificate management to one domain.
+## Next
+
+- [Workflows](workflows.md#publish-a-website) — deploy from CI.
+- [Releases](releases.md) — distribute versioned files rather than a live site.
+- [Configuration](configuration.md) — configure the instance's public origin and
+  TLS.

@@ -51,9 +51,9 @@ On the server, Vole can show a complete history of who pushed what. A clone of a
 repository, by itself, cannot prove who pushed a commit. The instance promises a
 complete record; it does not promise offline proof.
 
-That trade-off is wrong if you plan to mirror the repository somewhere controlled
-by someone else. For a team running its own forge, it keeps the system simple and
-auditable.
+That trade-off is wrong if you need a mirror to prove who pushed each commit.
+For a team running its own forge, it leaves one authentication path and one
+auditable record on the instance.
 
 ## Where data lives
 
@@ -73,7 +73,8 @@ auditable.
 
 Git holds the repository history. SQLite holds the account database, the CI queue
 and records, and generated indexes. Anything that can be rebuilt comes from Git or
-stored files. Anything that cannot be rebuilt is small and easy to back up.
+stored files. Anything that cannot be rebuilt has an explicit backup procedure
+in [Operations](operations.md#back-up-an-instance).
 
 The web index is derived from each repository's `vole` branch. Post-receive applies
 a push's delta as the push lands, so a page does not pay for the work the push
@@ -178,3 +179,11 @@ CI isolation is a runner responsibility: every job names its OCI image in the
 workflow, or references a definition under `.vole/images`, and the runner executes
 it in a container. The runner pulls or builds the image and owns the container
 runtime; the server only pins the image and definition and records what ran.
+
+## Next
+
+- [Operations](operations.md) — protect the authoritative state described above.
+- [Accounts and access](accounts-and-access.md) — apply the credential and role
+  model.
+- [Terminology and conventions](conventions.md) — use the same names as the CLI
+  and interface.

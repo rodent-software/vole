@@ -1,96 +1,96 @@
 # Load testing
 
-Vole ships a load harness that drives a real instance on a loopback port with a
-temporary data directory. It runs the same server code an operator runs, behind
-the `load` build tag so `go test ./...` and the verify workflow never execute it.
+Vole's load harness starts a real server on loopback with temporary state and
+drives selected routes concurrently. Use it to compare a change or find a route's
+limit; do not treat loopback results as production capacity predictions.
 
-Use it to answer a question with a number: did this change make a route faster,
-and where does it stop? The limits in [Configuration](configuration.md) were
-chosen from reasoning first; a run here is what replaces that with measurement.
+The harness is excluded from ordinary tests by the `load` build tag. You need a
+Vole source checkout, Go, a C compiler, and the SQLite requirements in
+[Build from source](install.md#build-from-source).
 
-## One command
+## Run a scenario
 
-Every route:
+Measure every route for five seconds with four workers:
 
 ```sh
 VOLE_LOAD_SCENARIO=all VOLE_LOAD_CONCURRENCY=4 VOLE_LOAD_DURATION=5s \
   go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
 ```
 
-One route, or clones past the limit:
+Measure clones with sixteen workers for thirty seconds:
 
 ```sh
 VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=16 VOLE_LOAD_DURATION=30s \
   go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
 ```
 
-The build needs `sqlite_fts5` beside `libsqlite3` (see
-[Install § Build from source](install.md#build-from-source)); `-tags load` on the
-command line replaces `GOFLAGS`, so both belong on it.
+`sqlite_fts5` enables search support. Add `libsqlite3` to the comma-separated tag
+list when building against system SQLite; without it, the driver uses its bundled
+copy. Put every required tag on the command line because `-tags` replaces tag
+settings inherited through `GOFLAGS`.
 
-## Knobs
+## Settings
 
-| Variable | Default | What it does |
+| Variable | Default | Values |
 |---|---|---|
-| `VOLE_LOAD_SCENARIO` | `clone` | `all`, or one of `clone`, `clone-large`, `blob-small`, `blob-limit`, `raw-small`, `raw-limit`, `raw-range`, `overview`, `tree`, `commits`, `compare`, `change`, `issue`, `activity`, `instance-activity`, `home`, `search-code`, `search-find`, `artifact`, `artifact-range`, `site`, `comment`. |
-| `VOLE_LOAD_CONCURRENCY` | `4` | Workers driving the scenario in parallel. |
-| `VOLE_LOAD_DURATION` | `10s` | How long the workers keep going. |
+| `VOLE_LOAD_SCENARIO` | `clone` | `all` or one scenario name below |
+| `VOLE_LOAD_CONCURRENCY` | `4` | Number of parallel workers |
+| `VOLE_LOAD_DURATION` | `10s` | Duration each worker keeps issuing requests |
 
-## What it seeds
+Scenario names:
 
-Three repositories and a site:
+```text
+clone             clone-large       blob-small        blob-limit
+raw-small         raw-limit         raw-range         overview
+tree              commits           compare           change
+issue             activity          instance-activity home
+search-code       search-find       artifact          artifact-range
+site              comment
+```
 
-- `demo`: 300 commits; files at several sizes including one at the configured
-  `max_blob_bytes` (the harness sets 8 MiB, so the file is one a push could
-  deliver); an issue with five comments; a change request whose branch carries a
-  4000-line diff, with five review comments and an approval by a second account;
-  a release tag with one artifact in the LFS store; and a `pages` branch served
-  at `demo.pages.test`.
-- `small`: 50 commits and small files, so a clone is quick.
-- `large`: 3000 commits and one 16 MiB incompressible blob, so a clone is not.
+`comment` is the only write scenario. It exercises serialized metadata-branch
+updates; use it after changing issue, review, or other metadata write paths.
 
-`demo` and `large` are read once before the run so their indexes are built
-outside the measurement.
+## Fixtures
 
-The clone scenario gives every worker a distinct `X-Forwarded-For` address (the
-fixture trusts the header on loopback), so the global `git_http_max_concurrent`
-is the limit that refuses rather than the per-client one. At the configured
-`git_http_max_concurrent` the run stays at `200`; above it, refusals arrive as
-`503` with `Retry-After`, and a clone caught by one reports the curl failure.
+The harness seeds:
 
-## The one scenario that writes
+- `demo`: 300 commits, files at several sizes, an issue with five comments, a
+  change with a 4000-line diff and review records, a release artifact, and a
+  `pages` site;
+- `small`: 50 commits and small files for quick clones;
+- `large`: 3000 commits and one 16 MiB incompressible blob.
 
-Every scenario above reads. `comment` posts a comment as the fixture's writer
-account, which is one commit on the metadata branch that every write in the instance
-shares: the issue, the change request, the approval, and the release pointer all move
-the same ref. It is the scenario to run after touching the write path, and the one
-where throughput should stay flat as workers are added while latency grows with the
-queue behind it — a rising error count or a falling throughput means writers are
-fighting over the branch instead of taking turns.
+It builds the `demo` and `large` indexes before measurement. Clone workers use
+distinct forwarded client addresses so the global HTTP concurrency limit, rather
+than the per-client limit, is the one under test. Requests beyond the configured
+limit should produce `503` with `Retry-After`.
 
-## What it reports
+## Read the results
 
-Per scenario: requests and throughput, latency at p50/p90/p99, HTTP statuses,
-failure reasons, and the peak of process RSS, open file descriptors, goroutines,
-and git child processes during the run.
+Each scenario reports request count, throughput, p50/p90/p99 latency, HTTP
+statuses, failures, and peaks for process RSS, file descriptors, goroutines, and
+Git child processes.
 
-## What it does not tell you
+Interpret the measurements with these limits:
 
-- The server runs inside the test process, so RSS and goroutines include the
-  harness and its clients.
-- Child processes are counted by name (`http-backend`, `upload-pack`,
-  `receive-pack`). The harness's own `git clone` processes are excluded.
-- Loopback has no network cost and no TLS. The numbers are a floor and a way to
-  compare changes, not a prediction of a real deployment.
-- A warm cache is not simulated beyond the index build: the first run after a
-  restart will be slower.
-- The `raw-range` and `artifact-range` scenarios send a `Range` header and expect
-  `206` with only the requested bytes. Before #119 the raw route answered `200`
-  with the whole file, which is why the scenario exists.
+- RSS and goroutines include the in-process harness and clients.
+- Loopback excludes network latency and TLS cost.
+- The warm-up covers index construction, not every application cache.
+- Range scenarios expect `206` and only the requested bytes.
+- Throughput for the serialized `comment` scenario should remain bounded as
+  concurrency rises; investigate rising errors or collapsing throughput.
 
-## Adding a scenario
+## Add a scenario
 
-A scenario is a step function and a deadline: each worker calls the step in a
-loop until `VOLE_LOAD_DURATION` expires, and the step reports the HTTP status it
-saw and any failure. The seeding, sampling and reporting in
-`server/load_test.go` are shared, so a new route is a `case` and a function.
+Scenarios live in `server/load_test.go`. Add a scenario name and step function;
+workers call that function until the duration expires. The file provides shared
+fixtures, resource sampling, and reporting.
+
+## Next
+
+- [Configuration](configuration.md#set-resource-limits) — adjust limits from
+  measurements.
+- [Operations](operations.md#production-baseline) — review production resource
+  and trust controls.
+- `DEVELOPMENT.md` in the source repository — run ordinary tests and checks.

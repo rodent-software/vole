@@ -1,15 +1,12 @@
 # Quickstart
 
-This takes an installed `vole` to a repository you can clone, in about five
-minutes. If you have not installed it yet, do that first: [Install](install.md).
-
-The whole page is one path, so work down it in order. Each step prints what it
-did; nothing is silent.
+Create a local Vole instance, push a first commit, and open an issue. You need an
+installed `vole`, Git configured with your author name and email, and an SSH
+public key. Start in an empty workspace and follow the steps in order.
 
 ## 1. Create an instance
 
-An instance is a configuration file and a directory of state. Pick a directory
-for it and let Vole create both:
+An instance is a configuration file and a data directory:
 
 ```sh
 mkdir forge
@@ -17,124 +14,136 @@ cd forge
 vole admin init --dir .
 ```
 
-```text
-vole.toml          settings
-data/users.db      accounts, SSH keys, access rules, and locks
-data/repos/        your Git repositories
-data/audit.log     a record of privileged actions
-```
+Vole writes `vole.toml` and `data/`. The configuration uses absolute paths, so
+you can return to this directory and start the server later.
 
-`vole admin init` writes an absolute path into `vole.toml`, so you can start Vole
-from another directory later. If you initialise into `~/.vole`, commands run from
-anywhere find that instance. For any other location, pass `--config` or set
-`VOLE_CONFIG` (see [Configuration](configuration.md#which-config-vole-reads)).
+Commands find `./vole.toml` automatically. If you initialize the instance
+somewhere else, pass `--config <path>` or set `VOLE_CONFIG`; see
+[Which config Vole reads](configuration.md#which-config-vole-reads).
 
 ## 2. Create your account
 
-An account is always created with a credential — an SSH key, or a passkey
-enrollment link — never as a bare name, so a name cannot be claimed by somebody
-who cannot sign in. For Git, an SSH key is the one you want:
+Register the SSH key you will use for Git:
 
 ```sh
 vole admin account create you --key ~/.ssh/id_ed25519.pub
 ```
 
-Use `vole admin account add-key` later to attach more keys. The name is permanent,
-and a contributor's branches live under `refs/heads/contrib/<name>/`.
+Replace `you` with an account name and the key path if yours differs. The output
+names the account and key fingerprint:
+
+```text
+you
+key SHA256:<fingerprint>
+```
+
+To create a browser-only account instead, omit `--key`. Vole then prints a
+one-time passkey enrollment token, or an enrollment link when `public_url` is
+configured. You do not need that account for this quickstart.
 
 ## 3. Create a repository
 
 ```sh
-vole admin repo create --owner you demo
+vole admin repo create demo --owner you
 ```
 
-You are its admin, because you are its owner. New repositories are private: the
-web page and the anonymous clone URL stay unreadable until you say otherwise.
+The repository starts private, with `you` as its admin. That is enough for an
+SSH clone. To allow anonymous reads, publish it:
 
 ```sh
 vole admin acl set-default-role demo read
 ```
 
-That makes `demo` publicly readable. Skip it if the repository should stay
-private; the SSH clone below works either way.
+Skip that command if you want `demo` to remain private.
 
 ## 4. Start the server
+
+From the instance directory, run:
 
 ```sh
 vole serve
 ```
 
-Leave it running and open a second terminal. By default Vole listens on:
+Leave this process running and open a second terminal. The default listeners
+are:
 
-- `127.0.0.1:2222` for SSH, which is how you push and authenticate.
-- `127.0.0.1:8080` for the web interface and anonymous cloning. Reads are open
-  to everyone; writes need a passkey session.
+- `127.0.0.1:2222` for authenticated Git over SSH;
+- `127.0.0.1:8080` for the web interface and read-only Git over HTTP.
 
-Both are bound to loopback, which is what you want on a laptop. For a machine
-other people reach, see [Deploying](deploy/index.md).
+Both listeners use loopback, so other machines cannot connect to this local
+instance.
 
 ## 5. Clone and push
+
+From a workspace in the second terminal:
 
 ```sh
 git clone ssh://git@127.0.0.1:2222/demo.git
 cd demo
 ```
 
-The clone is read and write, using the key you registered. (The web interface
-serves the same repository read-only at `http://127.0.0.1:8080/demo.git`, with no
-credentials; you do not need it for this walkthrough.)
-
-The new repository is empty, so make the first commit and push it:
+The repository is empty. Create a commit on `main` and push it:
 
 ```sh
-echo "# demo" > README.md
+printf '# demo\n' > README.md
 git add README.md
 git commit -m "Start the repository"
-git push -u origin HEAD
+git branch -M main
+git push -u origin main
 ```
 
-`HEAD` is the branch you are on; Vole names it from the push. Then confirm which
-account your key resolved to, and the role it holds here:
+Confirm which account and role your SSH key has on this repository:
 
 ```sh
 vole whoami
 vole whoami --role
 ```
 
+```text
+you
+admin
+```
+
 ## 6. Open an issue
 
-Issues are written to the repository's `vole` branch, so this works from the same
-clone, over the same key:
+Run this from the clone:
 
 ```sh
-vole issue new --title "Docs are blank" -m "The index page renders nothing."
-vole issue list
+vole issue new --title "Write the introduction" \
+  -m "Explain what a new reader can do with demo."
+vole issue list --format '%(number) %(state) %(author) %(title)'
+```
+
+```text
+#1 open you Write the introduction
+```
+
+The CLI writes the issue to the repository's `vole` branch and pushes it over
+SSH. Inspect both source and issue history with:
+
+```sh
 git log --all --oneline -3
 ```
 
-The last command shows it: the issue is a commit of its own, not a row somewhere
-else. The branch is called `vole`, and the CLI keeps it in your clone.
+A clone therefore contains the issue as well as the code. [Issues](issues.md)
+explains identifiers, comments, and triage.
 
-## 7. The browser comes next
+## Enable browser sign-in
 
-The web interface serves reads to everyone, but signing in needs a passkey, and a
-passkey needs HTTPS. On a loopback instance with no `public_url`, Vole starts with
-browser sign-in disabled — that is deliberate, and it is why this page stops at the
-command line.
+This local server allows anonymous reads, but browser sign-in is disabled.
+Passkeys require an HTTPS `public_url`, so the startup log reports `browser login
+disabled` for this configuration.
 
-When you give the instance a name and a certificate, sign-in turns on:
+To use browser writes, deploy Vole behind HTTPS and enroll a passkey:
 
-- [Deploying](deploy/index.md) puts an instance behind HTTPS on a server.
-- [Configuration § Automatic HTTPS with ACME](configuration.md#automatic-https-with-acme)
-  enables it on an existing one.
-- [Accounts and access](accounts-and-access.md) issues the enrollment link that
-  registers the first passkey.
+1. [Deploy a server](deploy/index.md) or
+   [enable automatic HTTPS](configuration.md#automatic-https-with-acme).
+2. [Create an enrollment link](accounts-and-access.md#browser-sign-in).
+3. Open that link and register the passkey.
 
-## Where to go next
+## Next
 
-- [Accounts and access](accounts-and-access.md) — more accounts, roles, and administration from another machine.
-- [Issues](issues.md) and [Change requests](change-requests.md) — the everyday loop.
-- [Workflows](workflows.md) and [Runners](runner.md) — run CI.
-- [Sites](sites.md) — publish a website from a branch.
-- [Configuration](configuration.md) — change addresses, limits, and the public URL.
-- [Operations](operations.md) — back the instance up. Do this before you rely on it.
+- [Change requests](change-requests.md) — propose and review the next commit.
+- [Workflows](workflows.md) — test every push in a container.
+- [Operations](operations.md#back-up-an-instance) — back up an instance before
+  relying on it.
