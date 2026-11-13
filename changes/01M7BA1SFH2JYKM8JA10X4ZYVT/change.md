@@ -1,6 +1,6 @@
 ---
 title: "Restructure documentation around reader tasks"
-state: open
+state: merged
 author: keenan
 base: main
 head: 34a6094aa42dfc5760bf3b3d737887b7b093082e
@@ -8,6 +8,10 @@ head_ref: docs/front-door-rewrite
 closes:
   - 01M7B6X6RDYBAP3JVA5SYSA1K8
 created: 2026-11-13T20:37:11Z
+merged_base: b7383c19b91e9879dd4f20f9ccfb96e4381cebbd
+merged_head: 34a6094aa42dfc5760bf3b3d737887b7b093082e
+merged_by: keenan
+merged_at: 2026-11-13T21:30:12Z
 ---
 Rebuild the documentation around reader goals and executable paths.
 

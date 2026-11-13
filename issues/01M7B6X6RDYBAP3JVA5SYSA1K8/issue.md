@@ -1,6 +1,6 @@
 ---
 title: "P2: Restructure the documentation around reader tasks"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T19:42:15Z
 labels:
