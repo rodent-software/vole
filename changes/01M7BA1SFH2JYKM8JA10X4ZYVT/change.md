@@ -1,0 +1,28 @@
+---
+title: "Restructure documentation around reader tasks"
+state: open
+author: keenan
+base: main
+head: 348a43c364fbb04be834af44a7cd43a0931fa280
+head_ref: docs/front-door-rewrite
+closes:
+  - 01M7B6X6RDYBAP3JVA5SYSA1K8
+created: 2026-11-13T20:37:11Z
+---
+Rebuild the documentation around reader goals and executable paths.
+
+Highlights:
+- A shorter overview, install, and quickstart path.
+- Task-oriented issue, review, workflow, deployment, access, and operations guides.
+- Dedicated references for issue files, change-request semantics, configuration, customization, and access control.
+- Reader-goal navigation in MkDocs.
+- Corrected stale or unworkable examples, including main-branch setup, remote enrollment prerequisites, and PostgreSQL readiness under an unprivileged uid.
+
+Verification:
+- Full vole workflow run verify passed twice.
+- Quickstart and issue/change/review/merge flow passed in a throwaway instance.
+- PostgreSQL service workflow passed locally.
+- doccheck passed with zero errors and warnings across all pages.
+- mkdocs build --strict and Markdown/deployment link checks passed.
+- Rendered overview, quickstart, and deep-link target inspected in Firefox.
+- docs/cli.md is unchanged and matches the generator.
