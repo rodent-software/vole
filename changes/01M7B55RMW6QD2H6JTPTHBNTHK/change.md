@@ -1,6 +1,6 @@
 ---
 title: "Rewrite the front-door docs as one path through the project"
-state: open
+state: merged
 author: keenan
 base: main
 head: b7383c19b91e9879dd4f20f9ccfb96e4381cebbd
@@ -8,6 +8,10 @@ head_ref: docs/front-door-rewrite
 closes:
   - 01M7B4S415PAZ840QG714MSXA0
 created: 2026-11-13T19:11:58Z
+merged_base: 3696bd51e923126a236b1b98e6fc066d08e48b21
+merged_head: b7383c19b91e9879dd4f20f9ccfb96e4381cebbd
+merged_by: keenan
+merged_at: 2026-11-13T19:22:39Z
 ---
 The three front-door documents grew as the project did and described an older
 shape of Vole: a "small, fast, resilient" README with a generic docs link, a

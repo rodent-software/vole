@@ -1,6 +1,6 @@
 ---
 title: "Rewrite the contributor, development, and README front-door docs"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T19:05:04Z
 assignees:
