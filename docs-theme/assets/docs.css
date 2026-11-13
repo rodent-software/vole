@@ -314,6 +314,26 @@ kbd {
   font-size: calc(11.55px * 1);
 }
 
+/* The way out to the repository this site documents (mkdocs.yml's repo_url). */
+.topbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: calc(13.75px * 1);
+  white-space: nowrap;
+}
+.topbar-link:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+  text-decoration: none;
+}
+.topbar-link .icon { width: 13px; height: 13px; color: var(--fg-faint); }
+
 /* ---------- page layout ---------- */
 
 .layout {
@@ -761,6 +781,10 @@ h6:hover .headerlink,
   .topsearch-label { display: none; }
   .topsearch-box { justify-content: flex-end; }
   .topsearch-key { display: none; }
+  /* Keep the word "Source": the icon alone is a thinner target and a weaker
+     label, and the search box can shrink to make the room. */
+  .topbar-link .icon { display: none; }
+  .topbar-link { padding-inline: 2px; }
   .layout { padding-inline: 16px; }
   .site-footer { padding-inline: 16px; }
   .content h1 { font-size: calc(20.9px * 1); }

@@ -10,6 +10,11 @@ docs_dir: docs
 site_dir: dist/site
 use_directory_urls: true
 
+# The repository this site documents. `repo_url` is a stock MkDocs setting; the
+# theme's top bar reads it, so the source link is changed in one place.
+repo_url: https://rodent.software/vole
+repo_name: rodent.software/vole
+
 theme:
   name: null
   custom_dir: docs-theme

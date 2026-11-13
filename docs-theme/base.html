@@ -42,6 +42,13 @@
       <kbd class="topsearch-key" aria-hidden="true">/</kbd>
     </button>
   </div>
+
+  {% if config.repo_url %}
+  <a class="topbar-link" href="{{ config.repo_url }}" title="{{ config.repo_name }}" rel="noopener">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+    <span>Source</span>
+  </a>
+  {% endif %}
 </header>
 
 <div class="layout">

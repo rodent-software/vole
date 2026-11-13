@@ -42,4 +42,4 @@ multiple tenants, or horizontal scaling.
 - **Run a team instance:** follow [Deploy a server](deploy/index.md), then
   [Back up an instance](operations.md#back-up-an-instance).
 - **Work on Vole itself:** use `DEVELOPMENT.md` and `CONTRIBUTING.md` in the
-  source repository.
+  [source repository](https://rodent.software/vole).
