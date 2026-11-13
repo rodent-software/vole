@@ -1,6 +1,6 @@
 ---
 title: "Publish the docs site from main with a workflow"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T21:32:48Z
 labels:

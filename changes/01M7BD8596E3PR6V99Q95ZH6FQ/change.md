@@ -1,6 +1,6 @@
 ---
 title: "Publish the docs site from main with a workflow"
-state: open
+state: merged
 author: keenan
 base: main
 head: fbc5c5b9c89293eb2d090cc966f11896b957eb5a
@@ -8,6 +8,10 @@ head_ref: docs/publish-site
 closes:
   - 01M7BD7M86KN9ZGETZRC5BHYDF
 created: 2026-11-13T21:33:05Z
+merged_base: 34a6094aa42dfc5760bf3b3d737887b7b093082e
+merged_head: fbc5c5b9c89293eb2d090cc966f11896b957eb5a
+merged_by: keenan
+merged_at: 2026-11-13T21:41:43Z
 ---
 Adds `.vole/workflows/docs.yaml`, which builds the MkDocs site and publishes it
 as the repository's website on every push to `main`.
