@@ -122,12 +122,19 @@
 ::-webkit-scrollbar-track { background: transparent; }
 
 html {
-  scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--topbar-h) + 24px);
+  /* The shell owns the viewport: the bar, the pages' side columns, and the
+     article pane scroll on their own. A fragment jump widens the article pane,
+     so its scroll-padding keeps the heading clear of the bar. */
+  height: 100%;
 }
 
 body {
   margin: 0;
+  /* Reserve the fixed bar's height, then never let the document scroll: the
+     shell below is exactly one viewport tall. */
+  padding-top: var(--topbar-h);
+  height: 100dvh;
+  overflow: hidden;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font);
@@ -188,8 +195,12 @@ kbd {
 /* ---------- top bar ---------- */
 
 .topbar {
-  position: sticky;
+  /* Fixed rather than sticky: the bar never moves, whatever the page does
+     inside it, and it does not depend on no ancestor scrolling. */
+  position: fixed;
   top: 0;
+  left: 0;
+  right: 0;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -197,9 +208,12 @@ kbd {
   height: var(--topbar-h);
   padding-block: 0;
   padding-inline: max(var(--page-gutter), calc((100% - var(--layout-max)) / 2 + var(--page-gutter)));
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  /* Opaque, and no backdrop-filter. A translucent fixed bar lets the page show
+     through as it scrolls underneath, and Firefox composites blurred backdrops
+     on fixed elements badly enough that the bar reads as moving. The bar keeps
+     its place, and the page stops leaking into it. */
+  background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(8px);
 }
 
 .brand {
@@ -340,21 +354,23 @@ kbd {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, var(--content-max)) var(--toc-w);
   justify-content: center;
-  align-items: start;
+  /* Full height, and every column scrolls itself. The bar and the columns keep
+     their place because nobody ever scrolls the document. */
+  align-items: stretch;
   gap: var(--layout-gap);
   width: min(100%, var(--layout-max));
+  height: calc(100dvh - var(--topbar-h));
   margin: 0 auto;
-  padding: 28px var(--page-gutter) 80px;
+  padding: 0 var(--page-gutter);
+  overflow: hidden;
 }
 
 /* ---------- sidebar ---------- */
 
 .sidebar {
-  position: sticky;
-  top: calc(var(--topbar-h) + 24px);
-  max-height: calc(100vh - var(--topbar-h) - 48px);
   overflow-y: auto;
-  padding-right: 4px;
+  overscroll-behavior: contain;
+  padding: 28px 4px 40px 0;
 }
 
 .nav-list { list-style: none; margin: 0; padding: 0; }
@@ -395,6 +411,11 @@ kbd {
 .content {
   min-width: 0;
   max-width: var(--content-max);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 28px 0;
+  scroll-padding-top: 24px;
+  scroll-behavior: smooth;
 }
 
 .content > :first-child { margin-top: 0; }
@@ -572,9 +593,10 @@ h6:hover .headerlink,
 .pager-next .pager-title { color: var(--accent); }
 
 .site-footer {
-  width: min(100%, var(--layout-max));
-  margin: 0 auto;
-  padding: 18px var(--page-gutter) 40px;
+  /* Inside the article pane now, so it scrolls with the text instead of
+     sitting in a band of its own below the shell. */
+  margin: 56px 0 0;
+  padding: 18px 0 48px;
   border-top: 1px solid var(--border);
   color: var(--fg-faint);
   font-size: calc(12.65px * 1);
@@ -587,10 +609,9 @@ h6:hover .headerlink,
 /* ---------- on this page ---------- */
 
 .toc {
-  position: sticky;
-  top: calc(var(--topbar-h) + 24px);
-  max-height: calc(100vh - var(--topbar-h) - 48px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 28px 40px;
   font-size: calc(12.65px * 1);
 }
 .toc-title {
@@ -744,9 +765,13 @@ h6:hover .headerlink,
 
   .layout {
     display: block;
-    padding-top: 20px;
+    padding-top: 0;
   }
-  .content { max-width: var(--content-max); }
+  .content {
+    height: 100%;
+    max-width: var(--content-max);
+    padding-block: 20px 0;
+  }
 
   .sidebar {
     position: fixed;
@@ -755,7 +780,6 @@ h6:hover .headerlink,
     left: 0;
     z-index: 30;
     width: min(20rem, 85vw);
-    max-height: none;
     padding: 16px 14px 32px;
     background: var(--bg-panel);
     border-right: 1px solid var(--border);
@@ -786,14 +810,38 @@ h6:hover .headerlink,
   .topbar-link .icon { display: none; }
   .topbar-link { padding-inline: 2px; }
   .layout { padding-inline: 16px; }
-  .site-footer { padding-inline: 16px; }
   .content h1 { font-size: calc(20.9px * 1); }
   .pager { grid-template-columns: 1fr; }
   .palette-foot { display: none; }
 }
 
+/* The shell assumes a viewport. On paper there is none: undo the panes so a
+   long article prints whole instead of clipping to the visible scroll window. */
+@media print {
+  html, body { height: auto; }
+  body { padding-top: 0; overflow: visible; }
+  .topbar,
+  .sidebar,
+  .toc,
+  .pager,
+  .nav-scrim { display: none; }
+  .layout {
+    display: block;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+  }
+  .content {
+    height: auto;
+    max-width: none;
+    padding: 0;
+    overflow: visible;
+    scroll-behavior: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  .content { scroll-behavior: auto; }
   *,
   *::before,
   *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

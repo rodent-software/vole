@@ -18,6 +18,17 @@ visual language (and another dependency) to keep in step.
 | `assets/vole-head*.png` | Brand mark, copied from `server/web/static/` |
 | `assets/favicon*` | Favicons, copied from `server/web/static/` |
 
+The page is a shell, not a scrolling document. `body` is one viewport tall with
+`overflow: hidden`, the top bar is `position: fixed`, and `.content`, `.sidebar`,
+and `.toc` each scroll inside their own column. That is what keeps the bar and
+the navigation still while long articles move, and it is why nothing is drawn
+under the bar. A new scrollable region needs `overscroll-behavior: contain`, or a
+wheel over it chains to whatever is behind it.
+
+Because the article pane owns the scroll, the page footer lives inside `.content`
+and travels with the text; `html`'s `scroll-padding-top` no longer applies to
+fragment jumps, so the pane carries its own `scroll-padding-top`.
+
 The `:root` block in `assets/docs.css` is the Everforest dark/medium token set
 from `server/web/static/everforest.css` with the layout tokens from
 `server/web/static/vole.css`. A change to the forge palette belongs in both
