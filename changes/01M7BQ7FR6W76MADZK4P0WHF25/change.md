@@ -3,7 +3,7 @@ title: "Release artifacts as file trees"
 state: open
 author: keenan
 base: main
-head: 5f2a0b0a7f84ec1bb43af5213e5c788039b72222
+head: 4f8a3da8f7801735ab7ab719b3fda3f39cb7e070
 head_ref: release-file-trees
 closes:
   - 01M7BPH6RRPK2934FCHVJPQNGY
