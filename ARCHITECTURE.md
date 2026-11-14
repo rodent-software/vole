@@ -58,7 +58,7 @@ auditable record on the instance.
 ## Where data lives
 
 Git holds the repository history. SQLite holds the account database, the CI queue
-and records, and generated indexes. The user-facing
+and records, release channels, and generated indexes. The user-facing
 [instance data reference](docs/reference/configuration.md#instance-data)
 inventories each path and its backup requirements;
 [Operations](docs/operations.md#back-up-an-instance) provides the procedure.
@@ -130,7 +130,7 @@ and the clone URL share a name.
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
 | SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account |
 | Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
-| Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local |
+| Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local. Release channels are the deliberate server-side exception: they are consumed from the public URL, so they live in `data/channels.db` rather than a clone. |
 | Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an instance-admin-issued enrollment link |
 | One program with separate serve and runner modes | Easy to deploy anywhere |
 | Two long-term secrets: the host key, and the key that seals repository secrets | A deploy key has to live somewhere, and a value in Git is a value in every clone |

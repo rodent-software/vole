@@ -32,6 +32,7 @@ import (
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
 )
@@ -82,6 +83,9 @@ type Config struct {
 	IndexDB string
 	// Runs is the CI queue, served to runners over the vole-runner verb.
 	Runs *runs.Store
+	// Channels is the authoritative release-channel store; the CLI asks for it
+	// over the vole-channel verb.
+	Channels *channel.Store
 	// LFS is the object store behind git-lfs-transfer.
 	LFS *lfs.Store
 	// Logs holds one file per CI attempt, streamed from the runner.
@@ -588,6 +592,14 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		exit(ch, s.serveSecret(ch, argv, user))
 		return
 	}
+	// Release channels are server-side state, so the CLI asks the instance for
+	// them over the same key it pushes with. The verbs re-check the repository
+	// role and record the move in the audit log.
+	if len(argv) >= 1 && argv[0] == "vole-channel" {
+		req.Reply(true, nil)
+		exit(ch, s.serveChannel(ch, argv, user))
+		return
+	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
@@ -643,7 +655,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun and vole-workflow-dispatch are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch and vole-channel are available")
 		return
 	}
 	verb := argv[0]

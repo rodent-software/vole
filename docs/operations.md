@@ -65,6 +65,7 @@ install -d -m 0700 backup key-backup
 vole admin account backup backup/users.db
 sqlite3 data/runs.db ".backup 'backup/runs.db'"
 sqlite3 data/secrets.db ".backup 'backup/secrets.db'"
+sqlite3 data/channels.db ".backup 'backup/channels.db'"
 ```
 
 These commands preserve SQLite WAL contents. A plain file copy of a live database
@@ -82,7 +83,8 @@ cp data/audit.log backup/
 ```
 
 `data/index.db` is derived and does not need a backup. `data/runs.db` is
-authoritative CI history and queue state; do not omit it.
+authoritative CI history and queue state; `data/channels.db` is authoritative
+release-channel state. Do not omit either.
 
 ### 4. Copy the secrets key to separate protected storage
 
@@ -126,6 +128,7 @@ sudo systemctl stop vole
 ```text
 data/users.db
 data/runs.db
+data/channels.db
 data/secrets.db
 data/secrets.key
 data/repos/
@@ -177,7 +180,7 @@ admin commands, sessions, and pushes. Each tab-separated record has:
 timestamp	action	actor	subject	detail
 ```
 
-Actions use lower-case dotted names such as `acl.update`, `push.force`, and
+Actions use lower-case dotted names such as `acl.update`, `push.force`, `channel.set`, and
 `session.create`. Fields are escaped and capped at 4 KiB so user-controlled text
 cannot add rows or columns. The file is owner-only (`0600`), and Vole rejects
 unsafe file types and ownership.
@@ -229,8 +232,8 @@ vole admin index rebuild
 ```
 
 This restores repository, issue, change, activity, and search indexes from Git
-and stored records. It does not restore `data/runs.db`, accounts, secrets, logs,
-or artifacts.
+and stored records. It does not restore `data/runs.db`, `data/channels.db`,
+accounts, secrets, logs, or artifacts.
 
 ## Security notes
 

@@ -1,11 +1,10 @@
 package server_test
 
-// Channels are a mutable alias to an immutable release: the page redirects, the
-// tree serves the target's files, and moving the pointer is a maintainer action
-// with an audit line.
+// Channels are a mutable server-side alias to an immutable release: the page
+// redirects, the tree serves the target's files, and moving the pointer is a
+// maintainer action with an audit line.
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -13,16 +12,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"rodent.software/vole/forge/channel"
 )
 
-func channelDoc(t *testing.T, f *fixture, tag, by, description string) string {
+// channelWork is a clone with an origin remote, which is what the CLI resolves
+// before it asks the instance over SSH.
+func channelWork(t *testing.T, f *fixture) string {
 	t.Helper()
-	ttag, err := mustRepo(t, f).Git().Tag(tag)
-	if err != nil || !ttag.Annotated {
-		t.Fatalf("tag %s: %v (annotated=%v)", tag, err, ttag.Annotated)
+	work := workRepo(t, map[string]string{"readme.md": "channels\n"})
+	if _, errs, err := runGit(t, work, "remote", "add", "origin", f.sshURL(f.repo)); err != nil {
+		t.Fatalf("remote: %v: %s", err, errs)
 	}
-	return fmt.Sprintf("---\nrelease: %s\nrelease_object: %s\nupdated_by: %s\nupdated_at: %s\n---\n%s\n",
-		tag, ttag.OID, by, time.Now().UTC().Format(time.RFC3339), description)
+	return work
+}
+
+func setChannelCLI(t *testing.T, f *fixture, key, work, name, tag, description string) {
+	t.Helper()
+	out, errOut, err := f.cliWithKey(key, work, "release", "channel", "set", name, tag, "-m", description)
+	if err != nil {
+		t.Fatalf("channel set: %v\n%s%s", err, out, errOut)
+	}
 }
 
 func TestChannelPageAndTree(t *testing.T) {
@@ -30,13 +40,7 @@ func TestChannelPageAndTree(t *testing.T) {
 	f := releaseFixture(t)
 	data := []byte("Package: vole\n")
 	attachArtifact(t, f, "v1.0.0", "apt/Packages", data)
-
-	meta := f.newMetaRepo(t)
-	if err := meta.apply(map[string]string{
-		"channels/stable.md": channelDoc(t, f, "v1.0.0", "keenan", "Recommended for production."),
-	}, "channel: stable -> v1.0.0"); err != nil {
-		t.Fatal(err)
-	}
+	setChannelCLI(t, f, f.keyPath, channelWork(t, f), "stable", "v1.0.0", "Recommended for production.")
 
 	code, page := f.get("/" + f.repo + "/channels")
 	if code != 200 {
@@ -48,14 +52,11 @@ func TestChannelPageAndTree(t *testing.T) {
 		}
 	}
 
-	// The release page carries the channel badge, so the pointer is discoverable
-	// from the release it names.
 	if code, release := f.get("/" + f.repo + "/releases/v1.0.0"); code != 200 ||
 		!strings.Contains(release, "/channels/stable") {
 		t.Fatalf("release page = %d, badge missing:\n%s", code, release)
 	}
 
-	// The stable page is a redirect to the canonical release page.
 	req, _ := http.NewRequest(http.MethodGet, f.http.URL+"/"+f.repo+"/channels/stable", nil)
 	resp, err := noRedirect.Do(req)
 	if err != nil {
@@ -66,7 +67,6 @@ func TestChannelPageAndTree(t *testing.T) {
 		t.Fatalf("channel redirect = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// The tree is served from the target release, under the channel name.
 	resp, err = http.Get(f.http.URL + "/" + f.repo + "/channels/stable/apt/Packages")
 	if err != nil {
 		t.Fatal(err)
@@ -100,10 +100,14 @@ func TestChannelPageAndTree(t *testing.T) {
 func TestChannelDanglingTarget(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
-	raw := fmt.Sprintf("---\nrelease: v9.9.9\nrelease_object: %s\nupdated_by: keenan\nupdated_at: %s\n---\n",
-		strings.Repeat("a", 40), time.Now().UTC().Format(time.RFC3339))
-	meta := f.newMetaRepo(t)
-	if err := meta.apply(map[string]string{"channels/stable.md": raw}, "channel: stable -> v9.9.9"); err != nil {
+	m := mustRepo(t, f)
+	if err := f.srv.Channels.Set(m.ID, channel.Channel{
+		Name:          "stable",
+		Release:       "v9.9.9",
+		ReleaseObject: strings.Repeat("a", 40),
+		UpdatedBy:     "keenan",
+		UpdatedAt:     time.Now().UTC(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,7 +126,7 @@ func TestChannelDanglingTarget(t *testing.T) {
 func TestChannelMoveRequiresMaintain(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
-	raw := channelDoc(t, f, "v1.0.0", "carol", "move")
+	work := channelWork(t, f)
 
 	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
 	contrib, err := f.srv.Identity.Create("carol", pub, "test")
@@ -141,14 +145,12 @@ func TestChannelMoveRequiresMaintain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, err := pushMetaAs(t, f, priv, map[string]string{"channels/stable.md": raw}, nil, "channel: stable"); err == nil ||
-		!strings.Contains(out, "maintain") {
-		t.Fatalf("contributor channel move = %v: %s, want a maintain refusal", err, out)
+	_, errOut, err := f.cliWithKey(priv, work, "release", "channel", "set", "stable", "v1.0.0", "-m", "move")
+	if err == nil || !strings.Contains(errOut, "maintain") {
+		t.Fatalf("contributor channel move = %v: %s, want a maintain refusal", err, errOut)
 	}
 
-	if _, err := pushMetaAs(t, f, f.addWriter(t), map[string]string{"channels/stable.md": raw}, nil, "channel: stable"); err != nil {
-		t.Fatalf("maintainer channel move: %v", err)
-	}
+	setChannelCLI(t, f, f.addWriter(t), work, "stable", "v1.0.0", "moved")
 	audit, err := os.ReadFile(f.cfg.AuditLog())
 	if err != nil {
 		t.Fatal(err)
@@ -169,16 +171,24 @@ func TestChannelFileIsNotPublicOnAPrivateRepo(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "notes\n"); err != nil {
-		t.Fatalf("tag: %s", errs)
+		t.Fatalf("tag: %v: %s", err, errs)
 	}
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
 		t.Fatalf("push tag: %s", errs)
 	}
 	attachArtifact(t, f, "v1.0.0", "apt/Packages", []byte("Package: vole\n"))
-	meta := f.newMetaRepo(t)
-	if err := meta.apply(map[string]string{
-		"channels/stable.md": channelDoc(t, f, "v1.0.0", "keenan", ""),
-	}, "channel: stable -> v1.0.0"); err != nil {
+	m := mustRepo(t, f)
+	ttag, err := m.Git().Tag("v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Channels.Set(m.ID, channel.Channel{
+		Name:          "stable",
+		Release:       "v1.0.0",
+		ReleaseObject: ttag.OID,
+		UpdatedBy:     "keenan",
+		UpdatedAt:     time.Now().UTC(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := f.get("/" + f.repo + "/channels/stable/apt/Packages"); code != 404 {
@@ -197,13 +207,7 @@ func TestChannelFileIsNotPublicOnAPrivateRepo(t *testing.T) {
 func TestChannelCLI(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
-	work := workRepo(t, map[string]string{"readme.md": "cli\n"})
-	if _, errs, err := runGit(t, work, "remote", "add", "origin", f.sshURL(f.repo)); err != nil {
-		t.Fatalf("remote: %v: %s", err, errs)
-	}
-	if _, errs, err := f.git(work, "fetch", f.sshURL(f.repo), "refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
-		t.Fatalf("fetch tag: %v: %s", err, errs)
-	}
+	work := channelWork(t, f)
 
 	out, errOut, err := f.cli(work, "release", "channel", "set", "stable", "v1.0.0", "-m", "CLI channel")
 	if err != nil {

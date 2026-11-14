@@ -15,6 +15,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
@@ -39,6 +40,7 @@ type Server struct {
 	Sessions  *session.Store
 	Runs      *runs.Store
 	Index     *index.Store
+	Channels  *channel.Store
 	LFS       *lfs.Store
 	Locks     *lfs.LockStore
 	PageViews *pageview.Store
@@ -131,6 +133,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		RunsDB:             cfg.RunsDB(),
 		IndexDB:            cfg.IndexDB(),
 		Runs:               inst.Runs,
+		Channels:           inst.Channels,
 		Locks:              inst.Locks,
 		Lease:              cfg.Lease(),
 		MaxJobsPerRepo:     cfg.MaxJobsPerRepo,
@@ -154,6 +157,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.PageViews = inst.PageViews
 	wp.InstanceRepo = inst.InstanceRepo
 	wp.Secrets = inst.Secrets
+	wp.ChannelStore = inst.Channels
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if cfg.DevLogin != "" {
 		log.Warn("development login enabled", "account", cfg.DevLogin, "http_addr", cfg.HTTPAddr)
@@ -166,7 +170,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
-		Runs: inst.Runs, Index: inst.Index, acme: acme,
+		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
 		metadataWake: make(chan struct{}, 1),

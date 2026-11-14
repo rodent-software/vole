@@ -146,7 +146,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers:   lfsPointers,
 		Artifacts:     artifacts,
 		ArtifactBytes: artifactBytes,
-		Channels:      w.channelsForTag(r, m, t.Name),
+		Channels:      w.channelsForTag(m, t.Name),
 		CanEdit:       w.canManageReleases(r, m) && t.Annotated && len(artifacts) == 0,
 	}, 0)
 }

@@ -279,6 +279,12 @@ func (c *Config) SecretsKeyPath() string {
 // restores the finished history.
 func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
 
+// ChannelsDB holds release channels: mutable server-side aliases for immutable
+// releases. It is authoritative and separate from the derived index, so an index
+// rebuild cannot discard a channel and a channel move has no Git worktree to
+// touch. Back it up with the other authoritative databases.
+func (c *Config) ChannelsDB() string { return filepath.Join(c.DataDir, "channels.db") }
+
 // SpoolDir receives accepted push events from post-receive hooks.
 func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "spool") }
 

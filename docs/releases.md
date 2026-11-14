@@ -89,10 +89,12 @@ curl -O https://forge.example.com/demo/channels/stable/apt/Packages
 
 The forge does not know about apt, yum, or any other client. A package layout is
 just a directory in the release tree; the release workflow decides the paths and
-the client points at the channel. Moving a channel is a metadata commit, so it
-needs maintain access and is recorded in the audit log. A channel whose target
-tag is missing or no longer matches the recorded tag object is shown as dangling
-and resolves to `404`.
+the client points at the channel. A channel is server-side state in
+`data/channels.db`, not a Git commit: it is consumed from the instance URL, it
+needs maintain access to move, and the move is recorded in the audit log. Back it
+up with the other authoritative databases. A channel whose target tag is missing
+or no longer matches the recorded tag object is shown as dangling and resolves to
+`404`.
 
 ## Download source archives
 

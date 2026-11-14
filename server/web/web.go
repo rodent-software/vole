@@ -24,6 +24,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
@@ -35,15 +36,16 @@ import (
 )
 
 type Web struct {
-	Repos     *repo.Store
-	Index     *index.Store
-	Ident     *identity.Store
-	Sessions  *session.Store
-	Runs      *runs.Store
-	Logs      *logs.Store
-	LFS       *lfs.Store
-	Locks     *lfs.LockStore
-	PageViews *pageview.Store
+	Repos        *repo.Store
+	Index        *index.Store
+	ChannelStore *channel.Store
+	Ident        *identity.Store
+	Sessions     *session.Store
+	Runs         *runs.Store
+	Logs         *logs.Store
+	LFS          *lfs.Store
+	Locks        *lfs.LockStore
+	PageViews    *pageview.Store
 	// InstanceRepo is the repository whose tree supplies the landing page
 	// introduction, CSS, favicon, and assets. Nil keeps the built-in presentation.
 	InstanceRepo *instancerepo.Store

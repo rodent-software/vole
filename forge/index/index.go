@@ -247,20 +247,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
   PRIMARY KEY (repo_id, tag, name)
 );
 
--- release_channels maps a mutable channel name to the release it currently
--- promotes. The target tag object is stored so a rewritten tag is detected
--- rather than silently followed.
-CREATE TABLE IF NOT EXISTS release_channels (
-  repo_id     TEXT NOT NULL,
-  name        TEXT NOT NULL,
-  tag         TEXT NOT NULL,
-  tag_object  TEXT NOT NULL,
-  updated_by  TEXT NOT NULL DEFAULT '',
-  updated_at  INTEGER NOT NULL DEFAULT 0,
-  description TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (repo_id, name)
-);
-CREATE INDEX IF NOT EXISTS release_channels_tag ON release_channels(repo_id, tag);
+
 
 -- state_changes is the closed/reopened/merged history the activity feed shows.
 -- It is derived from the metadata commit subjects, and keyed by the commit so a

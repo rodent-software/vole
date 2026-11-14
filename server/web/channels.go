@@ -1,6 +1,6 @@
 package web
 
-// Release channels. A channel is a mutable metadata pointer to one annotated
+// Release channels. A channel is a mutable server-side pointer to one annotated
 // tag; the bytes it serves are the target release's attached files. Nothing here
 // knows a package manager: a channel is a stable file tree, and apt/yum layouts
 // are directory names in that tree.
@@ -15,38 +15,34 @@ import (
 
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/artifactpath"
 	"rodent.software/vole/metadata"
 )
 
-// channelRows returns every channel, or an empty list when the metadata branch
-// has none. The index answers from the snapshot it was built from; a server
-// without one reads the branch directly.
-func (w *Web) channels(r *http.Request, m *repo.Meta) []metadata.Channel {
-	if w.Index != nil {
-		if err := w.ensureIndex(memoOf(r), m); err == nil {
-			if list, err := w.Index.Channels(m.ID); err == nil {
-				return list
-			}
-		}
+// channels returns every channel for a repository. The store is authoritative and
+// separate from the derived index, so a channel survives `vole admin index rebuild`.
+func (w *Web) channels(m *repo.Meta) []channel.Channel {
+	if w.ChannelStore == nil {
+		return nil
 	}
-	list, _ := metadata.LoadChannelsAt(m.Git(), metadata.Ref)
+	list, _ := w.ChannelStore.List(m.ID)
 	return list
 }
 
-func (w *Web) channel(r *http.Request, m *repo.Meta, name string) (metadata.Channel, bool) {
-	for _, ch := range w.channels(r, m) {
-		if ch.Name == name {
-			return ch, true
-		}
+func (w *Web) channel(m *repo.Meta, name string) (channel.Channel, bool) {
+	if w.ChannelStore == nil {
+		return channel.Channel{}, false
 	}
-	return metadata.Channel{}, false
+	ch, ok, _ := w.ChannelStore.Get(m.ID, name)
+	return ch, ok
 }
 
 // channelTarget resolves the release a channel names. An annotated tag is
 // required because a channel is a release alias, and the tag object has to match
 // the pointer: a rewritten tag is a different release, not a moved channel.
-func (w *Web) channelTarget(g *git.Repo, ch metadata.Channel) (git.Tag, bool) {
+func (w *Web) channelTarget(g *git.Repo, ch channel.Channel) (git.Tag, bool) {
 	t, err := g.Tag(ch.Release)
 	if err != nil || !t.Annotated || ch.ReleaseObject == "" {
 		return git.Tag{}, false
@@ -58,7 +54,7 @@ func (w *Web) channelTarget(g *git.Repo, ch metadata.Channel) (git.Tag, bool) {
 }
 
 type channelRow struct {
-	metadata.Channel
+	channel.Channel
 	Target   string
 	Dangling bool
 	Body     template.HTML
@@ -71,7 +67,7 @@ func (w *Web) Channels(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list := w.channels(r, m)
+	list := w.channels(m)
 	rows := make([]channelRow, 0, len(list))
 	for _, ch := range list {
 		_, ok := w.channelTarget(m.Git(), ch)
@@ -97,7 +93,7 @@ func (w *Web) ChannelView(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ch, ok := w.channel(r, m, r.PathValue("channel"))
+	ch, ok := w.channel(m, r.PathValue("channel"))
 	if !ok {
 		w.notFound(rw, r)
 		return
@@ -118,7 +114,7 @@ func (w *Web) ChannelFile(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ch, ok := w.channel(r, m, r.PathValue("channel"))
+	ch, ok := w.channel(m, r.PathValue("channel"))
 	if !ok {
 		w.notFound(rw, r)
 		return
@@ -129,7 +125,7 @@ func (w *Web) ChannelFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("path")
-	if err := metadata.ValidArtifactPath(name); err != nil {
+	if err := artifactpath.Valid(name); err != nil {
 		w.notFound(rw, r)
 		return
 	}
@@ -178,20 +174,10 @@ func (w *Web) channelCacheControl(m *repo.Meta) string {
 }
 
 // channelsForTag is the release page's badge list.
-func (w *Web) channelsForTag(r *http.Request, m *repo.Meta, tag string) []string {
-	if w.Index != nil {
-		if err := w.ensureIndex(memoOf(r), m); err == nil {
-			if names, err := w.Index.ChannelsForTag(m.ID, tag); err == nil {
-				return names
-			}
-		}
+func (w *Web) channelsForTag(m *repo.Meta, tag string) []string {
+	if w.ChannelStore == nil {
+		return nil
 	}
-	list, _ := metadata.LoadChannelsAt(m.Git(), metadata.Ref)
-	var names []string
-	for _, ch := range list {
-		if ch.Release == tag {
-			names = append(names, ch.Name)
-		}
-	}
+	names, _ := w.ChannelStore.ForTag(m.ID, tag)
 	return names
 }

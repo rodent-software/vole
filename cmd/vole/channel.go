@@ -1,17 +1,15 @@
 package main
 
-// `vole release channel` promotes a release to a stable name. A channel is a
-// mutable pointer on the metadata branch, never a second tag: moving it is one
-// commit, and the release it names keeps its bytes.
+// `vole release channel` promotes a release to a stable name. The pointer is
+// server-side state; this command asks the instance it pushes to, which checks
+// the repository role and validates the annotated tag.
 
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"rodent.software/vole/client"
-	"rodent.software/vole/metadata"
 )
 
 var releaseChannelGroup = &group{
@@ -68,47 +66,19 @@ func cmdReleaseChannelSet(args []string) error {
 		return usagef("usage: vole release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]")
 	}
 	name, tag := f.rest[0], f.rest[1]
-	if err := metadata.ValidChannelName(name); err != nil {
-		return err
-	}
 	description, err := readBody(f)
 	if err != nil {
 		return err
 	}
-
-	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
+	dir, err := client.CurrentGitDir()
 	if err != nil {
 		return err
 	}
-	typ, err := c.Repo.Run(nil, "cat-file", "-t", "refs/tags/"+tag)
+	out, err := client.SetChannel(dir, f.one("remote"), name, tag, description)
 	if err != nil {
-		return fmt.Errorf("no tag %s here; create and push the release first "+
-			"(vole release create %s -F notes.md && git push --follow-tags)", tag, tag)
-	}
-	if strings.TrimSpace(string(typ)) != "tag" {
-		return fmt.Errorf("%s is a lightweight tag; a channel names an annotated release with notes", tag)
-	}
-	object, err := c.Repo.RevParseRaw("refs/tags/" + tag)
-	if err != nil {
-		return fmt.Errorf("read tag %s: %w", tag, err)
-	}
-	ch := metadata.Channel{
-		Name:          name,
-		Release:       tag,
-		ReleaseObject: object,
-		UpdatedBy:     c.Author,
-		UpdatedAt:     time.Now().UTC(),
-		Description:   description,
-	}
-	message := fmt.Sprintf("channel: %s -> %s", name, tag)
-	write := func() error { return metadata.WriteChannel(c.Repo, metadata.Ref, &ch, message, c.Author) }
-	if err := write(); err != nil {
 		return err
 	}
-	if err := c.CommitAndPush(false, write); err != nil {
-		return err
-	}
-	fmt.Printf("channel %s -> %s\n", name, tag)
+	fmt.Println(out)
 	return nil
 }
 
@@ -127,11 +97,11 @@ func cmdReleaseChannelList(args []string) error {
 	if len(f.rest) != 0 {
 		return usageErr{msg: "usage: vole release channel list [--remote <name>]"}
 	}
-	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
+	dir, err := client.CurrentGitDir()
 	if err != nil {
 		return err
 	}
-	list, err := metadata.LoadChannelsAt(c.Repo, metadata.Ref)
+	list, err := client.ListChannels(dir, f.one("remote"))
 	if err != nil {
 		return err
 	}
@@ -141,27 +111,13 @@ func cmdReleaseChannelList(args []string) error {
 	}
 	for _, ch := range list {
 		note := ""
-		if !channelTargetOK(c, ch) {
+		if ch.Dangling {
 			note = "  (dangling)"
 		}
 		fmt.Printf("%s\t%s\t%s\t%s%s\n", ch.Name, ch.Release, ch.UpdatedBy,
 			ch.UpdatedAt.Format(time.RFC3339), note)
 	}
 	return nil
-}
-
-// channelTargetOK is the CLI's version of the web check: an annotated tag whose
-// object id is still the one the pointer recorded.
-func channelTargetOK(c *client.Branch, ch metadata.Channel) bool {
-	typ, err := c.Repo.Run(nil, "cat-file", "-t", "refs/tags/"+ch.Release)
-	if err != nil || strings.TrimSpace(string(typ)) != "tag" {
-		return false
-	}
-	object, err := c.Repo.RevParseRaw("refs/tags/" + ch.Release)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(object, ch.ReleaseObject)
 }
 
 func cmdReleaseChannelClear(args []string) error {
@@ -179,36 +135,14 @@ func cmdReleaseChannelClear(args []string) error {
 	if len(f.rest) != 1 {
 		return usageErr{msg: "usage: vole release channel clear <name> [--remote <name>]"}
 	}
-	name := f.rest[0]
-	if err := metadata.ValidChannelName(name); err != nil {
-		return err
-	}
-	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
+	dir, err := client.CurrentGitDir()
 	if err != nil {
 		return err
 	}
-	list, err := metadata.LoadChannelsAt(c.Repo, metadata.Ref)
+	out, err := client.ClearChannel(dir, f.one("remote"), f.rest[0])
 	if err != nil {
 		return err
 	}
-	found := false
-	for _, ch := range list {
-		if ch.Name == name {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return fmt.Errorf("no channel %s", name)
-	}
-	message := fmt.Sprintf("channel: clear %s", name)
-	write := func() error { return metadata.DeleteChannel(c.Repo, metadata.Ref, name, message, c.Author) }
-	if err := write(); err != nil {
-		return err
-	}
-	if err := c.CommitAndPush(false, write); err != nil {
-		return err
-	}
-	fmt.Printf("cleared channel %s\n", name)
+	fmt.Println(out)
 	return nil
 }

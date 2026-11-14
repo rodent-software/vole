@@ -18,6 +18,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
@@ -51,6 +52,10 @@ type Instance struct {
 	// from the roster because it is the one whose contents are encrypted, and it is
 	// opened last because nothing else depends on it.
 	Secrets *secret.Store
+	// Channels is the authoritative release-channel store. It is server-side
+	// source state, not a derived index: a channel is consumed from the public
+	// URL, not cloned.
+	Channels *channel.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
 	// Open, so a caller that logs startup can say so.
@@ -174,6 +179,19 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// repository from leaving values behind for a name that is created again.
 	rs.Secrets = secrets
 
+	channels, err := channel.Open(cfg.ChannelsDB())
+	if err != nil {
+		secrets.Close()
+		views.Close()
+		lk.Close()
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		sessions.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open channels: %w", err)
+	}
+
 	return &Instance{
 		Cfg:          cfg,
 		Repos:        rs,
@@ -188,6 +206,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		PageViews:    views,
 		InstanceRepo: instancerepo.New(rs, cfg.InstanceRepo),
 		Secrets:      secrets,
+		Channels:     channels,
 		ImportedACLs: imported,
 	}, nil
 }
@@ -213,6 +232,7 @@ func TightenSecrets(cfg *config.Config) ([]string, error) {
 		cfg.IndexDB(), cfg.IndexDB() + "-wal", cfg.IndexDB() + "-shm",
 		cfg.RunsDB(), cfg.RunsDB() + "-wal", cfg.RunsDB() + "-shm",
 		cfg.SecretsDB(), cfg.SecretsDB() + "-wal", cfg.SecretsDB() + "-shm",
+		cfg.ChannelsDB(), cfg.ChannelsDB() + "-wal", cfg.ChannelsDB() + "-shm",
 		cfg.SecretsKeyPath(),
 		cfg.AuditLog(),
 		cfg.SSHHostKey(),
@@ -249,6 +269,7 @@ func (i *Instance) Close() error {
 	}
 	var err error
 	for _, closeFn := range []func() error{
+		i.Channels.Close,
 		i.Secrets.Close,
 		i.PageViews.Close,
 		i.Locks.Close,
