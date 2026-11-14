@@ -3,7 +3,7 @@ title: "Named release channels with a generic file route"
 state: open
 author: keenan
 base: main
-head: 24019cb30892b9fc0118697e8b89cd61e9fab576
+head: 262e516e838cfc4b16b5d00fd98d5e4ef135aa85
 head_ref: release-channels
 closes:
   - 01M7BPHANWMSW5HK2GT0PY74QZ
