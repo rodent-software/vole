@@ -842,17 +842,22 @@ artifacts:
 
 - Must be relative to the checkout; absolute paths and `..` segments are rejected.
 - Maximum 256 bytes.
-- Must name files, not a directory: a trailing `/` is rejected.
-- Uses one-segment glob semantics. `dist/*` matches files directly in `dist/` but
-  not files in `dist/sub/`.
-- `**` is rejected; use `dist/*` or declare more patterns.
+- May name a file, a directory, or a glob. A trailing `/` is rejected; write
+  `dist`, not `dist/`. `.` is the checkout root and is refused.
+- A directory declaration publishes every regular file under it, relative to
+  that directory: `dist/apt` publishes `Packages`, while `dist` publishes
+  `apt/Packages`, `yum/repodata/repomd.xml`, and the flat files beside them.
+- A glob uses one-segment glob semantics. `dist/*` matches files directly in
+  `dist/` but not files in `dist/sub/`.
+- `**` is rejected; use a directory declaration or more patterns.
 - A pattern that matches nothing fails the job.
-- A match is published under the path it has relative to the declaration's
-  static root, which is the segments before the first glob. `dist/*` publishes
-  base names, the behavior existing workflows use; `dist/*/*` keeps one directory
-  level (`apt/Packages`); `dist/apt/*` publishes base names; a literal path
-  publishes its base name. The same paths are used for run downloads and release
-  attachments.
+- A match from a glob is published under the path it has relative to the
+  declaration's static root, which is the segments before the first glob.
+  `dist/*` publishes base names, the behavior existing workflows use; `dist/*/*`
+  keeps one directory level (`apt/Packages`); `dist/apt/*` publishes base names;
+  a literal path publishes its base name. A directory declaration uses the
+  directory itself as the root. The same paths are used for run downloads and
+  release attachments.
 - Two matches that resolve to the same published path are refused because they
   would publish under one name.
 - A published path is slash-separated, at most 1024 bytes, and may not contain an

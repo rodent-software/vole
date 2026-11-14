@@ -84,12 +84,19 @@ page warns when a repository uses LFS.
 
 ## Build a release in CI
 
-A tag workflow can build and attach files with `release: true`:
+A tag workflow can build and attach files with `release: true`. A glob publishes
+relative to its static root; a directory publishes its tree relative to the
+directory:
 
 ```yaml
 artifacts:
   - path: dist/*
     release: true
+  # or, for a package layout:
+  # - path: dist/apt
+  #   release: true   # Packages, Packages.gz, the .deb files, ...
+  # - path: dist
+  #   release: true   # apt/Packages, yum/repodata/repomd.xml, ...
 ```
 
 The workflow writes the same attachment pointers as `vole release attach`. See

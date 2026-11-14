@@ -68,6 +68,47 @@ func TestCollectArtifactFiles(t *testing.T) {
 	}
 }
 
+func TestCollectArtifactFilesDirectory(t *testing.T) {
+	root := siteWithFiles(t, map[string]string{
+		"dist/apt/Packages":            "packages\n",
+		"dist/yum/repodata/repomd.xml": "repomd\n",
+		"dist/vole-linux-amd64":        "binary\n",
+	})
+
+	// A directory declaration publishes its tree relative to the directory.
+	files, err := collectArtifactFiles(root, []string{"dist"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(files))
+	for i, f := range files {
+		got[i] = f.Name
+	}
+	want := []string{"apt/Packages", "vole-linux-amd64", "yum/repodata/repomd.xml"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("dist = %v, want %v", got, want)
+	}
+
+	// The directory named on the command line is the root, so dist/apt is flat.
+	files, err = collectArtifactFiles(root, []string{"dist/apt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Name != "Packages" {
+		t.Fatalf("dist/apt = %+v", files)
+	}
+
+	// A directory with no regular files is the same failure as a glob that
+	// matches nothing.
+	empty := t.TempDir()
+	if err := os.Mkdir(filepath.Join(empty, "dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectArtifactFiles(empty, []string{"dist"}); err == nil {
+		t.Fatal("an empty directory was accepted")
+	}
+}
+
 func TestCollectArtifactFilesKeepsATree(t *testing.T) {
 	root := siteWithFiles(t, map[string]string{
 		"dist/apt/Packages":            "packages\n",

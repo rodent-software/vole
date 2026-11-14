@@ -1594,6 +1594,20 @@ func checkArtifactLimits(work string, files []artifactFile) error {
 }
 
 func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error) {
+	// A declaration with no glob may name a directory: publish the regular files
+	// under it relative to that directory. Resolve the roots before the walk so a
+	// directory is not confused with a literal filename on every file.
+	dirs := make([]string, len(patterns))
+	for i, pat := range patterns {
+		if strings.ContainsAny(pat, "*?[") {
+			continue
+		}
+		clean := path.Clean(pat)
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(clean))); err == nil && info.IsDir() {
+			dirs[i] = clean
+		}
+	}
+
 	matched := make([]int, len(patterns))
 	var files []artifactFile
 	byName := map[string]string{}
@@ -1613,8 +1627,17 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 		}
 		rel = filepath.ToSlash(rel)
 		for i, pat := range patterns {
-			if ok, err := path.Match(pat, rel); err != nil || !ok {
-				continue
+			var name string
+			if dir := dirs[i]; dir != "" {
+				if !strings.HasPrefix(rel, dir+"/") {
+					continue
+				}
+				name = strings.TrimPrefix(rel, dir+"/")
+			} else {
+				if ok, err := path.Match(pat, rel); err != nil || !ok {
+					continue
+				}
+				name = artifactTarget(pat, rel)
 			}
 			matched[i]++
 			info, err := d.Info()
@@ -1624,7 +1647,6 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 			if !info.Mode().IsRegular() {
 				return nil // a symlink or device: not an artifact
 			}
-			name := artifactTarget(pat, rel)
 			if err := metadata.ValidArtifactPath(name); err != nil {
 				return fmt.Errorf("artifact %s would be published as %q: %w", rel, name, err)
 			}
@@ -1650,17 +1672,19 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 	return files, nil
 }
 
-// artifactTarget is the path a declaration publishes a matched file under. It is
-// the file path relative to the segments before the declaration's first glob, so
-// every existing flat pattern keeps its base name:
+// artifactTarget is the path a glob declaration publishes a matched file under.
+// It is the file path relative to the segments before the declaration's first
+// glob, so every existing flat pattern keeps its base name:
 //
 //	dist/*        -> vole.deb
 //	dist/apt/*    -> Packages
 //	dist/*/*      -> apt/Packages
 //	dist/apt/Packages -> Packages (a literal pattern names one file)
 //
-// A pattern with a glob in its first segment is rooted at the checkout, which is
-// what its matches describe.
+// A directory declaration is handled before this: its matches are relative to
+// the directory itself, so `dist` publishes `apt/Packages` and `dist/apt`
+// publishes `Packages`. A glob with a wildcard in its first segment is rooted at
+// the checkout, which is what its matches describe.
 func artifactTarget(pattern, file string) string {
 	segments := strings.Split(pattern, "/")
 	root := ""

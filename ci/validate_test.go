@@ -64,13 +64,13 @@ func TestValidObjectID(t *testing.T) {
 
 func TestValidateArtifactPath(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []string{"dist/*", "dist/*.tar.gz", "build/app", "a/b/c.txt"} {
+	for _, ok := range []string{"dist/*", "dist/*.tar.gz", "build/app", "a/b/c.txt", "dist", "build"} {
 		if err := ValidateArtifactPath(ok); err != nil {
 			t.Fatalf("ValidateArtifactPath(%q) = %v", ok, err)
 		}
 	}
 	for _, bad := range []string{
-		"", "/etc/passwd", "../secret", "a/../../b", "dist/", "**/*.go", "a[b",
+		"", ".", "/etc/passwd", "../secret", "a/../../b", "dist/", "**/*.go", "a[b",
 	} {
 		if err := ValidateArtifactPath(bad); err == nil {
 			t.Fatalf("ValidateArtifactPath(%q) = nil", bad)

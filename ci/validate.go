@@ -117,22 +117,24 @@ func ValidRefName(name string) bool {
 // be one a shell and a container runtime both accept.
 func ValidEnvName(name string) bool { return envNameRE.MatchString(name) }
 
-// ValidateArtifactPath reports why p is not a usable artifact pattern. A pattern is
-// relative to the checkout, names files rather than a directory, and cannot climb
-// out of the tree; the runner expands it, so this is the check that decides what it
-// is allowed to expand.
+// ValidateArtifactPath reports why p is not a usable artifact declaration. A
+// declaration is relative to the checkout, may name a file, a directory, or a
+// glob, and cannot climb out of the tree; the runner expands it, so this is the
+// check that decides what it is allowed to expand.
 func ValidateArtifactPath(p string) error {
 	switch {
 	case p == "":
 		return fmt.Errorf("path is required (a glob relative to the checkout, e.g. dist/*)")
 	case len(p) > MaxArtifactPathBytes:
 		return fmt.Errorf("path is %d bytes, limit %d", len(p), MaxArtifactPathBytes)
+	case p == ".":
+		return fmt.Errorf("%q is the checkout root; name the directory that holds the outputs", p)
 	case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
 		return fmt.Errorf("%q must be relative to the checkout", p)
 	case strings.Contains("/"+p+"/", "/../") || p == "..":
 		return fmt.Errorf("%q climbs out of the checkout", p)
 	case strings.HasSuffix(p, "/"):
-		return fmt.Errorf("%q names a directory; declare the files, e.g. %s*", p, p)
+		return fmt.Errorf("%q has a trailing slash; write the directory as %s", p, strings.TrimSuffix(p, "/"))
 	case strings.Contains(p, "**"):
 		return fmt.Errorf("%q uses **, which does not mean what it does elsewhere; use %s*",
 			p, strings.SplitN(p, "**", 2)[0])
