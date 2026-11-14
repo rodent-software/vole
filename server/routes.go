@@ -211,6 +211,12 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{path...}", w.ReleaseArtifact)
 
+	// Channels. The channel name is one segment; the tree route takes the rest,
+	// so apt/ or yum/ are just directories in the target release.
+	mux.HandleFunc("GET /{name}/channels", w.Channels)
+	mux.HandleFunc("GET /{name}/channels/{channel}", w.ChannelView)
+	mux.HandleFunc("GET /{name}/channels/{channel}/{path...}", w.ChannelFile)
+
 	// CI: the run list and one run with its log and artifacts. Cancel and rerun
 	// are the only writes.
 	mux.HandleFunc("GET /{name}/runs", w.RunsPage)

@@ -1,0 +1,44 @@
+{{define "channels"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "releases")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Channels</h1>
+    <p class="page-sub">A channel is a stable name for the release it currently points at.</p>
+  </div>
+</div>
+
+{{if .Channels}}
+<div class="panel">
+  <table>
+    <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th></tr>
+    {{range .Channels}}
+    <tr>
+      <td><a href="/{{$.Name}}/channels/{{.Name}}">{{.Name}}</a></td>
+      <td>
+        {{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>
+        {{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}
+      </td>
+      <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
+      <td class="md">{{.Body}}</td>
+    </tr>
+    {{end}}
+  </table>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>No channels yet. A channel is a mutable pointer to one annotated tag.</p>
+  <pre>vole release channel set stable v1.0.0</pre>
+</div>
+{{end}}
+
+<div class="card">
+  <h2>Package trees</h2>
+  <p>A channel serves the target release's attached files under its own path:</p>
+  <pre>https://your-forge/{{.Name}}/channels/stable/apt/Packages</pre>
+  <p class="muted">The forge does not know about apt or yum; a package layout is a directory in the release tree.</p>
+</div>
+
+{{template "footer" .}}
+{{end}}

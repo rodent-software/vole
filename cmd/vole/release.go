@@ -22,13 +22,16 @@ var releaseGroup = &group{
 	Name:    "release",
 	Summary: "an annotated tag, with notes and attached files",
 	Flags: []flagSpec{
-		{long: "message", short: "m", arg: "<text>", desc: "the release notes"},
-		{long: "file", short: "F", arg: "<file|->", desc: "read the release notes from a file; - reads standard input"},
+		{long: "message", short: "m", arg: "<text>", desc: "the release notes or channel description"},
+		{long: "file", short: "F", arg: "<file|->", desc: "read the release notes or channel description from a file; - reads standard input"},
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag."}},
 		{Name: "attach", Synopsis: "release attach <tag> <file-or-directory>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
+		{Name: "channel set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points a mutable channel at an annotated tag. The channel name stays; the release it names is immutable."}},
+		{Name: "channel list", Synopsis: "release channel list [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Prints every channel and whether its target is still an annotated tag with the recorded object id."}},
+		{Name: "channel clear", Synopsis: "release channel clear <name> [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Removes the pointer. The release and its files stay; only the stable name stops resolving."}},
 	},
 	Notes: []string{
 		"A release is an annotated tag: its message is the release notes and its tree is\n" +
@@ -47,6 +50,8 @@ func cmdRelease(args []string) error {
 		return cmdReleaseCreate(args[1:])
 	case "attach":
 		return cmdReleaseAttach(args[1:])
+	case "channel":
+		return cmdReleaseChannel(args[1:])
 	case "-h", "--help", "help":
 		fmt.Print(renderHelpText(releaseGroup))
 		return nil

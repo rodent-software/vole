@@ -356,6 +356,9 @@ See [Change requests](change-requests.md).
 ```sh
 vole release create <tag> (-m <text> | -F <file|->)
 vole release attach <tag> <file-or-directory>... [--remote <name>]
+vole release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]
+vole release channel list [--remote <name>]
+vole release channel clear <name> [--remote <name>]
 ```
 
 A release is an annotated tag: its message is the release notes and its tree is
@@ -365,11 +368,17 @@ the source tarball, so both travel with any clone.
 
 `attach` — Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
 
+`channel set` — Points a mutable channel at an annotated tag. The channel name stays; the release it names is immutable.
+
+`channel list` — Prints every channel and whether its target is still an annotated tag with the recorded object id.
+
+`channel clear` — Removes the pointer. The release and its files stay; only the stable name stops resolving.
+
 | Option | Used by | Meaning |
 |---|---|---|
-| `-m, --message <text>` | create | the release notes |
-| `-F, --file <file\|->` | create | read the release notes from a file; - reads standard input |
-| `--remote <name>` | attach | the remote naming the instance (default origin) |
+| `-m, --message <text>` | create, channel set | the release notes or channel description |
+| `-F, --file <file\|->` | create, channel set | read the release notes or channel description from a file; - reads standard input |
+| `--remote <name>` | attach, channel set, channel list, channel clear | the remote naming the instance (default origin) |
 
 See [Releases](releases.md).
 

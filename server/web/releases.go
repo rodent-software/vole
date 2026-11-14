@@ -131,6 +131,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers   bool
 		Artifacts     []metadata.Artifact
 		ArtifactBytes int64
+		Channels      []string
 		CanEdit       bool
 	}{
 		Page:          w.page(r, m.Name+" · "+t.Name),
@@ -145,6 +146,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers:   lfsPointers,
 		Artifacts:     artifacts,
 		ArtifactBytes: artifactBytes,
+		Channels:      w.channelsForTag(r, m, t.Name),
 		CanEdit:       w.canManageReleases(r, m) && t.Annotated && len(artifacts) == 0,
 	}, 0)
 }

@@ -69,6 +69,31 @@ Downloads support conditional requests, `Content-Disposition: attachment`, and
 byte ranges for resuming large files. Anonymous visitors receive `404` for files
 in private repositories.
 
+## Channels
+
+A channel is a mutable alias for one annotated release. The release stays
+immutable; moving the channel changes only which release its URL follows.
+
+```sh
+vole release channel set stable v1.0.0 -m "Recommended for production"
+vole release channel list
+vole release channel clear stable
+```
+
+`/<repo>/channels/stable` redirects to the target release page.
+`/<repo>/channels/stable/<path>` serves a file attached to that release:
+
+```sh
+curl -O https://forge.example.com/demo/channels/stable/apt/Packages
+```
+
+The forge does not know about apt, yum, or any other client. A package layout is
+just a directory in the release tree; the release workflow decides the paths and
+the client points at the channel. Moving a channel is a metadata commit, so it
+needs maintain access and is recorded in the audit log. A channel whose target
+tag is missing or no longer matches the recorded tag object is shown as dangling
+and resolves to `404`.
+
 ## Download source archives
 
 Each release page provides tar and gzip source downloads:

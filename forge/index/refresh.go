@@ -85,6 +85,10 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err != nil {
 		return err
 	}
+	channels, err := metadata.LoadChannelsAt(g, commit)
+	if err != nil {
+		return err
+	}
 	// State changes are the metadata commits' subjects, so a rebuild reads the
 	// whole branch and takes every one of them. A repository that never pushed
 	// metadata has no branch to read, which is not an error.
@@ -156,6 +160,9 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 	if err := replaceArtifacts(tx, m.ID, artifacts); err != nil {
 		return err
 	}
+	if err := replaceChannels(tx, m.ID, channels); err != nil {
+		return err
+	}
 	if _, _, err := replaceReleaseEvents(tx, m.ID, tags); err != nil {
 		return err
 	}
@@ -183,7 +190,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	g := m.Git()
 	changes, err := g.DiffStatusPaths(from, to,
-		metadata.IssuesDir, metadata.ChangesDir, metadata.ReleasesDir)
+		metadata.IssuesDir, metadata.ChangesDir, metadata.ReleasesDir, metadata.ChannelsDir)
 	if err != nil {
 		return err
 	}
@@ -210,6 +217,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		}
 	}
 	releasesChanged := false
+	channelsChanged := false
 	for path := range changes {
 		switch {
 		case strings.HasPrefix(path, metadata.IssuesDir+"/"):
@@ -222,6 +230,8 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 			}
 		case strings.HasPrefix(path, metadata.ReleasesDir+"/"):
 			releasesChanged = true
+		case strings.HasPrefix(path, metadata.ChannelsDir+"/"):
+			channelsChanged = true
 		}
 	}
 
@@ -269,6 +279,12 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 	var artifacts map[string][]metadata.Artifact
 	if releasesChanged {
 		if artifacts, err = metadata.LoadArtifactsAt(g, to); err != nil {
+			return err
+		}
+	}
+	var channels []metadata.Channel
+	if channelsChanged {
+		if channels, err = metadata.LoadChannelsAt(g, to); err != nil {
 			return err
 		}
 	}
@@ -354,6 +370,11 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 			return err
 		}
 	}
+	if channelsChanged {
+		if err := replaceChannels(tx, m.ID, channels); err != nil {
+			return err
+		}
+	}
 	if err := bumpEventCount(tx, m.ID, eventDelta); err != nil {
 		return err
 	}
@@ -379,6 +400,7 @@ func deleteRepoRows(tx execer, repoID string) error {
 		`DELETE FROM request_approvals WHERE repo_id=?`,
 		`DELETE FROM comments WHERE repo_id=?`,
 		`DELETE FROM artifacts WHERE repo_id=?`,
+		`DELETE FROM release_channels WHERE repo_id=?`,
 		`DELETE FROM state_changes WHERE repo_id=?`,
 		`DELETE FROM events WHERE repo_id=?`,
 		`DELETE FROM entity_numbers WHERE repo_id=?`,

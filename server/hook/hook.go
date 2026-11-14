@@ -389,6 +389,7 @@ func PreReceive(cfg Config) int {
 		// The issues branch is user-authored content, so it is validated at the
 		// boundary: bad data never reaches the tree the web reads.
 		if c.ref == metadata.Ref && c.new != git.ZeroSHA {
+			problems = append(problems, channelFindings(g, c, role, actor, m.Name, cfg.AuditPath)...)
 			for _, prob := range metadata.ValidateIssues(g, c.new) {
 				problems = append(problems, "issues: "+prob)
 			}

@@ -6,6 +6,7 @@
   <div class="page-head-main">
     <h1>Releases</h1>
     <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}</p>
+    <p class="muted"><a href="/{{.Name}}/channels">Channels</a> — stable names for the release they currently point at.</p>
   </div>
   {{if .CanManage}}<div class="page-head-actions"><a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a></div>{{end}}
 </div>
@@ -52,6 +53,8 @@ records a tagger and a message, which is what makes a tag a release.</p>
       · {{since .Tag.When}}
       · commit <a class="sha" href="/{{.Name}}/commit/{{.Tag.Commit}}">{{short .Tag.Commit}}</a>
     </p>
+    {{if .Channels}}<p class="page-sub">Channel{{if gt (len .Channels) 1}}s{{end}}:
+      {{range $i, $c := .Channels}}{{if $i}} · {{end}}<a href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</p>{{end}}
   </div>
   {{if .CanEdit}}<div class="page-head-actions"><a class="button secondary" href="/{{.Name}}/releases/edit?tag={{urlquery .Tag.Name}}">{{icon "sliders-horizontal"}}Edit notes</a></div>{{end}}
 </div>

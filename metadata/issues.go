@@ -482,7 +482,7 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 	// Refuse an oversized tree before reading any of it: a rejected push should
 	// cost the receiver nothing either.
 	var problems []string
-	for _, prefix := range []string{IssuesDir, ChangesDir} {
+	for _, prefix := range []string{IssuesDir, ChangesDir, ChannelsDir} {
 		paths, shas := metadataPaths(blobs, prefix)
 		problems = append(problems, metadataSizeProblems(paths, shas, g)...)
 	}
@@ -502,10 +502,13 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 			// Release artifacts: their own validator runs below, and they are not
 			// part of the entity set this function parses.
 			continue
+		case strings.HasPrefix(e.Name, ChannelsDir+"/"):
+			// Channel pointers: validated by ChannelProblems below.
+			continue
 		default:
 			problems = append(problems, fmt.Sprintf(
-				"%s: metadata may only contain %s/, %s/ and %s/",
-				e.Name, IssuesDir, ChangesDir, ReleasesDir))
+				"%s: metadata may only contain %s/, %s/, %s/ and %s/",
+				e.Name, IssuesDir, ChangesDir, ReleasesDir, ChannelsDir))
 			continue
 		}
 	}
@@ -514,6 +517,7 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 		return append(problems, err.Error())
 	}
 	problems = append(problems, ReleaseProblems(g, commit)...)
+	problems = append(problems, ChannelProblems(g, commit)...)
 	if _, err := ParseIssues(contents); err != nil {
 		if ve, ok := err.(*ValidationError); ok {
 			return append(problems, ve.Problems...)
