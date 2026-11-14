@@ -164,7 +164,11 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	name := r.PathValue("artifact")
+	name := r.PathValue("path")
+	if err := metadata.ValidArtifactPath(name); err != nil {
+		w.notFound(rw, r)
+		return
+	}
 	artifacts := w.releaseArtifacts(r, m, t.Name)
 	var art *metadata.Artifact
 	for i := range artifacts {
@@ -194,11 +198,11 @@ func (w *Web) ReleaseArtifact(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Content-Type", artifactType(name))
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q",
-		releaseSafe(name)))
+		releaseSafe(path.Base(name))))
 	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
 	// ServeContent handles Range and the conditional request against the ETag
 	// above, which is what makes a 100 MiB artifact resumable.
-	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
+	http.ServeContent(rw, r, releaseSafe(path.Base(name)), time.Time{}, f)
 	_ = size
 }
 

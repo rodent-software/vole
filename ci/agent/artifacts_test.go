@@ -59,10 +59,53 @@ func TestCollectArtifactFiles(t *testing.T) {
 	}
 
 	// Two files with one base name would collide as downloads; say so instead of
-	// publishing whichever the walk reached first.
+	// publishing whichever the walk reached first. A nested pattern is the way to
+	// keep both.
 	if _, err := collectArtifactFiles(root, []string{"dist/tool-linux", "other/tool-linux"}); err == nil {
 		t.Fatal("two files were published under one name")
 	} else if !strings.Contains(err.Error(), "tool-linux") {
 		t.Fatalf("the error does not name the collision: %v", err)
+	}
+}
+
+func TestCollectArtifactFilesKeepsATree(t *testing.T) {
+	root := siteWithFiles(t, map[string]string{
+		"dist/apt/Packages":            "packages\n",
+		"dist/apt/Packages.gz":         "gz\n",
+		"dist/yum/repodata/repomd.xml": "repomd\n",
+		"dist/apt/vole.deb":            "deb\n",
+	})
+
+	// The static prefix is the segments before the first glob: dist/*/* keeps
+	// one directory level, so apt and yum stay distinct.
+	files, err := collectArtifactFiles(root, []string{"dist/*/*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(files))
+	for i, f := range files {
+		got[i] = f.Name
+	}
+	want := []string{"apt/Packages", "apt/Packages.gz", "apt/vole.deb"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("dist/*/* = %v, want %v", got, want)
+	}
+
+	// A deeper pattern describes a deeper tree.
+	files, err = collectArtifactFiles(root, []string{"dist/*/*/*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Name != "yum/repodata/repomd.xml" {
+		t.Fatalf("dist/*/*/* = %+v", files)
+	}
+
+	// A pattern rooted in one directory keeps that directory out of the target.
+	files, err = collectArtifactFiles(root, []string{"dist/apt/*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 || files[0].Name != "Packages" {
+		t.Fatalf("dist/apt/* = %+v", files)
 	}
 }

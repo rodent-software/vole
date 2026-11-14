@@ -31,21 +31,37 @@ only before files are attached.
 
 ## Attach files
 
-Push the tag first, then attach build outputs:
+Push the tag first, then attach build outputs. A file is attached under its base
+name; a directory is attached as a tree relative to the directory you name:
 
 ```sh
 vole release attach v1.0.0 dist/vole-linux-amd64 dist/vole-linux-arm64
 ```
+
+To publish a package layout, attach the directory that should become the
+release root:
+
+```sh
+vole release attach v1.0.0 dist
+# publishes apt/Packages, apt/Packages.gz, yum/repodata/repomd.xml, ...
+
+vole release attach v1.0.0 dist/apt
+# publishes Packages, Packages.gz, and the .deb files at the root
+```
+
+A path is slash-separated. Empty segments, `.`, `..`, backslashes, and control
+characters are refused, and a path cannot be both a file and a directory.
 
 Vole uploads the bytes into shared storage and writes pointers to the `vole`
 branch. It refuses a pointer without an uploaded object, so a published download
 cannot point at a missing file. Attaching identical content again reuses the
 stored object.
 
-Download and verify a file:
+Download and verify a file, including one in a nested path:
 
 ```sh
 curl -O https://forge.example.com/demo/releases/v1.0.0/artifacts/vole-linux-amd64
+curl -O https://forge.example.com/demo/releases/v1.0.0/artifacts/apt/Packages
 sha256sum vole-linux-amd64
 ```
 
@@ -81,9 +97,9 @@ The workflow writes the same attachment pointers as `vole release attach`. See
 
 ## Immutability
 
-After a file is attached, Vole refuses to move or delete the tag, remove a file,
-or reuse a file name for different bytes. You can add another file without
-changing existing downloads. An admin repair is recorded in `data/audit.log`.
+After a file is attached, Vole refuses to move or delete the tag, remove a path,
+or reuse a path for different bytes. You can add another path without changing
+existing downloads. An admin repair is recorded in `data/audit.log`.
 
 Release pointers participate in storage reachability, so `vole admin gc` retains
 their objects. Treat a release as permanent before publishing it.

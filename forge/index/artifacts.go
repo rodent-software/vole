@@ -1,7 +1,7 @@
 package index
 
-// Release artifacts on the metadata branch: releases/<tag>/<name> holds a git-lfs
-// pointer, and the pointer is the record. The index stores the pointer's name,
+// Release artifacts on the metadata branch: releases/<tag>/<path> holds a git-lfs
+// pointer, and the pointer is the record. The index stores the pointer's path,
 // object id and size, which is what a release page lists and what a download
 // needs before it asks the LFS store for the bytes.
 //

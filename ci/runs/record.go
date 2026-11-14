@@ -179,7 +179,7 @@ func (r Record) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, a := range r.Artifacts {
-		if err := ValidArtifactName(a.Name); err != nil {
+		if err := ValidArtifactPath(a.Name); err != nil {
 			return fmt.Errorf("runs: %w", err)
 		}
 		if seen[a.Name] {

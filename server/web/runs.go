@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"time"
 
@@ -349,7 +350,7 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot read this run: "+err.Error())
 		return
 	}
-	name := r.PathValue("artifact")
+	name := r.PathValue("path")
 	var art *runs.Artifact
 	for i := range arts {
 		if arts[i].Name == name {
@@ -372,9 +373,9 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("ETag", `"`+art.OID+`"`)
 	rw.Header().Set("Content-Type", artifactType(name))
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", releaseSafe(name)))
+	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", releaseSafe(path.Base(name))))
 	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
-	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
+	http.ServeContent(rw, r, releaseSafe(path.Base(name)), time.Time{}, f)
 }
 
 // RunsPage lists a repository's jobs, newest first and paged. It is the history a

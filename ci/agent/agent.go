@@ -1555,10 +1555,12 @@ func publishSite(remote string, co checkout, job *runnerJob, log io.Writer) erro
 }
 
 // artifactFile is one matched output. Pattern is the declaration that matched it,
-// because a pattern can also mean "publish this to the release".
+// because a pattern can also mean "publish this to the release". Name is the
+// path the artifact is published under: the file path relative to the declaration's
+// root, so a nested pattern can describe a tree.
 type artifactFile struct {
 	Path    string // slash-separated, relative to the checkout
-	Name    string // the download name: the file's base name
+	Name    string // slash-separated published path
 	Pattern string // the declaration that matched
 }
 
@@ -1622,7 +1624,10 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 			if !info.Mode().IsRegular() {
 				return nil // a symlink or device: not an artifact
 			}
-			name := path.Base(rel)
+			name := artifactTarget(pat, rel)
+			if err := metadata.ValidArtifactPath(name); err != nil {
+				return fmt.Errorf("artifact %s would be published as %q: %w", rel, name, err)
+			}
 			if prev, dup := byName[name]; dup {
 				return fmt.Errorf("two files would be published as %q (%s and %s); rename one "+
 					"or narrow the patterns", name, prev, rel)
@@ -1643,6 +1648,37 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 	return files, nil
+}
+
+// artifactTarget is the path a declaration publishes a matched file under. It is
+// the file path relative to the segments before the declaration's first glob, so
+// every existing flat pattern keeps its base name:
+//
+//	dist/*        -> vole.deb
+//	dist/apt/*    -> Packages
+//	dist/*/*      -> apt/Packages
+//	dist/apt/Packages -> Packages (a literal pattern names one file)
+//
+// A pattern with a glob in its first segment is rooted at the checkout, which is
+// what its matches describe.
+func artifactTarget(pattern, file string) string {
+	segments := strings.Split(pattern, "/")
+	root := ""
+	globbed := false
+	for i, segment := range segments {
+		if strings.ContainsAny(segment, "*?[") {
+			root = strings.Join(segments[:i], "/")
+			globbed = true
+			break
+		}
+	}
+	if !globbed {
+		return path.Base(file)
+	}
+	if root == "" {
+		return file
+	}
+	return strings.TrimPrefix(file, root+"/")
 }
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit

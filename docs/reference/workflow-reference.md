@@ -847,8 +847,16 @@ artifacts:
   not files in `dist/sub/`.
 - `**` is rejected; use `dist/*` or declare more patterns.
 - A pattern that matches nothing fails the job.
-- Two matches with the same base name are refused because they would publish under
-  the same download name.
+- A match is published under the path it has relative to the declaration's
+  static root, which is the segments before the first glob. `dist/*` publishes
+  base names, the behavior existing workflows use; `dist/*/*` keeps one directory
+  level (`apt/Packages`); `dist/apt/*` publishes base names; a literal path
+  publishes its base name. The same paths are used for run downloads and release
+  attachments.
+- Two matches that resolve to the same published path are refused because they
+  would publish under one name.
+- A published path is slash-separated, at most 1024 bytes, and may not contain an
+  empty segment, `.`, `..`, a backslash, or a control character.
 - `.git` is never published; symlinks and non-regular files are skipped.
 
 `release: true` requires the workflow to declare `on.push.tags`. The job must run

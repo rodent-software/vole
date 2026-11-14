@@ -406,6 +406,45 @@ func TestReleaseArtifactDownload(t *testing.T) {
 	}
 }
 
+// A release artifact is a path, so a package layout survives the round trip from
+// the pointer to the page link to the download. The download still saves under
+// the base name, not the path.
+func TestReleaseArtifactTreeDownload(t *testing.T) {
+	t.Parallel()
+	f := releaseFixture(t)
+	data := []byte("Package: vole\nVersion: 1.0.0\n")
+	oid, _ := attachArtifact(t, f, "v1.0.0", "apt/Packages", data)
+
+	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
+	if code != 200 {
+		t.Fatalf("release page = %d", code)
+	}
+	for _, want := range []string{"apt/Packages", "/artifacts/apt/Packages"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("release page does not show %q:\n%s", want, page)
+		}
+	}
+
+	resp, err := http.Get(f.http.URL + "/" + f.repo + "/releases/v1.0.0/artifacts/apt/Packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("nested artifact download = %d", resp.StatusCode)
+	}
+	if !bytes.Equal(body, data) {
+		t.Fatalf("downloaded %q, want %q", body, data)
+	}
+	if got, want := resp.Header.Get("ETag"), `"`+oid+`"`; got != want {
+		t.Fatalf("ETag = %q, want %q", got, want)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, `filename="Packages"`) {
+		t.Fatalf("Content-Disposition = %q, want the base name", cd)
+	}
+}
+
 // TestReleasePointerWithoutObjectIsRefused is the reason attach uploads first.
 // receive-pack cannot notice — the bytes were never in the pack — so the hook has
 // to read the pointer and check the store, or the release would advertise a

@@ -12,7 +12,7 @@
 //	  changes/<ulid>/change.md
 //	  changes/<ulid>/comments/<ulid>.md
 //	  changes/<ulid>/approvals/<account-name>.md
-//	  releases/<tag>/<artifact>
+//	  releases/<tag>/<path>
 //
 // Run records also live under runs/, but their format and queue belong to the CI
 // subsystem; this package only reserves the path.

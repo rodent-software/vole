@@ -1,7 +1,10 @@
 // Release artifacts are the files attached to a release.
 //
-// The artifact list is a directory on the metadata branch: releases/<tag>/<name>
-// holds a standard git-lfs pointer blob, and the pointer is the whole record.
+// The artifact list is a directory tree on the metadata branch:
+// releases/<tag>/<path> holds a standard git-lfs pointer blob, and the pointer is
+// the whole record. A path is slash-separated and may be one segment (the flat
+// names every existing release uses) or a tree such as apt/Packages or
+// yum/repodata/repomd.xml.
 // Nothing else names the bytes, which is deliberate:
 //
 //   - gc marks LFS objects named by pointer blobs in any tree reachable from any
@@ -24,9 +27,11 @@ import (
 
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/internal/artifactpath"
 )
 
-// Artifact is one file attached to a release.
+// Artifact is one file attached to a release. Name is the slash-separated path
+// under releases/<tag>/, so a flat attachment is one segment.
 type Artifact struct {
 	Name string
 	OID  string
@@ -34,39 +39,29 @@ type Artifact struct {
 }
 
 // Path is where an artifact's pointer lives on the metadata branch.
-func ReleasePath(tag, name string) string { return ReleasesDir + "/" + tag + "/" + name }
+func ReleasePath(tag, path string) string { return ReleasesDir + "/" + tag + "/" + path }
 
-// ValidName rejects artifact names that would not be one path segment under the
-// release's directory. A name is a filename, not a path: allowing "/" would let
-// an attach write outside releases/<tag>/, and the download route could not name
-// the result.
-func ValidReleaseName(name string) error {
-	switch {
-	case name == "":
-		return fmt.Errorf("an artifact needs a name")
-	case name == "." || name == "..":
-		return fmt.Errorf("%q is not a filename", name)
-	case strings.ContainsAny(name, "/\\"):
-		return fmt.Errorf("artifact name %q contains a path separator; attach a file, not a path tree", name)
-	case len(name) > 200:
-		return fmt.Errorf("artifact name is %d bytes, limit 200", len(name))
-	case strings.ContainsAny(name, "\x00\n\r\t"):
-		return fmt.Errorf("artifact name %q contains a control character", name)
-	}
-	return nil
-}
+// ValidArtifactPath checks an artifact path under releases/<tag>/. The rule is
+// shared with run outputs and with the download routes, so a path one layer
+// writes is a path the next layer can name.
+func ValidArtifactPath(path string) error { return artifactpath.Valid(path) }
 
-// List reads the artifacts of one tag, sorted by name. A tag with nothing
+// List reads the artifacts of one tag, sorted by path. A tag with nothing
 // attached is an empty list rather than an error: the directory only exists once
 // something is attached to it.
 func ListReleaseArtifacts(g *git.Repo, tag string) ([]Artifact, error) {
-	entries, err := g.LsTree("refs/heads/vole:" + ReleasesDir + "/" + tag)
+	entries, err := g.LsTreeR("refs/heads/vole:" + ReleasesDir + "/" + tag)
 	if err != nil {
 		return nil, nil // no releases/<tag>/ directory: no artifacts
 	}
 	out := make([]Artifact, 0, len(entries))
 	for _, e := range entries {
 		if e.Type != "blob" {
+			continue
+		}
+		if err := ValidArtifactPath(e.Name); err != nil {
+			// The validator refuses these at push time; a reader skips a path a
+			// human put there by hand rather than naming it in a link.
 			continue
 		}
 		data, err := g.BlobAt("refs/heads/vole", ReleasePath(tag, e.Name))
@@ -88,7 +83,7 @@ func ListReleaseArtifacts(g *git.Repo, tag string) ([]Artifact, error) {
 
 // Problems validates the releases/ portion of the metadata tree at commit. The
 // layout is closed for the same reason the rest of the metadata branch is: a file
-// that is not releases/<tag>/<name> pointing at an object nobody uploaded is
+// that is not releases/<tag>/<path> pointing at an object nobody uploaded is
 // either a mistake or a download that will 404, and both are cheaper to refuse
 // here than to discover later.
 func ReleaseProblems(g *git.Repo, commit string) []string {
@@ -105,18 +100,24 @@ func ReleaseProblems(g *git.Repo, commit string) []string {
 		if !strings.HasPrefix(e.Name, ReleasesDir+"/") {
 			continue
 		}
-		parts := strings.Split(e.Name, "/")
+		// The tag is one segment; the artifact is everything after it. A tag
+		// containing '/' cannot be told apart from a path here, and the attach
+		// writer refuses it for the same reason.
+		parts := strings.SplitN(e.Name, "/", 3)
 		switch {
 		case len(parts) != 3:
 			problems = append(problems, fmt.Sprintf(
-				"%s: releases are %s/<tag>/<name>; a release directory holds files, not more directories",
-				e.Name, ReleasesDir))
+				"%s: releases are %s/<tag>/<path>", e.Name, ReleasesDir))
 			continue
 		case parts[1] == "":
 			problems = append(problems, fmt.Sprintf("%s: missing tag name", e.Name))
 			continue
 		}
-		if err := ValidReleaseName(parts[2]); err != nil {
+		if err := ValidArtifactPath(parts[1]); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: invalid release tag: %v", e.Name, err))
+			continue
+		}
+		if err := ValidArtifactPath(parts[2]); err != nil {
 			problems = append(problems, e.Name+": "+err.Error())
 			continue
 		}
@@ -146,9 +147,20 @@ func TagWithArtifacts(g *git.Repo, tag string) bool {
 }
 
 // WritePointers records artifacts on the metadata branch, one literal LFS
-// pointer per name. It starts from the branch's current tree, so applying it
+// pointer per path. It starts from the branch's current tree, so applying it
 // again after a lost push race is idempotent.
 func WriteReleasePointers(g *git.Repo, ref, tag string, arts []Artifact, message, author string) error {
+	if strings.Contains(tag, "/") {
+		return fmt.Errorf("release tag %q must not contain '/'; an artifact path is ambiguous after it", tag)
+	}
+	if err := ValidArtifactPath(tag); err != nil {
+		return fmt.Errorf("release tag %q: %w", tag, err)
+	}
+	for _, a := range arts {
+		if err := ValidArtifactPath(a.Name); err != nil {
+			return err
+		}
+	}
 	_, err := git.CommitFiles(g, ref, func(files map[string][]byte) error {
 		for _, a := range arts {
 			files[ReleasePath(tag, a.Name)] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
@@ -176,8 +188,10 @@ func LoadArtifactsAt(g *git.Repo, commit string) (map[string][]Artifact, error) 
 		if e.Type != "blob" || !strings.HasPrefix(e.Name, ReleasesDir+"/") {
 			continue
 		}
-		// releases/<tag>/<name>; anything deeper is not an artifact.
-		if parts := strings.Split(e.Name, "/"); len(parts) != 3 {
+		// releases/<tag>/<path>; the tag is one segment and the path may be
+		// nested. A malformed hand edit is skipped, not served.
+		parts := strings.SplitN(e.Name, "/", 3)
+		if len(parts) != 3 || ValidArtifactPath(parts[1]) != nil || ValidArtifactPath(parts[2]) != nil {
 			continue
 		}
 		paths = append(paths, e.Name)
@@ -188,7 +202,7 @@ func LoadArtifactsAt(g *git.Repo, commit string) (map[string][]Artifact, error) 
 		return nil, err
 	}
 	for _, path := range paths {
-		parts := strings.Split(path, "/")
+		parts := strings.SplitN(path, "/", 3)
 		p, ok := lfs.ParsePointer([]byte(files[path]))
 		if !ok {
 			// A file that is not a pointer is not an artifact; the release

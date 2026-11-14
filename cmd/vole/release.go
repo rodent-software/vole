@@ -28,7 +28,7 @@ var releaseGroup = &group{
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag."}},
-		{Name: "attach", Synopsis: "release attach <tag> <file>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file over SSH and records it as `releases/<tag>/<name>` on the metadata branch. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
+		{Name: "attach", Synopsis: "release attach <tag> <file-or-directory>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
 	},
 	Notes: []string{
 		"A release is an annotated tag: its message is the release notes and its tree is\n" +

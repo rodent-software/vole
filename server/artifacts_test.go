@@ -103,6 +103,76 @@ func TestWorkflowArtifactsArePublished(t *testing.T) {
 	}
 }
 
+func nestedArtifactWorkflow() map[string]string {
+	return workflowFile(`version: 1
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - name: build a tree
+        run: |
+          mkdir -p dist/apt dist/yum/repodata
+          printf 'Package: vole\n' > dist/apt/Packages
+          printf '<repomd/>\n' > dist/yum/repodata/repomd.xml
+    artifacts:
+      - path: dist/*/*
+      - path: dist/*/*/*
+`)
+}
+
+// A run output can be a tree too; the path is what the run page shows and what
+// the download URL names, while the saved file keeps its base name.
+func TestWorkflowArtifactTreeIsPublished(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+
+	work := workRepo(t, nestedArtifactWorkflow())
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnce(t)
+
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+	arts, err := f.srv.Runs.Artifacts(done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 2 || arts[0].Name != "apt/Packages" || arts[1].Name != "yum/repodata/repomd.xml" {
+		t.Fatalf("published %+v, want the two nested paths", arts)
+	}
+
+	code, page := f.get("/" + f.repo + "/runs/" + done.ID)
+	if code != 200 {
+		t.Fatalf("run page = %d", code)
+	}
+	for _, want := range []string{"apt/Packages", "yum/repodata/repomd.xml"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("run page does not show %q:\n%s", want, page)
+		}
+	}
+
+	for path, want := range map[string]string{
+		"apt/Packages":            "Package: vole\n",
+		"yum/repodata/repomd.xml": "<repomd/>\n",
+	} {
+		url := f.http.URL + "/" + f.repo + "/runs/" + done.ID + "/artifacts/" + path
+		resp, err := http.Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || string(body) != want {
+			t.Fatalf("%s download = %d %q", path, resp.StatusCode, body)
+		}
+		if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, `filename="`+filepath.Base(path)+`"`) {
+			t.Fatalf("%s Content-Disposition = %q", path, cd)
+		}
+	}
+}
+
 // TestRunArtifactsSurviveTheSweep pins the reachability rule: nothing in git names
 // a build output, so the run queue is the only thing keeping it.
 func TestRunArtifactsSurviveTheSweep(t *testing.T) {

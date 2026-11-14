@@ -355,7 +355,7 @@ See [Change requests](change-requests.md).
 
 ```sh
 vole release create <tag> (-m <text> | -F <file|->)
-vole release attach <tag> <file>... [--remote <name>]
+vole release attach <tag> <file-or-directory>... [--remote <name>]
 ```
 
 A release is an annotated tag: its message is the release notes and its tree is
@@ -363,7 +363,7 @@ the source tarball, so both travel with any clone.
 
 `create` — Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag.
 
-`attach` — Uploads each file over SSH and records it as `releases/<tag>/<name>` on the metadata branch. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
+`attach` — Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
 
 | Option | Used by | Meaning |
 |---|---|---|

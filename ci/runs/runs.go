@@ -30,6 +30,8 @@ import (
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+
+	"rodent.software/vole/internal/artifactpath"
 )
 
 const (
@@ -82,7 +84,8 @@ type Service struct {
 
 // Artifact is one file a finished run published. The bytes live in the object
 // store; the record on the metadata branch names them with a pointer, and this
-// row mirrors the newest attempt so a download needs no tree walk.
+// row mirrors the newest attempt so a download needs no tree walk. Name is the
+// slash-separated path the run published, not necessarily a bare filename.
 type Artifact struct {
 	Name string `json:"name"`
 	OID  string `json:"oid"`
@@ -1693,26 +1696,11 @@ func (s *Store) AttemptLogs(id string) ([]LogRef, error) {
 	return out, rows.Err()
 }
 
-// ValidArtifactName rejects a name that is not one downloadable filename. It is the
-// same rule release artifacts use, kept here because a run artifact is named by a
-// runner rather than by a person: the name becomes a URL segment and a
-// Content-Disposition filename, so a slash or a control character is a bug in the
-// caller, not a format to support.
-func ValidArtifactName(name string) error {
-	switch {
-	case name == "":
-		return fmt.Errorf("an artifact needs a name")
-	case name == "." || name == "..":
-		return fmt.Errorf("%q is not a filename", name)
-	case strings.ContainsAny(name, "/\\"):
-		return fmt.Errorf("artifact name %q contains a path separator", name)
-	case len(name) > 200:
-		return fmt.Errorf("artifact name is %d bytes, limit 200", len(name))
-	case strings.ContainsAny(name, "\x00\n\r\t"):
-		return fmt.Errorf("artifact name %q contains a control character", name)
-	}
-	return nil
-}
+// ValidArtifactPath rejects a path the run cannot publish. It is the same rule
+// release attachments and the download routes use; a run artifact is named by a
+// runner rather than by a person, so a malformed path is a bug in the caller, not
+// a format to support.
+func ValidArtifactPath(path string) error { return artifactpath.Valid(path) }
 
 // RecordArtifacts attaches a run's published files. The row is written only while
 // this runner still holds the lease, so a runner that lost the job cannot attach

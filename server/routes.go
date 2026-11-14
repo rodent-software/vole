@@ -209,7 +209,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/releases/{tag...}", w.ReleaseView)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar", w.ReleaseTar)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
-	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{artifact}", w.ReleaseArtifact)
+	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{path...}", w.ReleaseArtifact)
 
 	// CI: the run list and one run with its log and artifacts. Cancel and rerun
 	// are the only writes.
@@ -220,7 +220,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/runs/{id}/cancel", w.CancelRun)
 	mux.HandleFunc("POST /{name}/runs/{id}/rerun", w.Rerun)
 	mux.HandleFunc("GET /{name}/runs/{id}/log", w.RunLog)
-	mux.HandleFunc("GET /{name}/runs/{id}/artifacts/{artifact}", w.RunArtifact)
+	mux.HandleFunc("GET /{name}/runs/{id}/artifacts/{path...}", w.RunArtifact)
 
 	// Locks and settings. Settings carries both the repository's own settings
 	// and, for an instance admin, the access rules.

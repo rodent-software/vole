@@ -235,7 +235,7 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 CREATE INDEX IF NOT EXISTS comments_parent ON comments(repo_id, kind, parent);
 
--- artifacts are the release pointers: releases/<tag>/<name> on the metadata
+-- artifacts are the release pointers: releases/<tag>/<path> on the metadata
 -- branch. The size is the pointer's, which is the artifact's real size, so a
 -- release page lists its files without reading the branch.
 CREATE TABLE IF NOT EXISTS artifacts (

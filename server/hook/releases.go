@@ -59,7 +59,7 @@ func releaseFindings(g *git.Repo, c change) []string {
 		case now != sha:
 			problems = append(problems, fmt.Sprintf(
 				"%s: a published artifact cannot be re-pointed at different bytes; "+
-					"attach the new file under a new name", path))
+					"attach the new file under a new path", path))
 		}
 	}
 	sort.Strings(problems)

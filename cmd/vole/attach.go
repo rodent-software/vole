@@ -14,7 +14,10 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"rodent.software/vole/client"
@@ -35,9 +38,12 @@ func cmdReleaseAttach(args []string) error {
 		return err
 	}
 	if len(f.rest) < 2 {
-		return usageErr{msg: "usage: vole release attach <tag> <file>... [--remote <name>]"}
+		return usageErr{msg: "usage: vole release attach <tag> <file-or-directory>... [--remote <name>]"}
 	}
 	tag, paths := f.rest[0], f.rest[1:]
+	if strings.Contains(tag, "/") {
+		return fmt.Errorf("release tag %q must not contain '/'; an artifact path after it would be ambiguous", tag)
+	}
 
 	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
 	if err != nil {
@@ -61,17 +67,14 @@ func cmdReleaseAttach(args []string) error {
 	if err != nil {
 		return err
 	}
-	arts := make([]metadata.Artifact, 0, len(paths))
-	seen := map[string]string{}
-	for _, p := range paths {
-		name := filepath.Base(p)
-		if err := metadata.ValidReleaseName(name); err != nil {
-			return err
-		}
-		if prev, dup := seen[name]; dup && prev != p {
-			return fmt.Errorf("two files would be attached as %q (%s and %s); rename one", name, prev, p)
-		}
-		seen[name] = p
+
+	// A file is attached under its base name, which is what every existing
+	// release does. A directory is attached as a tree relative to the directory
+	// named on the command line, so `attach v0.2.0 dist` keeps `apt/Packages` and
+	// `attach v0.2.0 dist/apt` publishes `Packages` at the release root.
+	files, err := collectAttachFiles(paths)
+	if err != nil {
+		return err
 	}
 
 	tx, err := client.DialTransfer(remoteURL, "upload")
@@ -80,14 +83,14 @@ func cmdReleaseAttach(args []string) error {
 	}
 	defer tx.Close()
 
-	for _, p := range paths {
-		name := filepath.Base(p)
-		pointer, err := tx.Upload(p)
+	arts := make([]metadata.Artifact, 0, len(files))
+	for _, file := range files {
+		pointer, err := tx.Upload(file.source)
 		if err != nil {
-			return fmt.Errorf("upload %s: %w", p, err)
+			return fmt.Errorf("upload %s: %w", file.source, err)
 		}
-		fmt.Printf("uploaded %s  %s  %s\n", name, format.Bytes(pointer.Size), format.OID(pointer.OID))
-		arts = append(arts, metadata.Artifact{Name: name, OID: pointer.OID, Size: pointer.Size})
+		fmt.Printf("uploaded %s  %s  %s\n", file.target, format.Bytes(pointer.Size), format.OID(pointer.OID))
+		arts = append(arts, metadata.Artifact{Name: file.target, OID: pointer.OID, Size: pointer.Size})
 	}
 
 	message := fmt.Sprintf("release: %s artifacts", tag)
@@ -100,4 +103,78 @@ func cmdReleaseAttach(args []string) error {
 	}
 	fmt.Printf("attached %d artifact(s) to %s on %s\n", len(arts), tag, metadata.Ref)
 	return nil
+}
+
+// attachFile is one source file and the path it is published under.
+type attachFile struct{ source, target string }
+
+// collectAttachFiles turns the command line into the exact set of paths a
+// release will hold. It reads the filesystem but uploads nothing, so a refusal
+// costs no bytes.
+func collectAttachFiles(paths []string) ([]attachFile, error) {
+	var files []attachFile
+	seen := map[string]string{}
+	add := func(source, target string) error {
+		if err := metadata.ValidArtifactPath(target); err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		if prev, dup := seen[target]; dup {
+			if prev == source {
+				return nil
+			}
+			return fmt.Errorf("two files would be attached as %q (%s and %s); rename one", target, prev, source)
+		}
+		seen[target] = source
+		files = append(files, attachFile{source: source, target: target})
+		return nil
+	}
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, fmt.Errorf("stat %s: %w", p, err)
+		}
+		if info.IsDir() {
+			root := filepath.Clean(p)
+			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.IsDir() {
+					if d.Name() == ".git" {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !d.Type().IsRegular() {
+					return fmt.Errorf("%s: only regular files can be attached", path)
+				}
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				return add(path, filepath.ToSlash(rel))
+			})
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s: not a regular file or directory", p)
+		}
+		if err := add(p, filepath.Base(p)); err != nil {
+			return nil, err
+		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("nothing to attach")
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].target < files[j].target })
+	for i := 1; i < len(files); i++ {
+		if strings.HasPrefix(files[i].target, files[i-1].target+"/") {
+			return nil, fmt.Errorf("attached paths %q and %q conflict: a path cannot be a file and a directory",
+				files[i-1].target, files[i].target)
+		}
+	}
+	return files, nil
 }
