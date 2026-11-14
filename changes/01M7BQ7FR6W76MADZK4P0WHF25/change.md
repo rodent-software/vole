@@ -1,6 +1,6 @@
 ---
 title: "Release artifacts as file trees"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4f8a3da8f7801735ab7ab719b3fda3f39cb7e070
@@ -8,6 +8,10 @@ head_ref: release-file-trees
 closes:
   - 01M7BPH6RRPK2934FCHVJPQNGY
 created: 2026-11-14T00:27:29Z
+merged_base: 6d574becea8dcf72139479270da7c417ec5330de
+merged_head: 4f8a3da8f7801735ab7ab719b3fda3f39cb7e070
+merged_by: keenan
+merged_at: 2026-11-14T16:41:02Z
 ---
 Implements #285.
 

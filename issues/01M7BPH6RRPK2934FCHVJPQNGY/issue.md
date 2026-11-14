@@ -1,6 +1,6 @@
 ---
 title: "Release artifacts as validated file trees"
-state: open
+state: closed
 author: keenan
 created: 2026-11-14T00:15:19Z
 assignees:
