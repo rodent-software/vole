@@ -7,8 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeWorkflowFile(t *testing.T, root, name, body string) {
@@ -447,8 +449,17 @@ jobs:
 	if !errors.As(err, &ec) || ec.ExitCode() != 1 {
 		t.Fatalf("error = %v, want exit status 1", err)
 	}
-	if !strings.Contains(stderr, "timed out after 300ms") {
-		t.Fatalf("output does not mention the job budget:\n%s", stderr)
+	// The step gets what is left of the job budget, not exactly the budget: CI
+	// load can consume a few milliseconds before the limit is computed. Checking
+	// the bound rather than the exact string keeps the assertion about the budget.
+	m := regexp.MustCompile(`step "wait" timed out after ([0-9.]+(?:ns|us|µs|ms|s|m|h))`).
+		FindStringSubmatch(stderr)
+	if m == nil {
+		t.Fatalf("output does not report the step timeout:\n%s", stderr)
+	}
+	limit, parseErr := time.ParseDuration(m[1])
+	if parseErr != nil || limit <= 0 || limit > 300*time.Millisecond {
+		t.Fatalf("step timeout = %q, want the job's remaining 300ms budget:\n%s", m[1], stderr)
 	}
 }
 
