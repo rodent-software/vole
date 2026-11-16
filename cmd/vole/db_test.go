@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +36,19 @@ func TestDBBackupWritesEveryAuthoritativeDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(out, "runs.db")); err == nil {
 		t.Fatal("a run queue that was never created was copied anyway")
+	}
+}
+
+// TestAccountBackupPointsAtDBBackup pins the one redirect: the old spelling is
+// not a hidden alias, and the hint has to come from the check that rejects it,
+// not a dispatch case that can never be reached.
+func TestAccountBackupPointsAtDBBackup(t *testing.T) {
+	err := cmdAccount([]string{"backup", "/tmp/unused.db"})
+	if err == nil {
+		t.Fatal("account backup was accepted")
+	}
+	if !strings.Contains(err.Error(), "vole admin db backup") {
+		t.Fatalf("account backup error = %v, want the new command", err)
 	}
 }
 

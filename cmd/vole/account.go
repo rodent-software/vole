@@ -109,6 +109,13 @@ func cmdAccount(args []string) error {
 		return nil
 	}
 	if !hasSubcommand("admin account", sub) {
+		// Backing up moved to `db` when release channels joined the instance
+		// database. A runbook written against the old spelling is the likeliest
+		// caller during the upgrade that moved the file, so it gets the new name
+		// instead of "unknown subcommand" and a page of help.
+		if sub == "backup" {
+			return usageErr{msg: "account backup is now `vole admin db backup <dir>`"}
+		}
 		fmt.Fprint(os.Stderr, renderHelpText(accountGroup))
 		return usagef("unknown account subcommand %q", sub)
 	}
@@ -356,11 +363,6 @@ func cmdAccount(args []string) error {
 			fmt.Println("revoked instance admin from " + a.Name)
 		}
 		return nil
-
-	case "backup":
-		// Moved, not removed: an operator with the old spelling in a runbook gets
-		// told where the command went, and db backup covers more than accounts.
-		return usageErr{msg: "account backup is now `vole admin db backup <dir>`"}
 
 	case "show":
 		if len(f.rest) != 1 {
