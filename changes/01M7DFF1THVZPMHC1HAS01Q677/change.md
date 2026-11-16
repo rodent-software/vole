@@ -1,6 +1,6 @@
 ---
 title: "Named release channels with a generic file route"
-state: open
+state: merged
 author: keenan
 base: main
 head: 262e516e838cfc4b16b5d00fd98d5e4ef135aa85
@@ -8,6 +8,10 @@ head_ref: release-channels
 closes:
   - 01M7BPHANWMSW5HK2GT0PY74QZ
 created: 2026-11-14T16:50:17Z
+merged_base: 4f8a3da8f7801735ab7ab719b3fda3f39cb7e070
+merged_head: 262e516e838cfc4b16b5d00fd98d5e4ef135aa85
+merged_by: keenan
+merged_at: 2026-11-16T16:51:47Z
 ---
 Implements #286. Builds on the file-tree storage from #285.
 

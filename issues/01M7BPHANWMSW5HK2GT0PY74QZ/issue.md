@@ -1,6 +1,6 @@
 ---
 title: "Named release channels with a generic file route"
-state: open
+state: closed
 author: keenan
 created: 2026-11-14T00:15:23Z
 assignees:
