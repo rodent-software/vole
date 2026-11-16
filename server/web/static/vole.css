@@ -1617,10 +1617,22 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .side-meta {
   display: flex;
   gap: 8px;
+  min-width: 0;
   font-size: calc(12.1px * var(--font-scale));
   color: var(--fg-faint);
   white-space: nowrap;
 }
+/* A branch or workflow name gives way before the times do: it is the one part of
+   the row that can be arbitrarily long, so it takes an ellipsis and keeps the
+   whole value in its title. */
+.side-ellipsis {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-time { flex: 0 0 auto; white-space: nowrap; }
 .side-run-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .side-run-top .status { flex: 0 0 auto; }
 
@@ -1707,59 +1719,29 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .run-summary .status-note { margin: 0; }
 .run-summary code { font-size: calc(11.55px * var(--font-scale)); overflow-wrap: anywhere; }
 
-/* Step logs are loaded on demand. The details element is the trigger; the pre is
-   the target, and htmx uses textContent so a log can never become markup. */
-.run-log {
-  margin: 4px 0;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.run-log > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  color: var(--fg-muted);
-  font-size: calc(13.2px * var(--font-scale));
-  cursor: pointer;
-  list-style: none;
-}
-.run-log > summary::-webkit-details-marker { display: none; }
-.run-log > summary:hover { color: var(--fg); background: var(--bg-hover); }
-.run-log > summary .icon { width: 12px; height: 12px; color: var(--fg-faint); }
-.run-log[open] > summary {
-  color: var(--fg);
-  border-bottom: 1px solid var(--border);
-}
+/* A run's log is one pre. While the attempt runs, app.js tails the selected
+   step's byte range; once it is recorded, the step tabs swap the same pre with
+   htmx, so a log can never become markup. */
 .run-log-card {
   padding: 0;
   overflow: hidden;
 }
-.run-log-card > .run-log {
-  margin: 0;
-  border: 0;
+.run-log-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
-  border-radius: 0;
 }
-.run-log-card > .run-log:last-child { border-bottom: 0; }
-.run-log-title { flex: 1; color: var(--fg); font-weight: 500; }
-.run-log-meta {
-  margin-left: auto;
-  color: var(--fg-faint);
-  font-size: calc(12.1px * var(--font-scale));
-  font-variant-numeric: tabular-nums;
-}
+.run-log-step { font-family: inherit; cursor: pointer; }
+.run-log-step-name { color: var(--fg); }
+.run-log-step .run-step-meta { margin-left: 2px; }
+.run-log-step.is-empty { cursor: default; opacity: 0.65; }
+.run-log-step.is-empty:hover { color: var(--fg-muted); border-color: var(--border-strong); }
 .run-step-num {
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
   min-width: 2.5ch;
-}
-.run-step-name {
-  flex: 1;
-  color: var(--fg);
-  overflow-wrap: anywhere;
 }
 .run-step-meta {
   margin-left: 8px;
@@ -1767,12 +1749,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   font-size: calc(12.1px * var(--font-scale));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.run-log-empty {
-  margin: 0;
-  padding: 10px 12px;
-  color: var(--fg-muted);
-  font-size: calc(13.2px * var(--font-scale));
 }
 .run-log-text {
   margin: 0;

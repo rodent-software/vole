@@ -3147,14 +3147,14 @@ jobs:
 		t.Fatalf("range request = %d, Content-Range %q", resp.StatusCode, resp.Header.Get("Content-Range"))
 	}
 	// Attribution is the boundary's, and the page says who it accepted the result from.
-	// A finished run shows each step once; the whole log is a download, not a second
-	// copy of every step's output in an accordion above them.
+	// A finished run shows the step tabs and one log pane; the whole log is a
+	// download, not a second copy of every step's output.
 	if _, page := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "reported by") ||
 		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") ||
 		!strings.Contains(page, "Download full log") || !strings.Contains(page, "download=1") {
 		t.Fatalf("the run page does not show the result, the step log, or the full-log download:\n%s", page)
-	} else if strings.Contains(page, "data-log-stream") {
-		t.Fatalf("the finished run page still shows the full live log viewer:\n%s", page)
+	} else if strings.Contains(page, "data-live-step-log") {
+		t.Fatalf("the finished run page still shows the live step viewer:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
@@ -3204,9 +3204,22 @@ jobs:
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if _, page := f.get("/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-log-stream") ||
-		!strings.Contains(page, "Job output") || !strings.Contains(page, "slow") {
-		t.Fatalf("the running run page does not show the live log viewer or step accordion:\n%s", page)
+	if _, page := f.get("/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-live-step-log") ||
+		!strings.Contains(page, "run-live-steps") || !strings.Contains(page, "slow") {
+		t.Fatalf("the running run page does not show the live step viewer:\n%s", page)
+	}
+	if _, steps := f.get("/" + f.repo + "/runs/" + run.ID + "/steps"); !strings.Contains(steps, `data-step-status="running"`) ||
+		!strings.Contains(steps, `hx-trigger="every 2s"`) {
+		t.Fatalf("the live step fragment does not show the running step:\n%s", steps)
+	}
+	// The selected step is its own byte range, not the whole attempt log.
+	if _, stepLog := f.get("/" + f.repo + "/runs/" + run.ID + "/log?attempt=1&step=1"); !strings.Contains(stepLog, "first line") {
+		t.Fatalf("the running step log = %q", stepLog)
+	}
+	// A tail request is clamped to the step's range, so the live viewer starts at
+	// the step even if its own offset is still zero.
+	if _, stepTail := f.get("/" + f.repo + "/runs/" + run.ID + "/log?attempt=1&step=1&after=0"); !strings.Contains(stepTail, "first line") {
+		t.Fatalf("the running step tail = %q", stepTail)
 	}
 	// The live viewer polls; a running attempt must not claim the log is final.
 	resp, err := http.Get(f.http.URL + "/" + f.repo + "/runs/" + run.ID + "/log?after=0")
@@ -3236,6 +3249,21 @@ jobs:
 		t.Fatalf("a finished attempt's log is not marked final")
 	}
 	resp.Body.Close()
+	resp, err = http.Get(f.http.URL + "/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&step=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final := resp.Header.Get("X-Step-Final"); final != "1" {
+		t.Fatalf("a finished step is not marked final")
+	}
+	resp.Body.Close()
+
+	// Once the attempt is recorded the live rows are gone and the fragment stops
+	// polling; the page is a finished run from here.
+	if _, steps := f.get("/" + f.repo + "/runs/" + done.ID + "/steps"); !strings.Contains(steps, `data-step-status="success"`) ||
+		strings.Contains(steps, `hx-trigger="every 2s"`) {
+		t.Fatalf("the finished step fragment still looks live:\n%s", steps)
+	}
 }
 
 // A workflow can name a definition under .vole/images. The queue pins the

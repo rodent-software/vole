@@ -26,7 +26,8 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	data := map[string]any{
 		"Page": Page{RepoName: "demo"},
-		"Name": "demo", "State": "", "Total": 148, "Success": 148,
+		"Name": "demo", "State": "", "Total": 148,
+		"Queued": 3, "Running": 2, "Success": 140, "Failed": 2, "Error": 1, "Canceled": 0,
 		"CanAdmin": false, "CloneURL": "https://example.test/demo.git", "SSHURL": "ssh://git@example.test/demo.git", "Site": "",
 		"Runs": []*runs.Run{
 			{ID: "first", Job: "build", JobName: "Build", Workflow: "ci.yaml", WorkflowName: "Verify", Branch: "main", SHA: "1111111111", Trigger: "push", TriggerAction: "pushed", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second), HasLog: true},
@@ -56,6 +57,20 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	for _, want := range []string{"pushed to main", "opened change", "Verify"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the runs list does not show what started the run (%q):\n%s", want, body)
+		}
+	}
+	for _, want := range []string{
+		"Workflow runs for this repository",
+		`All <span class="chip-count">148</span>`,
+		`Queued <span class="chip-count">3</span>`,
+		`Running <span class="chip-count">2</span>`,
+		`Succeeded <span class="chip-count">140</span>`,
+		`Failed <span class="chip-count">2</span>`,
+		`Canceled <span class="chip-count">0</span>`,
+		`Could not run <span class="chip-count">1</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the runs page does not show %q:\n%s", want, body)
 		}
 	}
 	if strings.Contains(body, `verify</a> <span class="muted">verify</span>`) {
@@ -135,6 +150,227 @@ func TestARunThatNeverStartedSaysWhy(t *testing.T) {
 	}
 	if strings.Contains(body, `class="status failed"`) {
 		t.Fatal("a run that never started is drawn as a failed run")
+	}
+}
+
+// The timing line says what each time is. A duration beside an age with no words
+// between them reads as two unexplained numbers, and only a waiting or running
+// duration should carry the live clock that app.js advances.
+
+// The run page's own summary should keep moving too: a queued or running job is
+// exactly the case where a reader is watching the clock. A finished duration is
+// fixed, so it should not carry a live marker.
+func TestRunPageLetsLiveTimersTick(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	render := func(t *testing.T, run *runs.Run) string {
+		t.Helper()
+		page := map[string]any{
+			"Page": Page{RepoName: "demo"}, "Name": "demo",
+			"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+			"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+			"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+			"Steps": []runStepView{}, "Logs": []runs.LogRef{{Attempt: 1, Size: 1}},
+			"LogAttempt": 1, "HasLog": true, "Live": run.Status == runs.StatusRunning,
+		}
+		var out strings.Builder
+		if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+			t.Fatalf("run template: %v", err)
+		}
+		return out.String()
+	}
+
+	created := now.Add(-2 * time.Hour)
+	started := now.Add(-3 * time.Minute)
+	finished := now.Add(-time.Minute)
+
+	t.Run("queued", func(t *testing.T) {
+		body := render(t, &runs.Run{
+			ID: "queued", Repo: "demo", Job: "verify", JobName: "verify",
+			Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+			Status: runs.StatusQueued, Attempts: 1, Created: now.Add(-5 * time.Minute),
+		})
+		if !strings.Contains(body, fmt.Sprintf(`data-clock-from="%d"`, now.Add(-5*time.Minute).Unix())) {
+			t.Fatalf("the queued run page does not carry a live clock:\n%s", body)
+		}
+	})
+
+	t.Run("running", func(t *testing.T) {
+		body := render(t, &runs.Run{
+			ID: "running", Repo: "demo", Job: "verify", JobName: "verify",
+			Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+			Status: runs.StatusRunning, Attempts: 1, Created: created, Started: started,
+		})
+		if !strings.Contains(body, fmt.Sprintf(`data-clock-from="%d"`, started.Unix())) {
+			t.Fatalf("the running run page does not carry a live duration:\n%s", body)
+		}
+		if strings.Contains(body, fmt.Sprintf(`data-clock-from="%d"`, created.Unix())) {
+			t.Fatalf("the finished queue wait is still drawn as live:\n%s", body)
+		}
+		if !strings.Contains(body, "running now") {
+			t.Fatalf("the running run page does not say it is running:\n%s", body)
+		}
+	})
+
+	t.Run("finished", func(t *testing.T) {
+		body := render(t, &runs.Run{
+			ID: "finished", Repo: "demo", Job: "verify", JobName: "verify",
+			Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+			Status: runs.StatusSuccess, Attempts: 1, Created: created, Started: started, Finished: finished,
+		})
+		if strings.Contains(body, "data-clock-from") {
+			t.Fatalf("a finished run still carries a live clock:\n%s", body)
+		}
+		if !strings.Contains(body, fmt.Sprintf(`data-since="%d"`, finished.Unix())) {
+			t.Fatalf("the finished age does not carry a live marker:\n%s", body)
+		}
+	})
+}
+
+// A finished run reads as one output pane. The steps are a selector for that
+// pane, not a stack of collapsible logs, and the pane opens on the failure when
+// there is one.
+func TestFinishedRunUsesOneLogPaneWithStepTabs(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	steps := []runStepView{
+		{Number: 1, Name: "format", Status: "success", Label: "ok", Duration: time.Second, LogURL: "/demo/runs/r/log?attempt=1&step=1"},
+		{Number: 2, Name: "test", Status: "failed", Label: "exit 1", Duration: 2 * time.Second, LogURL: "/demo/runs/r/log?attempt=1&step=2"},
+		{Number: 3, Name: "deploy", Status: "canceled", Label: "not run"},
+	}
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusFailed, Attempts: 1, Created: now, Started: now, Finished: now.Add(3 * time.Second),
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo",
+		"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+		"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": steps, "DefaultLogURL": steps[1].LogURL,
+		"Logs":       []runs.LogRef{{Attempt: 1, Size: 96}},
+		"LogAttempt": 1, "HasLog": true, "Live": false,
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		"run-log-steps",
+		`hx-target="#run-log-text"`,
+		`id="run-log-text"`,
+		fmt.Sprintf(`hx-get="%s"`, strings.ReplaceAll(steps[1].LogURL, "&", "&amp;")),
+		`hx-trigger="load once"`,
+		`class="chip run-log-step active"`,
+		"test",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the finished run log pane does not contain %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `hx-trigger="toggle once"`) {
+		t.Errorf("the finished run still puts logs in collapsible steps:\n%s", body)
+	}
+}
+
+// A live step is a tab before the attempt has a finished record. The tab carries
+// the running step's range and a clock, while the pending step stays disabled.
+func TestLiveStepTabsCarryTheRunningStep(t *testing.T) {
+	w := newTestWeb(t)
+	started := time.Now().UTC().Add(-2 * time.Second)
+	steps := []runStepView{
+		{Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
+			Duration: 2 * time.Second, Started: started, LogOffset: 10,
+			LogURL: "/demo/runs/r/log?attempt=1&step=1"},
+		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
+	}
+	view := map[string]any{
+		"Name": "demo", "Run": &runs.Run{ID: "r"}, "Live": true, "Poll": true,
+		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run_step_tabs", view); err != nil {
+		t.Fatalf("run_step_tabs template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		`id="run-live-steps"`,
+		`hx-trigger="every 2s"`,
+		`data-step-status="running"`,
+		`data-log-offset="10"`,
+		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
+		`class="chip run-log-step active"`,
+		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
+		"test",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the live step tabs do not contain %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `hx-target="#run-log-text"`) {
+		t.Errorf("a live step tab navigates the pane itself instead of letting app.js stream it:\n%s", body)
+	}
+}
+
+func TestRunTimesLabelEachTime(t *testing.T) {
+	w := newTestWeb(t)
+	now := time.Now().UTC()
+	created := now.Add(-2 * time.Hour)
+	started := now.Add(-3 * time.Minute)
+	finished := now.Add(-time.Minute)
+
+	cases := []struct {
+		name    string
+		run     runs.Run
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "queued",
+			run:     runs.Run{Created: now.Add(-5 * time.Minute)},
+			want:    []string{"waiting", fmt.Sprintf(`data-clock-from="%d"`, now.Add(-5*time.Minute).Unix())},
+			notWant: []string{"data-since"},
+		},
+		{
+			name: "running",
+			run:  runs.Run{Created: created, Started: started},
+			want: []string{"running", "queued", fmt.Sprintf(`data-clock-from="%d"`, started.Unix()), fmt.Sprintf(`data-since="%d"`, created.Unix())},
+		},
+		{
+			name:    "finished",
+			run:     runs.Run{Created: created, Started: started, Finished: finished},
+			want:    []string{"took", "queued", fmt.Sprintf(`data-since="%d"`, created.Unix())},
+			notWant: []string{"data-clock-from"},
+		},
+		{
+			name:    "canceled while queued",
+			run:     runs.Run{Created: created, Finished: finished},
+			want:    []string{"waited", "queued", fmt.Sprintf(`data-since="%d"`, created.Unix())},
+			notWant: []string{"data-clock-from"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			if err := w.Tmpl.ExecuteTemplate(&out, "run_times", &tc.run); err != nil {
+				t.Fatalf("run_times template: %v", err)
+			}
+			body := out.String()
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("the timing line does not contain %q:\n%s", want, body)
+				}
+			}
+			for _, notWant := range tc.notWant {
+				if strings.Contains(body, notWant) {
+					t.Errorf("the timing line contains %q:\n%s", notWant, body)
+				}
+			}
+		})
 	}
 }
 

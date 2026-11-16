@@ -58,6 +58,55 @@ func TestAHeartbeatCarriesTheStopRequest(t *testing.T) {
 	}
 }
 
+// A running runner reports step boundaries on the same channel as its log. The
+// event is checked against the pinned workflow and the lease, so a page can render
+// a live step without trusting a name the job never asked for.
+func TestStepEventsAreScopedToTheRunAndLease(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.runner(t, h.keyPath)
+	run, job := h.leaseRun(t, c, "build")
+
+	started := time.Now().UTC()
+	ev := runs.StepEvent{
+		Attempt: job.Attempt, Number: 1, Name: job.Steps[0].Name,
+		Status: runs.StatusRunning, Started: started,
+	}
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &ev}); !rep.OK {
+		t.Fatalf("step start was refused: %+v", rep)
+	}
+	live, err := h.runs.LiveSteps(run.ID, run.Attempts)
+	if err != nil || len(live) != 1 || live[0].Status != runs.StatusRunning ||
+		live[0].Name != job.Steps[0].Name {
+		t.Fatalf("live steps = %+v, %v", live, err)
+	}
+
+	// A name the workflow never pinned is not a step this run may report.
+	bad := ev
+	bad.Name = "not-the-step"
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &bad}); rep.Error == "" {
+		t.Fatal("a step event with a made-up name was accepted")
+	}
+	// Nor is a status outside the live vocabulary.
+	bad = ev
+	bad.Status = "finished"
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &bad}); rep.Error == "" {
+		t.Fatal("a step event with an unknown status was accepted")
+	}
+
+	ev.Status = runs.StatusSuccess
+	ev.Finished = started.Add(2 * time.Second)
+	ev.LogSize = 12
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &ev}); !rep.OK {
+		t.Fatalf("step finish was refused: %+v", rep)
+	}
+	live, err = h.runs.LiveSteps(run.ID, run.Attempts)
+	if err != nil || len(live) != 1 || live[0].Status != runs.StatusSuccess ||
+		live[0].LogSize != 12 {
+		t.Fatalf("finished live step = %+v, %v", live, err)
+	}
+}
+
 // The CLI cancel asks the instance, not a clone: the queue and the access rules are
 // both server-side. It is the same action the browser offers, over the key the
 // account pushes with, and it writes the same audit record.

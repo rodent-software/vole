@@ -97,29 +97,96 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	size := info.Size()
 
-	offset, length := int64(0), size
-	if after >= 0 {
-		if after > size {
-			after = size
-		}
-		offset, length = after, size-after
-		rw.Header().Set("Cache-Control", "no-store")
-	} else if v := r.URL.Query().Get("step"); v != "" {
+	stepNumber := 0
+	if v := r.URL.Query().Get("step"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			w.notFound(rw, r)
 			return
 		}
-		if rec == nil || n > len(rec.Steps) {
-			w.notFound(rw, r)
-			return
+		stepNumber = n
+	}
+	// A step is a byte range in the attempt's log. While the run is live the
+	// range comes from the runner's step events rather than the finish record, so
+	// the running step can be tailed and a finished step is already stable.
+	var stepStart, stepEnd int64
+	stepFinal := false
+	if stepNumber > 0 {
+		if rec != nil {
+			if stepNumber > len(rec.Steps) {
+				w.notFound(rw, r)
+				return
+			}
+			step := rec.Steps[stepNumber-1]
+			if step.LogSize <= 0 || step.LogOffset < 0 || step.LogOffset+step.LogSize > size {
+				w.notFound(rw, r)
+				return
+			}
+			stepStart, stepEnd = step.LogOffset, step.LogOffset+step.LogSize
+			stepFinal = true
+		} else {
+			live, liveErr := w.Runs.LiveSteps(run.ID, attempt)
+			if liveErr != nil {
+				w.Logger("run log %s: live steps: %v", run.ID, liveErr)
+			}
+			found := false
+			for _, ev := range live {
+				if ev.Number != stepNumber {
+					continue
+				}
+				if ev.LogOffset < 0 || ev.LogOffset > size {
+					w.notFound(rw, r)
+					return
+				}
+				stepStart = ev.LogOffset
+				if ev.Status == runs.StatusRunning && ev.Finished.IsZero() {
+					stepEnd = size
+				} else {
+					// The step has ended, but the streamer may not have sent its last
+					// bytes yet. Keep polling until the file reaches the range the
+					// event names rather than stopping at a short read.
+					expected := ev.LogOffset + ev.LogSize
+					stepEnd = expected
+					stepFinal = size >= expected
+				}
+				if stepEnd > size {
+					stepEnd = size
+				}
+				if stepEnd < stepStart {
+					stepEnd = stepStart
+				}
+				found = true
+				break
+			}
+			if !found {
+				w.notFound(rw, r)
+				return
+			}
 		}
-		step := rec.Steps[n-1]
-		if step.LogSize <= 0 || step.LogOffset < 0 || step.LogOffset+step.LogSize > size {
-			w.notFound(rw, r)
-			return
+	}
+
+	offset, length := int64(0), size
+	switch {
+	case stepNumber > 0 && after >= 0:
+		if after < stepStart {
+			after = stepStart
 		}
-		offset, length = step.LogOffset, step.LogSize
+		if after > stepEnd {
+			after = stepEnd
+		}
+		offset, length = after, stepEnd-after
+		rw.Header().Set("Cache-Control", "no-store")
+	case after >= 0:
+		if after > size {
+			after = size
+		}
+		offset, length = after, size-after
+		rw.Header().Set("Cache-Control", "no-store")
+	case stepNumber > 0:
+		offset, length = stepStart, stepEnd-stepStart
+	}
+	if stepFinal {
+		rw.Header().Set("X-Step-Final", "1")
 	}
 	if final {
 		rw.Header().Set("X-Log-Final", "1")
@@ -137,15 +204,18 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 // that actually ran; the definitions pinned on the run fill in the ones that did not,
 // so a failed build still shows the rest of the plan.
 type runStepView struct {
-	Number   int
-	Name     string
-	Status   string
-	Label    string
-	Duration time.Duration
-	LogURL   string
+	Number    int
+	Name      string
+	Status    string
+	Label     string
+	Duration  time.Duration
+	Started   time.Time
+	Finished  time.Time
+	LogOffset int64
+	LogURL    string
 }
 
-func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
+func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo string) []runStepView {
 	var out []runStepView
 	if rec != nil {
 		for i := range rec.Steps {
@@ -163,6 +233,7 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 			v := runStepView{
 				Number: i + 1, Name: step.Name, Status: status,
 				Label: label, Duration: step.Duration(),
+				Started: step.Started, Finished: step.Finished, LogOffset: step.LogOffset,
 			}
 			if step.LogSize > 0 {
 				v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&step=%d",
@@ -181,24 +252,80 @@ func runSteps(run *runs.Run, rec *runs.Record, repo string) []runStepView {
 		}
 		return out
 	}
+	liveByNumber := make(map[int]runs.StepEvent, len(live))
+	for _, ev := range live {
+		liveByNumber[ev.Number] = ev
+	}
 	for i := range run.Steps {
+		v := runStepView{Number: i + 1, Name: run.Steps[i].Name}
+		if ev, ok := liveByNumber[i+1]; ok {
+			v.Status = ev.Status
+			v.Started, v.Finished = ev.Started, ev.Finished
+			v.Duration = ev.Duration()
+			v.LogOffset = ev.LogOffset
+			switch ev.Status {
+			case runs.StatusRunning:
+				v.Label = "running"
+			case runs.StatusSuccess:
+				v.Label = "ok"
+			case runs.StatusFailed:
+				v.Label = fmt.Sprintf("exit %d", ev.Exit)
+			case runs.StatusCanceled:
+				v.Label = "stopped"
+			default:
+				v.Label = ev.Status
+			}
+			v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&step=%d",
+				repo, run.ID, run.Attempts, i+1)
+			out = append(out, v)
+			continue
+		}
 		status, label := "canceled", "not reported"
 		switch run.Status {
 		case runs.StatusQueued:
 			status, label = "queued", "queued"
 		case runs.StatusRunning:
-			// The runner does not report step boundaries until the attempt's record,
-			// so the page cannot name the step that is running. The job output is the
-			// live signal; the steps become exact when the attempt finishes.
 			status, label = "pending", "waiting"
 		case runs.StatusCanceled:
 			status, label = "canceled", "not run"
 		}
-		out = append(out, runStepView{
-			Number: i + 1, Name: run.Steps[i].Name, Status: status, Label: label,
-		})
+		v.Status, v.Label = status, label
+		out = append(out, v)
 	}
 	return out
+}
+
+// defaultStepLogURL picks the pane a reader should land on: the running step
+// while a job is live, the first failure once it is done, otherwise the first
+// step that captured output. A record with no ranges falls back to the attempt's
+// full log, which is then the only output there is.
+func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, allowFull bool) string {
+	var running, failed, first string
+	for _, step := range steps {
+		if step.LogURL == "" {
+			continue
+		}
+		if first == "" {
+			first = step.LogURL
+		}
+		if running == "" && step.Status == runs.StatusRunning {
+			running = step.LogURL
+		}
+		if failed == "" && step.Status == "failed" {
+			failed = step.LogURL
+		}
+	}
+	switch {
+	case running != "":
+		return running
+	case failed != "":
+		return failed
+	case first != "":
+		return first
+	case allowFull && attempt > 0:
+		return fmt.Sprintf("/%s/runs/%s/log?attempt=%d", repo, runID, attempt)
+	}
+	return ""
 }
 
 // RunPage shows one run: what it ran, how it ended, its log and the files it
@@ -249,6 +376,14 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		// are history, reachable through its log link, not the current step list.
 		rec = nil
 	}
+	var live []runs.StepEvent
+	if run.Status == runs.StatusRunning {
+		if list, liveErr := w.Runs.LiveSteps(run.ID, run.Attempts); liveErr != nil {
+			w.Logger("run page %s: live steps: %v", run.ID, liveErr)
+		} else {
+			live = list
+		}
+	}
 	// Whether this result counts as a check, by the same rule the gate applies. The
 	// page is where somebody asks why a green run is not gating a branch, so the
 	// answer belongs here rather than only in a refusal at push time.
@@ -289,42 +424,98 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	if len(logs) > 0 && run.Status != runs.StatusRunning {
 		logAttempt = logs[len(logs)-1].Attempt
 	}
+	steps := runSteps(run, rec, live, m.Name)
+	defaultLogURL := defaultStepLogURL(steps, m.Name, run.ID, logAttempt, run.Status != runs.StatusRunning)
 	w.render(rw, "run", struct {
 		Page
-		Name        string
-		Run         *runs.Run
-		Steps       []runStepView
-		Duration    time.Duration
-		Wait        time.Duration
-		Artifacts   []runs.Artifact
-		Logs        []runs.LogRef
-		HasLog      bool
-		Live        bool
-		LogAttempt  int
-		Attestation *runs.Attestation
-		Signer      string
-		Counts      bool
-		CountsWhy   string
-		CanCancel   bool
-		CanRerun    bool
+		Name          string
+		Run           *runs.Run
+		Steps         []runStepView
+		DefaultLogURL string
+		Duration      time.Duration
+		Wait          time.Duration
+		Artifacts     []runs.Artifact
+		Logs          []runs.LogRef
+		HasLog        bool
+		Live          bool
+		Poll          bool
+		LogAttempt    int
+		Attestation   *runs.Attestation
+		Signer        string
+		Counts        bool
+		CountsWhy     string
+		CanCancel     bool
+		CanRerun      bool
 	}{
-		Page:        w.page(r, m.Name+" · run "+run.JobTitle()),
-		Name:        m.Name,
-		Run:         run,
-		Steps:       runSteps(run, rec, m.Name),
-		Duration:    took,
-		Wait:        run.Wait(),
-		Artifacts:   arts,
-		Logs:        logs,
-		HasLog:      len(logs) > 0 || run.Status == runs.StatusRunning,
-		Live:        run.Status == runs.StatusRunning,
-		LogAttempt:  logAttempt,
-		Attestation: att,
-		Signer:      signer,
-		Counts:      counts,
-		CountsWhy:   countsWhy,
-		CanCancel:   canManage && (run.Status == runs.StatusQueued || (run.Status == runs.StatusRunning && !run.CancelRequested)),
-		CanRerun:    canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
+		Page:          w.page(r, m.Name+" · run "+run.JobTitle()),
+		Name:          m.Name,
+		Run:           run,
+		Steps:         steps,
+		DefaultLogURL: defaultLogURL,
+		Duration:      took,
+		Wait:          run.Wait(),
+		Artifacts:     arts,
+		Logs:          logs,
+		HasLog:        len(logs) > 0 || run.Status == runs.StatusRunning,
+		Live:          run.Status == runs.StatusRunning,
+		Poll:          run.Status == runs.StatusRunning,
+		LogAttempt:    logAttempt,
+		Attestation:   att,
+		Signer:        signer,
+		Counts:        counts,
+		CountsWhy:     countsWhy,
+		CanCancel:     canManage && (run.Status == runs.StatusQueued || (run.Status == runs.StatusRunning && !run.CancelRequested)),
+		CanRerun:      canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
+	}, 0)
+}
+
+// RunLiveSteps refreshes the step tabs while an attempt is running. It is a
+// fragment rather than a page: the log pane and the rest of the run do not need
+// to be replaced just because a step started or ended.
+func (w *Web) RunLiveSteps(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	run, err := w.Runs.Get(r.PathValue("id"))
+	if err != nil || run == nil || run.Repo != m.Name {
+		w.notFound(rw, r)
+		return
+	}
+	rec, recErr := w.Runs.NewestAttempt(run.ID)
+	if recErr != nil {
+		w.Logger("run steps %s: record: %v", run.ID, recErr)
+	}
+	if rec != nil && rec.Attempt != run.Attempts {
+		rec = nil
+	}
+	var live []runs.StepEvent
+	if run.Status == runs.StatusRunning {
+		if list, liveErr := w.Runs.LiveSteps(run.ID, run.Attempts); liveErr != nil {
+			w.Logger("run steps %s: live steps: %v", run.ID, liveErr)
+		} else {
+			live = list
+		}
+	}
+	steps := runSteps(run, rec, live, m.Name)
+	w.render(rw, "run_step_tabs", struct {
+		Name          string
+		Run           *runs.Run
+		Steps         []runStepView
+		DefaultLogURL string
+		Live          bool
+		Poll          bool
+	}{
+		Name:          m.Name,
+		Run:           run,
+		Steps:         steps,
+		DefaultLogURL: defaultStepLogURL(steps, m.Name, run.ID, run.Attempts, run.Status != runs.StatusRunning),
+		Live:          true,
+		Poll:          run.Status == runs.StatusRunning,
 	}, 0)
 }
 
@@ -419,22 +610,23 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.render(rw, "runs", struct {
 		Page
-		Name    string
-		Runs    []*runs.Run
-		State   string
-		Success int
-		Failed  int
-		Error   int
-		Running int
-		Queued  int
-		Total   int
-		Pager   pager
+		Name     string
+		Runs     []*runs.Run
+		State    string
+		Success  int
+		Failed   int
+		Error    int
+		Running  int
+		Queued   int
+		Canceled int
+		Total    int
+		Pager    pager
 	}{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
 		Success: counts[runs.StatusSuccess], Failed: counts[runs.StatusFailed],
 		Error:   counts[runs.StatusError],
 		Running: counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
-		Total: total, Pager: pg,
+		Canceled: counts[runs.StatusCanceled], Total: total, Pager: pg,
 	}, 0)
 }
 

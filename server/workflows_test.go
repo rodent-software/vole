@@ -80,7 +80,7 @@ jobs:
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserGet(t, "/"+f.repo+"/runs/01M5R8XR12EZ5WYJDM0F1928D1", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Cancel queued run") || strings.Contains(body, ">Rerun<") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "Cancel run") || strings.Contains(body, ">Rerun<") {
 		t.Fatalf("queued run actions = %d:\n%s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, "db") || !strings.Contains(body, "postgres:17") {
@@ -157,7 +157,7 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserGet(t, "/"+f.repo+"/runs/"+id, cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Stop running run") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "Stop run") {
 		t.Fatalf("running run page = %d:\n%s", resp.StatusCode, body)
 	}
 
@@ -177,7 +177,7 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 	// The page says the stop is on its way, and does not offer the button again.
 	resp, body = f.browserGet(t, "/"+f.repo+"/runs/"+id, cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "Stopping") ||
-		!strings.Contains(body, f.ownerID) || strings.Contains(body, "Stop running run") {
+		!strings.Contains(body, f.ownerID) || strings.Contains(body, "Stop run") {
 		t.Fatalf("page while stopping = %d:\n%s", resp.StatusCode, body)
 	}
 

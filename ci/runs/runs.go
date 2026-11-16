@@ -496,6 +496,24 @@ CREATE TABLE IF NOT EXISTS run_steps (
   log_size   INTEGER NOT NULL,
   PRIMARY KEY (run_id, attempt, number)
 );
+-- run_live_steps is the in-flight view of a running attempt: a step is inserted
+-- when it starts and updated when it ends. It is not history. The finish record
+-- replaces it with run_steps in the same transaction, and a new lease clears the
+-- previous attempt's rows.
+CREATE TABLE IF NOT EXISTS run_live_steps (
+  run_id     TEXT NOT NULL,
+  attempt    INTEGER NOT NULL,
+  number     INTEGER NOT NULL,
+  name       TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  started    INTEGER NOT NULL,
+  finished   INTEGER NOT NULL DEFAULT 0,
+  exit       INTEGER NOT NULL DEFAULT 0,
+  log_offset INTEGER NOT NULL DEFAULT 0,
+  log_size   INTEGER NOT NULL DEFAULT 0,
+  updated    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, attempt, number)
+);
 CREATE TABLE IF NOT EXISTS run_attempt_artifacts (
   run_id  TEXT NOT NULL,
   attempt INTEGER NOT NULL,
@@ -1119,6 +1137,11 @@ func (s *Store) ForgetRepo(repo string) error {
 		repo, StatusQueued, StatusRunning); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`DELETE FROM run_live_steps WHERE run_id IN
+		(SELECT id FROM runs WHERE repo = ? AND status IN (?, ?))`,
+		repo, StatusQueued, StatusRunning); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`DELETE FROM runs WHERE repo = ? AND status IN (?, ?)`,
 		repo, StatusQueued, StatusRunning); err != nil {
 		return err
@@ -1239,6 +1262,11 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue // lost the race; try the next candidate
 		}
+		// A new attempt owns the live step view now. Anything left from an earlier
+		// attempt is stale, even if its runner never reported a finish.
+		if _, err := s.db.Exec(`DELETE FROM run_live_steps WHERE run_id = ?`, id); err != nil {
+			return nil, err
+		}
 		return s.Get(id)
 	}
 	return nil, nil
@@ -1294,6 +1322,12 @@ func (s *Store) Finish(id, owner string, exit int, now time.Time) (bool, error) 
 		return false, err
 	}
 	if n > 0 {
+		// A finish without a record still ends the live view. RecordAttempt normally
+		// does this in its transaction; this path covers callers that only mark the
+		// outcome.
+		if _, err := s.db.Exec(`DELETE FROM run_live_steps WHERE run_id = ?`, id); err != nil {
+			return false, err
+		}
 		// A finished job frees a slot, and a slot is exactly what a repository at its
 		// per-repository cap is waiting for. Without this wake-up a runner parked on
 		// the cap would sit until its wait expired, even though the work is leasable
@@ -1400,6 +1434,10 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 			return false, err
 		}
 		if _, err := tx.Exec(`DELETE FROM run_steps WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM run_live_steps WHERE run_id = ? AND attempt = ?`,
 			id, rec.Attempt); err != nil {
 			return false, err
 		}
@@ -1635,6 +1673,63 @@ func (s *Store) RecordLogSize(id, owner string, attempt int, size int64, now tim
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// RecordStepEvent writes one live step transition. It is accepted only while the
+// runner still holds the running lease, so a runner that lost the job cannot leave
+// a step behind. The same row is upserted on start and finish; the finish record
+// later replaces the whole live view with run_steps.
+func (s *Store) RecordStepEvent(id, owner string, ev StepEvent, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO run_live_steps
+		(run_id, attempt, number, name, status, started, finished, exit, log_offset, log_size, updated)
+		SELECT id, attempts, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM runs
+		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status = ?
+		ON CONFLICT(run_id, attempt, number) DO UPDATE SET
+			name = excluded.name,
+			status = excluded.status,
+			started = excluded.started,
+			finished = excluded.finished,
+			exit = excluded.exit,
+			log_offset = excluded.log_offset,
+			log_size = excluded.log_size,
+			updated = excluded.updated`,
+		ev.Number, ev.Name, ev.Status, unixNano(ev.Started), unixNano(ev.Finished),
+		ev.Exit, ev.LogOffset, ev.LogSize, now.Unix(),
+		id, ev.Attempt, owner, StatusRunning)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// LiveSteps reads the in-flight steps for one attempt, ordered as the workflow
+// declared them. A step missing from this list has not started yet.
+func (s *Store) LiveSteps(id string, attempt int) ([]StepEvent, error) {
+	rows, err := s.db.Query(`SELECT attempt, number, name, status, started, finished,
+		exit, log_offset, log_size FROM run_live_steps
+		WHERE run_id = ? AND attempt = ? ORDER BY number`, id, attempt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StepEvent
+	for rows.Next() {
+		var ev StepEvent
+		var started, finished int64
+		if err := rows.Scan(&ev.Attempt, &ev.Number, &ev.Name, &ev.Status,
+			&started, &finished, &ev.Exit, &ev.LogOffset, &ev.LogSize); err != nil {
+			return nil, err
+		}
+		if started != 0 {
+			ev.Started = time.Unix(0, started).UTC()
+		}
+		if finished != 0 {
+			ev.Finished = time.Unix(0, finished).UTC()
+		}
+		out = append(out, ev)
+	}
+	return out, rows.Err()
 }
 
 // RecordEnvironment mirrors the machine and container environment a runner says it
@@ -2165,6 +2260,13 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+func unixNano(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
 }
 
 func unix(v int64) time.Time {

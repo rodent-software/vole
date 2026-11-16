@@ -38,6 +38,38 @@ func (s StepResult) Duration() time.Duration {
 	return s.Finished.Sub(s.Started)
 }
 
+// StepEvent is one live step transition, sent while an attempt is running. The
+// final record still carries the authoritative StepResult list; this is what lets
+// a page show a step as running before the attempt has finished. Status is one of
+// running, success, failed, or canceled.
+type StepEvent struct {
+	Attempt   int       `json:"attempt"`
+	Number    int       `json:"number"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	Started   time.Time `json:"started"`
+	Finished  time.Time `json:"finished,omitempty"`
+	Exit      int       `json:"exit,omitempty"`
+	LogOffset int64     `json:"log_offset,omitempty"`
+	LogSize   int64     `json:"log_size,omitempty"`
+}
+
+// Duration is how long the step has been running, or how long it took once it has
+// finished. A running step is measured to now so a page does not show a stale zero.
+func (s StepEvent) Duration() time.Duration {
+	if s.Started.IsZero() {
+		return 0
+	}
+	end := s.Finished
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	if end.Before(s.Started) {
+		return 0
+	}
+	return end.Sub(s.Started)
+}
+
 // FailureSetup is a record whose attempt ended before the job's first step ran: the
 // runner could not build the image, prepare the tree, or start the container, or the
 // machine refused the network the job asked for. It is not a verdict about the

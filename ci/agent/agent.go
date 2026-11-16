@@ -213,6 +213,10 @@ type runnerRequest struct {
 	Record *runs.Record `json:"record,omitempty"`
 	// Log is one chunk of the attempt's log, sent while the job runs.
 	Log *runnerLogChunk `json:"log,omitempty"`
+	// Step is one live step transition. The finish record still carries the
+	// authoritative step results; these events only make the running attempt
+	// readable before it finishes.
+	Step *runs.StepEvent `json:"step,omitempty"`
 	// Repos is the --repos filter, sent with every lease. The server intersects it
 	// with what the account's allowlists grant, so it can only narrow.
 	Repos []string `json:"repos,omitempty"`
@@ -858,6 +862,29 @@ func (s *runnerSession) heartbeat(runID string) bool {
 	return rep.OK
 }
 
+// step sends one live step transition. It is best effort: the finish record still
+// carries the authoritative result, so a server that refuses the update does not
+// change what the job did. An older server answers "unknown op", which is why this
+// does not abort the job.
+func (s *runnerSession) step(job *runnerJob, ev runs.StepEvent) {
+	rep, err := s.call(runnerRequest{Op: "step", Run: job.ID, Step: &ev})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vole runner: step update for %s: %v\n", job.ID, err)
+		return
+	}
+	if rep.Error != "" {
+		fmt.Fprintf(os.Stderr, "vole runner: step update for %s: %s\n", job.ID, rep.Error)
+	}
+}
+
+func stepEventFor(job *runnerJob, number int, status string, result runs.StepResult) runs.StepEvent {
+	return runs.StepEvent{
+		Attempt: job.Attempt, Number: number, Name: result.Name, Status: status,
+		Started: result.Started, Finished: result.Finished, Exit: result.Exit,
+		LogOffset: result.LogOffset, LogSize: result.LogSize,
+	}
+}
+
 func (s *runnerSession) close() {
 	s.mu.Lock()
 	_ = s.enc.Encode(runnerRequest{Op: "bye"})
@@ -1120,11 +1147,16 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	if d, err := time.ParseDuration(job.Timeout); err == nil && d > 0 {
 		deadline = time.Now().Add(d)
 	}
-	for _, step := range job.Steps {
+	for i, step := range job.Steps {
 		// The step's section of the log starts at its header, so a reader can open
-		// one step without holding the image build that ran before it.
+		// one step without holding the image build that ran before it. The live
+		// event goes first so a page knows the range before the bytes reach it.
 		logStart := log.Len()
 		started := time.Now().UTC()
+		s.step(job, runs.StepEvent{
+			Attempt: job.Attempt, Number: i + 1, Name: step.Name, Status: runs.StatusRunning,
+			Started: started, LogOffset: logStart,
+		})
 		fmt.Fprintf(log, "\n--- %s\n", step.Name)
 		own, _ := time.ParseDuration(step.Timeout)
 		limit := ci.StepLimit(ci.BudgetLeft(deadline, time.Now()), own)
@@ -1161,6 +1193,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			// The heartbeat said a maintainer asked the run to stop, and runCommand
 			// already wrote the line to the log. Keep the partial attempt: the log and
 			// the timings are what a reader asks for first after "what had it done".
+			s.step(job, stepEventFor(job, i+1, runs.StatusCanceled, result))
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
 			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
@@ -1170,11 +1203,13 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			fmt.Fprintf(log, "\nstep %q exited %d\n", step.Name, code)
 			result.LogSize = log.Len() - logStart
 			result.Finished = time.Now().UTC()
+			s.step(job, stepEventFor(job, i+1, runs.StatusFailed, result))
 			steps = append(steps, result)
 			jobBox.StopWithLogs(log)
 			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
 			return
 		}
+		s.step(job, stepEventFor(job, i+1, runs.StatusSuccess, result))
 		steps = append(steps, result)
 	}
 	// The steps are done. Stop the container before reading artifacts or deploying a

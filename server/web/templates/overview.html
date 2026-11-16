@@ -89,7 +89,7 @@ git push -u origin {{.Ref}}</pre>
             <span class="status {{.Status}}">{{.Status}}</span>
             <span class="side-subject">{{.JobTitle}}</span>
           </span>
-          <span class="side-meta">{{if .Tag}}tag {{.Tag}}{{else}}{{.Branch}}{{end}}<span>{{if not .Started.IsZero}}{{duration .Duration}}{{else}}{{duration .Wait}} queued{{end}}</span><span>{{since .Created.Unix}}</span></span>
+          <span class="side-meta">{{if .Tag}}<span class="side-ellipsis" title="tag {{.Tag}}">tag {{.Tag}}</span>{{else if .Branch}}<span class="side-ellipsis" title="{{.Branch}}">{{.Branch}}</span>{{end}}{{template "run_times" .}}</span>
         </a>
         {{end}}
       </div>

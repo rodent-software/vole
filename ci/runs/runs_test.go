@@ -501,6 +501,58 @@ func TestEnvironmentIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 // log of the attempt that died is the one somebody wants to read. So a log is named
 // per attempt, the newest one is what a reader gets by default, and the sweep sees
 // every one of them.
+
+// A live step event is owned by the lease that is running the attempt. The same
+// row is updated from running to finished, and the finish record replaces the
+// whole live view so a finished run never shows a stale step.
+func TestLiveStepsFollowTheRunnerUntilFinish(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner-a")
+
+	started := now.Add(time.Second)
+	ev := StepEvent{
+		Attempt: leased.Attempts, Number: 1, Name: "build", Status: StatusRunning,
+		Started: started, LogOffset: 10,
+	}
+	if ok, err := s.RecordStepEvent(leased.ID, "runner-a", ev, started); err != nil || !ok {
+		t.Fatalf("recording step start = %t, %v", ok, err)
+	}
+	live, err := s.LiveSteps(leased.ID, leased.Attempts)
+	if err != nil || len(live) != 1 || live[0].Status != StatusRunning || live[0].LogOffset != 10 {
+		t.Fatalf("live steps = %+v, %v", live, err)
+	}
+	// A different runner cannot claim the step while runner-a holds the lease.
+	if ok, err := s.RecordStepEvent(leased.ID, "runner-b", ev, started); err != nil || ok {
+		t.Fatalf("step from the wrong runner = %t, %v", ok, err)
+	}
+
+	ev.Status, ev.Finished, ev.LogSize = StatusSuccess, started.Add(2*time.Second), 42
+	if ok, err := s.RecordStepEvent(leased.ID, "runner-a", ev, ev.Finished); err != nil || !ok {
+		t.Fatalf("recording step finish = %t, %v", ok, err)
+	}
+	live, err = s.LiveSteps(leased.ID, leased.Attempts)
+	if err != nil || len(live) != 1 || live[0].Status != StatusSuccess ||
+		live[0].LogSize != 42 || live[0].Duration() != 2*time.Second {
+		t.Fatalf("finished live step = %+v, %v", live, err)
+	}
+
+	rec := recordFor(leased, "runner-a", 0, now.Add(3*time.Second))
+	rec.LogSize = 52
+	rec.Steps = []StepResult{{
+		Name: "build", Started: started, Finished: started.Add(2 * time.Second),
+		LogOffset: 10, LogSize: 42,
+	}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner-a", rec, now.Add(3*time.Second)); err != nil || !ok {
+		t.Fatalf("recording the finish = %t, %v", ok, err)
+	}
+	live, err = s.LiveSteps(leased.ID, leased.Attempts)
+	if err != nil || len(live) != 0 {
+		t.Fatalf("the finish left live steps behind: %+v, %v", live, err)
+	}
+}
+
 func TestLogsAreRecordedPerAttempt(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

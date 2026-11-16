@@ -575,27 +575,58 @@ const fitTextarea = (area) => {
   });
 })();
 
-// Live CI job output. The server serves the attempt's file from a byte offset and
-// says when the log is final; the page asks again only while the job is running.
-// Chunks are decoded with a streaming TextDecoder because a multi-byte character
-// can straddle two byte offsets.
+// Live step output. A running attempt reports each step's log range as a
+// structured event, so the step tabs can change while the job is still going.
+// The selected step is fetched from its own byte range; the running step is
+// tailed, and a completed step stops at X-Step-Final. The step tab bar itself is
+// refreshed by htmx, which is also how this learns that the next step started.
 (() => {
-  const follow = (pre) => {
-    if (pre.dataset.logStreaming) return;
-    pre.dataset.logStreaming = '1';
-    const url = pre.dataset.logUrl;
-    if (!url) return;
+  const pane = document.querySelector('pre[data-live-step-log]');
+  if (!pane) return;
+
+  let current = '';
+  let follow = true;
+  let generation = 0;
+
+  const list = () => document.getElementById('run-live-steps');
+  const buttons = () => Array.from(document.querySelectorAll('#run-live-steps [data-step-number]'));
+  const streamed = () => buttons().filter((button) => button.dataset.logUrl);
+  const running = () => buttons().find((button) => button.dataset.stepStatus === 'running');
+  const byNumber = (number) => buttons().find((button) => button.dataset.stepNumber === number);
+
+  const mark = (number) => {
+    buttons().forEach((button) => {
+      const active = button.dataset.stepNumber === number;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  };
+
+  const select = (button) => {
+    if (!button || !button.dataset.logUrl) return;
+    const number = button.dataset.stepNumber || '';
+    const changed = number !== current;
+    current = number;
+    mark(number);
+    if (changed) stream(button);
+  };
+
+  const stream = (button) => {
+    const url = button.dataset.logUrl;
+    let offset = Number(button.dataset.logOffset || 0);
+    const id = ++generation;
     const decoder = new TextDecoder();
-    let offset = 0;
-    let stopped = false;
-    const finalOn404 = pre.dataset.logFinal === '1';
+    pane.textContent = '';
+
     const schedule = () => {
-      if (!stopped) setTimeout(tick, 1000);
+      if (id === generation) setTimeout(tick, 1000);
     };
+
     const tick = async () => {
+      if (id !== generation) return;
       let res;
       try {
-        res = await fetch(url + (url.includes('?') ? '&' : '?') + 'after=' + offset, {
+        res = await fetch(url + '&after=' + offset, {
           cache: 'no-store',
           credentials: 'same-origin',
         });
@@ -603,8 +634,8 @@ const fitTextarea = (area) => {
         schedule();
         return;
       }
+      if (id !== generation) return;
       if (res.status === 404) {
-        if (finalOn404 || res.headers.get('X-Log-Final') === '1') return;
         schedule();
         return;
       }
@@ -619,32 +650,134 @@ const fitTextarea = (area) => {
         schedule();
         return;
       }
+      if (id !== generation) return;
       if (buf.byteLength) {
-        const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 12;
-        pre.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+        const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
+        pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
         offset += buf.byteLength;
-        if (stick) pre.scrollTop = pre.scrollHeight;
+        if (stick) pane.scrollTop = pane.scrollHeight;
       }
-      if (res.headers.get('X-Log-Final') === '1') {
-        pre.appendChild(document.createTextNode(decoder.decode()));
-        pre.dataset.logStreaming = 'done';
-        const state = pre.closest('details')?.querySelector('.run-log-state');
-        if (state) state.textContent = 'complete';
+      if (res.headers.get('X-Step-Final') === '1') {
+        pane.appendChild(document.createTextNode(decoder.decode()));
         return;
       }
       schedule();
     };
+
     tick();
   };
 
-  document.querySelectorAll('details').forEach((details) => {
-    const pre = details.querySelector('pre[data-log-stream]');
-    if (!pre) return;
-    if (details.open) follow(pre);
-    details.addEventListener('toggle', () => {
-      if (details.open) follow(pre);
+  // A poll that brings a new running step should move the pane with it, unless
+  // the reader deliberately opened an earlier step.
+  const sync = () => {
+    if (!list()) return;
+    const active = running();
+    if (follow) {
+      if (active) {
+        if (active.dataset.stepNumber !== current) select(active);
+        else mark(current);
+      } else if (current) {
+        mark(current);
+      } else {
+        const started = streamed();
+        if (started.length) select(started[started.length - 1]);
+      }
+      return;
+    }
+    if (current) mark(current);
+  };
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('#run-live-steps [data-log-url]');
+    if (!button) return;
+    follow = button.dataset.stepStatus === 'running';
+    select(button);
+  });
+
+  document.body.addEventListener('htmx:afterSwap', () => {
+    if (list()) sync();
+  });
+
+  sync();
+})();
+
+// A finished run's output is one pane with the steps as tabs. HTMX replaces the
+// pane's text; this only moves the selected marker so the reader can see which
+// step is on screen.
+(() => {
+  document.addEventListener('click', (event) => {
+    const step = event.target.closest('[data-log-step]');
+    if (!step) return;
+    const list = step.closest('.run-log-steps');
+    if (!list) return;
+    list.querySelectorAll('[data-log-step]').forEach((button) => {
+      const active = button === step;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
     });
   });
+})();
+
+// Relative times and live durations. The server renders the same words, so a page
+// without scripts still reads; this keeps the values moving between the polls
+// that refresh the surrounding row. A run that is waiting or running would
+// otherwise show a frozen duration until the next page load, and asking the
+// server every second for a clock would be wasteful. The formatting matches
+// internal/format.Duration and humanSince in server/web/ui.go.
+(() => {
+  const duration = (ms) => {
+    if (!(ms > 0)) return '0s';
+    if (ms < 1000) return `${Math.floor(ms)}ms`;
+    let seconds = Math.round(ms / 1000);
+    const hours = Math.floor(seconds / 3600);
+    seconds -= hours * 3600;
+    const minutes = Math.floor(seconds / 60);
+    seconds -= minutes * 60;
+    if (hours > 0 && minutes === 0 && seconds === 0) return `${hours}h`;
+    if (hours > 0 && seconds === 0) return `${hours}h ${minutes}m`;
+    if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+    if (minutes > 0 && seconds === 0) return `${minutes}m`;
+    if (minutes > 0) return `${minutes}m ${seconds}s`;
+    return `${seconds}s`;
+  };
+
+  const since = (unix, now) => {
+    if (!unix) return '';
+    const age = now - unix * 1000;
+    if (age < 60000) return 'just now';
+    if (age < 3600000) return `${Math.floor(age / 60000)}m ago`;
+    if (age < 86400000) return `${Math.floor(age / 3600000)}h ago`;
+    return `${Math.floor(age / 86400000)}d ago`;
+  };
+
+  const set = (element, value) => {
+    if (element.textContent !== value) element.textContent = value;
+  };
+
+  const tick = () => {
+    const now = Date.now();
+    document.querySelectorAll('[data-clock-from]').forEach((element) => {
+      const from = Number(element.getAttribute('data-clock-from')) * 1000;
+      if (!Number.isFinite(from) || from <= 0) return;
+      set(element, duration(now - from));
+    });
+    document.querySelectorAll('[data-since]').forEach((element) => {
+      const unix = Number(element.getAttribute('data-since'));
+      if (!Number.isFinite(unix) || unix <= 0) return;
+      set(element, since(unix, now));
+    });
+  };
+
+  tick();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') tick();
+  }, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tick();
+  });
+  // HTMX replaces whole sections of a change's sidebar. The next tick adopts
+  // whatever times arrived with the new markup.
+  document.body.addEventListener('htmx:afterSwap', tick);
 })();
 
 // The palette's shortcut hint names the reader's own modifier key. The markup

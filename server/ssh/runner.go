@@ -22,6 +22,8 @@ import (
 //
 //	{"op":"lease"}                       -> {"run":{...}} or {}
 //	{"op":"heartbeat","run":"<id>"}      -> {"ok":true|false}
+//	{"op":"log","run":"<id>","log":{...}} -> {"ok":true|false,"log_size":N}
+//	{"op":"step","run":"<id>","step":{...}} -> {"ok":true|false}
 //	{"op":"finish","run":"<id>","record":{...}} -> {"ok":true|false}
 //
 // A finish carries the attempt's record: the runner uploads its log and artifacts,
@@ -113,6 +115,9 @@ type runnerRequest struct {
 	Record *runs.Record `json:"record,omitempty"`
 	// Log is one chunk of the attempt's log, sent while the job runs.
 	Log *runnerLogChunk `json:"log,omitempty"`
+	// Step is one live step transition, sent while the job runs. The finish
+	// record remains the authoritative step list.
+	Step *runs.StepEvent `json:"step,omitempty"`
 }
 
 // runnerLogChunk is one piece of an attempt's log. Offset is where it starts in
@@ -452,6 +457,44 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			}
 			_ = enc.Encode(runnerReply{Op: "log", OK: true, LogSize: size})
 
+		case "step":
+			if req.Step == nil {
+				_ = enc.Encode(runnerReply{Op: "step", Error: "a step request carries no event"})
+				continue
+			}
+			run, err := cfg.Runs.Get(req.Run)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "step", Error: err.Error()})
+				continue
+			}
+			if run == nil {
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf("no run %s", req.Run)})
+				continue
+			}
+			if req.Step.Attempt != run.Attempts {
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
+					"%s: the step is attempt %d but this runner holds attempt %d",
+					req.Run, req.Step.Attempt, run.Attempts)})
+				continue
+			}
+			if req.Step.Number < 1 || req.Step.Number > len(run.Steps) ||
+				run.Steps[req.Step.Number-1].Name != req.Step.Name {
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
+					"%s: step %d does not match the pinned workflow", req.Run, req.Step.Number)})
+				continue
+			}
+			if !validStepStatus(req.Step.Status) {
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
+					"%s: step %d has status %q", req.Run, req.Step.Number, req.Step.Status)})
+				continue
+			}
+			ok, err := cfg.Runs.RecordStepEvent(run.ID, owner, *req.Step, time.Now().UTC())
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "step", Error: err.Error()})
+				continue
+			}
+			_ = enc.Encode(runnerReply{Op: "step", OK: ok})
+
 		case "heartbeat":
 			// Liveness only: the lease is what a heartbeat buys. Presence is refreshed
 			// here too, so a long build does not make its runner look gone. A stop request
@@ -560,6 +603,14 @@ func (s *Server) serveRunner(ch xssh.Channel, user string) {
 			_ = enc.Encode(runnerReply{Op: req.Op, Error: "unknown op"})
 		}
 	}
+}
+
+func validStepStatus(status string) bool {
+	switch status {
+	case runs.StatusRunning, runs.StatusSuccess, runs.StatusFailed, runs.StatusCanceled:
+		return true
+	}
+	return false
 }
 
 // checkRecordPointers refuses a record whose log or artifacts are not actually in

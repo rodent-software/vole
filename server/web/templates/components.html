@@ -1,7 +1,7 @@
 {{/* Small components shared by more than one surface: the label/assignee token
-     input, the commit list, the comment card, the file tree, and the pager. All
-     of them are rendered from a page's own data rather than by a call to a
-     handler. */}}
+     input, the commit list, the comment card, the file tree, the run timing line,
+     and the pager. All of them are rendered from a page's own data rather than by
+     a call to a handler. */}}
 {{define "token_input"}}
 <div class="label-input" data-label-input data-label-item="{{.Item}}">
   <div class="label-tokens" data-label-tokens>
@@ -161,6 +161,27 @@
   </form>
   {{end}}
 </div>
+{{end}}
+
+{{/* The timing line under a job on the overview or a change's checks. Each time
+     carries its label: a bare duration beside a bare age reads as two unexplained
+     numbers. A queued or running duration keeps counting in app.js, so the row
+     stays current without asking the server for a new page every second. */}}
+{{define "run_times"}}
+  {{if .Started.IsZero}}
+    {{if .Finished.IsZero}}
+    <span class="side-time">waiting <span data-clock-from="{{.Created.Unix}}">{{duration .Wait}}</span></span>
+    {{else}}
+    <span class="side-time">waited {{duration .Wait}}</span>
+    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
+    {{end}}
+  {{else if .Finished.IsZero}}
+    <span class="side-time">running <span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span></span>
+    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
+  {{else}}
+    <span class="side-time">took {{duration .Duration}}</span>
+    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
+  {{end}}
 {{end}}
 
 {{define "pager"}}

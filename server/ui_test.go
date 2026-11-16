@@ -524,7 +524,13 @@ func TestRunsPageListsQueuedWork(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("runs page = %d", code)
 	}
-	for _, want := range []string{"unit-tests", "/" + f.repo + "/runs/" + run.ID, "Queued"} {
+	for _, want := range []string{
+		"unit-tests", "/" + f.repo + "/runs/" + run.ID,
+		"Workflow runs for this repository",
+		`All <span class="chip-count">1</span>`,
+		`Queued <span class="chip-count">1</span>`,
+		`Canceled <span class="chip-count">0</span>`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("runs page does not show %q:\n%s", want, body)
 		}

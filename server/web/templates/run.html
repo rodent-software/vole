@@ -19,7 +19,7 @@
   <div class="page-head-actions">
     {{if .CanCancel}}<form class="inline" method="post" action="/{{.Name}}/runs/{{.Run.ID}}/cancel">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="warn">{{icon "circle-x"}}{{if eq .Run.Status "running"}}Stop running run{{else}}Cancel queued run{{end}}</button>
+      <button type="submit" class="warn">{{icon "circle-x"}}{{if eq .Run.Status "running"}}Stop run{{else}}Cancel run{{end}}</button>
     </form>{{end}}
     {{if .CanRerun}}<form class="inline" method="post" action="/{{.Name}}/runs/{{.Run.ID}}/rerun">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -33,49 +33,53 @@
   <div class="card">
     <span class="run-summary-label">{{icon "history"}}Duration</span>
     {{if .Run.Started.IsZero}}
-    <strong>{{duration .Wait}}</strong>
-    <span class="status-note">{{if eq .Run.Status "queued"}}waiting for a runner{{else}}queued{{end}}</span>
+    <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
     {{else}}
-    <strong>{{duration .Duration}}</strong>
-    <span class="status-note">{{if .Run.Finished.IsZero}}running now{{else}}finished {{since .Run.Finished.Unix}}{{end}}</span>
+    <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Started.Unix}}">{{duration .Duration}}</span>{{else}}{{duration .Duration}}{{end}}</strong>
+    {{end}}
+    {{if eq .Run.Status "error"}}
+    <span class="status-note">never started</span>
+    {{else if .Run.Started.IsZero}}
+      {{if ne .Run.Status "canceled"}}
+      <span class="status-note">{{if eq .Run.Status "queued"}}waiting for a runner{{else}}queued{{end}}</span>
+      {{end}}
+    {{else}}
+    <span class="status-note">{{if .Run.Finished.IsZero}}running now{{else}}finished <span data-since="{{.Run.Finished.Unix}}">{{since .Run.Finished.Unix}}</span>{{end}}</span>
+    {{end}}
+    {{if eq .Run.Status "canceled"}}
+    <span class="status-note">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}</span>
+    {{else if eq .Run.Status "error"}}
+    <span class="status-note">{{if .Run.FailureMessage}}the runner said <code>{{.Run.FailureMessage}}</code>{{else}}the runner did not record why{{end}}</span>
+    <span class="status-note">Re-run it once the machine can build; the commit is not what failed.</span>
+    {{else if and (eq .Run.Status "running") .Run.CancelRequested}}
+    <span class="status-note">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat</span>
     {{end}}
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "history"}}Queue wait</span>
-    <strong>{{duration .Wait}}</strong>
+    <strong>{{if and .Run.Started.IsZero .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
     <span class="status-note">{{if .Run.Started.IsZero}}so far{{else}}before the first runner leased it{{end}}</span>
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "server"}}Environment</span>
     {{if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
-    <span class="status-note">{{if .Run.Image}}<code>{{if .Run.ImageFile}}{{.Run.ImageFile}}{{else}}{{.Run.Image}}{{end}}</code>{{if .Run.Runtime}} via {{.Run.Runtime}}{{end}}{{else}}no image recorded{{end}}</span>
+    <span class="status-note">{{if .Run.Image}}<code>{{if .Run.ImageFile}}{{.Run.ImageFile}}{{else}}{{.Run.Image}}{{end}}</code>{{if .Run.ImageSHA}} ({{short .Run.ImageSHA}}){{end}}{{if .Run.Runtime}} via {{.Run.Runtime}}{{end}}{{else}}no image recorded{{end}}{{if .Run.Network}} · {{if eq .Run.Network "none"}}no network{{else}}network {{.Run.Network}}{{end}}{{end}}</span>
     {{if .Run.Services}}<span class="status-note">services: {{range $i, $s := .Run.Services}}{{if $i}}, {{end}}{{$s.ID}} · <code>{{$s.Image}}</code>{{end}}</span>{{end}}
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</span>
     <strong><a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
     <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
+    {{if .Counts}}<span class="status-note">counts as a check for this repository</span>{{else if .CountsWhy}}<span class="status-note">does not count as a check: {{.CountsWhy}}</span>{{end}}
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "file-code"}}Workflow</span>
     <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
     <span class="status-note"><code>{{.Run.Workflow}}</code></span>
+    {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong> with a credential for this run</span>{{end}}
+    {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong> · accepted from that runner connection</span>{{end}}
   </div>
 </div>
-
-{{if eq .Run.Status "canceled"}}
-<p class="muted">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}.</p>
-{{else if eq .Run.Status "error"}}
-<p class="muted">This job never started, so nothing about {{short .Run.SHA}} was tested:
-{{if .Run.FailureMessage}}the runner said <code>{{.Run.FailureMessage}}</code>.{{else}}the runner did not record why.{{end}}
-Re-run it once the machine can build; the commit is not what failed.</p>
-{{else if and (eq .Run.Status "running") .Run.CancelRequested}}
-<p class="muted">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat.</p>
-{{end}}
-{{if .Run.Bot}}<p class="muted">acted as <strong>{{.Run.Bot}}</strong> with a credential for this run</p>{{end}}
-{{if .Run.OS}}<p class="muted">ran on {{.Run.OS}}/{{.Run.Arch}}{{if .Run.Image}} · in {{if .Run.ImageFile}}image-file <code>{{.Run.ImageFile}}</code> ({{short .Run.ImageSHA}}){{else}}<code>{{.Run.Image}}</code>{{end}} via {{.Run.Runtime}}{{end}}{{if .Run.Network}} · {{if eq .Run.Network "none"}}no network{{else}}network {{.Run.Network}}{{end}}{{end}}</p>{{end}}
-{{if .Attestation}}<p class="muted">reported by <strong>{{.Signer}}</strong> · the instance accepted this result from that account's runner connection, and logged it</p>{{end}}
-{{if .Counts}}<p class="muted">counts as a check for this repository</p>{{else if .CountsWhy}}<p class="muted">does not count as a check: {{.CountsWhy}}</p>{{end}}
 
 <h2 class="with-more"><span>{{icon "terminal"}}Logs</span>{{if .HasLog}} <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</h2>
 {{if .HasLog}}
@@ -83,27 +87,11 @@ Re-run it once the machine can build; the commit is not what failed.</p>
   {{range .Logs}}<a class="chip" href="/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}
 </div>{{end}}
 <div class="card run-log-card">
+  {{template "run_step_tabs" .}}
   {{if .Live}}
-  <details class="run-log run-log-live" open>
-    <summary>
-      {{icon "terminal"}}<span class="run-log-title">Job output</span>
-      <span class="run-log-meta">attempt {{.LogAttempt}} · <span class="run-log-state">live</span></span>
-    </summary>
-    <pre class="run-log-text" data-log-stream
-         data-log-url="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}"
-         data-log-final="0"></pre>
-  </details>
-  {{end}}
-  {{range .Steps}}
-  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .LogURL}} hx-get="{{.LogURL}}" hx-trigger="toggle once" hx-target="find pre" hx-swap="textContent"{{end}}>
-    <summary>
-      <span class="run-step-num">{{.Number}}</span>
-      <span class="run-step-name">{{.Name}}</span>
-      <span class="status {{.Status}}">{{.Label}}</span>
-      <span class="run-step-meta">{{if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
-    </summary>
-    {{if .LogURL}}<pre class="run-log-text"></pre>{{else}}<p class="run-log-empty">{{if eq .Status "running"}}This step is running; its output is in the job output above.{{else if eq .Status "pending"}}Waiting for this step.{{else if eq .Status "queued"}}Waiting for a runner.{{else if eq .Status "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
-  </details>
+  <pre id="run-log-text" class="run-log-text" data-live-step-log>{{if not .DefaultLogURL}}Waiting for the first step…{{end}}</pre>
+  {{else}}
+  <pre id="run-log-text" class="run-log-text"{{if .DefaultLogURL}} hx-get="{{.DefaultLogURL}}" hx-trigger="load once" hx-swap="textContent"{{end}}>{{if not .DefaultLogURL}}No step output was captured for this run.{{end}}</pre>
   {{end}}
 </div>
 {{else}}
@@ -130,5 +118,28 @@ instance's content-addressed store, and are swept only when nothing names them.<
 {{else}}
 <div class="empty-state"><p>No artifacts published by this run.</p></div>
 {{end}}
+
 {{template "footer" .}}
+{{end}}
+
+{{define "run_step_tabs"}}
+<div class="run-log-steps"{{if .Live}} id="run-live-steps"{{end}}{{if .Poll}} hx-get="/{{.Name}}/runs/{{.Run.ID}}/steps" hx-trigger="every 2s" hx-swap="outerHTML"{{end}} role="tablist" aria-label="Log steps">
+  {{range .Steps}}
+    {{if .LogURL}}
+    <button type="button" class="chip run-log-step{{if eq .LogURL $.DefaultLogURL}} active{{end}}" role="tab" aria-selected="{{if eq .LogURL $.DefaultLogURL}}true{{else}}false{{end}}" aria-controls="run-log-text" data-log-step data-step-number="{{.Number}}" data-step-status="{{.Status}}" data-log-offset="{{.LogOffset}}" data-log-url="{{.LogURL}}"{{if not $.Live}} hx-get="{{.LogURL}}" hx-target="#run-log-text" hx-swap="textContent"{{end}}>
+      <span class="run-step-num">{{.Number}}</span>
+      <span class="run-log-step-name">{{.Name}}</span>
+      <span class="status {{.Status}}">{{.Label}}</span>
+      <span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
+    </button>
+    {{else}}
+    <span class="chip run-log-step is-empty" data-step-number="{{.Number}}" data-step-status="{{.Status}}">
+      <span class="run-step-num">{{.Number}}</span>
+      <span class="run-log-step-name">{{.Name}}</span>
+      <span class="status {{.Status}}">{{.Label}}</span>
+      <span class="run-step-meta">{{if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
+    </span>
+    {{end}}
+  {{end}}
+</div>
 {{end}}
