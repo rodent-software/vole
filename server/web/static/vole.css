@@ -1689,6 +1689,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .run-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  align-items: start;
   gap: 10px;
   margin: 16px 0;
 }
@@ -1719,29 +1720,59 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .run-summary .status-note { margin: 0; }
 .run-summary code { font-size: calc(11.55px * var(--font-scale)); overflow-wrap: anywhere; }
 
-/* A run's log is one pre. While the attempt runs, app.js tails the selected
-   step's byte range; once it is recorded, the step tabs swap the same pre with
-   htmx, so a log can never become markup. */
+/* Step logs are loaded on demand. The details element is the trigger; the pre is
+   the target, and htmx uses textContent so a log can never become markup. */
+.run-log {
+  margin: 4px 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.run-log > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  color: var(--fg-muted);
+  font-size: calc(13.2px * var(--font-scale));
+  cursor: pointer;
+  list-style: none;
+}
+.run-log > summary::-webkit-details-marker { display: none; }
+.run-log > summary:hover { color: var(--fg); background: var(--bg-hover); }
+.run-log > summary .icon { width: 12px; height: 12px; color: var(--fg-faint); }
+.run-log[open] > summary {
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+}
 .run-log-card {
   padding: 0;
   overflow: hidden;
 }
-.run-log-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 12px;
+.run-log-card > .run-log {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
   border-bottom: 1px solid var(--border);
 }
-.run-log-step { font-family: inherit; cursor: pointer; }
-.run-log-step-name { color: var(--fg); }
-.run-log-step .run-step-meta { margin-left: 2px; }
-.run-log-step.is-empty { cursor: default; opacity: 0.65; }
-.run-log-step.is-empty:hover { color: var(--fg-muted); border-color: var(--border-strong); }
+.run-log-card > .run-log:last-child { border-bottom: 0; }
+.run-log-title { flex: 1; color: var(--fg); font-weight: 500; }
+.run-log-meta {
+  margin-left: auto;
+  color: var(--fg-faint);
+  font-size: calc(12.1px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+}
 .run-step-num {
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
   min-width: 2.5ch;
+}
+.run-step-name {
+  flex: 1;
+  color: var(--fg);
+  overflow-wrap: anywhere;
 }
 .run-step-meta {
   margin-left: 8px;
@@ -1749,6 +1780,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   font-size: calc(12.1px * var(--font-scale));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.run-log-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--fg-muted);
+  font-size: calc(13.2px * var(--font-scale));
 }
 .run-log-text {
   margin: 0;

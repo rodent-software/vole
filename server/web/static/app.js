@@ -575,58 +575,27 @@ const fitTextarea = (area) => {
   });
 })();
 
-// Live step output. A running attempt reports each step's log range as a
-// structured event, so the step tabs can change while the job is still going.
-// The selected step is fetched from its own byte range; the running step is
-// tailed, and a completed step stops at X-Step-Final. The step tab bar itself is
-// refreshed by htmx, which is also how this learns that the next step started.
+// Live CI job output. The server serves the attempt's file from a byte offset and
+// says when the log is final; the page asks again only while the job is running.
+// Chunks are decoded with a streaming TextDecoder because a multi-byte character
+// can straddle two byte offsets.
 (() => {
-  const pane = document.querySelector('pre[data-live-step-log]');
-  if (!pane) return;
-
-  let current = '';
-  let follow = true;
-  let generation = 0;
-
-  const list = () => document.getElementById('run-live-steps');
-  const buttons = () => Array.from(document.querySelectorAll('#run-live-steps [data-step-number]'));
-  const streamed = () => buttons().filter((button) => button.dataset.logUrl);
-  const running = () => buttons().find((button) => button.dataset.stepStatus === 'running');
-  const byNumber = (number) => buttons().find((button) => button.dataset.stepNumber === number);
-
-  const mark = (number) => {
-    buttons().forEach((button) => {
-      const active = button.dataset.stepNumber === number;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-  };
-
-  const select = (button) => {
-    if (!button || !button.dataset.logUrl) return;
-    const number = button.dataset.stepNumber || '';
-    const changed = number !== current;
-    current = number;
-    mark(number);
-    if (changed) stream(button);
-  };
-
-  const stream = (button) => {
-    const url = button.dataset.logUrl;
-    let offset = Number(button.dataset.logOffset || 0);
-    const id = ++generation;
+  const follow = (pre) => {
+    if (pre.dataset.logStreaming) return;
+    pre.dataset.logStreaming = '1';
+    const url = pre.dataset.logUrl;
+    if (!url) return;
     const decoder = new TextDecoder();
-    pane.textContent = '';
-
+    let offset = 0;
+    let stopped = false;
+    const finalOn404 = pre.dataset.logFinal === '1';
     const schedule = () => {
-      if (id === generation) setTimeout(tick, 1000);
+      if (!stopped) setTimeout(tick, 1000);
     };
-
     const tick = async () => {
-      if (id !== generation) return;
       let res;
       try {
-        res = await fetch(url + '&after=' + offset, {
+        res = await fetch(url + (url.includes('?') ? '&' : '?') + 'after=' + offset, {
           cache: 'no-store',
           credentials: 'same-origin',
         });
@@ -634,8 +603,8 @@ const fitTextarea = (area) => {
         schedule();
         return;
       }
-      if (id !== generation) return;
       if (res.status === 404) {
+        if (finalOn404 || res.headers.get('X-Log-Final') === '1') return;
         schedule();
         return;
       }
@@ -650,70 +619,30 @@ const fitTextarea = (area) => {
         schedule();
         return;
       }
-      if (id !== generation) return;
       if (buf.byteLength) {
-        const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
-        pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+        const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 12;
+        pre.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
         offset += buf.byteLength;
-        if (stick) pane.scrollTop = pane.scrollHeight;
+        if (stick) pre.scrollTop = pre.scrollHeight;
       }
-      if (res.headers.get('X-Step-Final') === '1') {
-        pane.appendChild(document.createTextNode(decoder.decode()));
+      if (res.headers.get('X-Log-Final') === '1') {
+        pre.appendChild(document.createTextNode(decoder.decode()));
+        pre.dataset.logStreaming = 'done';
+        const state = pre.closest('details')?.querySelector('.run-log-state');
+        if (state) state.textContent = 'complete';
         return;
       }
       schedule();
     };
-
     tick();
   };
 
-  // A poll that brings a new running step should move the pane with it, unless
-  // the reader deliberately opened an earlier step.
-  const sync = () => {
-    if (!list()) return;
-    const active = running();
-    if (follow) {
-      if (active) {
-        if (active.dataset.stepNumber !== current) select(active);
-        else mark(current);
-      } else if (current) {
-        mark(current);
-      } else {
-        const started = streamed();
-        if (started.length) select(started[started.length - 1]);
-      }
-      return;
-    }
-    if (current) mark(current);
-  };
-
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('#run-live-steps [data-log-url]');
-    if (!button) return;
-    follow = button.dataset.stepStatus === 'running';
-    select(button);
-  });
-
-  document.body.addEventListener('htmx:afterSwap', () => {
-    if (list()) sync();
-  });
-
-  sync();
-})();
-
-// A finished run's output is one pane with the steps as tabs. HTMX replaces the
-// pane's text; this only moves the selected marker so the reader can see which
-// step is on screen.
-(() => {
-  document.addEventListener('click', (event) => {
-    const step = event.target.closest('[data-log-step]');
-    if (!step) return;
-    const list = step.closest('.run-log-steps');
-    if (!list) return;
-    list.querySelectorAll('[data-log-step]').forEach((button) => {
-      const active = button === step;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-selected', active ? 'true' : 'false');
+  document.querySelectorAll('details').forEach((details) => {
+    const pre = details.querySelector('pre[data-log-stream]');
+    if (!pre) return;
+    if (details.open) follow(pre);
+    details.addEventListener('toggle', () => {
+      if (details.open) follow(pre);
     });
   });
 })();

@@ -228,10 +228,10 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 	})
 }
 
-// A finished run reads as one output pane. The steps are a selector for that
-// pane, not a stack of collapsible logs, and the pane opens on the failure when
-// there is one.
-func TestFinishedRunUsesOneLogPaneWithStepTabs(t *testing.T) {
+// A finished run stacks each step as a collapsible log. The step a reader should
+// land on opens and loads itself, and every other step loads its own byte range
+// the first time it is opened.
+func TestFinishedRunUsesStepAccordion(t *testing.T) {
 	w := newTestWeb(t)
 	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
 	now := time.Now().UTC()
@@ -260,59 +260,113 @@ func TestFinishedRunUsesOneLogPaneWithStepTabs(t *testing.T) {
 	}
 	body := out.String()
 	for _, want := range []string{
-		"run-log-steps",
-		`hx-target="#run-log-text"`,
-		`id="run-log-text"`,
+		`class="run-log run-step-log"`,
+		`hx-target="find pre"`,
+		`hx-swap="textContent"`,
 		fmt.Sprintf(`hx-get="%s"`, strings.ReplaceAll(steps[1].LogURL, "&", "&amp;")),
 		`hx-trigger="load once"`,
-		`class="chip run-log-step active"`,
+		`hx-trigger="toggle once"`,
+		"Not run.",
 		"test",
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the finished run log pane does not contain %q:\n%s", want, body)
+			t.Errorf("the finished run accordion does not contain %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `hx-trigger="toggle once"`) {
-		t.Errorf("the finished run still puts logs in collapsible steps:\n%s", body)
+	if !strings.Contains(body, fmt.Sprintf(`hx-get="%s" hx-trigger="load once" hx-target="find pre" hx-swap="textContent" open>`, strings.ReplaceAll(steps[1].LogURL, "&", "&amp;"))) {
+		t.Errorf("the failure step is not the one opened on load:\n%s", body)
+	}
+	if strings.Contains(body, "run-log-steps") || strings.Contains(body, "data-log-step") {
+		t.Errorf("the finished run still draws steps as tabs:\n%s", body)
 	}
 }
 
-// A live step is a tab before the attempt has a finished record. The tab carries
-// the running step's range and a clock, while the pending step stays disabled.
-func TestLiveStepTabsCarryTheRunningStep(t *testing.T) {
+// A record written before runs captured per-step ranges has nothing to put in the
+// accordion. The page still has the attempt log, so it shows that one pane rather
+// than a stack of empty steps.
+func TestFinishedRunWithoutStepRangesFallsBackToFullLog(t *testing.T) {
 	w := newTestWeb(t)
-	started := time.Now().UTC().Add(-2 * time.Second)
-	steps := []runStepView{
-		{Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
-			Duration: 2 * time.Second, Started: started, LogOffset: 10,
-			LogURL: "/demo/runs/r/log?attempt=1&step=1"},
-		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now,
 	}
-	view := map[string]any{
-		"Name": "demo", "Run": &runs.Run{ID: "r"}, "Live": true, "Poll": true,
-		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo",
+		"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+		"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps":      []runStepView{{Number: 1, Name: "say hello", Status: "canceled", Label: "not run"}},
+		"FullLogURL": "/demo/runs/r/log?attempt=1",
+		"Logs":       []runs.LogRef{{Attempt: 1, Size: 96}},
+		"LogAttempt": 1, "HasLog": true, "Live": false,
 	}
 	var out strings.Builder
-	if err := w.Tmpl.ExecuteTemplate(&out, "run_step_tabs", view); err != nil {
-		t.Fatalf("run_step_tabs template: %v", err)
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
 	}
 	body := out.String()
 	for _, want := range []string{
-		`id="run-live-steps"`,
-		`hx-trigger="every 2s"`,
-		`data-step-status="running"`,
-		`data-log-offset="10"`,
-		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
-		`class="chip run-log-step active"`,
-		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
-		"test",
+		`hx-get="/demo/runs/r/log?attempt=1"`,
+		`hx-trigger="load once"`,
+		"Job output",
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the live step tabs do not contain %q:\n%s", want, body)
+			t.Errorf("the fallback log pane does not contain %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `hx-target="#run-log-text"`) {
-		t.Errorf("a live step tab navigates the pane itself instead of letting app.js stream it:\n%s", body)
+}
+
+// While an attempt runs, the job output is the live pane, and the steps below it
+// are collapsible. A step that has started already knows its byte range, so it can
+// be expanded before the attempt finishes.
+func TestLiveRunShowsJobOutputAboveStepAccordion(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	started := now.Add(-2 * time.Second)
+	steps := []runStepView{
+		{Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
+			Duration: 2 * time.Second, Started: started,
+			LogURL: "/demo/runs/r/log?attempt=1&step=1"},
+		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
+	}
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusRunning, Attempts: 1, Created: now, Started: started,
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo",
+		"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+		"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
+		"Logs": []runs.LogRef{}, "LogAttempt": 1, "HasLog": true, "Live": true,
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		"data-log-stream",
+		`data-log-url="/demo/runs/r/log?attempt=1"`,
+		"Job output",
+		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
+		`hx-get="/demo/runs/r/log?attempt=1&amp;step=1"`,
+		"Waiting for this step.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the live run page does not contain %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"data-live-step-log", "run-log-steps", "data-log-step"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the live run page still contains %q:\n%s", unwanted, body)
+		}
 	}
 }
 
