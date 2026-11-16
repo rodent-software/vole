@@ -39,15 +39,18 @@ func (w *Web) channel(m *repo.Meta, name string) (channel.Channel, bool) {
 	return ch, ok
 }
 
-// channelTarget resolves the release a channel names. An annotated tag is
-// required because a channel is a release alias, and the tag object has to match
-// the pointer: a rewritten tag is a different release, not a moved channel.
+// channelTargetFromTag reports whether t is the release ch was recorded against.
+// An annotated tag is required because a channel is a release alias, and the tag
+// object has to match the pointer: a rewritten tag is a different release, not a
+// moved channel.
+func channelTargetFromTag(t git.Tag, ch channel.Channel) bool {
+	return t.Annotated && ch.ReleaseObject != "" && strings.EqualFold(t.OID, ch.ReleaseObject)
+}
+
+// channelTarget resolves the release a channel names.
 func (w *Web) channelTarget(g *git.Repo, ch channel.Channel) (git.Tag, bool) {
 	t, err := g.Tag(ch.Release)
-	if err != nil || !t.Annotated || ch.ReleaseObject == "" {
-		return git.Tag{}, false
-	}
-	if !strings.EqualFold(t.OID, ch.ReleaseObject) {
+	if err != nil || !channelTargetFromTag(t, ch) {
 		return git.Tag{}, false
 	}
 	return t, true
@@ -60,29 +63,115 @@ type channelRow struct {
 	Body     template.HTML
 }
 
-// Channels lists the repository's stable names. The list is the place to see
-// what a channel points at without following it.
-func (w *Web) Channels(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
+// SetChannel creates or moves a channel from the browser. It is the form of
+// `vole release channel set`: the same maintain check, annotated-tag requirement,
+// description bound, and audit record, with the actor taken from the session.
+func (w *Web) SetChannel(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
 	if !ok {
 		return
 	}
-	list := w.channels(m)
-	rows := make([]channelRow, 0, len(list))
-	for _, ch := range list {
-		_, ok := w.channelTarget(m.Git(), ch)
-		rows = append(rows, channelRow{
-			Channel:  ch,
-			Target:   ch.Release,
-			Dangling: !ok,
-			Body:     w.renderMarkdown(m.Name, ch.Description),
-		})
+	m := ctx.Repo
+	if !canMaintain(ctx.ACL, ctx.Name) {
+		w.notFound(rw, r)
+		return
 	}
-	w.render(rw, "channels", struct {
-		Page
-		Name     string
-		Channels []channelRow
-	}{w.page(r, m.Name+" · channels"), m.Name, rows}, 0)
+	if w.ChannelStore == nil {
+		w.serverError(rw, r, "the channel store is not available")
+		return
+	}
+
+	name := strings.TrimSpace(r.PostFormValue("channel"))
+	tag := strings.TrimSpace(r.PostFormValue("tag"))
+	description := r.PostFormValue("description")
+	editing := r.PostFormValue("editing") == "1"
+
+	tags, err := m.Git().Tags()
+	if err != nil {
+		w.serverError(rw, r, "cannot list tags: "+err.Error())
+		return
+	}
+	view := w.releasesView(r, m, tags)
+	view.ChannelForm = channelForm{Name: name, Tag: tag, Description: description, Editing: editing}
+	fail := func(msg string) {
+		view.ChannelForm.Error = msg
+		w.render(rw, "releases", view, http.StatusBadRequest)
+	}
+
+	if err := channel.ValidName(name); err != nil {
+		fail(err.Error())
+		return
+	}
+	t, err := m.Git().Tag(tag)
+	if err != nil {
+		fail(fmt.Sprintf("No tag %q in this repository.", tag))
+		return
+	}
+	if !t.Annotated {
+		fail(fmt.Sprintf("%s is a lightweight tag; a channel names an annotated release.", tag))
+		return
+	}
+	if len(description) > channel.MaxDescription {
+		fail(fmt.Sprintf("The description is limited to %d bytes.", channel.MaxDescription))
+		return
+	}
+
+	if err := w.auditBefore("web.channel.set", ctx.Name, m.Name, name+" -> "+tag); err != nil {
+		w.serverError(rw, r, "cannot record the channel move: "+err.Error())
+		return
+	}
+	if err := w.ChannelStore.Set(m.ID, channel.Channel{
+		Name:          name,
+		Release:       tag,
+		ReleaseObject: t.OID,
+		UpdatedBy:     ctx.Name,
+		UpdatedAt:     time.Now().UTC(),
+		Description:   description,
+	}); err != nil {
+		w.serverError(rw, r, "cannot save the channel: "+err.Error())
+		return
+	}
+	http.Redirect(rw, r, "/"+m.Name+"/releases#channels", http.StatusSeeOther)
+}
+
+// ClearChannel removes a channel from the browser. The release and its files are
+// untouched; only the stable name stops resolving.
+func (w *Web) ClearChannel(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, maxTinyForm)
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	if !canMaintain(ctx.ACL, ctx.Name) {
+		w.notFound(rw, r)
+		return
+	}
+	if w.ChannelStore == nil {
+		w.serverError(rw, r, "the channel store is not available")
+		return
+	}
+	name := r.PathValue("channel")
+	if err := channel.ValidName(name); err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	if _, found, err := w.ChannelStore.Get(m.ID, name); err != nil {
+		w.serverError(rw, r, "cannot read the channel: "+err.Error())
+		return
+	} else if !found {
+		w.notFound(rw, r)
+		return
+	}
+
+	if err := w.auditBefore("web.channel.clear", ctx.Name, m.Name, name); err != nil {
+		w.serverError(rw, r, "cannot record the channel change: "+err.Error())
+		return
+	}
+	if _, err := w.ChannelStore.Clear(m.ID, name); err != nil {
+		w.serverError(rw, r, "cannot clear the channel: "+err.Error())
+		return
+	}
+	http.Redirect(rw, r, "/"+m.Name+"/releases#channels", http.StatusSeeOther)
 }
 
 // ChannelView sends a stable channel URL to the release it currently names. The

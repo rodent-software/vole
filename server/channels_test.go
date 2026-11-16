@@ -2,11 +2,13 @@ package server_test
 
 // Channels are a mutable server-side alias to an immutable release: the page
 // redirects, the tree serves the target's files, and moving the pointer is a
-// maintainer action with an audit line.
+// maintainer action with an audit line. The CLI and the releases page's form are
+// two transports for the same writes and the same checks.
 
 import (
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,14 +44,17 @@ func TestChannelPageAndTree(t *testing.T) {
 	attachArtifact(t, f, "v1.0.0", "apt/Packages", data)
 	setChannelCLI(t, f, f.keyPath, channelWork(t, f), "stable", "v1.0.0", "Recommended for production.")
 
-	code, page := f.get("/" + f.repo + "/channels")
+	code, page := f.get("/" + f.repo + "/releases")
 	if code != 200 {
-		t.Fatalf("channels page = %d", code)
+		t.Fatalf("releases page = %d", code)
 	}
-	for _, want := range []string{"stable", "v1.0.0", "Recommended for production."} {
+	for _, want := range []string{"stable", "v1.0.0", "Recommended for production.", "/channels/stable"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("channels page does not show %q:\n%s", want, page)
+			t.Fatalf("releases page does not show %q:\n%s", want, page)
 		}
+	}
+	if strings.Contains(page, `name="channel"`) {
+		t.Fatalf("anonymous releases page exposes the channel form:\n%s", page)
 	}
 
 	if code, release := f.get("/" + f.repo + "/releases/v1.0.0"); code != 200 ||
@@ -97,6 +102,85 @@ func TestChannelPageAndTree(t *testing.T) {
 	}
 }
 
+func TestChannelWriteFromTheBrowser(t *testing.T) {
+	t.Parallel()
+	f := releaseFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	// The maintainer sees the form; the list itself stays readable to everyone.
+	_, page := f.browserGet(t, "/"+f.repo+"/releases", cookie)
+	for _, want := range []string{"New channel", `name="channel"`, `name="tag"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("maintainer releases page does not show %q:\n%s", want, page)
+		}
+	}
+
+	resp, body := f.browserPost(t, "/"+f.repo+"/channels", cookie, url.Values{
+		"csrf": {sess.CSRF}, "channel": {"stable"}, "tag": {"v1.0.0"},
+		"description": {"Recommended for production."},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create channel = %d, want 303:\n%s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("Location"); got != "/"+f.repo+"/releases#channels" {
+		t.Fatalf("create channel Location = %q", got)
+	}
+	_, page = f.get("/" + f.repo + "/releases")
+	for _, want := range []string{"Recommended for production.", "v1.0.0", "/channels/stable"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("releases page after create does not show %q:\n%s", want, page)
+		}
+	}
+
+	// The edit link opens the same form with the current target and description.
+	_, page = f.browserGet(t, "/"+f.repo+"/releases?channel=stable", cookie)
+	for _, want := range []string{"Edit channel stable", `value="v1.0.0"`, "Recommended for production."} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("edit channel form does not show %q:\n%s", want, page)
+		}
+	}
+
+	// A second set moves the same name; it does not create a second channel.
+	resp, body = f.browserPost(t, "/"+f.repo+"/channels", cookie, url.Values{
+		"csrf": {sess.CSRF}, "channel": {"stable"}, "tag": {"v0.9.0"},
+		"description": {"Older but stable."}, "editing": {"1"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("move channel = %d, want 303:\n%s", resp.StatusCode, body)
+	}
+	_, page = f.get("/" + f.repo + "/releases")
+	if !strings.Contains(page, "Older but stable.") || strings.Contains(page, "Recommended for production.") {
+		t.Fatalf("releases page after move did not replace the description:\n%s", page)
+	}
+
+	// A lightweight tag is refused by the form as it is by the CLI.
+	resp, body = f.browserPost(t, "/"+f.repo+"/channels", cookie, url.Values{
+		"csrf": {sess.CSRF}, "channel": {"beta"}, "tag": {"scratch-tag"},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "lightweight") {
+		t.Fatalf("lightweight channel target = %d, want 400:\n%s", resp.StatusCode, body)
+	}
+
+	resp, body = f.browserPost(t, "/"+f.repo+"/channels/stable/clear", cookie, url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("clear channel = %d, want 303:\n%s", resp.StatusCode, body)
+	}
+	_, page = f.get("/" + f.repo + "/releases")
+	if strings.Contains(page, "Older but stable.") || strings.Contains(page, "/channels/stable") {
+		t.Fatalf("releases page still shows the cleared channel:\n%s", page)
+	}
+
+	audit, err := os.ReadFile(f.cfg.AuditLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"web.channel.set", "web.channel.clear", "stable -> v1.0.0", "stable -> v0.9.0"} {
+		if !strings.Contains(string(audit), want) {
+			t.Fatalf("audit log does not contain %q:\n%s", want, audit)
+		}
+	}
+}
+
 func TestChannelDanglingTarget(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
@@ -111,9 +195,9 @@ func TestChannelDanglingTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, page := f.get("/" + f.repo + "/channels")
+	code, page := f.get("/" + f.repo + "/releases")
 	if code != 200 || !strings.Contains(page, "dangling") || !strings.Contains(page, "v9.9.9") {
-		t.Fatalf("channels page = %d, want a dangling marker:\n%s", code, page)
+		t.Fatalf("releases page = %d, want a dangling marker:\n%s", code, page)
 	}
 	if code, _ := f.get("/" + f.repo + "/channels/stable"); code != 404 {
 		t.Fatalf("dangling channel = %d, want 404", code)
@@ -150,6 +234,13 @@ func TestChannelMoveRequiresMaintain(t *testing.T) {
 		t.Fatalf("contributor channel move = %v: %s, want a maintain refusal", err, errOut)
 	}
 
+	contribSess, contribCookie := f.browserSession(t, contrib.Name)
+	if resp, _ := f.browserPost(t, "/"+f.repo+"/channels", contribCookie, url.Values{
+		"csrf": {contribSess.CSRF}, "channel": {"beta"}, "tag": {"v1.0.0"},
+	}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("contributor channel write = %d, want 404", resp.StatusCode)
+	}
+
 	setChannelCLI(t, f, f.addWriter(t), work, "stable", "v1.0.0", "moved")
 	audit, err := os.ReadFile(f.cfg.AuditLog())
 	if err != nil {
@@ -158,8 +249,8 @@ func TestChannelMoveRequiresMaintain(t *testing.T) {
 	if !strings.Contains(string(audit), "channel.set") || !strings.Contains(string(audit), "stable -> v1.0.0") {
 		t.Fatalf("audit log has no channel move:\n%s", audit)
 	}
-	if code, page := f.get("/" + f.repo + "/channels"); code != 200 || !strings.Contains(page, "v1.0.0") {
-		t.Fatalf("channel after move = %d:\n%s", code, page)
+	if code, page := f.get("/" + f.repo + "/releases"); code != 200 || !strings.Contains(page, "v1.0.0") {
+		t.Fatalf("releases page after move = %d:\n%s", code, page)
 	}
 }
 
@@ -216,8 +307,8 @@ func TestChannelCLI(t *testing.T) {
 	if !strings.Contains(out, "stable -> v1.0.0") {
 		t.Fatalf("channel set output = %q", out)
 	}
-	if code, page := f.get("/" + f.repo + "/channels"); code != 200 || !strings.Contains(page, "CLI channel") {
-		t.Fatalf("channels page after CLI set = %d:\n%s", code, page)
+	if code, page := f.get("/" + f.repo + "/releases"); code != 200 || !strings.Contains(page, "CLI channel") {
+		t.Fatalf("releases page after CLI set = %d:\n%s", code, page)
 	}
 
 	out, errOut, err = f.cli(work, "release", "channel", "list")

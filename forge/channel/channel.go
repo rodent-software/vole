@@ -28,7 +28,7 @@ const (
 	MaxNameLen = 32
 	// MaxTagLen is generous for a tag name and still bounds a row.
 	MaxTagLen = 200
-	// MaxDescription bounds the prose shown on the channel page.
+	// MaxDescription bounds the prose shown on the releases page.
 	MaxDescription = 8 << 10
 )
 

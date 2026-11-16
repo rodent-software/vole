@@ -5,20 +5,75 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Releases</h1>
-    <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}</p>
-    <p class="muted"><a href="/{{.Name}}/channels">Channels</a> — stable names for the release they currently point at.</p>
+    <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}{{if .Channels}} · {{len .Channels}} channel(s){{end}}</p>
   </div>
   {{if .CanManage}}<div class="page-head-actions"><a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a></div>{{end}}
 </div>
 
+{{if or .Channels .ManageChannels}}
+<div class="card" id="channels">
+  <h2>Channels</h2>
+  <p class="muted">A channel is a stable name for the release it currently points at.
+  Its URL serves that release's attached files.</p>
+  {{if .Channels}}
+  <table>
+    <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
+    {{range .Channels}}
+    <tr>
+      <td><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
+      <td>{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
+      <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
+      <td class="md">{{.Body}}</td>
+      {{if $.ManageChannels}}<td class="muted">
+        <a href="/{{$.Name}}/releases?channel={{urlquery .Name}}#channel-form">edit</a>
+        <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="link" type="submit">clear</button>
+        </form>
+      </td>{{end}}
+    </tr>
+    {{end}}
+  </table>
+  {{else}}
+  <p class="muted">No channels yet.</p>
+  {{end}}
+
+  {{if .ManageChannels}}
+  <h3 id="channel-form">{{if .ChannelForm.Editing}}Edit channel {{.ChannelForm.Name}}{{else}}New channel{{end}}</h3>
+  {{if .ChannelForm.Error}}<div class="flash bad">{{.ChannelForm.Error}}</div>{{end}}
+  <form method="post" action="/{{.Name}}/channels" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .ChannelForm.Editing}}<input type="hidden" name="editing" value="1">{{end}}
+    <div class="form-card">
+      <label>Name
+        <input type="text" name="channel" value="{{.ChannelForm.Name}}" {{if .ChannelForm.Editing}}readonly{{else}}required pattern="[a-z0-9][a-z0-9-]*" maxlength="32" placeholder="stable" autocomplete="off"{{end}}>
+      </label>
+      <label>Release
+        <input type="text" name="tag" value="{{.ChannelForm.Tag}}" required list="channel-tags" placeholder="v1.0.0" autocomplete="off">
+        <datalist id="channel-tags">{{range .Tags}}{{if .Annotated}}<option value="{{.Name}}">{{end}}{{end}}</datalist>
+      </label>
+      <label>Description
+        <textarea name="description" rows="2" maxlength="8192" placeholder="Optional note shown on this page.">{{.ChannelForm.Description}}</textarea>
+      </label>
+    </div>
+    <div class="form-actions">
+      {{if .ChannelForm.Editing}}<a class="button secondary" href="/{{.Name}}/releases#channels">Cancel</a>{{end}}
+      <button type="submit">{{icon "tag"}}{{if .ChannelForm.Editing}}Save channel{{else}}Create channel{{end}}</button>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}
+
 {{if .Tags}}
 <div class="panel">
   <table>
-    <tr><th>Tag</th><th>Notes</th><th>Tagger</th><th>Age</th><th>Source</th>{{if .CanManage}}<th></th>{{end}}</tr>
+    <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .CanManage}}<th></th>{{end}}</tr>
     {{range .Tags}}
     <tr>
       <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
       <td class="muted">{{.Subject}}</td>
+      {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
       <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
       <td class="muted">{{since .When}}</td>
       <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>

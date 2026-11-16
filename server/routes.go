@@ -212,8 +212,10 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{path...}", w.ReleaseArtifact)
 
 	// Channels. The channel name is one segment; the tree route takes the rest,
-	// so apt/ or yum/ are just directories in the target release.
-	mux.HandleFunc("GET /{name}/channels", w.Channels)
+	// so apt/ or yum/ are just directories in the target release. The list and its
+	// write form live on the releases page, so there is no listing route.
+	mux.HandleFunc("POST /{name}/channels", w.SetChannel)
+	mux.HandleFunc("POST /{name}/channels/{channel}/clear", w.ClearChannel)
 	mux.HandleFunc("GET /{name}/channels/{channel}", w.ChannelView)
 	mux.HandleFunc("GET /{name}/channels/{channel}/{path...}", w.ChannelFile)
 

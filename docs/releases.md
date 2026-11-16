@@ -80,6 +80,11 @@ vole release channel list
 vole release channel clear stable
 ```
 
+A maintainer signed in to the browser can create, move, and clear channels from
+the **Channels** card on the repository's **Releases** page. The form applies the
+same rules as the CLI: the name is lowercase letters, digits, and dashes, the
+target must be annotated, and the move is recorded in the audit log.
+
 `/<repo>/channels/stable` redirects to the target release page.
 `/<repo>/channels/stable/<path>` serves a file attached to that release:
 

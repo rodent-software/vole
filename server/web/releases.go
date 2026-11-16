@@ -46,6 +46,72 @@ const archiveConc = 4
 // thousand commits wide is a report, not a page.
 const maxReleaseCommits = 100
 
+// channelForm is the browser form for creating or moving one channel. Editing
+// locks the name: the CLI has no rename either, and a channel's identity is its
+// URL.
+type channelForm struct {
+	Name        string
+	Tag         string
+	Description string
+	Editing     bool
+	Error       string
+}
+
+type releasesView struct {
+	Page
+	Name           string
+	Tags           []git.Tag
+	Lightweight    int
+	Channels       []channelRow
+	ChannelsByTag  map[string][]string
+	CanManage      bool
+	ManageChannels bool
+	ChannelForm    channelForm
+}
+
+func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releasesView {
+	light := 0
+	byName := make(map[string]git.Tag, len(tags))
+	for _, t := range tags {
+		if !t.Annotated {
+			light++
+		}
+		byName[t.Name] = t
+	}
+
+	// Channels live on this page: the card keeps their metadata, and a badge on
+	// the target tag row says which release each name follows. One pass over the
+	// list also finds a dangling target, which a per-tag lookup cannot.
+	list := w.channels(m)
+	rows := make([]channelRow, 0, len(list))
+	byTag := make(map[string][]string, len(list))
+	for _, ch := range list {
+		t, ok := byName[ch.Release]
+		ok = ok && channelTargetFromTag(t, ch)
+		rows = append(rows, channelRow{
+			Channel:  ch,
+			Target:   ch.Release,
+			Dangling: !ok,
+			Body:     w.renderMarkdown(m.Name, ch.Description),
+		})
+		if ok {
+			byTag[ch.Release] = append(byTag[ch.Release], ch.Name)
+		}
+	}
+
+	canManage := w.canManageReleases(r, m)
+	return releasesView{
+		Page:           w.page(r, m.Name+" · releases"),
+		Name:           m.Name,
+		Tags:           tags,
+		Lightweight:    light,
+		Channels:       rows,
+		ChannelsByTag:  byTag,
+		CanManage:      canManage,
+		ManageChannels: canManage && w.ChannelStore != nil,
+	}
+}
+
 func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -56,19 +122,17 @@ func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot list tags: "+err.Error())
 		return
 	}
-	light := 0
-	for _, t := range tags {
-		if !t.Annotated {
-			light++
+	view := w.releasesView(r, m, tags)
+	if view.CanManage {
+		if name := strings.TrimSpace(r.URL.Query().Get("channel")); name != "" {
+			if ch, ok := w.channel(m, name); ok {
+				view.ChannelForm = channelForm{
+					Name: ch.Name, Tag: ch.Release, Description: ch.Description, Editing: true,
+				}
+			}
 		}
 	}
-	w.render(rw, "releases", struct {
-		Page
-		Name        string
-		Tags        []git.Tag
-		Lightweight int
-		CanManage   bool
-	}{w.page(r, m.Name+" · releases"), m.Name, tags, light, w.canManageReleases(r, m)}, 0)
+	w.render(rw, "releases", view, 0)
 }
 
 func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
