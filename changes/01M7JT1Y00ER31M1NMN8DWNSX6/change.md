@@ -3,7 +3,7 @@ title: "Move channel forms off the releases page and improve release targets"
 state: open
 author: keenan
 base: main
-head: ea6ce9fe5d829a7f4153793f0a096d00331f7e29
+head: 502119f46893fb21e5c6c5b1d8dc563c31862057
 head_ref: release-channel-forms
 created: 2026-11-16T18:31:34Z
 ---
