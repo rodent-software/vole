@@ -3,7 +3,7 @@ title: "Merge release channels into the account database and rename it instance.
 state: open
 author: keenan
 base: main
-head: 3047be84e9bce79372051c09854ce9b05f12a9bf
+head: 529a84575560f6353790232716933a07b1edb821
 head_ref: instance-db
 closes:
   - 01M7JN2AJQMSVWQ1D9JJ1MMHV6
