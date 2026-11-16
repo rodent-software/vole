@@ -662,6 +662,15 @@ img { max-width: 100%; }
   margin: 12px 0;
 }
 
+/* A release's files are an outline around the table, not a padded card: the
+   table itself is the surface, so the rows stay flush with the rounded edge. */
+.release-files {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin: 12px 0;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

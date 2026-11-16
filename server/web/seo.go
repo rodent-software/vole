@@ -104,7 +104,6 @@ Disallow: /*/releases/*/archive.tar
 Disallow: /*/releases/*/archive.tar.gz
 Disallow: /*/releases/*/artifacts/
 Disallow: /*/releases/*/attach
-Disallow: /*/releases/*/files/
 Disallow: /*/runs
 Disallow: /*/workflows/
 Disallow: /*/locks

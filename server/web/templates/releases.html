@@ -91,7 +91,7 @@ records a tagger and a message, which is what makes a tag a release.</p>
   </div>
   {{if or .CanEdit .CanAttach}}<div class="page-head-actions">
     {{if .CanEdit}}<a class="button secondary" href="/{{.Name}}/releases/edit?tag={{urlquery .Tag.Name}}">{{icon "sliders-horizontal"}}Edit release</a>{{end}}
-    {{if .CanAttach}}<a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">{{icon "tag"}}Attach files</a>{{end}}
+    {{if .CanAttach}}<a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">{{icon "tag"}}Manage files</a>{{end}}
   </div>{{end}}
 </div>
 
@@ -103,9 +103,9 @@ records a tagger and a message, which is what makes a tag a release.</p>
 </div>
 {{end}}
 
-<div class="card">
-  <h2>Files</h2>
-  {{if .Artifacts}}
+<h2>Files</h2>
+{{if .Artifacts}}
+<div class="release-files">
   <table>
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
     {{range .Artifacts}}
@@ -113,18 +113,18 @@ records a tagger and a message, which is what makes a tag a release.</p>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
       <td class="muted">{{bytes .Size}}</td>
       <td class="muted"><code>{{short .OID}}</code></td>
-      <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/edit?path={{urlquery .Name}}">edit</a>{{end}}</td>
+      <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <form method="post" action="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form>{{end}}</td>
     </tr>
     {{end}}
   </table>
-  {{else}}
-  <p class="muted">No files attached yet.{{if .CanAttach}} <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">Attach files</a>.{{end}}</p>
-  {{end}}
-  {{if .ChannelLocked}}
-  <p class="muted">A channel targets this release, so its notes and files are fixed.
-  Point the channel at another release to edit this one.</p>
-  {{end}}
 </div>
+{{else}}
+<p class="muted">No files attached yet.{{if .CanAttach}} <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">Manage files</a>.{{end}}</p>
+{{end}}
+{{if .ChannelLocked}}
+<p class="muted">A channel targets this release, so its notes and files are fixed.
+Point the channel at another release to edit this one.</p>
+{{end}}
 
 <div class="card">
   <h2>Source</h2>

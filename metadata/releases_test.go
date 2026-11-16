@@ -171,64 +171,6 @@ func TestWriteReleasePointersValidates(t *testing.T) {
 	}
 }
 
-func TestMoveReleasePointer(t *testing.T) {
-	t.Parallel()
-	g := writeRepo(t)
-	putReleasePointer(t, g, "releases/v1/tool", 10)
-	putReleasePointer(t, g, "releases/v1/apt/Packages", 20)
-
-	if err := MoveReleasePointer(g, Ref, "v1", "tool", "bin/tool", "move", "keenan"); err != nil {
-		t.Fatal(err)
-	}
-	list, err := ListReleaseArtifacts(g, "v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 || list[0].Name != "apt/Packages" || list[1].Name != "bin/tool" {
-		t.Fatalf("artifacts after move = %+v", list)
-	}
-	if list[1].OID != testOID || list[1].Size != 10 {
-		t.Fatalf("the pointer changed during the move: %+v", list[1])
-	}
-	if _, err := ListReleaseArtifacts(g, "missing"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestMoveReleasePointerRefuses(t *testing.T) {
-	t.Parallel()
-	g := writeRepo(t)
-	putReleasePointer(t, g, "releases/v1/tool", 10)
-	putReleasePointer(t, g, "releases/v1/other", 20)
-	putReleasePointer(t, g, "releases/v1/apt/Packages", 30)
-
-	for _, tc := range []struct {
-		name     string
-		from, to string
-		want     string
-	}{
-		{"missing source", "absent", "bin/absent", "not an attached file"},
-		{"existing target", "tool", "other", "already attached"},
-		{"target is a directory", "tool", "apt", "directory on this release"},
-		{"target under a file", "tool", "other/bin", "is a file on this release"},
-		{"same path", "tool", "tool", "already the path"},
-		{"invalid target", "tool", "../escape", "must not contain"},
-	} {
-		if err := MoveReleasePointer(g, Ref, "v1", tc.from, tc.to, "move", "keenan"); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: MoveReleasePointer = %v, want it to mention %q", tc.name, err, tc.want)
-		}
-	}
-
-	// A refusal changes nothing.
-	list, err := ListReleaseArtifacts(g, "v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 3 {
-		t.Fatalf("a refused move changed the tree: %+v", list)
-	}
-}
-
 func TestRemoveReleasePointers(t *testing.T) {
 	t.Parallel()
 	g := writeRepo(t)

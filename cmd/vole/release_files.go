@@ -1,10 +1,9 @@
 package main
 
-// Moving and removing files attached to a release. Attaching uploads bytes and
-// writes a pointer; these commands only move or delete pointers that already
-// exist, so they need no object-store transfer. The bytes stay in the shared
-// store until nothing points at them and the garbage collector's grace period
-// passes.
+// Removing files attached to a release. Attaching uploads bytes and writes a
+// pointer; this command only deletes pointers that already exist, so it needs no
+// object-store transfer. The bytes stay in the shared store until nothing points
+// at them and the garbage collector's grace period passes.
 
 import (
 	"fmt"
@@ -27,49 +26,6 @@ func requireAnnotatedRelease(c *client.Branch, tag string) error {
 		return fmt.Errorf("%s is a lightweight tag; a release needs an annotated tag with notes "+
 			"(git tag -a %s -F notes.md)", tag, tag)
 	}
-	return nil
-}
-
-func cmdReleaseMove(args []string) error {
-	f, err := parseFlags(args, releaseGroup.Flags...)
-	if err != nil {
-		return err
-	}
-	if f.help {
-		fmt.Print(renderHelpText(releaseGroup))
-		return nil
-	}
-	command := "vole release move"
-	if err := f.checkAllowed(command); err != nil {
-		return err
-	}
-	if len(f.rest) != 3 {
-		return usageErr{msg: "usage: vole release move <tag> <path> <new-path> [--remote <name>]"}
-	}
-	tag, from, to := f.rest[0], f.rest[1], f.rest[2]
-	if strings.Contains(tag, "/") {
-		return fmt.Errorf("release tag %q must not contain '/'; an artifact path after it would be ambiguous", tag)
-	}
-
-	c, err := client.NewBranch(f.one("remote"), metadata.Ref)
-	if err != nil {
-		return err
-	}
-	if err := requireAnnotatedRelease(c, tag); err != nil {
-		return err
-	}
-
-	message := fmt.Sprintf("release: %s move %s -> %s", tag, from, to)
-	write := func() error {
-		return metadata.MoveReleasePointer(c.Repo, metadata.Ref, tag, from, to, message, c.Author)
-	}
-	if err := write(); err != nil {
-		return err
-	}
-	if err := c.CommitAndPush(false, write); err != nil {
-		return err
-	}
-	fmt.Printf("moved %s to %s on %s\n", from, to, tag)
 	return nil
 }
 

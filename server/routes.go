@@ -213,13 +213,11 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar", w.ReleaseTar)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{path...}", w.ReleaseArtifact)
-	// File management is a set of release subpages, like the note and channel
-	// forms: the attach form is no longer embedded in the release page, and one
-	// attached file can be renamed, moved, or removed beside it.
+	// File management is a release subpage, like the note and channel forms: the
+	// attach form is no longer embedded in the release page, and one attached file
+	// can be removed from the list there or on the release page.
 	mux.HandleFunc("GET /{name}/releases/{tag}/attach", w.ReleaseAttachPage)
 	mux.HandleFunc("POST /{name}/releases/{tag}/attach", w.AttachRelease)
-	mux.HandleFunc("GET /{name}/releases/{tag}/files/edit", w.ReleaseFileEditPage)
-	mux.HandleFunc("POST /{name}/releases/{tag}/files/edit", w.MoveReleaseFile)
 	mux.HandleFunc("POST /{name}/releases/{tag}/files/delete", w.DeleteReleaseFile)
 
 	// Channels. The channel name is one segment; the tree route takes the rest,
