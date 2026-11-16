@@ -1,6 +1,6 @@
 ---
 title: "Let releases change until a channel names them, and attach files from the browser"
-state: open
+state: closed
 author: keenan
 created: 2026-11-16T19:47:30Z
 labels:

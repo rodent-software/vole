@@ -1,6 +1,6 @@
 ---
 title: "Let releases change until a channel names them, and attach files from the browser"
-state: open
+state: merged
 author: keenan
 base: main
 head: 214e7ea67ccb37d356a52097f8ce838bdf4c1731
@@ -8,6 +8,10 @@ head_ref: release-mutability-and-web-attach
 closes:
   - 01M7JYCZJVT7BG23J10HQV98QG
 created: 2026-11-16T19:47:47Z
+merged_base: 502119f46893fb21e5c6c5b1d8dc563c31862057
+merged_head: 214e7ea67ccb37d356a52097f8ce838bdf4c1731
+merged_by: keenan
+merged_at: 2026-11-16T19:53:47Z
 ---
 Closes #293.
 
