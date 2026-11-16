@@ -1,11 +1,15 @@
 ---
 title: "Move channel forms off the releases page and improve release targets"
-state: open
+state: merged
 author: keenan
 base: main
 head: 502119f46893fb21e5c6c5b1d8dc563c31862057
 head_ref: release-channel-forms
 created: 2026-11-16T18:31:34Z
+merged_base: de72893e35f2fe73bb1741b88dcbabdfb238c8b0
+merged_head: 502119f46893fb21e5c6c5b1d8dc563c31862057
+merged_by: keenan
+merged_at: 2026-11-16T19:19:37Z
 ---
 Move channel create and edit from an always-visible form on Releases to focused subpages under /releases/channels. Releases keeps the channel list, the New channel action, per-row edit links, and clear actions.
 
