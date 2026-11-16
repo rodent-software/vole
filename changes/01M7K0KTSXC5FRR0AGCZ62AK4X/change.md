@@ -1,6 +1,6 @@
 ---
 title: "Manage release files from the CLI and browser"
-state: open
+state: merged
 author: keenan
 base: main
 head: c51874492382d08085b6388cea898d0d60ab9375
@@ -8,6 +8,10 @@ head_ref: manage-release-files
 closes:
   - 01M7K0K710PDEE068Z7C45RE6H
 created: 2026-11-16T20:26:12Z
+merged_base: 214e7ea67ccb37d356a52097f8ce838bdf4c1731
+merged_head: c51874492382d08085b6388cea898d0d60ab9375
+merged_by: keenan
+merged_at: 2026-11-16T20:31:47Z
 ---
 ## Summary
 

@@ -1,6 +1,6 @@
 ---
 title: "Manage release files and simplify the release page"
-state: open
+state: closed
 author: keenan
 created: 2026-11-16T20:25:51Z
 labels:
