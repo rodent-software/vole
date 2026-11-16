@@ -15,7 +15,7 @@ import (
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "users.db")
+	path := filepath.Join(t.TempDir(), "instance.db")
 	if err := Init(path); err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 // the alias table rather than leave a list of former names nothing resolves.
 func TestRosterUpgradesFromTheOldSchema(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "users.db")
+	path := filepath.Join(t.TempDir(), "instance.db")
 	db, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
@@ -561,7 +561,7 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	copied := filepath.Join(t.TempDir(), "users.db")
+	copied := filepath.Join(t.TempDir(), "instance.db")
 	if err := s.Backup(copied); err != nil {
 		t.Fatal(err)
 	}

@@ -33,10 +33,10 @@ type reconcileHarness struct {
 func newReconcileHarness(t *testing.T) *reconcileHarness {
 	t.Helper()
 	dir := t.TempDir()
-	if err := identity.Init(filepath.Join(dir, "users.db")); err != nil {
+	if err := identity.Init(filepath.Join(dir, "instance.db")); err != nil {
 		t.Fatal(err)
 	}
-	acls, err := access.Open(filepath.Join(dir, "users.db"))
+	acls, err := access.Open(filepath.Join(dir, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

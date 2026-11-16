@@ -1,12 +1,12 @@
 // Package session stores browser login sessions in the instance database.
 //
 // A session is an opaque random token held in a cookie. The database stores only
-// the token's hash, so a copy of users.db cannot be replayed as a login. Sessions
+// the token's hash, so a copy of instance.db cannot be replayed as a login. Sessions
 // carry the account name and the passkey that created them: revoking that passkey
 // deletes exactly the sessions it authorized, and retiring the account deletes
 // all of them.
 //
-// The table lives beside the roster in users.db. That is what makes the
+// The table lives beside the roster in instance.db. That is what makes the
 // lifecycle rules enforceable with foreign keys and one transaction instead of
 // a cleanup routine that can drift. The trade-off is write traffic, so last_seen
 // is updated coarsely rather than on every request.
@@ -93,7 +93,7 @@ type Store struct {
 	path string
 }
 
-// Open opens the session table in an existing users.db. The schema is created
+// Open opens the session table in an existing instance.db. The schema is created
 // with the roster by identity.Init or identity.Open, so a missing database is a
 // configuration error rather than something this package creates silently.
 func Open(path string) (*Store, error) {
@@ -276,7 +276,7 @@ func (s *Store) RevokeAccount(name string) (int64, error) {
 }
 
 // RevokeAll deletes every session on the instance. It is the recovery step after
-// restoring an old users.db, where the restored rows would otherwise still name
+// restoring an old instance.db, where the restored rows would otherwise still name
 // sessions whose cookies may exist.
 func (s *Store) RevokeAll() (int64, error) {
 	var n int64

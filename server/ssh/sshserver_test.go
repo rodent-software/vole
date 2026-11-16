@@ -102,11 +102,11 @@ func newHarnessWith(t *testing.T, tweak func(*Config)) *harness {
 func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordingListener) {
 	t.Helper()
 	dir := t.TempDir()
-	usersDB := filepath.Join(dir, "users.db")
-	if err := identity.Init(usersDB); err != nil {
+	instanceDB := filepath.Join(dir, "instance.db")
+	if err := identity.Init(instanceDB); err != nil {
 		t.Fatal(err)
 	}
-	ident, err := identity.Open(usersDB)
+	ident, err := identity.Open(instanceDB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordin
 		}
 	}
 
-	acls, err := access.Open(usersDB)
+	acls, err := access.Open(instanceDB)
 	if err != nil {
 		t.Fatal(err)
 	}

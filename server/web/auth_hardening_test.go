@@ -25,7 +25,7 @@ import (
 func authWeb(t *testing.T) *Web {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "users.db")
+	path := filepath.Join(dir, "instance.db")
 	if err := identity.Init(path); err != nil {
 		t.Fatal(err)
 	}

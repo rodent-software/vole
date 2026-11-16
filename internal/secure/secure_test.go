@@ -21,7 +21,7 @@ func mode(t *testing.T, path string) os.FileMode {
 // older Vole is 0644, and starting the instance must fix it.
 func TestHardenFileTightensAnInheritedMode(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "users.db")
+	path := filepath.Join(t.TempDir(), "instance.db")
 	if err := os.WriteFile(path, []byte("keys"), 0o644); err != nil {
 		t.Fatal(err)
 	}

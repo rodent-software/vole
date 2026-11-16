@@ -235,11 +235,11 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := identity.Init(cfg.UsersDB()); err != nil {
+	if err := identity.Init(cfg.InstanceDB()); err != nil {
 		t.Fatal(err)
 	}
 	pub, priv := keypair(t, filepath.Join(cfg.DataDir, "id_test"))
-	ident, err := identity.Open(cfg.UsersDB())
+	ident, err := identity.Open(cfg.InstanceDB())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,7 +661,7 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	copied := filepath.Join(t.TempDir(), "users.db")
+	copied := filepath.Join(t.TempDir(), "instance.db")
 	if err := f.srv.Identity.Backup(copied); err != nil {
 		t.Fatal(err)
 	}

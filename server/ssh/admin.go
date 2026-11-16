@@ -406,7 +406,7 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 		}, nil
 
 	case "backup":
-		return nil, nil, &adminUsageError{msg: "account backup writes to the server's filesystem; run it locally"}
+		return nil, nil, &adminUsageError{msg: "backing up writes to the server's filesystem; run `vole admin db backup <dir>` on the host"}
 
 	case "grant-admin", "revoke-admin":
 		if len(args) != 1 {

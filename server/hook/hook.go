@@ -33,9 +33,10 @@ type Config struct {
 	// credential may write less than the account it acts as.
 	KeyID        string
 	MaxBlobBytes int64
-	// UsersDB, when set, is the roster database, read here for access rules and
-	// file locks. Attribution itself is the Actor name resolved at the handshake.
-	UsersDB string
+	// InstanceDB, when set, is the instance database, read here for access rules,
+	// account standing and file locks. Attribution itself is the Actor name
+	// resolved at the handshake.
+	InstanceDB string
 	// SpoolDir receives one file per accepted ref update, for the CI queue.
 	SpoolDir string
 	// RunsDB is the run queue, read here so required checks are enforced at the
@@ -89,18 +90,18 @@ func PreReceive(cfg Config) int {
 		lockTable *lfs.LockStore
 		err       error
 	)
-	if cfg.UsersDB != "" {
-		acls, err = access.Open(cfg.UsersDB)
+	if cfg.InstanceDB != "" {
+		acls, err = access.Open(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the access rules: %v", err)
 			return 1
 		}
 		defer acls.Close()
-		// The push gate runs as a separate process, so it opens the roster itself
-		// to learn the actor's instance-wide role. Without this the hook would
-		// enforce only repository entries and silently ignore an invitation that
-		// granted contribute everywhere.
-		ident, err := identity.Open(cfg.UsersDB)
+		// The push gate runs as a separate process, so it opens the instance
+		// database itself to learn the actor's instance-wide role. Without this the
+		// hook would enforce only repository entries and silently ignore an
+		// invitation that granted contribute everywhere.
+		ident, err := identity.Open(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the roster: %v", err)
 			return 1
@@ -112,7 +113,7 @@ func PreReceive(cfg Config) int {
 		acls.Active = ident.Active
 		// The lock table shares that database, so the push path learns what is held
 		// without a second endpoint and without the client's cooperation.
-		lockTable, err = lfs.OpenLocks(cfg.UsersDB)
+		lockTable, err = lfs.OpenLocks(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the lock table: %v", err)
 			return 1

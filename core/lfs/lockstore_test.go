@@ -16,7 +16,7 @@ import (
 
 func newStore(t *testing.T) *LockStore {
 	t.Helper()
-	s, err := OpenLocks(filepath.Join(t.TempDir(), "users.db"))
+	s, err := OpenLocks(filepath.Join(t.TempDir(), "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestLocksArePerRepository(t *testing.T) {
 
 func TestOnlyTheHolderOrForceCanRelease(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenLocks(filepath.Join(dir, "users.db"))
+	s, err := OpenLocks(filepath.Join(dir, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

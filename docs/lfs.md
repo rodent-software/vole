@@ -67,8 +67,8 @@ appear on `/<repo>/locks`.
 
 An admin can override a lock, for example after its owner leaves. Vole records
 the override in `data/audit.log`. Locks are temporary server state in
-`data/users.db`; they do not travel with clones and must be included in account
-database backups.
+`data/instance.db`; they do not travel with clones and are covered by a database
+backup.
 
 ## Clean up unused objects
 

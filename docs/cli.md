@@ -40,12 +40,14 @@ See [Configuration](configuration.md), [Deploying](deploy/index.md).
 
 ## Server management
 
-`vole admin` is the single namespace for account, repository (`repo`), and
-access (`acl`) management. Without `--remote`, it changes the instance named
-by the local `vole.toml`. With `--remote`, it sends the same command over SSH
-and must be run by an instance admin. `--remote` accepts a Git remote name or
-an instance URL such as `ssh://git@forge.example.com:2222`; `--json` prints the
-server's JSON response instead of text.
+`vole admin` is the single namespace for account, repository (`repo`),
+access (`acl`), and database (`db`) management. Without `--remote`, it changes
+the instance named by the local `vole.toml`. With `--remote`, it sends the same
+command over SSH and must be run by an instance admin. Database commands are
+local-only: they read and write files on the host, not over the admin channel.
+`--remote` accepts a Git remote name or an instance URL such as
+`ssh://git@forge.example.com:2222`; `--json` prints the server's JSON response
+instead of text.
 
 ```sh
 vole admin [--remote <name|ssh-url>] [--config <path>] [--json] <command>...
@@ -94,7 +96,6 @@ vole admin account retire <name>
 vole admin account grant-admin <name>
 vole admin account show <name>
 vole admin account list
-vole admin account backup <path>
 vole admin account rename <name>
 ```
 
@@ -111,8 +112,6 @@ sets the account's instance-wide role; it applies to public repositories, while
 `rm-credential` — Revokes one passkey. Any prefix of the credential id is enough.
 
 `retire`, `rm`, `delete` — Retiring is the closest thing to deleting an account: its keys stop working within five seconds, and the name is never reissued. `rm` and `delete` are accepted for the same command.
-
-`backup` — Writes the account database to <path> on the host, so it is local-only. The copy holds accounts, keys and passkeys; session and invite tokens are hashed, and VACUUM INTO keeps it consistent while the instance runs.
 
 `rename`, `display` — Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued.
 
@@ -231,6 +230,38 @@ repairs it rather than losing anything. Local-only: it is not available over
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+
+### admin db
+
+```sh
+vole admin db list
+vole admin db check
+vole admin db backup <dir>
+```
+
+`list` — Prints every SQLite file in the data directory and what it is for. It reads
+the configuration only: no database has to exist, and nothing is opened.
+
+`check` — Runs SQLite's quick integrity check on each existing database and reports the
+first problem. The sealed store is checked without its key: the file is an
+ordinary database whose values are ciphertext.
+
+`backup` — Writes a consistent copy of every authoritative database into <dir> with
+VACUUM INTO, which takes a read transaction and cannot lose the rows still
+sitting in a -wal file. The derived index is skipped: it is rebuilt from the
+repositories with `vole admin index rebuild`.
+
+`backup` — The copies are created at 0600. `secrets.db` is included and is still
+ciphertext: copy the key from `secrets_key` separately, because a backup that
+holds both is a backup of plaintext.
+
+`backup` — Local-only: it is not available over --remote.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+
+See [Operations § Back up an instance](operations.md#back-up-an-instance).
 
 ### whoami
 

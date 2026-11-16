@@ -1,20 +1,40 @@
 package channel
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+// newDB is the instance database a store is opened on. The channel table lives in
+// the file the roster owns, so this package does not create it: a test creates the
+// file the way an initialised instance already has it.
+func newDB(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "instance.db")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func openTest(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "channels.db"))
+	s, err := Open(newDB(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestOpenRequiresTheInstanceDatabase(t *testing.T) {
+	t.Parallel()
+	if _, err := Open(filepath.Join(t.TempDir(), "absent.db")); err == nil {
+		t.Fatal("Open created a database; the instance database is not this package's to create")
+	}
 }
 
 func TestValidName(t *testing.T) {
@@ -118,7 +138,7 @@ func TestSetValidates(t *testing.T) {
 
 func TestOpenPersists(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "channels.db")
+	path := newDB(t)
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)

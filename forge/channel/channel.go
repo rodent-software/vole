@@ -2,8 +2,10 @@
 // name to one immutable release.
 //
 // A channel is consumed from the instance's public URL, not cloned, so the source
-// of truth is an authoritative SQLite database rather than the repository's
-// metadata branch. The target tag name and tag object are recorded; the web and
+// of truth is the instance database rather than the repository's metadata branch.
+// It lives beside the roster in instance.db, not in the derived index, because a
+// channel move has no Git worktree to touch and an index rebuild must not be able
+// to discard one. The target tag name and tag object are recorded; the web and
 // the SSH verbs resolve the tag in the repository and report a dangling channel
 // when it no longer matches.
 package channel
@@ -13,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -91,13 +94,18 @@ func validate(ch *Channel) error {
 	return nil
 }
 
-// Store is the authoritative channel table. It is a separate database from the
-// derived web index: a channel is source state, not a row an index rebuild may
+// Store is the authoritative channel table. It lives in the instance database
+// with the roster: a channel is source state, not a row an index rebuild may
 // discard.
 type Store struct{ db *sql.DB }
 
-// Open opens or creates the channel database.
+// Open opens the channel table in an existing instance database. The file is the
+// one the roster, sessions and access rules already use, so nothing here may
+// create it: a missing database is an instance that was never initialised.
 func Open(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("channel: %s is missing; run vole admin init", path)
+	}
 	db, err := sql.Open("sqlite3", path+"?_busy_timeout=5000&_journal_mode=WAL")
 	if err != nil {
 		return nil, err

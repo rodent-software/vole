@@ -22,7 +22,7 @@ func TestMeasureClassifiesAndDeduplicatesHardLinks(t *testing.T) {
 	write("repos/demo.git/objects/aa/object", []byte("repo object"))
 	write("lfs/objects/aa/bb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte("large object"))
 	write("queue/spool/event", []byte("event"))
-	write("users.db", []byte("database"))
+	write("instance.db", []byte("database"))
 	write("audit.log", []byte("log"))
 
 	before, err := Measure(root)

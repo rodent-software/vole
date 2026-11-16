@@ -733,7 +733,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 		"VOLE_LFS_MAX="+strconv.FormatInt(lfsMax(s.cfg.LFS), 10),
 		"VOLE_LFS_WARN="+strconv.FormatInt(s.cfg.LFSWarnBytes, 10),
 		"VOLE_AUDIT="+s.cfg.AuditPath,
-		"VOLE_USERS_DB="+s.cfg.Identity.Path(),
+		"VOLE_INSTANCE_DB="+s.cfg.Identity.Path(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,
 		"VOLE_RUNS_DB="+s.cfg.RunsDB,
 		"VOLE_INDEX_DB="+s.cfg.IndexDB,

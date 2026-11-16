@@ -177,8 +177,8 @@ func TestInitWithConfigIsThePackagedFlow(t *testing.T) {
 	if err := cmdInit([]string{"--config", cfgPath}); err != nil {
 		t.Fatalf("init --config: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(data, "users.db")); err != nil {
-		t.Fatalf("users.db was not created where the config points: %v", err)
+	if _, err := os.Stat(filepath.Join(data, "instance.db")); err != nil {
+		t.Fatalf("instance.db was not created where the config points: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "repos")); err != nil {
 		t.Fatalf("repos directory was not created where the config points: %v", err)

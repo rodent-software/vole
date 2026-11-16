@@ -26,7 +26,7 @@ import (
 func newProxyWith(t *testing.T, tweak func(*Config)) (*Proxy, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "repos")
-	acls, err := access.Open(filepath.Join(filepath.Dir(root), "users.db"))
+	acls, err := access.Open(filepath.Join(filepath.Dir(root), "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

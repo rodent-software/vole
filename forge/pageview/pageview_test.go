@@ -9,7 +9,7 @@ import (
 
 func TestPageViewsAggregateDailyAndUniqueUsers(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "users.db")
+	path := filepath.Join(t.TempDir(), "instance.db")
 	if err := touch(path); err != nil {
 		t.Fatal(err)
 	}

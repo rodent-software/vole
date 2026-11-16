@@ -43,7 +43,7 @@ func filesFixture(t *testing.T, files map[string][]byte) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, m: m, head: commit, usersDB: testUsersDB(root)}
+	return &fixture{t: t, m: m, head: commit, instanceDB: testInstanceDB(root)}
 }
 
 func pointerFor(content []byte) (lfs.Pointer, []byte) {
@@ -198,9 +198,9 @@ func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
 		LFS:     testStore(t),
 		// The rules live in the instance database, so the gate needs it even when a
 		// test is only about pointers.
-		UsersDB: testUsersDB(root),
-		In:      strings.NewReader(git.ZeroSHA + " " + c2 + " refs/heads/main\n"),
-		Out:     &out,
+		InstanceDB: testInstanceDB(root),
+		In:         strings.NewReader(git.ZeroSHA + " " + c2 + " refs/heads/main\n"),
+		Out:        &out,
 	})
 	if code != 0 {
 		t.Fatalf("removing a broken pointer was rejected:\n%s", out.String())

@@ -21,8 +21,8 @@ import (
 func (f *fixture) runRef(cfg Config, old, next, ref string) (int, string) {
 	f.t.Helper()
 	cfg.RepoDir = f.m.Dir
-	if cfg.UsersDB == "" {
-		cfg.UsersDB = f.usersDB
+	if cfg.InstanceDB == "" {
+		cfg.InstanceDB = f.instanceDB
 	}
 	var out bytes.Buffer
 	cfg.In = strings.NewReader(old + " " + next + " " + ref + "\n")

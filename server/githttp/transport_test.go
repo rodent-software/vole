@@ -94,7 +94,7 @@ func newProxy(t *testing.T, public bool) *Proxy {
 	root := filepath.Join(t.TempDir(), "repos")
 	// The creator and the proxy are two Store values over one root, so they have to
 	// share the database the rules were written to.
-	acls, err := access.Open(filepath.Join(filepath.Dir(root), "users.db"))
+	acls, err := access.Open(filepath.Join(filepath.Dir(root), "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

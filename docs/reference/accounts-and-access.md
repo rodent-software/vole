@@ -12,10 +12,10 @@ There is no separate mutable display identifier. Retiring an account keeps its
 row and reserves the name so historical references cannot resolve to a new
 person.
 
-`data/users.db` stores accounts, instance roles, SSH keys, passkeys, enrollment
-links, browser sessions, repository access rules, file locks, and daily page-view
-counters. SSH and passkey credentials store public keys. Session and enrollment
-tokens are stored only as hashes.
+`data/instance.db` stores accounts, instance roles, SSH keys, passkeys, enrollment
+links, browser sessions, repository access rules, file locks, daily page-view
+counters, and release channels. SSH and passkey credentials store public keys.
+Session and enrollment tokens are stored only as hashes.
 
 Vole reloads the roster every few seconds, so key changes and retirement take
 effect without restarting the server. Git commit author fields are text supplied
@@ -148,7 +148,7 @@ different totals for the same account. Private-repository activity contributes
 nothing to a reader who cannot open that repository.
 
 Profiles are derived from `data/index.db`, which combines Git metadata and CI
-records; they are not additional account records in `users.db`. Keys, passkeys,
+records; they are not additional account records in `instance.db`. Keys, passkeys,
 sessions, and instance roles are not public. An instance admin can see the role
 because that account can already manage it.
 

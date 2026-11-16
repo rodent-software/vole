@@ -31,7 +31,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	root := t.TempDir()
-	acls, err := access.Open(filepath.Join(root, "users.db"))
+	acls, err := access.Open(filepath.Join(root, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

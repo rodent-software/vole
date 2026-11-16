@@ -95,14 +95,16 @@ var cliSections = []section{
 	{
 		Title: "Server management",
 		Intro: []string{
-			"`vole admin` is the single namespace for account, repository (`repo`), and\n" +
-				"access (`acl`) management. Without `--remote`, it changes the instance named\n" +
-				"by the local `vole.toml`. With `--remote`, it sends the same command over SSH\n" +
-				"and must be run by an instance admin. `--remote` accepts a Git remote name or\n" +
-				"an instance URL such as `ssh://git@forge.example.com:2222`; `--json` prints the\n" +
-				"server's JSON response instead of text.",
+			"`vole admin` is the single namespace for account, repository (`repo`),\n" +
+				"access (`acl`), and database (`db`) management. Without `--remote`, it changes\n" +
+				"the instance named by the local `vole.toml`. With `--remote`, it sends the same\n" +
+				"command over SSH and must be run by an instance admin. Database commands are\n" +
+				"local-only: they read and write files on the host, not over the admin channel.\n" +
+				"`--remote` accepts a Git remote name or an instance URL such as\n" +
+				"`ssh://git@forge.example.com:2222`; `--json` prints the server's JSON response\n" +
+				"instead of text.",
 		},
-		Groups: []*group{adminGroup, initGroup, accountGroup, repoGroup, aclGroup, gcGroup, indexGroup, whoamiGroup},
+		Groups: []*group{adminGroup, initGroup, accountGroup, repoGroup, aclGroup, gcGroup, indexGroup, dbGroup, whoamiGroup},
 	},
 	{
 		Title:  "Issues",

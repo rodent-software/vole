@@ -212,10 +212,11 @@ Retirement immediately disables keys and deletes sessions while preserving the
 account's name and history. Revoke all sessions after restoring an old account
 database.
 
-Account data lives in `data/users.db`. Back it up consistently:
+Account data lives in `data/instance.db`, with the access rules and release
+channels. Back it up consistently:
 
 ```sh
-vole admin account backup backup/users.db
+vole admin db backup backup
 ```
 
 ## Profiles and the user directory

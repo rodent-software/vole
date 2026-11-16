@@ -140,8 +140,7 @@ func category(path, root string) string {
 		return "ACME"
 	}
 	// SQLite keeps its main file and WAL/SHM siblings at the top of data_dir.
-	if strings.HasPrefix(top, "users.db") || strings.HasPrefix(top, "index.db") || strings.HasPrefix(top, "runs.db") ||
-		strings.HasSuffix(top, ".db") || strings.HasSuffix(top, ".db-wal") || strings.HasSuffix(top, ".db-shm") {
+	if strings.HasSuffix(top, ".db") || strings.HasSuffix(top, ".db-wal") || strings.HasSuffix(top, ".db-shm") {
 		return "Databases"
 	}
 	return "Other"

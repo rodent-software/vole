@@ -23,7 +23,7 @@ import (
 // returning the capabilities it was offered so a test can assert on them.
 func lockSession(t *testing.T, op string, canWrite bool) (*wire, []string, *LockStore) {
 	t.Helper()
-	lockStore, err := OpenLocks(filepath.Join(t.TempDir(), "users.db"))
+	lockStore, err := OpenLocks(filepath.Join(t.TempDir(), "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

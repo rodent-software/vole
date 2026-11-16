@@ -65,7 +65,7 @@ func cmdHook(args []string) error {
 		LFS:                lfsFromEnv(),
 		LFSWarnBytes:       envInt("VOLE_LFS_WARN"),
 		AuditPath:          os.Getenv("VOLE_AUDIT"),
-		UsersDB:            os.Getenv("VOLE_USERS_DB"),
+		InstanceDB:         os.Getenv("VOLE_INSTANCE_DB"),
 		RunsDB:             os.Getenv("VOLE_RUNS_DB"),
 		In:                 os.Stdin,
 		Out:                os.Stderr,

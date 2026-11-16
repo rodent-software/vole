@@ -35,9 +35,9 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open creates the table in an existing users.db. The roster database is the
-// authoritative instance file, so page-view counters travel with a backup and do
-// not introduce another file an operator has to remember.
+// Open creates the table in the existing instance database. It is the file an
+// operator already backs up, so a counter that only answers a status page does not
+// introduce another file to remember.
 func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("pageview: %s is missing; run vole admin init", path)

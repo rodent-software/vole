@@ -22,7 +22,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "users.db")
+	path := filepath.Join(t.TempDir(), "instance.db")
 	if err := identity.Init(path); err != nil {
 		t.Fatal(err)
 	}

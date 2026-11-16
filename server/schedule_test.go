@@ -16,7 +16,7 @@ import (
 func TestRunSchedulesQueuesOncePerSlot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	acls, err := access.Open(filepath.Join(dir, "users.db"))
+	acls, err := access.Open(filepath.Join(dir, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

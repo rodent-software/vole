@@ -19,10 +19,10 @@ import (
 )
 
 type fixture struct {
-	t       *testing.T
-	m       *repo.Meta
-	head    string
-	usersDB string
+	t          *testing.T
+	m          *repo.Meta
+	head       string
+	instanceDB string
 }
 
 func newFixture(t *testing.T, blob string) *fixture {
@@ -66,16 +66,16 @@ func newFixture(t *testing.T, blob string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, m: m, head: commit, usersDB: testUsersDB(root)}
+	return &fixture{t: t, m: m, head: commit, instanceDB: testInstanceDB(root)}
 }
 
-// testUsersDB is the instance database a test fixture uses: one file holding the
+// testInstanceDB is the instance database a test fixture uses: one file holding the
 // roster and the access rules, which is what the server has.
-func testUsersDB(root string) string { return filepath.Join(root, "users.db") }
+func testInstanceDB(root string) string { return filepath.Join(root, "instance.db") }
 
 func testACLs(t *testing.T, root string) *access.Store {
 	t.Helper()
-	acls, err := access.Open(testUsersDB(root))
+	acls, err := access.Open(testInstanceDB(root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,8 @@ func (f *fixture) run(actor, ref string, maxBlob int64) (int, string) {
 func (f *fixture) runWith(cfg Config, ref string) (int, string) {
 	f.t.Helper()
 	cfg.RepoDir = f.m.Dir
-	if cfg.UsersDB == "" {
-		cfg.UsersDB = f.usersDB
+	if cfg.InstanceDB == "" {
+		cfg.InstanceDB = f.instanceDB
 	}
 	var out bytes.Buffer
 	cfg.In = strings.NewReader(git.ZeroSHA + " " + f.head + " " + ref + "\n")
@@ -110,8 +110,8 @@ func (f *fixture) runWith(cfg Config, ref string) (int, string) {
 func (f *fixture) runFrom(cfg Config, old, ref string) (int, string) {
 	f.t.Helper()
 	cfg.RepoDir = f.m.Dir
-	if cfg.UsersDB == "" {
-		cfg.UsersDB = f.usersDB
+	if cfg.InstanceDB == "" {
+		cfg.InstanceDB = f.instanceDB
 	}
 	var out bytes.Buffer
 	cfg.In = strings.NewReader(old + " " + f.head + " " + ref + "\n")
@@ -175,11 +175,11 @@ func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
 func TestInstanceRoleAppliesOnlyToPublicReposAndAdminEverywhere(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "hello\n")
-	ident, err := identity.Open(f.usersDB)
+	ident, err := identity.Open(f.instanceDB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident.AuditPath = filepath.Join(filepath.Dir(f.usersDB), "audit.log")
+	ident.AuditPath = filepath.Join(filepath.Dir(f.instanceDB), "audit.log")
 	defer ident.Close()
 	if _, _, err := ident.CreateWithInviteRole("invited", access.Contribute, "test", 0); err != nil {
 		t.Fatal(err)

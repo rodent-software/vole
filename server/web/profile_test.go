@@ -36,7 +36,7 @@ type site struct {
 func newSite(t *testing.T) *site {
 	t.Helper()
 	root := t.TempDir()
-	users := filepath.Join(root, "users.db")
+	users := filepath.Join(root, "instance.db")
 	if err := identity.Init(users); err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ and access rules, approval files, locks and CI records are keyed by it.
 
 There is no password database. The browser performs a WebAuthn ceremony, Vole
 stores only the credential's public half, and the resulting session is an opaque
-token whose hash alone is in `users.db`.
+token whose hash alone is in `instance.db`.
 
 There are two ways to write metadata, and they offer the same account the same
 actions: a browser session, where each form asks for one capability, and a push,
@@ -57,8 +57,13 @@ auditable record on the instance.
 
 ## Where data lives
 
-Git holds the repository history. SQLite holds the account database, the CI queue
-and records, release channels, and generated indexes. The user-facing
+Git holds the repository history. SQLite holds the instance database (accounts,
+access rules, and release channels), the CI queue and records, the sealed secret
+store, and generated indexes. That is four files rather than one because the file
+is the only boundary SQLite isolates: the index is rebuilt wholesale, the run
+queue is the busiest writer, and the secret store is ciphertext whose key lives
+outside it. Everything an operator must restore together is in one file. The
+user-facing
 [instance data reference](docs/reference/configuration.md#instance-data)
 inventories each path and its backup requirements;
 [Operations](docs/operations.md#back-up-an-instance) provides the procedure.
@@ -130,7 +135,7 @@ and the clone URL share a name.
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
 | SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account |
 | Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
-| Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local. Release channels are the deliberate server-side exception: they are consumed from the public URL, so they live in `data/channels.db` rather than a clone. |
+| Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local. Release channels are the deliberate server-side exception: they are consumed from the public URL, so they live in `data/instance.db` rather than a clone. |
 | Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an instance-admin-issued enrollment link |
 | One program with separate serve and runner modes | Easy to deploy anywhere |
 | Two long-term secrets: the host key, and the key that seals repository secrets | A deploy key has to live somewhere, and a value in Git is a value in every clone |

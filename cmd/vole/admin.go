@@ -42,7 +42,7 @@ func cmdAdmin(args []string) error {
 	resource, subargs := rest[0], rest[1:]
 	switch resource {
 	case "account", "user", "repo", "acl":
-	case "init", "gc", "index":
+	case "init", "gc", "index", "db":
 		if remote != "" {
 			return usagef("%s is not available over --remote", resource)
 		}
@@ -73,6 +73,8 @@ func cmdAdmin(args []string) error {
 			return cmdGC(local)
 		case "index":
 			return cmdIndex(local)
+		case "db":
+			return cmdDB(local)
 		}
 	}
 

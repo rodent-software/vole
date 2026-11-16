@@ -247,17 +247,31 @@ func fileExists(path string) bool {
 
 func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
-// UsersDB is the authoritative user roster: accounts, the names they have ever
-// held, and their SSH keys. It is not derived and not rebuildable.
-func (c *Config) UsersDB() string { return filepath.Join(c.DataDir, "users.db") }
+// InstanceDB is the one database of authoritative instance state: accounts and
+// the names they have ever held, SSH keys, passkeys, browser sessions, access
+// rules, LFS locks, page-view counters, and release channels. None of it is
+// derived from Git and none of it is rebuilt by an index rebuild, which is why
+// it is one file: everything here has to survive a restore together.
+func (c *Config) InstanceDB() string { return filepath.Join(c.DataDir, "instance.db") }
+
+// LegacyInstanceDB is where the roster lived before release channels joined it.
+// It is named only by the startup check that refuses a data directory which has
+// not been moved to instance.db.
+func (c *Config) LegacyInstanceDB() string { return filepath.Join(c.DataDir, "users.db") }
+
+// LegacyChannelsDB is the file release channels lived in before they joined the
+// instance database. No release shipped it; it exists only on an instance that
+// tracked main, and the startup check names it so a stray file is not left
+// behind.
+func (c *Config) LegacyChannelsDB() string { return filepath.Join(c.DataDir, "channels.db") }
 
 // AuditLog records privileged operations, including every roster change.
 func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
 
 // SecretsDB holds each repository's sealed secrets. It is a separate file from
-// the roster because it is the one database whose contents are encrypted, and a
-// copy of it without SecretsKeyPath is ciphertext.
+// the instance database because it is the one database whose contents are
+// encrypted, and a copy of it without SecretsKeyPath is ciphertext.
 func (c *Config) SecretsDB() string { return filepath.Join(c.DataDir, "secrets.db") }
 
 // SecretsKeyPath is the AES-256 key that seals those values. It is created on
@@ -279,11 +293,32 @@ func (c *Config) SecretsKeyPath() string {
 // restores the finished history.
 func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
 
-// ChannelsDB holds release channels: mutable server-side aliases for immutable
-// releases. It is authoritative and separate from the derived index, so an index
-// rebuild cannot discard a channel and a channel move has no Git worktree to
-// touch. Back it up with the other authoritative databases.
-func (c *Config) ChannelsDB() string { return filepath.Join(c.DataDir, "channels.db") }
+// Database is one SQLite file the instance owns. The list it belongs to is what
+// `vole admin db` reports and backs up, so it is also the one place a new file
+// has to be declared.
+type Database struct {
+	Name string
+	Path string
+	// Rebuildable is true for a database Vole can recreate from the repositories
+	// on disk. A backup may skip it, and losing it costs time, not history.
+	Rebuildable bool
+	// Sealed is true for a database whose contents are ciphertext without
+	// Config.SecretsKeyPath. It still belongs in a backup, next to the key.
+	Sealed bool
+}
+
+// Databases lists every SQLite file in the data directory, authoritative ones
+// first. Backup, hardening, and the admin commands walk this list rather than
+// naming files themselves: a missed -wal file is otherwise a silent, and only
+// sometimes visible, gap.
+func (c *Config) Databases() []Database {
+	return []Database{
+		{Name: "instance.db", Path: c.InstanceDB()},
+		{Name: "runs.db", Path: c.RunsDB()},
+		{Name: "secrets.db", Path: c.SecretsDB(), Sealed: true},
+		{Name: "index.db", Path: c.IndexDB(), Rebuildable: true},
+	}
+}
 
 // SpoolDir receives accepted push events from post-receive hooks.
 func (c *Config) SpoolDir() string { return filepath.Join(c.DataDir, "queue", "spool") }

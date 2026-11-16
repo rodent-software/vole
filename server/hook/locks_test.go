@@ -18,7 +18,7 @@ import (
 // lockRepo takes a lock on path for owner in the fixture's repository.
 func (f *fixture) lockRepo(t *testing.T, path, owner string) *lfs.LockStore {
 	t.Helper()
-	store, err := lfs.OpenLocks(f.usersDB)
+	store, err := lfs.OpenLocks(f.instanceDB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestAdminOverrideIsAudited(t *testing.T) {
 	var out strings.Builder
 	cfg := Config{Actor: "owner", AuditPath: audit}
 	cfg.RepoDir = f.m.Dir
-	cfg.UsersDB = f.usersDB
+	cfg.InstanceDB = f.instanceDB
 	cfg.In = strings.NewReader(git.ZeroSHA + " " + f.head + " refs/heads/main\n")
 	cfg.Out = &out
 	if code := PreReceive(cfg); code != 0 {
@@ -109,7 +109,7 @@ func TestAdminOverrideIsRefusedWhenTheLogCannotBeWritten(t *testing.T) {
 	var out strings.Builder
 	cfg := Config{Actor: "owner", AuditPath: filepath.Join(blocker, "audit.log")}
 	cfg.RepoDir = f.m.Dir
-	cfg.UsersDB = f.usersDB
+	cfg.InstanceDB = f.instanceDB
 	cfg.In = strings.NewReader(git.ZeroSHA + " " + f.head + " refs/heads/main\n")
 	cfg.Out = &out
 	if code := PreReceive(cfg); code == 0 {

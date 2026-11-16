@@ -27,7 +27,7 @@ func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	// Access rules live in the instance database; a site's visibility is one of them.
-	acls, err := access.Open(filepath.Join(root, "users.db"))
+	acls, err := access.Open(filepath.Join(root, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

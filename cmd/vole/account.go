@@ -39,7 +39,6 @@ var accountGroup = &group{
 		{Name: "grant-admin|revoke-admin", Synopsis: "admin account grant-admin <name>", Flags: []string{"config"}},
 		{Name: "show", Synopsis: "admin account show <name>", Flags: []string{"config"}},
 		{Name: "list", Synopsis: "admin account list", Flags: []string{"config"}},
-		{Name: "backup", Synopsis: "admin account backup <path>", Flags: []string{"config"}, Notes: []string{"Writes the account database to <path> on the host, so it is local-only. The copy holds accounts, keys and passkeys; session and invite tokens are hashed, and VACUUM INTO keeps it consistent while the instance runs."}},
 		{Name: "rename|display", Synopsis: "admin account rename <name>", Flags: []string{"config"}, Notes: []string{"Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued."}},
 	},
 	Notes: []string{
@@ -359,16 +358,9 @@ func cmdAccount(args []string) error {
 		return nil
 
 	case "backup":
-		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin account backup <path>"}
-		}
-		if err := st.Identity.Backup(f.rest[0]); err != nil {
-			return err
-		}
-		// Safe against a running instance: VACUUM INTO takes a read transaction,
-		// so the copy cannot lose the rows still sitting in the -wal file.
-		fmt.Printf("wrote %s (accounts, keys and passkeys; session and invite tokens are hashed)\n", f.rest[0])
-		return nil
+		// Moved, not removed: an operator with the old spelling in a runbook gets
+		// told where the command went, and db backup covers more than accounts.
+		return usageErr{msg: "account backup is now `vole admin db backup <dir>`"}
 
 	case "show":
 		if len(f.rest) != 1 {

@@ -1,9 +1,9 @@
 // Package secure creates and checks the files that hold secrets: the instance
-// directories, the account database, the SSH host key, the ACME account key and
+// directories, the instance database, the SSH host key, the ACME account key and
 // the audit log.
 //
 // File modes are a security control here, not a convention. A world-readable
-// users.db is every SSH key in the roster and every passkey; a world-readable
+// instance.db is every SSH key in the roster and every passkey; a world-readable
 // host key is a forge anybody can impersonate; a world-readable audit log can be
 // read by the person it records. Creating them at 0600 is not enough on its own,
 // because a file that already exists keeps whatever mode it was created with —

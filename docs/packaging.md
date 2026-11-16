@@ -64,13 +64,22 @@ older binary. Back up and test recovery before upgrading:
 ### 1. Back up the instance
 
 Follow [Back up an instance](operations.md#back-up-an-instance), including
-`users.db`, `runs.db`, secrets, repositories, objects, logs, and host keys.
+`instance.db`, `runs.db`, secrets, repositories, objects, logs, and host keys.
 
 ### 2. Install the new package
 
 Install with `dpkg -i`, `apt install ./<package>`, or `dnf install ./<package>`.
 
-### 3. Restart the service
+### 3. Rename a pre-channel account database
+
+If `data/` still holds `users.db`, this version reads `instance.db` and will
+refuse to start rather than create an empty one beside it. Move the file and its
+write-ahead sibling as described in
+[Upgrade to the instance database](operations.md#upgrade-to-the-instance-database).
+An instance installed from a package has no `data/channels.db`; only one tracking
+`main` in the release-channel window can have that file.
+
+### 4. Restart the service
 
 Restart it if the package manager did not:
 
@@ -78,7 +87,7 @@ Restart it if the package manager did not:
 sudo systemctl restart vole
 ```
 
-### 4. Verify the upgrade
+### 5. Verify the upgrade
 
 Check `vole version`, the service log, account sign-in, an SSH clone, and CI
 runner connectivity.

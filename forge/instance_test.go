@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/config"
 )
 
@@ -146,5 +148,97 @@ func TestOpenRefusesASymlinkedAuditLog(t *testing.T) {
 	if inst, err := Open(cfg, "vole"); err == nil {
 		inst.Close()
 		t.Fatal("an instance opened with a symlinked audit log")
+	}
+}
+
+// TestChannelsShareTheInstanceDatabase is the merge: a channel is written to
+// instance.db, survives a restart, and creates no channels.db beside it.
+func TestChannelsShareTheInstanceDatabase(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root, err := Init(dir)
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	cfg, err := config.Load(filepath.Join(root, "vole.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := Open(cfg, "vole")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	ch := channel.Channel{
+		Name:          "stable",
+		Release:       "v1.0.0",
+		ReleaseObject: strings.Repeat("a", 40),
+		UpdatedBy:     "keenan",
+		UpdatedAt:     time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC),
+	}
+	if err := inst.Channels.Set("repo1", ch); err != nil {
+		t.Fatalf("set channel: %v", err)
+	}
+	if err := inst.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, err := os.Stat(cfg.LegacyChannelsDB()); err == nil {
+		t.Fatal("channels.db was created; channels belong in instance.db")
+	}
+	again, err := Open(cfg, "vole")
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer again.Close()
+	got, ok, err := again.Channels.Get("repo1", "stable")
+	if err != nil || !ok {
+		t.Fatalf("channel after restart = %v, %v", ok, err)
+	}
+	if got.Release != ch.Release || got.ReleaseObject != ch.ReleaseObject {
+		t.Fatalf("channel after restart = %+v", got)
+	}
+}
+
+// TestRefusesALegacyDataLayout: the move to instance.db is an operator step, so
+// the two wrong layouts must fail loudly instead of starting a second roster or
+// quietly ignoring the channel rows left in channels.db.
+func TestRefusesALegacyDataLayout(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root, err := Init(dir)
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	cfg, err := config.Load(filepath.Join(root, "vole.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(cfg.InstanceDB(), cfg.LegacyInstanceDB()); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := Open(cfg, "vole"); err == nil {
+		inst.Close()
+		t.Fatal("opened an instance whose accounts are still in users.db")
+	} else if !strings.Contains(err.Error(), "instance.db") {
+		t.Fatalf("error does not name the file to move: %v", err)
+	}
+	// init is an upgrade path too, and must not create an empty instance.db
+	// beside the old file.
+	if _, err := InitAt(cfg.Path); err == nil {
+		t.Fatal("init created a second account database")
+	} else if !strings.Contains(err.Error(), "users.db") {
+		t.Fatalf("init error does not name the old file: %v", err)
+	}
+	if err := os.Rename(cfg.LegacyInstanceDB(), cfg.InstanceDB()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(cfg.LegacyChannelsDB(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := Open(cfg, "vole"); err == nil {
+		inst.Close()
+		t.Fatal("opened an instance with a stray channels.db")
+	} else if !strings.Contains(err.Error(), "channels.db") {
+		t.Fatalf("error does not name the stray file: %v", err)
 	}
 }

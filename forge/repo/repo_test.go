@@ -19,7 +19,7 @@ import (
 func withACLs(t *testing.T) (*Store, *access.Store) {
 	t.Helper()
 	root := t.TempDir()
-	acls, err := access.Open(filepath.Join(root, "users.db"))
+	acls, err := access.Open(filepath.Join(root, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

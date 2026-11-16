@@ -26,7 +26,7 @@ func TestFreshInstanceCreatesNoReadableSecrets(t *testing.T) {
 
 	paths := []string{
 		f.cfg.DataDir,
-		f.cfg.UsersDB(),
+		f.cfg.InstanceDB(),
 		f.cfg.IndexDB(),
 		f.cfg.RunsDB(),
 		f.cfg.SSHHostKey(),
@@ -57,7 +57,7 @@ func TestUpgradedInstanceHasItsSecretsTightened(t *testing.T) {
 	f := newFixture(t)
 	f.addWriter(t)
 
-	for _, path := range []string{f.cfg.UsersDB(), f.cfg.SSHHostKey(), f.cfg.AuditLog()} {
+	for _, path := range []string{f.cfg.InstanceDB(), f.cfg.SSHHostKey(), f.cfg.AuditLog()} {
 		if err := os.Chmod(path, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestUpgradedInstanceHasItsSecretsTightened(t *testing.T) {
 	}
 	t.Cleanup(func() { restarted.Close() })
 
-	for _, path := range []string{f.cfg.UsersDB(), f.cfg.SSHHostKey(), f.cfg.AuditLog()} {
+	for _, path := range []string{f.cfg.InstanceDB(), f.cfg.SSHHostKey(), f.cfg.AuditLog()} {
 		st, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)

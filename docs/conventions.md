@@ -7,7 +7,8 @@ write documentation, an issue, or a command, use the same word.
 
 - **account**: the identity that owns keys, passkeys, sessions, and roles. The CLI
   spells its commands `vole admin account ...`; `vole admin user ...` remains as
-  an alias. The database file is `data/users.db`; in prose it is still an account.
+  an alias. The account's rows live in `data/instance.db` with the rest of the
+  instance's authoritative state; in prose it is still an account.
 - **repository**: the Git repository and what belongs to it. The CLI uses `repo`,
   URLs use `/<name>`, and the forge's own pages live under `/-/`; do not call it a
   project.
@@ -21,8 +22,8 @@ write documentation, an issue, or a command, use the same word.
 - **sign in** / **sign out**: the browser action. `login` and `logout` remain in
   routes, setting names, and code.
 
-The `data/users.db` filename and the `user` command aliases keep their historical
-spellings; everything the interface and documentation say uses the words above.
+The `user` command aliases keep their historical spellings; everything the
+interface and documentation say uses the words above.
 
 ## Commands
 

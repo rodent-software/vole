@@ -51,7 +51,7 @@ func newScopedFixture(t *testing.T) *scopedFixture {
 		fixture: f,
 		bot:     "coding-agent",
 		credFP:  "SHA256:credential-for-this-run",
-		runsDB:  filepath.Join(filepath.Dir(f.usersDB), "runs.db"),
+		runsDB:  filepath.Join(filepath.Dir(f.instanceDB), "runs.db"),
 		issueID: iss.ID,
 	}
 	store, err := runs.Open(s.runsDB)

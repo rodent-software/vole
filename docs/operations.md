@@ -36,12 +36,11 @@ Before exposing an instance, verify these controls:
 
 ## Back up an instance
 
-Back up all authoritative state, not only `users.db`. The procedure below creates
-an application copy in `backup/` and stores the secrets-encryption key separately
-in `key-backup/`. Run it from the instance directory containing `vole.toml` and
-`data/`, as an account that can read all instance files and write the backups.
-Install SQLite's `sqlite3` command-line tool before using this procedure; the
-Vole package's SQLite library dependency does not provide that tool.
+Back up all authoritative state, not only the instance database. The procedure
+below creates an application copy in `backup/` and stores the secrets-encryption
+key separately in `key-backup/`. Run it from the instance directory containing
+`vole.toml` and `data/`, as an account that can read all instance files and write
+the backups.
 
 For a point-in-time copy, stop writes first. On a packaged installation:
 
@@ -50,7 +49,7 @@ sudo systemctl stop vole
 ```
 
 Stopping the service interrupts web and Git access. If you cannot stop it, use
-the online-safe database backup commands below and clone each repository instead
+the online-safe database backup command below and clone each repository instead
 of copying a live repository directory.
 
 ### 1. Create private backup directories
@@ -59,17 +58,18 @@ of copying a live repository directory.
 install -d -m 0700 backup key-backup
 ```
 
-### 2. Copy the account and CI databases consistently
+### 2. Copy the databases consistently
 
 ```sh
-vole admin account backup backup/users.db
-sqlite3 data/runs.db ".backup 'backup/runs.db'"
-sqlite3 data/secrets.db ".backup 'backup/secrets.db'"
-sqlite3 data/channels.db ".backup 'backup/channels.db'"
+vole admin db backup backup
 ```
 
-These commands preserve SQLite WAL contents. A plain file copy of a live database
-can miss recent transactions.
+This writes a copy of every authoritative database — `instance.db`, `runs.db`,
+and `secrets.db` — with `VACUUM INTO`, which preserves SQLite WAL contents while
+the instance runs. A plain file copy of a live database can miss recent
+transactions, and copying a database without its `-wal` file can roll it back.
+`data/index.db` is skipped because it is derived. `vole admin db list` shows the
+files and which ones a backup needs.
 
 ### 3. Copy repositories and stored files
 
@@ -82,9 +82,9 @@ cp data/ssh_host_ed25519_key backup/
 cp data/audit.log backup/
 ```
 
-`data/index.db` is derived and does not need a backup. `data/runs.db` is
-authoritative CI history and queue state; `data/channels.db` is authoritative
-release-channel state. Do not omit either.
+`data/index.db` is derived and does not need a backup: `vole admin index rebuild`
+recreates it from the repositories. Every other database was copied by
+`vole admin db backup`.
 
 ### 4. Copy the secrets key to separate protected storage
 
@@ -108,7 +108,7 @@ sudo systemctl start vole
 Record which backup holds the encryption key and test the restore procedure
 below.
 
-The account backup contains public keys and hashes of session and enrollment
+The database backup contains public keys and hashes of session and enrollment
 tokens, not plaintext sessions or passwords. Treat it as private because it also
 contains account metadata and access rules.
 
@@ -126,9 +126,8 @@ sudo systemctl stop vole
 ### 2. Restore these paths from the same backup
 
 ```text
-data/users.db
+data/instance.db
 data/runs.db
-data/channels.db
 data/secrets.db
 data/secrets.key
 data/repos/
@@ -148,7 +147,7 @@ belong to the service account and private keys have mode `0600`.
 vole admin index rebuild
 ```
 
-### 4. Revoke browser sessions from the restored account database
+### 4. Revoke browser sessions from the restored database
 
 ```sh
 vole admin account revoke-sessions --all
@@ -166,10 +165,63 @@ sudo systemctl start vole
 Then check account sign-in, an SSH clone, a repository page, CI history, a stored
 artifact, and any hosted sites.
 
-If the account database is unrecoverable, repositories remain usable, but you
+If the instance database is unrecoverable, repositories remain usable, but you
 must recreate accounts, keys, passkeys, and access rules. If `runs.db` is lost,
 current refs can be queued again, but finished CI history and in-flight work are
 lost.
+
+## Upgrade to the instance database
+
+Before this version, the account database was `data/users.db` and release
+channels were `data/channels.db`. Both now live in `data/instance.db`. Vole does
+not move the file itself: a rename under a running server can lose the `-wal`
+file that a hook subprocess still has open, and creating a fresh empty database
+beside the old one would look like a successful upgrade.
+
+An instance installed from a release has no `channels.db`; the channel feature
+never shipped. Only an instance tracking `main` in that window can have one.
+
+### 1. Stop Vole
+
+```sh
+sudo systemctl stop vole
+```
+
+### 2. Move the account database
+
+Take the write-ahead file with it. A plain `mv` of the database alone silently
+rolls back the transactions still in `users.db-wal`.
+
+```sh
+mv data/users.db data/instance.db
+mv data/users.db-wal data/instance.db-wal 2>/dev/null || true
+rm -f data/users.db-shm
+```
+
+### 3. Move any release channels
+
+If `data/channels.db` exists, copy its rows into the new `data/instance.db`, then
+delete it with its siblings. The channel table has no foreign keys, so the rows
+transfer as they are. This is the one step that needs SQLite's `sqlite3` command
+line tool; the Vole package does not install it, and a package-installed instance
+never took this branch.
+
+```sh
+sqlite3 data/instance.db "ATTACH 'data/channels.db' AS old;
+   INSERT OR IGNORE INTO release_channels SELECT * FROM old.release_channels;"
+rm -f data/channels.db data/channels.db-wal data/channels.db-shm
+```
+
+### 4. Start Vole and verify
+
+```sh
+sudo systemctl start vole
+```
+
+`vole admin db list` should show `instance.db` as present and authoritative.
+Confirm that accounts sign in, a repository page renders, and any channel URL
+still resolves. Vole refuses to start while `data/users.db` or
+`data/channels.db` is left beside the new file, and says which one to move.
 
 ## Audit log
 
@@ -232,7 +284,7 @@ vole admin index rebuild
 ```
 
 This restores repository, issue, change, activity, and search indexes from Git
-and stored records. It does not restore `data/runs.db`, `data/channels.db`,
+and stored records. It does not restore `data/runs.db`, `data/instance.db`,
 accounts, secrets, logs, or artifacts.
 
 ## Security notes

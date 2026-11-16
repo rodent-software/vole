@@ -107,13 +107,22 @@ problems together.
 The data directory contains both authoritative state and derived indexes. Do not
 treat every database as disposable.
 
+There are four SQLite files. `instance.db` holds everything that has to be
+restored together: accounts, keys, sessions, access rules, locks, page-view
+counters, and release channels. `runs.db` holds the CI queue and history,
+`secrets.db` holds ciphertext, and `index.db` is derived. `vole admin db list`
+prints them with that classification.
+
+Before release channels joined it, the account database was `data/users.db`. An
+instance upgrading from a release moves that file by hand; see [Upgrade to the
+instance database](../operations.md#upgrade-to-the-instance-database).
+
 | Data | Where it lives | Can Vole rebuild it? |
 |---|---|---|
 | Repositories | `data/repos/<name>.git` | No; Git is the source |
 | Issues, changes, approvals, and release pointers | The `vole` branch in each repository | No; Git is the source |
 | CI runs, steps, queue state, artifact pointers, and contributor CI approvals | `data/runs.db` | No; back it up |
-| Accounts, roles, keys, passkeys, sessions, access rules, locks, and page-view counters | `data/users.db` | No; back it up |
-| Release channels | `data/channels.db` | No; back it up |
+| Accounts, roles, keys, passkeys, sessions, access rules, locks, page-view counters, and release channels | `data/instance.db` | No; back it up |
 | Web, activity, and search indexes | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI attempt logs | `data/logs/` | No; back them up |
 | LFS files and build artifacts | `data/lfs/` | No; stored by content |

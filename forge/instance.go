@@ -1,10 +1,10 @@
 // Package forge opens and owns the state of a Vole instance.
 //
-// An instance is one directory of durable state: the user roster and access
-// rules (data/users.db), the derived index, the CI queue, the object store, and
-// the bare repositories. This package is the one place that knows how those fit
-// together, so the server, the CLI's administrative commands and an embedding
-// application all open the same set in the same order.
+// An instance is one directory of durable state: the instance database (accounts,
+// access rules, and release channels), the derived index, the CI queue, the
+// object store, and the bare repositories. This package is the one place that
+// knows how those fit together, so the server, the CLI's administrative commands
+// and an embedding application all open the same set in the same order.
 package forge
 
 import (
@@ -49,12 +49,14 @@ type Instance struct {
 	// instance keeps its built-in presentation.
 	InstanceRepo *instancerepo.Store
 	// Secrets holds each repository's sealed values. It is a separate database
-	// from the roster because it is the one whose contents are encrypted, and it is
-	// opened last because nothing else depends on it.
+	// from the instance database because it is the one whose contents are
+	// encrypted, and it is opened last because nothing else depends on it.
 	Secrets *secret.Store
 	// Channels is the authoritative release-channel store. It is server-side
 	// source state, not a derived index: a channel is consumed from the public
-	// URL, not cloned.
+	// URL, not cloned. It shares the instance database with the roster, because a
+	// channel move has no Git worktree to touch and an index rebuild must not be
+	// able to discard one.
 	Channels *channel.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
@@ -82,13 +84,16 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	if err := audit.Check(cfg.AuditLog()); err != nil {
 		return nil, err
 	}
-	ident, err := identity.Open(cfg.UsersDB())
+	if err := checkDatabases(cfg); err != nil {
+		return nil, err
+	}
+	ident, err := identity.Open(cfg.InstanceDB())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nrun `vole admin init` first", err)
 	}
 	ident.AuditPath = cfg.AuditLog()
 
-	sessions, err := session.Open(cfg.UsersDB())
+	sessions, err := session.Open(cfg.InstanceDB())
 	if err != nil {
 		ident.Close()
 		return nil, fmt.Errorf("open sessions: %w", err)
@@ -108,7 +113,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, fmt.Errorf("open run queue: %w", err)
 	}
-	acls, err := access.Open(cfg.UsersDB())
+	acls, err := access.Open(cfg.InstanceDB())
 	if err != nil {
 		rn.Close()
 		ix.Close()
@@ -125,7 +130,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// keep satisfying a gate.
 	acls.Active = ident.Active
 
-	lk, err := lfs.OpenLocks(cfg.UsersDB())
+	lk, err := lfs.OpenLocks(cfg.InstanceDB())
 	if err != nil {
 		acls.Close()
 		rn.Close()
@@ -148,7 +153,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, err
 	}
-	views, err := pageview.Open(cfg.UsersDB())
+	views, err := pageview.Open(cfg.InstanceDB())
 	if err != nil {
 		lk.Close()
 		acls.Close()
@@ -179,7 +184,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// repository from leaving values behind for a name that is created again.
 	rs.Secrets = secrets
 
-	channels, err := channel.Open(cfg.ChannelsDB())
+	channels, err := channel.Open(cfg.InstanceDB())
 	if err != nil {
 		secrets.Close()
 		views.Close()
@@ -228,16 +233,19 @@ func TightenSecrets(cfg *config.Config) ([]string, error) {
 		cfg.SpoolDir(),
 		cfg.LFSDir(),
 		cfg.LogsDir(),
-		cfg.UsersDB(), cfg.UsersDB() + "-wal", cfg.UsersDB() + "-shm",
-		cfg.IndexDB(), cfg.IndexDB() + "-wal", cfg.IndexDB() + "-shm",
-		cfg.RunsDB(), cfg.RunsDB() + "-wal", cfg.RunsDB() + "-shm",
-		cfg.SecretsDB(), cfg.SecretsDB() + "-wal", cfg.SecretsDB() + "-shm",
-		cfg.ChannelsDB(), cfg.ChannelsDB() + "-wal", cfg.ChannelsDB() + "-shm",
+	}
+	// SQLite keeps a -wal and a -shm sibling beside every open database. The
+	// write-ahead file carries committed pages until the next checkpoint, so it
+	// is as sensitive as the database and is never left out of this list.
+	for _, db := range cfg.Databases() {
+		paths = append(paths, db.Path, db.Path+"-wal", db.Path+"-shm")
+	}
+	paths = append(paths,
 		cfg.SecretsKeyPath(),
 		cfg.AuditLog(),
 		cfg.SSHHostKey(),
 		cfg.ACMECachePath(),
-	}
+	)
 	results, err := secure.Harden(paths...)
 	var changed []string
 	for _, r := range results {
@@ -247,6 +255,40 @@ func TightenSecrets(cfg *config.Config) ([]string, error) {
 		return changed, err
 	}
 	return changed, nil
+}
+
+// checkDatabases refuses a data directory still laid out for an older Vole.
+//
+// Moving the file is the operator's step, by decision: an automatic rename would
+// run under a live server whose hook subprocesses have the database open, where
+// losing the -wal is silent. Creating an empty instance.db beside the old
+// users.db is worse than either — it looks like a successful upgrade and starts
+// a second roster with no accounts in it.
+func checkDatabases(cfg *config.Config) error {
+	if _, err := os.Stat(cfg.InstanceDB()); err == nil {
+		if _, err := os.Stat(cfg.LegacyChannelsDB()); err == nil {
+			return fmt.Errorf("%s is no longer used: release channels live in %s now.\n"+
+				"No release shipped that file, so an instance that has one tracked main.\n"+
+				"Copy anything it holds, then delete it with its -wal and -shm files:\n"+
+				"  sqlite3 %s \"ATTACH '%s' AS old;\n"+
+				"    INSERT OR IGNORE INTO release_channels SELECT * FROM old.release_channels;\"\n"+
+				"See docs/operations.md#upgrade-to-the-instance-database",
+				cfg.LegacyChannelsDB(), cfg.InstanceDB(), cfg.InstanceDB(), cfg.LegacyChannelsDB())
+		}
+		return nil
+	}
+	if _, err := os.Stat(cfg.LegacyInstanceDB()); err == nil {
+		return fmt.Errorf("found %s, which this version reads as %s.\n"+
+			"Stop Vole and move it, taking the write-ahead file with it:\n"+
+			"  mv %s %s\n"+
+			"  mv %s-wal %s-wal\n"+
+			"A database moved without its -wal file silently loses the last writes.\n"+
+			"See docs/operations.md#upgrade-to-the-instance-database",
+			cfg.LegacyInstanceDB(), cfg.InstanceDB(),
+			cfg.LegacyInstanceDB(), cfg.InstanceDB(),
+			cfg.LegacyInstanceDB(), cfg.InstanceDB())
+	}
+	return nil
 }
 
 // OpenPath loads the configuration at cfgPath and opens the instance it names.
@@ -290,7 +332,7 @@ func (i *Instance) Close() error {
 }
 
 // Init creates the three things an instance lives in — the config file, the
-// repository directory and the roster database — and leaves existing state
+// repository directory and the instance database — and leaves existing state
 // alone. It returns the absolute instance directory.
 func Init(dir string) (string, error) {
 	if dir == "" {
@@ -335,18 +377,21 @@ func InitAt(cfgPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := checkDatabases(cfg); err != nil {
+		return "", err
+	}
 	if err := secure.Mkdir(cfg.DataDir); err != nil {
 		return "", err
 	}
 	if err := secure.Mkdir(cfg.ReposDir()); err != nil {
 		return "", err
 	}
-	if err := identity.Init(cfg.UsersDB()); err != nil {
+	if err := identity.Init(cfg.InstanceDB()); err != nil {
 		return "", err
 	}
-	// A roster created by an older install keeps whatever mode it was created
+	// An instance created by an older install keeps whatever mode it was created
 	// with; init is also an upgrade path, so tighten it here too.
-	if _, err := secure.HardenFileIfExists(cfg.UsersDB()); err != nil {
+	if _, err := secure.HardenFileIfExists(cfg.InstanceDB()); err != nil {
 		return "", err
 	}
 	if err := seedInstanceRepo(cfg); err != nil {
@@ -363,7 +408,7 @@ func seedInstanceRepo(cfg *config.Config) error {
 	if name == "" {
 		return nil
 	}
-	acls, err := access.Open(cfg.UsersDB())
+	acls, err := access.Open(cfg.InstanceDB())
 	if err != nil {
 		return fmt.Errorf("open access rules: %w", err)
 	}

@@ -11,7 +11,7 @@
 //
 //   - Locks are instance state, not repository content. They are not derived from
 //     anything and must not be, so they live beside the roster and the access rules in
-//     data/users.db: the file that holds what git cannot rebuild. A lock resurrected
+//     data/instance.db: the file that holds what git cannot rebuild. A lock resurrected
 //     from history would be wrong — the whole point is that it is released.
 //   - A lock names an account, never a name. The lock survives a rename, and the
 //     account name is what a push is checked against, the same as an ACL entry.
