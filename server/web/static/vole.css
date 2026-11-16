@@ -1685,19 +1685,20 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* A run's summary is a row of facts, not a paragraph: how long it took, how
    long it waited, what it ran on, which commit it tested, and the workflow
-   definition it ran. */
+   definition it ran. The grid stretches every card to the tallest in the row,
+   and each card reads the same way: a faint label, one value, then muted notes
+   pinned to the bottom edge. */
 .run-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  align-items: start;
   gap: 10px;
   margin: 16px 0;
 }
-.run-summary .card {
+.run-summary > .card {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 .run-summary-label {
@@ -1711,14 +1712,31 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   text-transform: uppercase;
 }
 .run-summary-label .icon { width: 12px; height: 12px; }
-.run-summary strong {
+/* Only the card's own value is large. A <strong> inside a note names an account
+   and must keep the note's size, or one name dwarfs the sentence around it. */
+.run-summary > .card > strong {
   font-size: calc(17.6px * var(--font-scale));
   font-weight: 600;
+  color: var(--fg);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.run-summary .status-note { margin: 0; }
-.run-summary code { font-size: calc(11.55px * var(--font-scale)); overflow-wrap: anywhere; }
+/* A linked value reads like the plain values beside it; colour and underline
+   wait for hover so the row is one type scale, not four. */
+.run-summary > .card > strong a { color: inherit; }
+.run-summary > .card > strong a:hover { color: var(--accent); text-decoration: underline; }
+.run-summary > .card > strong .sha { font-size: inherit; color: inherit; }
+.run-summary .status-note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: calc(12.65px * var(--font-scale));
+  line-height: 1.45;
+}
+/* The first note absorbs the slack in a taller card, so notes share one baseline
+   instead of leaving the extra space under the shorter card's last line. */
+.run-summary > .card > strong + .status-note { margin-top: auto; }
+.run-summary .status-note strong { color: var(--fg); font-weight: 600; }
+.run-summary code { font-size: inherit; overflow-wrap: anywhere; }
 
 /* Step logs are loaded on demand. The details element is the trigger; the pre is
    the target, and htmx uses textContent so a log can never become markup. */
