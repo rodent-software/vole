@@ -1,6 +1,6 @@
 ---
 title: "Simplify release file management"
-state: open
+state: merged
 author: keenan
 base: main
 head: fdd0b3e8373da4c684c73d88f997c3917966ac50
@@ -8,6 +8,10 @@ head_ref: simplify-release-files
 closes:
   - 01M7K1X47PAXY6HN5DZECG7WKZ
 created: 2026-11-16T20:49:01Z
+merged_base: c51874492382d08085b6388cea898d0d60ab9375
+merged_head: fdd0b3e8373da4c684c73d88f997c3917966ac50
+merged_by: keenan
+merged_at: 2026-11-16T20:53:04Z
 ---
 ## Summary
 

@@ -1,6 +1,6 @@
 ---
 title: "Simplify release file management"
-state: open
+state: closed
 author: keenan
 created: 2026-11-16T20:48:45Z
 labels:
