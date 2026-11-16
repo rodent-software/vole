@@ -7,7 +7,10 @@
     <h1>Releases</h1>
     <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}{{if .Channels}} · {{len .Channels}} channel(s){{end}}</p>
   </div>
-  {{if .CanManage}}<div class="page-head-actions"><a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a></div>{{end}}
+  {{if .CanManage}}<div class="page-head-actions">
+    {{if .ManageChannels}}<a class="button secondary" href="/{{.Name}}/releases/channels/new">{{icon "plus"}}New channel</a>{{end}}
+    <a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a>
+  </div>{{end}}
 </div>
 
 {{if or .Channels .ManageChannels}}
@@ -25,7 +28,7 @@
       <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
       <td class="md">{{.Body}}</td>
       {{if $.ManageChannels}}<td class="muted">
-        <a href="/{{$.Name}}/releases?channel={{urlquery .Name}}#channel-form">edit</a>
+        <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
         <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="link" type="submit">clear</button>
@@ -36,31 +39,6 @@
   </table>
   {{else}}
   <p class="muted">No channels yet.</p>
-  {{end}}
-
-  {{if .ManageChannels}}
-  <h3 id="channel-form">{{if .ChannelForm.Editing}}Edit channel {{.ChannelForm.Name}}{{else}}New channel{{end}}</h3>
-  {{if .ChannelForm.Error}}<div class="flash bad">{{.ChannelForm.Error}}</div>{{end}}
-  <form method="post" action="/{{.Name}}/channels" class="form-block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if .ChannelForm.Editing}}<input type="hidden" name="editing" value="1">{{end}}
-    <div class="form-card">
-      <label>Name
-        <input type="text" name="channel" value="{{.ChannelForm.Name}}" {{if .ChannelForm.Editing}}readonly{{else}}required pattern="[a-z0-9][a-z0-9-]*" maxlength="32" placeholder="stable" autocomplete="off"{{end}}>
-      </label>
-      <label>Release
-        <input type="text" name="tag" value="{{.ChannelForm.Tag}}" required list="channel-tags" placeholder="v1.0.0" autocomplete="off">
-        <datalist id="channel-tags">{{range .Tags}}{{if .Annotated}}<option value="{{.Name}}">{{end}}{{end}}</datalist>
-      </label>
-      <label>Description
-        <textarea name="description" rows="2" maxlength="8192" placeholder="Optional note shown on this page.">{{.ChannelForm.Description}}</textarea>
-      </label>
-    </div>
-    <div class="form-actions">
-      {{if .ChannelForm.Editing}}<a class="button secondary" href="/{{.Name}}/releases#channels">Cancel</a>{{end}}
-      <button type="submit">{{icon "tag"}}{{if .ChannelForm.Editing}}Save channel{{else}}Create channel{{end}}</button>
-    </div>
-  </form>
   {{end}}
 </div>
 {{end}}

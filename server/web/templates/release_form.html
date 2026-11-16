@@ -19,8 +19,23 @@
       <input type="text" name="tag" value="{{.Tag}}" {{if .Editing}}readonly{{else}}required autocomplete="off" placeholder="v1.0.0"{{end}}>
     </label>
     <label>Target
-      <input type="text" name="target" value="{{.Target}}" {{if .Editing}}readonly{{else}}required list="release-refs" autocomplete="off"{{end}}>
-      {{if not .Editing}}<datalist id="release-refs">{{range .Refs}}<option value="{{.}}">{{.}}</option>{{end}}</datalist>{{end}}
+      {{if .Editing}}
+      <input type="text" name="target" value="{{.Target}}" readonly>
+      {{else}}
+      <select name="target" required>
+        <option value=""{{if not .Target}} selected{{end}} disabled>Choose a branch or tag</option>
+        {{with .Targets.Branches}}
+        <optgroup label="Branches">
+          {{range .}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}}</option>{{end}}
+        </optgroup>
+        {{end}}
+        {{with .Targets.Tags}}
+        <optgroup label="Tags">
+          {{range .}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}}</option>{{end}}
+        </optgroup>
+        {{end}}
+      </select>
+      {{end}}
     </label>
     <label>Release notes
       <textarea name="notes" required rows="12" placeholder="What changed in this release?">{{.Notes}}</textarea>

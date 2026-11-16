@@ -20,6 +20,11 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(body, "New release") {
 		t.Fatalf("new release page = %d:\n%s", resp.StatusCode, body)
 	}
+	for _, want := range []string{`<select name="target"`, `<optgroup label="Branches"`, `value="main" selected`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("new release target picker does not show %q:\n%s", want, body)
+		}
+	}
 	form := url.Values{
 		"csrf": {sess.CSRF}, "tag": {"v1.0.0"}, "target": {"main"},
 		"notes": {"## v1.0.0\n\nFirst release.\n"},
@@ -39,6 +44,14 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	if !tag.Annotated || !strings.Contains(tag.Message, "First release.") || tag.Tagger != "keenan" {
 		t.Fatalf("created tag = %+v", tag)
 	}
+	// A tag is a valid target too, and the picker groups it separately from branches.
+	resp, body = f.browserGet(t, "/"+f.repo+"/releases/new", cookie)
+	for _, want := range []string{`<optgroup label="Tags"`, `value="v1.0.0"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("new release target picker does not show %q:\n%s", want, body)
+		}
+	}
+
 	resp, body = f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie)
 	if resp.StatusCode != 200 || !strings.Contains(body, "First release") || !strings.Contains(body, "Edit notes") {
 		t.Fatalf("release page = %d:\n%s", resp.StatusCode, body)

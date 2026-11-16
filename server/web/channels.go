@@ -63,6 +63,113 @@ type channelRow struct {
 	Body     template.HTML
 }
 
+// channelForm is the browser form for creating or moving one channel. Editing
+// locks the name: the CLI has no rename either, and a channel's identity is its
+// URL.
+type channelForm struct {
+	Name        string
+	Tag         string
+	Description string
+	Editing     bool
+	Error       string
+}
+
+type channelFormView struct {
+	Page
+	Name          string
+	Tags          []git.Tag
+	Channel       channelForm
+	MissingTarget bool
+}
+
+// canManageChannels is the page-and-handler check for the channel form. It is the
+// release maintainer capability plus a store to write to.
+func (w *Web) canManageChannels(r *http.Request, m *repo.Meta) bool {
+	return w.ChannelStore != nil && w.canManageReleases(r, m)
+}
+
+// channelFormView lists only annotated tags: a channel names a release, and a
+// select of valid targets is more honest than a text box that can name anything.
+func (w *Web) channelFormView(r *http.Request, m *repo.Meta, tags []git.Tag, form channelForm) channelFormView {
+	annotated := make([]git.Tag, 0, len(tags))
+	found := false
+	for _, t := range tags {
+		if !t.Annotated {
+			continue
+		}
+		annotated = append(annotated, t)
+		if t.Name == form.Tag {
+			found = true
+		}
+	}
+	title := m.Name + " · new channel"
+	if form.Editing {
+		title = m.Name + " · channel " + form.Name
+	}
+	return channelFormView{
+		Page:          w.page(r, title),
+		Name:          m.Name,
+		Tags:          annotated,
+		Channel:       form,
+		MissingTarget: form.Tag != "" && !found,
+	}
+}
+
+func (w *Web) ChannelNewPage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if _, ok := w.requireHTMLUser(rw, r); !ok {
+		return
+	}
+	if !w.canManageChannels(r, m) {
+		w.notFound(rw, r)
+		return
+	}
+	tags, err := m.Git().Tags()
+	if err != nil {
+		w.serverError(rw, r, "cannot list tags: "+err.Error())
+		return
+	}
+	w.render(rw, "channel_form", w.channelFormView(r, m, tags, channelForm{}), 0)
+}
+
+func (w *Web) ChannelEditPage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if _, ok := w.requireHTMLUser(rw, r); !ok {
+		return
+	}
+	if !w.canManageChannels(r, m) {
+		w.notFound(rw, r)
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("channel"))
+	if err := channel.ValidName(name); err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	ch, ok := w.channel(m, name)
+	if !ok {
+		w.notFound(rw, r)
+		return
+	}
+	tags, err := m.Git().Tags()
+	if err != nil {
+		w.serverError(rw, r, "cannot list tags: "+err.Error())
+		return
+	}
+	w.render(rw, "channel_form", w.channelFormView(r, m, tags, channelForm{
+		Name:        ch.Name,
+		Tag:         ch.Release,
+		Description: ch.Description,
+		Editing:     true,
+	}), 0)
+}
+
 // SetChannel creates or moves a channel from the browser. It is the form of
 // `vole release channel set`: the same maintain check, annotated-tag requirement,
 // description bound, and audit record, with the actor taken from the session.
@@ -91,11 +198,12 @@ func (w *Web) SetChannel(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot list tags: "+err.Error())
 		return
 	}
-	view := w.releasesView(r, m, tags)
-	view.ChannelForm = channelForm{Name: name, Tag: tag, Description: description, Editing: editing}
+	view := w.channelFormView(r, m, tags, channelForm{
+		Name: name, Tag: tag, Description: description, Editing: editing,
+	})
 	fail := func(msg string) {
-		view.ChannelForm.Error = msg
-		w.render(rw, "releases", view, http.StatusBadRequest)
+		view.Channel.Error = msg
+		w.render(rw, "channel_form", view, http.StatusBadRequest)
 	}
 
 	if err := channel.ValidName(name); err != nil {

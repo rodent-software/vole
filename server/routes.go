@@ -206,6 +206,9 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/releases", w.CreateRelease)
 	mux.HandleFunc("GET /{name}/releases/edit", w.ReleaseEditPage)
 	mux.HandleFunc("POST /{name}/releases/edit", w.UpdateRelease)
+	// Channel create and edit are release subpages, not a channel listing.
+	mux.HandleFunc("GET /{name}/releases/channels/new", w.ChannelNewPage)
+	mux.HandleFunc("GET /{name}/releases/channels/edit", w.ChannelEditPage)
 	mux.HandleFunc("GET /{name}/releases/{tag...}", w.ReleaseView)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar", w.ReleaseTar)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)

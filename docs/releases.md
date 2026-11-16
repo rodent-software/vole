@@ -25,9 +25,9 @@ tag message or tagger and cannot carry attached files. `release create` refuses
 to overwrite an existing tag.
 
 A maintainer can instead use **Releases → New release** in the browser. Choose a
-tag and target and write the notes; Vole creates an annotated tag with the
-signed-in account as tagger. **Edit notes** changes an annotated tag's message
-only before files are attached.
+target from the repository's branches and tags, name the tag, and write the
+notes; Vole creates an annotated tag with the signed-in account as tagger.
+**Edit notes** changes an annotated tag's message only before files are attached.
 
 ## Attach files
 
@@ -80,10 +80,12 @@ vole release channel list
 vole release channel clear stable
 ```
 
-A maintainer signed in to the browser can create, move, and clear channels from
-the **Channels** card on the repository's **Releases** page. The form applies the
-same rules as the CLI: the name is lowercase letters, digits, and dashes, the
-target must be annotated, and the move is recorded in the audit log.
+A maintainer signed in to the browser can create or move a channel from
+**Releases → New channel** or the **edit** link on a channel row, and clear one
+from that card. The form chooses from the repository's annotated releases rather
+than accepting a tag as free text. It applies the same rules as the CLI: the name
+is lowercase letters, digits, and dashes, the target must be annotated, and the
+move is recorded in the audit log.
 
 `/<repo>/channels/stable` redirects to the target release page.
 `/<repo>/channels/stable/<path>` serves a file attached to that release:

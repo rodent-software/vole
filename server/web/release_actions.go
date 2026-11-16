@@ -8,13 +8,22 @@ package web
 
 import (
 	"net/http"
+	"sort"
 	"strings"
 
+	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
 
 const maxReleaseNoteBytes = 64 << 10
+
+// releaseTargets is the new-release picker: the refs a tag can be created on,
+// grouped so a branch and a tag with the same name are not the same choice.
+type releaseTargets struct {
+	Branches []string
+	Tags     []string
+}
 
 type releaseFormView struct {
 	Page
@@ -24,8 +33,42 @@ type releaseFormView struct {
 	Notes   string
 	Editing bool
 	Locked  bool
-	Refs    []string
+	Targets releaseTargets
 	Error   string
+}
+
+// releaseTargetsFor lists the refs a new release can name. A commit id is still
+// a valid target for the CLI, but the browser form offers the names a person can
+// recognise; the server resolves whatever the form posts.
+func releaseTargetsFor(g *git.Repo) releaseTargets {
+	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	entries, err := g.Refs("refs/heads/", "refs/tags/")
+	if err != nil {
+		return releaseTargets{}
+	}
+	seen := make(map[string]bool, len(entries))
+	var out releaseTargets
+	for _, e := range entries {
+		switch {
+		case strings.HasPrefix(e.Name, "refs/heads/"):
+			name := strings.TrimPrefix(e.Name, "refs/heads/")
+			if name == "" || name == internal || seen["branch:"+name] {
+				continue
+			}
+			seen["branch:"+name] = true
+			out.Branches = append(out.Branches, name)
+		case strings.HasPrefix(e.Name, "refs/tags/"):
+			name := strings.TrimPrefix(e.Name, "refs/tags/")
+			if name == "" || seen["tag:"+name] {
+				continue
+			}
+			seen["tag:"+name] = true
+			out.Tags = append(out.Tags, name)
+		}
+	}
+	sort.Strings(out.Branches)
+	sort.Strings(out.Tags)
+	return out
 }
 
 // refreshReleaseEvents brings the feed's release rows up to date after the
@@ -54,7 +97,7 @@ func (w *Web) releaseFormView(r *http.Request, m *repo.Meta, editing bool, tag, 
 	return releaseFormView{
 		Page: w.page(r, m.Name+" · release"), Name: m.Name,
 		Tag: tag, Target: target, Notes: notes, Editing: editing,
-		Refs: compareRefs(m.Git()), Error: msg,
+		Targets: releaseTargetsFor(m.Git()), Error: msg,
 	}
 }
 

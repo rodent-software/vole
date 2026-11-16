@@ -53,8 +53,8 @@ func TestChannelPageAndTree(t *testing.T) {
 			t.Fatalf("releases page does not show %q:\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, `name="channel"`) {
-		t.Fatalf("anonymous releases page exposes the channel form:\n%s", page)
+	if strings.Contains(page, "/releases/channels/new") {
+		t.Fatalf("anonymous releases page exposes the channel form link:\n%s", page)
 	}
 
 	if code, release := f.get("/" + f.repo + "/releases/v1.0.0"); code != 200 ||
@@ -107,12 +107,25 @@ func TestChannelWriteFromTheBrowser(t *testing.T) {
 	f := releaseFixture(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	// The maintainer sees the form; the list itself stays readable to everyone.
+	// The maintainer sees the link to the form; the list itself stays readable to
+	// everyone.
 	_, page := f.browserGet(t, "/"+f.repo+"/releases", cookie)
-	for _, want := range []string{"New channel", `name="channel"`, `name="tag"`} {
+	for _, want := range []string{"New channel", "/releases/channels/new"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("maintainer releases page does not show %q:\n%s", want, page)
 		}
+	}
+
+	// The form selects an annotated release; a channel cannot name a tag that is
+	// not a release, so there is no free-text target to get wrong.
+	_, page = f.browserGet(t, "/"+f.repo+"/releases/channels/new", cookie)
+	for _, want := range []string{`<select name="tag"`, "New channel", `value="v1.0.0"`, `value="v0.9.0"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("new channel form does not show %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, `value="scratch-tag"`) {
+		t.Fatalf("channel form offers a lightweight tag:\n%s", page)
 	}
 
 	resp, body := f.browserPost(t, "/"+f.repo+"/channels", cookie, url.Values{
@@ -125,16 +138,16 @@ func TestChannelWriteFromTheBrowser(t *testing.T) {
 	if got := resp.Header.Get("Location"); got != "/"+f.repo+"/releases#channels" {
 		t.Fatalf("create channel Location = %q", got)
 	}
-	_, page = f.get("/" + f.repo + "/releases")
-	for _, want := range []string{"Recommended for production.", "v1.0.0", "/channels/stable"} {
+	_, page = f.browserGet(t, "/"+f.repo+"/releases", cookie)
+	for _, want := range []string{"Recommended for production.", "v1.0.0", "/channels/stable", "/releases/channels/edit?channel=stable"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("releases page after create does not show %q:\n%s", want, page)
 		}
 	}
 
-	// The edit link opens the same form with the current target and description.
-	_, page = f.browserGet(t, "/"+f.repo+"/releases?channel=stable", cookie)
-	for _, want := range []string{"Edit channel stable", `value="v1.0.0"`, "Recommended for production."} {
+	// The edit page selects the current target and keeps the description.
+	_, page = f.browserGet(t, "/"+f.repo+"/releases/channels/edit?channel=stable", cookie)
+	for _, want := range []string{"Edit channel stable", `value="v1.0.0" selected`, "Recommended for production."} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("edit channel form does not show %q:\n%s", want, page)
 		}
@@ -199,6 +212,11 @@ func TestChannelDanglingTarget(t *testing.T) {
 	if code != 200 || !strings.Contains(page, "dangling") || !strings.Contains(page, "v9.9.9") {
 		t.Fatalf("releases page = %d, want a dangling marker:\n%s", code, page)
 	}
+	_, cookie := f.browserSession(t, f.ownerID)
+	if code, form := f.browserGet(t, "/"+f.repo+"/releases/channels/edit?channel=stable", cookie); code.StatusCode != 200 ||
+		!strings.Contains(form, "no longer a valid annotated release") || !strings.Contains(form, "v9.9.9") {
+		t.Fatalf("dangling channel form = %d, want the missing target:\n%s", code.StatusCode, form)
+	}
 	if code, _ := f.get("/" + f.repo + "/channels/stable"); code != 404 {
 		t.Fatalf("dangling channel = %d, want 404", code)
 	}
@@ -239,6 +257,9 @@ func TestChannelMoveRequiresMaintain(t *testing.T) {
 		"csrf": {contribSess.CSRF}, "channel": {"beta"}, "tag": {"v1.0.0"},
 	}); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("contributor channel write = %d, want 404", resp.StatusCode)
+	}
+	if resp, _ := f.browserGet(t, "/"+f.repo+"/releases/channels/new", contribCookie); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("contributor channel form = %d, want 404", resp.StatusCode)
 	}
 
 	setChannelCLI(t, f, f.addWriter(t), work, "stable", "v1.0.0", "moved")

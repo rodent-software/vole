@@ -1,0 +1,47 @@
+{{define "channel_form"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "releases")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>{{if .Channel.Editing}}Edit channel {{.Channel.Name}}{{else}}New channel{{end}}</h1>
+    <p class="page-sub">{{if .Channel.Editing}}The name is fixed. Choosing a different release moves the channel.{{else}}A channel is a stable name for one annotated release. Its URL serves that release's attached files.{{end}}</p>
+  </div>
+</div>
+
+{{if .Channel.Error}}<div class="flash bad">{{.Channel.Error}}</div>{{end}}
+
+{{if .Tags}}
+<form method="post" action="/{{.Name}}/channels" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .Channel.Editing}}<input type="hidden" name="editing" value="1">{{end}}
+  <div class="card form-card">
+    <label>Name
+      <input type="text" name="channel" value="{{.Channel.Name}}" {{if .Channel.Editing}}readonly{{else}}required pattern="[a-z0-9][a-z0-9-]*" maxlength="32" placeholder="stable" autocomplete="off"{{end}}>
+    </label>
+    <label>Release
+      <select name="tag" required>
+        <option value=""{{if or (not .Channel.Tag) .MissingTarget}} selected{{end}} disabled>Choose an annotated release</option>
+        {{range .Tags}}<option value="{{.Name}}"{{if eq .Name $.Channel.Tag}} selected{{end}}>{{.Name}} · {{since .When}}</option>{{end}}
+      </select>
+    </label>
+    {{if .MissingTarget}}<p class="muted">Currently points at <code>{{.Channel.Tag}}</code>, which is no longer a valid annotated release. Choose a release to move it.</p>{{end}}
+    <label>Description
+      <textarea name="description" rows="3" maxlength="8192" placeholder="Optional note shown on the releases page.">{{.Channel.Description}}</textarea>
+    </label>
+  </div>
+  <div class="form-actions">
+    <a class="button secondary" href="/{{.Name}}/releases#channels">Cancel</a>
+    <button type="submit">{{icon "tag"}}{{if .Channel.Editing}}Save channel{{else}}Create channel{{end}}</button>
+  </div>
+</form>
+{{else}}
+<div class="empty-state">
+  <p>A channel names an annotated release, and this repository does not have one yet.</p>
+  <p><a class="button" href="/{{.Name}}/releases/new">{{icon "tag"}}Create a release</a>
+     <a class="button secondary" href="/{{.Name}}/releases">Back to releases</a></p>
+</div>
+{{end}}
+
+{{template "footer" .}}
+{{end}}

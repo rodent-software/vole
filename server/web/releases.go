@@ -46,17 +46,6 @@ const archiveConc = 4
 // thousand commits wide is a report, not a page.
 const maxReleaseCommits = 100
 
-// channelForm is the browser form for creating or moving one channel. Editing
-// locks the name: the CLI has no rename either, and a channel's identity is its
-// URL.
-type channelForm struct {
-	Name        string
-	Tag         string
-	Description string
-	Editing     bool
-	Error       string
-}
-
 type releasesView struct {
 	Page
 	Name           string
@@ -66,7 +55,6 @@ type releasesView struct {
 	ChannelsByTag  map[string][]string
 	CanManage      bool
 	ManageChannels bool
-	ChannelForm    channelForm
 }
 
 func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releasesView {
@@ -122,17 +110,7 @@ func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "cannot list tags: "+err.Error())
 		return
 	}
-	view := w.releasesView(r, m, tags)
-	if view.CanManage {
-		if name := strings.TrimSpace(r.URL.Query().Get("channel")); name != "" {
-			if ch, ok := w.channel(m, name); ok {
-				view.ChannelForm = channelForm{
-					Name: ch.Name, Tag: ch.Release, Description: ch.Description, Editing: true,
-				}
-			}
-		}
-	}
-	w.render(rw, "releases", view, 0)
+	w.render(rw, "releases", w.releasesView(r, m, tags), 0)
 }
 
 func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
