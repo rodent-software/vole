@@ -17,7 +17,7 @@ var releaseChannelGroup = &group{
 	Summary: "a stable name for the release it currently points at",
 	Flags:   releaseGroup.Flags,
 	Subs: []subcommand{
-		{Name: "set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points the channel at an annotated tag. The channel keeps its name; the release it names is immutable. `-m`/`-F` are an optional short description shown on the releases page."}},
+		{Name: "set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points the channel at an annotated tag. The channel keeps its name; the release it names is frozen until the channel moves. `-m`/`-F` are an optional short description shown on the releases page."}},
 		{Name: "list", Synopsis: "release channel list [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Prints every channel, its target tag, and whether the target is still an annotated tag with the recorded object id."}},
 		{Name: "clear", Synopsis: "release channel clear <name> [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Removes the pointer. The release it named and its files stay; only the stable name stops resolving."}},
 	},

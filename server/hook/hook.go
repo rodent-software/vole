@@ -16,6 +16,7 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
@@ -88,6 +89,7 @@ func PreReceive(cfg Config) int {
 	var (
 		acls      *access.Store
 		lockTable *lfs.LockStore
+		chanStore *channel.Store
 		err       error
 	)
 	if cfg.InstanceDB != "" {
@@ -119,6 +121,14 @@ func PreReceive(cfg Config) int {
 			return 1
 		}
 		defer lockTable.Close()
+		// Channels share that database and decide whether a release may change, so
+		// the push path reads them at the same single point as the rest of the gate.
+		chanStore, err = channel.Open(cfg.InstanceDB)
+		if err != nil {
+			reject(cfg.Out, "cannot open the channel table: %v", err)
+			return 1
+		}
+		defer chanStore.Close()
 	}
 	// GIT_DIR may be "." — that is what git hands a hook — so the directory is made
 	// absolute before anything is derived from it.
@@ -200,6 +210,15 @@ func PreReceive(cfg Config) int {
 	// before any per-ref work: a push that cannot be accepted should say so in one
 	// line rather than after a page of review findings.
 	problems := quotaProblems(cfg, g, changes)
+	// Which channels name a tag decides whether that release may change. One
+	// closure serves every ref in the push, and an unreadable table refuses the
+	// change rather than letting it through.
+	channels := func(tag string) ([]string, error) {
+		if chanStore == nil || cfg.RepoID == "" {
+			return nil, nil
+		}
+		return chanStore.ForTag(cfg.RepoID, tag)
+	}
 	for _, c := range changes {
 		// Only branches and tags are writable. The namespace beside them used to hold
 		// the ACL; nothing lives there now (see the access package), so it needs no rule
@@ -331,13 +350,14 @@ func PreReceive(cfg Config) int {
 			}
 		}
 
-		// A published release is immutable: the tag that names it and the pointers
-		// that carry its bytes. This sits with the integrity checks rather than
-		// with the review gate, because a download that can change bytes is broken
-		// no matter who pushed it — but an admin may override, audited, since a
-		// mistyped tag is a real problem and the alternative is a repository
-		// nobody can repair.
-		if relProblems := releaseFindings(g, c); len(relProblems) > 0 {
+		// A release may be edited, but not while a channel serves it: the channel is
+		// the stable URL, and its record pins this tag object. This sits with the
+		// integrity checks rather than with the review gate, because a channel that
+		// silently served different bytes would have been a broken promise no matter
+		// who pushed it — but an admin may override, audited, since a release a
+		// maintainer cannot move out from under a channel is still a release nobody
+		// can repair.
+		if relProblems := releaseFindings(g, c, channels); len(relProblems) > 0 {
 			if role.AtLeast(access.Admin) {
 				for _, p := range relProblems {
 					if err := auditLine(cfg.AuditPath, audit.Record{

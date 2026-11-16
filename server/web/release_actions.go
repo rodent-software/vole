@@ -3,16 +3,19 @@ package web
 // Creating a release is creating an annotated tag, so the tag remains the whole
 // release. The web form exists to make the notes, the target commit, and the
 // tagger explicit; it does not introduce a second release record. Editing notes
-// moves the tag as a new tag object, which the release rules allow only until a
-// file has been attached.
+// moves the tag as a new tag object, which is allowed at any time — a release is
+// mutable — except while a channel targets it, because that channel's URL is the
+// promise that this release stays what it is.
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
 
@@ -101,6 +104,32 @@ func (w *Web) releaseFormView(r *http.Request, m *repo.Meta, editing bool, tag, 
 	}
 }
 
+// releaseRefusal is the one rule a release edit meets: a lightweight tag has no
+// notes, and a channel target is frozen. Returning the reason from one place
+// means the button a page draws and the handler that would accept the post agree.
+func (w *Web) releaseRefusal(m *repo.Meta, t git.Tag) string {
+	if !t.Annotated {
+		return "Lightweight tags have no notes to edit."
+	}
+	names := w.channelsForTag(m, t.Name)
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s this release, so it cannot change. "+
+		"Point each channel at another release first (`vole release channel set %s <tag>`).",
+		channelNamePhrase(names), names[0])
+}
+
+// channelNamePhrase is the same sentence the push gate uses, so a browser and a
+// push explain the refusal identically: "Channel stable targets" or
+// "Channels stable and beta target".
+func channelNamePhrase(names []string) string {
+	if len(names) == 1 {
+		return "Channel " + names[0] + " targets"
+	}
+	return "Channels " + format.Names(names) + " target"
+}
+
 func (w *Web) ReleaseNewPage(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -159,7 +188,7 @@ func (w *Web) CreateRelease(rw http.ResponseWriter, r *http.Request) {
 	}
 	if refs, err := g.ListRefs("refs/tags/"); err == nil {
 		if _, exists := refs["refs/tags/"+tag]; exists {
-			fail("That tag already exists. A release is immutable; choose a new tag name.")
+			fail("That tag already exists. Choose a new tag name, or edit the notes of the release it names.")
 			return
 		}
 	}
@@ -191,12 +220,9 @@ func (w *Web) ReleaseEditPage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := w.releaseFormView(r, m, true, t.Name, t.Commit, t.Message, "")
-	if !t.Annotated {
+	if msg := w.releaseRefusal(m, t); msg != "" {
 		view.Locked = true
-		view.Error = "Lightweight tags have no notes to edit."
-	} else if metadata.TagWithArtifacts(m.Git(), t.Name) {
-		view.Locked = true
-		view.Error = "This release has files attached, so it cannot be edited. Attach a new file or publish a new release instead."
+		view.Error = msg
 	}
 	w.render(rw, "release_form", view, 0)
 }
@@ -227,8 +253,8 @@ func (w *Web) UpdateRelease(rw http.ResponseWriter, r *http.Request) {
 		fail("Lightweight tags have no notes to edit.")
 		return
 	}
-	if metadata.TagWithArtifacts(m.Git(), t.Name) {
-		fail("This release has files attached, so it cannot be edited.")
+	if msg := w.releaseRefusal(m, t); msg != "" {
+		fail(msg)
 		return
 	}
 	if strings.TrimSpace(notes) == "" {

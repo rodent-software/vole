@@ -53,6 +53,8 @@ type releasesView struct {
 	Lightweight    int
 	Channels       []channelRow
 	ChannelsByTag  map[string][]string
+	Editable       map[string]bool
+	AnyEditable    bool
 	CanManage      bool
 	ManageChannels bool
 }
@@ -73,7 +75,12 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 	list := w.channels(m)
 	rows := make([]channelRow, 0, len(list))
 	byTag := make(map[string][]string, len(list))
+	// named is every channel target, dangling included: a channel whose object no
+	// longer matches still names the release, and the push gate still refuses to
+	// change it, so the list must not offer the link.
+	named := make(map[string]bool, len(list))
 	for _, ch := range list {
+		named[ch.Release] = true
 		t, ok := byName[ch.Release]
 		ok = ok && channelTargetFromTag(t, ch)
 		rows = append(rows, channelRow{
@@ -88,6 +95,18 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 	}
 
 	canManage := w.canManageReleases(r, m)
+	// A release a channel names cannot be edited, so the list does not offer the
+	// link. Every tag is decided from the channel rows already in hand: the rule
+	// that hides the link is the rule the handler enforces. AnyEditable doubles as
+	// "this viewer gets that column at all", so a reader sees the same table as
+	// before the column existed.
+	editable := make(map[string]bool, len(tags))
+	anyEditable := false
+	for _, t := range tags {
+		ok := canManage && t.Annotated && !named[t.Name]
+		editable[t.Name] = ok
+		anyEditable = anyEditable || ok
+	}
 	return releasesView{
 		Page:           w.page(r, m.Name+" · releases"),
 		Name:           m.Name,
@@ -95,6 +114,8 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 		Lightweight:    light,
 		Channels:       rows,
 		ChannelsByTag:  byTag,
+		Editable:       editable,
+		AnyEditable:    anyEditable,
 		CanManage:      canManage,
 		ManageChannels: canManage && w.ChannelStore != nil,
 	}
@@ -160,6 +181,10 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		notes = w.renderMarkdown(m.Name, t.Message)
 	}
 
+	channelNames := w.channelsForTag(m, t.Name)
+	refusal := w.releaseRefusal(m, t)
+	canManage := w.canManageReleases(r, m)
+
 	w.render(rw, "release", struct {
 		Page
 		Name          string
@@ -175,6 +200,9 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		ArtifactBytes int64
 		Channels      []string
 		CanEdit       bool
+		CanAttach     bool
+		ChannelLocked bool
+		UploadCap     int64
 	}{
 		Page:          w.page(r, m.Name+" · "+t.Name),
 		Name:          m.Name,
@@ -188,8 +216,11 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		LFSPointers:   lfsPointers,
 		Artifacts:     artifacts,
 		ArtifactBytes: artifactBytes,
-		Channels:      w.channelsForTag(m, t.Name),
-		CanEdit:       w.canManageReleases(r, m) && t.Annotated && len(artifacts) == 0,
+		Channels:      channelNames,
+		CanEdit:       canManage && refusal == "",
+		CanAttach:     canManage && refusal == "",
+		ChannelLocked: t.Annotated && len(channelNames) > 0,
+		UploadCap:     w.attachLimit(),
 	}, 0)
 }
 

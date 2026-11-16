@@ -395,11 +395,11 @@ vole release channel clear <name> [--remote <name>]
 A release is an annotated tag: its message is the release notes and its tree is
 the source tarball, so both travel with any clone.
 
-`create` — Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag.
+`create` — Writes the annotated tag in the current repository; push it with `git push --follow-tags`. The notes and attached files stay editable afterwards unless a channel targets the release.
 
 `attach` — Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
 
-`channel set` — Points a mutable channel at an annotated tag. The channel name stays; the release it names is immutable.
+`channel set` — Points a mutable channel at an annotated tag. The channel name stays; the release it names is frozen until the channel points at another one.
 
 `channel list` — Prints every channel and whether its target is still an annotated tag with the recorded object id.
 

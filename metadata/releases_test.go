@@ -110,12 +110,6 @@ func TestReleaseArtifactsNested(t *testing.T) {
 	if len(byTag["v1"]) != 3 {
 		t.Fatalf("LoadArtifactsAt = %+v, want three artifacts", byTag)
 	}
-	if !TagWithArtifacts(g, "v1") {
-		t.Fatal("TagWithArtifacts = false for a tag with nested artifacts")
-	}
-	if TagWithArtifacts(g, "missing") {
-		t.Fatal("TagWithArtifacts = true for a tag with no artifacts")
-	}
 	if missing, err := ListReleaseArtifacts(g, "missing"); err != nil || len(missing) != 0 {
 		t.Fatalf("missing tag = %v, %v; want an empty list", missing, err)
 	}

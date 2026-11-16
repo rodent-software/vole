@@ -6,6 +6,7 @@ package format
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -76,5 +77,21 @@ func Duration(d time.Duration) string {
 		return fmt.Sprintf("%dm %ds", m, s)
 	default:
 		return fmt.Sprintf("%ds", s)
+	}
+}
+
+// Names joins names the way a sentence does: "a", "a and b", "a, b and c". It is
+// here because a refusal must name what it is about, and two surfaces explaining
+// the same rule should not disagree about the comma.
+func Names(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	default:
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 	}
 }

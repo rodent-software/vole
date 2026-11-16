@@ -304,8 +304,9 @@ func (w *Web) ChannelView(rw http.ResponseWriter, r *http.Request) {
 }
 
 // ChannelFile serves one file from the target release's tree. The channel name is
-// the only mutable part: the bytes are an immutable release artifact, so the ETag
-// can be the object id while the channel itself revalidates.
+// the only mutable part of the URL: the bytes are content-addressed, so the ETag
+// can be the object id while the channel itself revalidates. A re-pointed release
+// therefore serves its new bytes under a new validator, never stale ones.
 func (w *Web) ChannelFile(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {

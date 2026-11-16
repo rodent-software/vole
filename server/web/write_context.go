@@ -50,6 +50,27 @@ func (w *Web) beginWrite(rw http.ResponseWriter, r *http.Request, maxBody int64)
 	if !ok {
 		return nil, false
 	}
+	return w.repoWriteContext(rw, r, pr)
+}
+
+// beginMultipartWrite is beginWrite for a body that is a file upload. The form is
+// not parsed here: a multipart body is the request's whole payload, and reading it
+// into form values would either buffer every byte in memory or lose the paths a
+// directory upload carries. The handler reads the parts itself and checks the
+// CSRF field once it has them, before anything is stored.
+func (w *Web) beginMultipartWrite(rw http.ResponseWriter, r *http.Request, maxBody int64) (*writeContext, bool) {
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return nil, false
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
+	return w.repoWriteContext(rw, r, pr)
+}
+
+// repoWriteContext resolves the repository and the rules a write is about. It is
+// shared by every write so the ACL check and the contributor budget cannot drift
+// between a form post and an upload.
+func (w *Web) repoWriteContext(rw http.ResponseWriter, r *http.Request, pr *principal) (*writeContext, bool) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return nil, false

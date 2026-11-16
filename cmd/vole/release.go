@@ -27,9 +27,9 @@ var releaseGroup = &group{
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
 	},
 	Subs: []subcommand{
-		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. A release is immutable once pushed, so a new version is a new tag."}},
+		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. The notes and attached files stay editable afterwards unless a channel targets the release."}},
 		{Name: "attach", Synopsis: "release attach <tag> <file-or-directory>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
-		{Name: "channel set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points a mutable channel at an annotated tag. The channel name stays; the release it names is immutable."}},
+		{Name: "channel set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points a mutable channel at an annotated tag. The channel name stays; the release it names is frozen until the channel points at another one."}},
 		{Name: "channel list", Synopsis: "release channel list [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Prints every channel and whether its target is still an annotated tag with the recorded object id."}},
 		{Name: "channel clear", Synopsis: "release channel clear <name> [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Removes the pointer. The release and its files stay; only the stable name stops resolving."}},
 	},
@@ -99,8 +99,8 @@ func cmdReleaseCreate(args []string) error {
 	// that the existing tag is what the web is already serving.
 	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet",
 		"refs/tags/"+name).Run() == nil {
-		return fmt.Errorf("tag %s already exists; a release is immutable once pushed. "+
-			"Tag the new commit with a new name instead", name)
+		return fmt.Errorf("tag %s already exists; edit that release's notes in the browser, "+
+			"attach to it with `vole release attach`, or tag the new commit with a new name", name)
 	}
 
 	cmd := exec.Command("git", "-C", dir, "tag", "-a", name, "-F", "-")

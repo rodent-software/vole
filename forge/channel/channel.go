@@ -1,5 +1,5 @@
 // Package channel stores release channels: server-side pointers from a stable
-// name to one immutable release.
+// name to one release, which stays frozen while the channel names it.
 //
 // A channel is consumed from the instance's public URL, not cloned, so the source
 // of truth is the instance database rather than the repository's metadata branch.

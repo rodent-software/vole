@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/channel"
 )
 
 // releaseFixture builds a repository with one commit tagged v0.9.0 and a second
@@ -573,11 +574,32 @@ func pointerFor(t *testing.T, f *fixture, data []byte) string {
 	return fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(data))
 }
 
-// TestPublishedReleaseIsImmutable covers the rule from four directions: the tag
-// cannot move, the tag cannot be deleted, a pointer cannot be removed, and a
-// pointer cannot be re-pointed. A link that can change bytes is worse than no
-// link, and a writer is the person most likely to do it by accident.
-func TestPublishedReleaseIsImmutable(t *testing.T) {
+// setChannel points a channel at the tag as the server currently sees it. The
+// recorded object is the tag object, which is what makes a re-tag visible.
+func setChannel(t *testing.T, f *fixture, name, tag string) {
+	t.Helper()
+	m := mustRepo(t, f)
+	tg, err := m.Git().Tag(tag)
+	if err != nil {
+		t.Fatalf("tag %s: %v", tag, err)
+	}
+	if err := f.srv.Channels.Set(m.ID, channel.Channel{
+		Name:          name,
+		Release:       tag,
+		ReleaseObject: tg.OID,
+		UpdatedBy:     "keenan",
+		UpdatedAt:     time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("set channel %s: %v", name, err)
+	}
+}
+
+// TestReleaseCanBeEditedAfterPublication is the mutability rule: notes, added
+// files, replaced files, and removed files all change a published release, and
+// none of them needs a new tag. The notes are the tag message, so editing them
+// re-tags the same commit, which is exactly what the old blanket refusal existed
+// to forbid.
+func TestReleaseCanBeEditedAfterPublication(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -595,46 +617,31 @@ func TestPublishedReleaseIsImmutable(t *testing.T) {
 
 	writerKey := f.addWriter(t)
 
-	// A second commit for the tag to be moved onto.
-	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("two\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
-		t.Fatal(errs)
-	}
-	if _, errs, err := runGit(t, work, "commit", "-qm", "second"); err != nil {
-		t.Fatal(errs)
-	}
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
-		t.Fatalf("push: %s", errs)
-	}
-
-	if _, errs, err := runGit(t, work, "tag", "-f", "-a", "v1.0.0", "-m", "moved\n"); err != nil {
+	// Edit the notes: a new tag object at the same commit.
+	if _, errs, err := runGit(t, work, "tag", "-f", "-a", "v1.0.0", "-m", "corrected notes\n"); err != nil {
 		t.Fatalf("re-tag: %s", errs)
 	}
 	if _, errs, err := fgit(t, writerKey, work, "push", "--force", f.sshURL(f.repo),
-		"refs/tags/v1.0.0:refs/tags/v1.0.0"); err == nil {
-		t.Fatalf("moving a released tag was accepted: %s", errs)
-	} else if !strings.Contains(errs, "release artifacts attached") {
-		t.Fatalf("refusal does not explain itself: %s", errs)
+		"refs/tags/v1.0.0:refs/tags/v1.0.0"); err != nil {
+		t.Fatalf("editing the notes was refused: %s", errs)
+	}
+	m := mustRepo(t, f)
+	if tg, err := m.Git().Tag("v1.0.0"); err != nil || !strings.Contains(tg.Message, "corrected notes") {
+		t.Fatalf("the edited notes were not stored: %+v %v", tg, err)
 	}
 
-	if _, errs, err := fgit(t, writerKey, work, "push", f.sshURL(f.repo),
-		":refs/tags/v1.0.0"); err == nil {
-		t.Fatalf("deleting a released tag was accepted: %s", errs)
-	}
-
-	// A pointer cannot be removed...
-	if _, err := pushMetaAs(t, f, writerKey, nil, []string{"releases/v1.0.0/tool"}, "drop the artifact"); err == nil {
-		t.Fatal("removing a published artifact was accepted")
-	}
-	// ...and cannot be re-pointed at different bytes under the same name.
+	// Replace the artifact's bytes under the same path.
+	newPointer := pointerFor(t, f, []byte("the rebuilt bytes"))
 	if _, err := pushMetaAs(t, f, writerKey,
-		map[string]string{"releases/v1.0.0/tool": pointerFor(t, f, []byte("different bytes"))}, nil,
-		"swap the artifact"); err == nil {
-		t.Fatal("re-pointing a published artifact was accepted")
+		map[string]string{"releases/v1.0.0/tool": newPointer}, nil, "replace the artifact"); err != nil {
+		t.Fatalf("replacing an artifact was refused: %v", err)
 	}
-	// Adding another artifact is not a rewrite: it invalidates nothing.
+	// Remove it.
+	if _, err := pushMetaAs(t, f, writerKey, nil,
+		[]string{"releases/v1.0.0/tool"}, "remove the artifact"); err != nil {
+		t.Fatalf("removing an artifact was refused: %v", err)
+	}
+	// Add another.
 	if _, err := pushMetaAs(t, f, writerKey,
 		map[string]string{"releases/v1.0.0/tool2": pointerFor(t, f, []byte("second artifact"))}, nil,
 		"add an artifact"); err != nil {
@@ -642,10 +649,75 @@ func TestPublishedReleaseIsImmutable(t *testing.T) {
 	}
 }
 
-// TestAdminCanRepairARelease, audited: refusing an admin outright leaves a
-// mistyped tag unrepairable, and an unaudited override leaves no trace of the
-// bytes that changed under somebody's link.
-func TestAdminCanRepairARelease(t *testing.T) {
+// TestChanneledReleaseIsFrozen covers the one rule mutability keeps: a channel is
+// the promise that a URL keeps serving one release, so the release it names stops
+// changing — notes, additions, replacements and removals alike — until the
+// channel names something else.
+func TestChanneledReleaseIsFrozen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"a.txt": "one\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	for _, tag := range []string{"v0.9.0", "v1.0.0"} {
+		if _, errs, err := runGit(t, work, "tag", "-a", tag, "-m", tag+" notes\n"); err != nil {
+			t.Fatalf("tag %s: %s", tag, errs)
+		}
+		if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/"+tag+":refs/tags/"+tag); err != nil {
+			t.Fatalf("push tag %s: %s", tag, errs)
+		}
+	}
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("the published bytes"))
+	writerKey := f.addWriter(t)
+	setChannel(t, f, "stable", "v1.0.0")
+
+	// The notes cannot move, even at the same commit.
+	if _, errs, err := runGit(t, work, "tag", "-f", "-a", "v1.0.0", "-m", "rewritten\n"); err != nil {
+		t.Fatalf("re-tag: %s", errs)
+	}
+	if _, errs, err := fgit(t, writerKey, work, "push", "--force", f.sshURL(f.repo),
+		"refs/tags/v1.0.0:refs/tags/v1.0.0"); err == nil {
+		t.Fatalf("editing a channeled release was accepted: %s", errs)
+	} else if !strings.Contains(errs, "channel stable") {
+		t.Fatalf("refusal does not name the channel: %s", errs)
+	}
+	// Nor can the tag go away.
+	if _, errs, err := fgit(t, writerKey, work, "push", f.sshURL(f.repo),
+		":refs/tags/v1.0.0"); err == nil {
+		t.Fatalf("deleting a channeled release was accepted: %s", errs)
+	}
+	// Nor can the files: removed, replaced, or added.
+	if out, err := pushMetaAs(t, f, writerKey, nil,
+		[]string{"releases/v1.0.0/tool"}, "drop the artifact"); err == nil {
+		t.Fatal("removing an artifact of a channeled release was accepted")
+	} else if !strings.Contains(out, "channel stable") {
+		t.Fatalf("refusal does not name the channel: %s", out)
+	}
+	if _, err := pushMetaAs(t, f, writerKey,
+		map[string]string{"releases/v1.0.0/tool": pointerFor(t, f, []byte("different bytes"))}, nil,
+		"swap the artifact"); err == nil {
+		t.Fatal("replacing an artifact of a channeled release was accepted")
+	}
+	if _, err := pushMetaAs(t, f, writerKey,
+		map[string]string{"releases/v1.0.0/tool2": pointerFor(t, f, []byte("second artifact"))}, nil,
+		"add an artifact"); err == nil {
+		t.Fatal("adding a file to a channeled release was accepted")
+	}
+
+	// Moving the channel out of the way releases the rule.
+	setChannel(t, f, "stable", "v0.9.0")
+	if _, err := pushMetaAs(t, f, writerKey, nil,
+		[]string{"releases/v1.0.0/tool"}, "drop the artifact"); err != nil {
+		t.Fatalf("editing after the channel moved was refused: %v", err)
+	}
+}
+
+// TestAdminCanRepairAChanneledRelease, audited: refusing an admin outright leaves
+// a release that a forgotten channel freezes unrepairable, and an unaudited
+// override leaves no trace of the bytes that changed under somebody's link.
+func TestAdminCanRepairAChanneledRelease(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -660,6 +732,7 @@ func TestAdminCanRepairARelease(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 	attachArtifact(t, f, "v1.0.0", "tool", []byte("bytes"))
+	setChannel(t, f, "stable", "v1.0.0")
 
 	if _, err := pushMetaAs(t, f, f.keyPath, nil, []string{"releases/v1.0.0/tool"}, "remove a bad artifact"); err != nil {
 		t.Fatalf("an admin could not repair the release: %v", err)

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>{{if .Editing}}Edit release {{.Tag}}{{else}}New release{{end}}</h1>
-    <p class="page-sub">{{if .Editing}}The tag name and commit are fixed. Notes become the annotated tag's message.{{else}}A release is an annotated tag: its notes are the tag message and its code is the tagged tree.{{end}}</p>
+    <p class="page-sub">{{if .Editing}}The tag name and commit are fixed. Notes become the annotated tag's message and stay editable unless a channel targets this release.{{else}}A release is an annotated tag: its notes are the tag message and its code is the tagged tree.{{end}}</p>
   </div>
 </div>
 

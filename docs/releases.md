@@ -27,7 +27,9 @@ to overwrite an existing tag.
 A maintainer can instead use **Releases → New release** in the browser. Choose a
 target from the repository's branches and tags, name the tag, and write the
 notes; Vole creates an annotated tag with the signed-in account as tagger.
-**Edit notes** changes an annotated tag's message only before files are attached.
+**Edit notes** rewrites an annotated tag's message. A release is editable after
+publication; see [Editing a release](#editing-a-release) for the one case that
+freezes it.
 
 ## Attach files
 
@@ -52,6 +54,13 @@ vole release attach v1.0.0 dist/apt
 A path is slash-separated. Empty segments, `.`, `..`, backslashes, and control
 characters are refused, and a path cannot be both a file and a directory.
 
+A maintainer can attach from the browser too: the **Artifacts** card on the
+release page takes files, or a directory, and an optional directory to publish
+them under. It writes the same pointers as the CLI, so a file attached in the
+browser is indistinguishable from one attached by `vole release attach` —
+including for a clone of the metadata branch. A browser upload is bounded by the
+instance's per-object limit; attach a bigger set from the shell.
+
 Vole uploads the bytes into shared storage and writes pointers to the `vole`
 branch. It refuses a pointer without an uploaded object, so a published download
 cannot point at a missing file. Attaching identical content again reuses the
@@ -71,8 +80,10 @@ in private repositories.
 
 ## Channels
 
-A channel is a mutable alias for one annotated release. The release stays
-immutable; moving the channel changes only which release its URL follows.
+A channel is a mutable alias for one annotated release. The channel is the
+mutable part: moving it changes only which release its URL follows. While a
+channel targets a release, that release cannot be edited — see
+[Editing a release](#editing-a-release).
 
 ```sh
 vole release channel set stable v1.0.0 -m "Recommended for production"
@@ -136,14 +147,33 @@ artifacts:
 The workflow writes the same attachment pointers as `vole release attach`. See
 [Build a release](workflows.md#build-a-release) for a complete trigger and job.
 
-## Immutability
+## Editing a release
 
-After a file is attached, Vole refuses to move or delete the tag, remove a path,
-or reuse a path for different bytes. You can add another path without changing
-existing downloads. An admin repair is recorded in `data/audit.log`.
+A release is mutable. Its notes can be edited, files can be added, and an
+attached path can be replaced or removed. Editing the notes re-tags the same
+commit, so the tag object changes: a clone that already fetched that tag keeps
+the old notes until `git fetch --tags --force`. Source archives use the tag
+object as their `ETag`, so an edited release re-downloads its tarball even though
+the tree did not change.
 
+The one exception is a channel. A channel records the tag name and the tag
+object, because it is the promise that one URL keeps serving one release. While a
+channel targets a release, Vole refuses every change to it — notes, additions,
+replacements, and removals — until the channel names another release:
+
+```sh
+vole release channel set stable v1.0.1 -m "Recommended for production"
+# now v1.0.0 can be edited again
+```
+
+The same rule applies to a push and to the browser, so a channel cannot be worked
+around by editing with the CLI. An admin override is recorded in
+`data/audit.log`.
+
+Adding, replacing, or removing a file rewrites the pointers on the `vole` branch.
 Release pointers participate in storage reachability, so `vole admin gc` retains
-their objects. Treat a release as permanent before publishing it.
+an object only while a pointer names it: removing the last pointer to a file
+makes its bytes collectable after the grace period.
 
 ## Next
 

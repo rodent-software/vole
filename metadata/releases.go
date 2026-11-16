@@ -139,13 +139,6 @@ func ReleaseProblems(g *git.Repo, commit string) []string {
 	return problems
 }
 
-// TagWithArtifacts reports whether a tag has an artifacts directory. The release
-// page uses it to say "no artifacts" without a second tree read.
-func TagWithArtifacts(g *git.Repo, tag string) bool {
-	_, err := g.LsTree("refs/heads/vole:" + ReleasesDir + "/" + tag)
-	return err == nil
-}
-
 // WritePointers records artifacts on the metadata branch, one literal LFS
 // pointer per path. It starts from the branch's current tree, so applying it
 // again after a lost push race is idempotent.
