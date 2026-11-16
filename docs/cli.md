@@ -387,6 +387,8 @@ See [Change requests](change-requests.md).
 ```sh
 vole release create <tag> (-m <text> | -F <file|->)
 vole release attach <tag> <file-or-directory>... [--remote <name>]
+vole release move <tag> <path> <new-path> [--remote <name>]
+vole release remove <tag> <path>... [--remote <name>]
 vole release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]
 vole release channel list [--remote <name>]
 vole release channel clear <name> [--remote <name>]
@@ -399,6 +401,10 @@ the source tarball, so both travel with any clone.
 
 `attach` — Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before.
 
+`move` — Renames or moves one attached file. Only the path under `releases/<tag>/` changes; the bytes stay in the shared object store. The destination must not already be attached, and a file cannot move under a path that is a file or over a path that is a directory.
+
+`remove` — Removes attached files from a release by deleting their pointers on the metadata branch. The bytes become collectable after the garbage collector's grace period; the release notes and source are untouched.
+
 `channel set` — Points a mutable channel at an annotated tag. The channel name stays; the release it names is frozen until the channel points at another one.
 
 `channel list` — Prints every channel and whether its target is still an annotated tag with the recorded object id.
@@ -409,7 +415,7 @@ the source tarball, so both travel with any clone.
 |---|---|---|
 | `-m, --message <text>` | create, channel set | the release notes or channel description |
 | `-F, --file <file\|->` | create, channel set | read the release notes or channel description from a file; - reads standard input |
-| `--remote <name>` | attach, channel set, channel list, channel clear | the remote naming the instance (default origin) |
+| `--remote <name>` | attach, move, remove, channel set, channel list, channel clear | the remote naming the instance (default origin) |
 
 See [Releases](releases.md).
 

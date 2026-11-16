@@ -53,14 +53,8 @@ func cmdReleaseAttach(args []string) error {
 	// The tag has to be an annotated tag on the server before artifacts can hang
 	// off it: a release whose notes nobody wrote is a release page with no
 	// description, and the artifacts would be the only thing on it.
-	typ, err := c.Repo.Run(nil, "cat-file", "-t", "refs/tags/"+tag)
-	if err != nil {
-		return fmt.Errorf("no tag %s here; create and push the release first "+
-			"(vole release create %s -F notes.md && git push --follow-tags)", tag, tag)
-	}
-	if strings.TrimSpace(string(typ)) != "tag" {
-		return fmt.Errorf("%s is a lightweight tag; a release needs an annotated tag with notes "+
-			"(git tag -a %s -F notes.md)", tag, tag)
+	if err := requireAnnotatedRelease(c, tag); err != nil {
+		return err
 	}
 
 	remoteURL, err := client.RemoteURL(c.Repo.Dir, c.Remote)

@@ -1,8 +1,8 @@
 package server_test
 
 // A release is an annotated tag, so these tests push tags the way a user would
-// and then read the web: the list, the notes, the commits since the previous
-// release, and the tarball generated from the tag.
+// and then read the web: the list, the notes, the files, and the tarball
+// generated from the tag.
 
 import (
 	"archive/tar"
@@ -22,8 +22,8 @@ import (
 )
 
 // releaseFixture builds a repository with one commit tagged v0.9.0 and a second
-// commit tagged v1.0.0, both pushed, so "since the previous release" has a
-// previous release to point at.
+// commit tagged v1.0.0, both pushed, so a release has a previous tag to compare
+// against and the list has more than one row.
 func releaseFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
@@ -93,12 +93,17 @@ func TestReleaseListAndNotes(t *testing.T) {
 	for _, want := range []string{
 		"First stable release",
 		"the second line", // the notes body is rendered, not just the subject
-		"1 commit(s) since v0.9.0",
-		"add the second line", // the commit the release contains
+		"Files", "Source",
 		"archive.tar", "archive.tar.gz",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("release page does not show %q:\n%s", want, page)
+		}
+	}
+	// The page shows the release, not its commit history.
+	for _, unwanted := range []string{"commit(s) since", "add the second line"} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("release page still shows %q:\n%s", unwanted, page)
 		}
 	}
 	// A repository with no LFS attributes gets no LFS warning.

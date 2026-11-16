@@ -55,7 +55,7 @@
       <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
       <td class="muted">{{since .When}}</td>
       <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
-      {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit notes</a>{{end}}</td>{{end}}
+      {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
     </tr>
     {{end}}
   </table>
@@ -89,7 +89,10 @@ records a tagger and a message, which is what makes a tag a release.</p>
     {{if .Channels}}<p class="page-sub">Channel{{if gt (len .Channels) 1}}s{{end}}:
       {{range $i, $c := .Channels}}{{if $i}} · {{end}}<a href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</p>{{end}}
   </div>
-  {{if .CanEdit}}<div class="page-head-actions"><a class="button secondary" href="/{{.Name}}/releases/edit?tag={{urlquery .Tag.Name}}">{{icon "sliders-horizontal"}}Edit notes</a></div>{{end}}
+  {{if or .CanEdit .CanAttach}}<div class="page-head-actions">
+    {{if .CanEdit}}<a class="button secondary" href="/{{.Name}}/releases/edit?tag={{urlquery .Tag.Name}}">{{icon "sliders-horizontal"}}Edit release</a>{{end}}
+    {{if .CanAttach}}<a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">{{icon "tag"}}Attach files</a>{{end}}
+  </div>{{end}}
 </div>
 
 {{if .Notes}}
@@ -101,7 +104,7 @@ records a tagger and a message, which is what makes a tag a release.</p>
 {{end}}
 
 <div class="card">
-  <h2>Artifacts</h2>
+  <h2>Files</h2>
   {{if .Artifacts}}
   <table>
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
@@ -110,36 +113,14 @@ records a tagger and a message, which is what makes a tag a release.</p>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
       <td class="muted">{{bytes .Size}}</td>
       <td class="muted"><code>{{short .OID}}</code></td>
-      <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a></td>
+      <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/edit?path={{urlquery .Name}}">edit</a>{{end}}</td>
     </tr>
     {{end}}
   </table>
-  <p class="muted">Bytes live once in the instance's content-addressed store, so the same
-  file on two releases costs one copy.</p>
   {{else}}
-  <p class="muted">No artifacts attached yet. Attach them here, or push the tag first and run
-  <code>vole release attach {{.Tag.Name}} dist/*</code>.</p>
+  <p class="muted">No files attached yet.{{if .CanAttach}} <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">Attach files</a>.{{end}}</p>
   {{end}}
-  {{if .CanAttach}}
-  <form method="post" action="/{{.Name}}/releases/{{esc .Tag.Name}}/attach" enctype="multipart/form-data" class="form-block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Files
-      <input type="file" name="files" multiple required>
-    </label>
-    <label>or a directory
-      <input type="file" name="files" multiple webkitdirectory>
-    </label>
-    <label>Publish under (optional directory)
-      <input type="text" name="path" placeholder="apt" autocomplete="off">
-    </label>
-    <div class="form-actions">
-      <button type="submit">{{icon "tag"}}Attach files</button>
-    </div>
-    <p class="muted">A file is attached under its name, or under the directory you name
-    above. A browser upload is limited to {{bytes .UploadCap}}; attach a larger set with
-    <code>vole release attach</code>.</p>
-  </form>
-  {{else if .ChannelLocked}}
+  {{if .ChannelLocked}}
   <p class="muted">A channel targets this release, so its notes and files are fixed.
   Point the channel at another release to edit this one.</p>
   {{end}}
@@ -149,15 +130,10 @@ records a tagger and a message, which is what makes a tag a release.</p>
   <h2>Source</h2>
   <p><a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar">Download .tar</a>
      · <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
-  <p class="muted">Generated from the tag when you ask for it, not stored — the same bytes on
-  every request, so a cached copy cannot go stale.</p>
   {{if .LFSPointers}}<p class="muted">This repository tracks files with Git LFS: those files appear
   in the tarball as pointer files, not their contents. Clone with <code>git lfs</code> for the
   real bytes.</p>{{end}}
 </div>
 
-<h2>{{if .Prev}}{{.Count}} commit(s) since {{.Prev}}{{else}}{{.Count}} commit(s){{end}}</h2>
-<div class="panel">{{template "commitlist" .}}</div>
-{{if .Capped}}<p class="muted">Showing the first {{.CappedAt}}; the rest are in the history.</p>{{end}}
 {{template "footer" .}}
 {{end}}

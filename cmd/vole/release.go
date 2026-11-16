@@ -29,6 +29,8 @@ var releaseGroup = &group{
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "release create <tag> (-m <text> | -F <file|->)", Flags: []string{"message", "file"}, Notes: []string{"Writes the annotated tag in the current repository; push it with `git push --follow-tags`. The notes and attached files stay editable afterwards unless a channel targets the release."}},
 		{Name: "attach", Synopsis: "release attach <tag> <file-or-directory>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Uploads each file, or each regular file under a directory, over SSH and records it as a path under `releases/<tag>/` on the metadata branch. A directory keeps its relative paths, so a package layout survives. Nothing is published until the pointer is pushed, so attach after `git push --follow-tags`, not before."}},
+		{Name: "move", Synopsis: "release move <tag> <path> <new-path> [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Renames or moves one attached file. Only the path under `releases/<tag>/` changes; the bytes stay in the shared object store. The destination must not already be attached, and a file cannot move under a path that is a file or over a path that is a directory."}},
+		{Name: "remove", Synopsis: "release remove <tag> <path>... [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Removes attached files from a release by deleting their pointers on the metadata branch. The bytes become collectable after the garbage collector's grace period; the release notes and source are untouched."}},
 		{Name: "channel set", Synopsis: "release channel set <name> <tag> (-m <text> | -F <file|->) [--remote <name>]", Flags: []string{"message", "file", "remote"}, Notes: []string{"Points a mutable channel at an annotated tag. The channel name stays; the release it names is frozen until the channel points at another one."}},
 		{Name: "channel list", Synopsis: "release channel list [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Prints every channel and whether its target is still an annotated tag with the recorded object id."}},
 		{Name: "channel clear", Synopsis: "release channel clear <name> [--remote <name>]", Flags: []string{"remote"}, Notes: []string{"Removes the pointer. The release and its files stay; only the stable name stops resolving."}},
@@ -50,6 +52,10 @@ func cmdRelease(args []string) error {
 		return cmdReleaseCreate(args[1:])
 	case "attach":
 		return cmdReleaseAttach(args[1:])
+	case "move", "mv", "rename":
+		return cmdReleaseMove(args[1:])
+	case "remove", "rm", "delete":
+		return cmdReleaseRemove(args[1:])
 	case "channel":
 		return cmdReleaseChannel(args[1:])
 	case "-h", "--help", "help":

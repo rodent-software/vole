@@ -213,10 +213,14 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar", w.ReleaseTar)
 	mux.HandleFunc("GET /{name}/releases/{tag}/archive.tar.gz", w.ReleaseTarGz)
 	mux.HandleFunc("GET /{name}/releases/{tag}/artifacts/{path...}", w.ReleaseArtifact)
-	// Attaching is a write on the release it names, so the route sits with the
-	// other release writes and not with the artifact reads: a browser upload and
-	// `vole release attach` write the same pointers.
+	// File management is a set of release subpages, like the note and channel
+	// forms: the attach form is no longer embedded in the release page, and one
+	// attached file can be renamed, moved, or removed beside it.
+	mux.HandleFunc("GET /{name}/releases/{tag}/attach", w.ReleaseAttachPage)
 	mux.HandleFunc("POST /{name}/releases/{tag}/attach", w.AttachRelease)
+	mux.HandleFunc("GET /{name}/releases/{tag}/files/edit", w.ReleaseFileEditPage)
+	mux.HandleFunc("POST /{name}/releases/{tag}/files/edit", w.MoveReleaseFile)
+	mux.HandleFunc("POST /{name}/releases/{tag}/files/delete", w.DeleteReleaseFile)
 
 	// Channels. The channel name is one segment; the tree route takes the rest,
 	// so apt/ or yum/ are just directories in the target release. The list and its

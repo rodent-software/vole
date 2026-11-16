@@ -171,6 +171,117 @@ func TestWriteReleasePointersValidates(t *testing.T) {
 	}
 }
 
+func TestMoveReleasePointer(t *testing.T) {
+	t.Parallel()
+	g := writeRepo(t)
+	putReleasePointer(t, g, "releases/v1/tool", 10)
+	putReleasePointer(t, g, "releases/v1/apt/Packages", 20)
+
+	if err := MoveReleasePointer(g, Ref, "v1", "tool", "bin/tool", "move", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListReleaseArtifacts(g, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "apt/Packages" || list[1].Name != "bin/tool" {
+		t.Fatalf("artifacts after move = %+v", list)
+	}
+	if list[1].OID != testOID || list[1].Size != 10 {
+		t.Fatalf("the pointer changed during the move: %+v", list[1])
+	}
+	if _, err := ListReleaseArtifacts(g, "missing"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMoveReleasePointerRefuses(t *testing.T) {
+	t.Parallel()
+	g := writeRepo(t)
+	putReleasePointer(t, g, "releases/v1/tool", 10)
+	putReleasePointer(t, g, "releases/v1/other", 20)
+	putReleasePointer(t, g, "releases/v1/apt/Packages", 30)
+
+	for _, tc := range []struct {
+		name     string
+		from, to string
+		want     string
+	}{
+		{"missing source", "absent", "bin/absent", "not an attached file"},
+		{"existing target", "tool", "other", "already attached"},
+		{"target is a directory", "tool", "apt", "directory on this release"},
+		{"target under a file", "tool", "other/bin", "is a file on this release"},
+		{"same path", "tool", "tool", "already the path"},
+		{"invalid target", "tool", "../escape", "must not contain"},
+	} {
+		if err := MoveReleasePointer(g, Ref, "v1", tc.from, tc.to, "move", "keenan"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: MoveReleasePointer = %v, want it to mention %q", tc.name, err, tc.want)
+		}
+	}
+
+	// A refusal changes nothing.
+	list, err := ListReleaseArtifacts(g, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("a refused move changed the tree: %+v", list)
+	}
+}
+
+func TestRemoveReleasePointers(t *testing.T) {
+	t.Parallel()
+	g := writeRepo(t)
+	putReleasePointer(t, g, "releases/v1/tool", 10)
+	putReleasePointer(t, g, "releases/v1/apt/Packages", 20)
+	putReleaseBlob(t, g, "releases/v1/apt/README", []byte("a note, not an artifact\n"))
+
+	if err := RemoveReleasePointers(g, Ref, "v1", []string{"tool", "apt/Packages", "tool"}, "remove", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListReleaseArtifacts(g, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("artifacts after removal = %+v", list)
+	}
+	if _, err := g.BlobAt(Ref, "releases/v1/apt/README"); err != nil {
+		t.Fatalf("removing artifacts also removed a hand-written note: %v", err)
+	}
+}
+
+func TestRemoveReleasePointersRefuses(t *testing.T) {
+	t.Parallel()
+	g := writeRepo(t)
+	putReleasePointer(t, g, "releases/v1/tool", 10)
+	putReleaseBlob(t, g, "releases/v1/README", []byte("not a pointer\n"))
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"missing", "absent", "not an attached file"},
+		{"not a pointer", "README", "not an attached file"},
+		{"invalid", "../escape", "must not contain"},
+	} {
+		if err := RemoveReleasePointers(g, Ref, "v1", []string{tc.path}, "remove", "keenan"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: RemoveReleasePointers = %v, want it to mention %q", tc.name, err, tc.want)
+		}
+	}
+	if err := RemoveReleasePointers(g, Ref, "v1", nil, "remove", "keenan"); err == nil {
+		t.Fatal("an empty removal was accepted")
+	}
+	list, err := ListReleaseArtifacts(g, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "tool" {
+		t.Fatalf("a refused removal changed the tree: %+v", list)
+	}
+}
+
 func TestLoadArtifactsAtIgnoresMalformedPaths(t *testing.T) {
 	t.Parallel()
 	g := writeRepo(t)

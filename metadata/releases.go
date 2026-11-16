@@ -139,15 +139,58 @@ func ReleaseProblems(g *git.Repo, commit string) []string {
 	return problems
 }
 
-// WritePointers records artifacts on the metadata branch, one literal LFS
-// pointer per path. It starts from the branch's current tree, so applying it
-// again after a lost push race is idempotent.
-func WriteReleasePointers(g *git.Repo, ref, tag string, arts []Artifact, message, author string) error {
+// validReleaseTag checks the segment between releases/ and the artifact path.
+// A tag containing '/' would make releases/<tag>/<path> ambiguous, and every
+// writer and reader of the tree uses the same rule.
+func validReleaseTag(tag string) error {
 	if strings.Contains(tag, "/") {
 		return fmt.Errorf("release tag %q must not contain '/'; an artifact path is ambiguous after it", tag)
 	}
 	if err := ValidArtifactPath(tag); err != nil {
 		return fmt.Errorf("release tag %q: %w", tag, err)
+	}
+	return nil
+}
+
+// pointerAt reads the artifact pointer at name out of a flat metadata tree. A
+// missing path and a path holding something other than a pointer are both "not
+// an artifact": a hand-written note in the release directory is not a file the
+// release managers may move or delete.
+func pointerAt(files map[string][]byte, tag, name string) (lfs.Pointer, bool) {
+	body, ok := files[ReleasePath(tag, name)]
+	if !ok {
+		return lfs.Pointer{}, false
+	}
+	p, ok := lfs.ParsePointer(body)
+	return p, ok
+}
+
+// artifactPaths is the set of artifact names in one flat tree for tag. It is
+// used to refuse a move that would turn a file into a directory or the reverse.
+func artifactPaths(files map[string][]byte, tag string) map[string]bool {
+	prefix := ReleasesDir + "/" + tag + "/"
+	out := map[string]bool{}
+	for path, body := range files {
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		name := strings.TrimPrefix(path, prefix)
+		if ValidArtifactPath(name) != nil {
+			continue
+		}
+		if _, ok := lfs.ParsePointer(body); ok {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// WritePointers records artifacts on the metadata branch, one literal LFS
+// pointer per path. It starts from the branch's current tree, so applying it
+// again after a lost push race is idempotent.
+func WriteReleasePointers(g *git.Repo, ref, tag string, arts []Artifact, message, author string) error {
+	if err := validReleaseTag(tag); err != nil {
+		return err
 	}
 	for _, a := range arts {
 		if err := ValidArtifactPath(a.Name); err != nil {
@@ -157,6 +200,86 @@ func WriteReleasePointers(g *git.Repo, ref, tag string, arts []Artifact, message
 	_, err := git.CommitFiles(g, ref, func(files map[string][]byte) error {
 		for _, a := range arts {
 			files[ReleasePath(tag, a.Name)] = lfs.Pointer{OID: a.OID, Size: a.Size}.Encode()
+		}
+		return nil
+	}, message, author)
+	return err
+}
+
+// MoveReleasePointer renames or moves one attached file. The pointer bytes are
+// unchanged: only the path under releases/<tag>/ moves, so the object store still
+// holds one copy of the content. The destination must not already be an artifact
+// and must not conflict with the file/directory shape of the remaining tree; a
+// caller that wants to replace a file attaches over it instead.
+func MoveReleasePointer(g *git.Repo, ref, tag, from, to, message, author string) error {
+	if err := validReleaseTag(tag); err != nil {
+		return err
+	}
+	for _, name := range []string{from, to} {
+		if err := ValidArtifactPath(name); err != nil {
+			return err
+		}
+	}
+	if from == to {
+		return fmt.Errorf("%s is already the path of that file", from)
+	}
+	_, err := git.CommitFiles(g, ref, func(files map[string][]byte) error {
+		pointer, ok := pointerAt(files, tag, from)
+		if !ok {
+			return fmt.Errorf("%s is not an attached file of %s", from, tag)
+		}
+		if _, exists := pointerAt(files, tag, to); exists {
+			return fmt.Errorf("%s is already attached to %s; remove it first or choose another path", to, tag)
+		}
+		for name := range artifactPaths(files, tag) {
+			if name == from {
+				continue
+			}
+			if strings.HasPrefix(to, name+"/") {
+				return fmt.Errorf("%s is a file on this release, so %s cannot move under it", name, to)
+			}
+			if strings.HasPrefix(name, to+"/") {
+				return fmt.Errorf("%s is a directory on this release, so %s cannot move to that path", name, to)
+			}
+		}
+		delete(files, ReleasePath(tag, from))
+		files[ReleasePath(tag, to)] = pointer.Encode()
+		return nil
+	}, message, author)
+	return err
+}
+
+// RemoveReleasePointers deletes attached files from one release. Each named path
+// must still be an artifact: a removal that silently did nothing would leave the
+// caller believing the file is gone. The bytes stay in the content-addressed
+// store until gc finds no pointer to them.
+func RemoveReleasePointers(g *git.Repo, ref, tag string, names []string, message, author string) error {
+	if err := validReleaseTag(tag); err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("no artifact path given")
+	}
+	seen := make(map[string]bool, len(names))
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if err := ValidArtifactPath(name); err != nil {
+			return err
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		unique = append(unique, name)
+	}
+	_, err := git.CommitFiles(g, ref, func(files map[string][]byte) error {
+		for _, name := range unique {
+			if _, ok := pointerAt(files, tag, name); !ok {
+				return fmt.Errorf("%s is not an attached file of %s", name, tag)
+			}
+		}
+		for _, name := range unique {
+			delete(files, ReleasePath(tag, name))
 		}
 		return nil
 	}, message, author)

@@ -1,0 +1,63 @@
+{{define "release_attach"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "releases")}}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Attach files to {{.Tag}}</h1>
+    <p class="page-sub">{{if .Artifacts}}{{len .Artifacts}} file(s) attached · {{end}}A file keeps its name, or the directory you name below becomes its prefix.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag}}">Back to release</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+
+{{if .Locked}}
+<div class="empty-state">
+  <p>This release cannot take new files until the condition above changes.</p>
+  <p><a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag}}">Back to release</a></p>
+</div>
+{{else}}
+<form method="post" action="/{{.Name}}/releases/{{esc .Tag}}/attach" enctype="multipart/form-data" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="card form-card">
+    <label>Files
+      <input type="file" name="files" multiple required>
+    </label>
+    <label>or a directory
+      <input type="file" name="files" multiple webkitdirectory>
+    </label>
+    <label>Publish under (optional directory)
+      <input type="text" name="path" placeholder="apt" autocomplete="off">
+    </label>
+  </div>
+  <p class="muted">A file is attached under its name, or under the directory you name
+  above. A browser upload is limited to {{bytes .UploadCap}}; attach a larger set with
+  <code>vole release attach {{.Tag}} dist/*</code>.</p>
+  <div class="form-actions">
+    <button type="submit">{{icon "tag"}}Attach files</button>
+  </div>
+</form>
+{{end}}
+
+{{if .Artifacts}}
+<div class="card">
+  <h2>Attached files</h2>
+  <table>
+    <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+    {{range .Artifacts}}
+    <tr>
+      <td><a href="/{{$.Name}}/releases/{{esc $.Tag}}/artifacts/{{.Name}}">{{.Name}}</a></td>
+      <td class="muted">{{bytes .Size}}</td>
+      <td class="muted"><code>{{short .OID}}</code></td>
+      <td><a href="/{{$.Name}}/releases/{{esc $.Tag}}/files/edit?path={{urlquery .Name}}">edit</a></td>
+    </tr>
+    {{end}}
+  </table>
+</div>
+{{end}}
+
+{{template "footer" .}}
+{{end}}

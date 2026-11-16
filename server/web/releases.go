@@ -42,10 +42,6 @@ func (w *Web) releaseArtifacts(r *http.Request, m *repo.Meta, tag string) []meta
 // than making every request late.
 const archiveConc = 4
 
-// maxReleaseCommits bounds the "since the previous release" list. A release a
-// thousand commits wide is a report, not a page.
-const maxReleaseCommits = 100
-
 type releasesView struct {
 	Page
 	Name           string
@@ -145,28 +141,10 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	// The previous release is the nearest one behind this commit, not the next
-	// row in a list whose order depends on tie-breaking timestamps.
-	prevName := g.PreviousTag(t.Commit)
-	from := ""
-	if prevName != "" {
-		if prev, err := g.Tag(prevName); err == nil {
-			from = prev.Commit
-		} else {
-			prevName = ""
-		}
-	}
-	commits, _ := g.CommitsBetween(from, t.Commit, maxReleaseCommits)
-	count, _ := g.CountBetween(from, t.Commit)
-
 	// The artifact list is the pointer directory on the metadata branch, not a
 	// stored manifest: the same pointers the sweep marks and the hook validates.
 	// The index holds the same set, read from the branch it was built from.
 	artifacts := w.releaseArtifacts(r, m, t.Name)
-	var artifactBytes int64
-	for _, a := range artifacts {
-		artifactBytes += a.Size
-	}
 
 	// git archive copies LFS pointer files verbatim, so a tarball of an LFS
 	// repository holds shopping lists where the reader expects bytes. Saying so is
@@ -190,37 +168,23 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		Name          string
 		Tag           git.Tag
 		Notes         template.HTML
-		Prev          string
-		Count         int
-		Commits       []git.Commit
-		Capped        bool
-		CappedAt      int
 		LFSPointers   bool
 		Artifacts     []metadata.Artifact
-		ArtifactBytes int64
 		Channels      []string
 		CanEdit       bool
 		CanAttach     bool
 		ChannelLocked bool
-		UploadCap     int64
 	}{
 		Page:          w.page(r, m.Name+" · "+t.Name),
 		Name:          m.Name,
 		Tag:           t,
 		Notes:         notes,
-		Prev:          prevName,
-		Count:         count,
-		Commits:       commits,
-		Capped:        count > len(commits),
-		CappedAt:      maxReleaseCommits,
 		LFSPointers:   lfsPointers,
 		Artifacts:     artifacts,
-		ArtifactBytes: artifactBytes,
 		Channels:      channelNames,
 		CanEdit:       canManage && refusal == "",
 		CanAttach:     canManage && refusal == "",
 		ChannelLocked: t.Annotated && len(channelNames) > 0,
-		UploadCap:     w.attachLimit(),
 	}, 0)
 }
 

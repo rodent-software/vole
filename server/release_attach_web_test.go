@@ -96,10 +96,18 @@ func TestAttachFromTheBrowser(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	// The release page offers the form to a maintainer, and to nobody else.
+	// The release page links to the attach page to a maintainer, and to nobody
+	// else; the multipart form itself lives on its own page.
 	_, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie)
-	if !strings.Contains(page, `enctype="multipart/form-data"`) || !strings.Contains(page, "Attach files") {
-		t.Fatalf("release page has no attach form:\n%s", page)
+	if strings.Contains(page, `enctype="multipart/form-data"`) {
+		t.Fatalf("release page still embeds the attach form:\n%s", page)
+	}
+	if !strings.Contains(page, "/releases/v1.0.0/attach") || !strings.Contains(page, "Attach files") {
+		t.Fatalf("release page has no attach link:\n%s", page)
+	}
+	resp, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0/attach", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `enctype="multipart/form-data"`) || !strings.Contains(page, "Attach files") {
+		t.Fatalf("attach page = %d:\n%s", resp.StatusCode, page)
 	}
 
 	// A flat file keeps its base name.
@@ -141,6 +149,70 @@ func TestAttachFromTheBrowser(t *testing.T) {
 	}
 }
 
+func TestMoveAndDeleteFilesFromTheBrowser(t *testing.T) {
+	t.Parallel()
+	f := releaseFixture(t)
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("the released bytes"))
+	attachArtifact(t, f, "v1.0.0", "apt/Packages", []byte("Package: vole\n"))
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	// The release page links each attached file to the edit page.
+	_, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie)
+	for _, want := range []string{"/files/edit?path=tool", "/files/edit?path=apt%2FPackages"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("release page has no edit link %q:\n%s", want, page)
+		}
+	}
+	resp, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0/files/edit?path=tool", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `name="newpath" value="tool"`) {
+		t.Fatalf("file edit page = %d:\n%s", resp.StatusCode, page)
+	}
+
+	// Rename and move are the same write: the path changes, the pointer does not.
+	form := url.Values{"csrf": {sess.CSRF}, "path": {"tool"}, "newpath": {"bin/tool"}}
+	resp, body := f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/edit", cookie, form)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("move file = %d:\n%s", resp.StatusCode, body)
+	}
+	m := mustRepo(t, f)
+	arts, err := metadata.ListReleaseArtifacts(m.Git(), "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 2 || arts[0].Name != "apt/Packages" || arts[1].Name != "bin/tool" {
+		t.Fatalf("artifacts after move = %+v", arts)
+	}
+
+	// A destination that is already attached is refused, and the tree is untouched.
+	form = url.Values{"csrf": {sess.CSRF}, "path": {"bin/tool"}, "newpath": {"apt/Packages"}}
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/edit", cookie, form); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "already attached") {
+		t.Fatalf("move onto an existing file = %d:\n%s", resp.StatusCode, body)
+	}
+
+	// Delete removes the pointer, not the other file.
+	form = url.Values{"csrf": {sess.CSRF}, "path": {"bin/tool"}}
+	resp, body = f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/delete", cookie, form)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete file = %d:\n%s", resp.StatusCode, body)
+	}
+	if arts, err := metadata.ListReleaseArtifacts(m.Git(), "v1.0.0"); err != nil || len(arts) != 1 || arts[0].Name != "apt/Packages" {
+		t.Fatalf("artifacts after delete = %+v %v", arts, err)
+	}
+
+	// The file is gone from the page and the download, and a second delete is
+	// refused rather than silently doing nothing.
+	page = waitForPage(t, f, cookie, "/"+f.repo+"/releases/v1.0.0", "apt/Packages")
+	if strings.Contains(page, "/artifacts/bin/tool") {
+		t.Fatalf("release page still names the deleted file:\n%s", page)
+	}
+	if resp, _ := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0/artifacts/bin/tool", cookie); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("deleted download = %d, want 404", resp.StatusCode)
+	}
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/delete", cookie, form); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "no longer attached") {
+		t.Fatalf("second delete = %d:\n%s", resp.StatusCode, body)
+	}
+}
+
 func TestAttachRefusalsFromTheBrowser(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -174,9 +246,15 @@ func TestAttachRefusalsFromTheBrowser(t *testing.T) {
 	if resp, body := uploadRelease(t, f, cookie, "light", sess.CSRF, "", map[string]string{"tool": "x"}); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "lightweight") {
 		t.Fatalf("lightweight attach = %d:\n%s", resp.StatusCode, body)
 	}
+	if resp, body := f.browserGet(t, "/"+f.repo+"/releases/light/attach", cookie); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Lightweight") {
+		t.Fatalf("lightweight attach page = %d:\n%s", resp.StatusCode, body)
+	}
 	// An anonymous visitor gets the login page, not the form.
 	if resp, _ := uploadRelease(t, f, "", "v1.0.0", sess.CSRF, "", map[string]string{"tool": "x"}); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/-/login") {
 		t.Fatalf("anonymous attach = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, _ := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0/attach", ""); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/-/login") {
+		t.Fatalf("anonymous attach page = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
 
@@ -221,6 +299,7 @@ func TestEditNotesAfterAttachingFiles(t *testing.T) {
 func TestChanneledReleaseIsLockedInTheBrowser(t *testing.T) {
 	t.Parallel()
 	f := releaseFixture(t)
+	attachArtifact(t, f, "v1.0.0", "tool", []byte("bytes"))
 	setChannel(t, f, "stable", "v1.0.0")
 	sess, cookie := f.browserSession(t, f.ownerID)
 
@@ -228,10 +307,25 @@ func TestChanneledReleaseIsLockedInTheBrowser(t *testing.T) {
 	if !strings.Contains(page, "A channel targets this release") {
 		t.Fatalf("release page does not explain the lock:\n%s", page)
 	}
-	for _, unwanted := range []string{"Edit notes", `enctype="multipart/form-data"`} {
+	for _, unwanted := range []string{"Edit release", `enctype="multipart/form-data"`,
+		"/releases/v1.0.0/attach", "/releases/v1.0.0/files/edit"} {
 		if strings.Contains(page, unwanted) {
 			t.Fatalf("release page still offers %q:\n%s", unwanted, page)
 		}
+	}
+	for _, path := range []string{"/releases/v1.0.0/attach", "/releases/v1.0.0/files/edit?path=tool"} {
+		resp, body := f.browserGet(t, "/"+f.repo+path, cookie)
+		if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Channel stable targets this release") {
+			t.Fatalf("channeled %s = %d:\n%s", path, resp.StatusCode, body)
+		}
+	}
+	move := url.Values{"csrf": {sess.CSRF}, "path": {"tool"}, "newpath": {"bin/tool"}}
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/edit", cookie, move); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Channel stable") {
+		t.Fatalf("moving a file of a channeled release = %d:\n%s", resp.StatusCode, body)
+	}
+	remove := url.Values{"csrf": {sess.CSRF}, "path": {"tool"}}
+	if resp, body := f.browserPost(t, "/"+f.repo+"/releases/v1.0.0/files/delete", cookie, remove); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Channel stable") {
+		t.Fatalf("removing a file of a channeled release = %d:\n%s", resp.StatusCode, body)
 	}
 
 	resp, page := f.browserGet(t, "/"+f.repo+"/releases/edit?tag=v1.0.0", cookie)
@@ -256,7 +350,7 @@ func TestChanneledReleaseIsLockedInTheBrowser(t *testing.T) {
 	}
 	// Moving the channel re-opens the form.
 	setChannel(t, f, "stable", "v0.9.0")
-	if _, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie); !strings.Contains(page, "Edit notes") {
+	if _, page := f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie); !strings.Contains(page, "Edit release") {
 		t.Fatalf("release page did not re-open after the channel moved:\n%s", page)
 	}
 }

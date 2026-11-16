@@ -53,7 +53,7 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 	}
 
 	resp, body = f.browserGet(t, "/"+f.repo+"/releases/v1.0.0", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "First release") || !strings.Contains(body, "Edit notes") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "First release") || !strings.Contains(body, "Edit release") {
 		t.Fatalf("release page = %d:\n%s", resp.StatusCode, body)
 	}
 

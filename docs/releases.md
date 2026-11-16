@@ -27,7 +27,7 @@ to overwrite an existing tag.
 A maintainer can instead use **Releases → New release** in the browser. Choose a
 target from the repository's branches and tags, name the tag, and write the
 notes; Vole creates an annotated tag with the signed-in account as tagger.
-**Edit notes** rewrites an annotated tag's message. A release is editable after
+**Edit release** rewrites an annotated tag's message. A release is editable after
 publication; see [Editing a release](#editing-a-release) for the one case that
 freezes it.
 
@@ -54,10 +54,10 @@ vole release attach v1.0.0 dist/apt
 A path is slash-separated. Empty segments, `.`, `..`, backslashes, and control
 characters are refused, and a path cannot be both a file and a directory.
 
-A maintainer can attach from the browser too: the **Artifacts** card on the
-release page takes files, or a directory, and an optional directory to publish
-them under. It writes the same pointers as the CLI, so a file attached in the
-browser is indistinguishable from one attached by `vole release attach` —
+A maintainer can attach from the browser too: **Attach files** on the release
+page opens a form that takes files, or a directory, and an optional directory to
+publish them under. It writes the same pointers as the CLI, so a file attached in
+the browser is indistinguishable from one attached by `vole release attach` —
 including for a clone of the metadata branch. A browser upload is bounded by the
 instance's per-object limit; attach a bigger set from the shell.
 
@@ -65,6 +65,29 @@ Vole uploads the bytes into shared storage and writes pointers to the `vole`
 branch. It refuses a pointer without an uploaded object, so a published download
 cannot point at a missing file. Attaching identical content again reuses the
 stored object.
+
+## Move and remove files
+
+Attached files are editable after publication. A move changes only the path under
+`releases/<tag>/`; the bytes stay in the content-addressed store. A removal
+deletes the pointer, which makes the bytes collectable once the garbage
+collector's grace period passes.
+
+```sh
+vole release move v1.0.0 tool-linux-amd64 bin/tool-linux-amd64
+vole release remove v1.0.0 old-notes.txt
+vole release remove v1.0.0 apt/Packages apt/Packages.gz
+```
+
+The destination must not already be attached, and the move cannot turn a file
+into a directory or the reverse. Renaming and moving are the same operation: only
+the path changes.
+
+A maintainer can do both from the browser. The **edit** link beside each file on
+the release page opens a form with the path, a **Save path** button, and a
+**Delete file** button. The browser writes the same pointers as the CLI and
+applies the same rules, including the channel freeze described in
+[Editing a release](#editing-a-release).
 
 Download and verify a file, including one in a nested path:
 
@@ -170,10 +193,10 @@ The same rule applies to a push and to the browser, so a channel cannot be worke
 around by editing with the CLI. An admin override is recorded in
 `data/audit.log`.
 
-Adding, replacing, or removing a file rewrites the pointers on the `vole` branch.
-Release pointers participate in storage reachability, so `vole admin gc` retains
-an object only while a pointer names it: removing the last pointer to a file
-makes its bytes collectable after the grace period.
+Adding, replacing, moving, or removing a file rewrites the pointers on the `vole`
+branch. Release pointers participate in storage reachability, so `vole admin gc`
+retains an object only while a pointer names it: removing the last pointer to a
+file makes its bytes collectable after the grace period.
 
 ## Next
 
