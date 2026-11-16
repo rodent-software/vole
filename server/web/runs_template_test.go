@@ -279,6 +279,9 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 	if strings.Contains(body, "run-log-steps") || strings.Contains(body, "data-log-step") {
 		t.Errorf("the finished run still draws steps as tabs:\n%s", body)
 	}
+	if !strings.Contains(body, `<code>verify.yaml</code>`) {
+		t.Errorf("the workflow card does not name the workflow file:\n%s", body)
+	}
 }
 
 // A record written before runs captured per-step ranges has nothing to put in the
