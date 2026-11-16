@@ -1,11 +1,15 @@
 ---
 title: "Tighten the run page's logs and summary cards"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8015a72b322328c3c5b8c3b5f8ca6fcd17c57695
 head_ref: run-page-log-accordion
 created: 2026-11-16T22:54:45Z
+merged_base: e653853a52ede660a589caeddd1bf46d5101f853
+merged_head: 8015a72b322328c3c5b8c3b5f8ca6fcd17c57695
+merged_by: keenan
+merged_at: 2026-11-16T22:59:08Z
 ---
 ## What
 
