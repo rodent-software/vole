@@ -1,6 +1,6 @@
 ---
 title: "Merge the channel table into the account database and rename it instance.db"
-state: open
+state: closed
 author: keenan
 created: 2026-11-16T17:04:24Z
 assignees:
