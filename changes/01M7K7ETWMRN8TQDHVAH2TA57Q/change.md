@@ -1,11 +1,15 @@
 ---
 title: "Make run pages step-aware and easier to scan"
-state: open
+state: merged
 author: keenan
 base: main
 head: e653853a52ede660a589caeddd1bf46d5101f853
 head_ref: run-page-improvements
 created: 2026-11-16T22:25:48Z
+merged_base: fdd0b3e8373da4c684c73d88f997c3917966ac50
+merged_head: e653853a52ede660a589caeddd1bf46d5101f853
+merged_by: keenan
+merged_at: 2026-11-16T22:31:16Z
 ---
 ## Summary
 
