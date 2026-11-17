@@ -44,6 +44,12 @@ type Config struct {
 	// SSH handshake, so a client that opens a socket and says nothing cannot hold a
 	// connection slot indefinitely. Zero means 20.
 	SSHHandshakeTimeoutSeconds int `toml:"ssh_handshake_timeout_seconds"`
+	// SSHSocket is the Unix socket `vole serve` listens on for the front door's
+	// forced command, and the address `vole ssh-exec` connects to. It sits outside
+	// data_dir on purpose: the `git` account must reach the socket without
+	// reaching the repositories, the roster, or the host key. It is unused unless
+	// the operator has enabled the front door by wiring sshd to it.
+	SSHSocket string `toml:"ssh_socket"`
 	// MaxBlobBytes rejects individual objects in pre-receive.
 	MaxBlobBytes int64 `toml:"max_blob_bytes"`
 	// GitHTTP enables the anonymous smart-HTTP read transport: clone, fetch and
@@ -174,6 +180,7 @@ func defaults() *Config {
 		SSHMaxConnections:          64,
 		SSHMaxGitProcesses:         16,
 		SSHHandshakeTimeoutSeconds: 20,
+		SSHSocket:                  "/run/vole/ssh.sock",
 		MaxBlobBytes:               100 << 20, // 100 MiB per blob
 		ReceiveMaxBytes:            1 << 30,   // 1 GiB per push
 
@@ -378,6 +385,12 @@ http_addr = "127.0.0.1:8080"
 
 # The only write githttp. Identity is the SSH key presented at handshake.
 ssh_addr = "127.0.0.1:2222"
+
+# Where the front door's forced command reaches the service when the system sshd
+# is doing the authentication. It belongs outside data_dir: the account sshd runs
+# must reach the socket without reaching the repositories, the roster, or the
+# host key.
+# ssh_socket = "/run/vole/ssh.sock"
 
 # Where a browser reads this instance. Set it to the canonical https URL to
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to

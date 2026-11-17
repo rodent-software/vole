@@ -28,6 +28,13 @@ func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 		want  string
 	}{
 		{
+			// sshd runs the forced command from its own working directory, so a
+			// relative socket path would point at a file nobody created.
+			name:  "a relative ssh socket",
+			tweak: func(c *Config) { c.SSHSocket = "run/ssh.sock" },
+			want:  "ssh_socket must be an absolute path",
+		},
+		{
 			name:  "dev_login without dev_only",
 			tweak: func(c *Config) { c.DevLogin = "keenan" },
 			want:  "dev_login requires dev_only",

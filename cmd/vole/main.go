@@ -85,6 +85,14 @@ func run(args []string) error {
 		return cmdRun(args[1:])
 	case "hook":
 		return cmdHook(args[1:])
+	// The front door: sshd runs both of these, never a person. They are grouped
+	// with the hooks under Internal for the same reason.
+	case "ssh-authorized-keys":
+		return cmdSSHAuthorizedKeys(args[1:])
+	case "ssh-exec":
+		return cmdSSHExec(args[1:])
+	case "ssh-shell":
+		return cmdSSHShell(args[1:])
 	case "release":
 		return cmdRelease(args[1:])
 	case "secret", "secrets":
@@ -119,7 +127,8 @@ func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "runner", "run",
-		"release", "secret", "secrets", "pages", "gc", "whoami":
+		"release", "secret", "secrets", "pages", "gc", "whoami",
+		"ssh-authorized-keys", "ssh-exec":
 		return run([]string{name, "-h"})
 	}
 	return usagef("no help for %q; run 'vole help' for a list of commands", name)

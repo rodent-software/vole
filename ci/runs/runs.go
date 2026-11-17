@@ -639,6 +639,20 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 	return s, nil
 }
 
+// OpenReader opens the queue without creating or altering anything. The
+// authentication path reads run credentials through it: sshd runs that command
+// before it knows who is connecting, and applying a schema there would be a write
+// on a path that must only read.
+func OpenReader(path string) (*Store, error) {
+	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(2)
+	return &Store{db: db, work: make(chan struct{})}, nil
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 // Drain stops handing out work. It does not cancel what is already leased: those

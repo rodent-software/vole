@@ -646,6 +646,27 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// OpenReader loads the roster without touching it. It is for the two commands
+// that run outside `vole serve`: sshd's AuthorizedKeysCommand, which answers
+// before it knows who is connecting, and a read-only inspection. Neither may
+// apply a schema or a migration, because a write on the authentication path is a
+// write nobody is watching for.
+func OpenReader(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("identity: %s is missing; run vole admin init", path)
+	}
+	db, err := openDB(path)
+	if err != nil {
+		return nil, fmt.Errorf("identity: %w", err)
+	}
+	s := &Store{db: db, path: path}
+	if err := s.Reload(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Snapshot() *Snapshot { return s.snap.Load() }

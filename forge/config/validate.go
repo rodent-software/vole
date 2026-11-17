@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,6 +54,11 @@ func (c *Config) Validate() error {
 	}
 	if _, _, err := splitAddr("ssh_addr", c.SSHAddr); err != nil {
 		add("%v", err)
+	}
+	// The forced command runs with sshd's working directory, which is not the
+	// instance's: a relative socket path would point somewhere nobody meant.
+	if socket := strings.TrimSpace(c.SSHSocket); socket != "" && !filepath.IsAbs(socket) {
+		add("ssh_socket must be an absolute path, got %q", socket)
 	}
 	if strings.TrimSpace(c.HTTPSAddr) != "" {
 		if _, _, err := splitAddr("https_addr", c.HTTPSAddr); err != nil {

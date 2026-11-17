@@ -16,6 +16,7 @@ below. For common setups and configuration discovery, see
 | `ssh_max_connections` | `64` | Simultaneous SSH connections; excess connections close before handshake |
 | `ssh_max_git_processes` | `16` | Git processes across all SSH connections |
 | `ssh_handshake_timeout_seconds` | `20` | Maximum time for an SSH handshake |
+| `ssh_socket` | `"/run/vole/ssh.sock"` | Where `vole ssh-exec` reaches `vole serve` when sshd authenticates; keep it outside `data_dir` |
 | `instance_name` | `"Vole"` | Instance heading, document titles, and brand-link accessible name |
 | `instance_repo` | `"vole-instance"` | Repository that supplies instance customization; empty disables it |
 | `public_url` | empty | Canonical browser origin; HTTPS enables passkey sign-in |

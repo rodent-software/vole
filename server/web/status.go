@@ -328,6 +328,12 @@ func (w *Web) statusConfig() *statusConfigView {
 		perClientNote = ""
 	}
 	sshConnNote, sshProcNote, sshHandshakeNote := "", "", ""
+	// An empty socket means the field was cleared, not defaulted, so the page
+	// says so instead of showing a path nothing will create.
+	sshSocketNote := ""
+	if cfg.SSHSocket == "" {
+		sshSocketNote = "the front door cannot reach the service"
+	}
 	if cfg.SSHMaxConnections == 0 {
 		sshConnNote = "default: 64"
 	}
@@ -355,6 +361,7 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("ssh_max_connections", fmt.Sprintf("%d", cfg.SSHMaxConnections), sshConnNote),
 			configSetting("ssh_max_git_processes", fmt.Sprintf("%d", cfg.SSHMaxGitProcesses), sshProcNote),
 			configSetting("ssh_handshake_timeout_seconds", fmt.Sprintf("%d seconds", cfg.SSHHandshakeTimeoutSeconds), sshHandshakeNote),
+			configSetting("ssh_socket", cfg.SSHSocket, sshSocketNote),
 			configSetting("acme_email", cfg.ACMEEmail, ""),
 			configSetting("acme_domains", strings.Join(cfg.ACMEDomains, ", "), acmeDomainsNote),
 			configSetting("acme_cache_dir", cfg.ACMECachePath(), acmeCacheNote),

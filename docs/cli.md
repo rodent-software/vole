@@ -640,12 +640,64 @@ See [Workflows](workflows.md), [Workflow reference](reference/workflow-reference
 
 ## Internal
 
+### hook
+
 ```sh
 vole hook pre-receive|post-receive
 ```
 
 Installed in each repository's hooks directory and run by git, not by hand.
 Anything the pre-receive hook cannot verify is a rejected push.
+
+### ssh-authorized-keys
+
+```sh
+vole ssh-authorized-keys --fingerprint <sha256> --type <type> --key <base64> --connection <endpoints>
+```
+
+Run by the system sshd, not by hand. On an active key it prints the client's
+key back with `restrict,command=` and a token that is good for one session;
+on an unknown key, a retired account, or an expired run credential it prints
+nothing, so sshd refuses before any Vole process runs.
+
+The token is bound to the connection endpoint sshd reports, because the forced
+command's arguments are readable by other local users.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `--fingerprint <sha256>` | — | the key's fingerprint, from sshd's %f |
+| `--type <type>` | — | the key's type, from sshd's %t |
+| `--key <base64>` | — | the key itself, from sshd's %k |
+| `--connection <endpoints>` | — | the connection endpoints, from sshd's %C |
+
+### ssh-exec
+
+```sh
+vole ssh-exec --session <token>
+```
+
+Run as the `git` account by the forced command an authorized_keys line names.
+It reads SSH_ORIGINAL_COMMAND and SSH_CONNECTION, sends one request over the
+`ssh_socket`, copies the streams, and exits with the session's status. It has
+no access to the repositories, the roster, or the host key; vole serve is
+still the only process that serves a command.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `--session <token>` | — | the single-use token from ssh-authorized-keys |
+
+### ssh-shell
+
+```sh
+vole ssh-shell
+```
+
+Installed as the `git` account's shell because sshd runs a forced command
+through the login shell with `-c`. It recognises the single command
+ssh-authorized-keys printed, `vole ssh-exec ...`, and execs it directly;
+anything else, including an interactive session with no command, is refused.
 
 ## Help and version
 
