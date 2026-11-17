@@ -244,6 +244,7 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
 		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
 		Status: runs.StatusFailed, Attempts: 1, Created: now, Started: now, Finished: now.Add(3 * time.Second),
+		OS: "linux", Arch: "amd64", Image: "verify", Runtime: "podman", Network: "bridge",
 	}
 	page := map[string]any{
 		"Page": Page{RepoName: "demo"}, "Name": "demo",
@@ -259,6 +260,12 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 		t.Fatalf("run template: %v", err)
 	}
 	body := out.String()
+	if !strings.Contains(body, "via podman") {
+		t.Errorf("the environment card does not name the runtime:\n%s", body)
+	}
+	if strings.Contains(body, "network bridge") {
+		t.Errorf("the environment card still names the network:\n%s", body)
+	}
 	for _, want := range []string{
 		`class="run-log run-step-log"`,
 		`hx-target="find pre"`,

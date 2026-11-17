@@ -63,7 +63,7 @@
   <div class="card">
     <span class="run-summary-label">{{icon "server"}}Environment</span>
     {{if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
-    <span class="status-note">{{if .Run.Image}}<code>{{if .Run.ImageFile}}{{.Run.ImageFile}}{{else}}{{.Run.Image}}{{end}}</code>{{if .Run.ImageSHA}} ({{short .Run.ImageSHA}}){{end}}{{if .Run.Runtime}} via {{.Run.Runtime}}{{end}}{{else}}no image recorded{{end}}{{if .Run.Network}} · {{if eq .Run.Network "none"}}no network{{else}}network {{.Run.Network}}{{end}}{{end}}</span>
+    {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
     {{if .Run.Services}}<span class="status-note">services: {{range $i, $s := .Run.Services}}{{if $i}}, {{end}}{{$s.ID}} · <code>{{$s.Image}}</code>{{end}}</span>{{end}}
   </div>
   <div class="card">
