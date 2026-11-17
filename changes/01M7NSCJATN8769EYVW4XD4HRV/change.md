@@ -1,6 +1,6 @@
 ---
 title: "Document the front door and the way back"
-state: open
+state: merged
 author: keenan
 base: main
 head: bca53bdad334204063f07158d6885e22c5eb69ff
@@ -8,6 +8,10 @@ head_ref: ssh-front-door-docs
 closes:
   - 01M7N9HYJ6BNM305HMP53YWCCZ
 created: 2026-11-17T22:17:37Z
+merged_base: 09610c0f2f7abc5c729973a6a8680d25ed41571f
+merged_head: bca53bdad334204063f07158d6885e22c5eb69ff
+merged_by: keenan
+merged_at: 2026-11-17T22:36:26Z
 ---
 ## Why
 

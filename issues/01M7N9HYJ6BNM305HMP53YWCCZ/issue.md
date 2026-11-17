@@ -1,6 +1,6 @@
 ---
 title: "P2: Document the front door and the migration off 2222"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:56Z
 labels:
