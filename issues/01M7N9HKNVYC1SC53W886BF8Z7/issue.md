@@ -7,6 +7,8 @@ labels:
   - deployment
   - p2
   - security
+assignees:
+  - keenan
 ---
 Part of #302. Design: #268. Decisions: the comment on #268. Builds on #303 and #304.
 
