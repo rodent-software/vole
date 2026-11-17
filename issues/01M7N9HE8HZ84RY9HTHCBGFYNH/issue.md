@@ -1,6 +1,6 @@
 ---
 title: "P2: Add the SSH session token store and the ssh-authorized-keys, ssh-exec, and ssh-shell commands"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:39Z
 labels:

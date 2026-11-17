@@ -1,6 +1,6 @@
 ---
 title: "Mint a one-use session for each front door connection"
-state: open
+state: merged
 author: keenan
 base: main
 head: e075258f0e4456f654680eeb7ba246e80d6c9a97
@@ -8,6 +8,10 @@ head_ref: ssh-session-tokens
 closes:
   - 01M7N9HE8HZ84RY9HTHCBGFYNH
 created: 2026-11-17T20:27:17Z
+merged_base: 5ff8dfc964d8e05c5f5b7a8ec5e5f229178e5e4c
+merged_head: e075258f0e4456f654680eeb7ba246e80d6c9a97
+merged_by: keenan
+merged_at: 2026-11-17T20:54:16Z
 ---
 ## Why
 
