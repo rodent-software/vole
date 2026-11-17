@@ -6,6 +6,8 @@ created: 2026-11-17T17:40:39Z
 labels:
   - p2
   - security
+assignees:
+  - keenan
 ---
 Part of #302. Design: #268. Decisions: the comment on #268.
 
