@@ -1,6 +1,6 @@
 ---
 title: "Serve the front door from vole serve"
-state: open
+state: merged
 author: keenan
 base: main
 head: c5f2c5d49be1d35a0a54fd70029ac9311647194e
@@ -8,6 +8,10 @@ head_ref: ssh-front-door-serve
 closes:
   - 01M7N9HKNVYC1SC53W886BF8Z7
 created: 2026-11-17T21:01:56Z
+merged_base: e075258f0e4456f654680eeb7ba246e80d6c9a97
+merged_head: c5f2c5d49be1d35a0a54fd70029ac9311647194e
+merged_by: keenan
+merged_at: 2026-11-17T22:02:11Z
 ---
 ## Why
 

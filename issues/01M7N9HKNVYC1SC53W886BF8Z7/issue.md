@@ -1,6 +1,6 @@
 ---
 title: "P2: vole serve owns the front door: ssh_listen, the local request socket, and sshd's host key"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:45Z
 labels:
