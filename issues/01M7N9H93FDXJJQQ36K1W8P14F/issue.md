@@ -6,6 +6,8 @@ created: 2026-11-17T17:40:34Z
 labels:
   - p2
   - testing
+assignees:
+  - keenan
 ---
 Part of #{tracking}. Design: #268.
 
