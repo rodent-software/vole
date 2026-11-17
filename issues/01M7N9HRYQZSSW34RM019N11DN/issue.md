@@ -1,6 +1,6 @@
 ---
 title: "P2: Package and deploy the sshd front door"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:50Z
 labels:

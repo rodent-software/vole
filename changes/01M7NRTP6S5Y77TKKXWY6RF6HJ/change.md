@@ -1,6 +1,6 @@
 ---
 title: "Ship the front door without installing it"
-state: open
+state: merged
 author: keenan
 base: main
 head: 09610c0f2f7abc5c729973a6a8680d25ed41571f
@@ -8,6 +8,10 @@ head_ref: ssh-front-door-packaging
 closes:
   - 01M7N9HRYQZSSW34RM019N11DN
 created: 2026-11-17T22:07:51Z
+merged_base: c5f2c5d49be1d35a0a54fd70029ac9311647194e
+merged_head: 09610c0f2f7abc5c729973a6a8680d25ed41571f
+merged_by: keenan
+merged_at: 2026-11-17T22:13:24Z
 ---
 ## Why
 
