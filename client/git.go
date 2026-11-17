@@ -131,6 +131,12 @@ func SanitizeAuthor(s string) string {
 // RepoURL builds the SSH URL for one repository from an instance base URL, so an
 // upload lands where the job's push would. The base is the instance's address,
 // which need not name a repository itself.
+//
+// The user is kept. It used to be dropped because Vole's own SSH listener
+// authenticates the key and ignores the name the client asked for, so `ssh://host`
+// and `ssh://git@host` were the same thing. Behind sshd they are not: the name
+// selects the operating-system account, and a job checkout without it asks for an
+// account that cannot exist.
 func RepoURL(remote, repo string) (string, error) {
 	u, err := url.Parse(remote)
 	if err != nil {
@@ -139,7 +145,13 @@ func RepoURL(remote, repo string) (string, error) {
 	if u.Scheme != "ssh" || u.Host == "" {
 		return "", fmt.Errorf("%q is not an ssh URL (expected ssh://user@host:port)", remote)
 	}
-	return fmt.Sprintf("%s://%s/%s.git", u.Scheme, u.Host, repo), nil
+	user := ""
+	if u.User != nil {
+		// The name only: a password has no meaning over SSH and must not be copied
+		// into a URL this builds.
+		user = u.User.Username() + "@"
+	}
+	return fmt.Sprintf("%s://%s%s/%s.git", u.Scheme, user, u.Host, repo), nil
 }
 
 // RepoNameFromPath is the repository a remote path names: /demo.git -> demo.

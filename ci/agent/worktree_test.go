@@ -126,6 +126,19 @@ func TestPrepareWorktreeSeparatesTrustedCacheFromJobTree(t *testing.T) {
 	if got := strings.TrimSpace(mustGit(t, again.Work, "rev-parse", "HEAD")); got != sha {
 		t.Fatalf("the second job tree is at %s, want %s", got, sha)
 	}
+
+	// The cache outlives --remote. A runner told to use a different instance must
+	// follow it, or the checkout keeps fetching from an address that may not exist
+	// any more — which is what happened when the forge moved behind sshd.
+	moved, err := prepareWorktree("ssh://git@elsewhere.invalid", cache, "demo", sha, "run3", 1)
+	if err != nil {
+		t.Fatalf("prepareWorktree after changing the remote: %v", err)
+	}
+	defer moved.cleanup()
+	if got, want := strings.TrimSpace(mustGit(t, filepath.Join(cache, "demo"), "remote", "get-url", "origin")),
+		"ssh://git@elsewhere.invalid/demo.git"; got != want {
+		t.Fatalf("the cache still points at %s, want %s", got, want)
+	}
 }
 
 func sshCalls(t *testing.T, path string) int {

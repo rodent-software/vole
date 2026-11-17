@@ -114,6 +114,15 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 			return checkout{}, fmt.Errorf("git clone: %v: %s", err, out)
 		}
 	} else {
+		// The cache outlives the runner's arguments. When --remote changes — a new
+		// port, a new host, or the sshd front door replacing Vole's own listener —
+		// this checkout still has the old origin, and every fetch fails against an
+		// address that is not there any more. Point it at what this runner was told
+		// to use, every time, so the cache follows the argument rather than the day
+		// it was created.
+		if out, err := exec.Command("git", "-C", cacheDir, "remote", "set-url", "origin", cloneURL).CombinedOutput(); err != nil {
+			return checkout{}, fmt.Errorf("git remote set-url: %v: %s", err, out)
+		}
 		// The branch fetch is the delta and nothing else: the history the cache holds
 		// is already here. It is not skipped when the revision is cached, because a
 		// job's checkout carries these refs as origin/*, and a step that compares

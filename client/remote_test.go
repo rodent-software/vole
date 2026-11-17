@@ -122,3 +122,24 @@ func TestGitSSHCommandCarriesThePolicy(t *testing.T) {
 		t.Fatal("GitSSHCommand modified the environment")
 	}
 }
+
+// TestRepoURLKeepsTheSSHUser: the user in an instance URL is the account sshd
+// runs as. Vole's own listener ignored it, so dropping it was invisible; behind
+// sshd a checkout without it asks for an account that cannot exist.
+func TestRepoURLKeepsTheSSHUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ remote, want string }{
+		{"ssh://git@forge.example.com", "ssh://git@forge.example.com/demo.git"},
+		{"ssh://git@forge.example.com:2222", "ssh://git@forge.example.com:2222/demo.git"},
+		{"ssh://git@forge.example.com/demo.git", "ssh://git@forge.example.com/demo.git"},
+		{"ssh://forge.example.com", "ssh://forge.example.com/demo.git"},
+	} {
+		got, err := RepoURL(tc.remote, "demo")
+		if err != nil {
+			t.Fatalf("RepoURL(%q) = %v", tc.remote, err)
+		}
+		if got != tc.want {
+			t.Errorf("RepoURL(%q) = %q, want %q", tc.remote, got, tc.want)
+		}
+	}
+}
