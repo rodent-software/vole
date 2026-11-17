@@ -6,6 +6,8 @@ created: 2026-11-17T17:40:50Z
 labels:
   - deployment
   - p2
+assignees:
+  - keenan
 ---
 Part of #302. Design: #268. Builds on #304 and #305.
 
