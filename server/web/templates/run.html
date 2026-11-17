@@ -75,7 +75,6 @@
   <div class="card">
     <span class="run-summary-label">{{icon "file-code"}}Workflow</span>
     <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
-    <span class="status-note"><code>{{.Run.Workflow}}</code></span>
     {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
     {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
   </div>
