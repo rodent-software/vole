@@ -1,6 +1,6 @@
 ---
 title: "P2: Use the system sshd as the front door for port 22"
-state: open
+state: closed
 author: keenan
 base: main
 head: 830a43086a5f557fd0e3a308b387a05f4ce1fdc0
