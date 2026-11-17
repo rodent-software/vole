@@ -37,11 +37,11 @@ client --ssh:22--> system sshd
 
 ## Work
 
-- [ ] #{phase1}: extract a session abstraction so a verb can run outside an SSH channel
-- [ ] #{phase2}: the session token store and the internal SSH commands
-- [ ] #{phase3}: `vole serve` owns the front door — `ssh_listen`, the local request socket, and sshd's host key
-- [ ] #{phase4}: package and deploy the front door
-- [ ] #{phase5}: document the front door and the migration off `2222`
+- [ ] #303: extract a session abstraction so a verb can run outside an SSH channel
+- [ ] #304: the session token store and the internal SSH commands
+- [ ] #305: `vole serve` owns the front door — `ssh_listen`, the local request socket, and sshd's host key
+- [ ] #306: package and deploy the front door
+- [ ] #307: document the front door and the migration off `2222`
 
 ## Constraints that hold across all of them
 
@@ -62,7 +62,7 @@ Taken from #268, and the definition of done for this issue when all five parts h
 - [ ] A job that acts as a bot verifies sshd's host key, not `data/ssh_host_ed25519_key`.
 - [ ] Direct mode on `2222` still works when the front door is off.
 - [ ] `sshd -t` accepts the shipped drop-in.
-- [ ] A second clone of the same tree drives every verb identically over the front door and over the built-in listener (the equivalence test in #{phase3}).
+- [ ] A second clone of the same tree drives every verb identically over the front door and over the built-in listener (the equivalence test in #305).
 
 ## Notes
 
