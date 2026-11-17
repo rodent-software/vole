@@ -50,7 +50,7 @@ func Render(o Options) string {
 #
 #        Include /usr/share/vole/sshd/vole.conf
 #
-#   2. sshd -t && systemctl reload sshd
+#   2. sshd -t && systemctl reload ssh      # the unit is sshd on RHEL
 #
 #   3. In /etc/vole/vole.toml set:
 #

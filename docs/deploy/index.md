@@ -232,7 +232,7 @@ The package creates the `git` account and ships the drop-in at
 
    ```sh
    echo 'Include /usr/share/vole/sshd/vole.conf' | sudo tee -a /etc/ssh/sshd_config
-   sudo sshd -t && sudo systemctl reload sshd
+   sudo sshd -t && sudo systemctl reload ssh    # on RHEL the unit is sshd
    ```
 
 3. Set the three settings in `/etc/vole/vole.toml`:
@@ -257,23 +257,27 @@ Then check the three answers that matter:
 
 ```sh
 ssh git@forge.example.com          # refused: this account runs no shell
-vole whoami --remote ssh://git@forge.example.com
+vole whoami --remote ssh://git@forge.example.com/demo.git
 git clone ssh://git@forge.example.com/demo.git
 ```
 
 `vole whoami` returning your account name means sshd resolved your key to it and
 the forced command reached the service.
 
-Every remote command takes the same portless URL, because they all use the same
-SSH endpoint:
+The port disappears from every remote the same way, because they all use the same
+SSH endpoint. A command that acts on a repository names it in the URL;
+`vole admin` and `vole runner` name only the instance:
 
 ```sh
+vole whoami --role --remote ssh://forge.example.com/demo.git
+vole secret list demo --remote ssh://forge.example.com/demo.git
+vole change show 42 --remote ssh://forge.example.com/demo.git
+vole run list --remote ssh://forge.example.com/demo.git
 vole admin --remote ssh://forge.example.com account invite admin
-vole secret list demo --remote ssh://forge.example.com
-vole change show 42 --remote ssh://forge.example.com
-vole run list --remote ssh://forge.example.com
 vole runner --remote ssh://forge.example.com
 ```
+
+Inside a clone, `--remote origin` is the shorter form of the repository ones.
 
 A `:2222` in an example elsewhere on this site belongs to Vole's own listener;
 drop it for an instance whose sshd is the front door.
@@ -300,8 +304,9 @@ drop it for an instance whose sshd is the front door.
   survive a restore, and `data/ssh_host_ed25519_key` is only used by direct mode.
 
 To go back, reverse the four steps: set `ssh_listen = "tcp"` and `ssh_addr` to the
-built-in listener's address, remove the `Include` line, `sshd -t`, reload sshd,
-restart Vole, and put `:2222` back in the remotes and runner arguments.
+built-in listener's address, remove the `Include` line, `sshd -t`, reload the SSH
+service (`ssh` on Debian and Ubuntu, `sshd` on RHEL), restart Vole, and put
+`:2222` back in the remotes and runner arguments.
 
 ## Troubleshoot
 
