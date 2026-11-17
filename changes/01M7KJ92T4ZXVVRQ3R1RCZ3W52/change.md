@@ -1,11 +1,15 @@
 ---
 title: "Polish the run page's summary cards and live logs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 22e290b01911a1b71765c6cb7a7e4812a61f2235
 head_ref: run-summary-card-uniformity
 created: 2026-11-17T01:34:54Z
+merged_base: 8015a72b322328c3c5b8c3b5f8ca6fcd17c57695
+merged_head: 22e290b01911a1b71765c6cb7a7e4812a61f2235
+merged_by: keenan
+merged_at: 2026-11-17T01:40:35Z
 ---
 ## What
 
