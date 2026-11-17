@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
+	"rodent.software/vole/forge/sshsession"
 	"rodent.software/vole/internal/compress"
 	"rodent.software/vole/server/githttp"
 	"rodent.software/vole/server/pages"
@@ -52,10 +54,13 @@ type Server struct {
 	Pages   *pages.Server
 	Proxy   *githttp.Proxy
 	SSH     *ssh.Server
-	Web     *web.Web
-	Log     *slog.Logger
-	mux     *http.ServeMux
-	acme    *acmeSetup
+	// SSHSessions is the one-use token table behind the front door. It shares the
+	// instance database with the roster.
+	SSHSessions *sshsession.Store
+	Web         *web.Web
+	Log         *slog.Logger
+	mux         *http.ServeMux
+	acme        *acmeSetup
 	// metadataWake nudges the metadata event loop after a browser write. Pushes
 	// deliver the same information through the spool; this is the path a write made
 	// without a push uses.
@@ -113,7 +118,23 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		ClientIPHeader: cfg.GitHTTPClientIPHeader,
 		RequestTimeout: time.Duration(cfg.GitHTTPTimeoutSeconds) * time.Second,
 	})
+	// The front door's tokens live in the instance database, beside the roster
+	// they answer for. Opening it here, rather than inside the SSH server, keeps
+	// one owner for the file and one place to close it.
+	sshSessions, err := sshsession.Open(cfg.InstanceDB())
+	if err != nil {
+		inst.Close()
+		return nil, fmt.Errorf("open ssh session tokens: %w", err)
+	}
+	// Tokens that expired while the front door was off are still rows. Dropping
+	// them at startup is what keeps a mode switch from leaving them behind, and it
+	// costs one indexed delete.
+	if _, err := sshSessions.Prune(time.Now().UTC()); err != nil {
+		log.Warn("cannot drop expired ssh session tokens", "err", err)
+	}
 	ssh, err := ssh.New(ssh.Config{
+		Sessions:           sshSessions,
+		PublicHostKeyPath:  cfg.SSHPublicHostKeyFile,
 		Identity:           inst.Identity,
 		Repos:              inst.Repos,
 		Instance:           inst,
@@ -172,7 +193,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
 		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
-		Proxy: proxy, SSH: ssh, Web: wp, Log: log,
+		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
 		metadataWake: make(chan struct{}, 1),
 		InstanceRepo: inst.InstanceRepo,
 	}
@@ -286,13 +307,18 @@ func (s *Server) drain() {
 // HTTPS, the HTTP address only answers ACME challenges and redirects, and the
 // forge is served over TLS on HTTPSAddr.
 func (s *Server) Run(ctx context.Context) error {
-	sshLn, err := net.Listen("tcp", s.Cfg.SSHAddr)
+	sshLn, err := s.sshListener()
 	if err != nil {
-		return fmt.Errorf("ssh listen %s: %w", s.Cfg.SSHAddr, err)
+		return err
+	}
+	closeSSH := func() {
+		if sshLn != nil {
+			sshLn.Close()
+		}
 	}
 	httpLn, err := net.Listen("tcp", s.Cfg.HTTPAddr)
 	if err != nil {
-		sshLn.Close()
+		closeSSH()
 		return fmt.Errorf("http listen %s: %w", s.Cfg.HTTPAddr, err)
 	}
 
@@ -318,7 +344,7 @@ func (s *Server) Run(ctx context.Context) error {
 		httpsLn, err = net.Listen("tcp", s.Cfg.HTTPSAddr)
 		if err != nil {
 			httpLn.Close()
-			sshLn.Close()
+			closeSSH()
 			return fmt.Errorf("https listen %s: %w", s.Cfg.HTTPSAddr, err)
 		}
 		httpsSrv = &http.Server{
@@ -332,11 +358,19 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 
 	errCh := make(chan error, 3)
-	go func() {
-		if err := s.SSH.Serve(sshLn); err != nil {
-			errCh <- fmt.Errorf("ssh serve: %w", err)
-		}
-	}()
+	if sshLn != nil {
+		go func() {
+			// The front door takes the same server and the same handlers; only the
+			// transport and the authentication in front of it differ.
+			serve := s.SSH.Serve
+			if s.Cfg.SSHListen == config.SSHListenSocket {
+				serve = s.SSH.ServeLocal
+			}
+			if err := serve(sshLn); err != nil {
+				errCh <- fmt.Errorf("ssh serve: %w", err)
+			}
+		}()
+	}
 	go func() {
 		if err := httpSrv.Serve(httpLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- fmt.Errorf("http serve: %w", err)
@@ -350,11 +384,15 @@ func (s *Server) Run(ctx context.Context) error {
 		}()
 	}
 
+	sshDesc := "none"
+	if sshLn != nil {
+		sshDesc = sshLn.Addr().String()
+	}
 	if httpsSrv != nil {
-		s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
+		s.Log.Info("listening", "ssh", sshDesc, "ssh_mode", s.Cfg.SSHListen, "http", httpLn.Addr().String(),
 			"https", httpsLn.Addr().String(), "data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
 	} else {
-		s.Log.Info("listening", "ssh", sshLn.Addr().String(), "http", httpLn.Addr().String(),
+		s.Log.Info("listening", "ssh", sshDesc, "ssh_mode", s.Cfg.SSHListen, "http", httpLn.Addr().String(),
 			"data", s.Cfg.DataDir, "users", s.Identity.Snapshot().Count)
 	}
 
@@ -379,6 +417,55 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 		return err
 	}
+}
+
+// sshListener opens the socket the configured SSH mode binds: the built-in
+// listener on ssh_addr, the front door's Unix socket, or nothing at all.
+func (s *Server) sshListener() (net.Listener, error) {
+	switch s.Cfg.SSHListen {
+	case config.SSHListenNone:
+		return nil, nil
+	case config.SSHListenSocket:
+		return listenFrontDoor(s.Cfg.SSHSocket)
+	default:
+		ln, err := net.Listen("tcp", s.Cfg.SSHAddr)
+		if err != nil {
+			return nil, fmt.Errorf("ssh listen %s: %w", s.Cfg.SSHAddr, err)
+		}
+		return ln, nil
+	}
+}
+
+// listenFrontDoor opens the Unix socket the forced command connects to.
+//
+// A socket file outlives the process that made it, so a stale one is removed —
+// but only after checking that nothing answers on it, because removing a live
+// socket would leave a running instance unreachable.
+func listenFrontDoor(path string) (net.Listener, error) {
+	if st, err := os.Lstat(path); err == nil {
+		if st.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("ssh socket %s exists and is not a socket", path)
+		}
+		conn, dialErr := net.DialTimeout("unix", path, time.Second)
+		if dialErr == nil {
+			conn.Close()
+			return nil, fmt.Errorf("ssh socket %s is in use by another vole serve", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, fmt.Errorf("ssh socket %s is stale and cannot be removed: %w", path, err)
+		}
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("ssh socket %s: %w", path, err)
+	}
+	// The service account creates it; the `git` group sshd runs the forced command
+	// as connects to it. Nobody else on the host gets either.
+	if err := os.Chmod(path, 0o660); err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("ssh socket %s: %w", path, err)
+	}
+	return ln, nil
 }
 
 func (s *Server) watchRoster(ctx context.Context) {
@@ -421,6 +508,9 @@ func (s *Server) Close() error {
 		if err := s.Index.Close(); err != nil {
 			return err
 		}
+	}
+	if s.SSHSessions != nil {
+		_ = s.SSHSessions.Close()
 	}
 	if s.Sessions != nil {
 		_ = s.Sessions.Close()

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/pageview"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/internal/storage"
@@ -334,6 +335,14 @@ func (w *Web) statusConfig() *statusConfigView {
 	if cfg.SSHSocket == "" {
 		sshSocketNote = "the front door cannot reach the service"
 	}
+	sshListenNote := ""
+	if cfg.SSHListen == config.SSHListenSocket {
+		sshListenNote = "the system sshd authenticates; this process answers over ssh_socket"
+	}
+	sshHostKeyNote := ""
+	if cfg.SSHListen == config.SSHListenSocket && cfg.SSHPublicHostKeyFile == "" {
+		sshHostKeyNote = "missing: a CI job cannot verify sshd"
+	}
 	if cfg.SSHMaxConnections == 0 {
 		sshConnNote = "default: 64"
 	}
@@ -361,6 +370,9 @@ func (w *Web) statusConfig() *statusConfigView {
 			configSetting("ssh_max_connections", fmt.Sprintf("%d", cfg.SSHMaxConnections), sshConnNote),
 			configSetting("ssh_max_git_processes", fmt.Sprintf("%d", cfg.SSHMaxGitProcesses), sshProcNote),
 			configSetting("ssh_handshake_timeout_seconds", fmt.Sprintf("%d seconds", cfg.SSHHandshakeTimeoutSeconds), sshHandshakeNote),
+			configSetting("ssh_listen", cfg.SSHListen, sshListenNote),
+			configSetting("ssh_user", cfg.SSHUser, ""),
+			configSetting("ssh_public_host_key_file", cfg.SSHPublicHostKeyFile, sshHostKeyNote),
 			configSetting("ssh_socket", cfg.SSHSocket, sshSocketNote),
 			configSetting("acme_email", cfg.ACMEEmail, ""),
 			configSetting("acme_domains", strings.Join(cfg.ACMEDomains, ", "), acmeDomainsNote),

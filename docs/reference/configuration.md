@@ -12,11 +12,14 @@ below. For common setups and configuration discovery, see
 | `secrets_key` | `<data_dir>/secrets.key` | Key that seals repository secrets; store backups apart from the database |
 | `http_addr` | `"127.0.0.1:8080"` | Web and anonymous Git listener; with `https_addr`, ACME challenges and HTTPS redirects |
 | `https_addr` | empty | Automatic HTTPS listener; setting it enables ACME |
-| `ssh_addr` | `"127.0.0.1:2222"` | Authenticated Git and remote-administration listener |
+| `ssh_addr` | `"127.0.0.1:2222"` | SSH listener in `tcp` mode, and the host and port clone URLs carry |
+| `ssh_listen` | `"tcp"` | How SSH is served: `"tcp"` by this process, `"socket"` through the system sshd, `"none"` |
+| `ssh_user` | `"git"` | Account in clone URLs; with `ssh_listen = "socket"`, the account sshd runs the forced command as |
+| `ssh_public_host_key_file` | empty | sshd's public host key, which a CI job verifies when sshd is the front door |
 | `ssh_max_connections` | `64` | Simultaneous SSH connections; excess connections close before handshake |
 | `ssh_max_git_processes` | `16` | Git processes across all SSH connections |
 | `ssh_handshake_timeout_seconds` | `20` | Maximum time for an SSH handshake |
-| `ssh_socket` | `"/run/vole/ssh.sock"` | Where `vole ssh-exec` reaches `vole serve` when sshd authenticates; keep it outside `data_dir` |
+| `ssh_socket` | `"/run/vole/ssh.sock"` | Socket `vole ssh-exec` reaches `vole serve` on when sshd authenticates; keep it outside `data_dir` |
 | `instance_name` | `"Vole"` | Instance heading, document titles, and brand-link accessible name |
 | `instance_repo` | `"vole-instance"` | Repository that supplies instance customization; empty disables it |
 | `public_url` | empty | Canonical browser origin; HTTPS enables passkey sign-in |

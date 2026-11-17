@@ -11,6 +11,15 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// The ways an instance may serve SSH. SSHListenTCP is the built-in listener;
+// SSHListenSocket is the system sshd in front, with this process reached over a
+// local socket; SSHListenNone serves no SSH surface at all.
+const (
+	SSHListenTCP    = "tcp"
+	SSHListenSocket = "socket"
+	SSHListenNone   = "none"
+)
+
 type Config struct {
 	DataDir string `toml:"data_dir"`
 	// HTTPAddr serves the web UI and anonymous git clone. When HTTPSAddr is
@@ -44,6 +53,19 @@ type Config struct {
 	// SSH handshake, so a client that opens a socket and says nothing cannot hold a
 	// connection slot indefinitely. Zero means 20.
 	SSHHandshakeTimeoutSeconds int `toml:"ssh_handshake_timeout_seconds"`
+	// SSHListen is how the SSH surface is served: "tcp" (this process accepts
+	// SSH connections, the default), "socket" (the system sshd authenticates and
+	// the forced command reaches this process over ssh_socket), or "none".
+	SSHListen string `toml:"ssh_listen"`
+	// SSHUser is the account name in generated clone URLs and, in the front
+	// door's mode, the account sshd runs the forced command as. Changing it is how
+	// a host that already has a `git` account for another forge keeps both.
+	SSHUser string `toml:"ssh_user"`
+	// SSHPublicHostKeyFile is sshd's public host key. In the front door's mode a
+	// lease carries this key, because the client now verifies sshd rather than
+	// data/ssh_host_ed25519_key. Empty in direct mode, where this process is the
+	// SSH server and its own key is the one a job sees.
+	SSHPublicHostKeyFile string `toml:"ssh_public_host_key_file"`
 	// SSHSocket is the Unix socket `vole serve` listens on for the front door's
 	// forced command, and the address `vole ssh-exec` connects to. It sits outside
 	// data_dir on purpose: the `git` account must reach the socket without
@@ -180,6 +202,8 @@ func defaults() *Config {
 		SSHMaxConnections:          64,
 		SSHMaxGitProcesses:         16,
 		SSHHandshakeTimeoutSeconds: 20,
+		SSHListen:                  SSHListenTCP,
+		SSHUser:                    "git",
 		SSHSocket:                  "/run/vole/ssh.sock",
 		MaxBlobBytes:               100 << 20, // 100 MiB per blob
 		ReceiveMaxBytes:            1 << 30,   // 1 GiB per push
@@ -386,11 +410,15 @@ http_addr = "127.0.0.1:8080"
 # The only write githttp. Identity is the SSH key presented at handshake.
 ssh_addr = "127.0.0.1:2222"
 
-# Where the front door's forced command reaches the service when the system sshd
-# is doing the authentication. It belongs outside data_dir: the account sshd runs
-# must reach the socket without reaching the repositories, the roster, or the
-# host key.
+# Let the system sshd be the front door: it authenticates the key and runs a
+# forced command that reaches this process over ssh_socket. "tcp" (the default)
+# keeps this process's own SSH listener; "none" serves no SSH at all. With the
+# front door on, ssh_addr names the address clone URLs should carry (sshd on 22)
+# and ssh_public_host_key_file is sshd's public key, which a CI job verifies.
+# ssh_listen = "socket"
+# ssh_user = "git"
 # ssh_socket = "/run/vole/ssh.sock"
+# ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
 
 # Where a browser reads this instance. Set it to the canonical https URL to
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to

@@ -43,6 +43,25 @@ ssh_addr = "127.0.0.1:2222"
 `vole admin init --dir <directory>` writes a commented starter file. Keep the
 listeners on loopback until you have chosen how to expose the service.
 
+## SSH surface
+
+`ssh_listen` decides what serves SSH.
+
+- `"tcp"` (the default) is Vole's own listener on `ssh_addr`, and `ssh_addr` is
+  also where generated clone URLs point.
+- `"socket"` puts the system sshd in front: it authenticates the key and runs a
+  forced command that reaches `vole serve` over `ssh_socket`, and this process
+  binds no TCP port. `ssh_addr` then only names the host and port clone URLs
+  carry (sshd on 22 makes the port disappear), `ssh_user` names the account sshd
+  runs, and `ssh_public_host_key_file` is sshd's public key, which a CI job
+  verifies instead of Vole's own.
+- `"none"` serves no SSH at all; pushes would have nowhere to go, but the web and
+  anonymous clone over HTTP keep working.
+
+The `socket` mode expects sshd to run `vole ssh-authorized-keys` for a dedicated
+`git` account whose shell is `vole ssh-shell`. That sshd configuration is the
+operator's, not the package's, and it is not installed for you.
+
 ## Public URL
 
 Set `public_url` to the canonical browser origin:

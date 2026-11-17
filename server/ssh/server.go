@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,6 +36,7 @@ import (
 	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/sshsession"
 )
 
 const serverVersion = "SSH-2.0-vole"
@@ -119,13 +121,23 @@ type Config struct {
 	// HandshakeTimeout bounds how long a connection may take to complete the SSH
 	// handshake. Zero uses the default.
 	HandshakeTimeout time.Duration
+	// Sessions is the table of one-use tokens the front door consumes. Nil means
+	// this server takes no local requests, which is the direct mode's answer.
+	Sessions *sshsession.Store
+	// PublicHostKeyPath is sshd's public host key, in the front door's mode. When
+	// it is set, a lease carries that key and this process creates no private host
+	// key of its own: there is no listener here to present one on.
+	PublicHostKeyPath string
 }
 
 type Server struct {
 	cfg    Config
 	sshCfg *xssh.ServerConfig
 	mu     sync.Mutex
-	ln     net.Listener
+	// listeners are the sockets this server accepts on: one, unless a caller is
+	// running the built-in listener and the front door side by side. Close ends
+	// all of them, and removes the file behind a Unix socket.
+	listeners []net.Listener
 
 	// conns holds one token per open connection, and gitSlots one per running git
 	// process. Both are channels rather than counters because taking a token is
@@ -147,6 +159,9 @@ type Server struct {
 	// entry it needs without trusting whatever answers a scan.
 	hostKey string
 
+	// sweepOnce keeps one token sweeper per server, however many listeners ask
+	// for one.
+	sweepOnce sync.Once
 	// refused throttles the "listener is full" warning. A flood is exactly when the
 	// log must not become the next unbounded resource.
 	refusedMu sync.Mutex
@@ -185,13 +200,15 @@ func (c Config) maxGitProcesses() int {
 }
 
 // New loads or creates the host key and prepares the SSH config.
+//
+// A front-door instance (PublicHostKeyPath set) has no SSH listener of its own:
+// sshd authenticates, and the forced command reaches this process over a Unix
+// socket that speaks a local protocol. In that mode the host key is sshd's
+// public half, read here so a lease can hand a job the key it will actually see.
+// Creating a private key nobody presents would be a secret with no purpose.
 func New(cfg Config) (*Server, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
-	}
-	signer, err := loadOrCreateHostKey(cfg.HostKeyPath, cfg.Log)
-	if err != nil {
-		return nil, err
 	}
 	s := &Server{
 		cfg:      cfg,
@@ -199,8 +216,23 @@ func New(cfg Config) (*Server, error) {
 		gitSlots: make(chan struct{}, cfg.maxGitProcesses()),
 		done:     make(chan struct{}),
 		live:     make(map[net.Conn]struct{}),
-		hostKey:  strings.TrimSpace(string(xssh.MarshalAuthorizedKey(signer.PublicKey()))),
 	}
+	var signer xssh.Signer
+	if cfg.PublicHostKeyPath != "" {
+		line, err := readPublicHostKey(cfg.PublicHostKeyPath)
+		if err != nil {
+			return nil, err
+		}
+		s.hostKey = line
+	} else {
+		var err error
+		signer, err = loadOrCreateHostKey(cfg.HostKeyPath, cfg.Log)
+		if err != nil {
+			return nil, err
+		}
+		s.hostKey = strings.TrimSpace(string(xssh.MarshalAuthorizedKey(signer.PublicKey())))
+	}
+
 	s.sshCfg = &xssh.ServerConfig{
 		ServerVersion: serverVersion,
 		MaxAuthTries:  6,
@@ -230,8 +262,28 @@ func New(cfg Config) (*Server, error) {
 			return &xssh.Permissions{Extensions: ext}, nil
 		},
 	}
-	s.sshCfg.AddHostKey(signer)
+	if signer != nil {
+		s.sshCfg.AddHostKey(signer)
+	} else {
+		s.sshCfg = nil
+	}
 	return s, nil
+}
+
+// readPublicHostKey turns sshd's public host key file into the one
+// authorized_keys line a lease carries. A file that is missing or unreadable is a
+// startup failure: a job handed a key that cannot verify its host fails at its
+// first push, which is the worst place to learn it.
+func readPublicHostKey(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("ssh: read the public host key: %w", err)
+	}
+	pub, _, _, _, err := xssh.ParseAuthorizedKey(data)
+	if err != nil {
+		return "", fmt.Errorf("ssh: %s is not an SSH public key: %w", path, err)
+	}
+	return strings.TrimSpace(string(xssh.MarshalAuthorizedKey(pub))), nil
 }
 
 func (s *Server) ListenAndServe(addr string) error {
@@ -242,10 +294,20 @@ func (s *Server) ListenAndServe(addr string) error {
 	return s.Serve(ln)
 }
 
-// Serve accepts connections until the listener is closed.
+// Serve accepts SSH connections until the listener is closed.
 func (s *Server) Serve(ln net.Listener) error {
+	if s.sshCfg == nil {
+		return errors.New("ssh: this instance serves the front door and accepts no SSH connections")
+	}
+	return s.accept(ln, s.handleConn)
+}
+
+// accept is the listener loop both transports share: the connection cap, the
+// per-connection accounting, and the shutdown wait are the same work whether a
+// connection starts with an SSH handshake or a framed request.
+func (s *Server) accept(ln net.Listener, handle func(net.Conn)) error {
 	s.mu.Lock()
-	s.ln = ln
+	s.listeners = append(s.listeners, ln)
 	s.mu.Unlock()
 	for {
 		conn, err := ln.Accept()
@@ -275,7 +337,7 @@ func (s *Server) Serve(ln net.Listener) error {
 			defer func() { <-s.conns }()
 			defer s.handlers.Done()
 			defer s.forget(c)
-			s.handleConn(c)
+			handle(c)
 		}(conn)
 	}
 }
@@ -356,7 +418,7 @@ func (s *Server) Close() error {
 		return nil
 	}
 	s.closing = true
-	ln := s.ln
+	listeners := append([]net.Listener(nil), s.listeners...)
 	live := make([]net.Conn, 0, len(s.live))
 	for c := range s.live {
 		live = append(live, c)
@@ -365,8 +427,15 @@ func (s *Server) Close() error {
 
 	close(s.done)
 	var err error
-	if ln != nil {
-		err = ln.Close()
+	for _, ln := range listeners {
+		if cerr := ln.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+		// net.Listen leaves a Unix socket file behind, and the next start has to
+		// find the path free.
+		if ua, ok := ln.Addr().(*net.UnixAddr); ok {
+			_ = os.Remove(ua.Name)
+		}
 	}
 	for _, c := range live {
 		_ = c.Close()

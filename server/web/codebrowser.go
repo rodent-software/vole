@@ -433,14 +433,17 @@ func (w *Web) siteURL(r *http.Request, name string) string {
 // because that is the port the listener answers on. Without a public_url there
 // is no configured name, so the listener's own address is all there is.
 func (w *Web) sshURL(name string) string {
-	host, port := "", ""
+	host, port, user := "", "", "git"
 	if w.Cfg != nil {
 		host, port = splitSSHAddr(w.Cfg.SSHAddr)
+		if w.Cfg.SSHUser != "" {
+			user = w.Cfg.SSHUser
+		}
 		if u, err := config.ParsePublicURL(w.Cfg.PublicURL); err == nil && u != nil {
 			host = u.Hostname()
 		}
 	}
-	return fmt.Sprintf("ssh://git@%s/%s.git", netJoin(host, port), name)
+	return fmt.Sprintf("ssh://%s@%s/%s.git", user, netJoin(host, port), name)
 }
 
 // splitSSHAddr separates a listen address into the host and the port, tolerating

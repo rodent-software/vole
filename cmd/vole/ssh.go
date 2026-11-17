@@ -136,7 +136,7 @@ func cmdSSHAuthorizedKeys(args []string) error {
 
 	// The roster first: an account key is the ordinary case. A run credential is
 	// the second answer, and it is scoped to one repository and one run.
-	session := sshsession.Token{Client: connection}
+	session := sshsession.Token{Client: connection, Key: fingerprint}
 	if name, ok := ident.Lookup(fingerprint); ok {
 		session.Account = name
 	} else {

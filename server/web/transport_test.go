@@ -22,18 +22,22 @@ func TestSSHURLUsesTheConfiguredHost(t *testing.T) {
 		name       string
 		addr       string
 		public     string
+		user       string
 		wantPrefix string
 	}{
-		{"wildcard bind, configured name", "0.0.0.0:2222", "https://rodent.software", "ssh://git@rodent.software:2222/"},
-		{"default port is not written", "0.0.0.0:22", "https://forge.example.com", "ssh://git@forge.example.com/"},
-		{"no public_url falls back to the listener", "127.0.0.1:2222", "", "ssh://git@127.0.0.1:2222/"},
-		{"ipv6 listener keeps its brackets", "[::1]:2222", "", "ssh://git@[::1]:2222/"},
+		{"wildcard bind, configured name", "0.0.0.0:2222", "https://rodent.software", "", "ssh://git@rodent.software:2222/"},
+		{"default port is not written", "0.0.0.0:22", "https://forge.example.com", "", "ssh://git@forge.example.com/"},
+		{"no public_url falls back to the listener", "127.0.0.1:2222", "", "", "ssh://git@127.0.0.1:2222/"},
+		{"ipv6 listener keeps its brackets", "[::1]:2222", "", "", "ssh://git@[::1]:2222/"},
+		// A host that already has a `git` account for another forge names its own,
+		// and the link has to say so or every clone fails to log in.
+		{"a configured account name", "0.0.0.0:22", "https://forge.example.com", "vole-git", "ssh://vole-git@forge.example.com/"},
 	}
 	for _, c := range cases {
 		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			w := &Web{Cfg: &config.Config{SSHAddr: c.addr, PublicURL: c.public}}
+			w := &Web{Cfg: &config.Config{SSHAddr: c.addr, PublicURL: c.public, SSHUser: c.user}}
 			if got, want := w.sshURL("demo"), c.wantPrefix+"demo.git"; got != want {
 				t.Fatalf("sshURL = %q, want %q", got, want)
 			}

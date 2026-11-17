@@ -14,10 +14,10 @@ import (
 	xssh "golang.org/x/crypto/ssh"
 )
 
-// localSession is a Session with nothing behind it. It is the shape a second
+// memorySession is a Session with nothing behind it. It is the shape a second
 // transport will take, kept here so a handler cannot quietly grow a dependency
 // on a channel it will not have.
-type localSession struct {
+type memorySession struct {
 	stdin  bytes.Buffer
 	stdout bytes.Buffer
 	stderr bytes.Buffer
@@ -28,15 +28,15 @@ type localSession struct {
 	closed   bool
 }
 
-func (s *localSession) Read(p []byte) (int, error)  { return s.stdin.Read(p) }
-func (s *localSession) Write(p []byte) (int, error) { return s.stdout.Write(p) }
-func (s *localSession) Stderr() io.Writer           { return &s.stderr }
-func (s *localSession) CloseWrite() error           { return nil }
-func (s *localSession) Close() error                { s.closed = true; return nil }
+func (s *memorySession) Read(p []byte) (int, error)  { return s.stdin.Read(p) }
+func (s *memorySession) Write(p []byte) (int, error) { return s.stdout.Write(p) }
+func (s *memorySession) Stderr() io.Writer           { return &s.stderr }
+func (s *memorySession) CloseWrite() error           { return nil }
+func (s *memorySession) Close() error                { s.closed = true; return nil }
 
-func (s *localSession) Accept() error { s.accepted = true; return nil }
+func (s *memorySession) Accept() error { s.accepted = true; return nil }
 
-func (s *localSession) Exit(code int) {
+func (s *memorySession) Exit(code int) {
 	s.exited, s.code = true, code
 }
 
@@ -78,7 +78,7 @@ func TestVerbsRunOnALocalSession(t *testing.T) {
 			}
 
 			// The same command with no SSH channel underneath it.
-			local := &localSession{}
+			local := &memorySession{}
 			h.srv.exec(local, command, "writer", "", "127.0.0.1:1")
 
 			if !local.accepted {
@@ -109,7 +109,7 @@ func TestVerbsRunOnALocalSession(t *testing.T) {
 func TestRefusalRunsOnALocalSession(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	local := &localSession{}
+	local := &memorySession{}
 	h.srv.exec(local, "cat /etc/passwd", "writer", "", "127.0.0.1:1")
 
 	if !local.accepted || !local.exited {

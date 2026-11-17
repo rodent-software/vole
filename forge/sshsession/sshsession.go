@@ -47,6 +47,11 @@ type Token struct {
 	// Credential is the fingerprint of the run credential the key was, when the
 	// key was one. Empty means the key is the account's own.
 	Credential string
+	// Key is the fingerprint sshd authenticated. It travels with the session so
+	// the service reports the same identity detail the built-in listener reports:
+	// the hook environment, the audit detail, and the run-credential lookup all
+	// key off it.
+	Key string
 	// Repo and RunID scope a credential session to the job it was minted for.
 	Repo  string
 	RunID string
@@ -79,6 +84,7 @@ CREATE TABLE IF NOT EXISTS ssh_sessions (
   token_hash TEXT PRIMARY KEY,
   account    TEXT NOT NULL,
   credential TEXT NOT NULL DEFAULT '',
+  key_fp     TEXT NOT NULL DEFAULT '',
   repo       TEXT NOT NULL DEFAULT '',
   run_id     TEXT NOT NULL DEFAULT '',
   client     TEXT NOT NULL,
@@ -124,9 +130,9 @@ func (s *Store) Mint(t Token, now time.Time) (string, error) {
 		return "", fmt.Errorf("sshsession: drop expired tokens: %w", err)
 	}
 	if _, err := tx.Exec(`INSERT INTO ssh_sessions
-		(token_hash, account, credential, repo, run_id, client, expires)
-		VALUES (?,?,?,?,?,?,?)`,
-		hash(token), t.Account, t.Credential, t.Repo, t.RunID, client, expires.Unix()); err != nil {
+		(token_hash, account, credential, key_fp, repo, run_id, client, expires)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		hash(token), t.Account, t.Credential, t.Key, t.Repo, t.RunID, client, expires.Unix()); err != nil {
 		return "", fmt.Errorf("sshsession: store token: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -162,9 +168,9 @@ func (s *Store) Consume(token, client string, now time.Time) (*Token, error) {
 	var t Token
 	var gotClient string
 	var expires int64
-	err = tx.QueryRow(`SELECT account, credential, repo, run_id, client, expires
+	err = tx.QueryRow(`SELECT account, credential, key_fp, repo, run_id, client, expires
 		FROM ssh_sessions WHERE token_hash = ?`, hash(token)).
-		Scan(&t.Account, &t.Credential, &t.Repo, &t.RunID, &gotClient, &expires)
+		Scan(&t.Account, &t.Credential, &t.Key, &t.Repo, &t.RunID, &gotClient, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

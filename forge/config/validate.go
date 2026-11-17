@@ -34,6 +34,11 @@ var accountNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 // starting and ending alphanumeric.
 var dnsNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
+// unixAccountRE is the shape of an operating-system account name, which is what
+// ssh_user names. It is not the roster's rule: a Unix name may start with an
+// underscore and may be a single character.
+var unixAccountRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
 // emailRE is not RFC 5322. It is a check that the value is a single address and
 // not a list, a display name, or a line of something else that reached the file.
 var emailRE = regexp.MustCompile(`^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$`)
@@ -59,6 +64,38 @@ func (c *Config) Validate() error {
 	// instance's: a relative socket path would point somewhere nobody meant.
 	if socket := strings.TrimSpace(c.SSHSocket); socket != "" && !filepath.IsAbs(socket) {
 		add("ssh_socket must be an absolute path, got %q", socket)
+	}
+
+	// One switch decides how SSH is served, and each mode owns its requirements.
+	// "socket" means sshd authenticates and this process is reached over a local
+	// socket, so it needs the account sshd runs, the key a job will verify, and a
+	// clone URL with no port.
+	switch c.SSHListen {
+	case SSHListenTCP, SSHListenSocket, SSHListenNone:
+	case "":
+		add(`ssh_listen must be "tcp", "socket", or "none", got an empty value`)
+	default:
+		add(`ssh_listen must be "tcp", "socket", or "none", got %q`, c.SSHListen)
+	}
+	if c.SSHUser == "vole" {
+		add("ssh_user cannot be %q: that is the service account, and the front door must not run as it", c.SSHUser)
+	}
+	if user := strings.TrimSpace(c.SSHUser); user != "" && !unixAccountRE.MatchString(user) {
+		add("ssh_user must be a plain account name such as %q, got %q", "git", c.SSHUser)
+	}
+	if keyFile := strings.TrimSpace(c.SSHPublicHostKeyFile); keyFile != "" && !filepath.IsAbs(keyFile) {
+		add("ssh_public_host_key_file must be an absolute path, got %q", keyFile)
+	}
+	if c.SSHListen == SSHListenSocket {
+		if strings.TrimSpace(c.SSHUser) == "" {
+			add(`ssh_listen = "socket" needs ssh_user: it is the account sshd runs the forced command as`)
+		}
+		if strings.TrimSpace(c.SSHPublicHostKeyFile) == "" {
+			add(`ssh_listen = "socket" needs ssh_public_host_key_file: sshd presents the key a job verifies, not this process`)
+		}
+		if _, port, err := splitAddr("ssh_addr", c.SSHAddr); err == nil && port != 22 {
+			add(`ssh_listen = "socket" serves sshd on port 22, so ssh_addr must not put another port in clone URLs, got %q`, c.SSHAddr)
+		}
 	}
 	if strings.TrimSpace(c.HTTPSAddr) != "" {
 		if _, _, err := splitAddr("https_addr", c.HTTPSAddr); err != nil {

@@ -20,6 +20,24 @@ func TestDefaultsAreValid(t *testing.T) {
 	}
 }
 
+// TestAFrontDoorConfigurationIsValid is the other half: the settings the socket
+// mode requires are enough, and nothing about the front door is rejected when it
+// is fully configured.
+func TestAFrontDoorConfigurationIsValid(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SSHListen = SSHListenSocket
+	cfg.SSHAddr = "0.0.0.0:22"
+	cfg.SSHPublicHostKeyFile = "/etc/ssh/ssh_host_ed25519_key.pub"
+	cfg.SSHUser = "vole-git"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("a complete front door does not validate:\n%v", err)
+	}
+}
+
 func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -27,6 +45,42 @@ func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 		tweak func(*Config)
 		want  string
 	}{
+		{
+			name:  "an unknown ssh mode",
+			tweak: func(c *Config) { c.SSHListen = "ftp" },
+			want:  `ssh_listen must be "tcp", "socket", or "none"`,
+		},
+		{
+			name: "a front door with nothing for a job to verify",
+			tweak: func(c *Config) {
+				c.SSHListen = SSHListenSocket
+				c.SSHAddr = "0.0.0.0:22"
+			},
+			want: `ssh_listen = "socket" needs ssh_public_host_key_file`,
+		},
+		{
+			name: "a front door with a port in its clone URLs",
+			tweak: func(c *Config) {
+				c.SSHListen = SSHListenSocket
+				c.SSHPublicHostKeyFile = "/etc/ssh/ssh_host_ed25519_key.pub"
+			},
+			want: `ssh_addr must not put another port in clone URLs`,
+		},
+		{
+			name:  "the service account as the ssh account",
+			tweak: func(c *Config) { c.SSHUser = "vole" },
+			want:  "ssh_user cannot be",
+		},
+		{
+			name:  "an ssh account name that is not an account name",
+			tweak: func(c *Config) { c.SSHUser = "Git User" },
+			want:  "ssh_user must be a plain account name",
+		},
+		{
+			name:  "a relative public host key",
+			tweak: func(c *Config) { c.SSHPublicHostKeyFile = "ssh_host_ed25519_key.pub" },
+			want:  "ssh_public_host_key_file must be an absolute path",
+		},
 		{
 			// sshd runs the forced command from its own working directory, so a
 			// relative socket path would point at a file nobody created.
