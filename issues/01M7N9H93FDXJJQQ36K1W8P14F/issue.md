@@ -1,6 +1,6 @@
 ---
 title: "P2: Extract an SSH session abstraction so a verb can run outside an SSH channel"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:34Z
 labels:

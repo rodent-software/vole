@@ -1,6 +1,6 @@
 ---
 title: "Run the exec verbs on a session, not an SSH channel"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5ff8dfc964d8e05c5f5b7a8ec5e5f229178e5e4c
@@ -8,6 +8,10 @@ head_ref: ssh-session-abstraction
 closes:
   - 01M7N9H93FDXJJQQ36K1W8P14F
 created: 2026-11-17T18:29:57Z
+merged_base: 22e290b01911a1b71765c6cb7a7e4812a61f2235
+merged_head: 5ff8dfc964d8e05c5f5b7a8ec5e5f229178e5e4c
+merged_by: keenan
+merged_at: 2026-11-17T20:17:43Z
 ---
 ## Why
 
