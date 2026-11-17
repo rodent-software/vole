@@ -6,6 +6,8 @@ created: 2026-11-17T17:40:56Z
 labels:
   - docs
   - p2
+assignees:
+  - keenan
 ---
 Part of #302. Design: #268. Last, because documentation written before the code settles is the documentation that lies.
 
