@@ -292,11 +292,12 @@ func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo strin
 	return out
 }
 
-// defaultStepLogURL picks the step a finished run opens: the first failure,
-// otherwise the first step that captured output. A record with no ranges falls
-// back to the attempt's full log, which is then the only output there is.
+// defaultStepLogURL picks the step a run opens: the running step while it is
+// live, the first failure once it is done, otherwise the first step that
+// captured output. A record with no ranges falls back to the attempt's full log,
+// which is then the only output there is.
 func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, allowFull bool) string {
-	var failed, first string
+	var running, failed, first string
 	for _, step := range steps {
 		if step.LogURL == "" {
 			continue
@@ -304,11 +305,16 @@ func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, all
 		if first == "" {
 			first = step.LogURL
 		}
+		if running == "" && step.Status == "running" {
+			running = step.LogURL
+		}
 		if failed == "" && step.Status == "failed" {
 			failed = step.LogURL
 		}
 	}
 	switch {
+	case running != "":
+		return running
 	case failed != "":
 		return failed
 	case first != "":

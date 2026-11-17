@@ -3153,8 +3153,8 @@ jobs:
 		!strings.Contains(page, "say hello") || !strings.Contains(page, "step=1") ||
 		!strings.Contains(page, "Download full log") || !strings.Contains(page, "download=1") {
 		t.Fatalf("the run page does not show the result, the step log, or the full-log download:\n%s", page)
-	} else if strings.Contains(page, "data-log-stream") {
-		t.Fatalf("the finished run page still shows the live viewer:\n%s", page)
+	} else if strings.Contains(page, "data-live-step-log") || strings.Contains(page, "data-live-run") {
+		t.Fatalf("the finished run page still shows the live step viewer:\n%s", page)
 	}
 	if done.SHA != mustSHA(t, work) {
 		t.Fatalf("run recorded sha %s, want the pushed commit", done.SHA)
@@ -3204,9 +3204,12 @@ jobs:
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if _, page := f.get("/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-log-stream") ||
-		!strings.Contains(page, "Job output") || !strings.Contains(page, "slow") {
-		t.Fatalf("the running run page does not show the live job output:\n%s", page)
+	// The running step is the live view: its own accordion entry tails the step's
+	// byte range, and there is no separate job-output pane duplicating it.
+	if _, page := f.get("/" + f.repo + "/runs/" + run.ID); !strings.Contains(page, "data-live-run") ||
+		!strings.Contains(page, "data-live-step-log") || !strings.Contains(page, "slow") ||
+		strings.Contains(page, "Job output") {
+		t.Fatalf("the running run page does not tail the running step:\n%s", page)
 	}
 	// The selected step is its own byte range, not the whole attempt log.
 	if _, stepLog := f.get("/" + f.repo + "/runs/" + run.ID + "/log?attempt=1&step=1"); !strings.Contains(stepLog, "first line") {

@@ -319,10 +319,10 @@ func TestFinishedRunWithoutStepRangesFallsBackToFullLog(t *testing.T) {
 	}
 }
 
-// While an attempt runs, the job output is the live pane, and the steps below it
-// are collapsible. A step that has started already knows its byte range, so it can
-// be expanded before the attempt finishes.
-func TestLiveRunShowsJobOutputAboveStepAccordion(t *testing.T) {
+// A running attempt tails the running step's own accordion entry. There is no
+// separate job-output pane repeating every step, and the running step must not
+// also be fetched by htmx.
+func TestLiveRunTailsTheRunningStep(t *testing.T) {
 	w := newTestWeb(t)
 	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
 	now := time.Now().UTC()
@@ -352,18 +352,24 @@ func TestLiveRunShowsJobOutputAboveStepAccordion(t *testing.T) {
 	}
 	body := out.String()
 	for _, want := range []string{
-		"data-log-stream",
-		`data-log-url="/demo/runs/r/log?attempt=1"`,
-		"Job output",
+		"data-live-run",
+		"data-live-step-log",
+		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
+		`class="run-log run-step-log" open>`,
 		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
-		`hx-get="/demo/runs/r/log?attempt=1&amp;step=1"`,
 		"Waiting for this step.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the live run page does not contain %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{"data-live-step-log", "run-log-steps", "data-log-step"} {
+	for _, unwanted := range []string{
+		"data-log-stream",
+		"Job output",
+		`hx-get="/demo/runs/r/log?attempt=1&amp;step=1"`,
+		"run-log-steps",
+		"data-log-step",
+	} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("the live run page still contains %q:\n%s", unwanted, body)
 		}

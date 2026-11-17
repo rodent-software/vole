@@ -85,18 +85,7 @@
 {{if gt (len .Logs) 1}}<div class="run-logbar">
   {{range .Logs}}<a class="chip" href="/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}
 </div>{{end}}
-<div class="card run-log-card">
-  {{if .Live}}
-  <details class="run-log run-log-live" open>
-    <summary>
-      {{icon "terminal"}}<span class="run-log-title">Job output</span>
-      <span class="run-log-meta">attempt {{.LogAttempt}} · <span class="run-log-state">live</span></span>
-    </summary>
-    <pre class="run-log-text" data-log-stream
-         data-log-url="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}"
-         data-log-final="0"></pre>
-  </details>
-  {{end}}
+<div class="card run-log-card"{{if .Live}} data-live-run{{end}}>
   {{if .FullLogURL}}
   <details class="run-log" open hx-get="{{.FullLogURL}}" hx-trigger="load once" hx-target="find pre" hx-swap="textContent">
     <summary>
@@ -108,16 +97,20 @@
   {{end}}
   {{range .Steps}}
   {{/* The step a reader should land on opens and loads itself; every other step
-       loads its own byte range the first time it is opened. */}}
-  {{$default := and (not $.Live) .LogURL (eq .LogURL $.DefaultLogURL)}}
-  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .LogURL}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
+       loads its own byte range the first time it is opened. The running step is
+       the exception: app.js tails its range in place while the attempt is live. */}}
+  {{$live := and $.Live (eq .Status "running") .LogURL}}
+  {{$default := and .LogURL (eq .LogURL $.DefaultLogURL)}}
+  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
     <summary>
       <span class="run-step-num">{{.Number}}</span>
       <span class="run-step-name">{{.Name}}</span>
       <span class="status {{.Status}}">{{.Label}}</span>
       <span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
     </summary>
-    {{if .LogURL}}<pre class="run-log-text"></pre>{{else}}<p class="run-log-empty">{{if eq .Status "running"}}This step is running; its output is in the job output above.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
+    {{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}"></pre>
+    {{else if .LogURL}}<pre class="run-log-text"></pre>
+    {{else}}<p class="run-log-empty">{{if eq .Status "running"}}Waiting for output from this step.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
   </details>
   {{end}}
 </div>

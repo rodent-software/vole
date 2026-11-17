@@ -575,76 +575,86 @@ const fitTextarea = (area) => {
   });
 })();
 
-// Live CI job output. The server serves the attempt's file from a byte offset and
-// says when the log is final; the page asks again only while the job is running.
-// Chunks are decoded with a streaming TextDecoder because a multi-byte character
-// can straddle two byte offsets.
+// Live step output. A running attempt reports each step's byte range, so the
+// step that is running can be tailed in its own accordion entry instead of
+// repeating every step in a separate job-output pane. When that step ends the
+// page reloads, which opens the next running step or shows the finished run. A
+// reader who opens another step has taken over, so the page stays put.
 (() => {
-  const follow = (pre) => {
-    if (pre.dataset.logStreaming) return;
-    pre.dataset.logStreaming = '1';
-    const url = pre.dataset.logUrl;
-    if (!url) return;
-    const decoder = new TextDecoder();
-    let offset = 0;
-    let stopped = false;
-    const finalOn404 = pre.dataset.logFinal === '1';
-    const schedule = () => {
-      if (!stopped) setTimeout(tick, 1000);
-    };
-    const tick = async () => {
-      let res;
-      try {
-        res = await fetch(url + (url.includes('?') ? '&' : '?') + 'after=' + offset, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-      } catch (_) {
-        schedule();
-        return;
-      }
-      if (res.status === 404) {
-        if (finalOn404 || res.headers.get('X-Log-Final') === '1') return;
-        schedule();
-        return;
-      }
-      if (!res.ok) {
-        schedule();
-        return;
-      }
-      let buf;
-      try {
-        buf = await res.arrayBuffer();
-      } catch (_) {
-        schedule();
-        return;
-      }
-      if (buf.byteLength) {
-        const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 12;
-        pre.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
-        offset += buf.byteLength;
-        if (stick) pre.scrollTop = pre.scrollHeight;
-      }
-      if (res.headers.get('X-Log-Final') === '1') {
-        pre.appendChild(document.createTextNode(decoder.decode()));
-        pre.dataset.logStreaming = 'done';
-        const state = pre.closest('details')?.querySelector('.run-log-state');
-        if (state) state.textContent = 'complete';
-        return;
-      }
-      schedule();
-    };
-    tick();
-  };
+  const card = document.querySelector('[data-live-run]');
+  if (!card) return;
 
-  document.querySelectorAll('details').forEach((details) => {
-    const pre = details.querySelector('pre[data-log-stream]');
-    if (!pre) return;
-    if (details.open) follow(pre);
+  let detached = false;
+  document.querySelectorAll('.run-log-card details.run-log').forEach((details) => {
     details.addEventListener('toggle', () => {
-      if (details.open) follow(pre);
+      detached = true;
     });
   });
+
+  const pane = document.querySelector('pre[data-live-step-log]');
+  if (!pane) {
+    // Between steps there is no range to follow yet. Reload until the next step
+    // starts or the run finishes, unless the reader is reading another step.
+    setTimeout(() => {
+      if (!detached) location.reload();
+    }, 2000);
+    return;
+  }
+
+  const url = pane.dataset.logUrl;
+  if (!url) return;
+
+  const decoder = new TextDecoder();
+  let offset = 0;
+  let stopped = false;
+
+  const schedule = () => {
+    if (!stopped) setTimeout(tick, 1000);
+  };
+
+  const tick = async () => {
+    if (stopped) return;
+    let res;
+    try {
+      res = await fetch(url + '&after=' + offset, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+    } catch (_) {
+      schedule();
+      return;
+    }
+    if (res.status === 404) {
+      schedule();
+      return;
+    }
+    if (!res.ok) {
+      schedule();
+      return;
+    }
+    let buf;
+    try {
+      buf = await res.arrayBuffer();
+    } catch (_) {
+      schedule();
+      return;
+    }
+    if (buf.byteLength) {
+      const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
+      pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+      offset += buf.byteLength;
+      if (stick) pane.scrollTop = pane.scrollHeight;
+    }
+    if (res.headers.get('X-Step-Final') === '1') {
+      pane.appendChild(document.createTextNode(decoder.decode()));
+      stopped = true;
+      if (!detached) setTimeout(() => location.reload(), 800);
+      return;
+    }
+    schedule();
+  };
+
+  tick();
 })();
 
 // Relative times and live durations. The server renders the same words, so a page
