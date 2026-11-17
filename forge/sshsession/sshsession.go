@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -55,8 +56,8 @@ type Token struct {
 	// Repo and RunID scope a credential session to the job it was minted for.
 	Repo  string
 	RunID string
-	// Client is the client endpoint the token was minted for, normalized to
-	// "address port". A token presented from anywhere else is refused: the value
+	// Client is the connection the token was minted for, canonicalized by
+	// NormalizeClient. A token presented from anywhere else is refused: the value
 	// is visible in the forced command's argv, and another local user reading
 	// /proc must not be able to spend it.
 	Client string
@@ -202,16 +203,26 @@ func (s *Store) Prune(now time.Time) (int64, error) {
 	return res.RowsAffected()
 }
 
-// NormalizeClient reduces sshd's %C token or SSH_CONNECTION to the client half:
-// the address and the port it connected from. The server half is left out
-// deliberately — it is the same accept either way, and a difference there (NAT, a
-// second listener) must not turn a good token into a refused one.
+// NormalizeClient canonicalizes the connection a token is bound to. sshd's %C
+// token and the SSH_CONNECTION environment variable describe the same TCP
+// connection with the same four values, but not in the same order: on OpenSSH
+// 9.6p1, %C expands to "server address, server port, client address, client
+// port" while SSH_CONNECTION is "client address, client port, server address,
+// server port" — and sshd_config(5) describes %C the second way, which the
+// binary does not do. Sorting makes the binding depend on the values, which
+// identify the connection, rather than on an order that is neither documented
+// consistently nor stable.
+//
+// Four values are required, and a caller that cannot produce them gets a refusal
+// rather than a weaker check.
 func NormalizeClient(s string) (string, error) {
 	fields := strings.Fields(s)
-	if len(fields) < 2 {
-		return "", fmt.Errorf("sshsession: %q is not a client endpoint", s)
+	if len(fields) != 4 {
+		return "", fmt.Errorf("sshsession: %q is not a connection's four endpoints", s)
 	}
-	return fields[0] + " " + fields[1], nil
+	sorted := append([]string(nil), fields...)
+	sort.Strings(sorted)
+	return strings.Join(sorted, " "), nil
 }
 
 func hash(token string) string {
