@@ -50,15 +50,23 @@ case "$SSH_PORT" in
   exit 2
   ;;
 22)
+  # The system sshd authenticates and Vole answers on a Unix socket, which is the
+  # only way 22 can be Vole's without fighting sshd for it.
+  ssh_listen="socket"
+  ssh_public_host_key_file="/etc/ssh/ssh_host_ed25519_key.pub"
+  ssh_front_door="true"
   ssh_url_port=""
   ssh_scan_args=""
   ;;
 *)
+  ssh_listen="tcp"
+  ssh_public_host_key_file=""
+  ssh_front_door="false"
   ssh_url_port=":$SSH_PORT"
   ssh_scan_args="-p $SSH_PORT"
   ;;
 esac
-export ssh_port="$SSH_PORT" ssh_url_port ssh_scan_args
+export ssh_port="$SSH_PORT" ssh_listen ssh_public_host_key_file ssh_front_door ssh_url_port ssh_scan_args
 
 case "$what" in
 vole)
@@ -86,7 +94,7 @@ vole)
   export tls_mode="$TLS_MODE"
   export vole_package_url="$VOLE_PACKAGE_URL"
 
-  render vole.yaml hostname admin_account admin_ssh_key admin_email instance_name tls_mode vole_package_url ssh_port ssh_url_port
+  render vole.yaml hostname admin_account admin_ssh_key admin_email instance_name tls_mode vole_package_url ssh_port ssh_listen ssh_public_host_key_file ssh_front_door ssh_url_port
   ;;
 runner)
   : "${FORGE_HOST:?set FORGE_HOST to the instance's DNS name}"

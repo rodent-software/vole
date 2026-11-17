@@ -41,16 +41,12 @@ write_files:
       public_url = "https://${hostname}"
       acme_email = "${admin_email}"
 
-      # The only write transport: Git over SSH, authenticated by key.
+      # The only write transport: Git over SSH, authenticated by key. With
+      # SSH_PORT=22 the system sshd authenticates and Vole answers on a socket,
+      # so no clone URL carries a port; ssh_addr is then only what the URLs say.
       ssh_addr = "0.0.0.0:${ssh_port}"
-
-      # Or put the system sshd in front, so no clone URL carries a port. The
-      # package creates the `git` account and ships the sshd drop-in but does not
-      # install it: /usr/share/vole/sshd/vole.conf on the machine has the four
-      # steps. Then uncomment these and set ssh_addr to 0.0.0.0:22.
-      #
-      # ssh_listen = "socket"
-      # ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
+      ssh_listen = "${ssh_listen}"
+      ssh_public_host_key_file = "${ssh_public_host_key_file}"
 
       instance_name = "${instance_name}"
 
@@ -67,14 +63,11 @@ write_files:
       public_url = "https://${hostname}"
       # git_http_client_ip_header = "X-Forwarded-For"
 
-      # The only write transport: Git over SSH, authenticated by key.
+      # The only write transport: Git over SSH, authenticated by key. See the note
+      # in vole.acme.toml: SSH_PORT=22 puts the system sshd in front.
       ssh_addr = "0.0.0.0:${ssh_port}"
-
-      # See the note in vole.acme.toml: ssh_listen = "socket" moves SSH behind
-      # sshd, and then ssh_addr names port 22.
-      #
-      # ssh_listen = "socket"
-      # ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
+      ssh_listen = "${ssh_listen}"
+      ssh_public_host_key_file = "${ssh_public_host_key_file}"
 
       instance_name = "${instance_name}"
 
@@ -122,7 +115,30 @@ write_files:
         rm -f /opt/vole-deploy/vole.deb
       fi
 
+      # Checked before anything is written: a package without the drop-in cannot
+      # serve the front door, and a configuration that says otherwise is a forge
+      # nobody can push to.
+      SSH_FRONT_DOOR='${ssh_front_door}'
+      if [ "$SSH_FRONT_DOOR" = "true" ] && [ ! -f /usr/share/vole/sshd/vole.conf ]; then
+        echo "SSH_PORT=22 needs /usr/share/vole/sshd/vole.conf: not in this package" >&2
+        exit 1
+      fi
+
       install -m 0644 "/opt/vole-deploy/vole.$TLS_MODE.toml" /etc/vole/vole.toml
+
+      # The front door is a change to sshd, so it is made here rather than by the
+      # package. The drop-in must be last: a Match block applies to everything
+      # after it, and an Include placed above other settings would scope them to
+      # the matched user.
+      if [ "$SSH_FRONT_DOOR" = "true" ]; then
+        if ! grep -q 'Include /usr/share/vole/sshd/vole.conf' /etc/ssh/sshd_config; then
+          printf '\nInclude /usr/share/vole/sshd/vole.conf\n' >>/etc/ssh/sshd_config
+        fi
+        sshd -t
+        systemctl reload sshd
+        echo "sshd now fronts Vole: SSH_PORT=${ssh_port}"
+      fi
+
       if [ "$TLS_MODE" = "acme" ]; then
         install -d -m 0755 /etc/systemd/system/vole.service.d
         install -m 0644 /opt/vole-deploy/bind.conf /etc/systemd/system/vole.service.d/bind.conf

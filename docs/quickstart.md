@@ -73,6 +73,11 @@ are:
 Both listeners use loopback, so other machines cannot connect to this local
 instance.
 
+Port 2222 is deliberate here. A deployed instance can put the system sshd in front
+so no clone URL carries a port ([Put sshd in front of
+Vole](deploy/index.md#put-sshd-in-front-of-vole)), but that is a change to the
+host's sshd, and a development instance should not need one.
+
 ## 5. Clone and push
 
 From a workspace in the second terminal:

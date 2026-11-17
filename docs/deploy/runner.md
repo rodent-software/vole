@@ -5,8 +5,9 @@ and can read every secret its jobs declare, so it should not share storage or
 credentials with the account database and SSH host key.
 
 You need a running Vole instance, an instance-admin SSH key, and an Ubuntu 24.04
-or Debian 13 machine that can reach the instance on TCP port 2222. These
-instructions install the same Vole package as the server but enable only
+or Debian 13 machine that can reach the instance's SSH port: 2222 with Vole's own
+listener, or 22 with the [sshd front door](index.md#put-sshd-in-front-of-vole).
+These instructions install the same Vole package as the server but enable only
 `vole-runner.service`.
 
 ## Create a runner with cloud-init
@@ -18,9 +19,14 @@ From a Vole source checkout on your computer:
 ```sh
 cd deploy/cloud-init
 FORGE_HOST=forge.example.com \
+SSH_PORT=22 \
 VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh runner > runner-user-data.yaml
 ```
+
+Use the same `SSH_PORT` as the forge: `22` for its sshd front door, `2222` for
+Vole's own listener. The rendered runner takes its remote and its `ssh-keyscan`
+from it, so a mismatch fails the first lease.
 
 `render.sh` requires `envsubst`, provided by `gettext-base` on Debian and Ubuntu
 or `gettext` on other distributions. Inspect the rendered file before using it.
@@ -50,7 +56,8 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `FORGE_HOST` | required | Forge DNS name; port 2222 is used for SSH |
+| `FORGE_HOST` | required | Forge DNS name; `SSH_PORT` decides what SSH means |
+| `SSH_PORT` | `2222` | `22` reaches the instance through its sshd, with no port in the remote |
 | `VOLE_PACKAGE_URL` | required | Debian package for the runner's architecture |
 | `RUNNER_HOSTNAME` | `vole-runner` | Machine host name |
 | `RUNNER_RUNTIME` | `podman` | OCI runtime |
@@ -85,14 +92,21 @@ sudo -u ci-runner ssh-keygen -q -t ed25519 -N '' \
 ```
 
 Pin the forge's host key. Confirm the fingerprint through a trusted channel
-before relying on it:
+before relying on it. Without the front door Vole's own listener answers on 2222;
+with it, sshd answers on 22 and the entry is a plain host name:
 
 ```sh
 ssh-keyscan -p 2222 forge.example.com \
   | sudo tee /etc/vole/runner_known_hosts
 ```
 
-Write `/etc/vole/runner.env`:
+```sh
+ssh-keyscan forge.example.com \
+  | sudo tee /etc/vole/runner_known_hosts
+```
+
+Write `/etc/vole/runner.env`. Drop the port from `--remote` on a front-door
+instance:
 
 ```sh
 sudo tee /etc/vole/runner.env >/dev/null <<'EOF'

@@ -30,9 +30,15 @@ HOSTNAME=forge.example.com \
 ADMIN_ACCOUNT=admin \
 ADMIN_EMAIL=you@example.com \
 ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
+SSH_PORT=22 \
 VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh > user-data.yaml
 ```
+
+`SSH_PORT=22` puts the system sshd in front of Vole, which is what makes every
+clone URL portless. Omit it to use Vole's own listener on 2222 instead; the rest
+of this page works either way, and
+[Put sshd in front of Vole](#put-sshd-in-front-of-vole) says what changes.
 
 Inspect `user-data.yaml` before giving it to a provider. It contains the public
 SSH key, package URL, and complete first-boot configuration.
@@ -46,6 +52,7 @@ SSH key, package URL, and complete first-boot configuration.
 | `ADMIN_EMAIL` | empty | Contact address for the certificate authority |
 | `INSTANCE_NAME` | `Vole` | Display name for this forge |
 | `TLS_MODE` | `acme` | `acme` manages certificates; `proxy` serves loopback HTTP for your TLS proxy |
+| `SSH_PORT` | `2222` | `22` lets the system sshd authenticate and drops the port from clone URLs; anything else is Vole's own listener |
 
 For `TLS_MODE=proxy`, configure the proxy and client-IP header as described in
 [Running behind a proxy](../configuration.md#running-behind-a-proxy).
@@ -73,11 +80,15 @@ user data.
 
 | Direction | TCP port | Allowed source | Purpose |
 |---|---:|---|---|
-| Inbound | 22 | Your administrators | Shell access |
-| Inbound | 2222 | People who push | Vole Git over SSH |
+| Inbound | 22 | Your administrators | Shell access, and Git over SSH when sshd is the front door |
+| Inbound | 2222 | People who push | Vole Git over SSH when Vole's own listener serves it |
 | Inbound | 80 | Anywhere | ACME challenge and HTTPS redirect |
 | Inbound | 443 | Anywhere | Forge over HTTPS |
 | Outbound | any | Package and certificate providers | Installation and renewal |
+
+With `SSH_PORT=22` there is no inbound 2222 to open: sshd already answers on 22,
+and Vole is reached only through it and over the local socket. Keep 2222 closed
+unless you also run the built-in listener.
 
 Use the provider firewall or AWS security group. Hetzner and DigitalOcean servers
 can be open until a firewall is attached; AWS instances normally require inbound
@@ -103,6 +114,10 @@ From your computer, issue the admin's one-time passkey enrollment link:
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 account invite admin
 ```
+
+With `SSH_PORT=22` the remote is `ssh://git@forge.example.com` — no port. The
+examples below keep `:2222` for the built-in listener; drop it for the front
+door.
 
 Open the link in a private browser window and register a passkey. Then create and
 clone a repository:
@@ -162,6 +177,132 @@ For a proxy setup, leave `https_addr` empty, use
 `http_addr = "127.0.0.1:8080"`, and follow
 [Running behind a proxy](../configuration.md#running-behind-a-proxy).
 
+## Put sshd in front of Vole
+
+Vole's own SSH listener answers on 2222 so it does not fight sshd, and every clone
+URL then carries `:2222`. The other arrangement is to let the system sshd do the
+authentication and keep Vole behind it:
+
+```
+client --ssh:22--> system sshd
+                     | AuthorizedKeysCommand -> vole ssh-authorized-keys
+                     | forced command        -> vole ssh-exec --session <token>
+                     v
+              vole ssh-exec (the git account; no data access)
+                     | one framed request over a local socket
+                     v
+              vole serve (the only writer)
+```
+
+A key is still a Vole account; sshd asks `vole ssh-authorized-keys` whether it is,
+and the forced command it runs hands the session to the running service over
+`/run/vole/ssh.sock`. Because sshd owns 22, `ssh_addr = "0.0.0.0:22"` puts no port
+in any URL, and `git clone ssh://git@forge.example.com/demo.git` works.
+
+Nothing else about the instance moves: `vole serve` is still the only writer, and
+Vole's own listener stays the default for development.
+
+### A fresh cloud-init instance
+
+`SSH_PORT=22` renders the front-door configuration, adds `ssh_listen = "socket"`,
+and appends the sshd include on first boot:
+
+```sh
+SSH_PORT=22 ./render.sh > user-data.yaml
+```
+
+### An existing instance
+
+The package creates the `git` account and ships the drop-in at
+`/usr/share/vole/sshd/vole.conf`; it does not install it, and it never edits
+`/etc/ssh`. Four steps, in this order:
+
+1. Read the drop-in. It names the `git` account the package created. If you set
+   `ssh_user` to something else, change its `Match User` line to that account and
+   give the account `/usr/lib/vole/ssh-shell` as its shell.
+
+2. Append one line at the **end** of `/etc/ssh/sshd_config`:
+
+   ```
+   Include /usr/share/vole/sshd/vole.conf
+   ```
+
+   It must be last. A `Match` block applies to everything after it, so an include
+   placed above other settings would silently scope them to the `git` account.
+
+   ```sh
+   echo 'Include /usr/share/vole/sshd/vole.conf' | sudo tee -a /etc/ssh/sshd_config
+   sudo sshd -t && sudo systemctl reload sshd
+   ```
+
+3. Set the three settings in `/etc/vole/vole.toml`:
+
+   ```toml
+   ssh_listen = "socket"
+   ssh_addr = "0.0.0.0:22"
+   ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
+   ```
+
+   `ssh_addr` is now only what generated clone URLs say; Vole binds no TCP port
+   of its own. `ssh_socket` defaults to `/run/vole/ssh.sock`, which is the path
+   the package creates for it.
+
+4. Restart Vole:
+
+   ```sh
+   sudo systemctl restart vole
+   ```
+
+Then check the three answers that matter:
+
+```sh
+ssh git@forge.example.com          # refused: this account runs no shell
+vole whoami --remote ssh://git@forge.example.com
+git clone ssh://git@forge.example.com/demo.git
+```
+
+`vole whoami` returning your account name means sshd resolved your key to it and
+the forced command reached the service.
+
+Every remote command takes the same portless URL, because they all use the same
+SSH endpoint:
+
+```sh
+vole admin --remote ssh://forge.example.com account invite admin
+vole secret list demo --remote ssh://forge.example.com
+vole change show 42 --remote ssh://forge.example.com
+vole run list --remote ssh://forge.example.com
+vole runner --remote ssh://forge.example.com
+```
+
+A `:2222` in an example elsewhere on this site belongs to Vole's own listener;
+drop it for an instance whose sshd is the front door.
+
+### Migrate an existing instance
+
+- Nothing changes until you opt in. An instance that keeps `ssh_listen = "tcp"`
+  behaves exactly as before, on 2222.
+- Clients need a new `known_hosts` entry for the host on 22. The old
+  `[host]:2222` entry becomes unused and does no harm:
+  `ssh-keyscan forge.example.com >> ~/.ssh/known_hosts`.
+- Remotes drop the port:
+  `git remote set-url origin ssh://git@forge.example.com/demo.git`. A remote
+  still naming `:2222` keeps working only while the built-in listener is up, so
+  change the remotes before you switch.
+- Runners: replace `--remote ssh://git@host:2222` with
+  `--remote ssh://git@host`, and re-pin `runner_known_hosts` with `ssh-keyscan
+  host` (no `-p`). The packaged runner template renders both shapes with
+  `SSH_PORT`. A runner that keeps `:2222` fails its first lease with a
+  connection error, not an authentication error.
+- CI jobs that act as a bot change nothing: the host key they verify comes from
+  the lease, and in this mode that is sshd's key.
+- Backups change: `/etc/ssh/ssh_host_ed25519_key` is now part of what must
+  survive a restore, and `data/ssh_host_ed25519_key` is only used by direct mode.
+
+To go back, reverse the four steps: set `ssh_listen = "tcp"` and `ssh_addr` to the
+built-in listener's address, remove the `Include` line, `sshd -t`, reload sshd,
+restart Vole, and put `:2222` back in the remotes and runner arguments.
+
 ## Troubleshoot
 
 | Symptom | Check |
@@ -169,8 +310,11 @@ For a proxy setup, leave `https_addr` empty, use
 | Every connection times out | Public address, provider firewall, and security-group rules |
 | Certificate warning or failure | `dig +short forge.example.com`, ports 80 and 443, and `journalctl -u vole` for ACME errors |
 | First boot did not configure Vole | `/var/log/vole-first-boot.log`, package URL, and package architecture |
-| Git cannot connect on 2222 | Inbound port 2222 and the SSH service listener |
-| Push is refused | `vole whoami --remote ssh://git@forge.example.com:2222` and the public key rendered into user data |
+| Git cannot connect on 2222 | Inbound port 2222 and `ssh_listen`; with the front door there is no 2222 |
+| `ssh git@forge.example.com` says "this account runs no shell" | Correct: the front-door account runs only the forced command |
+| Push is refused with `Permission denied (publickey)` | `journalctl -u sshd` for `AuthorizedKeysCommand` errors, `vole whoami`, and the key rendered into user data |
+| Push fails but fetch works | The remote still names `:2222` while the built-in listener is off |
+| A clone verifies the wrong host key | A stale `[host]:2222` entry in `known_hosts`; the front door's entry is plain `host` |
 
 Editing user data after creation does not rerun cloud-init. Change
 `/etc/vole/vole.toml` and restart Vole for configuration updates:

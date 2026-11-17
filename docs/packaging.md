@@ -84,6 +84,11 @@ Follow [Back up an instance](operations.md#back-up-an-instance), including
 
 Install with `dpkg -i`, `apt install ./<package>`, or `dnf install ./<package>`.
 
+Upgrading also creates the `git` account and `/run/vole` the first time this
+version is installed, whether or not you intend to use the front door. An existing
+`git` account is left alone; the install says so, and `ssh_user` is how you point
+Vole at an account of your own.
+
 ### 3. Rename a pre-channel account database
 
 If `data/` still holds `users.db`, this version reads `instance.db` and will

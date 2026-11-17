@@ -55,6 +55,9 @@ SAMPLE = {
     # sshd front door, and then the derived values are empty so nothing names a
     # port. check_front_door_flavour renders both.
     "ssh_port": "2222",
+    "ssh_listen": "tcp",
+    "ssh_public_host_key_file": "",
+    "ssh_front_door": "false",
     "ssh_url_port": ":2222",
     "ssh_scan_args": "-p 2222",
 }
@@ -303,7 +306,14 @@ def check_front_door_flavour(lists):
     lease, and a clone URL with the wrong port fails at the first push.
     """
     bad = 0
-    overrides = {"ssh_port": "22", "ssh_url_port": "", "ssh_scan_args": ""}
+    overrides = {
+        "ssh_port": "22",
+        "ssh_listen": "socket",
+        "ssh_public_host_key_file": "/etc/ssh/ssh_host_ed25519_key.pub",
+        "ssh_front_door": "true",
+        "ssh_url_port": "",
+        "ssh_scan_args": "",
+    }
     where = "deploy/cloud-init (SSH_PORT=22)"
     for template, names in lists.items():
         rendered = render(template, names, overrides)
@@ -320,9 +330,25 @@ def check_front_door_flavour(lists):
     if "vole.yaml" in lists:
         vole = render("vole.yaml", lists["vole.yaml"], overrides)
         if 'ssh_addr = "0.0.0.0:22"' not in vole:
-            bad |= fail("the forge does not answer on sshd's port with SSH_PORT=22", where)
+            bad |= fail("the forge does not name sshd's port with SSH_PORT=22", where)
+        # The port alone is not the front door: without these two, Vole would try
+        # to bind 22 itself and lose to sshd on first boot.
+        for needed in ('ssh_listen = "socket"',
+                       'ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"',
+                       "SSH_FRONT_DOOR='true'",
+                       "Include /usr/share/vole/sshd/vole.conf"):
+            if needed not in vole:
+                bad |= fail(f"SSH_PORT=22 renders no {needed!r}", where)
         if f"ssh://git@{SAMPLE['hostname']}/" not in vole:
             bad |= fail("the clone URL still carries a port with SSH_PORT=22", where)
+
+        # And the other direction: the default render must not touch sshd.
+        direct = render("vole.yaml", lists["vole.yaml"])
+        if "Include /usr/share/vole/sshd/vole.conf" not in direct:
+            bad |= fail("the default render does not mention the drop-in at all",
+                        "deploy/cloud-init/vole.yaml")
+        if "SSH_FRONT_DOOR='false'" not in direct:
+            bad |= fail("the default render does not guard the sshd change", "deploy/cloud-init/vole.yaml")
     return bad
 
 

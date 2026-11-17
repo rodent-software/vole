@@ -23,6 +23,14 @@ and access rules, approval files, locks and CI records are keyed by it.
 - an **SSH key** for Git over SSH, administration, and CI;
 - a **passkey** for browser sessions.
 
+The SSH endpoint may be Vole's own listener or the system sshd in front of it, and
+the key resolves to an account the same way in both. With sshd in front, sshd keeps
+the host key and runs a short forced command as an account that cannot read
+`/var/lib/vole`; that command hands the session to `vole serve` over a local
+socket, so the process that authenticates and the process that writes stay
+separate, and the writer is still one. See
+[Deploy a server](docs/deploy/index.md#put-sshd-in-front-of-vole).
+
 There is no password database. The browser performs a WebAuthn ceremony, Vole
 stores only the credential's public half, and the resulting session is an opaque
 token whose hash alone is in `instance.db`.
@@ -134,6 +142,7 @@ and the clone URL share a name.
 |---|---|
 | Use the Git command-line tool | Full push behavior and hooks without reimplementing Git |
 | SSH for Git writes, passkeys for the browser | Each transport gets the credential it can actually use, and both resolve to one account |
+| One SSH endpoint per instance | Vole's listener or the system sshd in front of it — one setting — and either way `vole serve` is the only writer |
 | Check everything before accepting a change | The push boundary and the narrow web writers share the same metadata validation |
 | Store metadata in Git, rules in SQLite | Repository content travels with clones; local settings stay local. Release channels are the deliberate server-side exception: they are consumed from the public URL, so they live in `data/instance.db` rather than a clone. |
 | Passkeys, not passwords | No shared secret to phish, reset, or store; recovery is an instance-admin-issued enrollment link |

@@ -51,7 +51,10 @@ listeners on loopback until you have chosen how to expose the service.
   also where generated clone URLs point.
 - `"socket"` puts the system sshd in front: it authenticates the key and runs a
   forced command that reaches `vole serve` over `ssh_socket`, and this process
-  binds no TCP port. `ssh_addr` then only names the host and port clone URLs
+  binds no TCP port. The package ships the sshd drop-in at
+  `/usr/share/vole/sshd/vole.conf` and does not install it;
+  [Put sshd in front of Vole](deploy/index.md#put-sshd-in-front-of-vole) has the
+  four steps. `ssh_addr` then only names the host and port clone URLs
   carry (sshd on 22 makes the port disappear), `ssh_user` names the account sshd
   runs, and `ssh_public_host_key_file` is sshd's public key, which a CI job
   verifies instead of Vole's own.
@@ -59,8 +62,10 @@ listeners on loopback until you have chosen how to expose the service.
   anonymous clone over HTTP keep working.
 
 The `socket` mode expects sshd to run `vole ssh-authorized-keys` for a dedicated
-`git` account whose shell is `vole ssh-shell`. That sshd configuration is the
-operator's, not the package's, and it is not installed for you.
+`git` account whose shell is `vole ssh-shell`. The package creates that account
+and ships the sshd configuration; it does not install it, because editing
+somebody's sshd is their decision. If the machine already has a `git` account, the
+package leaves it alone and you set `ssh_user` to an account you create.
 
 ## Public URL
 

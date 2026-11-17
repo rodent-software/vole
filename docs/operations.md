@@ -11,8 +11,10 @@ Before exposing an instance, verify these controls:
 - **Set the canonical origin.** Use an HTTPS `public_url` and either Vole's ACME
   listener or a TLS proxy that preserves `Host`. See
   [Configuration](configuration.md#public-url).
-- **Separate the write transport.** Firewall SSH on port 2222 to people who need
-  it. Keep shell SSH and Vole Git SSH as distinct services.
+- **Separate the write transport.** Firewall Vole's SSH port to the people who
+  push, and put the system sshd in front rather than exposing a second listener:
+  with the [front door](deploy/index.md#put-sshd-in-front-of-vole) there is one
+  SSH endpoint on 22, and `vole serve` binds no TCP port of its own.
 - **Remove development shortcuts.** Leave `dev_only`, `dev_login`, and
   `open_registration` disabled unless their policies are intentional.
 - **Set quotas on shared instances.** Repository ref, metadata, object, and LFS
@@ -82,6 +84,16 @@ cp data/ssh_host_ed25519_key backup/
 cp data/audit.log backup/
 ```
 
+`data/ssh_host_ed25519_key` is the host key of Vole's own SSH listener. An
+instance running the [sshd front door](deploy/index.md#put-sshd-in-front-of-vole)
+presents sshd's key instead, so also copy the private half of that:
+
+```sh
+sudo install -m 0600 /etc/ssh/ssh_host_ed25519_key backup/ssh_host_ed25519_key.sshd
+```
+
+A restore that omits it hands every CI job a key that cannot verify the host.
+
 `data/index.db` is derived and does not need a backup: `vole admin index rebuild`
 recreates it from the repositories. Every other database was copied by
 `vole admin db backup`.
@@ -134,6 +146,7 @@ data/repos/
 data/lfs/
 data/logs/
 data/ssh_host_ed25519_key
+ssh_host_ed25519_key.sshd   # copied from /etc/ssh, front-door instances only
 data/audit.log
 data/acme/                 # when automatic HTTPS is enabled
 ```
@@ -289,7 +302,9 @@ accounts, secrets, logs, or artifacts.
 
 ## Security notes
 
-- Restrict the SSH host key and `secrets.key` to the Vole user. Vole creates
+- Restrict the SSH host key and `secrets.key` to the Vole user. With the sshd
+  front door the host key is sshd's, and `/etc/ssh/ssh_host_ed25519_key` belongs
+  to root. Vole creates
   private state with restrictive modes and tightens unsafe world access at
   startup; startup fails if it cannot protect a required secret.
 - Encryption at rest protects a copied secrets database without its key. It does

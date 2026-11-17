@@ -18,6 +18,10 @@ vole runner --remote ssh://git@host:2222 --label linux --label arm64
 vole runner --remote ssh://git@host:2222 --repos demo --repos docs
 ```
 
+These examples use Vole's own SSH listener on 2222. On an instance with the
+[sshd front door](deploy/index.md#put-sshd-in-front-of-vole) the remote has no
+port — `--remote ssh://git@host` — and nothing else about these commands changes.
+
 `--label` advertises machine labels; a job must find every label in its
 `runs-on`. `--repos` narrows the repositories the account may already serve and
 cannot grant access. `--dir` selects checkout and cache storage, and `--once`
@@ -65,6 +69,19 @@ changed host keys. Pin the host out of band before starting it:
 ssh-keyscan -p 2222 host >> ~/.ssh/known_hosts
 vole runner --remote ssh://git@host:2222 --known-hosts ~/.ssh/known_hosts
 ```
+
+When sshd is the front door the port is sshd's, and neither the scan nor the
+remote names one:
+
+```sh
+ssh-keyscan host >> ~/.ssh/known_hosts
+vole runner --remote ssh://git@host --known-hosts ~/.ssh/known_hosts
+```
+
+The entry for that is a plain `host`; the `[host]:2222` form belongs to Vole's own
+listener and is unused in front-door mode. Pin the form the instance actually
+answers on: a runner that scanned the wrong one refuses to connect rather than
+trusting it.
 
 `--known-hosts` selects another file. `--insecure-host-key` accepts any host and
 is only for throwaway tests. `VOLE_KNOWN_HOSTS` and `VOLE_INSECURE_HOST_KEY`
