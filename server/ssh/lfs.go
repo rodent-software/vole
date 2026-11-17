@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
 )
@@ -16,9 +14,9 @@ import (
 // the same read rule the web and clone use — but resolved against the account
 // that owns the key, so a private repository's members can pull objects over
 // SSH while anonymous readers cannot.
-func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user string) {
+func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 	refuse := func(format string, args ...any) {
-		req.Reply(true, nil)
+		ch.Accept()
 		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
 		ch.CloseWrite()
 		ch.Close()
@@ -62,7 +60,7 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user 
 		return
 	}
 
-	if err := req.Reply(true, nil); err != nil {
+	if err := ch.Accept(); err != nil {
 		return
 	}
 	start := time.Now()
@@ -91,7 +89,7 @@ func (s *Server) serveLFS(ch xssh.Channel, req *xssh.Request, pathArg, op, user 
 	}
 	s.cfg.Log.Info("ssh lfs", "user", user, "op", op, "repo", name,
 		"exit", code, "duration", time.Since(start).String())
-	exit(ch, code)
+	ch.Exit(code)
 }
 
 // lfsObjectSize is a small helper for messages and tests.

@@ -3,8 +3,6 @@ package ssh
 import (
 	"fmt"
 	"strings"
-
-	xssh "golang.org/x/crypto/ssh"
 )
 
 // serveWorkflowDispatch queues one manual run.
@@ -14,7 +12,7 @@ import (
 // The ref "-" means the repository's default branch. The dispatcher on the
 // instance resolves the workflow, validates the inputs and re-checks the caller's
 // permission, so this function is only the wire.
-func (s *Server) serveWorkflowDispatch(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveWorkflowDispatch(ch Session, argv []string, user string) int {
 	if len(argv) < 4 {
 		fmt.Fprint(ch, "vole: usage: vole-workflow-dispatch <repository> <workflow> <ref|-> [name=value]...\n")
 		return 129

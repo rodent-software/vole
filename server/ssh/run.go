@@ -27,8 +27,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
@@ -100,7 +98,7 @@ func (s *Server) runIn(out io.Writer, name, runID string) (*runs.Run, bool) {
 // questions in the same order, so a name that is refused for one is refused for the
 // other with the same words: the account, the repository, the maintainer capability,
 // and then the run.
-func (s *Server) openRunFor(ch xssh.Channel, argv []string, user, usage string) (*runs.Run, string, bool) {
+func (s *Server) openRunFor(ch Session, argv []string, user, usage string) (*runs.Run, string, bool) {
 	name, a, ok := s.openRunScope(ch, argv, user, usage)
 	if !ok {
 		return nil, "", false
@@ -134,7 +132,7 @@ func (s *Server) openRunForRead(out io.Writer, argv []string, user, usage string
 
 // serveRunList answers the runs page as lines. The fields are tab-separated and fixed
 // in order because the client formats them; they are the run page's own columns.
-func (s *Server) serveRunList(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveRunList(ch Session, argv []string, user string) int {
 	if len(argv) != 6 {
 		fmt.Fprint(ch, "vole: usage: vole-run-list <repository> <status|-> <branch|-> <sha|-> <limit>\n")
 		return 129
@@ -205,7 +203,7 @@ func (s *Server) serveRunList(ch xssh.Channel, argv []string, user string) int {
 // serveRunShow answers one run the way the run page does: what it ran, how it ended,
 // the steps that ran, the attempts that have a log, and whether the result counts as
 // a check. It is the page a failure is diagnosed on, in text.
-func (s *Server) serveRunShow(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	run, name, acl, ok := s.openRunForRead(ch, argv, user, "vole-run-show <repository> <run-id>")
 	if !ok {
 		return 129
@@ -322,7 +320,7 @@ func (s *Server) serveRunShow(ch xssh.Channel, argv []string, user string) int {
 // bytes the runner wrote. The output is the data, so every refusal goes to the
 // session's stderr; a caller that redirects stdout gets a log or an empty file, never
 // an error message at the top of it.
-func (s *Server) serveRunLog(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveRunLog(ch Session, argv []string, user string) int {
 	out := ch.Stderr()
 	if len(argv) != 5 {
 		fmt.Fprint(out, "vole: usage: vole-run-log <repository> <run-id> <attempt|0> <step|0>\n")
@@ -433,7 +431,7 @@ func (s *Server) serveRunLog(ch xssh.Channel, argv []string, user string) int {
 	return 0
 }
 
-func (s *Server) serveRunCancel(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveRunCancel(ch Session, argv []string, user string) int {
 	run, name, ok := s.openRunFor(ch, argv, user, "vole-run-cancel <repository> <run-id>")
 	if !ok {
 		return 129
@@ -473,7 +471,7 @@ func (s *Server) serveRunCancel(ch xssh.Channel, argv []string, user string) int
 	}
 }
 
-func (s *Server) serveRunRerun(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveRunRerun(ch Session, argv []string, user string) int {
 	run, name, ok := s.openRunFor(ch, argv, user, "vole-run-rerun <repository> <run-id>")
 	if !ok {
 		return 129

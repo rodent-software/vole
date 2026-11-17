@@ -23,8 +23,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/secret"
 )
@@ -34,7 +32,7 @@ import (
 // larger body is refused before it reaches the store.
 const maxSecretInput = secret.MaxEntryBytes + 64
 
-func (s *Server) serveSecret(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveSecret(ch Session, argv []string, user string) int {
 	if len(argv) < 3 {
 		fmt.Fprint(ch, "vole: usage: vole-secret list <repository>\n"+
 			"vole:        vole-secret get|set|rm <repository> <name>\n")

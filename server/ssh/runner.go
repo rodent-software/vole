@@ -7,7 +7,6 @@ import (
 	"io"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/core/lfs"
@@ -264,7 +263,7 @@ type runnerReply struct {
 }
 
 // serveRunner answers one runner session until it disconnects.
-func (s *Server) serveRunner(ch xssh.Channel, user string) {
+func (s *Server) serveRunner(ch Session, user string) {
 	defer ch.Close()
 	cfg := s.cfg
 	if cfg.Runs == nil {

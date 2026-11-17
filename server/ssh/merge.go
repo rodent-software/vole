@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/internal/format"
@@ -25,7 +23,7 @@ import (
 
 // serveChangeMerge runs one landing for the caller. Every refusal is written to the
 // channel with a "vole:" prefix, which is what the client turns into the error.
-func (s *Server) serveChangeMerge(ch xssh.Channel, argv []string, user, remote string) int {
+func (s *Server) serveChangeMerge(ch Session, argv []string, user, remote string) int {
 	if len(argv) != 3 {
 		fmt.Fprint(ch, "vole: usage: vole-change-merge <repository> <request-id>\n")
 		return 129

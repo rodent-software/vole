@@ -18,8 +18,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
@@ -36,7 +34,7 @@ type channelLine struct {
 	Dangling      bool      `json:"dangling"`
 }
 
-func (s *Server) serveChannel(ch xssh.Channel, argv []string, user string) int {
+func (s *Server) serveChannel(ch Session, argv []string, user string) int {
 	if s.cfg.Channels == nil {
 		fmt.Fprint(ch, "vole: this instance has no channel store\n")
 		return 1

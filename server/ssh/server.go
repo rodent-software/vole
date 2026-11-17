@@ -452,12 +452,15 @@ func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user,
 		case "exec":
 			var payload struct{ Command string }
 			xssh.Unmarshal(req.Payload, &payload)
-			s.exec(ch, req, payload.Command, user, fp, remote)
+			s.exec(&sshSession{ch: ch, req: req}, payload.Command, user, fp, remote)
 			return
 		case "shell", "pty-req", "subsystem":
+			// The request was refused, so there is no exec request to accept; the
+			// exit status is what turns a client's attempt at a shell into a
+			// failure instead of a hang.
 			req.Reply(false, nil)
 			fmt.Fprintf(ch, "vole: interactive shells are not available; push and fetch with git\n")
-			exit(ch, 1)
+			(&sshSession{ch: ch}).Exit(1)
 			return
 		case "env":
 			// Accepting client env would let a session rewrite VOLE_ACTOR.
@@ -468,15 +471,15 @@ func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user,
 	}
 }
 
-func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, remote string) {
+func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// A refusal is still answered on the channel rather than at the request
 	// layer: replying false makes the client print "exec request failed on
 	// channel 0" and the reason is lost. Nothing is ever executed on these
 	// paths — the message is the whole response.
 	refuse := func(format string, args ...any) {
-		req.Reply(true, nil)
+		ch.Accept()
 		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
-		exit(ch, 1)
+		ch.Exit(1)
 	}
 
 	// The exec line is the only client-supplied payload on this path. Refuse an
@@ -511,9 +514,9 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	// than introducing a token, and it is a stream: the runner leases jobs and
 	// reports results over this channel.
 	if len(argv) == 1 && argv[0] == "vole-runner" {
-		req.Reply(true, nil)
+		ch.Accept()
 		s.serveRunner(ch, user)
-		exit(ch, 0)
+		ch.Exit(0)
 		return
 	}
 	// `vole change merge` lands a change request. It moves a branch, so the rules
@@ -527,8 +530,8 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 			return
 		}
 		defer release()
-		req.Reply(true, nil)
-		exit(ch, s.serveChangeMerge(ch, argv, user, remote))
+		ch.Accept()
+		ch.Exit(s.serveChangeMerge(ch, argv, user, remote))
 		return
 	}
 	// `vole change show` asks the instance about the combined result; the clone has
@@ -541,77 +544,77 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 			return
 		}
 		defer release()
-		req.Reply(true, nil)
-		exit(ch, s.serveChangeStatus(ch, argv, user, remote))
+		ch.Accept()
+		ch.Exit(s.serveChangeStatus(ch, argv, user, remote))
 		return
 	}
 	// Reading the queue is the CLI counterpart of the runs page and a run's log.
 	// The verbs check the repository's read capability and scope a run id to the
 	// repository that owns it, exactly as the pages do.
 	if len(argv) >= 1 && argv[0] == "vole-run-list" {
-		req.Reply(true, nil)
-		exit(ch, s.serveRunList(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveRunList(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-show" {
-		req.Reply(true, nil)
-		exit(ch, s.serveRunShow(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveRunShow(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-log" {
-		req.Reply(true, nil)
-		exit(ch, s.serveRunLog(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveRunLog(ch, argv, user))
 		return
 	}
 	// Canceling and rerunning a run are writes to the repository's CI queue, not to a
 	// ref. The verbs are the CLI counterparts of the buttons on the run page, and the
 	// handlers ask the same maintainer capability before they touch the queue.
 	if len(argv) >= 1 && argv[0] == "vole-run-cancel" {
-		req.Reply(true, nil)
-		exit(ch, s.serveRunCancel(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveRunCancel(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-rerun" {
-		req.Reply(true, nil)
-		exit(ch, s.serveRunRerun(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveRunRerun(ch, argv, user))
 		return
 	}
 	// A manual workflow run is a write to the repository's CI queue, not to a ref.
 	// The verb is the CLI counterpart of the browser's Run workflow form; the
 	// dispatcher re-checks the maintainer capability before it queues anything.
 	if len(argv) >= 1 && argv[0] == "vole-workflow-dispatch" {
-		req.Reply(true, nil)
-		exit(ch, s.serveWorkflowDispatch(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveWorkflowDispatch(ch, argv, user))
 		return
 	}
 	// Repository secrets are a server-side store, so the CLI asks the instance for
 	// them over the same key it pushes with: reading, writing and deleting are all
 	// maintainer capabilities, re-checked here rather than trusted from the client.
 	if len(argv) >= 1 && argv[0] == "vole-secret" {
-		req.Reply(true, nil)
-		exit(ch, s.serveSecret(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveSecret(ch, argv, user))
 		return
 	}
 	// Release channels are server-side state, so the CLI asks the instance for
 	// them over the same key it pushes with. The verbs re-check the repository
 	// role and record the move in the audit log.
 	if len(argv) >= 1 && argv[0] == "vole-channel" {
-		req.Reply(true, nil)
-		exit(ch, s.serveChannel(ch, argv, user))
+		ch.Accept()
+		ch.Exit(s.serveChannel(ch, argv, user))
 		return
 	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
-		req.Reply(true, nil)
-		exit(ch, s.serveAdmin(ch, argv[1:], user, remote))
+		ch.Accept()
+		ch.Exit(s.serveAdmin(ch, argv[1:], user, remote))
 		return
 	}
 	// git-lfs speaks its own protocol over an SSH remote: the client runs
 	// `git-lfs-transfer <repo> upload|download` on the same connection family as
 	// the push. No token changes hands; the key is the identity.
 	if len(argv) == 3 && argv[0] == "git-lfs-transfer" {
-		s.serveLFS(ch, req, argv[1], argv[2], user)
+		s.serveLFS(ch, argv[1], argv[2], user)
 		return
 	}
 	// The client cannot see the server's database, so the roster is served
@@ -620,12 +623,12 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	// against the active roster, and it is the whole surface — nothing here is
 	// writable.
 	if len(argv) == 1 && argv[0] == "vole-roster" {
-		req.Reply(true, nil)
+		ch.Accept()
 		for _, name := range s.cfg.Identity.Roster() {
 			fmt.Fprintln(ch, name)
 		}
 		s.cfg.Log.Info("ssh roster", "user", user, "accounts", s.cfg.Identity.Snapshot().Count)
-		exit(ch, 0)
+		ch.Exit(0)
 		return
 	}
 	// `vole whoami` asks the instance which account the presented key is. That
@@ -650,8 +653,8 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 			}
 			repoArg = argv[1]
 		}
-		req.Reply(true, nil)
-		exit(ch, s.serveWhoAmI(ch, user, repoArg))
+		ch.Accept()
+		ch.Exit(s.serveWhoAmI(ch, user, repoArg))
 		return
 	}
 	if len(argv) != 2 {
@@ -712,7 +715,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	}
 	defer release()
 
-	if err := req.Reply(true, nil); err != nil {
+	if err := ch.Accept(); err != nil {
 		return
 	}
 
@@ -753,7 +756,7 @@ func (s *Server) exec(ch xssh.Channel, req *xssh.Request, command, user, fp, rem
 	}
 	s.cfg.Log.Info("ssh git", "user", user, "verb", strings.TrimPrefix(verb, "git-"),
 		"repo", name, "exit", code, "duration", time.Since(start).String())
-	exit(ch, code)
+	ch.Exit(code)
 }
 
 // repoName turns a git SSH path argument into a repo name. git sends either
@@ -825,10 +828,6 @@ func splitCommand(s string) ([]string, error) {
 		out = append(out, cur.String())
 	}
 	return out, nil
-}
-
-func exit(ch xssh.Channel, code int) {
-	ch.SendRequest("exit-status", false, xssh.Marshal(struct{ Status uint32 }{uint32(code)}))
 }
 
 func loadOrCreateHostKey(path string, log *slog.Logger) (xssh.Signer, error) {

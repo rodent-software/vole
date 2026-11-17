@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/landing"
@@ -21,7 +19,7 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-func (s *Server) serveChangeStatus(ch xssh.Channel, argv []string, user, remote string) int {
+func (s *Server) serveChangeStatus(ch Session, argv []string, user, remote string) int {
 	if len(argv) != 3 {
 		fmt.Fprint(ch, "vole: usage: vole-change-status <repository> <request-id>\n")
 		return 129

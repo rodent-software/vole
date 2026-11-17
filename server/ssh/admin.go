@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	xssh "golang.org/x/crypto/ssh"
-
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
@@ -41,7 +39,7 @@ func (e *adminUsageError) Error() string { return e.msg }
 type adminRender func(stdout, stderr io.Writer)
 
 // serveAdmin runs one `vole-admin` command and returns the process exit code.
-func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, remote string) int {
+func (s *Server) serveAdmin(ch Session, argv []string, user, remote string) int {
 	jsonOut, args, err := splitAdminJSON(argv)
 	if err != nil {
 		return s.adminError(ch, jsonOut, "usage", err, user, remote)
@@ -80,7 +78,7 @@ func (s *Server) serveAdmin(ch xssh.Channel, argv []string, user, remote string)
 
 // adminUnavailable answers a command that was not run because it could not be
 // recorded. It does not try to record the refusal: that is the thing that failed.
-func (s *Server) adminUnavailable(ch xssh.Channel, jsonOut bool, err error) int {
+func (s *Server) adminUnavailable(ch Session, jsonOut bool, err error) int {
 	if jsonOut {
 		_ = json.NewEncoder(ch).Encode(adminResponse{OK: false, Error: &adminError{
 			Code: "audit_unavailable", Message: "the audit log could not be written: " + err.Error()}})
@@ -91,7 +89,7 @@ func (s *Server) adminUnavailable(ch xssh.Channel, jsonOut bool, err error) int 
 	return 1
 }
 
-func (s *Server) adminError(ch xssh.Channel, jsonOut bool, code string, err error, user, remote string) int {
+func (s *Server) adminError(ch Session, jsonOut bool, code string, err error, user, remote string) int {
 	exitCode := 1
 	if _, ok := err.(*adminUsageError); ok {
 		exitCode = 129
