@@ -1,0 +1,12 @@
+#!/bin/sh
+# The login shell of the front door's account.
+#
+# sshd runs a forced command through the account's login shell with -c, so the
+# account needs a shell that execs exactly one thing. ssh_user is an account
+# name, not a command line, so the shell has to be a single path: this wrapper is
+# that path, and all it does is hand over to `vole ssh-shell`, which refuses
+# everything except the forced command `vole ssh-authorized-keys` printed.
+#
+# Nothing here parses $@: the arguments are passed through untouched, and the
+# decision about what may run is made in Go where it is tested.
+exec /usr/bin/vole ssh-shell "$@"

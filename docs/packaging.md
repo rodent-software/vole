@@ -15,6 +15,9 @@ installation, see [Install](install.md).
 | `/etc/vole/runner.env` | Runner arguments, preserved as a conffile |
 | `/etc/containers/registries.conf.d/50-vole-runner.conf` | Short-name registry resolution for rootless Podman |
 | `/etc/containers/containers.conf.d/50-vole-runner.conf` | `cgroupfs` configuration for the system runner unit |
+| `/usr/share/vole/sshd/vole.conf` | sshd drop-in for the front door; shipped, never installed |
+| `/usr/lib/vole/ssh-shell` | Login shell of the `git` account: runs one command, refuses the rest |
+| `/usr/lib/tmpfiles.d/vole.conf` | Creates `/run/vole` as `vole:git` mode `2770` at boot |
 | `/usr/share/doc/vole/` | `LICENSE` and `NOTICE` |
 | `/var/lib/vole/data` | Repositories, databases, objects, logs, secrets, and host key |
 
@@ -23,8 +26,17 @@ Ubuntu, or `sqlite-libs` on Fedora, RHEL, and Rocky. The standalone binary has
 the same runtime requirements; see
 [Install a release binary](install.md#install-a-release-binary).
 
-Installation creates the `vole` service account and initializes the data
-directory. It does not create an instance admin or enable the forge service.
+Installation creates the `vole` service account, creates a `git` account for the
+SSH front door, and initializes the data directory. It does not create an
+instance admin, enable the forge service, or touch `/etc/ssh`: putting sshd in
+front of Vole is a change to your sshd, so the drop-in is shipped and not
+installed. `/usr/share/vole/sshd/vole.conf` opens with the four steps.
+
+The `git` account runs the forced command sshd hands it and has no access to
+`/var/lib/vole`. If the machine already has a `git` account for another forge,
+the package leaves it alone — including its shell — and says so at install time.
+Create your own account for Vole, set `ssh_user` to it, and change the `Match`
+line in your copy of the drop-in to name it.
 Follow [Deploy a server](deploy/index.md) to configure the origin, create the
 first admin, and start Vole. Follow [Set up a runner](deploy/runner.md) to
 configure the separate runner unit.
@@ -40,7 +52,9 @@ sudo -u vole vole admin --config /etc/vole/vole.toml account list
 
 The forge unit drops capabilities, sets `UMask=0027`, provides private temporary
 and device trees, hides other processes, and makes `/var/lib/vole` its only
-writable path. `MemoryDenyWriteExecute=true` is appropriate because the forge
+writable path. The front door adds one exception, `/run/vole`, for the socket
+`sshd`'s forced command connects to; it needs no capability because `sshd` owns
+port 22. `MemoryDenyWriteExecute=true` is appropriate because the forge
 runs no JIT.
 
 To bind HTTP port 80 or HTTPS port 443, add only `CAP_NET_BIND_SERVICE`:

@@ -51,6 +51,12 @@ SAMPLE = {
     "runner_tmpfs": "1G",
     "runner_disk_reserve": "2G",
     "runner_labels": "--label linux --label amd64",
+    # The SSH port the templates render. 2222 is the built-in listener; 22 is the
+    # sshd front door, and then the derived values are empty so nothing names a
+    # port. check_front_door_flavour renders both.
+    "ssh_port": "2222",
+    "ssh_url_port": ":2222",
+    "ssh_scan_args": "-p 2222",
 }
 
 # What each template has to produce. The files are the contract between the
@@ -113,15 +119,17 @@ def placeholder_lists():
     return lists
 
 
-def render(template, names):
-    missing = [n for n in names if n not in SAMPLE]
+def render(template, names, overrides=None):
+    values = dict(SAMPLE)
+    values.update(overrides or {})
+    missing = [n for n in names if n not in values]
     if missing:
         raise SystemExit(f"render.sh names placeholders with no sample value: {missing}")
     path = os.path.join(DEPLOY, "cloud-init", template)
     with open(path, encoding="utf-8") as f:
         text = f.read()
     for name in names:
-        text = text.replace("${" + name + "}", SAMPLE[name])
+        text = text.replace("${" + name + "}", values[name])
     return text
 
 
@@ -208,7 +216,7 @@ def check_runner_template(names):
     args = [line for line in env.splitlines() if line.startswith("VOLE_RUNNER_ARGS=")]
     if len(args) != 1:
         return fail("runner.env must set VOLE_RUNNER_ARGS exactly once", where)
-    if f"--remote ssh://git@{SAMPLE['forge_host']}:2222" not in args[0]:
+    if f"--remote ssh://git@{SAMPLE['forge_host']}{SAMPLE['ssh_url_port']}" not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not point at the instance", where)
     if SAMPLE["runner_labels"] not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
@@ -287,17 +295,118 @@ def check_sh(text, where):
     return 0
 
 
-def check_scripts():
+def check_front_door_flavour(lists):
+    """SSH_PORT=22 is the sshd front door: nothing rendered may name a port.
+
+    A leftover :2222 is the failure this check exists for. It is not a typo a
+    reader catches: a runner pinning a port nobody listens on fails its first
+    lease, and a clone URL with the wrong port fails at the first push.
+    """
     bad = 0
-    for rel in ("cloud-init/render.sh",):
-        path = os.path.join(DEPLOY, rel)
-        if not os.path.exists(path):
-            bad |= fail("missing", f"deploy/{rel}")
+    overrides = {"ssh_port": "22", "ssh_url_port": "", "ssh_scan_args": ""}
+    where = "deploy/cloud-init (SSH_PORT=22)"
+    for template, names in lists.items():
+        rendered = render(template, names, overrides)
+        if ":2222" in rendered or "2222" in rendered:
+            bad |= fail(f"{template} still names 2222 with SSH_PORT=22", where)
+
+    if "runner.yaml" in lists:
+        runner = render("runner.yaml", lists["runner.yaml"], overrides)
+        if f"--remote ssh://git@{SAMPLE['forge_host']} " not in runner:
+            bad |= fail("the runner's remote keeps a port with SSH_PORT=22", where)
+        if 'ssh-keyscan -T 5 "$FORGE_HOST"' not in runner.replace("  ", " "):
+            bad |= fail("the runner still scans a port with SSH_PORT=22", where)
+
+    if "vole.yaml" in lists:
+        vole = render("vole.yaml", lists["vole.yaml"], overrides)
+        if 'ssh_addr = "0.0.0.0:22"' not in vole:
+            bad |= fail("the forge does not answer on sshd's port with SSH_PORT=22", where)
+        if f"ssh://git@{SAMPLE['hostname']}/" not in vole:
+            bad |= fail("the clone URL still carries a port with SSH_PORT=22", where)
+    return bad
+
+
+def check_front_door_package():
+    """The package ships the front door and does not install it.
+
+    Three files have to agree across a package boundary: the account postinstall
+    creates, the shell it is given, and the Match block the drop-in carries. A
+    machine with any two of them is a forge nobody can push to, and the failure
+    shows up as an authentication error in sshd's log rather than as a package
+    problem.
+    """
+    bad = 0
+    where = "packaging/nfpm.yaml"
+    package = read("packaging/nfpm.yaml")
+    for src, dst in (
+        ("packaging/sshd/vole.conf", "/usr/share/vole/sshd/vole.conf"),
+        ("packaging/sshd/ssh-shell", "/usr/lib/vole/ssh-shell"),
+        ("packaging/systemd/vole.tmpfiles", "/usr/lib/tmpfiles.d/vole.conf"),
+    ):
+        if not os.path.exists(os.path.join(ROOT, src)):
+            bad |= fail("missing", src)
             continue
-        if not os.access(path, os.X_OK):
-            bad |= fail("is not executable", f"deploy/{rel}")
+        if f"src: {src}" not in package or f"dst: {dst}" not in package:
+            bad |= fail(f"{src} is not shipped as {dst}", where)
+    if "dst: /etc/ssh" in package:
+        bad |= fail("the package writes into /etc/ssh; enabling sshd is the operator's decision", where)
+
+    post = read("packaging/scripts/postinstall.sh")
+    for needed in ("/usr/lib/vole/ssh-shell", 'install -d -o vole -g "$SSH_ACCOUNT" -m 2770 /run/vole',
+                   "usermod -aG"):
+        if needed not in post:
+            bad |= fail(f"the postinstall never mentions {needed!r}", "packaging/scripts/postinstall.sh")
+    # One account name, four files: postinstall creates it, tmpfiles gives
+    # /run/vole its group, the unit gets that group, and the drop-in matches it.
+    # A name that drifts in one of them is a forge nobody can push to.
+    account = re.search(r"^SSH_ACCOUNT=(\S+)$", post, re.MULTILINE)
+    if not account:
+        bad |= fail("the postinstall does not name the account it creates",
+                    "packaging/scripts/postinstall.sh")
+        return bad
+    account = account.group(1)
+
+    tmpfiles = read("packaging/systemd/vole.tmpfiles")
+    if f"d /run/vole 2770 vole {account} -" not in tmpfiles:
+        bad |= fail(f"does not create /run/vole with group {account}",
+                    "packaging/systemd/vole.tmpfiles")
+
+    unit = read("packaging/systemd/vole.service")
+    for needed in (f"SupplementaryGroups={account}", "ReadWritePaths=/run/vole"):
+        if needed not in unit:
+            bad |= fail(f"the unit does not set {needed}", "packaging/systemd/vole.service")
+
+    dropin = read("packaging/sshd/vole.conf")
+    if f"Match User {account}" not in dropin:
+        bad |= fail(f"the drop-in does not match the account {account} the package creates",
+                    "packaging/sshd/vole.conf")
+    if "AuthorizedKeysCommandUser vole" not in dropin:
+        bad |= fail("the drop-in runs the auth command as the wrong account", "packaging/sshd/vole.conf")
+    return bad
+
+
+def check_scripts():
+    """Every shell script that runs as root or as a login shell must parse.
+
+    render.sh is run by whoever deploys, postinstall.sh by the package manager as
+    root on every install and upgrade, and ssh-shell by sshd as the account it is
+    the shell of. A syntax error in any of them is discovered at the worst moment,
+    so `sh -n` here costs nothing.
+    """
+    bad = 0
+    for rel, executable in (
+        ("deploy/cloud-init/render.sh", True),
+        ("packaging/scripts/postinstall.sh", False),
+        ("packaging/sshd/ssh-shell", True),
+    ):
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            bad |= fail("missing", rel)
+            continue
+        if executable and not os.access(path, os.X_OK):
+            bad |= fail("is not executable", rel)
         with open(path, encoding="utf-8") as f:
-            bad |= check_sh(f.read(), f"deploy/{rel}")
+            bad |= check_sh(f.read(), rel)
     return bad
 
 
@@ -317,6 +426,8 @@ def main():
     if "runner.yaml" in lists:
         bad |= check_runner_template(lists["runner.yaml"])
 
+    bad |= check_front_door_flavour(lists)
+    bad |= check_front_door_package()
     bad |= check_scripts()
     return 1 if bad else 0
 

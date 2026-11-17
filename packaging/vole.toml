@@ -24,6 +24,15 @@ http_addr = "127.0.0.1:8080"
 # 2222 keeps this listener off sshd's port; open it in the firewall.
 ssh_addr = "0.0.0.0:2222"
 
+# Or let the system sshd be the front door, and drop the port from every clone
+# URL. The package creates the `git` account and ships the sshd drop-in but does
+# not install it; /usr/share/vole/sshd/vole.conf has the four steps. Then:
+#
+#   ssh_listen = "socket"
+#   ssh_addr = "0.0.0.0:22"
+#   ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
+#   ssh_socket = "/run/vole/ssh.sock"
+
 # Where a browser reads this instance. Set it to the canonical https URL to
 # enable passkey login; WebAuthn is bound to this origin. The CLI also uses it to
 # print the page for something it just created. Trailing slash is ignored.

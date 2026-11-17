@@ -1,0 +1,9 @@
+# Created at boot for the front door. The service account owns it and creates the
+# socket in it; the group is the account sshd runs the forced command as, and the
+# setgid bit is what gives the socket that group, because the service's own
+# primary group is `vole`.
+#
+# Mode 2770: the service writes, the git account traverses and connects, nobody
+# else on the host can do either. If ssh_user names a different account, this
+# group has to name the same one.
+d /run/vole 2770 vole git -

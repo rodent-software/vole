@@ -39,6 +39,27 @@ render() {
   printf '%s\n' "$rendered"
 }
 
+# ssh_port is the port the instance's SSH answers on. 22 means the system sshd is
+# the front door, and then nothing rendered here may name a port: a clone URL with
+# :22 works but is not what the mode is for, and anything still pointing at :2222
+# points at a listener that does not exist.
+: "${SSH_PORT:=2222}"
+case "$SSH_PORT" in
+"" | *[!0-9]*)
+  echo "SSH_PORT must be a port number, got $SSH_PORT" >&2
+  exit 2
+  ;;
+22)
+  ssh_url_port=""
+  ssh_scan_args=""
+  ;;
+*)
+  ssh_url_port=":$SSH_PORT"
+  ssh_scan_args="-p $SSH_PORT"
+  ;;
+esac
+export ssh_port="$SSH_PORT" ssh_url_port ssh_scan_args
+
 case "$what" in
 vole)
   : "${HOSTNAME:?set HOSTNAME to the DNS name the instance will answer on}"
@@ -65,7 +86,7 @@ vole)
   export tls_mode="$TLS_MODE"
   export vole_package_url="$VOLE_PACKAGE_URL"
 
-  render vole.yaml hostname admin_account admin_ssh_key admin_email instance_name tls_mode vole_package_url
+  render vole.yaml hostname admin_account admin_ssh_key admin_email instance_name tls_mode vole_package_url ssh_port ssh_url_port
   ;;
 runner)
   : "${FORGE_HOST:?set FORGE_HOST to the instance's DNS name}"
@@ -107,7 +128,7 @@ runner)
   export runner_labels="$labels"
   export vole_package_url="$VOLE_PACKAGE_URL"
 
-  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels runner_memory runner_pids runner_tmpfs runner_disk_reserve vole_package_url
+  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels runner_memory runner_pids runner_tmpfs runner_disk_reserve vole_package_url ssh_port ssh_url_port ssh_scan_args
   ;;
 *)
   echo "unknown template $what; use vole or runner" >&2

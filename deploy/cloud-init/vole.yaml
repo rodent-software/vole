@@ -42,7 +42,15 @@ write_files:
       acme_email = "${admin_email}"
 
       # The only write transport: Git over SSH, authenticated by key.
-      ssh_addr = "0.0.0.0:2222"
+      ssh_addr = "0.0.0.0:${ssh_port}"
+
+      # Or put the system sshd in front, so no clone URL carries a port. The
+      # package creates the `git` account and ships the sshd drop-in but does not
+      # install it: /usr/share/vole/sshd/vole.conf on the machine has the four
+      # steps. Then uncomment these and set ssh_addr to 0.0.0.0:22.
+      #
+      # ssh_listen = "socket"
+      # ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
 
       instance_name = "${instance_name}"
 
@@ -60,7 +68,13 @@ write_files:
       # git_http_client_ip_header = "X-Forwarded-For"
 
       # The only write transport: Git over SSH, authenticated by key.
-      ssh_addr = "0.0.0.0:2222"
+      ssh_addr = "0.0.0.0:${ssh_port}"
+
+      # See the note in vole.acme.toml: ssh_listen = "socket" moves SSH behind
+      # sshd, and then ssh_addr names port 22.
+      #
+      # ssh_listen = "socket"
+      # ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
 
       instance_name = "${instance_name}"
 
@@ -131,5 +145,5 @@ runcmd:
 
 final_message: >-
   Vole is up. Open https://${hostname} to sign in, or clone
-  ssh://git@${hostname}:2222/ once you have created a repository. Setup output is
-  in /var/log/vole-first-boot.log.
+  ssh://git@${hostname}${ssh_url_port}/ once you have created a repository. Setup
+  output is in /var/log/vole-first-boot.log.

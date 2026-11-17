@@ -8,6 +8,11 @@ Wants=network-online.target
 Type=simple
 User=vole
 Group=vole
+# The front door's account. sshd runs the forced command as this account, whose
+# primary group is this one, and /run/vole is created group-owned by it so the
+# socket inherits the group both sides need. Unknown group names are ignored, so
+# an instance that never enables the front door is unaffected.
+SupplementaryGroups=git
 ExecStart=/usr/bin/vole serve --config /etc/vole/vole.toml
 Restart=on-failure
 RestartSec=2s
@@ -28,6 +33,11 @@ UMask=0027
 StateDirectory=vole
 StateDirectoryMode=0750
 ConfigurationDirectory=vole
+# The front door's socket lives outside the data directory on purpose: the `git`
+# account has to reach it without reaching the repositories, the roster, or the
+# host key. tmpfiles.d creates /run/vole as vole:git 2770, and ProtectSystem=strict
+# would otherwise make /run read-only for this unit.
+ReadWritePaths=/run/vole
 
 # Vole runs git for every push and read, so a busy instance has many children.
 LimitNOFILE=65536
@@ -43,6 +53,9 @@ LimitCORE=0
 #   [Service]
 #   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 #   AmbientCapabilities=CAP_NET_BIND_SERVICE
+#
+# The front door needs no capability: sshd owns port 22 and this process only
+# answers on a Unix socket.
 CapabilityBoundingSet=
 
 NoNewPrivileges=true

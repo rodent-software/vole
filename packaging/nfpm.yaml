@@ -72,6 +72,26 @@ contents:
     type: config|noreplace
     file_info:
       mode: 0644
+  # The sshd front door, shipped and not installed. It is rendered from
+  # internal/sshdconfig and a test compares the two, and it never lands in
+  # /etc/ssh: enabling the front door is a change to somebody's sshd, which is not
+  # a package's decision. The wrapper is the login shell of the account sshd runs,
+  # because sshd runs a forced command through the login shell and an account name
+  # cannot be a command line.
+  - src: packaging/sshd/vole.conf
+    dst: /usr/share/vole/sshd/vole.conf
+    file_info:
+      mode: 0644
+  - src: packaging/sshd/ssh-shell
+    dst: /usr/lib/vole/ssh-shell
+    file_info:
+      mode: 0755
+  # /run/vole is created as vole:git 2770: the service creates the socket in it,
+  # and the setgid bit gives the socket the group sshd's forced command runs as.
+  - src: packaging/systemd/vole.tmpfiles
+    dst: /usr/lib/tmpfiles.d/vole.conf
+    file_info:
+      mode: 0644
   # An operator's edits survive upgrades: rpm gets %config(noreplace), deb gets a
   # conffile. Changing this file is how you set public_url, pages_domain, or a
   # different listen address.

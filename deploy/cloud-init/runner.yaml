@@ -35,7 +35,7 @@ write_files:
     permissions: "0644"
     content: |
       # Read by vole-runner.service. One line, split at spaces.
-      VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}:2222 --container-runtime ${runner_runtime} --container-network ${runner_network} --dir ${runner_dir} ${runner_jobs} --known-hosts /etc/vole/runner_known_hosts ${runner_labels} --container-memory ${runner_memory} --container-pids ${runner_pids} --container-tmpfs ${runner_tmpfs} --disk-reserve ${runner_disk_reserve}
+      VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}${ssh_url_port} --container-runtime ${runner_runtime} --container-network ${runner_network} --dir ${runner_dir} ${runner_jobs} --known-hosts /etc/vole/runner_known_hosts ${runner_labels} --container-memory ${runner_memory} --container-pids ${runner_pids} --container-tmpfs ${runner_tmpfs} --disk-reserve ${runner_disk_reserve}
 
   - path: /usr/local/sbin/vole-runner-first-boot
     permissions: "0755"
@@ -92,10 +92,10 @@ write_files:
       # The instance may still be starting, or its name may not resolve yet, so
       # this waits for it instead of failing the boot.
       if [ ! -s /etc/vole/runner_known_hosts ]; then
-        echo "waiting for $FORGE_HOST on port 2222"
+        echo "waiting for $FORGE_HOST on port ${ssh_port}"
         i=0
         while [ "$i" -lt 60 ]; do
-          if ssh-keyscan -T 5 -p 2222 "$FORGE_HOST" >/tmp/known_hosts 2>/dev/null && [ -s /tmp/known_hosts ]; then
+          if ssh-keyscan -T 5 ${ssh_scan_args} "$FORGE_HOST" >/tmp/known_hosts 2>/dev/null && [ -s /tmp/known_hosts ]; then
             install -m 0644 /tmp/known_hosts /etc/vole/runner_known_hosts
             echo "pinned the host key of $FORGE_HOST"
             break
