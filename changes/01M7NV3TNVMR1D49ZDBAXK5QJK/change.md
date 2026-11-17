@@ -1,6 +1,6 @@
 ---
 title: "Bind a session token to the connection, not to a field order"
-state: open
+state: merged
 author: keenan
 base: main
 head: 16a92c6f424836fdaf267be21e6acff022655300
@@ -8,6 +8,10 @@ head_ref: ssh-frontdoor-endpoint-order
 closes:
   - 01M7NV36B4G57H2H4XAGRP6N76
 created: 2026-11-17T22:47:48Z
+merged_base: bca53bdad334204063f07158d6885e22c5eb69ff
+merged_head: 16a92c6f424836fdaf267be21e6acff022655300
+merged_by: keenan
+merged_at: 2026-11-17T22:53:55Z
 ---
 ## Why
 

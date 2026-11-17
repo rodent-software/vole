@@ -1,6 +1,6 @@
 ---
 title: "P1: The front door refuses every session because %C and SSH_CONNECTION are in opposite order"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T22:47:27Z
 labels:
