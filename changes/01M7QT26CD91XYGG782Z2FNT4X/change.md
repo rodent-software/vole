@@ -1,6 +1,6 @@
 ---
 title: "Give channels and releases their own sections"
-state: open
+state: merged
 author: keenan
 base: main
 head: 77d3fde66af0594afabd4860317dbeb95d78558f
@@ -8,6 +8,10 @@ head_ref: releases-sections
 closes:
   - 01M7QSTRTDSAAH7MW0YC1G1TD3
 created: 2026-11-18T17:07:54Z
+merged_base: 5baf4e736be8096457f877f5e8b18f73404ed5c5
+merged_head: 77d3fde66af0594afabd4860317dbeb95d78558f
+merged_by: keenan
+merged_at: 2026-11-18T18:02:06Z
 ---
 The releases page presented channels and releases as one undifferentiated
 block. This makes them sibling sections:

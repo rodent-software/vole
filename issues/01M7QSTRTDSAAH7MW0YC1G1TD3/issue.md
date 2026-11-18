@@ -1,6 +1,6 @@
 ---
 title: "Split the releases page into Channels and Releases sections"
-state: open
+state: closed
 author: keenan
 created: 2026-11-18T17:03:51Z
 labels:
