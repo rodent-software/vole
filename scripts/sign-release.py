@@ -36,9 +36,10 @@ is also the value both signing tools are given, including `rpmsign` through its
 `%_gpg_sign_cmd_extra_args` macro. A key that has expired at that time is an
 error: rotate the key rather than sign with it.
 
-If the repository has a committed public key at `packaging/keys/vole-release.asc`,
-the secret must produce the same fingerprint. A rotated key and a stale committed
-key fail here instead of publishing a key that does not match the signatures.
+The public key must be committed at `packaging/keys/vole-release.asc`, and the
+secret must produce the same fingerprint. A missing key, a rotated key, or a
+stale committed key fails here instead of publishing signatures that no
+documented key verifies.
 """
 
 import argparse
@@ -146,7 +147,10 @@ def verify(home: Path, signature: Path, data: Path | None = None) -> None:
 
 def check_committed_key(home: Path, fingerprint: str) -> None:
     if not COMMITTED_KEY.is_file():
-        return
+        sys.exit(
+            f"{COMMITTED_KEY.relative_to(ROOT)} is missing: commit the public release key "
+            "before signing, so clients can compare the fingerprint through Git"
+        )
     out = gpg(
         home,
         "--with-colons",

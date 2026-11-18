@@ -52,9 +52,10 @@ python3 scripts/sign-release.py sums --dist dist --epoch "$epoch"
 ## The release key
 
 The private key is a repository secret named `RELEASE_GPG_KEY`. The public half
-is committed at `packaging/keys/vole-release.asc`; the signing script refuses a
-secret whose fingerprint does not match that file. That check makes a stale
-committed key a failure instead of a release that verifies against nothing.
+is committed at `packaging/keys/vole-release.asc`; the signing script refuses to
+sign when that file is missing or does not match the secret's fingerprint. That
+check makes a stale or uncommitted key a failure instead of a release that
+verifies against nothing.
 
 Create the key once, on a trusted machine:
 
