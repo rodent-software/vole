@@ -1,6 +1,6 @@
 ---
 title: "P1: A job checkout drops the SSH user, and a cached checkout keeps the old remote"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T23:21:11Z
 labels:

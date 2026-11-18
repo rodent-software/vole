@@ -1,6 +1,6 @@
 ---
 title: "Make a job checkout follow the remote it was told to use"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5baf4e736be8096457f877f5e8b18f73404ed5c5
@@ -8,6 +8,10 @@ head_ref: runner-follows-remote
 closes:
   - 01M7NX0Z157FATSW9DPSXWBYPF
 created: 2026-11-17T23:21:32Z
+merged_base: 8a4af42e3ce2baa444d46b048c55c6dd90298ca7
+merged_head: 5baf4e736be8096457f877f5e8b18f73404ed5c5
+merged_by: keenan
+merged_at: 2026-11-18T04:17:01Z
 ---
 ## Why
 
