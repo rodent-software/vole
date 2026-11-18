@@ -1,6 +1,6 @@
 ---
 title: "Start the live step tail at the step's offset"
-state: open
+state: merged
 author: keenan
 base: main
 head: f32f846db159c21ba24c4e5c3005ba4da87aceb4
@@ -8,6 +8,10 @@ head_ref: fix/live-step-log-tail
 closes:
   - 01M7QYFST2PY16KCWF50NP0Y4W
 created: 2026-11-18T18:26:44Z
+merged_base: 77d3fde66af0594afabd4860317dbeb95d78558f
+merged_head: eee732ec55a9f83b9f0a0268671206f84cb28d0c
+merged_by: keenan
+merged_at: 2026-11-18T18:29:31Z
 ---
 The log endpoint reads `?after=N` as an absolute offset in the attempt log, and clamps it up to the step's start when `?step=N` narrows the response. The live viewer started its counter at zero and then added the bytes it received, so its counter stayed below the step's start: every early poll was clamped back to the step start and replayed the step's opening bytes.
 

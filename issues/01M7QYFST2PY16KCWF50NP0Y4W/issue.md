@@ -1,6 +1,6 @@
 ---
 title: "The live step log tail replays a step's opening bytes"
-state: open
+state: closed
 author: keenan
 created: 2026-11-18T18:25:15Z
 labels:
