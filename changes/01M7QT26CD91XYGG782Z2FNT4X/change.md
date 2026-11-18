@@ -3,7 +3,7 @@ title: "Give channels and releases their own sections"
 state: open
 author: keenan
 base: main
-head: 1999687c755fc6048256709b4d06b5152a5dd593
+head: 0bc4bc33836b89429fdbdb969083ad899407e927
 head_ref: releases-sections
 closes:
   - 01M7QSTRTDSAAH7MW0YC1G1TD3
