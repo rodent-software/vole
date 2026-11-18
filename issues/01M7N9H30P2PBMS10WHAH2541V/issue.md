@@ -1,6 +1,6 @@
 ---
 title: "P2: Serve Vole over port 22 through the system sshd"
-state: open
+state: closed
 author: keenan
 created: 2026-11-17T17:40:28Z
 labels:
