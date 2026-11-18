@@ -336,7 +336,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 	started := now.Add(-2 * time.Second)
 	steps := []runStepView{
 		{Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
-			Duration: 2 * time.Second, Started: started,
+			Duration: 2 * time.Second, Started: started, LogOffset: 148,
 			LogURL: "/demo/runs/r/log?attempt=1&step=1"},
 		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
 	}
@@ -362,6 +362,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		"data-live-run",
 		"data-live-step-log",
 		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
+		`data-log-offset="148"`,
 		`class="run-log run-step-log" open>`,
 		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
 		"Waiting for this step.",
@@ -380,6 +381,29 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("the live run page still contains %q:\n%s", unwanted, body)
 		}
+	}
+}
+
+// A live step's range starts partway into the attempt log, and the page's tail
+// counter has to start there: the log endpoint reads ?after= as an absolute
+// offset, so a viewer that starts at zero replays the step's opening bytes.
+func TestRunStepsKeepsTheLiveStepOffset(t *testing.T) {
+	t.Parallel()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Attempts: 1, Status: runs.StatusRunning,
+		Steps: []runs.Step{{Name: "build"}},
+	}
+	steps := runSteps(run, nil, []runs.StepEvent{{
+		Attempt: 1, Number: 1, Name: "build", Status: runs.StatusRunning, LogOffset: 321,
+	}}, "demo")
+	if len(steps) != 1 {
+		t.Fatalf("runSteps = %+v, want one step", steps)
+	}
+	if steps[0].LogOffset != 321 {
+		t.Fatalf("live step offset = %d, want the event's 321", steps[0].LogOffset)
+	}
+	if steps[0].LogURL != "/demo/runs/r/log?attempt=1&step=1" {
+		t.Fatalf("live step log URL = %q", steps[0].LogURL)
 	}
 }
 
