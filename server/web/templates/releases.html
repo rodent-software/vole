@@ -2,54 +2,16 @@
 {{template "header" .}}
 {{template "repohead" (nav .Page "releases")}}
 
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>Releases</h1>
-    <p class="page-sub">{{if .Tags}}{{len .Tags}} tag(s){{if .Lightweight}} · {{.Lightweight}} lightweight{{end}}{{else}}Tags with notes, artifacts, and archives.{{end}}{{if .Channels}} · {{len .Channels}} channel(s){{end}}</p>
+<section id="releases" class="release-section">
+  <div class="page-head release-head">
+    <div class="page-head-main">
+      <h1>Releases</h1>
+      <p class="page-sub">Annotated tags with notes, attached files, and source archives. Lightweight tags are listed too.</p>
+    </div>
+    {{if .CanManage}}<div class="page-head-actions">
+      <a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a>
+    </div>{{end}}
   </div>
-  {{if .CanManage}}<div class="page-head-actions">
-    {{if .ManageChannels}}<a class="button secondary" href="/{{.Name}}/releases/channels/new">{{icon "plus"}}New channel</a>{{end}}
-    <a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a>
-  </div>{{end}}
-</div>
-
-{{if or .Channels .ManageChannels}}
-<section id="channels">
-  <h2>Channels</h2>
-  <p class="muted">A channel is a stable name for the release it currently points at.
-  Its URL serves that release's attached files.</p>
-  {{if .Channels}}
-  <div class="panel">
-  <table>
-    <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
-    {{range .Channels}}
-    <tr>
-      <td><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
-      <td>{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
-      <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
-      <td class="md">{{.Body}}</td>
-      {{if $.ManageChannels}}<td class="muted">
-        <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
-        <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="link" type="submit">clear</button>
-        </form>
-      </td>{{end}}
-    </tr>
-    {{end}}
-  </table>
-  </div>
-  {{else}}
-  <div class="empty-state">
-    <p>No channels yet.</p>
-    <p class="muted">Create one to publish a release's files at a URL that stays put.</p>
-  </div>
-  {{end}}
-</section>
-{{end}}
-
-<section id="releases">
-  <h2>Releases</h2>
   {{if .Tags}}
   <div class="panel">
     <table>
@@ -78,6 +40,45 @@ git push --follow-tags</pre>
   {{if .Lightweight}}
   <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
   records a tagger and a message, which is what makes a tag a release.</p>
+  {{end}}
+</section>
+
+<section id="channels" class="release-section">
+  <div class="page-head release-head">
+    <div class="page-head-main">
+      <h1>Channels</h1>
+      <p class="page-sub">A stable name for a release, so its files stay at one URL when the release moves.</p>
+    </div>
+    {{if .ManageChannels}}<div class="page-head-actions">
+      <a class="button secondary" href="/{{.Name}}/releases/channels/new">{{icon "plus"}}New channel</a>
+    </div>{{end}}
+  </div>
+  {{if .Channels}}
+  <div class="panel">
+  <table>
+    <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
+    {{range .Channels}}
+    <tr>
+      <td><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
+      <td>{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
+      <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
+      <td class="md">{{.Body}}</td>
+      {{if $.ManageChannels}}<td class="muted">
+        <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
+        <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="link" type="submit">clear</button>
+        </form>
+      </td>{{end}}
+    </tr>
+    {{end}}
+  </table>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p>No channels yet.</p>
+    <p class="muted">A channel gives a release's files a URL that stays put.</p>
+  </div>
   {{end}}
 </section>
 {{template "footer" .}}

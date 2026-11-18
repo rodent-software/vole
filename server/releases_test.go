@@ -119,24 +119,44 @@ func TestReleaseListAndNotes(t *testing.T) {
 	}
 }
 
-// TestReleaseSections covers the page's shape: channels and releases are two
-// labelled sections, and each one's empty list is a region-level empty state
-// rather than a bare muted line. The Files region has the same shape.
+// TestReleaseSections covers the page's shape: releases and channels are two
+// H1 sections with their own actions, and each one's empty list is a
+// region-level empty state rather than a bare muted line. The Files region has
+// the same shape.
 func TestReleaseSectionsAndEmptyStates(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
 	_, page := f.browserGet(t, "/"+f.repo+"/releases", cookie)
 
-	channels := strings.Index(page, `<section id="channels">`)
-	releases := strings.Index(page, `<section id="releases">`)
-	if channels < 0 || releases < 0 || channels > releases {
-		t.Fatalf("releases page does not separate channels from releases:\n%s", page)
+	releases := strings.Index(page, `<section id="releases"`)
+	channels := strings.Index(page, `<section id="channels"`)
+	if releases < 0 || channels < 0 || releases > channels {
+		t.Fatalf("releases page does not put releases above channels:\n%s", page)
 	}
-	for _, heading := range []string{"<h2>Channels</h2>", "<h2>Releases</h2>"} {
+	for _, heading := range []string{"<h1>Releases</h1>", "<h1>Channels</h1>"} {
 		if !strings.Contains(page, heading) {
 			t.Fatalf("releases page does not show %q:\n%s", heading, page)
 		}
+	}
+	for _, sub := range []string{
+		"Annotated tags with notes, attached files, and source archives.",
+		"A stable name for a release, so its files stay at one URL when the release moves.",
+	} {
+		if !strings.Contains(page, sub) {
+			t.Fatalf("releases page does not show the subtitle %q:\n%s", sub, page)
+		}
+	}
+	if strings.Contains(page, "tag(s)") {
+		t.Fatalf("releases page still uses a count as its subtitle:\n%s", page)
+	}
+	newRelease := strings.Index(page, "/releases/new")
+	newChannel := strings.Index(page, "/releases/channels/new")
+	if newRelease < releases || newRelease > channels {
+		t.Fatalf("New release is not with the releases header:\n%s", page)
+	}
+	if newChannel < channels {
+		t.Fatalf("New channel is not with the channels header:\n%s", page)
 	}
 	if got := strings.Count(page, `class="empty-state"`); got != 2 {
 		t.Fatalf("releases page has %d empty states, want one per section:\n%s", got, page)

@@ -1876,6 +1876,30 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   .page-head h1 { font-size: calc(24.2px * var(--font-scale)); }
 }
 
+/* The releases page is two H1 sections: the releases themselves and the
+   channels naming them. Each keeps the compact header scale a repository page
+   uses, so the two read as peers rather than as a page and a subheading. */
+.release-head {
+  align-items: flex-start;
+  gap: 16px;
+  padding: 0;
+  margin-bottom: 12px;
+  border-bottom: 0;
+}
+.release-head h1 {
+  font-size: calc(19.8px * var(--font-scale));
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  margin: 0 0 3px;
+}
+.release-head h1:last-child { margin-bottom: 0; }
+.release-head .page-sub { font-size: calc(13.75px * var(--font-scale)); }
+.release-section + .release-section {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
 /* Secondary navigation inside a change: conversation and the review files. It is
    the same `.tabrow` and `.tabs` as every other row, pulled up against the
    request header. */
