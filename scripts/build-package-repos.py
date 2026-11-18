@@ -85,6 +85,19 @@ def write_apt(apt: Path, debs: list[tuple[Path, str]], epoch: int) -> None:
             f"but {len(debs)} were copied"
         )
     stanzas.sort(key=stanza_key)
+    # dpkg-scanpackages writes the path relative to the repository root as
+    # "./name.deb". A client concatenates it to the source URL, so the leading
+    # dot segment only asks the server to normalise the path; the base name is
+    # the same file and resolves without a redirect.
+    stanzas = [
+        "\n".join(
+            "Filename: " + line[len("Filename: ./"):]
+            if line.startswith("Filename: ./")
+            else line
+            for line in stanza.splitlines()
+        )
+        for stanza in stanzas
+    ]
     packages = ("\n\n".join(stanzas) + "\n").encode()
     (apt / "Packages").write_bytes(packages)
     # mtime=0 keeps the clock (and the filename) out of the gzip header.
