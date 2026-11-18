@@ -73,12 +73,13 @@ Store the private key on the instance, where a job reads it through the secret
 named in its workflow:
 
 ```sh
-vole secret set vole RELEASE_GPG_KEY < vole-release.private.asc
+vole secret set vole RELEASE_GPG_KEY --from-file vole-release.private.asc
 ```
 
-Keep an offline copy of `vole-release.private.asc`; the instance is a backup too,
-but a single copy is not a backup. Remove the temporary file and GnuPG home
-afterwards, then commit the public half:
+Keep an offline copy of `vole-release.private.asc`; `vole secret get vole
+RELEASE_GPG_KEY` can read the stored copy as a maintainer, but a single copy is
+not a backup. Remove the temporary file and GnuPG home afterwards, then commit
+the public half:
 
 ```sh
 shred -u vole-release.private.asc

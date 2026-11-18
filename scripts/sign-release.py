@@ -132,11 +132,14 @@ def secret_key(home: Path, wanted: str | None) -> tuple[str, int, int]:
 def signing_time(epoch: int, created: int, expires: int, fingerprint: str) -> int:
     """The signature time, pinned to the tag but never before the key existed."""
     when = max(epoch, created)
-    if expires and when > expires:
-        sys.exit(
-            f"the release key {fingerprint} expired at {time.strftime('%Y-%m-%d', time.gmtime(expires))}; "
-            "rotate it before signing a release"
-        )
+    if expires:
+        expired = time.strftime("%Y-%m-%d", time.gmtime(expires))
+        # A signature made with a fake clock before expiry is still rejected by a
+        # client whose clock says the key has expired, so check both clocks.
+        if time.time() > expires or when > expires:
+            sys.exit(
+                f"the release key {fingerprint} expired at {expired}; rotate it before signing a release"
+            )
     return when
 
 
