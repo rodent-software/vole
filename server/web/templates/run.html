@@ -108,7 +108,7 @@
       <span class="status {{.Status}}">{{.Label}}</span>
       <span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
     </summary>
-    {{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}"></pre>
+    {{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}" data-log-offset="{{.LogOffset}}"></pre>
     {{else if .LogURL}}<pre class="run-log-text"></pre>
     {{else}}<p class="run-log-empty">{{if eq .Status "running"}}Waiting for output from this step.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
   </details>

@@ -61,7 +61,9 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// ?after=N is the live tail: send the bytes after N and say whether the log is
-	// final. A browser polls it while the run is going.
+	// final. A browser polls it while the run is going. N is an absolute offset in
+	// the attempt's log, including when ?step=N narrows the response to one step's
+	// range: the page starts its counter at that step's start, not at zero.
 	after := int64(-1)
 	if v := r.URL.Query().Get("after"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -211,6 +213,10 @@ type runStepView struct {
 	Duration time.Duration
 	Started  time.Time
 	LogURL   string
+	// LogOffset is where the step's output starts in the attempt's log. The live
+	// viewer starts its byte counter here, because ?after= is an absolute offset
+	// even when the response is narrowed to one step's range.
+	LogOffset int64
 }
 
 func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo string) []runStepView {
@@ -231,7 +237,7 @@ func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo strin
 			v := runStepView{
 				Number: i + 1, Name: step.Name, Status: status,
 				Label: label, Duration: step.Duration(),
-				Started: step.Started,
+				Started: step.Started, LogOffset: step.LogOffset,
 			}
 			if step.LogSize > 0 {
 				v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&step=%d",
@@ -260,6 +266,7 @@ func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo strin
 			v.Status = ev.Status
 			v.Started = ev.Started
 			v.Duration = ev.Duration()
+			v.LogOffset = ev.LogOffset
 			switch ev.Status {
 			case runs.StatusRunning:
 				v.Label = "running"

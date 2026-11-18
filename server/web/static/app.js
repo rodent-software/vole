@@ -605,7 +605,10 @@ const fitTextarea = (area) => {
   if (!url) return;
 
   const decoder = new TextDecoder();
-  let offset = 0;
+  // A step's range starts partway into the attempt's log, and ?after= is an
+  // absolute offset. Starting at zero would make the server clamp every early
+  // poll back to the step's start and replay its opening bytes.
+  let offset = Number(pane.dataset.logOffset || 0);
   let stopped = false;
 
   const schedule = () => {
