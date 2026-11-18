@@ -1,6 +1,6 @@
 ---
 title: "Publish apt and yum repositories with each release"
-state: open
+state: merged
 author: keenan
 base: main
 head: 58ac37e09659ddf240a40229ca02ece02c7b1aca
@@ -8,6 +8,10 @@ head_ref: release/package-repos
 closes:
   - 01M7R3HZ0J0RMBJM3AXTVF2TJM
 created: 2026-11-18T20:03:26Z
+merged_base: eee732ec55a9f83b9f0a0268671206f84cb28d0c
+merged_head: 58ac37e09659ddf240a40229ca02ece02c7b1aca
+merged_by: keenan
+merged_at: 2026-11-18T21:42:50Z
 ---
 ## What this changes
 

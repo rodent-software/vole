@@ -1,6 +1,6 @@
 ---
 title: "Publish apt and yum repositories with each release"
-state: open
+state: closed
 author: keenan
 created: 2026-11-18T19:53:48Z
 labels:
