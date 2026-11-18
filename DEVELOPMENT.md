@@ -178,9 +178,10 @@ Validate workflow definitions, then run the complete verification workflow:
 ./vole workflow run verify
 ```
 
-`verify` runs formatting, vet, build, license and vulnerability scans, package
-and deployment checks, Markdown link checks, the generated CLI-reference check,
-the documentation build, and the race test suite. Its steps live in
+`verify` runs formatting, vet, build, license and vulnerability scans, package,
+package-repository, and deployment checks, Markdown link checks, the generated
+CLI-reference check, the documentation build, and the race test suite. Its steps
+live in
 [`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml), and its container
 image and environment live in
 [`.vole/images/verify.yaml`](.vole/images/verify.yaml).

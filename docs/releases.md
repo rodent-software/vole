@@ -123,7 +123,11 @@ curl -O https://forge.example.com/demo/channels/stable/apt/Packages
 
 The forge does not know about apt, yum, or any other client. A package layout is
 just a directory in the release tree; the release workflow decides the paths and
-the client points at the channel. A channel is server-side state in
+the client points at the channel. Vole's own release publishes an `apt/` and a
+`yum/` layout, so its `stable` channel is a package source for both clients;
+[Install](install.md#install-from-the-package-repository) has the source lines.
+A private repository serves `404` to anonymous clients, so a package manager
+needs a public repository or a mirror. A channel is server-side state in
 `data/instance.db`, not a Git commit: it is consumed from the instance URL, it
 needs maintain access to move, and the move is recorded in the audit log. Back it
 up with the other authoritative databases. A channel whose target tag is missing
@@ -193,7 +197,8 @@ file makes its bytes collectable after the grace period.
 
 ## Next
 
-- [Install](install.md) — download and verify Vole's own release artifacts.
+- [Install](install.md) — install and upgrade Vole from a channel, a package
+  file, or a release binary.
 - [Packages and upgrades](packaging.md) — manage Vole's installed packages.
 - [Workflows](workflows.md#build-a-release) — automate releases from annotated
   tags.

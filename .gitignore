@@ -18,5 +18,8 @@ vole.toml
 .DS_Store
 *.swp
 
+# Python bytecode from the scripts under scripts/
+__pycache__/
+
 # The documentation build's virtual environment
 /.venv-docs/

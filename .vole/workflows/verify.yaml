@@ -68,6 +68,20 @@ jobs:
           test -n "$(find dist -name '*.deb' -print -quit)"
           test -n "$(find dist -name '*.rpm' -print -quit)"
         timeout: 15m
+      # The release attaches this tree to a tag, where a broken repository layout
+      # cannot be fixed by pushing again. Build it for one architecture on every
+      # push so a bad Packages stanza, missing Release hash, or unreadable
+      # repomd.xml fails here instead.
+      - name: package repositories
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/build-package-repos.py --dist dist --version 0.0.0 \
+            --epoch "$SOURCE_DATE_EPOCH" --arch amd64
+          test -f dist/apt/Packages.gz
+          test -f dist/apt/Release
+          test -f dist/yum/repodata/repomd.xml
+        timeout: 10m
       # The deployment files are what a new instance is built from: a template
       # with a stray placeholder, a boot script with a syntax error, or a compose
       # file naming a path that is not there all fail on somebody's first boot,

@@ -4,6 +4,20 @@ Vole provides `.deb` and `.rpm` packages for `amd64` and `arm64`. This page
 describes the installed files, service sandbox, and upgrade procedure. For
 installation, see [Install](install.md).
 
+## Package repositories
+
+Each release publishes its packages inside `apt/` and `yum/` as well as at the
+release root. The `apt/` tree is a flat Debian repository and `yum/` is an RPM
+repository, so a channel URL works as a package source for either client.
+[Install from the package repository](install.md#install-from-the-package-repository)
+shows the source lines, the upgrade commands, and what the unsigned repository
+does and does not prove.
+
+Both trees carry both architectures: Debian and Ubuntu read `Packages` and the
+checksummed `Release` file, while Fedora, RHEL, and Rocky read
+`repodata/repomd.xml`. Move the channel to a new release to publish it; a
+machine following the channel picks the new version up with its next upgrade.
+
 ## What the package installs
 
 | Path | Purpose |
@@ -83,6 +97,9 @@ Follow [Back up an instance](operations.md#back-up-an-instance), including
 ### 2. Install the new package
 
 Install with `dpkg -i`, `apt install ./<package>`, or `dnf install ./<package>`.
+On a machine pointed at the channel repository, use the package manager instead:
+`sudo apt update && sudo apt upgrade vole`, or `sudo dnf upgrade vole`. The new
+release is available once the channel names it.
 
 Upgrading also creates the `git` account and `/run/vole` the first time this
 version is installed, whether or not you intend to use the front door. An existing

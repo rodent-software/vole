@@ -1,10 +1,12 @@
 # The image a release build runs in. Pinned so a tag built twice builds the same
 # way: the tag names the exact toolchain go.mod pins (go 1.27.4) and the digest
-# pins the base image, so a rebuild cannot pick up a different compiler. It needs
-# no packaging tools of its own: the steps fetch a pinned nfpm, which is also what
-# makes `vole workflow run release` work locally. python3 is here for the license
-# gate, which reads the bill of materials the release builds: a tag can point at a
-# commit that never passed a push.
+# pins the base image, so a rebuild cannot pick up a different compiler. nfpm is
+# not installed: the steps fetch a pinned nfpm, which is also what makes
+# `vole workflow run release` work locally. dpkg-dev and createrepo-c write the
+# apt and yum metadata, and rpm-common supplies the rpmrc librpm reads, so a
+# release log does not carry a spurious librpm error. python3 is here for the
+# license gate, which reads the bill of materials the release builds: a tag can
+# point at a commit that never passed a push.
 version: 1
 from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 env:
@@ -21,7 +23,7 @@ run:
   # libraries have to be installable beside the amd64 ones. Debian's archive
   # carries both, so adding the architecture is enough.
   - dpkg --add-architecture arm64
-  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates gcc python3 libsqlite3-dev:amd64 gcc-aarch64-linux-gnu libsqlite3-dev:arm64 && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates gcc python3 dpkg-dev createrepo-c rpm-common libsqlite3-dev:amd64 gcc-aarch64-linux-gnu libsqlite3-dev:arm64 && rm -rf /var/lib/apt/lists/*
   # The test step spawns ssh and ssh-keygen, which call getpwuid() and exit 255
   # with "No user exists for uid N" when the container runs as the host's uid and
   # the image has no passwd entry for it. Same reason, same entry as the verify

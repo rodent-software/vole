@@ -1,5 +1,6 @@
-# Builds the release binaries, packages them as .deb and .rpm, writes a bill of
-# materials, then attaches everything to the tag's release.
+# Builds the release binaries, packages them as .deb and .rpm, writes the apt and
+# yum repositories their clients read, writes a bill of materials, then attaches
+# everything to the tag's release.
 #
 # A tag push is the trigger, so the release must be an annotated tag with notes
 # (git tag -a v0.2.0 -F notes.md). Every file below lands on that release page
@@ -67,6 +68,23 @@ jobs:
           done
           ls -l dist
         timeout: 30m
+      # apt needs a flat Debian repository (Packages, Packages.gz, Release) and dnf
+      # needs repodata/; the packages alone are downloads, not a package source.
+      # The tag's commit time is the clock for both trees, so the metadata rebuilds
+      # byte for byte with the packages. A channel then makes one stable URL:
+      # /<repo>/channels/stable/apt and /<repo>/channels/stable/yum.
+      - name: package repositories
+        run: |
+          set -eu
+          VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "HEAD is not a tag; a release workflow runs on a tag" >&2
+            exit 1
+          fi
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/build-package-repos.py --dist dist --version "$VERSION" --epoch "$SOURCE_DATE_EPOCH"
+        timeout: 10m
       # What went into the build, for whoever is matching an advisory against
       # what they downloaded. The tool is pinned for the same reason nfpm is: a
       # local run and a release run name the same components. It reads the module
@@ -100,21 +118,18 @@ jobs:
           ls -l "$out"
         timeout: 20m
       # Checksums last, so they cover every file attached beside them, including
-      # the bill of materials.
+      # the bill of materials and both repository trees. Paths are printed without
+      # the leading ./ so SHA256SUMS reads the same from the release root and from
+      # a directory holding the files.
       - name: checksums
         run: |
           set -eu
-          ( cd dist && sha256sum vole-linux-* *.deb *.rpm *.sbom.cdx.json > SHA256SUMS )
+          ( cd dist && find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS )
           cat dist/SHA256SUMS
         timeout: 5m
     artifacts:
-      - path: dist/*.sbom.cdx.json
-        release: true
-      - path: dist/vole-linux-*
-        release: true
-      - path: dist/*.deb
-        release: true
-      - path: dist/*.rpm
-        release: true
-      - path: dist/SHA256SUMS
+      # A directory publishes its tree relative to itself, so this keeps the
+      # binaries, SBOM, and SHA256SUMS at the release root and puts the packages
+      # and metadata under apt/ and yum/ where a channel URL can serve them.
+      - path: dist
         release: true
