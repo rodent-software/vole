@@ -1,11 +1,15 @@
 ---
 title: "Correct the front-door steps the deployment proved wrong"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8a4af42e3ce2baa444d46b048c55c6dd90298ca7
 head_ref: frontdoor-docs-reload
 created: 2026-11-17T23:00:52Z
+merged_base: 16a92c6f424836fdaf267be21e6acff022655300
+merged_head: 8a4af42e3ce2baa444d46b048c55c6dd90298ca7
+merged_by: keenan
+merged_at: 2026-11-18T04:16:56Z
 ---
 ## Why
 
