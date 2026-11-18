@@ -107,12 +107,12 @@ vole release channel list
 vole release channel clear stable
 ```
 
-A maintainer signed in to the browser can create or move a channel from
-**Releases → New channel** or the **edit** link on a channel row, and clear one
-from that card. The form chooses from the repository's annotated releases rather
-than accepting a tag as free text. It applies the same rules as the CLI: the name
-is lowercase letters, digits, and dashes, the target must be annotated, and the
-move is recorded in the audit log.
+A maintainer signed in to the browser can create or move a channel from the
+Channels section of the **Releases** tab, or by following the **edit** link on a
+channel row, and clear one from that section. The form chooses from the
+repository's annotated releases rather than accepting a tag as free text. It
+applies the same rules as the CLI: the name is lowercase letters, digits, and
+dashes, the target must be annotated, and the move is recorded in the audit log.
 
 `/<repo>/channels/stable` redirects to the target release page.
 `/<repo>/channels/stable/<path>` serves a file attached to that release:

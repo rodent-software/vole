@@ -119,10 +119,10 @@ func TestReleaseListAndNotes(t *testing.T) {
 	}
 }
 
-// TestReleaseSections covers the page's shape: releases and channels are two
-// H1 sections with their own actions, and each one's empty list is a
-// region-level empty state rather than a bare muted line. The Files region has
-// the same shape.
+// TestReleaseSections covers the page's shape: channels and releases are two
+// H1 sections with their own actions, channels first because they stay put
+// while releases page, and each one's empty list is a region-level empty state
+// rather than a bare muted line. The Files region has the same shape.
 func TestReleaseSectionsAndEmptyStates(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -131,8 +131,8 @@ func TestReleaseSectionsAndEmptyStates(t *testing.T) {
 
 	releases := strings.Index(page, `<section id="releases"`)
 	channels := strings.Index(page, `<section id="channels"`)
-	if releases < 0 || channels < 0 || releases > channels {
-		t.Fatalf("releases page does not put releases above channels:\n%s", page)
+	if releases < 0 || channels < 0 || channels > releases {
+		t.Fatalf("releases page does not put channels above releases:\n%s", page)
 	}
 	for _, heading := range []string{"<h1>Releases</h1>", "<h1>Channels</h1>"} {
 		if !strings.Contains(page, heading) {
@@ -152,11 +152,11 @@ func TestReleaseSectionsAndEmptyStates(t *testing.T) {
 	}
 	newRelease := strings.Index(page, "/releases/new")
 	newChannel := strings.Index(page, "/releases/channels/new")
-	if newRelease < releases || newRelease > channels {
-		t.Fatalf("New release is not with the releases header:\n%s", page)
-	}
-	if newChannel < channels {
+	if newChannel < channels || newChannel > releases {
 		t.Fatalf("New channel is not with the channels header:\n%s", page)
+	}
+	if newRelease < releases {
+		t.Fatalf("New release is not with the releases header:\n%s", page)
 	}
 	if got := strings.Count(page, `class="empty-state"`); got != 2 {
 		t.Fatalf("releases page has %d empty states, want one per section:\n%s", got, page)
@@ -172,6 +172,84 @@ func TestReleaseSectionsAndEmptyStates(t *testing.T) {
 	if !strings.Contains(page, "No files attached yet.") ||
 		strings.Contains(page, `<p class="muted">No files attached yet.`) {
 		t.Fatalf("release page does not show the files empty state:\n%s", page)
+	}
+}
+
+// TestReleaseListPaginatesUnderChannels pins the reason channels sit first: the
+// channel list stays on every page while the tags, which can run to hundreds,
+// page underneath it.
+func TestReleaseListPaginatesUnderChannels(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "many releases\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v1.0.0", "-m", "First release\n"); err != nil {
+		t.Fatalf("tag v1.0.0: %s", errs)
+	}
+	// 31 tags: one full page plus six rows on the second.
+	for i := 0; i < 30; i++ {
+		name := fmt.Sprintf("v0.%02d.0", i)
+		if _, errs, err := runGit(t, work, "tag", name); err != nil {
+			t.Fatalf("tag %s: %s", name, errs)
+		}
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "--tags"); err != nil {
+		t.Fatalf("push tags: %s", errs)
+	}
+	m := mustRepo(t, f)
+	tag, err := m.Git().Tag("v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Channels.Set(m.ID, channel.Channel{
+		Name:          "stable",
+		Release:       "v1.0.0",
+		ReleaseObject: tag.OID,
+		UpdatedBy:     "keenan",
+		UpdatedAt:     time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, first := f.get("/" + f.repo + "/releases")
+	if code != 200 {
+		t.Fatalf("releases page = %d:\n%s", code, first)
+	}
+	channels := strings.Index(first, `<section id="channels"`)
+	releases := strings.Index(first, `<section id="releases"`)
+	if channels < 0 || releases < 0 || channels > releases {
+		t.Fatalf("channels are not above the paginated releases:\n%s", first)
+	}
+	for _, want := range []string{
+		"Showing 1–25 of 31 · page 1 of 2",
+		`href="/` + f.repo + `/releases?page=2"`,
+		`href="/` + f.repo + `/channels/stable"`,
+	} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("first release page does not show %q:\n%s", want, first)
+		}
+	}
+
+	code, second := f.get("/" + f.repo + "/releases?page=2")
+	if code != 200 {
+		t.Fatalf("second release page = %d:\n%s", code, second)
+	}
+	channels = strings.Index(second, `<section id="channels"`)
+	releases = strings.Index(second, `<section id="releases"`)
+	if channels < 0 || releases < 0 || channels > releases {
+		t.Fatalf("channels did not stay above the second page:\n%s", second)
+	}
+	for _, want := range []string{
+		"Showing 26–31 of 31 · page 2 of 2",
+		`href="/` + f.repo + `/releases"`,
+		`href="/` + f.repo + `/channels/stable"`,
+	} {
+		if !strings.Contains(second, want) {
+			t.Fatalf("second release page does not show %q:\n%s", want, second)
+		}
 	}
 }
 

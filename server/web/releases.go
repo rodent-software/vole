@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,6 +54,7 @@ type releasesView struct {
 	AnyEditable    bool
 	CanManage      bool
 	ManageChannels bool
+	Pager          pager
 }
 
 func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releasesView {
@@ -65,9 +67,9 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 		byName[t.Name] = t
 	}
 
-	// Channels live on this page: the card keeps their metadata, and a badge on
-	// the target tag row says which release each name follows. One pass over the
-	// list also finds a dangling target, which a per-tag lookup cannot.
+	// Channels live on this page: their section keeps the metadata, and a badge
+	// on the target tag row says which release each name follows. One pass over
+	// the list also finds a dangling target, which a per-tag lookup cannot.
 	list := w.channels(m)
 	rows := make([]channelRow, 0, len(list))
 	byTag := make(map[string][]string, len(list))
@@ -94,8 +96,8 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 	// A release a channel names cannot be edited, so the list does not offer the
 	// link. Every tag is decided from the channel rows already in hand: the rule
 	// that hides the link is the rule the handler enforces. AnyEditable doubles as
-	// "this viewer gets that column at all", so a reader sees the same table as
-	// before the column existed.
+	// "this viewer gets that column at all" and is decided from every tag, not
+	// just the current page, so the column does not vanish between pages.
 	editable := make(map[string]bool, len(tags))
 	anyEditable := false
 	for _, t := range tags {
@@ -103,6 +105,18 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 		editable[t.Name] = ok
 		anyEditable = anyEditable || ok
 	}
+
+	// Channels stay above the list on every page because there are few of them;
+	// the tags are what grows, so only the tag list pages. The total is the tag
+	// count, and the lightweight note stays a count of the whole repository.
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pg := newPager(len(tags), listPageSize, page, func(n int) string {
+		return releaseListURL(m.Name, n)
+	})
+	pg.Label = "Release pages"
+	from, to := pg.rows()
+	tags = tags[from:to]
+
 	return releasesView{
 		Page:           w.page(r, m.Name+" · releases"),
 		Name:           m.Name,
@@ -114,7 +128,17 @@ func (w *Web) releasesView(r *http.Request, m *repo.Meta, tags []git.Tag) releas
 		AnyEditable:    anyEditable,
 		CanManage:      canManage,
 		ManageChannels: canManage && w.ChannelStore != nil,
+		Pager:          pg,
 	}
+}
+
+// releaseListURL keeps the page number out of the first page's URL, so the
+// canonical list address is the one a reader shares.
+func releaseListURL(name string, page int) string {
+	if page <= 1 {
+		return "/" + name + "/releases"
+	}
+	return "/" + name + "/releases?page=" + strconv.Itoa(page)
 }
 
 func (w *Web) Releases(rw http.ResponseWriter, r *http.Request) {

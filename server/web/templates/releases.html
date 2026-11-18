@@ -2,47 +2,6 @@
 {{template "header" .}}
 {{template "repohead" (nav .Page "releases")}}
 
-<section id="releases" class="release-section">
-  <div class="page-head">
-    <div class="page-head-main">
-      <h1>Releases</h1>
-      <p class="page-sub">Annotated tags with notes, attached files, and source archives. Lightweight tags are listed too.</p>
-    </div>
-    {{if .CanManage}}<div class="page-head-actions">
-      <a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a>
-    </div>{{end}}
-  </div>
-  {{if .Tags}}
-  <div class="panel">
-    <table>
-      <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
-      {{range .Tags}}
-      <tr>
-        <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
-        <td class="muted">{{.Subject}}</td>
-        {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
-        <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
-        <td class="muted">{{since .When}}</td>
-        <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
-        {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
-      </tr>
-      {{end}}
-    </table>
-  </div>
-  {{else}}
-  <div class="empty-state">
-    <p>No releases yet.</p>
-    <p class="muted">A release is an annotated tag, so this is the whole flow:</p>
-    <pre>git tag -a v1.0.0 -F notes.md
-git push --follow-tags</pre>
-  </div>
-  {{end}}
-  {{if .Lightweight}}
-  <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
-  records a tagger and a message, which is what makes a tag a release.</p>
-  {{end}}
-</section>
-
 <section id="channels" class="release-section">
   <div class="page-head">
     <div class="page-head-main">
@@ -79,6 +38,48 @@ git push --follow-tags</pre>
     <p>No channels yet.</p>
     <p class="muted">A channel gives a release's files a URL that stays put.</p>
   </div>
+  {{end}}
+</section>
+
+<section id="releases" class="release-section">
+  <div class="page-head">
+    <div class="page-head-main">
+      <h1>Releases</h1>
+      <p class="page-sub">Annotated tags with notes, attached files, and source archives. Lightweight tags are listed too.</p>
+    </div>
+    {{if .CanManage}}<div class="page-head-actions">
+      <a class="button" href="/{{.Name}}/releases/new">{{icon "plus"}}New release</a>
+    </div>{{end}}
+  </div>
+  {{if .Tags}}
+  <div class="panel">
+    <table>
+      <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
+      {{range .Tags}}
+      <tr>
+        <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
+        <td class="muted">{{.Subject}}</td>
+        {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
+        <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
+        <td class="muted">{{since .When}}</td>
+        <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
+        {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
+      </tr>
+      {{end}}
+    </table>
+  </div>
+  {{template "pager" .Pager}}
+  {{else}}
+  <div class="empty-state">
+    <p>No releases yet.</p>
+    <p class="muted">A release is an annotated tag, so this is the whole flow:</p>
+    <pre>git tag -a v1.0.0 -F notes.md
+git push --follow-tags</pre>
+  </div>
+  {{end}}
+  {{if .Lightweight}}
+  <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
+  records a tagger and a message, which is what makes a tag a release.</p>
   {{end}}
 </section>
 {{template "footer" .}}
