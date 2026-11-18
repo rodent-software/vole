@@ -68,6 +68,27 @@ jobs:
           test -n "$(find dist -name '*.deb' -print -quit)"
           test -n "$(find dist -name '*.rpm' -print -quit)"
         timeout: 15m
+      # A throwaway key signs this push's build. The release job uses the real
+      # repository secret; this checks the signing commands, the deterministic
+      # signature time, and the exported public key on every push.
+      - name: signing key
+        run: |
+          set -eu
+          home="$(mktemp -d)"
+          chmod 700 "$home"
+          GNUPGHOME="$home" gpg --batch --passphrase '' \
+            --quick-generate-key 'Vole CI <ci@example.invalid>' rsa3072 sign 0
+          GNUPGHOME="$home" gpg --batch --armor --export-secret-keys > "${TMPDIR:-/tmp}/vole-ci-key.asc"
+          gpgconf --homedir "$home" --kill all || true
+          rm -rf "$home"
+        timeout: 5m
+      - name: sign packages
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/sign-release.py packages --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --key-file "${TMPDIR:-/tmp}/vole-ci-key.asc"
+        timeout: 10m
       # The release attaches this tree to a tag, where a broken repository layout
       # cannot be fixed by pushing again. Build it for one architecture on every
       # push so a bad Packages stanza, missing Release hash, or unreadable
@@ -82,6 +103,36 @@ jobs:
           test -f dist/apt/Release
           test -f dist/yum/repodata/repomd.xml
         timeout: 10m
+      - name: sign repositories
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/sign-release.py repositories --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --key-file "${TMPDIR:-/tmp}/vole-ci-key.asc"
+        timeout: 10m
+      - name: checksums
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          ( cd dist && find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.asc -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS )
+          python3 scripts/sign-release.py sums --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --key-file "${TMPDIR:-/tmp}/vole-ci-key.asc"
+        timeout: 5m
+      # Verify with the published key, not the secret one: this is the check a
+      # client runs, and it catches an export that does not match what was signed.
+      - name: verify signatures
+        run: |
+          set -eu
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          mkdir -p "$dir/rpmdb"
+          gpgv --keyring dist/apt/vole.gpg dist/apt/InRelease
+          gpgv --keyring dist/apt/vole.gpg dist/apt/Release.gpg dist/apt/Release
+          gpgv --keyring dist/apt/vole.gpg dist/yum/repodata/repomd.xml.asc dist/yum/repodata/repomd.xml
+          gpgv --keyring dist/apt/vole.gpg dist/SHA256SUMS.asc dist/SHA256SUMS
+          rpm --import --dbpath "$dir/rpmdb" dist/yum/RPM-GPG-KEY-vole
+          rpm --checksig --dbpath "$dir/rpmdb" dist/vole-*.rpm
+        timeout: 5m
       # The deployment files are what a new instance is built from: a template
       # with a stray placeholder, a boot script with a syntax error, or a compose
       # file naming a path that is not there all fail on somebody's first boot,

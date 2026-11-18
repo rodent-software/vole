@@ -13,20 +13,25 @@ prints the installed version.
 
 Download packages and binaries from the
 [Vole release page](https://rodent.software/vole/releases). Releases provide
-`amd64` and `arm64` files plus `SHA256SUMS`. Vole does not sign release
-artifacts, so checksums detect a corrupted or mismatched download; they do not
-authenticate the server that supplied them.
+`amd64` and `arm64` files, `SHA256SUMS`, a detached signature over that list,
+and the release public key. The package repositories and the checksum list are
+signed, so a modified download or a different package fails verification; see
+[Verify a direct download](#verify-a-direct-download).
 
 ## Install from the package repository
 
 Every release publishes a Debian repository at `apt/` and an RPM repository at
-`yum/`. Both are served through a channel — a URL that follows one release and
-can move to the next ([Releases § Channels](releases.md#channels)) — so the
-source line keeps working when a new release is published. Follow the `stable`
-channel on Debian or Ubuntu:
+`yum/`, and signs both. They are served through a channel — a URL that follows
+one release and can move to the next ([Releases § Channels](releases.md#channels))
+— so a source line keeps working when a new release is published. Follow the
+`stable` channel on Debian or Ubuntu:
 
 ```sh
-echo 'deb [trusted=yes] https://rodent.software/vole/channels/stable/apt ./' \
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://rodent.software/vole/channels/stable/vole-release-key.asc \
+  -o /etc/apt/keyrings/vole.asc
+gpg --show-keys --with-fingerprint /etc/apt/keyrings/vole.asc
+echo 'deb [signed-by=/etc/apt/keyrings/vole.asc] https://rodent.software/vole/channels/stable/apt ./' \
   | sudo tee /etc/apt/sources.list.d/vole.list
 sudo apt update
 sudo apt install vole
@@ -35,16 +40,27 @@ sudo apt install vole
 On Fedora, RHEL, or Rocky:
 
 ```sh
+sudo curl -fsSL https://rodent.software/vole/channels/stable/vole-release-key.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-vole
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-vole
 sudo tee /etc/yum.repos.d/vole.repo >/dev/null <<'EOF'
 [vole]
 name=Vole
 baseurl=https://rodent.software/vole/channels/stable/yum/
 enabled=1
-gpgcheck=0
-repo_gpgcheck=0
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-vole
 EOF
 sudo dnf install vole
 ```
+
+`gpg --show-keys` prints the fingerprint before anything is trusted. Compare it
+with the copy of the same key committed in the source repository at
+`packaging/keys/vole-release.asc`: that file travels through Git rather than
+through the package host, which is what makes the comparison meaningful. The release also attaches
+the key as `vole-release-key.asc` and writes the fingerprint to
+`vole-release-key.fingerprint`.
 
 The repository contains both architectures; apt and dnf choose the one they run
 on. Upgrades arrive with the package manager:
@@ -54,13 +70,15 @@ sudo apt update && sudo apt upgrade vole
 sudo dnf upgrade vole
 ```
 
-Vole does not sign release artifacts. The apt source trusts the host with
-`trusted=yes`, and the dnf repository disables package and metadata signature
-checks. The `Release` and `repomd.xml` files carry checksums, so a corrupted
-download is refused, and HTTPS authenticates the server, but neither proves who
-built the package. If that matters for your deployment,
-[install a package file](#install-a-package-file) and verify it against
-`SHA256SUMS`, or [build from source](#build-from-source).
+Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes it
+carries for every `.deb`. Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`,
+each RPM's signature. A missing or wrong signature fails the update or install
+instead of accepting the package.
+
+A mirror that does not carry the key can still serve the files. Trusting it is a
+deliberate downgrade: use `[trusted=yes]` without `signed-by` for apt, and
+`gpgcheck=0`/`repo_gpgcheck=0` for dnf, with the checksum and transport caveats
+[Verify a direct download](#verify-a-direct-download) describes.
 
 The repository must be readable by anonymous visitors. A private repository
 answers package managers with `404`; mirror the packages or install from a file
@@ -75,11 +93,11 @@ ends in `/releases/v0.2.0/artifacts/apt`.
 
 ## Install a package file
 
-Download the `.deb` or `.rpm` for your architecture and its `SHA256SUMS` file.
-Verify the download, then install it:
+Download the `.deb` or `.rpm` for your architecture, `SHA256SUMS`,
+`SHA256SUMS.asc`, and `vole-release-key.asc`. Verify the download with
+[Verify a direct download](#verify-a-direct-download), then install it:
 
 ```sh
-sha256sum -c --ignore-missing SHA256SUMS
 sudo dpkg -i vole_0.2.0-1_amd64.deb         # Debian or Ubuntu
 sudo dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, or Rocky
 ```
@@ -100,6 +118,34 @@ The package does not create an instance admin or start the forge. To configure a
 server, continue with [Deploy a server](deploy/index.md). For the package's paths
 and upgrade procedure, see [Packages and upgrades](packaging.md).
 
+## Verify a direct download
+
+Every release attaches `SHA256SUMS`, its detached signature `SHA256SUMS.asc`,
+and `vole-release-key.asc`. Verify the signature before trusting the checksum
+list, then check the files you downloaded:
+
+```sh
+tag=v0.2.0
+base=https://rodent.software/vole/releases/$tag/artifacts
+curl -LO "$base/vole-release-key.asc"
+curl -LO "$base/SHA256SUMS"
+curl -LO "$base/SHA256SUMS.asc"
+gpg --import vole-release-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+`gpg --verify` must print `Good signature`. Compare the key's fingerprint with
+the copy committed at `packaging/keys/vole-release.asc` in the source
+repository; the release path and the Git path are separate, so one compromised
+host does not change both. `SHA256SUMS` covers every file attached to the
+release, including the `apt/` and `yum/` trees; `--ignore-missing` checks the
+files you have and skips the rest.
+
+HTTPS still authenticates the host that served the key. If that is not enough
+for your threat model, clone the repository over SSH and compare the committed
+key, or [build from source](#build-from-source).
+
 ## Install a release binary
 
 These commands install the `amd64` binary for version 0.2.0 in `~/.local/bin`:
@@ -108,12 +154,19 @@ These commands install the `amd64` binary for version 0.2.0 in `~/.local/bin`:
 tag=v0.2.0
 base=https://rodent.software/vole/releases/$tag/artifacts
 curl -LO "$base/vole-linux-amd64"
+curl -LO "$base/vole-release-key.asc"
 curl -LO "$base/SHA256SUMS"
+curl -LO "$base/SHA256SUMS.asc"
+gpg --import vole-release-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 mkdir -p ~/.local/bin
 install -m 0755 vole-linux-amd64 ~/.local/bin/vole
 vole version
 ```
+
+See [Verify a direct download](#verify-a-direct-download) for the fingerprint
+check and what the signature does and does not prove.
 
 Replace `vole-linux-amd64` with `vole-linux-arm64` on an ARM machine. Make sure
 `~/.local/bin` is on your `PATH`.

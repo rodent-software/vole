@@ -1,10 +1,14 @@
-# Builds the release binaries, packages them as .deb and .rpm, writes the apt and
-# yum repositories their clients read, writes a bill of materials, then attaches
-# everything to the tag's release.
+# Builds the release binaries, packages them as .deb and .rpm, signs the RPMs,
+# writes the apt and yum repositories their clients read, signs that metadata,
+# writes a bill of materials, and attaches everything to the tag's release.
 #
 # A tag push is the trigger, so the release must be an annotated tag with notes
 # (git tag -a v0.2.0 -F notes.md). Every file below lands on that release page
 # through `release: true`; nothing is uploaded anywhere else.
+#
+# Signing reads RELEASE_GPG_KEY from the repository secrets. A pushed tag without
+# it fails rather than publishing an unsigned release; a local run without it
+# still checks the build and says so.
 #
 # The job declares network: bridge because `go build` fetches modules; it is only
 # leased to a runner started with `--container-network bridge`. The image build
@@ -23,6 +27,7 @@ jobs:
   release:
     image-file: release
     network: bridge
+    secrets: [RELEASE_GPG_KEY]
     steps:
       # A tag can point at a commit that never passed branch CI. Fail before
       # anything is built, because release files cannot be removed afterwards.
@@ -68,6 +73,17 @@ jobs:
           done
           ls -l dist
         timeout: 30m
+      # An RPM signature is part of the package, so it is added before the yum
+      # repository reads the packages: the repodata checksums and sizes must
+      # describe the signed bytes. apt does not check individual .deb files; its
+      # Release file, signed below, carries the hashes instead.
+      - name: sign packages
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/sign-release.py packages --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --allow-missing-key
+        timeout: 15m
       # apt needs a flat Debian repository (Packages, Packages.gz, Release) and dnf
       # needs repodata/; the packages alone are downloads, not a package source.
       # The tag's commit time is the clock for both trees, so the metadata rebuilds
@@ -84,6 +100,16 @@ jobs:
           fi
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           python3 scripts/build-package-repos.py --dist dist --version "$VERSION" --epoch "$SOURCE_DATE_EPOCH"
+        timeout: 10m
+      # The signatures over the apt and yum metadata, plus the public key beside
+      # them. apt checks InRelease (or Release.gpg) and dnf checks
+      # repomd.xml.asc, so these sign the metadata that names every package.
+      - name: sign repositories
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/sign-release.py repositories --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --allow-missing-key
         timeout: 10m
       # What went into the build, for whoever is matching an advisory against
       # what they downloaded. The tool is pinned for the same reason nfpm is: a
@@ -120,12 +146,23 @@ jobs:
       # Checksums last, so they cover every file attached beside them, including
       # the bill of materials and both repository trees. Paths are printed without
       # the leading ./ so SHA256SUMS reads the same from the release root and from
-      # a directory holding the files.
+      # a directory holding the files. SHA256SUMS.asc is written after this list
+      # and must not try to cover itself.
       - name: checksums
         run: |
           set -eu
-          ( cd dist && find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS )
+          ( cd dist && find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.asc -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS )
           cat dist/SHA256SUMS
+        timeout: 5m
+      # A direct download has no repository metadata to check, so the checksum
+      # list is signed too. This is what makes `gpg --verify SHA256SUMS.asc`
+      # meaningful for the package file and binary paths in the install docs.
+      - name: sign checksums
+        run: |
+          set -eu
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 scripts/sign-release.py sums --dist dist \
+            --epoch "$SOURCE_DATE_EPOCH" --allow-missing-key
         timeout: 5m
     artifacts:
       # A directory publishes its tree relative to itself, so this keeps the

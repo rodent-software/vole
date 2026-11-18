@@ -10,13 +10,15 @@ Each release publishes its packages inside `apt/` and `yum/` as well as at the
 release root. The `apt/` tree is a flat Debian repository and `yum/` is an RPM
 repository, so a channel URL works as a package source for either client.
 [Install from the package repository](install.md#install-from-the-package-repository)
-shows the source lines, the upgrade commands, and what the unsigned repository
-does and does not prove.
+shows the source lines, the upgrade commands, and how the signed repository is
+verified.
 
 Both trees carry both architectures: Debian and Ubuntu read `Packages` and the
-checksummed `Release` file, while Fedora, RHEL, and Rocky read
-`repodata/repomd.xml`. Move the channel to a new release to publish it; a
-machine following the channel picks the new version up with its next upgrade.
+signed `Release`/`InRelease` file, while Fedora, RHEL, and Rocky read
+`repodata/repomd.xml` and its signature. The RPMs are signed individually, so
+dnf checks each package as well as the metadata. Move the channel to a new
+release to publish it; a machine following the channel picks the new version up
+with its next upgrade.
 
 ## What the package installs
 

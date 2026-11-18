@@ -1,21 +1,21 @@
 # Releasing Vole
 
 This maintainer guide describes how Vole's own binaries, packages, package
-repositories, checksums, and SBOM are produced. For creating a release in a
-repository hosted by Vole, see [Releases](docs/releases.md). For development
-setup and verification, see [DEVELOPMENT.md](DEVELOPMENT.md).
+repositories, signatures, checksums, and SBOM are produced. For creating a
+release in a repository hosted by Vole, see [Releases](docs/releases.md). For
+development setup and verification, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## How the release is built
 
 `.vole/workflows/release.yaml` runs on annotated `v*` tags. It tests and scans
 the tagged source, cross-compiles Linux binaries for both architectures, builds
-packages with [nfpm](https://nfpm.goreleaser.com), writes the apt and yum
-repositories those packages need, generates an SBOM, writes `SHA256SUMS`, and
-attaches the results to the tag's release.
+packages with [nfpm](https://nfpm.goreleaser.com), signs the RPMs, writes the apt
+and yum repositories those packages need, signs the repository metadata and the
+checksum list, generates an SBOM, and attaches the results to the tag's release.
 
 The job requires bridge networking to download Go modules and pinned build
-tools. Cross-compilation means any trusted Linux runner with the required image
-can produce both architectures.
+tools, and the `RELEASE_GPG_KEY` repository secret. Cross-compilation means any
+trusted Linux runner with the required image can produce both architectures.
 
 Reproduce the commands from a tagged checkout:
 
@@ -25,20 +25,79 @@ go run ./cmd/vole workflow run release
 ```
 
 A local workflow run checks the build in the defined container but does not
-publish artifacts. The version comes from
-`git describe --tags --exact-match`; an untagged checkout stops before building.
-Build outputs use the tag commit time to support byte-for-byte reproduction.
+publish artifacts. It reads `RELEASE_GPG_KEY` from the instance like a runner
+does; when the secret is not available it leaves the tree unsigned and says so.
+A pushed tag without the secret fails rather than publishing an unsigned
+release. The version comes from `git describe --tags --exact-match`; an untagged
+checkout stops before building. Build outputs use the tag commit time to support
+byte-for-byte reproduction.
 
-To build the package repositories from packages you already have:
+To build and sign the package repositories from packages you already have:
 
 ```sh
-python3 scripts/build-package-repos.py --dist dist --version 0.2.0 \
-  --epoch "$(git log -1 --format=%ct)"
+epoch="$(git log -1 --format=%ct)"
+python3 scripts/sign-release.py packages --dist dist --epoch "$epoch"
+python3 scripts/build-package-repos.py --dist dist --version 0.2.0 --epoch "$epoch"
+python3 scripts/sign-release.py repositories --dist dist --epoch "$epoch"
+( cd dist && find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.asc \
+    -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS )
+python3 scripts/sign-release.py sums --dist dist --epoch "$epoch"
 ```
 
-The script writes `dist/apt/` and `dist/yum/` beside the packages. It needs
-`dpkg-scanpackages` from dpkg-dev and `createrepo_c` from createrepo-c, which
-both workflow images carry.
+`sign-release.py` reads the armored private key from `RELEASE_GPG_KEY`, or from
+`--key-file` for a local test. It needs GnuPG and `rpm`/`rpmsign`;
+`build-package-repos.py` needs `dpkg-scanpackages` from dpkg-dev and
+`createrepo_c` from createrepo-c. Both workflow images carry them.
+
+## The release key
+
+The private key is a repository secret named `RELEASE_GPG_KEY`. The public half
+is committed at `packaging/keys/vole-release.asc`; the signing script refuses a
+secret whose fingerprint does not match that file. That check makes a stale
+committed key a failure instead of a release that verifies against nothing.
+
+Create the key once, on a trusted machine:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+chmod 700 "$GNUPGHOME"
+gpg --batch --passphrase '' --quick-generate-key \
+  'Vole Release <release@rodent.software>' rsa4096 sign 5y
+gpg --batch --armor --export > vole-release.asc
+gpg --batch --armor --export-secret-keys > vole-release.private.asc
+gpg --list-keys --with-fingerprint
+```
+
+Store the private key on the instance, where a job reads it through the secret
+named in its workflow:
+
+```sh
+vole secret set vole RELEASE_GPG_KEY < vole-release.private.asc
+```
+
+Keep an offline copy of `vole-release.private.asc`; the instance is a backup too,
+but a single copy is not a backup. Remove the temporary file and GnuPG home
+afterwards, then commit the public half:
+
+```sh
+shred -u vole-release.private.asc
+rm -rf "$GNUPGHOME"
+install -D -m 0644 vole-release.asc packaging/keys/vole-release.asc
+```
+
+The key has no passphrase. The secret store is the only protection a build job
+can use, and a passphrase stored in the same instance would be delivered to the
+same job, so it would protect nothing against a compromised runner or instance.
+A passphrase would only help an offline copy, so protect the backup instead.
+Anyone who can control a trusted runner or read this repository's secrets can
+sign a release; that is the same trust the rest of CI already requires.
+
+Rotation is a change of its own: generate a new key, commit its public half in
+the same change that replaces the secret, and tell clients to replace their
+keyring. A release rebuilt from an old tag after a rotation carries the new
+signature, not the old one. The key recipe above expires after five years; sign
+before then, and rotate before expiry. An expired key fails in the signing
+script rather than producing a release that clients reject.
 
 ## Release contents and SBOM
 
@@ -47,11 +106,18 @@ A Vole release includes:
 - `vole-linux-amd64` and `vole-linux-arm64`;
 - Debian and RPM packages for both architectures, at the release root;
 - `apt/` — a flat Debian repository: the packages, `Packages`,
-  `Packages.gz`, and `Release` with checksums of both;
-- `yum/` — an RPM repository: the packages and `repodata/`, including
-  `repomd.xml`;
+  `Packages.gz`, `Release`, `InRelease`, and `Release.gpg`;
+- `apt/vole.gpg` — the public key as a binary keyring for `signed-by=`;
+- `yum/` — an RPM repository: the packages, `repodata/`, and
+  `repodata/repomd.xml.asc`;
+- `yum/RPM-GPG-KEY-vole` — the public key for `rpm --import`;
+- `vole-release-key.asc` and `vole-release-key.fingerprint` at the release root;
 - `vole-<version>.sbom.cdx.json` in CycloneDX JSON;
-- `SHA256SUMS` covering every attached file, including both repository trees.
+- `SHA256SUMS` and its detached signature `SHA256SUMS.asc`.
+
+`SHA256SUMS` covers every other attached file, including both repository trees,
+the public key, and the signatures. It cannot cover its own signature, so
+`SHA256SUMS.asc` is written after the list and excluded from it.
 
 The SBOM lists linked Go modules, their versions and `go.sum` hashes, the Go
 toolchain, and detected license evidence. One SBOM covers both architectures
@@ -66,11 +132,21 @@ go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
   app -json -noserial -std -licenses -main cmd/vole -output SBOM.cdx.json .
 ```
 
-The release workflow replaces the tool's wall-clock timestamp with the tag
-commit time so rebuilding one tag produces the same SBOM. The repository
-metadata is pinned the same way: `Release`, `Packages.gz`, and `repomd.xml`
-carry the tag commit time, and the copied packages get that mtime so
-createrepo_c records it as each package's file time.
+## Reproducibility
+
+The release workflow replaces the SBOM tool's wall-clock timestamp with the tag
+commit time. The repository metadata is pinned the same way: `Release`,
+`Packages.gz`, and `repomd.xml` carry the tag commit time, and the copied
+packages get that mtime so createrepo_c records it as each package's file time.
+
+Signatures are pinned too, as far as the tools allow. GnuPG and `rpmsign` are
+given the tag commit time through `--faked-system-time` (for `rpmsign`, through
+its `%_gpg_sign_cmd_extra_args` macro), so rebuilding one tag with the same key
+produces the same signed files. GnuPG refuses a signature time before the key
+was created, so the time used is the later of the tag commit time and the key's
+creation time. The first releases signed by a fresh key therefore carry the key
+creation time, not an earlier commit time. A key that has expired at the signing
+time is an error.
 
 ## Publish the package repositories
 
@@ -89,21 +165,23 @@ release to change. Clients then use:
 ```text
 https://rodent.software/vole/channels/stable/apt
 https://rodent.software/vole/channels/stable/yum
+https://rodent.software/vole/channels/stable/vole-release-key.asc
 ```
 
-Vole does not sign release artifacts, so these are unsigned repositories. The
-`Release` and `repomd.xml` checksums detect a corrupted download, and HTTPS
-authenticates the host, but neither proves who built a package. Signing the
-repositories and packages is tracked in
-[the signing issue](https://rodent.software/vole/issues/01M7R3T8991225YWK3SP88NS99).
+Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes in it.
+Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`, each RPM. The public key is
+served from the same channel for convenience; compare its fingerprint with the
+committed key at `packaging/keys/vole-release.asc` before trusting it.
 
 ## Package verification in CI
 
 `.vole/workflows/verify.yaml` builds and packages one architecture on every
-branch push using the same `packaging/nfpm.yaml`, then builds the apt and yum
-metadata from those packages. Definition, path, metadata, and unit errors
-therefore fail before a release tag. `scripts/check-deploy.py` also renders and
-validates the cloud-init deployment files.
+branch push using the same `packaging/nfpm.yaml`, builds the apt and yum
+metadata from those packages, signs them with a throwaway key generated inside
+the job, and verifies the signatures with the exported public key. Definition,
+path, metadata, signature, and unit errors therefore fail before a release tag.
+`scripts/check-deploy.py` also renders and validates the cloud-init deployment
+files.
 
 See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
 the packages install, and [Install](docs/install.md#install-from-the-package-repository)
