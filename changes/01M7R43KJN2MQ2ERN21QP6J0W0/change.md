@@ -3,7 +3,7 @@ title: "Publish apt and yum repositories with each release"
 state: open
 author: keenan
 base: main
-head: 73e98b74cf29c19adeeef3b4a277016838c3debe
+head: 58ac37e09659ddf240a40229ca02ece02c7b1aca
 head_ref: release/package-repos
 closes:
   - 01M7R3HZ0J0RMBJM3AXTVF2TJM
