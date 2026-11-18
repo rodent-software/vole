@@ -119,6 +119,42 @@ func TestReleaseListAndNotes(t *testing.T) {
 	}
 }
 
+// TestReleaseSections covers the page's shape: channels and releases are two
+// labelled sections, and each one's empty list is a region-level empty state
+// rather than a bare muted line. The Files region has the same shape.
+func TestReleaseSectionsAndEmptyStates(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, cookie := f.browserSession(t, f.ownerID)
+	_, page := f.browserGet(t, "/"+f.repo+"/releases", cookie)
+
+	channels := strings.Index(page, `<section id="channels">`)
+	releases := strings.Index(page, `<section id="releases">`)
+	if channels < 0 || releases < 0 || channels > releases {
+		t.Fatalf("releases page does not separate channels from releases:\n%s", page)
+	}
+	for _, heading := range []string{"<h2>Channels</h2>", "<h2>Releases</h2>"} {
+		if !strings.Contains(page, heading) {
+			t.Fatalf("releases page does not show %q:\n%s", heading, page)
+		}
+	}
+	if got := strings.Count(page, `class="empty-state"`); got != 2 {
+		t.Fatalf("releases page has %d empty states, want one per section:\n%s", got, page)
+	}
+	for _, want := range []string{"No channels yet.", "No releases yet."} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("releases page does not show %q:\n%s", want, page)
+		}
+	}
+
+	g := releaseFixture(t)
+	_, page = g.get("/" + g.repo + "/releases/v1.0.0")
+	if !strings.Contains(page, "No files attached yet.") ||
+		strings.Contains(page, `<p class="muted">No files attached yet.`) {
+		t.Fatalf("release page does not show the files empty state:\n%s", page)
+	}
+}
+
 // TestReleaseNotesAreSanitised matters because the notes are somebody's markdown:
 // a tag message is pushed content, so it goes through the same renderer as every
 // other pushed body.

@@ -14,11 +14,12 @@
 </div>
 
 {{if or .Channels .ManageChannels}}
-<div class="card" id="channels">
+<section id="channels">
   <h2>Channels</h2>
   <p class="muted">A channel is a stable name for the release it currently points at.
   Its URL serves that release's attached files.</p>
   {{if .Channels}}
+  <div class="panel">
   <table>
     <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
     {{range .Channels}}
@@ -37,40 +38,48 @@
     </tr>
     {{end}}
   </table>
+  </div>
   {{else}}
-  <p class="muted">No channels yet.</p>
+  <div class="empty-state">
+    <p>No channels yet.</p>
+    <p class="muted">Create one to publish a release's files at a URL that stays put.</p>
+  </div>
   {{end}}
-</div>
+</section>
 {{end}}
 
-{{if .Tags}}
-<div class="panel">
-  <table>
-    <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
-    {{range .Tags}}
-    <tr>
-      <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
-      <td class="muted">{{.Subject}}</td>
-      {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
-      <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
-      <td class="muted">{{since .When}}</td>
-      <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
-      {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
-    </tr>
-    {{end}}
-  </table>
-</div>
-{{else}}
-<div class="empty-state">
-  <p>No releases yet. A release is an annotated tag, so this is the whole flow:</p>
-  <pre>git tag -a v1.0.0 -F notes.md
+<section id="releases">
+  <h2>Releases</h2>
+  {{if .Tags}}
+  <div class="panel">
+    <table>
+      <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
+      {{range .Tags}}
+      <tr>
+        <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
+        <td class="muted">{{.Subject}}</td>
+        {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
+        <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
+        <td class="muted">{{since .When}}</td>
+        <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
+        {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
+      </tr>
+      {{end}}
+    </table>
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <p>No releases yet.</p>
+    <p class="muted">A release is an annotated tag, so this is the whole flow:</p>
+    <pre>git tag -a v1.0.0 -F notes.md
 git push --follow-tags</pre>
-</div>
-{{end}}
-{{if .Lightweight}}
-<p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
-records a tagger and a message, which is what makes a tag a release.</p>
-{{end}}
+  </div>
+  {{end}}
+  {{if .Lightweight}}
+  <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
+  records a tagger and a message, which is what makes a tag a release.</p>
+  {{end}}
+</section>
 {{template "footer" .}}
 {{end}}
 
@@ -119,7 +128,9 @@ records a tagger and a message, which is what makes a tag a release.</p>
   </table>
 </div>
 {{else}}
-<p class="muted">No files attached yet.{{if .CanAttach}} <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/attach">Manage files</a>.{{end}}</p>
+<div class="empty-state">
+  <p>No files attached yet.</p>
+</div>
 {{end}}
 {{if .ChannelLocked}}
 <p class="muted">A channel targets this release, so its notes and files are fixed.
