@@ -3,7 +3,7 @@ title: "Sign release packages and repository metadata"
 state: open
 author: keenan
 base: main
-head: 546b225e4937afda050879ef5dc8cb4b3f4ca87b
+head: 9a561940442ab0e78fb7ea0f3dfcc3444334c447
 head_ref: release/sign-artifacts
 closes:
   - 01M7R3T8991225YWK3SP88NS99
