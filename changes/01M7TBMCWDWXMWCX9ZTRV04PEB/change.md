@@ -1,11 +1,15 @@
 ---
 title: "Add the release signing public key"
-state: open
+state: merged
 author: keenan
 base: main
 head: fd86ba8724bebdec0a15ef19141138de8d3d79b4
 head_ref: release/public-key
 created: 2026-11-19T16:53:26Z
+merged_base: 9a561940442ab0e78fb7ea0f3dfcc3444334c447
+merged_head: fd86ba8724bebdec0a15ef19141138de8d3d79b4
+merged_by: keenan
+merged_at: 2026-11-19T18:48:07Z
 ---
 ## What this changes
 
