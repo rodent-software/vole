@@ -1,6 +1,6 @@
 ---
 title: "Sign release artifacts and package repository metadata"
-state: open
+state: closed
 author: keenan
 created: 2026-11-18T19:58:20Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Sign release packages and repository metadata"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9a561940442ab0e78fb7ea0f3dfcc3444334c447
@@ -8,6 +8,10 @@ head_ref: release/sign-artifacts
 closes:
   - 01M7R3T8991225YWK3SP88NS99
 created: 2026-11-18T22:06:27Z
+merged_base: 58ac37e09659ddf240a40229ca02ece02c7b1aca
+merged_head: 9a561940442ab0e78fb7ea0f3dfcc3444334c447
+merged_by: keenan
+merged_at: 2026-11-19T16:47:05Z
 ---
 ## What this changes
 
