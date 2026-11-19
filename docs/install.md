@@ -6,8 +6,8 @@ prints the installed version.
 
 | Method | Best for | Requirements |
 |---|---|---|
-| [Package repository](#install-from-the-package-repository) | Servers that should upgrade with `apt` or `dnf` | A public channel and `sudo` access |
-| [Package file](#install-a-package-file) | Debian, Ubuntu, Fedora, RHEL, or Rocky servers | `sudo` access |
+| [Package repository](#install-from-the-package-repository) | Servers that should upgrade with `apt`, `dnf`, or `pacman` | A public channel and `sudo` access |
+| [Package file](#install-a-package-file) | Debian, Ubuntu, Fedora, RHEL, Rocky, or Arch servers | `sudo` access |
 | [Release binary](#install-a-release-binary) | Another Linux machine | Git and SQLite with FTS5 |
 | [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go, a C compiler, and Git |
 
@@ -20,11 +20,12 @@ signed, so a modified download or a different package fails verification; see
 
 ## Install from the package repository
 
-Every release publishes a Debian repository at `apt/` and an RPM repository at
-`yum/`, and signs both. They are served through a channel — a URL that follows
-one release and can move to the next ([Releases § Channels](releases.md#channels))
-— so a source line keeps working when a new release is published. Follow the
-`stable` channel on Debian or Ubuntu:
+Every release publishes a Debian repository at `apt/`, an RPM repository at
+`yum/`, and an Arch repository at `pacman/$arch/`, and signs all three. They are
+served through a channel — a URL that follows one release and can move to the
+next ([Releases § Channels](releases.md#channels)) — so a source line keeps
+working when a new release is published. Follow the `stable` channel on Debian
+or Ubuntu:
 
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -55,30 +56,52 @@ EOF
 sudo dnf install vole
 ```
 
+On Arch Linux, import the same key into pacman's keyring and add the repository:
+
+```sh
+curl -fsSLO https://rodent.software/vole/channels/stable/vole-release-key.asc
+sudo pacman-key --add vole-release-key.asc
+sudo pacman-key --lsign-key 01A6F610DBD731DD3C2321C52D74BC712CE88523
+sudo tee -a /etc/pacman.conf >/dev/null <<'EOF'
+[vole]
+Server = https://rodent.software/vole/channels/stable/pacman/$arch
+SigLevel = Required DatabaseRequired
+EOF
+sudo pacman -Syu vole
+```
+
+`$arch` expands to `x86_64` or `aarch64`. Run `sudo pacman-key --init` first if
+this machine has never initialized its keyring.
+
 `gpg --show-keys` prints the fingerprint before anything is trusted. Compare it
 with the copy of the same key committed in the source repository at
 `packaging/keys/vole-release.asc`: that file travels through Git rather than
-through the package host, which is what makes the comparison meaningful. The release also attaches
-the key as `vole-release-key.asc` and writes the fingerprint to
-`vole-release-key.fingerprint`.
+through the package host, which is what makes the comparison meaningful. The
+release also attaches the key as `vole-release-key.asc` and writes the
+fingerprint to `vole-release-key.fingerprint`. The fingerprint passed to
+`pacman-key --lsign-key` above is the same value.
 
-The repository contains both architectures; apt and dnf choose the one they run
-on. Upgrades arrive with the package manager:
+The apt and yum repositories carry both architectures; pacman uses the `$arch`
+URL above. Each client installs the package for its own architecture. Upgrades
+arrive with the package manager:
 
 ```sh
 sudo apt update && sudo apt upgrade vole
 sudo dnf upgrade vole
+sudo pacman -Syu vole
 ```
 
 Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes it
 carries for every `.deb`. Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`,
-each RPM's signature. A missing or wrong signature fails the update or install
-instead of accepting the package.
+each RPM's signature. Pacman verifies `vole.db` and `vole.files` and each
+package's detached `.sig`. A missing or wrong signature fails the update or
+install instead of accepting the package.
 
 A mirror that does not carry the key can still serve the files. Trusting it is a
-deliberate downgrade: use `[trusted=yes]` without `signed-by` for apt, and
-`gpgcheck=0`/`repo_gpgcheck=0` for dnf, with the checksum and transport caveats
-[Verify a direct download](#verify-a-direct-download) describes.
+deliberate downgrade: use `[trusted=yes]` without `signed-by` for apt,
+`gpgcheck=0`/`repo_gpgcheck=0` for dnf, and `SigLevel = Never` for pacman, with
+the checksum and transport caveats [Verify a direct download](#verify-a-direct-download)
+describes.
 
 The repository must be readable by anonymous visitors. A private repository
 answers package managers with `404`; mirror the packages or install from a file
@@ -93,16 +116,20 @@ ends in `/releases/v0.2.0/artifacts/apt`.
 
 ## Install a package file
 
-Download the `.deb` or `.rpm` for your architecture, `SHA256SUMS`,
-`SHA256SUMS.asc`, and `vole-release-key.asc`. Verify the download with
-[Verify a direct download](#verify-a-direct-download), then install it:
+Download the `.deb`, `.rpm`, or `.pkg.tar.zst` for your architecture,
+`SHA256SUMS`, `SHA256SUMS.asc`, and `vole-release-key.asc`. Verify the download
+with [Verify a direct download](#verify-a-direct-download), then install it:
 
 ```sh
-sudo dpkg -i vole_0.2.0-1_amd64.deb         # Debian or Ubuntu
-sudo dnf install ./vole-0.2.0-1.x86_64.rpm # Fedora, RHEL, or Rocky
+sudo dpkg -i vole_0.2.0-1_amd64.deb               # Debian or Ubuntu
+sudo dnf install ./vole-0.2.0-1.x86_64.rpm        # Fedora, RHEL, or Rocky
+sudo pacman -U vole-0.2.0-1-x86_64.pkg.tar.zst    # Arch Linux
 ```
 
-Use the `arm64` package on an ARM machine; its RPM architecture is `aarch64`.
+Use the `arm64` package on an ARM machine; its RPM and Arch architecture is
+`aarch64`. A prerelease such as `0.1.0-rc2` is `0.1.0rc2-1` in Arch, because
+Arch's package version cannot carry a semver hyphen.
+
 The package installs `vole`, systemd units, and `/etc/vole/vole.toml`. It also
 installs Git and SQLite as dependencies.
 
@@ -139,8 +166,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 the copy committed at `packaging/keys/vole-release.asc` in the source
 repository; the release path and the Git path are separate, so one compromised
 host does not change both. `SHA256SUMS` covers every file attached to the
-release, including the `apt/` and `yum/` trees; `--ignore-missing` checks the
-files you have and skips the rest.
+release, including the `apt/`, `yum/`, and pacman trees; `--ignore-missing`
+checks the files you have and skips the rest.
 
 HTTPS still authenticates the host that served the key. If that is not enough
 for your threat model, clone the repository over SSH and compare the committed
@@ -172,7 +199,8 @@ Replace `vole-linux-amd64` with `vole-linux-arm64` on an ARM machine. Make sure
 `~/.local/bin` is on your `PATH`.
 
 The binary needs Git and `libsqlite3.so.0` built with FTS5. Install
-`libsqlite3-0` on Debian or Ubuntu, or `sqlite-libs` on Fedora, RHEL, or Rocky.
+`libsqlite3-0` on Debian or Ubuntu, `sqlite-libs` on Fedora, RHEL, or Rocky, or
+`sqlite` on Arch.
 
 ## Build from source
 

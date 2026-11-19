@@ -1,5 +1,8 @@
 #!/bin/sh
-# Runs after install and after every upgrade, as root, for both .deb and .rpm.
+# Runs after install and after every upgrade, as root. Debian and RPM run it as
+# a maintainer script; Arch runs the same body from the post_install and
+# post_upgrade functions in its .INSTALL file. It must not exit the shell, or
+# pacman would end the transaction before its own work finishes.
 #
 # It creates the service account and prepares the instance the shipped config
 # names. It does not create an administrator or start the service: on Debian the
@@ -63,5 +66,3 @@ fi
 # alone. Running it as the service account keeps the data it creates writable by
 # the service, and a failed upgrade never leaves root-owned state behind.
 su -s /bin/sh vole -c 'umask 0027; /usr/bin/vole admin init --config /etc/vole/vole.toml' </dev/null
-
-exit 0

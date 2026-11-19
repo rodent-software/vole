@@ -1,24 +1,28 @@
 # Packages and upgrades
 
-Vole provides `.deb` and `.rpm` packages for `amd64` and `arm64`. This page
-describes the installed files, service sandbox, and upgrade procedure. For
+Vole provides `.deb`, `.rpm`, and Arch packages for `amd64` and `arm64`. This
+page describes the installed files, service sandbox, and upgrade procedure. For
 installation, see [Install](install.md).
 
 ## Package repositories
 
-Each release publishes its packages inside `apt/` and `yum/` as well as at the
-release root. The `apt/` tree is a flat Debian repository and `yum/` is an RPM
-repository, so a channel URL works as a package source for either client.
+Each release publishes its packages inside `apt/`, `yum/`, and
+`pacman/<arch>/` as well as at the release root. The `apt/` tree is a flat
+Debian repository, `yum/` is an RPM repository, and each `pacman/<arch>/` is a
+signed Arch repository with `vole.db` and `vole.files`. A channel URL works as a
+package source for all three clients.
 [Install from the package repository](install.md#install-from-the-package-repository)
-shows the source lines, the upgrade commands, and how the signed repository is
-verified.
+shows the source lines, the upgrade commands, and how the signed repositories
+are verified.
 
-Both trees carry both architectures: Debian and Ubuntu read `Packages` and the
-signed `Release`/`InRelease` file, while Fedora, RHEL, and Rocky read
-`repodata/repomd.xml` and its signature. The RPMs are signed individually, so
-dnf checks each package as well as the metadata. Move the channel to a new
-release to publish it; a machine following the channel picks the new version up
-with its next upgrade.
+The apt and yum trees carry both architectures, while pacman has one database
+per architecture: clients use `pacman/$arch`, which expands to `x86_64` or
+`aarch64`. Debian and Ubuntu read `Packages` and the signed
+`Release`/`InRelease` file; Fedora, RHEL, and Rocky read `repodata/repomd.xml`
+and its signature; Arch reads `vole.db`, `vole.files`, and each package's
+detached `.sig`. The RPMs and Arch packages are signed individually. Move the
+channel to a new release to publish it; a machine following the channel picks
+the new version up with its next upgrade.
 
 ## What the package installs
 
@@ -27,8 +31,8 @@ with its next upgrade.
 | `/usr/bin/vole` | Vole binary with the release version embedded |
 | `/usr/lib/systemd/system/vole.service` | Hardened forge service |
 | `/usr/lib/systemd/system/vole-runner.service` | Runner service, disabled until configured |
-| `/etc/vole/vole.toml` | Forge configuration, preserved as a conffile |
-| `/etc/vole/runner.env` | Runner arguments, preserved as a conffile |
+| `/etc/vole/vole.toml` | Forge configuration, preserved as a conffile or Arch backup entry |
+| `/etc/vole/runner.env` | Runner arguments, preserved as a conffile or Arch backup entry |
 | `/etc/containers/registries.conf.d/50-vole-runner.conf` | Short-name registry resolution for rootless Podman |
 | `/etc/containers/containers.conf.d/50-vole-runner.conf` | `cgroupfs` configuration for the system runner unit |
 | `/usr/share/vole/sshd/vole.conf` | sshd drop-in for the front door; shipped, never installed |
@@ -38,8 +42,8 @@ with its next upgrade.
 | `/var/lib/vole/data` | Repositories, databases, objects, logs, secrets, and host key |
 
 The packages depend on Git and system SQLite: `libsqlite3-0` on Debian and
-Ubuntu, or `sqlite-libs` on Fedora, RHEL, and Rocky. The standalone binary has
-the same runtime requirements; see
+Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky, or `sqlite` on Arch. The
+standalone binary has the same runtime requirements; see
 [Install a release binary](install.md#install-a-release-binary).
 
 Installation creates the `vole` service account, creates a `git` account for the
@@ -98,10 +102,13 @@ Follow [Back up an instance](operations.md#back-up-an-instance), including
 
 ### 2. Install the new package
 
-Install with `dpkg -i`, `apt install ./<package>`, or `dnf install ./<package>`.
-On a machine pointed at the channel repository, use the package manager instead:
-`sudo apt update && sudo apt upgrade vole`, or `sudo dnf upgrade vole`. The new
-release is available once the channel names it.
+Install with `dpkg -i`, `apt install ./<package>`, `dnf install ./<package>`, or
+`pacman -U ./<package>`. On a machine pointed at the channel repository, use the
+package manager instead: `sudo apt update && sudo apt upgrade vole`,
+`sudo dnf upgrade vole`, or `sudo pacman -Syu vole`. The new release is available
+once the channel names it. A prerelease such as `0.1.0-rc2` is
+`0.1.0rc2-1` in an Arch package, because Arch's package version cannot carry a
+semver hyphen.
 
 Upgrading also creates the `git` account and `/run/vole` the first time this
 version is installed, whether or not you intend to use the front door. An existing

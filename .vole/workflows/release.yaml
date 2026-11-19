@@ -54,6 +54,9 @@ jobs:
           # Reproducible artifacts: the packages carry the tag's commit time and the
           # binaries carry no build id, so the same tag rebuilds byte for byte.
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          # Arch's pkgver has no semver hyphen. POSIX sh has no ${var//-/}, and
+          # the step runs under /bin/sh.
+          arch_version="$(printf '%s' "$VERSION" | tr -d '-')"
           mkdir -p dist
           for arch in amd64 arm64; do
             # The binary is dynamically linked against SQLite, so arm64 is built
@@ -65,9 +68,14 @@ jobs:
             CGO_ENABLED=1 GOOS=linux GOARCH="$arch" CC="$cc" \
               go build -tags libsqlite3,sqlite_fts5 -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
               -o "dist/vole-linux-$arch" ./cmd/vole
-            # --packager takes one value, so it is asked once per format.
-            for format in deb rpm; do
-              ARCH="$arch" VERSION="$VERSION" \
+            # --packager takes one value, so it is asked once per format. Arch's
+            # pkgver has no semver hyphen: v0.1.0-rc2 becomes 0.1.0rc2-1.
+            for format in deb rpm archlinux; do
+              case "$format" in
+                archlinux) pkg_version="$arch_version" ;;
+                *) pkg_version="$VERSION" ;;
+              esac
+              ARCH="$arch" VERSION="$pkg_version" \
                 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
             done
           done

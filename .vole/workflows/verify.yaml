@@ -62,11 +62,12 @@ jobs:
           mkdir -p dist
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
             go build -tags libsqlite3,sqlite_fts5 -trimpath -o dist/vole-linux-amd64 ./cmd/vole
-          for format in deb rpm; do
+          for format in deb rpm archlinux; do
             ARCH=amd64 VERSION=0.0.0 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
           done
           test -n "$(find dist -name '*.deb' -print -quit)"
           test -n "$(find dist -name '*.rpm' -print -quit)"
+          test -n "$(find dist -name '*.pkg.tar.zst' -print -quit)"
         timeout: 15m
       # A throwaway key signs this push's build. The release job uses the real
       # repository secret; this checks the signing commands, the deterministic
@@ -102,6 +103,8 @@ jobs:
           test -f dist/apt/Packages.gz
           test -f dist/apt/Release
           test -f dist/yum/repodata/repomd.xml
+          test -f dist/pacman/x86_64/vole.db
+          test -f dist/pacman/x86_64/vole.files
         timeout: 10m
       - name: sign repositories
         run: |
@@ -132,6 +135,13 @@ jobs:
           gpgv --keyring dist/apt/vole.gpg dist/SHA256SUMS.asc dist/SHA256SUMS
           rpm --import --dbpath "$dir/rpmdb" dist/yum/RPM-GPG-KEY-vole
           rpm --checksig --dbpath "$dir/rpmdb" dist/vole-*.rpm
+          for pacman in dist/pacman/*; do
+            gpgv --keyring dist/apt/vole.gpg "$pacman/vole.db.sig" "$pacman/vole.db"
+            gpgv --keyring dist/apt/vole.gpg "$pacman/vole.files.sig" "$pacman/vole.files"
+            for sig in "$pacman"/*.pkg.tar.zst.sig; do
+              gpgv --keyring dist/apt/vole.gpg "$sig" "${sig%.sig}"
+            done
+          done
         timeout: 5m
       # The deployment files are what a new instance is built from: a template
       # with a stray placeholder, a boot script with a syntax error, or a compose

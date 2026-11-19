@@ -18,12 +18,16 @@ What is signed, and why:
 
 - the RPM packages, because dnf checks each package's signature when
   `gpgcheck=1`;
+- the Arch packages, as a detached `.sig` beside each package, because pacman
+  checks it with `SigLevel = Required`;
 - the apt metadata (`InRelease` and `Release.gpg`), because apt verifies the
   `Release` file and the hashes in it authenticate every `.deb` it lists. dpkg
   does not check a signature on an individual `.deb`, so signing those files
   would be a check nobody performs;
 - the RPM repository metadata (`repomd.xml.asc`), because dnf verifies it when
   `repo_gpgcheck=1`;
+- the pacman databases (`vole.db` and `vole.files`), because pacman verifies
+  them with `DatabaseRequired`;
 - `SHA256SUMS`, so a direct download can be authenticated without the
   repository;
 - the public key is exported to `apt/vole.gpg`, `yum/RPM-GPG-KEY-vole`, and
@@ -205,6 +209,18 @@ def sign_packages(dist: Path, home: Path, fingerprint: str, when: int) -> None:
         if not signature or all(part == "(none)" for part in signature.split("|")):
             sys.exit(f"{package} is still unsigned after rpm --addsign")
 
+    # An Arch package carries a detached .sig beside it rather than a signature
+    # inside the archive. repo-add records that signature in %PGPSIG%, and pacman
+    # checks it when the package is downloaded.
+    arch_packages = sorted(dist.glob("vole-*.pkg.tar.zst"))
+    if not arch_packages:
+        sys.exit(f"no Arch packages to sign in {dist}")
+    for package in arch_packages:
+        signature = package.with_name(package.name + ".sig")
+        gpg(home, "--yes", "--faked-system-time", str(when), "--local-user", fingerprint,
+            "--detach-sign", "--output", str(signature), str(package))
+        verify(home, signature, package)
+
 
 def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int) -> None:
     release = dist / "apt" / "Release"
@@ -212,6 +228,14 @@ def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int) -> No
     for required in (release, repomd):
         if not required.is_file():
             sys.exit(f"{required} is missing; build the repositories before signing them")
+
+    pacman_dirs = sorted(directory for directory in (dist / "pacman").glob("*") if directory.is_dir())
+    if not pacman_dirs:
+        sys.exit(f"no pacman repositories in {dist}")
+    for directory in pacman_dirs:
+        for name in ("vole.db", "vole.files"):
+            if not (directory / name).is_file():
+                sys.exit(f"{directory / name} is missing; build the pacman repository before signing it")
 
     inrelease = release.with_name("InRelease")
     release_gpg = release.with_name("Release.gpg")
@@ -227,6 +251,23 @@ def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int) -> No
     verify(home, inrelease)
     verify(home, release_gpg, release)
     verify(home, repomd_sig, repomd)
+
+    # Pacman database signatures are detached binary files named after the
+    # database. SigLevel = Required DatabaseRequired checks both.
+    for directory in pacman_dirs:
+        # The database's %PGPSIG% comes from the package signature repo-add read.
+        # A release must not publish a database whose packages are unsigned.
+        for package in sorted(directory.glob("*.pkg.tar.zst")):
+            signature = package.with_name(package.name + ".sig")
+            if not signature.is_file():
+                sys.exit(f"{package} has no signature; sign the packages before signing the pacman database")
+            verify(home, signature, package)
+        for name in ("vole.db", "vole.files"):
+            path = directory / name
+            signature = path.with_name(name + ".sig")
+            gpg(home, "--yes", "--faked-system-time", str(when), "--local-user", fingerprint,
+                "--detach-sign", "--output", str(signature), str(path))
+            verify(home, signature, path)
 
     # apt wants a keyring file, not armored text, in signed-by=. dnf and the
     # release page are easier to read armored, so both forms are published.
@@ -252,8 +293,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name, text in (
-        ("packages", "sign the RPM packages in the release tree"),
-        ("repositories", "sign apt and yum metadata and export the public key"),
+        ("packages", "sign the RPM and Arch packages in the release tree"),
+        ("repositories", "sign apt, yum, and pacman metadata and export the public key"),
         ("sums", "sign SHA256SUMS"),
     ):
         sub = subparsers.add_parser(name, help=text)

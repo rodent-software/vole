@@ -9,9 +9,14 @@ development setup and verification, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 `.vole/workflows/release.yaml` runs on annotated `v*` tags. It tests and scans
 the tagged source, cross-compiles Linux binaries for both architectures, builds
-packages with [nfpm](https://nfpm.goreleaser.com), signs the RPMs, writes the apt
-and yum repositories those packages need, signs the repository metadata and the
+Debian, RPM, and Arch packages with [nfpm](https://nfpm.goreleaser.com), signs
+the RPMs and Arch packages, writes the apt, yum, and per-architecture pacman
+repositories those packages need, signs the repository metadata and the
 checksum list, generates an SBOM, and attaches the results to the tag's release.
+
+Arch's `pkgver` cannot carry a semver hyphen, so the workflow passes
+`0.1.0rc2` to the Arch packager where Debian and RPM receive `0.1.0-rc2`. The
+resulting package is `vole-0.1.0rc2-1-x86_64.pkg.tar.zst`.
 
 The job requires bridge networking to download Go modules and pinned build
 tools, and the `RELEASE_GPG_KEY` repository secret. Cross-compilation means any
@@ -106,19 +111,22 @@ script rather than producing a release that clients reject.
 A Vole release includes:
 
 - `vole-linux-amd64` and `vole-linux-arm64`;
-- Debian and RPM packages for both architectures, at the release root;
+- Debian, RPM, and Arch packages for both architectures, at the release root;
 - `apt/` — a flat Debian repository: the packages, `Packages`,
   `Packages.gz`, `Release`, `InRelease`, and `Release.gpg`;
 - `apt/vole.gpg` — the public key as a binary keyring for `signed-by=`;
 - `yum/` — an RPM repository: the packages, `repodata/`, and
   `repodata/repomd.xml.asc`;
 - `yum/RPM-GPG-KEY-vole` — the public key for `rpm --import`;
+- `pacman/x86_64/` and `pacman/aarch64/` — one Arch repository per
+  architecture: the package, its `.sig`, `vole.db`, `vole.files`, and the two
+  database signatures;
 - `vole-release-key.asc` and `vole-release-key.fingerprint` at the release root;
 - `vole-<version>.sbom.cdx.json` in CycloneDX JSON;
 - `SHA256SUMS` and its detached signature `SHA256SUMS.asc`.
 
-`SHA256SUMS` covers every other attached file, including both repository trees,
-the public key, and the signatures. It cannot cover its own signature, so
+`SHA256SUMS` covers every other attached file, including all three repository
+trees, the public key, and the signatures. It cannot cover its own signature, so
 `SHA256SUMS.asc` is written after the list and excluded from it.
 
 The SBOM lists linked Go modules, their versions and `go.sum` hashes, the Go
@@ -140,6 +148,11 @@ The release workflow replaces the SBOM tool's wall-clock timestamp with the tag
 commit time. The repository metadata is pinned the same way: `Release`,
 `Packages.gz`, and `repomd.xml` carry the tag commit time, and the copied
 packages get that mtime so createrepo_c records it as each package's file time.
+
+`repo-add` stamps pacman database entries with the clock, so
+`scripts/build-package-repos.py` rewrites `vole.db` and `vole.files` with the tag
+commit time, no owner names, sorted entries, and no gzip timestamp. Signing the
+packages before `repo-add` records the same `%PGPSIG%` in every build.
 
 Signatures are pinned too, as far as the tools allow. GnuPG and `rpmsign` are
 given the tag commit time through `--faked-system-time` (for `rpmsign`, through
@@ -167,21 +180,24 @@ release to change. Clients then use:
 ```text
 https://rodent.software/vole/channels/stable/apt
 https://rodent.software/vole/channels/stable/yum
+https://rodent.software/vole/channels/stable/pacman/$arch
 https://rodent.software/vole/channels/stable/vole-release-key.asc
 ```
 
 Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes in it.
-Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`, each RPM. The public key is
+Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`, each RPM. Pacman verifies
+`vole.db`/`vole.files` and each package's detached `.sig`. The public key is
 served from the same channel for convenience; compare its fingerprint with the
 committed key at `packaging/keys/vole-release.asc` before trusting it.
 
 ## Package verification in CI
 
 `.vole/workflows/verify.yaml` builds and packages one architecture on every
-branch push using the same `packaging/nfpm.yaml`, builds the apt and yum
-metadata from those packages, signs them with a throwaway key generated inside
-the job, and verifies the signatures with the exported public key. Definition,
-path, metadata, signature, and unit errors therefore fail before a release tag.
+branch push using the same `packaging/nfpm.yaml`, builds the apt, yum, and
+pacman metadata from those packages, signs them with a throwaway key generated
+inside the job, and verifies the signatures with the exported public key.
+Definition, path, metadata, signature, and unit errors therefore fail before a
+release tag.
 `scripts/check-deploy.py` also renders and validates the cloud-init deployment
 files.
 

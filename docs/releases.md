@@ -45,7 +45,7 @@ release root:
 
 ```sh
 vole release attach v1.0.0 dist
-# publishes apt/Packages, apt/Packages.gz, yum/repodata/repomd.xml, ...
+# publishes apt/Packages, yum/repodata/repomd.xml, pacman/x86_64/vole.db, ...
 
 vole release attach v1.0.0 dist/apt
 # publishes Packages, Packages.gz, and the .deb files at the root
@@ -123,8 +123,9 @@ curl -O https://forge.example.com/demo/channels/stable/apt/Packages
 
 The forge does not know about apt, yum, or any other client. A package layout is
 just a directory in the release tree; the release workflow decides the paths and
-the client points at the channel. Vole's own release publishes signed `apt/` and
-`yum/` layouts, so its `stable` channel is a package source for both clients;
+the client points at the channel. Vole's own release publishes signed `apt/`,
+`yum/`, and per-architecture `pacman/<arch>/` layouts, so its `stable` channel
+is a package source for all three clients;
 [Install](install.md#install-from-the-package-repository) has the source lines.
 A private repository serves `404` to anonymous clients, so a package manager
 needs a public repository or a mirror. A channel is server-side state in
@@ -161,7 +162,7 @@ artifacts:
   # - path: dist/apt
   #   release: true   # Packages, Packages.gz, the .deb files, ...
   # - path: dist
-  #   release: true   # apt/Packages, yum/repodata/repomd.xml, ...
+  #   release: true   # apt/Packages, yum/repodata/repomd.xml, pacman/...
 ```
 
 The workflow writes the same attachment pointers as `vole release attach`. See
