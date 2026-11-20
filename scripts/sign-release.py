@@ -30,8 +30,10 @@ What is signed, and why:
   them with `DatabaseRequired`;
 - `SHA256SUMS`, so a direct download can be authenticated without the
   repository;
-- the public key is exported to `apt/vole.gpg`, `yum/RPM-GPG-KEY-vole`, and
+- the public key is published as `apt/vole.gpg`, `yum/RPM-GPG-KEY-vole`, and
   `vole-release-key.asc`, with its fingerprint in `vole-release-key.fingerprint`.
+  The armored copies are `packaging/keys/vole-release.asc` verbatim, so
+  `packaging/install.sh` can pin that file's SHA-256 as well as the fingerprint.
 
 Signatures carry the tag commit time (`--epoch`) rather than the build clock, so
 rebuilding one tag produces the same signed files. GnuPG refuses a signature
@@ -222,7 +224,8 @@ def sign_packages(dist: Path, home: Path, fingerprint: str, when: int) -> None:
         verify(home, signature, package)
 
 
-def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int) -> None:
+def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int,
+                      committed: bool = False) -> None:
     release = dist / "apt" / "Release"
     repomd = dist / "yum" / "repodata" / "repomd.xml"
     for required in (release, repomd):
@@ -270,9 +273,17 @@ def sign_repositories(dist: Path, home: Path, fingerprint: str, when: int) -> No
             verify(home, signature, path)
 
     # apt wants a keyring file, not armored text, in signed-by=. dnf and the
-    # release page are easier to read armored, so both forms are published.
+    # release page are easier to read armored, so both forms are published. The
+    # real release publishes the committed key verbatim: install.sh pins that
+    # file's SHA-256, so a fresh export with different armor would break the pin.
+    # A local --key-file is a test key and is exported from the temporary home.
     binary = run_bytes([GPG, "--batch", "--no-tty", "--homedir", str(home), "--export", fingerprint])
-    armored = gpg(home, "--armor", "--export", fingerprint, capture=True).stdout
+    if committed:
+        armored = COMMITTED_KEY.read_text(encoding="utf-8")
+        if not armored.endswith("\n"):
+            armored += "\n"
+    else:
+        armored = gpg(home, "--armor", "--export", fingerprint, capture=True).stdout
     (dist / "apt" / "vole.gpg").write_bytes(binary)
     (dist / "yum" / "RPM-GPG-KEY-vole").write_text(armored, encoding="utf-8")
     (dist / "vole-release-key.asc").write_text(armored, encoding="utf-8")
@@ -335,7 +346,7 @@ def main() -> None:
             if args.command == "packages":
                 sign_packages(dist, home, fingerprint, when)
             elif args.command == "repositories":
-                sign_repositories(dist, home, fingerprint, when)
+                sign_repositories(dist, home, fingerprint, when, committed=not args.key_file)
             else:
                 sign_sums(dist, home, fingerprint, when)
         finally:

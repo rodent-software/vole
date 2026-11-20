@@ -72,7 +72,7 @@ var versionGroup = &group{
 	Summary: "print the version of the binary",
 	Subs: []subcommand{{
 		Synopsis: "version",
-		Notes:    []string{"The version is set when the binary is built, so a package or release tag\ndecides what it says, not the source tree."},
+		Notes:    []string{"A package or release build prints the tag it was built from. A build from the\nsource tree prints that version with a `-devel` suffix and the revision it was\nbuilt from, so an older binary is recognizable without rebuilding it."},
 	}},
 }
 

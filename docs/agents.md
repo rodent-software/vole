@@ -36,9 +36,10 @@ Never put a secret, token, or private key in an issue, comment, commit, log,
 or release note. Everyone who can read the repository keeps a copy, and
 removing it from a later commit does not unpublish what was already pushed.
 
-If the CLI cannot do what the task needs, ask. Do not invent a second workflow
-beside it, and do not hand-edit the vole branch: the CLI and the server own
-those files and their validation.
+Forge operations go through vole issue and vole change, and code changes go
+over SSH Git. If the CLI cannot do what the task needs, ask. Do not invent a
+second workflow beside it, and do not hand-edit the vole branch: the CLI and
+the server own those files and their validation.
 
 Run `vole help` for the commands, and `vole help <command>` for one of them.
 

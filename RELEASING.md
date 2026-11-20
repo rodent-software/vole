@@ -34,7 +34,9 @@ publish artifacts. It reads `RELEASE_GPG_KEY` from the instance like a runner
 does; when the secret is not available it leaves the tree unsigned and says so.
 A pushed tag without the secret fails rather than publishing an unsigned
 release. The version comes from `git describe --tags --exact-match`; an untagged
-checkout stops before building. Build outputs use the tag commit time to support
+checkout stops before building. `sourceVersion` in `cmd/vole/main.go` names the
+last release for builds from the source tree, so bump it in the tagging commit.
+Build outputs use the tag commit time to support
 byte-for-byte reproduction.
 
 To build and sign the package repositories from packages you already have:
@@ -182,6 +184,7 @@ https://rodent.software/vole/channels/stable/apt
 https://rodent.software/vole/channels/stable/yum
 https://rodent.software/vole/channels/stable/pacman/$arch
 https://rodent.software/vole/channels/stable/vole-release-key.asc
+https://rodent.software/vole/channels/stable/install.sh
 ```
 
 Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes in it.
@@ -189,6 +192,14 @@ Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`, each RPM. Pacman verifies
 `vole.db`/`vole.files` and each package's detached `.sig`. The public key is
 served from the same channel for convenience; compare its fingerprint with the
 committed key at `packaging/keys/vole-release.asc` before trusting it.
+
+The release attaches `install.sh` beside the key. It is the one-command client
+for the channel: it detects the distribution, writes the same key and source
+lines the install docs show, and hands the install to the package manager. It
+pins the committed key's SHA-256 and fingerprint in `packaging/install.sh`, and
+the release publishes that committed file verbatim so the pin is exact. Rotating
+the release key therefore means updating both constants in the same change;
+`scripts/check-install.sh` fails when they disagree.
 
 ## Package verification in CI
 
@@ -202,5 +213,5 @@ release tag.
 files.
 
 See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
-the packages install, and [Install](docs/install.md#install-from-the-package-repository)
+the packages install, and [Install](docs/install.md#add-the-repository-by-hand)
 for the client commands.

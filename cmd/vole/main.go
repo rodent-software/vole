@@ -9,13 +9,52 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"rodent.software/vole/client"
 )
 
-// version is overridden at build time with -ldflags "-X main.version=..." so a
-// package or release tag, not the source tree, decides what `vole version` says.
-var version = "0.2.0"
+// sourceVersion is the last release this source tree contains.
+const sourceVersion = "0.2.0"
+
+// version is set by a package or release build with
+// -ldflags "-X main.version=...". A build from the source tree leaves it empty
+// so buildVersion can describe that build instead of claiming a release number.
+var version string
+
+// buildVersion is what `vole version` prints. A release build prints the version
+// it was stamped with. A source build prints sourceVersion with a -devel suffix
+// and the revision Go recorded at build time, so an installed binary can be
+// identified without rebuilding it.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	v := sourceVersion + "-devel"
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return v
+	}
+	revision, dirty := "", false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			dirty = setting.Value == "true"
+		}
+	}
+	if len(revision) > 12 {
+		revision = revision[:12]
+	}
+	if revision != "" {
+		v += "+" + revision
+	}
+	if dirty {
+		v += ".dirty"
+	}
+	return v
+}
 
 func main() {
 	// Every command that talks to an instance verifies its host key, including the
@@ -106,7 +145,7 @@ func run(args []string) error {
 	case "guide":
 		return cmdGuide(args[1:])
 	case "version", "-v", "--version":
-		fmt.Println(version)
+		fmt.Println(buildVersion())
 		return nil
 	case "help", "-h", "--help":
 		if len(args) == 1 {

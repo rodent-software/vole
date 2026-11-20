@@ -27,8 +27,9 @@ interface and documentation say uses the words above.
 
 ## Commands
 
-- Examples assume `vole` is on your `PATH`, or that you are running `./vole` from
-  the repository root.
+- Examples assume `vole` is on your `PATH`.
+- A build from the source tree reports itself as `<version>-devel+<revision>`. A
+  package or release build reports the tag it was built from.
 - Use `--remote <name>` when a clone has more than one remote. The default is
   `origin`.
 - Commands accept options in the same styles Git does: `--long value`,

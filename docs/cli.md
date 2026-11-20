@@ -746,5 +746,6 @@ prints that command's usage and options, exactly as `vole <command> -h` does.
 vole version
 ```
 
-The version is set when the binary is built, so a package or release tag
-decides what it says, not the source tree.
+A package or release build prints the tag it was built from. A build from the
+source tree prints that version with a `-devel` suffix and the revision it was
+built from, so an older binary is recognizable without rebuilding it.
