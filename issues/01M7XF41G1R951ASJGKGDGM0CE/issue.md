@@ -1,6 +1,6 @@
 ---
 title: "Name one vole on PATH in the contributor docs and let vole version identify a source build"
-state: open
+state: closed
 author: keenan
 created: 2026-11-20T21:52:07Z
 assignees:

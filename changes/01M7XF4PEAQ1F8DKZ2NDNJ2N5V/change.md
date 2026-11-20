@@ -1,6 +1,6 @@
 ---
 title: "Name one vole on PATH in the contributor docs and let vole version identify a source build"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0d8a8c55a8fa7b31abc0c17c2e60b3011ac797f2
@@ -8,6 +8,10 @@ head_ref: docs/single-vole-cli
 closes:
   - 01M7XF41G1R951ASJGKGDGM0CE
 created: 2026-11-20T21:52:29Z
+merged_base: 1b1571bb64dc9bec50d6ec1bfbd15ad418927ba4
+merged_head: 0d8a8c55a8fa7b31abc0c17c2e60b3011ac797f2
+merged_by: keenan
+merged_at: 2026-11-20T22:22:50Z
 ---
 Contributor docs pointed at a binary built into the checkout (`./vole`) and
 invoked it by relative path. Since `vole` is also the tool used for forge
