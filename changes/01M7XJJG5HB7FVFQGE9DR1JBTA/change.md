@@ -3,7 +3,7 @@ title: "Add vole guide for the rules every repository shares"
 state: open
 author: keenan
 base: main
-head: 590ed237cc0c67b0d8136078fa2fc0c8da2a379c
+head: 87bab8e181a4d080a8d83e59a9b61f867d8a242f
 head_ref: agents-guide
 closes:
   - 01M7XJJ2V88EAQ6K5701E0MVK3
