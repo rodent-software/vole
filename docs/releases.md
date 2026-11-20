@@ -126,7 +126,7 @@ just a directory in the release tree; the release workflow decides the paths and
 the client points at the channel. Vole's own release publishes signed `apt/`,
 `yum/`, and per-architecture `pacman/<arch>/` layouts, so its `stable` channel
 is a package source for all three clients;
-[Install](install.md#install-from-the-package-repository) has the source lines.
+[Install](install.md#add-the-repository-by-hand) has the source lines.
 A private repository serves `404` to anonymous clients, so a package manager
 needs a public repository or a mirror. A channel is server-side state in
 `data/instance.db`, not a Git commit: it is consumed from the instance URL, it

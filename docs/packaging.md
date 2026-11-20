@@ -11,13 +11,21 @@ Each release publishes its packages inside `apt/`, `yum/`, and
 Debian repository, `yum/` is an RPM repository, and each `pacman/<arch>/` is a
 signed Arch repository with `vole.db` and `vole.files`. A channel URL works as a
 package source for all three clients.
-[Install from the package repository](install.md#install-from-the-package-repository)
+[Add the repository by hand](install.md#add-the-repository-by-hand)
 has the source lines for each distribution.
 
 The apt and yum trees carry both architectures, while pacman has one database
 per architecture: clients use `pacman/$arch`, which expands to `x86_64` or
 `aarch64`. Move the channel to a new release to publish it; a machine following
 the channel picks the new version up with its next upgrade.
+
+Each release also attaches `install.sh`, served at
+`/<repo>/channels/<channel>/install.sh`. It writes the key and source lines
+above for the distribution it detects, then runs the package manager; on an
+unsupported distribution it stops and points at the manual commands. The
+armored copy it downloads is `packaging/keys/vole-release.asc` verbatim, and the
+script pins that file's SHA-256 and the key fingerprint, so rotating the release
+key means updating both constants in the same change.
 
 ### Repository signature verification
 
@@ -27,8 +35,10 @@ each RPM's signature. Pacman verifies `vole.db` and `vole.files` and each
 package's detached `.sig`. A missing or wrong signature fails the update or
 install instead of accepting the package.
 
-The installation commands download the public key from the same channel. To
-verify it independently, compare its fingerprint with the copy committed at
+The installation commands and the install script download the public key from
+the same channel. The script checks the key's SHA-256 and fingerprint before
+writing anything and fails closed on a mismatch. To verify the key
+independently, compare its fingerprint with the copy committed at
 `packaging/keys/vole-release.asc` in the source repository. The release also
 attaches the key as `vole-release-key.asc` and its fingerprint as
 `vole-release-key.fingerprint`. The Git checkout and the release host are
