@@ -1,6 +1,6 @@
 ---
 title: "Install Vole with one command from the stable channel"
-state: open
+state: closed
 author: keenan
 created: 2026-11-20T22:07:34Z
 assignees:

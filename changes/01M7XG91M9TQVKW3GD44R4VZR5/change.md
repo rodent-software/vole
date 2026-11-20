@@ -1,6 +1,6 @@
 ---
 title: "Install Vole with one command from the stable channel"
-state: open
+state: merged
 author: keenan
 base: main
 head: 16a8be36308947758ae81c97500f9f891be18e52
@@ -8,6 +8,10 @@ head_ref: install-one-command
 closes:
   - 01M7XG0ANWCC442YMFJSMW7HCC
 created: 2026-11-20T22:12:20Z
+merged_base: 0d8a8c55a8fa7b31abc0c17c2e60b3011ac797f2
+merged_head: a6548a5753e41f7759c904aacca2e0c589671660
+merged_by: keenan
+merged_at: 2026-11-20T22:22:58Z
 ---
 ## What
 
