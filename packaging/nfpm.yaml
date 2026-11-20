@@ -112,6 +112,9 @@ contents:
   - src: packaging/vole.toml
     dst: /etc/vole/vole.toml
     type: config|noreplace
+    # Post-install initialization and the service both read this as `vole`.
+    file_info:
+      mode: 0644
   - src: LICENSE
     dst: /usr/share/doc/vole/LICENSE
     file_info:

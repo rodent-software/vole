@@ -352,6 +352,18 @@ def check_front_door_flavour(lists):
     return bad
 
 
+def check_package_config():
+    """The unprivileged postinstall and service must be able to read the config."""
+    where = "packaging/nfpm.yaml"
+    entry = re.search(
+        r"(?ms)^  - src: packaging/vole\.toml\n(.*?)(?=^  - |\Z)",
+        read(where),
+    )
+    if not entry or "mode: 0644" not in entry.group(1):
+        return fail("/etc/vole/vole.toml must have file_info mode 0644", where)
+    return 0
+
+
 def check_front_door_package():
     """The package ships the front door and does not install it.
 
@@ -453,6 +465,7 @@ def main():
         bad |= check_runner_template(lists["runner.yaml"])
 
     bad |= check_front_door_flavour(lists)
+    bad |= check_package_config()
     bad |= check_front_door_package()
     bad |= check_scripts()
     return 1 if bad else 0

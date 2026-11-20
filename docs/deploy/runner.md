@@ -58,7 +58,7 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 |---|---|---|
 | `FORGE_HOST` | required | Forge DNS name; `SSH_PORT` decides what SSH means |
 | `SSH_PORT` | `2222` | `22` reaches the instance through its sshd, with no port in the remote |
-| `VOLE_PACKAGE_URL` | required | Debian package for the runner's architecture |
+| `VOLE_PACKAGE_URL` | required | Debian package URL from the [current stable release](https://rodent.software/vole/channels/stable) |
 | `RUNNER_HOSTNAME` | `vole-runner` | Machine host name |
 | `RUNNER_RUNTIME` | `podman` | OCI runtime |
 | `RUNNER_NETWORK` | `bridge` | Maximum network offered to jobs |
@@ -76,10 +76,11 @@ explains how to size concurrent slots.
 
 ## Use an existing machine
 
-Install the package and rootless Podman, then create a dedicated account:
+Install Vole with the
+[Debian or Ubuntu package repository](../install.md#debian-or-ubuntu). Then
+install rootless Podman and create a dedicated account:
 
 ```sh
-sudo apt install ./vole_0.2.0-1_amd64.deb
 sudo apt install podman slirp4netns fuse-overlayfs uidmap
 sudo useradd --create-home --home-dir /var/lib/vole-runner \
   --shell /usr/sbin/nologin ci-runner

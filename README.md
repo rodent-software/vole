@@ -19,7 +19,7 @@ vole branch    Issues and comments
 A clone includes that history, so you can read issues and reviews without
 connecting to the server. Accounts, permissions, CI records, and stored
 artifacts remain on the instance.
-[Instance data](docs/reference/configuration.md#instance-data) explains the
+[Instance data](https://vole.rodent.software/reference/configuration/#instance-data) explains the
 storage model and what to back up.
 
 Vole uses SSH keys for Git writes and remote administration. The web interface
@@ -38,10 +38,10 @@ multiple tenants, or horizontal scaling.
 
 | I want to… | Read |
 |---|---|
-| Build Vole and create a first repository | [Getting started](docs/quickstart.md) |
-| Install Vole on a server | [Deploying Vole](docs/deploy/index.md) |
-| Use issues, reviews, CI, releases, LFS, or sites | [User documentation](docs/index.md) |
-| Look up a command or option | [CLI reference](docs/cli.md) |
+| Build Vole and create a first repository | [Getting started](https://vole.rodent.software/quickstart/) |
+| Install Vole on a server | [Deploying Vole](https://vole.rodent.software/deploy/) |
+| Use issues, reviews, CI, releases, LFS, or sites | [User documentation](https://vole.rodent.software/) |
+| Look up a command or option | [CLI reference](https://vole.rodent.software/cli/) |
 | Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |
 | Propose a change | [Contributing to Vole](CONTRIBUTING.md) |
 

@@ -12,17 +12,63 @@ Debian repository, `yum/` is an RPM repository, and each `pacman/<arch>/` is a
 signed Arch repository with `vole.db` and `vole.files`. A channel URL works as a
 package source for all three clients.
 [Install from the package repository](install.md#install-from-the-package-repository)
-shows the source lines, the upgrade commands, and how the signed repositories
-are verified.
+has the source lines for each distribution.
 
 The apt and yum trees carry both architectures, while pacman has one database
 per architecture: clients use `pacman/$arch`, which expands to `x86_64` or
-`aarch64`. Debian and Ubuntu read `Packages` and the signed
-`Release`/`InRelease` file; Fedora, RHEL, and Rocky read `repodata/repomd.xml`
-and its signature; Arch reads `vole.db`, `vole.files`, and each package's
-detached `.sig`. The RPMs and Arch packages are signed individually. Move the
-channel to a new release to publish it; a machine following the channel picks
-the new version up with its next upgrade.
+`aarch64`. Move the channel to a new release to publish it; a machine following
+the channel picks the new version up with its next upgrade.
+
+### Repository signature verification
+
+Apt verifies `InRelease` (or `Release` plus `Release.gpg`) and the hashes it
+carries for every `.deb`. Dnf verifies `repomd.xml.asc` and, with `gpgcheck=1`,
+each RPM's signature. Pacman verifies `vole.db` and `vole.files` and each
+package's detached `.sig`. A missing or wrong signature fails the update or
+install instead of accepting the package.
+
+The installation commands download the public key from the same channel. To
+verify it independently, compare its fingerprint with the copy committed at
+`packaging/keys/vole-release.asc` in the source repository. The release also
+attaches the key as `vole-release-key.asc` and its fingerprint as
+`vole-release-key.fingerprint`. The Git checkout and the release host are
+separate paths, so one compromised host does not change both copies.
+
+### Pin a release
+
+A channel follows exactly one release. To stay on a particular version, replace
+`/channels/stable` in the package source with that release's artifact path, for
+example `https://rodent.software/vole/releases/v0.2.0/artifacts`. A pinned apt
+source therefore ends in `/releases/v0.2.0/artifacts/apt`. Change the source
+when you are ready to upgrade.
+
+## Verify a direct download
+
+Every release attaches `SHA256SUMS`, its detached signature `SHA256SUMS.asc`,
+and `vole-release-key.asc`. Set `tag` to the release you downloaded, then verify
+the signature before trusting the checksum list:
+
+```sh
+tag=v0.2.0
+base=https://rodent.software/vole/releases/$tag/artifacts
+curl -fLO "$base/vole-release-key.asc"
+curl -fLO "$base/SHA256SUMS"
+curl -fLO "$base/SHA256SUMS.asc"
+gpg --import vole-release-key.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+`gpg --verify` must print `Good signature`. Compare the key's fingerprint with
+the committed copy described in
+[Repository signature verification](#repository-signature-verification).
+`SHA256SUMS` covers every file attached to the release, including the `apt/`,
+`yum/`, and pacman trees; `--ignore-missing` checks the files you downloaded and
+skips the rest.
+
+HTTPS authenticates the host that served the key. If that is not enough for your
+threat model, clone the source repository over SSH and compare the committed
+key, or build Vole from that checkout.
 
 ## What the package installs
 

@@ -10,8 +10,8 @@ running.
 
 - A DNS name such as `forge.example.com` that you can point at the server.
 - The SSH public key for the first instance admin.
-- The release `.deb` URL for the server's architecture. Find it on the
-  [Vole release page](https://rodent.software/vole/releases).
+- The release `.deb` URL for the server's architecture. Copy it from the
+  [current stable release](https://rodent.software/vole/channels/stable).
 - A Vole source checkout and an [installed Vole binary](../install.md) on your
   computer for rendering and remote administration.
 - `envsubst`, provided by `gettext-base` on Debian and Ubuntu or `gettext`
@@ -48,7 +48,7 @@ SSH key, package URL, and complete first-boot configuration.
 | `HOSTNAME` | required | DNS name used for `public_url` and passkeys |
 | `ADMIN_ACCOUNT` | required | Permanent name of the first instance admin |
 | `ADMIN_SSH_KEY` | required | That account's public key |
-| `VOLE_PACKAGE_URL` | required | Debian package for the server architecture |
+| `VOLE_PACKAGE_URL` | required | Debian package URL from the [current stable release](https://rodent.software/vole/channels/stable) |
 | `ADMIN_EMAIL` | empty | Contact address for the certificate authority |
 | `INSTANCE_NAME` | `Vole` | Display name for this forge |
 | `TLS_MODE` | `acme` | `acme` manages certificates; `proxy` serves loopback HTTP for your TLS proxy |
@@ -134,12 +134,9 @@ Omit `set-default-role` if `demo` should remain private.
 
 ## Use an existing machine
 
-Install the package on the server:
-
-```sh
-curl -fsSLO https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb
-sudo apt install ./vole_0.2.0-1_amd64.deb
-```
+Install Vole with the
+[Debian or Ubuntu package repository](../install.md#debian-or-ubuntu), then
+return here to configure the server.
 
 Write `/etc/vole/vole.toml`:
 
