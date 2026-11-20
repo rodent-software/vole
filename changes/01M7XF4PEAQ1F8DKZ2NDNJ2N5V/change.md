@@ -3,7 +3,7 @@ title: "Name one vole on PATH in the contributor docs and let vole version ident
 state: open
 author: keenan
 base: main
-head: 41a38e39a6843fba36f03f7922f0708f0d9cf474
+head: 0d8a8c55a8fa7b31abc0c17c2e60b3011ac797f2
 head_ref: docs/single-vole-cli
 closes:
   - 01M7XF41G1R951ASJGKGDGM0CE
