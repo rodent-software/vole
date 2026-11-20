@@ -1,6 +1,6 @@
 ---
 title: "Simplify stable installation"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1b1571bb64dc9bec50d6ec1bfbd15ad418927ba4
@@ -8,6 +8,10 @@ head_ref: simplify-stable-install
 closes:
   - 01M7XDJY82J9SE5AJ4KMDHWGYD
 created: 2026-11-20T21:27:02Z
+merged_base: fbdb3818bc53560d022234c741c539e59c82bc41
+merged_head: 1b1571bb64dc9bec50d6ec1bfbd15ad418927ba4
+merged_by: keenan
+merged_at: 2026-11-20T21:52:29Z
 ---
 Make the stable package repositories the primary installation path for apt, dnf, and pacman. Use the stable release page and channel for package-file and standalone-binary downloads, move signing/checksum/pinning detail into the package reference, and point README readers at https://vole.rodent.software instead of raw Markdown. Existing-machine server and runner instructions now reuse the shared apt path.
 

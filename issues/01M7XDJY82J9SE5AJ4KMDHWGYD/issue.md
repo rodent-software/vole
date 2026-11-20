@@ -1,6 +1,6 @@
 ---
 title: "Make stable package installation the fast path"
-state: open
+state: closed
 author: keenan
 created: 2026-11-20T21:25:18Z
 assignees:
