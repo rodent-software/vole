@@ -113,6 +113,9 @@ jobs:
           python3 scripts/sign-release.py repositories --dist dist \
             --epoch "$SOURCE_DATE_EPOCH" --key-file "${TMPDIR:-/tmp}/vole-ci-key.asc"
         timeout: 10m
+      - name: install script
+        run: scripts/check-install.sh
+        timeout: 5m
       - name: checksums
         run: |
           set -eu
