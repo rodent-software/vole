@@ -1,0 +1,55 @@
+# Vole
+
+> Vole is a small software forge built on Git. Issues, change requests,
+> approvals, CI workflows, releases, sites, and large files live in the
+> repository's own `vole` branch rather than a separate database-backed service.
+
+Vole is a single Go binary that serves the web interface, the SSH transport, and
+the `vole` command line. The CLI administers the instance as well as working in
+a repository, so anything described here can be done from a clone without the
+browser. Git writes go over SSH and are authenticated by key; the browser signs
+in with passkeys.
+
+## Start
+
+- [Quickstart](https://vole.rodent.software/quickstart/): run an instance, create an account and a repository, push a first commit.
+- [Install](https://vole.rodent.software/install/): packages, a prebuilt binary, and the release key.
+- [Conventions](https://vole.rodent.software/conventions/): `#42` numbers versus ULIDs, branches, refs, and roles.
+
+## Work in a repository
+
+- [Agent instructions](https://vole.rodent.software/agents/): the rules that hold in every repository, and the lines to put in `AGENTS.md`.
+- [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close.
+- [Change requests](https://vole.rodent.software/change-requests/): open, review, approve, land, and stack.
+- [LFS and file locking](https://vole.rodent.software/lfs/): large file storage and lock assertions.
+
+## Automate
+
+- [Workflows](https://vole.rodent.software/workflows/): the CI definition format.
+- [Set up a runner](https://vole.rodent.software/deploy/runner/): register a runner and what a job is trusted with.
+- [Workflow reference](https://vole.rodent.software/reference/workflow-reference/): every key and step option.
+- [Runner reference](https://vole.rodent.software/runner/): limits and environment.
+
+## Publish
+
+- [Releases](https://vole.rodent.software/releases/): annotated tags, notes, attached files, and channels.
+- [Sites](https://vole.rodent.software/sites/): publish a static build from a branch.
+- [Go modules](https://vole.rodent.software/go-modules/): use the forge as a module proxy.
+
+## Reference
+
+- [CLI reference](https://vole.rodent.software/cli/): every command and option, generated from the binary.
+- [Issue format](https://vole.rodent.software/reference/issue-format/): the on-disk layout and its rules.
+- [Change-request semantics](https://vole.rodent.software/reference/change-requests/): approval and landing rules.
+- [Configuration settings](https://vole.rodent.software/reference/configuration/): every `vole.toml` key.
+- [Access-control details](https://vole.rodent.software/reference/accounts-and-access/): the full role table.
+- [Image reference](https://vole.rodent.software/reference/image-reference/): writing a CI image.
+- [Instance customization](https://vole.rodent.software/reference/instance-customization/): branding and templates.
+
+## Operate an instance
+
+- [Deploy a server](https://vole.rodent.software/deploy/): requirements and first boot.
+- [Configuration](https://vole.rodent.software/configuration/): public origin, TLS, storage, and sites.
+- [Accounts and access](https://vole.rodent.software/accounts-and-access/): keys, passkeys, and roles.
+- [Operations](https://vole.rodent.software/operations/): backup, upgrade, and troubleshooting.
+- [Packages and upgrades](https://vole.rodent.software/packaging/): build and ship a package.

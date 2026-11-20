@@ -169,6 +169,17 @@ go run -tags libsqlite3,sqlite_fts5 ./cmd/vole help --markdown > docs/cli.md
 Include the regenerated reference in the same change as the command change. The
 verify workflow fails when the file differs from the generated output.
 
+`docs/agents.md` is generated the same way from the prose `vole guide` prints,
+which is also the text the command shows in a clone:
+
+```sh
+go run -tags libsqlite3,sqlite_fts5 ./cmd/vole guide --markdown > docs/agents.md
+```
+
+Edit the rules in `cmd/vole/guide.go`, never in the page. `docs/llms.txt` is the
+index an LLM reads at the site root; it is written by hand, so give it an entry
+when a page joins `nav` in `mkdocs.yml`.
+
 ## Before you push
 
 Validate workflow definitions, then run the complete verification workflow:

@@ -161,6 +161,15 @@ jobs:
           go run -tags libsqlite3,sqlite_fts5 ./cmd/vole help --markdown > "${TMPDIR:-/tmp}/cli.md"
           diff -u docs/cli.md "${TMPDIR:-/tmp}/cli.md"
         timeout: 10m
+      # docs/agents.md is the same arrangement for `vole guide`: the page is
+      # generated from the prose the command prints, so the rules a repository is
+      # told to follow cannot drift from the binary that enforces them.
+      - name: agents page
+        run: |
+          set -eu
+          go run -tags libsqlite3,sqlite_fts5 ./cmd/vole guide --markdown > "${TMPDIR:-/tmp}/agents.md"
+          diff -u docs/agents.md "${TMPDIR:-/tmp}/agents.md"
+        timeout: 10m
       # The docs are a MkDocs site with a local theme, so a broken nav entry,
       # template, or asset path fails here rather than on the pages deploy. The
       # requirements are a full lock; the install needs the network the header

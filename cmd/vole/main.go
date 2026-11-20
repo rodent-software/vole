@@ -103,6 +103,8 @@ func run(args []string) error {
 		return cmdGC(args[1:])
 	case "whoami":
 		return cmdWhoami(args[1:])
+	case "guide":
+		return cmdGuide(args[1:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 		return nil
@@ -127,7 +129,7 @@ func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "runner", "run",
-		"release", "secret", "secrets", "pages", "gc", "whoami",
+		"release", "secret", "secrets", "pages", "gc", "whoami", "guide",
 		"ssh-authorized-keys", "ssh-exec":
 		return run([]string{name, "-h"})
 	}

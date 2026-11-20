@@ -89,6 +89,16 @@ var helpGroup = &group{
 // children follow it in the document; see childGroups.
 var cliSections = []section{
 	{
+		Title: "Working with the forge",
+		Intro: []string{
+			"`vole guide` is the page to read first, and the page to put in a repository's\n" +
+				"`AGENTS.md`: the rules that hold in every repository on the instance. It is a\n" +
+				"command rather than a document so that the version in hand is the version\n" +
+				"described, however old the instance or the clone.",
+		},
+		Groups: []*group{guideGroup},
+	},
+	{
 		Title:  "Instance",
 		Groups: []*group{serveGroup},
 	},

@@ -45,6 +45,7 @@ nav:
   - Get started:
       - Install: install.md
       - Quickstart: quickstart.md
+  - Agents: agents.md
   - Collaborate:
       - Issues: issues.md
       - Change requests: change-requests.md

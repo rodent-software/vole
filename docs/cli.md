@@ -21,6 +21,34 @@ end option parsing. Options may appear before or after arguments. `-h`,
 `--help` prints any command's usage, and `vole help <command>` is the same
 thing.
 
+## Working with the forge
+
+`vole guide` is the page to read first, and the page to put in a repository's
+`AGENTS.md`: the rules that hold in every repository on the instance. It is a
+command rather than a document so that the version in hand is the version
+described, however old the instance or the clone.
+
+### guide
+
+```sh
+vole guide [--markdown]
+```
+
+Prints the rules that hold in every repository on the instance: identity
+and role, branch naming, how to name work, and what landing refuses. They
+are the forge's rules rather than one repository's, so they live in the
+binary that enforces them instead of being copied into AGENTS.md.
+
+With --markdown, prints docs/agents.md: the same rules as a documentation
+page, followed by how to point an agent at them from a repository.
+Regenerate it with vole guide --markdown > docs/agents.md.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--markdown` | — | print the docs/agents.md page instead of the guide |
+
+See [Agent instructions](agents.md), [Change requests](change-requests.md), [Terminology and conventions](conventions.md).
+
 ## Instance
 
 ```sh
