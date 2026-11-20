@@ -117,21 +117,40 @@ On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
 
 ## Build from source
 
-Use this path when you want to change Vole. You need Git, a C compiler, Go with
-toolchain management, and SQLite development headers: `libsqlite3-dev` on Debian
-or Ubuntu, or `sqlite-devel` on Fedora or RHEL. `go.mod` selects Go 1.27.4 and
-downloads that toolchain when needed.
+Use this path when you want to change Vole. You need Git, a C compiler, and Go
+with toolchain management. `go.mod` selects Go 1.27.4 and downloads that
+toolchain when needed.
+
+For a binary that matches the release build, also install the SQLite development
+headers: `libsqlite3-dev` on Debian or Ubuntu, or `sqlite-devel` on Fedora or
+RHEL. Then install it from a checkout:
 
 ```sh
 git clone https://rodent.software/vole.git
 cd vole
-go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
-./vole version
+go install -tags libsqlite3,sqlite_fts5 ./cmd/vole
+vole version
+```
+
+`go install` writes to `$(go env GOPATH)/bin`; make sure that directory is on
+your `PATH`. A build from the source tree reports the revision it came from, and
+a package or release build reports only its tag:
+
+```text
+0.2.0-devel+4f8a3da
 ```
 
 The `libsqlite3` tag links the system SQLite library, and `sqlite_fts5` enables
-full-text search. See `DEVELOPMENT.md` in the source repository for local builds,
-tests, and a throwaway development instance.
+full-text search. For a local build without SQLite development headers, omit
+`libsqlite3`; the resulting binary uses the driver's bundled SQLite:
+
+```sh
+go install -tags sqlite_fts5 ./cmd/vole
+```
+
+SQLite requires cgo, so do not set `CGO_ENABLED=0`. See
+the source repository's `DEVELOPMENT.md` for tests and a throwaway development
+instance.
 
 ## Next
 

@@ -8,13 +8,15 @@ This repository uses **Vole** as its forge. Read [CONTRIBUTING.md](CONTRIBUTING.
 
   ```sh
   git remote -v
-  ./vole whoami
-  ./vole whoami --role
+  vole whoami
+  vole whoami --role
   ```
 
-  If `vole` is unavailable or the key is not recognized, stop and ask. Do not
-  guess an author from `git config`. The `--role` answer is the effective role on
-  the repository named by `origin`; use it before choosing a branch.
+  Use the `vole` on your `PATH`, installed or built from this checkout. Do not
+  build a second copy into the repository. If `vole` is unavailable or the key is
+  not recognized, stop and ask. Do not guess an author from `git config`. The
+  `--role` answer is the effective role on the repository named by `origin`; use
+  it before choosing a branch.
 - Refer to issues and change requests by their `#42` number when reading and
   quoting. Use the full 26-character ULID when durability matters (a script, a
   commit message) and for `closes:`: numbers are derived from the creation order

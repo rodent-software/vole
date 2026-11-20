@@ -23,20 +23,31 @@ The resulting binary needs `libsqlite3.so.0` on the machine that runs it.
 
 ## Build Vole
 
-Clone the repository, then build from its root:
+Install the binary; do not keep a second copy in the checkout. One `vole` on your
+`PATH` serves both development and forge operations, and `vole version` says
+which build it is.
+
+Clone the repository, then install it from its root:
 
 ```sh
 git clone <repository-url>
 cd vole
-go build -tags libsqlite3,sqlite_fts5 -o vole ./cmd/vole
-./vole version
+go install -tags libsqlite3,sqlite_fts5 ./cmd/vole
+vole version
 ```
 
-A source build without version linker flags prints:
+`go install` writes to `$(go env GOPATH)/bin`, so put that directory on your
+`PATH` if it is not there already. A build from the source tree prints the
+version of the last release with the revision it was built from:
 
 ```text
-0.2.0
+0.2.0-devel+4f8a3da
 ```
+
+A package or release build prints only the tag it was stamped with, so the
+output tells you whether the command you are running is the build from this
+checkout or an installed release. `4f8a3da.dirty` marks a build from a checkout
+with uncommitted changes. Re-run `go install` after changing code.
 
 The `libsqlite3` tag links the system SQLite library instead of the driver's
 bundled copy. The `sqlite_fts5` tag enables full-text search. The release build
@@ -72,10 +83,10 @@ environment variables remain set.
 
    ```sh
    export VOLE_DEV="$(mktemp -d)"
-   ./vole admin init --dir "$VOLE_DEV"
+   vole admin init --dir "$VOLE_DEV"
    export VOLE_CONFIG="$VOLE_DEV/vole.toml"
-   ./vole admin account create dev
-   ./vole admin repo create playground --owner dev
+   vole admin account create dev
+   vole admin repo create playground --owner dev
    ```
 
    The temporary account does not need an SSH key because the next step enables
@@ -97,7 +108,7 @@ environment variables remain set.
 3. Start the server:
 
    ```sh
-   ./vole serve
+   vole serve
    ```
 
    The startup log reports the default SSH listener as `127.0.0.1:2222` and the
@@ -113,7 +124,7 @@ environment variables remain set.
    unset VOLE_CONFIG VOLE_DEV
    ```
 
-After changing server code, stop the server, rebuild `./vole`, and start it
+After changing server code, stop the server, run `go install` again, and start it
 again. Configuration discovery and listener settings are documented in
 [Configuration](docs/configuration.md).
 
@@ -163,7 +174,7 @@ python3 scripts/check-links.py
 After changing command help or options, regenerate it from the source:
 
 ```sh
-go run -tags libsqlite3,sqlite_fts5 ./cmd/vole help --markdown > docs/cli.md
+vole help --markdown > docs/cli.md
 ```
 
 Include the regenerated reference in the same change as the command change. The
@@ -174,8 +185,8 @@ verify workflow fails when the file differs from the generated output.
 Validate workflow definitions, then run the complete verification workflow:
 
 ```sh
-./vole workflow check
-./vole workflow run verify
+vole workflow check
+vole workflow run verify
 ```
 
 `verify` runs formatting, vet, build, license and vulnerability scans, package,

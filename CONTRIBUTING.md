@@ -15,14 +15,17 @@ From the repository root, run:
 
 ```sh
 git remote -v
-./vole whoami
-./vole whoami --role
-./vole version
+vole whoami
+vole whoami --role
+vole version
 ```
 
 - The forge is the instance named by `origin`; do not assume it is GitHub.
-- Use `./vole` when the repository root contains that binary. Otherwise, use
-  `vole` from `PATH`.
+- Use the `vole` on your `PATH`. [DEVELOPMENT.md](DEVELOPMENT.md) covers building
+  and installing it. Do not build a second copy into the checkout.
+- `vole version` prints a `-devel` version with the revision you built from, and
+  a package or release build prints only its tag, so the output tells you whether
+  you are running this checkout's build or an installed release.
 - `whoami` prints the account your SSH key resolves to. If it fails, ask for the
   correct credentials or instance; do not substitute the name in `git config`.
 - `whoami --role` prints your effective role on the repository named by
@@ -36,23 +39,23 @@ repository. If a tool assumes GitHub, adapt it to this workflow or ask for help.
 Read the open work before starting something new:
 
 ```sh
-./vole issue list --state open --format '%(number) %(title)'
-./vole issue show <number>
+vole issue list --state open --format '%(number) %(title)'
+vole issue show <number>
 ```
 
 You can filter by label, for example:
 
 ```sh
-./vole issue list --state open -l bug --format '%(number) %(title)'
+vole issue list --state open -l bug --format '%(number) %(title)'
 ```
 
 File an issue when no existing issue covers the work:
 
 ```sh
-./vole issue new \
+vole issue new \
   --title "Short, specific title" \
   -m "Explain the problem, scope, and acceptance criteria." \
-  -a "$(./vole whoami)"
+  -a "$(vole whoami)"
 ```
 
 Use `-F <file>` instead of `-m` for a multiline Markdown body. Add labels with
@@ -63,13 +66,13 @@ repeated `-l` options. Existing labels include `bug`, `security`, `ci`, `web`,
 Assign an existing issue to yourself before working on it:
 
 ```sh
-./vole issue assign <id> "$(./vole whoami)"
+vole issue assign <id> "$(vole whoami)"
 ```
 
 If the approach is unclear, discuss it on the issue before writing code:
 
 ```sh
-./vole issue comment <id> -m "I plan to …"
+vole issue comment <id> -m "I plan to …"
 ```
 
 Issues and change requests share one number sequence. Use `#42` when reading,
@@ -110,7 +113,7 @@ branch; the CLI and server maintain its files and validation rules.
 Open a request from the pushed branch:
 
 ```sh
-./vole change new \
+vole change new \
   --title "Short, specific title" \
   --base main \
   --head <branch> \
@@ -123,13 +126,13 @@ issues; writing `Fixes #42` in the description is only prose. You can replace
 the links while the request is open:
 
 ```sh
-./vole change update <id> --closes <issue-number>
+vole change update <id> --closes <issue-number>
 ```
 
 Inspect the request and its review state with:
 
 ```sh
-./vole change show <id>
+vole change show <id>
 ```
 
 A request follows its source branch. Pushing another commit moves the request to
@@ -143,14 +146,14 @@ different branch or pin the request to a commit.
 Validate workflow files before pushing:
 
 ```sh
-./vole workflow check
+vole workflow check
 ```
 
 Run the same verification workflow CI uses when a container runtime is
 available:
 
 ```sh
-./vole workflow run verify
+vole workflow run verify
 ```
 
 The workflow covers formatting, vet, build, dependency licenses, reachable

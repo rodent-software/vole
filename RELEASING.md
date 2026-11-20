@@ -34,7 +34,9 @@ publish artifacts. It reads `RELEASE_GPG_KEY` from the instance like a runner
 does; when the secret is not available it leaves the tree unsigned and says so.
 A pushed tag without the secret fails rather than publishing an unsigned
 release. The version comes from `git describe --tags --exact-match`; an untagged
-checkout stops before building. Build outputs use the tag commit time to support
+checkout stops before building. `sourceVersion` in `cmd/vole/main.go` names the
+last release for builds from the source tree, so bump it in the tagging commit.
+Build outputs use the tag commit time to support
 byte-for-byte reproduction.
 
 To build and sign the package repositories from packages you already have:
