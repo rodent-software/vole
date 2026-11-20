@@ -1,6 +1,6 @@
 ---
 title: "Add vole guide for the rules every repository shares"
-state: open
+state: merged
 author: keenan
 base: main
 head: 87bab8e181a4d080a8d83e59a9b61f867d8a242f
@@ -8,6 +8,10 @@ head_ref: agents-guide
 closes:
   - 01M7XJJ2V88EAQ6K5701E0MVK3
 created: 2026-11-20T22:52:27Z
+merged_base: a6548a5753e41f7759c904aacca2e0c589671660
+merged_head: 87bab8e181a4d080a8d83e59a9b61f867d8a242f
+merged_by: keenan
+merged_at: 2026-11-20T23:08:46Z
 ---
 ## What
 

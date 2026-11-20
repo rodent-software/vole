@@ -1,6 +1,6 @@
 ---
 title: "Let the forge carry the agent rules instead of every repository's AGENTS.md"
-state: open
+state: closed
 author: keenan
 created: 2026-11-20T22:52:13Z
 assignees:
