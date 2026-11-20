@@ -1,6 +1,6 @@
 ---
 title: "Publish signed pacman repositories with each release"
-state: open
+state: merged
 author: keenan
 base: main
 head: fbdb3818bc53560d022234c741c539e59c82bc41
@@ -8,6 +8,10 @@ head_ref: release/pacman
 closes:
   - 01M7TQ0WQQK1R9BPRGVJ4BD83B
 created: 2026-11-19T20:24:32Z
+merged_base: fd86ba8724bebdec0a15ef19141138de8d3d79b4
+merged_head: fbdb3818bc53560d022234c741c539e59c82bc41
+merged_by: keenan
+merged_at: 2026-11-20T17:39:59Z
 ---
 ## What this changes
 

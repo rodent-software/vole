@@ -1,6 +1,6 @@
 ---
 title: "Publish signed pacman repositories with each release"
-state: open
+state: closed
 author: keenan
 created: 2026-11-19T20:12:29Z
 labels:
