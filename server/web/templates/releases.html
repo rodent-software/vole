@@ -143,9 +143,8 @@ Point the channel at another release to edit this one.</p>
   <h2>Source</h2>
   <p><a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar">Download .tar</a>
      · <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
-  {{if .LFSPointers}}<p class="muted">This repository tracks files with Git LFS: those files appear
-  in the tarball as pointer files, not their contents. Clone with <code>git lfs</code> for the
-  real bytes.</p>{{end}}
+  {{if .UsesLFS}}<p class="muted">Files tracked with Git LFS are included as their
+  contents, not as pointer files.</p>{{end}}
 </div>
 
 {{template "footer" .}}

@@ -1003,7 +1003,17 @@ func (r *Repo) DiffStatus(old, new string) (map[string]string, error) {
 // refresh only cares about the subtrees it indexes, so a range that also carries
 // unrelated changes does not scan them.
 func (r *Repo) DiffStatusPaths(old, new string, pathspecs ...string) (map[string]string, error) {
-	args := []string{"diff-tree", "-r", "--no-commit-id", "--name-status", old, new}
+	// -z is not an optimization: without it git C-quotes any path with a
+	// non-ASCII byte, a tab, a newline or a quote, and the map would be keyed by
+	// the quoted spelling. A lock on `Héros.uasset` would never match a push of
+	// the file itself. NUL-delimited records also leave leading and trailing
+	// spaces in a filename alone.
+	//
+	// Rename detection is off on purpose: a rename then reports the source as a
+	// deletion and the destination as an addition, so a lock or protected path on
+	// either side is seen. Detecting the rename would hide the source path, which
+	// is exactly the path a lock is most likely to guard.
+	args := []string{"diff-tree", "-r", "--no-commit-id", "--name-status", "-z", "--no-renames", old, new}
 	if len(pathspecs) > 0 {
 		args = append(args, "--")
 		args = append(args, pathspecs...)
@@ -1013,17 +1023,13 @@ func (r *Repo) DiffStatusPaths(old, new string, pathspecs ...string) (map[string
 		return nil, fmt.Errorf("diff-tree %s..%s: %w: %s", old, new, err, errs)
 	}
 	status := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
-			continue
+	records := strings.Split(string(out), "\x00")
+	for i := 0; i+1 < len(records); i += 2 {
+		code := records[i]
+		if code == "" {
+			break
 		}
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		// Rename and copy entries carry two paths; the destination is the one that
-		// matters for a write check.
-		status[strings.TrimSpace(parts[1])] = strings.TrimSpace(parts[0])[:1]
+		status[records[i+1]] = code[:1]
 	}
 	return status, nil
 }

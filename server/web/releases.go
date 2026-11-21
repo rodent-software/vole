@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -170,11 +171,10 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 	// The index holds the same set, read from the branch it was built from.
 	artifacts := w.releaseArtifacts(r, m, t.Name)
 
-	// git archive copies LFS pointer files verbatim, so a tarball of an LFS
-	// repository holds shopping lists where the reader expects bytes. Saying so is
-	// cheaper than resolving pointers, and a silent pointer is the kind of surprise
-	// that costs an afternoon.
-	lfsPointers := usesLFS(g, t.Commit)
+	// Archives now resolve pointers, so this is only what decides whether the
+	// page needs to say that the contents are real. A pattern in a subdirectory
+	// is not detected; the note is a reassurance, so omitting it cannot mislead.
+	usesLFS := usesLFS(g, t.Commit)
 
 	// Only an annotated tag has notes of its own; a lightweight tag's message is
 	// the commit's subject, which the reader can already see.
@@ -192,7 +192,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		Name          string
 		Tag           git.Tag
 		Notes         template.HTML
-		LFSPointers   bool
+		UsesLFS       bool
 		Artifacts     []metadata.Artifact
 		Channels      []string
 		CanEdit       bool
@@ -203,7 +203,7 @@ func (w *Web) ReleaseView(rw http.ResponseWriter, r *http.Request) {
 		Name:          m.Name,
 		Tag:           t,
 		Notes:         notes,
-		LFSPointers:   lfsPointers,
+		UsesLFS:       usesLFS,
 		Artifacts:     artifacts,
 		Channels:      channelNames,
 		CanEdit:       canManage && refusal == "",
@@ -315,10 +315,13 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 	if format == "tar.gz" {
 		contentType, ext = "application/gzip", ".tar.gz"
 	}
-	// The bytes are a pure function of the tag object and the format, so the tag
-	// object id is the validator: a re-tagged name changes the ETag, and nothing
-	// else can change the bytes.
-	etag := `"` + releaseSafe(t.OID) + "-" + strings.ReplaceAll(format, ".", "") + `"`
+	// The bytes are a function of the tag object, the format, and the archive
+	// implementation. The tag object id plus a version suffix is the validator: a
+	// re-tagged name changes the ETag, and so does a change in how the archive is
+	// built (resolving LFS pointers, for example), so a cached pointer tarball
+	// cannot be served after the fix.
+	const archiveVersion = "2"
+	etag := `"` + releaseSafe(t.OID) + "-" + strings.ReplaceAll(format, ".", "") + "-" + archiveVersion + `"`
 	rw.Header().Set("ETag", etag)
 	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
 	rw.Header().Set("Content-Type", contentType)
@@ -336,18 +339,39 @@ func (w *Web) releaseArchive(rw http.ResponseWriter, r *http.Request, format str
 	}
 
 	prefix := releaseSafe(m.Name) + "-" + releaseSafe(t.Name) + "/"
-	if err := g.Archive(rw, t.Commit, format, prefix); err != nil {
+	if err := g.ArchiveResolvingLFS(rw, t.Commit, format, prefix, w.lfsResolver(m.Name)); err != nil {
 		// Headers are already on the wire, so the reader gets a cut archive; the
 		// log is the only place left to say so.
 		w.Logger("archive %s %s: %v", m.Name, t.Name, err)
 	}
 }
 
+// lfsResolver turns a pointer's object id into the stored bytes. Nil when the
+// instance has no store, which keeps Archive's old behaviour for embedders and
+// tests that build a Web without one.
+func (w *Web) lfsResolver(repo string) git.LFSResolver {
+	if w.LFS == nil {
+		return nil
+	}
+	return func(oid string, size int64) (io.ReadCloser, error) {
+		f, stored, err := w.LFS.Open(repo, oid)
+		if err != nil {
+			return nil, err
+		}
+		if stored != size {
+			f.Close()
+			return nil, fmt.Errorf("stored object is %d bytes, the pointer says %d", stored, size)
+		}
+		return f, nil
+	}
+}
+
 // usesLFS reports whether the tree tracks anything through Git LFS. It reads the
 // root .gitattributes, which is where `git lfs track` writes its patterns; a
-// pattern declared in a subdirectory is not detected, and the notice is worded so
-// that the omission cannot make it false. Only the head of the file is read: a
-// pattern lives on one line, and the file's length is not evidence of anything.
+// pattern declared in a subdirectory is not detected, and the note it controls is
+// a reassurance, so the omission cannot make it false. Only the head of the file
+// is read: a pattern lives on one line, and the file's length is not evidence of
+// anything.
 func usesLFS(g *git.Repo, commit string) bool {
 	const maxGitattributesBytes = 64 << 10
 	data, _, err := g.BlobPrefixAt(commit, ".gitattributes", maxGitattributesBytes)

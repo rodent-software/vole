@@ -106,9 +106,9 @@ func TestReleaseListAndNotes(t *testing.T) {
 			t.Fatalf("release page still shows %q:\n%s", unwanted, page)
 		}
 	}
-	// A repository with no LFS attributes gets no LFS warning.
-	if strings.Contains(page, "pointer files") {
-		t.Fatalf("release page warns about LFS in a repository that does not use it:\n%s", page)
+	// A repository with no LFS attributes gets no LFS note.
+	if strings.Contains(page, "Files tracked with Git LFS") {
+		t.Fatalf("release page mentions LFS in a repository that does not use it:\n%s", page)
 	}
 	// The first release has no previous tag to range over, and still renders.
 	if code, first := f.get("/" + f.repo + "/releases/v0.9.0"); code != 200 || !strings.Contains(first, "beta") {
@@ -281,15 +281,23 @@ func TestReleaseNotesAreSanitised(t *testing.T) {
 	}
 }
 
-// TestReleasePageWarnsAboutLFSPointers checks that git archive copies pointer
-// files verbatim, so a tarball of an LFS repository is not the bytes the reader
-// expects. The page has to say so.
-func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
+// TestReleaseArchiveResolvesLFSPointers checks that a source archive holds the
+// bytes a game project needs, not the pointer files git stores. A tarball with a
+// 130-byte pointer where a texture should be is not a source release.
+func TestReleaseArchiveResolvesLFSPointers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
+
+	asset := []byte("the real texture bytes\x00\x01\x02")
+	oid, err := f.srv.LFS.PutBytes(f.repo, asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(asset))
 	work := workRepo(t, map[string]string{
 		".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+		"art/hero.bin":   pointer,
 		"readme.md":      "x\n",
 	})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -302,14 +310,33 @@ func TestReleasePageWarnsAboutLFSPointers(t *testing.T) {
 		t.Fatalf("push tag: %s", errs)
 	}
 
+	for _, tc := range []struct {
+		ext     string
+		gzipped bool
+	}{
+		{"archive.tar", false},
+		{"archive.tar.gz", true},
+	} {
+		code, body := f.get("/" + f.repo + "/releases/v1.0.0/" + tc.ext)
+		if code != 200 {
+			t.Fatalf("%s = %d", tc.ext, code)
+		}
+		files := tarContents(t, strings.NewReader(body), tc.gzipped)
+		if got := files[f.repo+"-v1.0.0/art/hero.bin"]; got != string(asset) {
+			t.Fatalf("%s hero.bin = %q, want the stored object", tc.ext, got)
+		}
+		if strings.Contains(files[f.repo+"-v1.0.0/art/hero.bin"], "git-lfs.github.com") {
+			t.Fatalf("%s still contains the pointer", tc.ext)
+		}
+	}
+
 	code, page := f.get("/" + f.repo + "/releases/v1.0.0")
 	if code != 200 {
 		t.Fatalf("release page = %d", code)
 	}
-	if !strings.Contains(page, "pointer files") {
-		t.Fatalf("release page does not warn about LFS pointers:\n%s", page)
+	if !strings.Contains(page, "included as their") {
+		t.Fatalf("release page does not say LFS contents are included:\n%s", page)
 	}
-
 }
 
 func TestReleaseArchiveIsGeneratedFromTheTag(t *testing.T) {
