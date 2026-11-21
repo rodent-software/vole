@@ -2,7 +2,7 @@
 title: "Install Vole on macOS from the install script"
 state: open
 author: keenan
-base: macos-cross-compile
+base: main
 head: a4a6d1e9fadeb929dc7ace3728032e94eda1a7e2
 head_ref: install-macos
 closes:
