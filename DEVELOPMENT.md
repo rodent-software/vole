@@ -180,14 +180,7 @@ vole help --markdown > docs/cli.md
 Include the regenerated reference in the same change as the command change. The
 verify workflow fails when the file differs from the generated output.
 
-`docs/agents.md` is generated the same way from the prose `vole guide` prints,
-which is also the text the command shows in a clone:
-
-```sh
-vole guide --markdown > docs/agents.md
-```
-
-Edit the rules in `cmd/vole/guide.go`, never in the page. `docs/llms.txt` is the
+The rules `vole guide` prints live in `cmd/vole/guide.go`. `docs/llms.txt` is the
 index an LLM reads at the site root; it is written by hand, so give it an entry
 when a page joins `nav` in `mkdocs.yml`.
 

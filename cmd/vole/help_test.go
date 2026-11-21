@@ -128,20 +128,6 @@ func TestReferenceIsCurrent(t *testing.T) {
 	}
 }
 
-// TestGuideReferenceIsCurrent does the same for docs/agents.md: it is generated
-// from the prose `vole guide` prints, so a rule edited in one place and not the
-// other is a page nobody regenerated.
-func TestGuideReferenceIsCurrent(t *testing.T) {
-	path := filepath.Join("..", "..", "docs", "agents.md")
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("reading the generated page: %v", err)
-	}
-	if got := renderGuideMarkdown(); got != string(want) {
-		t.Errorf("docs/agents.md is stale; regenerate it with:\n  vole guide --markdown > docs/agents.md")
-	}
-}
-
 // TestUsageListsEveryCommand is the drift the generated summary fixes: `vole
 // help` used to omit run list, show and logs entirely.
 func TestUsageListsEveryCommand(t *testing.T) {

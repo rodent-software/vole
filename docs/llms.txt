@@ -18,7 +18,6 @@ in with passkeys.
 
 ## Work in a repository
 
-- [Agent instructions](https://vole.rodent.software/agents/): the rules that hold in every repository, and the lines to put in `AGENTS.md`.
 - [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close.
 - [Change requests](https://vole.rodent.software/change-requests/): open, review, approve, land, and stack.
 - [LFS and file locking](https://vole.rodent.software/lfs/): large file storage and lock assertions.
