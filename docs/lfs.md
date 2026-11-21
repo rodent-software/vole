@@ -18,15 +18,18 @@ git commit -m "Add the hero art"
 git push origin main
 ```
 
-Clone through the repository's normal URL:
+Clone through the repository's normal URL. Use HTTPS for an anonymous,
+read-only checkout, or SSH if you will take file locks (see below):
 
 ```sh
 git clone https://forge.example.com/demo.git
+git clone ssh://git@forge.example.com/demo.git
 ```
 
-LFS reads use the same HTTP service as anonymous Git reads. Writes authenticate
-with the SSH key used for Git pushes; no separate token or storage server is
-required.
+LFS reads over an HTTPS clone use the same service as anonymous Git reads.
+Writes authenticate with the SSH key used for Git pushes; no separate token or
+storage server is required. An SSH clone carries both reads and writes over
+the same key.
 
 A repository can download only objects referenced by its own history. Knowing an
 object hash does not grant access to another repository's file.
@@ -46,6 +49,7 @@ lfs_warn_bytes = 5242880
 - A commit containing an LFS pointer whose object was not uploaded is refused so
   the commit remains checkoutable.
 - `lfs_warn_bytes = 0` disables the raw-binary warning.
+- A release source archive contains the stored contents, not pointer files.
 
 See [Set resource limits](configuration.md#set-resource-limits) for per-repository
 storage quotas.
@@ -60,6 +64,11 @@ git lfs lock art/hero.psd
 git lfs locks
 git lfs unlock art/hero.psd
 ```
+
+The locking commands need an SSH remote. git-lfs asks the remote for the locking
+API, and Vole offers it only over SSH, so a clone whose `origin` is HTTPS can
+read and fetch but cannot take or list locks. Clone with the SSH URL above, or
+point `origin` at it, when you will lock files.
 
 While a lock exists, Vole rejects any push that changes that path. The server
 enforces the rule even when a client has no hook installed. Current locks also
