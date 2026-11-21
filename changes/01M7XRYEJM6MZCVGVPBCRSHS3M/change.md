@@ -1,6 +1,6 @@
 ---
 title: "Make LFS work for game engine repositories"
-state: open
+state: merged
 author: keenan
 base: main
 head: 73f6a9f92b7474e9a62821656cb1baf8a3bac24f
@@ -9,6 +9,10 @@ closes:
   - 01M7XRWRF2GD6W5S5EYY5Z6VBM
   - 01M7XRX2XF18P7KRF83PABDA5R
 created: 2026-11-21T00:43:50Z
+merged_base: 3b2bcc30534f24b4628b6365e69dcb9065115065
+merged_head: fc5481e3e41a57dfeae310da37b15bcf21440a46
+merged_by: keenan
+merged_at: 2026-11-21T03:28:39Z
 ---
 A spike against real `git-lfs` 3.7.1 and representative Godot, Unity, and Unreal repositories found that the basic push/clone contract works — including an 8 MiB asset, engine text sidecars (`.import`, `.meta`, `.uproject`), `git lfs migrate import`, the raw-binary warning, and locks over SSH. Three things did not.
 

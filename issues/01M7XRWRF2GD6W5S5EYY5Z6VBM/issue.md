@@ -1,6 +1,6 @@
 ---
 title: "P1: Locks and path gates miss non-ASCII paths"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T00:42:54Z
 labels:

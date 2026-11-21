@@ -1,6 +1,6 @@
 ---
 title: "P2: Release source archives contain LFS pointer files"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T00:43:05Z
 labels:
