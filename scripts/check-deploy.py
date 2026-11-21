@@ -377,7 +377,7 @@ def check_front_door_package():
     where = "packaging/nfpm.yaml"
     package = read("packaging/nfpm.yaml")
     for src, dst in (
-        ("packaging/sshd/vole.conf", "/usr/share/vole/sshd/vole.conf"),
+        ("packaging/sshd/vole-linux.conf", "/usr/share/vole/sshd/vole.conf"),
         ("packaging/sshd/ssh-shell", "/usr/lib/vole/ssh-shell"),
         ("packaging/systemd/vole.tmpfiles", "/usr/lib/tmpfiles.d/vole.conf"),
     ):
@@ -414,12 +414,12 @@ def check_front_door_package():
         if needed not in unit:
             bad |= fail(f"the unit does not set {needed}", "packaging/systemd/vole.service")
 
-    dropin = read("packaging/sshd/vole.conf")
+    dropin = read("packaging/sshd/vole-linux.conf")
     if f"Match User {account}" not in dropin:
         bad |= fail(f"the drop-in does not match the account {account} the package creates",
-                    "packaging/sshd/vole.conf")
+                    "packaging/sshd/vole-linux.conf")
     if "AuthorizedKeysCommandUser vole" not in dropin:
-        bad |= fail("the drop-in runs the auth command as the wrong account", "packaging/sshd/vole.conf")
+        bad |= fail("the drop-in runs the auth command as the wrong account", "packaging/sshd/vole-linux.conf")
     return bad
 
 
