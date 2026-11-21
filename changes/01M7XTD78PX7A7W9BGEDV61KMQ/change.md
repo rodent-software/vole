@@ -2,7 +2,7 @@
 title: "Serve LFS objects in raw and blob views"
 state: open
 author: keenan
-base: render-media-previews
+base: main
 head: 54bbbe45eadc398d4c1039a3b4b41d257e97083e
 head_ref: lfs-web-views
 closes:
