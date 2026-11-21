@@ -1,6 +1,6 @@
 ---
 title: "Give a hand-run instance the file modes and socket directory Linux packaging provides"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8f24ae1f8c7873da346344c2686b02aac6df781b
@@ -8,6 +8,10 @@ head_ref: macos-defaults
 closes:
   - 01M7ZVF0E8YXKD6A8TNX1MW8B3
 created: 2026-11-21T20:14:54Z
+merged_base: a4a6d1e9fadeb929dc7ace3728032e94eda1a7e2
+merged_head: 8f24ae1f8c7873da346344c2686b02aac6df781b
+merged_by: keenan
+merged_at: 2026-11-21T20:30:27Z
 ---
 Closes #350.
 

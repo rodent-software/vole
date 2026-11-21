@@ -1,6 +1,6 @@
 ---
 title: "A macOS forge needs Linux-free defaults: umask, socket directory, path identity"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:18Z
 labels:
