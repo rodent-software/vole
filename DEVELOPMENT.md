@@ -10,16 +10,15 @@ You need:
 
 - **Go with toolchain management.** `go.mod` selects Go 1.27.4 and downloads
   that toolchain when needed.
-- **A C compiler and SQLite development headers.** Install `libsqlite3-dev` on
-  Debian or Ubuntu, or `sqlite-devel` on Fedora or RHEL. Vole links SQLite
-  dynamically and requires FTS5 for global search; those distribution packages
-  provide both.
+- **No C compiler.** SQLite is compiled in through a pure-Go driver, so the
+  build is static and needs only the Go toolchain. That is what lets the release
+  cross-compile Linux and macOS binaries on Linux.
 - **Git and the OpenSSH client.** The test suite invokes Git and `ssh`.
 - **Python 3** for the documentation and deployment checks.
 - **Optional: Docker, Podman, or nerdctl** to run the complete verification
   workflow in its container image.
 
-The resulting binary needs `libsqlite3.so.0` on the machine that runs it.
+The resulting binary is static: it needs Git and nothing else at run time.
 
 ## Build Vole
 
@@ -32,7 +31,7 @@ Clone the repository, then install it from its root:
 ```sh
 git clone <repository-url>
 cd vole
-go install -tags libsqlite3,sqlite_fts5 ./cmd/vole
+go install ./cmd/vole
 vole version
 ```
 
@@ -49,25 +48,23 @@ output tells you whether the command you are running is the build from this
 checkout or an installed release. `4f8a3da.dirty` marks a build from a checkout
 with uncommitted changes. Re-run `go install` after changing code.
 
-The `libsqlite3` tag links the system SQLite library instead of the driver's
-bundled copy. The `sqlite_fts5` tag enables full-text search. The release build
-uses the same tags; [Install](docs/install.md#build-from-source) covers other
-ways to get `vole`.
+The release build uses the same command, with no tags and with cgo off, so a
+binary built here behaves like a packaged one. [Install](docs/install.md#build-from-source)
+covers other ways to get `vole`.
 
 ## Run tests
 
-Run the complete test suite with the same SQLite tags as the build:
+Run the complete test suite:
 
 ```sh
-CGO_ENABLED=1 go test -tags libsqlite3,sqlite_fts5 ./...
+CGO_ENABLED=0 go test ./...
 ```
 
 Run one package or test while iterating:
 
 ```sh
-CGO_ENABLED=1 go test -tags libsqlite3,sqlite_fts5 ./server/web
-CGO_ENABLED=1 go test -tags libsqlite3,sqlite_fts5 \
-  -run '^TestDevLogin' ./server/web
+go test ./server/web
+go test -run '^TestDevLogin' ./server/web
 ```
 
 Add regression tests with the code they cover. Run the race-enabled suite before
@@ -212,9 +209,10 @@ relevant to your change:
 
 ```sh
 gofmt -l .
-CGO_ENABLED=1 go vet -tags libsqlite3,sqlite_fts5 ./...
-go build -tags libsqlite3,sqlite_fts5 ./...
-CGO_ENABLED=1 go test -tags libsqlite3,sqlite_fts5 -race -count=1 ./...
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go build ./...
+# The race runtime itself needs cgo; the code under test does not.
+CGO_ENABLED=1 go test -race -count=1 ./...
 python3 scripts/check-deploy.py
 python3 scripts/check-links.py
 ```
@@ -232,8 +230,7 @@ corpora run during ordinary `go test ./...`. To spend longer on one target, name
 it and give it a time budget:
 
 ```sh
-go test -tags libsqlite3,sqlite_fts5 -run '^$' \
-  -fuzz '^FuzzSplitCommand$' -fuzztime=60s ./server/ssh
+go test -run '^$' -fuzz '^FuzzSplitCommand$' -fuzztime=60s ./server/ssh
 ```
 
 When a fuzz run finds a failure, Go writes the input under
@@ -252,20 +249,18 @@ Measure every route for five seconds with four workers:
 
 ```sh
 VOLE_LOAD_SCENARIO=all VOLE_LOAD_CONCURRENCY=4 VOLE_LOAD_DURATION=5s \
-  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+  go test -tags load -run '^TestLoad$' -v ./server
 ```
 
 Measure clones with sixteen workers for thirty seconds:
 
 ```sh
 VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=16 VOLE_LOAD_DURATION=30s \
-  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+  go test -tags load -run '^TestLoad$' -v ./server
 ```
 
-`sqlite_fts5` enables search support. Add `libsqlite3` to the comma-separated
-tag list when building against system SQLite; without it, the driver uses its
-bundled copy. Put every required tag on the command line because `-tags`
-replaces tag settings inherited through `GOFLAGS`.
+`load` is the only tag these commands need. Put it on the command line because
+`-tags` replaces tag settings inherited through `GOFLAGS`.
 
 | Variable | Default | Values |
 |---|---|---|

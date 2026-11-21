@@ -17,9 +17,9 @@
 # .vole/images/release.yaml).
 #
 # No runs-on: the binaries are cross-compiled, so any runner that can start a
-# Linux container produces the same four packages. The image carries the cgo
-# cross toolchain and both architectures' SQLite development files
-# (see .vole/images/release.yaml).
+# Linux container produces the same packages and the same Linux and macOS
+# binaries. Nothing here needs a cross toolchain or an Apple SDK: the SQLite
+# driver is pure Go, so cgo stays off (see .vole/images/release.yaml).
 version: 1
 on:
   push:
@@ -60,14 +60,10 @@ jobs:
           arch_version="$(printf '%s' "$VERSION" | tr -d '-')"
           mkdir -p dist
           for arch in amd64 arm64; do
-            # The binary is dynamically linked against SQLite, so arm64 is built
-            # with the cross compiler and arm64 library the image carries.
-            case "$arch" in
-              amd64) cc=cc ;;
-              arm64) cc=aarch64-linux-gnu-gcc ;;
-            esac
-            CGO_ENABLED=1 GOOS=linux GOARCH="$arch" CC="$cc" \
-              go build -tags libsqlite3,sqlite_fts5 -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
+            # CGO is off: the driver is pure Go, so GOARCH alone selects the
+            # architecture and the result is statically linked.
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
               -o "dist/vole-linux-$arch" ./cmd/vole
             # --packager takes one value, so it is asked once per format. Arch's
             # pkgver has no semver hyphen: v0.1.0-rc2 becomes 0.1.0rc2-1.
@@ -82,6 +78,28 @@ jobs:
           done
           ls -l dist
         timeout: 30m
+      # macOS is cross-compiled here, from Linux: the SQLite driver is pure Go, so
+      # there is no cgo, no Apple SDK, and no toolchain beyond the one the image
+      # pins. Go's linker emits the ad-hoc signature Apple Silicon requires. These
+      # land in dist/ before the checksum step, so SHA256SUMS covers them and a
+      # channel URL serves them beside the Linux binaries.
+      - name: build macOS binaries
+        run: |
+          set -eu
+          VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "HEAD is not a tag; a release workflow runs on a tag" >&2
+            exit 1
+          fi
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
+              -o "dist/vole-darwin-$arch" ./cmd/vole
+          done
+          ls -l dist/vole-darwin-*
+        timeout: 15m
       # An RPM signature is part of the package, so it is added before the yum
       # repository reads the packages: the repodata checksums and sizes must
       # describe the signed bytes. apt does not check individual .deb files; its
@@ -160,7 +178,7 @@ jobs:
           # A substitution that matched nothing would leave the clock in the file.
           grep -q "\"timestamp\": \"$stamp\"" "$out"
           grep -q '"bomFormat": "CycloneDX"' "$out"
-          grep -q 'github.com/mattn/go-sqlite3' "$out"
+          grep -q 'modernc.org/sqlite' "$out"
           # A tag can point at a commit that never passed a push, and a release
           # cannot be recalled, so the license gate runs here too, against the
           # bill of materials this step just built.

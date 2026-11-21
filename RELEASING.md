@@ -112,7 +112,8 @@ script rather than producing a release that clients reject.
 
 A Vole release includes:
 
-- `vole-linux-amd64` and `vole-linux-arm64`;
+- `vole-linux-amd64` and `vole-linux-arm64`, and `vole-darwin-amd64` and
+  `vole-darwin-arm64`;
 - Debian, RPM, and Arch packages for both architectures, at the release root;
 - `apt/` — a flat Debian repository: the packages, `Packages`,
   `Packages.gz`, `Release`, `InRelease`, and `Release.gpg`;
@@ -132,10 +133,10 @@ trees, the public key, and the signatures. It cannot cover its own signature, so
 `SHA256SUMS.asc` is written after the list and excluded from it.
 
 The SBOM lists linked Go modules, their versions and `go.sum` hashes, the Go
-toolchain, and detected license evidence. One SBOM covers both architectures
-because they share a module graph. It names the `go-sqlite3` binding but cannot
-identify the system `libsqlite3` version installed beside the binary; query the
-operating system package for that component.
+toolchain, and detected license evidence. One SBOM covers every architecture and
+both operating systems, because they share a module graph. SQLite is part of
+that graph: the driver compiles it in, so the SBOM names the engine version the
+binaries actually run, and no part of the database comes from the host.
 
 To regenerate the SBOM from a tag:
 

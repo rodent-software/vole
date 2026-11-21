@@ -44,7 +44,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 
 	"golang.org/x/crypto/ssh"
 	"rodent.software/vole/forge/access"
@@ -200,7 +200,7 @@ func openDB(path string) (*sql.DB, error) {
 	// _txlock=immediate makes every write transaction take the write lock up
 	// front, so a second `vole admin account` process waits on busy_timeout instead of
 	// failing when it tries to upgrade a read lock mid-transaction.
-	db, err := sql.Open("sqlite3", path+"?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=1&_txlock=immediate")
+	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=1&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}

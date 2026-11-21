@@ -32,7 +32,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 
 	"rodent.software/vole/ci"
 	"rodent.software/vole/internal/audit"
@@ -98,7 +98,7 @@ func Open(dbPath, keyPath string) (*Store, error) {
 		return nil, err
 	}
 	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}

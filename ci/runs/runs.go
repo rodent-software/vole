@@ -29,7 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 
 	"rodent.software/vole/internal/artifactpath"
 )
@@ -353,7 +353,7 @@ type Store struct {
 
 func Open(path string) (*Store, error) {
 	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +645,7 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 // on a path that must only read.
 func OpenReader(path string) (*Store, error) {
 	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}

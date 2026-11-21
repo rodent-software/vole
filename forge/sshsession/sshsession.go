@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -75,7 +75,7 @@ type Store struct {
 // authentication command can both open the same file.
 func Open(path string) (*Store, error) {
 	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sshsession: %w", err)
 	}

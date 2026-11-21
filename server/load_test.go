@@ -12,12 +12,12 @@ package server_test
 // Run every route:
 //
 //	VOLE_LOAD_SCENARIO=all VOLE_LOAD_CONCURRENCY=4 VOLE_LOAD_DURATION=5s \
-//	  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+//	  go test -tags load -run '^TestLoad$' -v ./server
 //
 // Or one route, e.g. clones past the per-client limit:
 //
 //	VOLE_LOAD_SCENARIO=clone VOLE_LOAD_CONCURRENCY=24 VOLE_LOAD_DURATION=10s \
-//	  go test -tags load,sqlite_fts5 -run '^TestLoad$' -v ./server
+//	  go test -tags load -run '^TestLoad$' -v ./server
 //
 // The knobs are environment variables rather than flags so the documented
 // command has no `-args` in it. See DEVELOPMENT.md#load-test-the-server.

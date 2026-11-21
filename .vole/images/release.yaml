@@ -12,20 +12,16 @@
 version: 1
 from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 env:
-  CGO_ENABLED: "1"
-  # Link the system SQLite instead of compiling the driver's bundled copy; the
-  # packages declare the matching runtime library (see packaging/nfpm.yaml).
-  GOFLAGS: "-tags=libsqlite3,sqlite_fts5"
+  # The SQLite driver is pure Go, so nothing here links a system library. Keeping
+  # cgo off makes the binaries static and lets both architectures, and macOS,
+  # cross-compile from this one amd64 image with no cross toolchain.
+  CGO_ENABLED: "0"
   # Opt in to the runner's cache mount, so a tag build reuses what CI already
   # downloaded and compiled.
   GOMODCACHE: "/cache/go-mod"
   GOCACHE: "/cache/go-build"
 run:
-  # arm64 is built on this amd64 image with a cross compiler, so the arm64
-  # libraries have to be installable beside the amd64 ones. Debian's archive
-  # carries both, so adding the architecture is enough.
-  - dpkg --add-architecture arm64
-  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates gcc python3 dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm gnupg libsqlite3-dev:amd64 gcc-aarch64-linux-gnu libsqlite3-dev:arm64 && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm gnupg && rm -rf /var/lib/apt/lists/*
   # The test step spawns ssh and ssh-keygen, which call getpwuid() and exit 255
   # with "No user exists for uid N" when the container runs as the host's uid and
   # the image has no passwd entry for it. Same reason, same entry as the verify

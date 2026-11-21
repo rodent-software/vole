@@ -1,15 +1,17 @@
 # Install
 
-Install the current stable Vole release on Linux with your package manager.
-Packages and standalone binaries are available for `amd64` and `arm64`.
+Install the current stable Vole release on Linux with your package manager, or
+on macOS from a standalone binary. Packages and binaries are available for
+`amd64` and `arm64`.
 
 | Method | Best for | Requirements |
 |---|---|---|
 | [Install script](#install-with-the-install-script) | Most installations; one command, then upgrades through the package manager | `curl` or `wget` and `sudo` |
 | [Package repository by hand](#add-the-repository-by-hand) | Inspecting each change to the package manager | `sudo` access |
 | [Package file](#install-a-package-file) | Installing without adding a repository | `sudo` access |
-| [Release binary](#install-a-release-binary) | A user-local installation | Git and SQLite with FTS5 |
-| [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go, a C compiler, and Git |
+| [Release binary](#install-a-release-binary) | A user-local installation on Linux | Git |
+| [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | Git |
+| [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go and Git |
 
 ## Install with the install script
 
@@ -62,7 +64,7 @@ vole version
 0.2.0
 ```
 
-The package installs Git and SQLite, the `vole` command, systemd units, and
+The package installs Git, the `vole` command, systemd units, and
 `/etc/vole/vole.toml`. It does not create an instance admin or start the forge.
 See [Packages and upgrades](packaging.md) for installed paths, upgrades, and
 version pinning.
@@ -143,8 +145,9 @@ Then confirm the installation with `vole version`.
 
 ## Install a release binary
 
-Install Git and SQLite first: `libsqlite3-0` on Debian or Ubuntu, `sqlite-libs`
-on Fedora, RHEL, or Rocky, or `sqlite` on Arch. SQLite must include FTS5.
+Install Git first. The binary is static and compiles SQLite in, so it has no
+runtime library dependencies; that is also why a release binary works on any
+Linux distribution, including one without a built package.
 
 These commands download the current stable `amd64` binary and install it in
 `~/.local/bin`. To verify the binary before installing it, follow
@@ -159,20 +162,39 @@ vole version
 On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
 `~/.local/bin` is on your `PATH`.
 
+## Install on macOS
+
+macOS binaries are cross-compiled on Linux and attached to each release. There
+is no Homebrew formula yet, so install the binary into `~/.local/bin`:
+
+```sh
+curl -fLO https://rodent.software/vole/channels/stable/vole-darwin-arm64
+install -D -m 0755 vole-darwin-arm64 ~/.local/bin/vole
+vole version
+```
+
+On an Intel Mac, replace `vole-darwin-arm64` with `vole-darwin-amd64`. macOS 13
+or later is required, which is the floor the Go toolchain sets. The binary
+carries an ad-hoc signature, which is what Apple Silicon requires in order to
+execute it; neither `curl` nor a package manager adds the quarantine attribute,
+so Gatekeeper does not prompt. To verify the download first, follow
+[Verify a direct download](packaging.md#verify-a-direct-download).
+
+The same binary is the server, so a laptop instance works from a directory with
+`vole admin init --dir .` and `vole serve`; see the
+[Quickstart](quickstart.md). The Linux packages' systemd units and paths do not
+apply, and this release does not ship a `launchd` unit.
+
 ## Build from source
 
-Use this path when you want to change Vole. You need Git, a C compiler, and Go
-with toolchain management. `go.mod` selects Go 1.27.4 and downloads that
-toolchain when needed.
-
-For a binary that matches the release build, also install the SQLite development
-headers: `libsqlite3-dev` on Debian or Ubuntu, or `sqlite-devel` on Fedora or
-RHEL. Then install it from a checkout:
+Use this path when you want to change Vole. You need Git and Go with toolchain
+management. `go.mod` selects Go 1.27.4 and downloads that toolchain when needed.
+There is no C compiler to install: SQLite is compiled in by a pure-Go driver.
 
 ```sh
 git clone https://rodent.software/vole.git
 cd vole
-go install -tags libsqlite3,sqlite_fts5 ./cmd/vole
+go install ./cmd/vole
 vole version
 ```
 
@@ -184,17 +206,16 @@ a package or release build reports only its tag:
 0.2.0-devel+4f8a3da
 ```
 
-The `libsqlite3` tag links the system SQLite library, and `sqlite_fts5` enables
-full-text search. For a local build without SQLite development headers, omit
-`libsqlite3`; the resulting binary uses the driver's bundled SQLite:
+The same source cross-compiles for the release targets, because no cgo is
+involved:
 
 ```sh
-go install -tags sqlite_fts5 ./cmd/vole
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/vole
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/vole
 ```
 
-SQLite requires cgo, so do not set `CGO_ENABLED=0`. See
-the source repository's `DEVELOPMENT.md` for tests and a throwaway development
-instance.
+See the source repository's `DEVELOPMENT.md` for tests and a throwaway
+development instance.
 
 ## Next
 

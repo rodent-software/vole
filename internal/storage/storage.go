@@ -151,8 +151,12 @@ func diskUsage(root string) (Disk, error) {
 	if err := syscall.Statfs(root, &st); err != nil {
 		return Disk{}, err
 	}
-	total := int64(st.Blocks) * st.Bsize
-	free := int64(st.Bfree) * st.Bsize
-	available := int64(st.Bavail) * st.Bsize
+	// Bsize is int64 on Linux and uint32 on Darwin, so it is converted here
+	// rather than used directly; this file is built for both when a release
+	// produces a macOS binary.
+	blockSize := int64(st.Bsize)
+	total := int64(st.Blocks) * blockSize
+	free := int64(st.Bfree) * blockSize
+	available := int64(st.Bavail) * blockSize
 	return Disk{Total: total, Used: total - free, Available: available}, nil
 }

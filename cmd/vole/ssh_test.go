@@ -115,7 +115,7 @@ func (f *sshFixture) authorizedKeys(t *testing.T, k testKey) string {
 // a refused key minted nothing at all.
 func tokenCount(t *testing.T, path string) int {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}

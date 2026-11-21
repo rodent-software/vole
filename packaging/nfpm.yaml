@@ -25,23 +25,9 @@ description: |
   file, no extra services to operate.
 depends:
   # The server shells out to git for every push, clone, and metadata write.
+  # SQLite is compiled in: the driver is pure Go, so the binary is static and no
+  # package names a runtime library.
   - git
-# The binary is linked against the system SQLite, so each format names its own
-# runtime library. An override replaces the list above rather than adding to it;
-# Arch calls the package sqlite.
-overrides:
-  deb:
-    depends:
-      - git
-      - libsqlite3-0
-  rpm:
-    depends:
-      - git
-      - sqlite-libs
-  archlinux:
-    depends:
-      - git
-      - sqlite
 archlinux:
   # Arch's package metadata carries its own packager and upgrade hook. The
   # maintainer script is written as a function body by nfpm, so it is also the

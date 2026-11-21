@@ -32,6 +32,20 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
+      # The release cross-compiles the macOS binaries on Linux. A platform mistake
+      # (a syscall struct whose fields differ on Darwin, for example) should fail
+      # here rather than on the tag: this builds what the release builds, once per
+      # architecture, with cgo off.
+      - name: macOS binaries
+        run: |
+          set -eu
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
+              go build -trimpath -o "dist/vole-darwin-$arch" ./cmd/vole
+          done
+          ls -l dist/vole-darwin-*
+        timeout: 10m
       # A dependency this project may not distribute fails the push. The scanners
       # are pinned for the same reason govulncheck is, so a local run and a pushed
       # run reach the same answer, and they need the network the header describes.
@@ -60,8 +74,8 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
-            go build -tags libsqlite3,sqlite_fts5 -trimpath -o dist/vole-linux-amd64 ./cmd/vole
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -o dist/vole-linux-amd64 ./cmd/vole
           for format in deb rpm archlinux; do
             ARCH=amd64 VERSION=0.0.0 go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0 package -f packaging/nfpm.yaml -p "$format" -t dist
           done
@@ -161,7 +175,7 @@ jobs:
       - name: cli reference
         run: |
           set -eu
-          go run -tags libsqlite3,sqlite_fts5 ./cmd/vole help --markdown > "${TMPDIR:-/tmp}/cli.md"
+          go run ./cmd/vole help --markdown > "${TMPDIR:-/tmp}/cli.md"
           diff -u docs/cli.md "${TMPDIR:-/tmp}/cli.md"
         timeout: 10m
       # The docs are a MkDocs site with a local theme, so a broken nav entry,
@@ -176,6 +190,9 @@ jobs:
           "$venv/bin/pip" install --disable-pip-version-check --quiet --requirement requirements.txt
           "$venv/bin/mkdocs" build --strict
         timeout: 10m
+      # The race runtime needs cgo even though the code under test does not; the
+      # image sets CGO_ENABLED=0 for every other step, so it is turned back on
+      # here. Nothing is linked from the system but the race runtime itself.
       - name: test
-        run: go test -race -count=1 ./...
+        run: CGO_ENABLED=1 go test -race -count=1 ./...
         timeout: 30m

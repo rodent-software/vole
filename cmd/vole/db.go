@@ -134,7 +134,7 @@ func dbCheck(cfg *config.Config) error {
 // It is read-only in effect; the open is not read-only because a WAL database
 // needs its -shm file.
 func quickCheck(path string) (string, error) {
-	db, err := sql.Open("sqlite3", path+"?_busy_timeout=5000")
+	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000")
 	if err != nil {
 		return "", err
 	}
@@ -200,7 +200,7 @@ func backupOne(src, dst string) error {
 	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	db, err := sql.Open("sqlite3", src+"?_busy_timeout=5000")
+	db, err := sql.Open("sqlite", src+"?_busy_timeout=5000")
 	if err != nil {
 		return err
 	}

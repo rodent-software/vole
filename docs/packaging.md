@@ -73,8 +73,12 @@ sha256sum -c --ignore-missing SHA256SUMS
 the committed copy described in
 [Repository signature verification](#repository-signature-verification).
 `SHA256SUMS` covers every file attached to the release, including the `apt/`,
-`yum/`, and pacman trees; `--ignore-missing` checks the files you downloaded and
-skips the rest.
+`yum/`, and pacman trees and the macOS binaries; `--ignore-missing` checks the
+files you downloaded and skips the rest.
+
+On macOS, `sha256sum` is not installed by default: use
+`shasum -a 256 -c --ignore-missing SHA256SUMS`, and install `gpg` first if you
+need to verify the signature (`brew install gnupg`).
 
 HTTPS authenticates the host that served the key. If that is not enough for your
 threat model, clone the source repository over SSH and compare the committed
@@ -97,10 +101,12 @@ key, or build Vole from that checkout.
 | `/usr/share/doc/vole/` | `LICENSE` and `NOTICE` |
 | `/var/lib/vole/data` | Repositories, databases, objects, logs, secrets, and host key |
 
-The packages depend on Git and system SQLite: `libsqlite3-0` on Debian and
-Ubuntu, `sqlite-libs` on Fedora, RHEL, and Rocky, or `sqlite` on Arch. The
-standalone binary has the same runtime requirements; see
-[Install a release binary](install.md#install-a-release-binary).
+The packages depend on Git and nothing else. SQLite is compiled into the binary
+by a pure-Go driver, so the executable is static and no package names a runtime
+database library. That is also what lets the release publish one Linux binary
+and two macOS binaries that run without a matching system SQLite; see
+[Install a release binary](install.md#install-a-release-binary) and
+[Install on macOS](install.md#install-on-macos).
 
 Installation creates the `vole` service account, creates a `git` account for the
 SSH front door, and initializes the data directory. It does not create an

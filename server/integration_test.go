@@ -135,10 +135,10 @@ case "$cmd" in
 esac
 `
 
-// binaryBuildArgs returns the tags this test binary was built with, so the
-// binary it starts is built the same way. `go test -tags sqlite_fts5` passes its
-// tags to the test binary but not to a `go build` it runs; without this the
-// child has no FTS5 and a test that rebuilds the index fails.
+// binaryBuildArgs returns the -tags setting this test binary was built with, so
+// the binary it starts is built the same way. No tag is required today — the
+// SQLite driver is pure Go — but the child build must stay identical to the test
+// build whenever one is added.
 func binaryBuildArgs() []string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

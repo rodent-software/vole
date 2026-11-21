@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 
 	"rodent.software/vole/forge/repo"
 )
@@ -39,7 +39,7 @@ type Store struct{ db *sql.DB }
 
 func Open(path string) (*Store, error) {
 	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -307,9 +307,9 @@ CREATE INDEX IF NOT EXISTS events_actor ON events(actor, at DESC, id DESC);`); e
 	// search is the universal search surface: one row for every issue, change
 	// request and comment, with the text FTS5 tokenizes. The first four columns are
 	// UNINDEXED because they identify the result rather than match it; title and
-	// body are what a query looks at. FTS5 is a build choice (the bundled SQLite
-	// needs -tags sqlite_fts5, see README.md), so its absence is reported as that
-	// rather than as a bare "no such module".
+	// body are what a query looks at. FTS5 ships with the pure-Go driver, so a
+	// failure here means the table could not be created, not that the module is
+	// missing.
 	if _, err := db.Exec(`
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   repo_id   UNINDEXED,
@@ -322,7 +322,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   tokenize = 'unicode61 remove_diacritics 2'
 );`); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("index: cannot create the search table: SQLite has no FTS5 module (build with -tags sqlite_fts5): %w", err)
+		return nil, fmt.Errorf("index: cannot create the search table: %w", err)
 	}
 	if err := s.migrate(); err != nil {
 		db.Close()

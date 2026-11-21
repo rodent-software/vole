@@ -29,9 +29,10 @@ import (
 
 var binPath string
 
-// binaryBuildArgs returns the tags this test binary was built with, so the
-// binary it starts is built the same way; `go test -tags sqlite_fts5` does not
-// pass its tags on to a `go build` the test runs.
+// binaryBuildArgs returns the -tags setting this test binary was built with, so
+// the binary it starts is built the same way. No tag is required today — the
+// SQLite driver is pure Go — but the child build must stay identical to the test
+// build whenever one is added.
 func binaryBuildArgs() []string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
