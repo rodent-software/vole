@@ -1,6 +1,6 @@
 ---
 title: "Remove the generated agents page"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T15:29:38Z
 assignees:

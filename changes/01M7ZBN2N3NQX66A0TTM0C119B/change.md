@@ -1,6 +1,6 @@
 ---
 title: "Remove the generated agents page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6d549f952bf2cd6cdf107465a6c84fef047903ff
@@ -8,6 +8,10 @@ head_ref: remove-agents-doc
 closes:
   - 01M7ZBMD6JARA1J0CF6WRJ96BH
 created: 2026-11-21T15:30:00Z
+merged_base: f4c2aa8375f20364cf5e8f8d1e2449c3f02fb372
+merged_head: 8cdf2f6be923b2d9beee20a36914be5545bd993f
+merged_by: keenan
+merged_at: 2026-11-21T15:36:47Z
 ---
 `docs/agents.md` duplicated the text `vole guide` prints. That bought a second
 surface to regenerate, a page to keep in the site nav, and a CI step that
