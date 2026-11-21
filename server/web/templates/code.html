@@ -166,6 +166,9 @@ git push -u origin {{.Ref}}</pre>
 
 {{define "code_blob"}}
 {{template "code_tabbar" .}}
+{{if .LFSMissing}}<div class="card"><p class="muted">This file names a Git LFS object that is not
+stored on this instance, so the pointer file is shown instead. Ask a maintainer to restore the
+object; a clone with <code>git lfs</code> will report the same missing object.</p></div>{{end}}
 {{if .ModelPreview}}
 {{/* app.js imports the viewer only when it finds this element; the fallback is
      what a reader without JavaScript or WebGL sees. */}}

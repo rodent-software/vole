@@ -8,17 +8,21 @@ package web
 // this is the page that reads it.
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/repo"
 )
@@ -59,6 +63,7 @@ type codeView struct {
 	Lines        []string
 	Language     string
 	Size         int64
+	LFSMissing   bool
 	IsMarkdown   bool
 	IsImage      bool
 	ImagePreview bool
@@ -228,7 +233,40 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		return
 	}
 	defer stream.Close()
+
+	// A file tracked by Git LFS is a pointer in the tree. Resolving it here is
+	// what makes both the download and the preview show the asset instead of the
+	// stub that stands in for it.
+	src, err := w.openBlobSource(m, stream)
+	if err != nil {
+		w.serverError(rw, r, "cannot read "+p+": "+err.Error())
+		return
+	}
+	if src.object != nil {
+		defer src.object.Close()
+	}
+
 	if raw {
+		if src.object != nil {
+			// ServeContent gives a large asset Range, HEAD and conditional
+			// requests without this path buffering it. The object id is its
+			// content, so it is the right validator and cannot go stale.
+			h := rw.Header()
+			h.Set("Content-Type", rawContentType(p))
+			h.Set("X-Content-Type-Options", "nosniff")
+			if isSVG(p) {
+				h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+			}
+			h.Set("Cache-Control", w.downloadCacheControl(m)+", no-transform")
+			h.Set("ETag", `"`+src.oid+`"`)
+			http.ServeContent(rw, r, p, time.Time{}, src.object)
+			return
+		}
+		if src.missing {
+			http.Error(rw, "vole: the LFS object this file names is not stored on this instance",
+				http.StatusNotFound)
+			return
+		}
 		// The download is the one place that should carry every byte, so it is
 		// streamed rather than read and written: a 100 MiB asset costs one copy
 		// buffer per request, not 100 MiB of heap. A byte range skips the bytes
@@ -250,36 +288,40 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		// re-encoded on the way out; a compressed body has no such length.
 		h.Set("Cache-Control", w.downloadCacheControl(m)+", no-transform")
 		h.Set("Accept-Ranges", "bytes")
-		br, partial, unsatisfiable := parseByteRange(r.Header.Get("Range"), stream.Size)
+		// openBlobSource consumed the head to look for a pointer; put it back in
+		// front of the rest of the git stream.
+		body := io.MultiReader(bytes.NewReader(src.head), stream)
+		size := stream.Size
+		br, partial, unsatisfiable := parseByteRange(r.Header.Get("Range"), size)
 		if unsatisfiable {
-			h.Set("Content-Range", fmt.Sprintf("bytes */%d", stream.Size))
+			h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
 			rw.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 			return
 		}
 		if partial {
-			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", br.start, br.start+br.length-1, stream.Size))
+			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", br.start, br.start+br.length-1, size))
 			h.Set("Content-Length", strconv.FormatInt(br.length, 10))
 			rw.WriteHeader(http.StatusPartialContent)
 			if r.Method == http.MethodHead {
 				return
 			}
 			if br.start > 0 {
-				if _, err := io.CopyN(io.Discard, stream, br.start); err != nil {
+				if _, err := io.CopyN(io.Discard, body, br.start); err != nil {
 					w.Logger("raw %s %s: skip: %v", m.Name, p, err)
 					return
 				}
 			}
-			if _, err := io.CopyN(rw, stream, br.length); err != nil {
+			if _, err := io.CopyN(rw, body, br.length); err != nil {
 				// The client hung up mid-download; headers are already out.
 				w.Logger("raw %s %s: %v", m.Name, p, err)
 			}
 			return
 		}
-		h.Set("Content-Length", strconv.FormatInt(stream.Size, 10))
+		h.Set("Content-Length", strconv.FormatInt(size, 10))
 		if r.Method == http.MethodHead {
 			return
 		}
-		if _, err := io.Copy(rw, stream); err != nil {
+		if _, err := io.Copy(rw, body); err != nil {
 			// The client hung up mid-download; headers are already out.
 			w.Logger("raw %s %s: %v", m.Name, p, err)
 		}
@@ -287,10 +329,36 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	}
 	// Everything the page shows is a preview: the tree and the line numbers are
 	// bounded, so there is no reason to hold the whole file.
-	data, truncated, err := stream.ReadPrefix(maxInlineBytes)
-	if err != nil {
-		w.serverError(rw, r, "cannot read "+p+": "+err.Error())
-		return
+	var (
+		data      []byte
+		truncated bool
+		size      int64
+	)
+	switch {
+	case src.object != nil:
+		size = src.size
+		n := size
+		if n > maxInlineBytes {
+			n = maxInlineBytes
+			truncated = true
+		}
+		data = make([]byte, n)
+		if _, err := io.ReadFull(src.object, data); err != nil {
+			w.serverError(rw, r, "cannot read "+p+": "+err.Error())
+			return
+		}
+	case src.missing:
+		// Show what is committed, but say plainly that it is not the file.
+		data, size = src.head, stream.Size
+	default:
+		rest, restTruncated, err := stream.ReadPrefix(int64(maxInlineBytes - len(src.head)))
+		if err != nil {
+			w.serverError(rw, r, "cannot read "+p+": "+err.Error())
+			return
+		}
+		data = append(src.head, rest...)
+		truncated = restTruncated
+		size = stream.Size
 	}
 	content := string(data)
 	image := isImage(p)
@@ -329,13 +397,13 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	case markdown:
 		preview = !truncated && r.URL.Query().Get("preview") == "1"
 	case model && binary:
-		preview = stream.Size > 0 && stream.Size <= maxModelPreviewBytes
+		preview = size > 0 && size <= maxModelPreviewBytes
 	case model:
-		preview = stream.Size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
+		preview = size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
 	case image && binary:
-		preview = stream.Size > 0 && stream.Size <= maxMediaPreviewBytes
+		preview = size > 0 && size <= maxMediaPreviewBytes
 	case image:
-		preview = stream.Size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
+		preview = size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
 	}
 	var rendered template.HTML
 	if preview && markdown {
@@ -356,7 +424,8 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	view.LineCut = lineCut
 	view.Lines = lines
 	view.Language = language
-	view.Size = stream.Size
+	view.Size = size
+	view.LFSMissing = src.missing
 	view.IsMarkdown = markdown
 	view.IsImage = image
 	view.ImagePreview = image && preview
@@ -372,6 +441,57 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	}
 	view.Page = w.page(r, m.Name+" · "+p)
 	w.render(rw, "code", view, 0)
+}
+
+// blobSource is what a blob turned out to be: a pointer whose object this
+// repository may serve, a pointer whose object is missing, or an ordinary file
+// whose head has been read and must be put back in front of the stream.
+type blobSource struct {
+	head    []byte
+	object  *os.File
+	size    int64
+	oid     string
+	missing bool
+}
+
+// openBlobSource reads at most one pointer's worth of the blob. A regular file
+// is left for the caller to continue reading; a pointer is resolved through the
+// repository's LFS namespace, so a private repository and another repository's
+// object answer the same 404 they would anywhere else.
+func (w *Web) openBlobSource(m *repo.Meta, stream *git.BlobStream) (blobSource, error) {
+	var src blobSource
+	head, truncated, err := stream.ReadPrefix(lfs.MaxPointerBytes)
+	if err != nil {
+		return src, err
+	}
+	src.head = head
+	// A pointer is small by definition; a larger blob that begins with the same
+	// version line is a real file.
+	if truncated || stream.Size > lfs.MaxPointerBytes {
+		return src, nil
+	}
+	ptr, ok := lfs.ParsePointer(head)
+	if !ok {
+		return src, nil
+	}
+	if w.LFS == nil {
+		src.missing = true
+		return src, nil
+	}
+	f, n, err := w.LFS.Open(m.Name, ptr.OID)
+	if err != nil {
+		src.missing = true
+		w.Logger("lfs open %s %s: %v", m.Name, ptr.OID, err)
+		return src, nil
+	}
+	if n != ptr.Size {
+		f.Close()
+		src.missing = true
+		w.Logger("lfs size %s %s: stored %d, pointer says %d", m.Name, ptr.OID, n, ptr.Size)
+		return src, nil
+	}
+	src.object, src.size, src.oid = f, n, ptr.OID
+	return src, nil
 }
 
 func (w *Web) Commits(rw http.ResponseWriter, r *http.Request) {
