@@ -1,6 +1,6 @@
 ---
 title: "Render images and 3D models in the source, diff, and Markdown views"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3b2bcc30534f24b4628b6365e69dcb9065115065
@@ -8,6 +8,10 @@ head_ref: render-media-previews
 closes:
   - 01M7XQ9AKKKFNEX0F679JRRYQD
 created: 2026-11-21T00:15:17Z
+merged_base: 87bab8e181a4d080a8d83e59a9b61f867d8a242f
+merged_head: 3b2bcc30534f24b4628b6365e69dcb9065115065
+merged_by: keenan
+merged_at: 2026-11-21T00:26:03Z
 ---
 A picture in a README only worked when a browser sniffed it, the source view
 called every binary a download, and a commit that changed an image said "binary

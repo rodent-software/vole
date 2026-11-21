@@ -1,6 +1,6 @@
 ---
 title: "Render images and 3D models in the source, diff, and Markdown views"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T00:14:49Z
 labels:
