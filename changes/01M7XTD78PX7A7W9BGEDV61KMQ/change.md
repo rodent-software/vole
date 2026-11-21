@@ -1,6 +1,6 @@
 ---
 title: "Serve LFS objects in raw and blob views"
-state: open
+state: merged
 author: keenan
 base: main
 head: 54bbbe45eadc398d4c1039a3b4b41d257e97083e
@@ -8,6 +8,10 @@ head_ref: lfs-web-views
 closes:
   - 01M7XRX2XFW13B3Q2XVRXHQX32
 created: 2026-11-21T01:09:22Z
+merged_base: fc5481e3e41a57dfeae310da37b15bcf21440a46
+merged_head: f4c2aa8375f20364cf5e8f8d1e2449c3f02fb372
+merged_by: keenan
+merged_at: 2026-11-21T03:29:25Z
 ---
 Closes the last gap from the game-engine spike: an LFS-tracked asset was a pointer everywhere in the browser.
 

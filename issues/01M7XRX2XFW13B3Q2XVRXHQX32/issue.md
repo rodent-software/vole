@@ -1,6 +1,6 @@
 ---
 title: "P2: Web raw and blob views serve LFS pointers, not assets"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T00:43:05Z
 labels:
