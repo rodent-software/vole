@@ -1,6 +1,6 @@
 ---
 title: "Install on macOS with the install script"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T16:40:16Z
 labels:

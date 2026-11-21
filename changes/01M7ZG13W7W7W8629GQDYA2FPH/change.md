@@ -1,6 +1,6 @@
 ---
 title: "Install Vole on macOS from the install script"
-state: open
+state: merged
 author: keenan
 base: main
 head: a4a6d1e9fadeb929dc7ace3728032e94eda1a7e2
@@ -8,6 +8,10 @@ head_ref: install-macos
 closes:
   - 01M7ZFNQYF4QAJK1B3ZQN16881
 created: 2026-11-21T16:46:29Z
+merged_base: 629df77e31a37ae5f986f4019271bb654c7c4bfc
+merged_head: a4a6d1e9fadeb929dc7ace3728032e94eda1a7e2
+merged_by: keenan
+merged_at: 2026-11-21T19:52:43Z
 ---
 Closes #347.
 
