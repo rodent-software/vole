@@ -114,6 +114,8 @@ A Vole release includes:
 
 - `vole-linux-amd64` and `vole-linux-arm64`, and `vole-darwin-amd64` and
   `vole-darwin-arm64`;
+- `install.sh`, the one-command installer, and `vole-darwin-sshd.conf`, the
+  macOS front-door drop-in;
 - Debian, RPM, and Arch packages for both architectures, at the release root;
 - `apt/` — a flat Debian repository: the packages, `Packages`,
   `Packages.gz`, `Release`, `InRelease`, and `Release.gpg`;

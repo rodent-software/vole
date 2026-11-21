@@ -146,6 +146,10 @@ jobs:
         run: |
           set -eu
           install -m 0755 packaging/install.sh dist/install.sh
+          # A Mac install is a binary and this file: there is no package to carry
+          # the front-door drop-in yet, so the release publishes it beside the
+          # installer and SHA256SUMS covers it.
+          install -m 0644 packaging/sshd/vole-darwin.conf dist/vole-darwin-sshd.conf
           # The installer pins the committed key file. A local run without a key
           # has no exported key to compare; the real release always does.
           if [ -f dist/vole-release-key.asc ]; then

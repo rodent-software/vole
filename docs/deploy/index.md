@@ -258,6 +258,42 @@ vole whoami --remote ssh://git@forge.example.com/demo.git
 git clone ssh://git@forge.example.com/demo.git
 ```
 
+### On macOS
+
+The `Match` block is the same; everything around it is not. The release attaches
+the macOS drop-in as `vole-darwin-sshd.conf`, and the header names the macOS
+steps:
+
+```sh
+curl -fsSLO https://rodent.software/vole/channels/stable/vole-darwin-sshd.conf
+sudo install -m 0644 vole-darwin-sshd.conf /etc/ssh/vole.conf
+```
+
+1. Append `Include /etc/ssh/vole.conf` at the end of `/etc/ssh/sshd_config`.
+
+2. Check and reload sshd, with Remote Login on:
+
+   ```sh
+   sudo sshd -t && sudo launchctl kickstart -k system/com.openssh.sshd
+   sudo systemsetup -setremotelogin on
+   ```
+
+3. Create the forced-command account with `sysadminctl`, giving it the shell the
+   drop-in names, and set the three settings in `vole.toml`. `ssh_socket` must
+   name a directory both the service account and that account can reach: there is
+   no `/run` and no tmpfiles on macOS. `vole serve` creates the directory if it is
+   missing, but not the group they share.
+
+4. Restart Vole the way you started it.
+
+The drop-in names `/usr/local/bin/vole`, `/usr/local/etc/vole/vole.toml`, and
+`/usr/local/lib/vole/ssh-shell`, the paths of a system install. A Homebrew
+install uses the prefix `brew --prefix` prints (`/opt/homebrew` on Apple
+Silicon), so change those paths to match. `AuthorizedKeysCommandUser` is the
+account `vole serve` runs as. This release ships no launchd unit yet, so there is
+nothing to start it for you; see
+[Install on macOS](../install.md#install-on-macos).
+
 `vole whoami` returning your account name means sshd resolved your key to it and
 the forced command reached the service.
 

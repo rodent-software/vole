@@ -1,9 +1,9 @@
 package sshdconfig
 
-// The shipped drop-in is a rendered result, not a hand-written file: the test
-// below compares it with Render(PackageDefaults()), so what the package installs
-// and what the binary expects cannot drift. `go test ./internal/sshdconfig
-// -update` rewrites it, which is the only way it should ever change.
+// The shipped drop-ins are rendered results, not hand-written files: the test
+// below compares each one with the renderer, so what the package installs and
+// what the binary expects cannot drift. `go test ./internal/sshdconfig -update`
+// rewrites both, which is the only way they should ever change.
 
 import (
 	"flag"
@@ -14,23 +14,38 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite packaging/sshd/vole.conf from PackageDefaults")
+var update = flag.Bool("update", false, "rewrite the shipped drop-ins from the renderer")
 
-const shippedPath = "../../packaging/sshd/vole.conf"
+// shippedDropIn is one committed file and the defaults it is rendered from.
+type shippedDropIn struct {
+	platform string
+	path     string
+	options  Options
+}
 
-func TestShippedDropInMatchesTheRenderer(t *testing.T) {
-	got := Render(PackageDefaults())
-	if *update {
-		if err := os.WriteFile(shippedPath, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
+func shippedDropIns() []shippedDropIn {
+	return []shippedDropIn{
+		{"linux", "../../packaging/sshd/vole-linux.conf", LinuxDefaults()},
+		{"darwin", "../../packaging/sshd/vole-darwin.conf", DarwinDefaults()},
+	}
+}
+
+func TestShippedDropInsMatchTheRenderer(t *testing.T) {
+	for _, dropIn := range shippedDropIns() {
+		got := Render(dropIn.options)
+		if *update {
+			if err := os.WriteFile(dropIn.path, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	want, err := os.ReadFile(shippedPath)
-	if err != nil {
-		t.Fatalf("read %s: %v (run: go test ./internal/sshdconfig -update)", shippedPath, err)
-	}
-	if string(want) != got {
-		t.Errorf("%s is not what the renderer produces (run: go test ./internal/sshdconfig -update)", shippedPath)
+		want, err := os.ReadFile(dropIn.path)
+		if err != nil {
+			t.Fatalf("read %s: %v (run: go test ./internal/sshdconfig -update)", dropIn.path, err)
+		}
+		if string(want) != got {
+			t.Errorf("%s (%s) is not what the renderer produces (run: go test ./internal/sshdconfig -update)",
+				dropIn.platform, dropIn.path)
+		}
 	}
 }
 
@@ -51,9 +66,40 @@ func TestRenderNamesTheConfiguredAccountAndPaths(t *testing.T) {
 	}
 }
 
+// TestDarwinRenderNamesTheMacCommands is the whole reason the renderer knows a
+// platform: the Match block is the same, and every command around it is not.
+func TestDarwinRenderNamesTheMacCommands(t *testing.T) {
+	t.Parallel()
+	got := Render(Options{
+		Platform: "darwin",
+		User:     "you",
+		Vole:     "/opt/homebrew/bin/vole",
+		Config:   "/opt/homebrew/etc/vole/vole.toml",
+		Socket:   "/opt/homebrew/var/vole/ssh.sock",
+	})
+	for _, want := range []string{
+		"sudo sshd -t && sudo launchctl kickstart -k system/com.openssh.sshd",
+		"systemsetup -setremotelogin on",
+		"brew services restart vole",
+		"sudo sysadminctl -addUser you -shell /usr/local/lib/vole/ssh-shell ...",
+		`ssh_socket = "/opt/homebrew/var/vole/ssh.sock"`,
+		"Include /etc/ssh/vole.conf",
+		"AuthorizedKeysCommand /opt/homebrew/bin/vole ssh-authorized-keys --config /opt/homebrew/etc/vole/vole.toml",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the macOS render is missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"systemctl", "useradd"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("the macOS render names %q, which does not exist there", unwanted)
+		}
+	}
+}
+
 func TestDropInDisablesEverythingButTheForcedCommand(t *testing.T) {
 	t.Parallel()
-	got := Render(PackageDefaults())
+	got := Render(LinuxDefaults())
 	// Every one of these is a way in that must not exist for this account. A
 	// dropped line is silent, so each is checked by name.
 	for _, line := range []string{
@@ -88,36 +134,40 @@ func TestSshdAcceptsTheDropIn(t *testing.T) {
 	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil {
 		t.Fatalf("ssh-keygen: %v\n%s", err, out)
 	}
-	// A host key is the minimum sshd needs to consider a file a whole config; the
-	// drop-in itself is only a Match block.
-	config := filepath.Join(dir, "sshd_config")
-	body := "HostKey " + key + "\nPidFile none\n" + Render(PackageDefaults())
-	if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// -T parses the file and prints the effective configuration. -C supplies a
-	// connection spec, without which the dump is the global context and the Match
-	// block would not be applied at all: a drop-in that sshd ignored would pass.
-	out, err := exec.Command(sshd, "-T", "-f", config,
-		"-C", "user="+PackageDefaults().User+",host=example.test,addr=127.0.0.1").CombinedOutput()
-	if err != nil {
-		if strings.Contains(string(out), "privilege separation") {
-			t.Skipf("sshd cannot validate a config in this environment: %s", strings.TrimSpace(string(out)))
+	// Both files carry the same directives; only the comments around them differ
+	// by platform, and sshd ignores those. So Linux sshd checks the macOS file too.
+	for _, dropIn := range shippedDropIns() {
+		// A host key is the minimum sshd needs to consider a file a whole config; the
+		// drop-in itself is only a Match block.
+		config := filepath.Join(dir, dropIn.platform+"_sshd_config")
+		body := "HostKey " + key + "\nPidFile none\n" + Render(dropIn.options)
+		if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("sshd rejected the drop-in: %v\n%s", err, out)
-	}
-	effective := string(out)
-	for _, want := range []string{
-		"authorizedkeysfile none",
-		"authorizedkeyscommand /usr/bin/vole ssh-authorized-keys",
-		"authorizedkeyscommanduser vole",
-		"permittty no",
-		"permituserrc no",
-		"disableforwarding yes",
-	} {
-		if !strings.Contains(strings.ToLower(effective), want) {
-			t.Errorf("sshd did not apply %q:\n%s", want, effective)
+
+		// -T parses the file and prints the effective configuration. -C supplies a
+		// connection spec, without which the dump is the global context and the Match
+		// block would not be applied at all: a drop-in that sshd ignored would pass.
+		out, err := exec.Command(sshd, "-T", "-f", config,
+			"-C", "user="+dropIn.options.User+",host=example.test,addr=127.0.0.1").CombinedOutput()
+		if err != nil {
+			if strings.Contains(string(out), "privilege separation") {
+				t.Skipf("sshd cannot validate a config in this environment: %s", strings.TrimSpace(string(out)))
+			}
+			t.Fatalf("sshd rejected the %s drop-in: %v\n%s", dropIn.platform, err, out)
+		}
+		effective := strings.ToLower(string(out))
+		for _, want := range []string{
+			"authorizedkeysfile none",
+			"authorizedkeyscommand " + strings.ToLower(dropIn.options.Vole) + " ssh-authorized-keys",
+			"authorizedkeyscommanduser " + strings.ToLower(dropIn.options.ServiceUser),
+			"permittty no",
+			"permituserrc no",
+			"disableforwarding yes",
+		} {
+			if !strings.Contains(effective, want) {
+				t.Errorf("sshd did not apply %q to the %s drop-in:\n%s", want, dropIn.platform, effective)
+			}
 		}
 	}
 }

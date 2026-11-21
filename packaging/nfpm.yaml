@@ -78,7 +78,7 @@ contents:
   # a package's decision. The wrapper is the login shell of the account sshd runs,
   # because sshd runs a forced command through the login shell and an account name
   # cannot be a command line.
-  - src: packaging/sshd/vole.conf
+  - src: packaging/sshd/vole-linux.conf
     dst: /usr/share/vole/sshd/vole.conf
     file_info:
       mode: 0644
