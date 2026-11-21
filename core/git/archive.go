@@ -26,6 +26,25 @@ import (
 	"rodent.software/vole/core/lfs"
 )
 
+// archiveArgs builds the git invocation. The filter.lfs overrides make the
+// output the committed bytes no matter what the host has installed: git archive
+// runs smudge filters, and a machine with `git lfs install` in a global config
+// would make the server fetch from itself (or fail) while building an archive.
+// Vole owns LFS, so the driver is neutralized and pointers are handled here.
+func archiveArgs(format, rev, prefix string) []string {
+	args := []string{
+		"-c", "filter.lfs.process=",
+		"-c", "filter.lfs.smudge=cat",
+		"-c", "filter.lfs.clean=cat",
+		"-c", "filter.lfs.required=false",
+		"archive", "--format=" + format,
+	}
+	if prefix != "" {
+		args = append(args, "--prefix="+prefix)
+	}
+	return append(args, rev)
+}
+
 // LFSResolver returns the stored bytes for the pointer's object. The caller
 // closes the reader. Returning an error aborts the archive: a tarball that
 // silently kept a pointer would be the surprise this exists to remove.
@@ -38,11 +57,7 @@ type LFSResolver func(oid string, size int64) (io.ReadCloser, error)
 // The caller owns the response: bytes are written as git produces them, so a
 // failure part-way is a truncated download, not an error this can report.
 func (r *Repo) Archive(w io.Writer, rev, format, prefix string) error {
-	args := []string{"archive", "--format=" + format}
-	if prefix != "" {
-		args = append(args, "--prefix="+prefix)
-	}
-	args = append(args, rev)
+	args := archiveArgs(format, rev, prefix)
 	cmd := r.command(args...)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
@@ -72,11 +87,7 @@ func (r *Repo) ArchiveResolvingLFS(w io.Writer, rev, format, prefix string, reso
 	// Always ask git for plain tar: gzip is applied here so the pointer rewrite
 	// can see the entries. The gzip header carries no name or time, so the bytes
 	// stay a function of the tag.
-	args := []string{"archive", "--format=tar"}
-	if prefix != "" {
-		args = append(args, "--prefix="+prefix)
-	}
-	args = append(args, rev)
+	args := archiveArgs("tar", rev, prefix)
 	cmd := r.command(args...)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
