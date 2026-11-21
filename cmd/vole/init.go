@@ -72,13 +72,22 @@ func cmdInit(args []string) error {
 // print the plain commands when later invocations will discover the instance
 // without --config.
 func samePath(a, b string) bool {
-	aa, err := filepath.Abs(a)
+	return resolvePath(a) == resolvePath(b)
+}
+
+// resolvePath is the identity of a config path: absolute, with the symlinks in
+// its directory resolved. Resolving the directory rather than the file is what
+// makes this work for a path that does not exist yet, and it is what makes macOS
+// agree with itself: /var is a symlink to /private/var, so an instance named
+// through one spelling and later through the other is one instance.
+func resolvePath(p string) string {
+	abs, err := filepath.Abs(p)
 	if err != nil {
-		return false
+		return p
 	}
-	bb, err := filepath.Abs(b)
-	if err != nil {
-		return false
+	dir, name := filepath.Dir(abs), filepath.Base(abs)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
 	}
-	return filepath.Clean(aa) == filepath.Clean(bb)
+	return filepath.Join(dir, name)
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -426,6 +427,18 @@ func (s *Server) sshListener() (net.Listener, error) {
 	case config.SSHListenNone:
 		return nil, nil
 	case config.SSHListenSocket:
+		created, err := ensureFrontDoorDir(s.Cfg.SSHSocket)
+		if err != nil {
+			return nil, err
+		}
+		if created {
+			// The account sshd runs the forced command as is not this one, so a
+			// directory private to the service account is not enough. Say so at the
+			// moment it matters rather than at the first clone.
+			s.Log.Warn("created the front-door socket directory; the sshd account needs access to it",
+				"dir", filepath.Dir(s.Cfg.SSHSocket),
+				"hint", "give the directory the group both accounts share, or see docs/deploy/index.md")
+		}
 		return listenFrontDoor(s.Cfg.SSHSocket)
 	default:
 		ln, err := net.Listen("tcp", s.Cfg.SSHAddr)
@@ -434,6 +447,33 @@ func (s *Server) sshListener() (net.Listener, error) {
 		}
 		return ln, nil
 	}
+}
+
+// ensureFrontDoorDir creates the directory the front-door socket lives in when it
+// is missing, and reports whether it had to. A packaged Linux install creates it
+// with the group both accounts share; a hand-run instance, including one on
+// macOS, has nothing to do that, and failing with ENOENT tells the operator
+// nothing. An existing directory is left exactly as it is: its group and its
+// setgid bit are the installer's decision, not this process's.
+func ensureFrontDoorDir(socket string) (bool, error) {
+	dir := filepath.Dir(socket)
+	if dir == "." || dir == string(filepath.Separator) {
+		return false, nil
+	}
+	st, err := os.Stat(dir)
+	switch {
+	case err == nil:
+		if !st.IsDir() {
+			return false, fmt.Errorf("ssh socket directory %s is not a directory", dir)
+		}
+		return false, nil
+	case !os.IsNotExist(err):
+		return false, fmt.Errorf("ssh socket directory %s: %w", dir, err)
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return false, fmt.Errorf("ssh socket directory %s: %w", dir, err)
+	}
+	return true, nil
 }
 
 // listenFrontDoor opens the Unix socket the forced command connects to.

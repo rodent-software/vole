@@ -23,6 +23,47 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
+// TestFrontDoorCreatesItsDirectory is the hand-run instance: nothing has created
+// /run/vole, and failing with ENOENT says nothing an operator can act on. The
+// directory that does exist is left alone, because its group and setgid bit are
+// the installer's decision.
+func TestFrontDoorCreatesItsDirectory(t *testing.T) {
+	t.Parallel()
+	base := shortDir(t)
+
+	socket := filepath.Join(base, "run", "ssh.sock")
+	created, err := ensureFrontDoorDir(socket)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !created {
+		t.Error("a missing socket directory was not reported as created")
+	}
+	dir := filepath.Join(base, "run")
+	st, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Mode().Perm(); got != 0o750 {
+		t.Errorf("socket directory mode is %o, want 750", got)
+	}
+	again, err := ensureFrontDoorDir(socket)
+	if err != nil || again {
+		t.Errorf("an existing socket directory was touched: created=%v err=%v", again, err)
+	}
+
+	// A file where the directory should be is somebody's file, not a directory to
+	// replace.
+	notDir := filepath.Join(shortDir(t), "run")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureFrontDoorDir(filepath.Join(notDir, "ssh.sock")); err == nil ||
+		!strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("a file in the socket directory's place was not refused: %v", err)
+	}
+}
+
 func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(shortDir(t), "ssh.sock")

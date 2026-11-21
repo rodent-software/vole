@@ -13,6 +13,25 @@ import (
 	"rodent.software/vole/forge"
 )
 
+// TestSamePathResolvesSymlinkedDirectories is macOS's /var: it is a symlink to
+// /private/var, so an instance named through one spelling and later through the
+// other is the same instance and init must not print a --config hint it does not
+// need.
+func TestSamePathResolvesSymlinkedDirectories(t *testing.T) {
+	t.Parallel()
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	if !samePath(filepath.Join(link, "vole.toml"), filepath.Join(real, "vole.toml")) {
+		t.Error("the same file reached through a symlink compared unequal")
+	}
+	if samePath(filepath.Join(real, "vole.toml"), filepath.Join(real, "other.toml")) {
+		t.Error("two different config files compared equal")
+	}
+}
+
 // TestInitInHomeIsFoundWithoutConfig is the reported flow: initialise into
 // ~/.vole, then run an admin command from somewhere else without --config.
 func TestInitInHomeIsFoundWithoutConfig(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"rodent.software/vole/ci/agent"
 	jobcache "rodent.software/vole/ci/cache"
 	"rodent.software/vole/client"
+	"rodent.software/vole/internal/secure"
 )
 
 var runnerGroup = &group{
@@ -97,6 +98,10 @@ func cmdRunner(args []string) error {
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])
 	}
+	// Checkouts, the job cache, and the spool are written by this process and by
+	// the containers it starts; a restrictive umask keeps them out of the reach of
+	// other accounts on a shared machine.
+	secure.Restrict()
 	pids := 0
 	if raw := f.one("container-pids"); raw != "" {
 		pids, err = strconv.Atoi(raw)

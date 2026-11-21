@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/internal/secure"
 	"rodent.software/vole/server"
 )
 
@@ -46,6 +47,10 @@ func cmdServe(args []string) error {
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])
 	}
+	// Before anything is created: SQLite, git, the spool, and the ACME client all
+	// write files this process's umask decides the mode of. A packaged Linux
+	// install gets this from the unit; launchd has no equivalent.
+	secure.Restrict()
 	cfg, err := config.Load(config.ResolvePath(f.cfgPath))
 	if err != nil {
 		return err
