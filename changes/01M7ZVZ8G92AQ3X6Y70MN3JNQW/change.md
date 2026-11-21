@@ -3,7 +3,7 @@ title: "Render the sshd front door for the platform it runs on"
 state: open
 author: keenan
 base: main
-head: 11c34531d7be8420d174fe6b625ff0bc31defcf5
+head: 883ffcc941bdeb32f0587cf0574b0cfbdcd33695
 head_ref: macos-sshd-render
 closes:
   - 01M7ZVF5NWM5S9SV5AD00KFGC7
