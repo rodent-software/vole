@@ -1,6 +1,6 @@
 ---
 title: "Cross-compile macOS binaries by returning to the pure-Go SQLite driver"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T16:40:04Z
 labels:

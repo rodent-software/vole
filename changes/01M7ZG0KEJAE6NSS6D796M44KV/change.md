@@ -1,6 +1,6 @@
 ---
 title: "Cross-compile macOS binaries with the pure-Go SQLite driver"
-state: open
+state: merged
 author: keenan
 base: main
 head: 629df77e31a37ae5f986f4019271bb654c7c4bfc
@@ -8,6 +8,10 @@ head_ref: macos-cross-compile
 closes:
   - 01M7ZFNCCJDTS2V5RTYQS9QQ84
 created: 2026-11-21T16:46:12Z
+merged_base: 8cdf2f6be923b2d9beee20a36914be5545bd993f
+merged_head: 629df77e31a37ae5f986f4019271bb654c7c4bfc
+merged_by: keenan
+merged_at: 2026-11-21T17:30:06Z
 ---
 Closes #346.
 
