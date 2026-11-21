@@ -14,9 +14,8 @@ package main
 // document goes stale. That is why `vole guide` prints invariants and then
 // points at `vole help` rather than repeating the command reference.
 //
-// `vole guide --markdown` writes docs/agents.md, the same prose as a page the
-// documentation site publishes. docs/cli.md and this file are regenerated and
-// compared by the verify workflow, so neither can drift from the text below.
+// docs/cli.md is regenerated and compared by the verify workflow, so it cannot
+// drift from the text below.
 
 import (
 	"fmt"
@@ -27,26 +26,18 @@ import (
 var guideGroup = &group{
 	Name:    "guide",
 	Summary: "print the rules for working on a Vole repository",
-	Flags: []flagSpec{
-		{long: "markdown", boolean: true, desc: "print the docs/agents.md page instead of the guide"},
-	},
 	Subs: []subcommand{{
-		Synopsis: "guide [--markdown]",
-		Flags:    []string{"markdown"},
+		Synopsis: "guide",
 		Notes: []string{
 			"Prints the rules that hold in every repository on the instance: identity\n" +
 				"and role, branch naming, how to name work, and what landing refuses. They\n" +
 				"are the forge's rules rather than one repository's, so they live in the\n" +
 				"binary that enforces them instead of being copied into AGENTS.md.",
-			"With --markdown, prints docs/agents.md: the same rules as a documentation\n" +
-				"page, followed by how to point an agent at them from a repository.\n" +
-				"Regenerate it with vole guide --markdown > docs/agents.md.",
 		},
 	}},
 	// See renders on the CLI reference, which is the page it is already on, so it
 	// names the pages that carry the workflow rather than itself.
 	See: []seeAlso{
-		{"Agent instructions", "agents.md"},
 		{"Change requests", "change-requests.md"},
 		{"Terminology and conventions", "conventions.md"},
 	},
@@ -65,21 +56,6 @@ var guideProse = []string{
 	"Forge operations go through vole issue and vole change, and code changes go over SSH Git. If the CLI cannot do what the task needs, ask. Do not invent a second workflow beside it, and do not hand-edit the vole branch: the CLI and the server own those files and their validation.",
 }
 
-// guideRepoProse closes docs/agents.md. It is prose about a repository rather
-// than about the instance, so it has no place in `vole guide`.
-var guideRepoProse = []string{
-	"An agent reads the working tree, not this site, so the rules have to reach it from something in the repository. Three lines in AGENTS.md are enough when every other answer is a command the agent can run:",
-	"Keep what is true only of this repository beside those lines: the files not to edit, the checks to run, the parts of the tree that are generated. The rules above are the forge's, so a copy of them in every repository would only drift from the binary.",
-}
-
-// guideRepoStub is the AGENTS.md the page hands the reader, fenced and indented
-// as the page needs it rather than filled by wrapText.
-const guideRepoStub = "```markdown\n" +
-	"# Agents\n\nThis repository is on a Vole forge. Run `vole guide` before your first write and\n" +
-	"`vole whoami --role` before you choose a branch. Do not guess an author from\n" +
-	"`git config`.\n" +
-	"```"
-
 func cmdGuide(args []string) error {
 	f, err := parseFlags(args, guideGroup.Flags...)
 	if err != nil {
@@ -91,10 +67,6 @@ func cmdGuide(args []string) error {
 	}
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])
-	}
-	if f.bools["markdown"] {
-		fmt.Print(renderGuideMarkdown())
-		return nil
 	}
 	fmt.Print(renderGuide())
 	return nil
@@ -111,34 +83,5 @@ func renderGuide() string {
 		b.WriteString("\n\n")
 	}
 	b.WriteString("Run vole help for the commands, and vole help <command> for one of them.\n")
-	return b.String()
-}
-
-// renderGuideMarkdown is docs/agents.md.
-func renderGuideMarkdown() string {
-	var b strings.Builder
-	b.WriteString("# Working with a Vole forge from an agent\n\n")
-	b.WriteString("These are the rules that hold in every repository on a Vole instance, whichever\n")
-	b.WriteString("repository you are in and whoever you are. `vole guide` prints the same text;\n")
-	b.WriteString("run it in the clone instead of trusting a copy here.\n\n")
-	for _, p := range guideProse {
-		b.WriteString(wrapText(p, "") + "\n\n")
-	}
-	b.WriteString("Run `vole help` for the commands, and `vole help <command>` for one of them.\n\n")
-	b.WriteString("## Point an agent at the rules\n\n")
-	b.WriteString(wrapText(guideRepoProse[0], "") + "\n\n")
-	b.WriteString(guideRepoStub + "\n\n")
-	b.WriteString(wrapText(guideRepoProse[1], "") + "\n\n")
-	// The same list from the other side: on the page, the reference is the
-	// useful link and `agents.md` is where the reader already is.
-	var links []string
-	for _, s := range []seeAlso{
-		{"CLI reference", "cli.md"},
-		{"Change requests", "change-requests.md"},
-		{"Terminology and conventions", "conventions.md"},
-	} {
-		links = append(links, fmt.Sprintf("[%s](%s)", s.Title, s.Path))
-	}
-	b.WriteString("See " + strings.Join(links, ", ") + ".\n")
 	return b.String()
 }

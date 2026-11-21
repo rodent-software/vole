@@ -14,9 +14,8 @@ what is true of this repository, which is why it is short.
   build a second copy into the repository.
 - Run the checks before pushing: `vole workflow check`, then
   `vole workflow run verify` when a container runtime is available.
-- `docs/cli.md` and `docs/agents.md` are generated and compared by CI. Regenerate
-  them with `vole help --markdown` and `vole guide --markdown`; see
-  [DEVELOPMENT.md](DEVELOPMENT.md).
+- `docs/cli.md` is generated and compared by CI. Regenerate it with
+  `vole help --markdown`; see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Where to look
 
