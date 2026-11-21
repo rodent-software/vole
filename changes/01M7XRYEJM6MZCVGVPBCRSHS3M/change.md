@@ -3,7 +3,7 @@ title: "Make LFS work for game engine repositories"
 state: open
 author: keenan
 base: main
-head: 7b812b6fabb1eb3492a585cc81f54eadf20867e5
+head: 73f6a9f92b7474e9a62821656cb1baf8a3bac24f
 head_ref: lfs-game-engine-support
 closes:
   - 01M7XRWRF2GD6W5S5EYY5Z6VBM
