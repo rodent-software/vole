@@ -22,10 +22,13 @@ the channel picks the new version up with its next upgrade.
 Each release also attaches `install.sh`, served at
 `/<repo>/channels/<channel>/install.sh`. It writes the key and source lines
 above for the distribution it detects, then runs the package manager; on an
-unsupported distribution it stops and points at the manual commands. The
-armored copy it downloads is `packaging/keys/vole-release.asc` verbatim, and the
-script pins that file's SHA-256 and the key fingerprint, so rotating the release
-key means updating both constants in the same change.
+unsupported distribution it stops and points at the manual commands. On macOS it
+installs the release binary into `/usr/local/bin` as root or `~/.local/bin`
+otherwise, after checking it against `SHA256SUMS`, and it refuses when Homebrew
+already owns the `vole` command. The armored copy it downloads is
+`packaging/keys/vole-release.asc` verbatim, and the script pins that file's
+SHA-256 and the key fingerprint, so rotating the release key means updating both
+constants in the same change.
 
 ### Repository signature verification
 

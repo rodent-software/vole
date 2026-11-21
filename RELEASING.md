@@ -196,8 +196,11 @@ committed key at `packaging/keys/vole-release.asc` before trusting it.
 
 The release attaches `install.sh` beside the key. It is the one-command client
 for the channel: it detects the distribution, writes the same key and source
-lines the install docs show, and hands the install to the package manager. It
-pins the committed key's SHA-256 and fingerprint in `packaging/install.sh`, and
+lines the install docs show, and hands the install to the package manager. On
+macOS it installs the release binary into `/usr/local/bin` as root or
+`~/.local/bin` otherwise, after checking it against the release's `SHA256SUMS`,
+and it refuses when Homebrew already owns `vole`. It pins the committed key's
+SHA-256 and fingerprint in `packaging/install.sh`, and
 the release publishes that committed file verbatim so the pin is exact. Rotating
 the release key therefore means updating both constants in the same change;
 `scripts/check-install.sh` fails when they disagree.

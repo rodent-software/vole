@@ -3,10 +3,11 @@
 #
 # The script pins the release key's SHA-256 and fingerprint, so this check fails
 # when either constant disagrees with packaging/keys/vole-release.asc. It then
-# runs install.sh against temporary roots for the three supported families and
-# asserts the files it writes, that a second run changes nothing, and that bad
-# input is refused. No network, root, or package manager is needed: the key is
-# supplied with --key and --root implies --repo-only.
+# runs install.sh against temporary roots for the three Linux families and for
+# macOS, and asserts the files it writes, that a second run changes nothing, and
+# that bad input is refused. No network, root, or package manager is needed: the
+# key is supplied with --key, --root implies --repo-only, and the macOS case fakes
+# uname, curl, and brew with fixtures under a temporary directory.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -148,6 +149,142 @@ if sh packaging/install.sh --root "$bad" --key "$tmp/wrong-key.asc" --repo-only 
 fi
 grep -q 'checksum mismatch' "$tmp/wrong-key.log" || fail "a bad key did not report a checksum mismatch"
 [ ! -e "$bad/etc/apt" ] || fail "a bad key still wrote apt configuration"
+
+# macOS has no package manager, so the script installs the release binary itself
+# after checking it against the release's SHA256SUMS. uname, curl and brew are
+# faked from fixtures here, so the macOS path is exercised on Linux.
+fakebin="$tmp/fakebin"
+fixtures="$tmp/fixtures"
+mkdir -p "$fakebin" "$fixtures"
+cat >"$fakebin/uname" <<'EOF'
+#!/bin/sh
+case "$1" in
+-m) printf '%s\n' "${FAKE_ARCH:-arm64}" ;;
+-s) printf '%s\n' "${FAKE_OS:-Darwin}" ;;
+*) exec /usr/bin/uname "$@" ;;
+esac
+EOF
+cat >"$fakebin/curl" <<'EOF'
+#!/bin/sh
+out=
+url=
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-o) out=$2; shift 2 ;;
+	--retry | --retry-delay) shift 2 ;;
+	-*) shift ;;
+	*) url=$1; shift ;;
+	esac
+done
+printf '%s\n' "$url" >>"$FAKE_LOG"
+name=$(printf '%s' "$url" | sed 's|.*/||')
+if [ -z "$out" ] || [ ! -f "$FAKE_FIXTURES/$name" ]; then
+	exit 22
+fi
+cp "$FAKE_FIXTURES/$name" "$out"
+EOF
+cat >"$fakebin/brew" <<'EOF'
+#!/bin/sh
+exit "${FAKE_BREW_STATUS:-1}"
+EOF
+chmod +x "$fakebin/uname" "$fakebin/curl" "$fakebin/brew"
+
+printf '#!/bin/sh\necho 0.0.0\n' >"$fixtures/vole-darwin-arm64"
+printf '#!/bin/sh\necho 0.0.0\n' >"$fixtures/vole-darwin-amd64"
+{
+	printf '%s  %s\n' "$(sha256 "$fixtures/vole-darwin-arm64")" vole-darwin-arm64
+	printf '%s  %s\n' "$(sha256 "$fixtures/vole-darwin-amd64")" vole-darwin-amd64
+} >"$fixtures/SHA256SUMS"
+
+FAKE_LOG="$tmp/curl.log"
+FAKE_FIXTURES="$fixtures"
+export FAKE_LOG FAKE_FIXTURES
+mac_path=$PATH
+PATH="$fakebin:$PATH"
+
+# An --root install puts the arm64 asset where the root says, unchanged.
+: >"$tmp/curl.log"
+sh packaging/install.sh --root "$tmp/mac" >/dev/null
+[ -x "$tmp/mac/usr/local/bin/vole" ] || fail "macOS: the binary was not installed under --root"
+cmp -s "$fixtures/vole-darwin-arm64" "$tmp/mac/usr/local/bin/vole" ||
+	fail "macOS: the installed binary is not the release asset"
+grep -Fq '/channels/stable/vole-darwin-arm64' "$tmp/curl.log" ||
+	fail "macOS: the arm64 asset was not downloaded"
+grep -Fq '/channels/stable/SHA256SUMS' "$tmp/curl.log" ||
+	fail "macOS: SHA256SUMS was not downloaded"
+
+# uname spells Intel's architecture x86_64; the asset is named amd64.
+: >"$tmp/curl.log"
+FAKE_ARCH=x86_64 sh packaging/install.sh --root "$tmp/macintel" >/dev/null
+grep -Fq '/channels/stable/vole-darwin-amd64' "$tmp/curl.log" ||
+	fail "macOS: an Intel Mac did not get the amd64 asset"
+
+# --version replaces the channel with one release's artifact tree.
+: >"$tmp/curl.log"
+sh packaging/install.sh --root "$tmp/macpin" --version v0.2.0 >/dev/null
+grep -Fq '/releases/v0.2.0/artifacts/vole-darwin-arm64' "$tmp/curl.log" ||
+	fail "macOS: the pinned release asset URL is wrong"
+
+# --dry-run names the asset and the destination, and writes nothing.
+plan=$(sh packaging/install.sh --dry-run)
+printf '%s\n' "$plan" | grep -q 'would install vole-darwin-arm64 into' ||
+	fail "macOS dry-run: the asset and destination are missing from the plan"
+printf '%s\n' "$plan" | grep -q 'would check it against' ||
+	fail "macOS dry-run: the checksum check is missing from the plan"
+plan=$(sh packaging/install.sh --dry-run --repo-only)
+printf '%s\n' "$plan" | grep -q 'would refuse --repo-only' ||
+	fail "macOS dry-run: --repo-only was not reported as refused"
+
+# A release that serves a different binary is refused before it is installed.
+badfixtures="$tmp/badfixtures"
+mkdir -p "$badfixtures"
+cp "$fixtures/vole-darwin-arm64" "$badfixtures/"
+printf '%064d  vole-darwin-arm64\n' 0 >"$badfixtures/SHA256SUMS"
+if FAKE_FIXTURES=$badfixtures sh packaging/install.sh --root "$tmp/macbad" \
+	>"$tmp/macbad.log" 2>&1; then
+	fail "macOS: a mismatched checksum was accepted"
+fi
+grep -q 'checksum mismatch' "$tmp/macbad.log" || fail "macOS: a bad checksum did not say so"
+[ ! -e "$tmp/macbad/usr/local/bin/vole" ] || fail "macOS: a bad checksum still installed the binary"
+
+# There is no repository to configure on macOS.
+if sh packaging/install.sh --root "$tmp/macrepo" --repo-only \
+	>"$tmp/macrepo.log" 2>&1; then
+	fail "macOS: --repo-only was accepted"
+fi
+grep -q 'configures a package manager' "$tmp/macrepo.log" ||
+	fail "macOS: --repo-only did not explain itself"
+
+# A Homebrew copy owns the binary; the plan says so and an install refuses.
+plan=$(FAKE_BREW_STATUS=0 sh packaging/install.sh --dry-run)
+printf '%s\n' "$plan" | grep -q 'leave the Homebrew installation alone' ||
+	fail "macOS: a Homebrew copy is missing from the plan"
+if [ "$(id -u)" -ne 0 ]; then
+	home="$tmp/home"
+	mkdir -p "$home"
+	if HOME=$home FAKE_BREW_STATUS=0 sh packaging/install.sh \
+		>"$tmp/brew.log" 2>&1; then
+		fail "macOS: a Homebrew-managed vole was installed over"
+	fi
+	grep -q 'installed by Homebrew' "$tmp/brew.log" ||
+		fail "macOS: a Homebrew-managed vole did not say so"
+	[ ! -e "$home/.local/bin/vole" ] || fail "macOS: a Homebrew-managed vole still wrote a binary"
+
+	# Without root and without Homebrew, the install is for that account.
+	: >"$tmp/curl.log"
+	HOME=$home sh packaging/install.sh >/dev/null
+	[ -x "$home/.local/bin/vole" ] || fail "macOS: a user install did not land in ~/.local/bin"
+fi
+
+# Unsupported operating systems are refused rather than guessed at.
+if FAKE_OS=FreeBSD sh packaging/install.sh --dry-run >"$tmp/os.log" 2>&1; then
+	fail "an unsupported operating system was accepted"
+fi
+grep -q 'unsupported operating system' "$tmp/os.log" ||
+	fail "an unsupported operating system did not say so"
+
+# Back to the real uname for the Linux cases below.
+PATH=$mac_path
 
 # Unsupported distributions and invalid options fail with a clear message.
 other=$(make_root other gentoo "")

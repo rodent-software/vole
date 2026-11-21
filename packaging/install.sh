@@ -1,11 +1,13 @@
 #!/bin/sh
-# Install Vole from the signed package repository.
+# Install Vole.
 #
 # The release publishes this file as install.sh and serves it at
-# /<repository>/channels/<channel>/install.sh. It detects the distribution,
-# installs the release key and a package source, and then hands the install to
-# apt, dnf, or pacman. It does not install packages itself, so package and
-# repository signature checks stay with the package manager.
+# /<repository>/channels/<channel>/install.sh. On Linux it detects the
+# distribution, installs the release key and a package source, and then hands the
+# install to apt, dnf, or pacman, so package and repository signature checks stay
+# with the package manager. On macOS there is no package manager to hand off to,
+# so it installs the release binary itself after checking it against the
+# release's SHA256SUMS.
 #
 # The key is pinned twice: its SHA-256 and its fingerprint. Both belong to
 # packaging/keys/vole-release.asc, which sign-release.py publishes verbatim, so
@@ -33,22 +35,26 @@ PROG=vole-install
 
 usage() {
 	cat <<'EOF'
-Install Vole from its signed package repository.
+Install Vole.
 
 Usage: install.sh [options]
 
 Options:
   --channel <name>  follow this release channel (default: stable)
   --version <tag>   install a pinned release, for example v0.2.0
-  --repo-only       write the key and repository, do not install
+  --repo-only       write the key and repository, do not install (Linux)
   --dry-run         print the plan, change nothing
   --yes             accepted for non-interactive callers
-  --root <dir>      write configuration under <dir>; does not install
-  --key <file>      use a local release key instead of downloading it
+  --root <dir>      write configuration under <dir> (Linux), or install the
+                    binary under <dir>/usr/local (macOS); does not use sudo
+  --key <file>      use a local release key instead of downloading it (Linux)
   -h, --help        show this help
 
-The script supports Debian and Ubuntu, Fedora, RHEL, Rocky, and AlmaLinux, and
-Arch Linux. On anything else it stops and points at the manual steps.
+On Linux the script supports Debian and Ubuntu, Fedora, RHEL, Rocky, and
+AlmaLinux, and Arch Linux, and hands the install to the package manager. On any
+other distribution it stops and points at the manual steps. On macOS it installs
+the release binary into /usr/local/bin when run as root, and into ~/.local/bin
+otherwise, after checking it against the release's SHA256SUMS.
 EOF
 }
 
@@ -191,6 +197,25 @@ else
 fi
 
 detect() {
+	case "$(uname -s)" in
+	Darwin)
+		FAMILY=darwin
+		DISTRO=macOS
+		ARCH=$(uname -m)
+		# The release names its macOS binaries after Go's GOARCH, not after
+		# uname's spelling of the same architecture.
+		case "$ARCH" in
+		arm64) ;;
+		x86_64 | amd64) ARCH=amd64 ;;
+		*) die "unsupported architecture: $ARCH" ;;
+		esac
+		return
+		;;
+	Linux) ;;
+	*)
+		die "unsupported operating system '$(uname -s)'; this script installs Vole on Linux and macOS"
+		;;
+	esac
 	if [ ! -r "$OS_RELEASE" ]; then
 		die "cannot read $OS_RELEASE; this script needs a Linux distribution that provides it"
 	fi
@@ -227,6 +252,34 @@ hint() {
 	esac
 }
 
+# macOS has no package manager to hand the work to, so the script installs the
+# binary itself. Running as root installs for the machine; otherwise it installs
+# for the account. --root puts it under a directory instead, which is what an
+# image build or a test wants.
+prepare_macos() {
+	[ "$FAMILY" = darwin ] || return 0
+	ASSET="vole-darwin-$ARCH"
+	if [ "$ROOT" != / ]; then
+		DEST="$ROOT/usr/local/bin"
+	elif [ "$(id -u)" -eq 0 ]; then
+		DEST=/usr/local/bin
+	else
+		[ -n "${HOME:-}" ] || die "HOME is not set; run as root to install into /usr/local/bin"
+		DEST="$HOME/.local/bin"
+	fi
+}
+
+# A Homebrew installation owns its own copy of the binary, and two copies shadow
+# each other in PATH order, so this defers to it instead of writing a second one.
+# A --root install is building an image or running a test, not this machine, so it
+# is left alone.
+homebrew_managed() {
+	[ "$FAMILY" = darwin ] || return 1
+	[ "$ROOT" = / ] || return 1
+	command -v brew >/dev/null 2>&1 || return 1
+	brew list --formula vole >/dev/null 2>&1
+}
+
 plan() {
 	if [ -n "$PIN" ]; then
 		log "would install release $PIN from $BASE_URL"
@@ -234,6 +287,21 @@ plan() {
 		log "would follow channel $CHANNEL at $BASE_URL"
 	fi
 	log "detected $DISTRO ($FAMILY) on $ARCH"
+	case "$FAMILY" in
+	darwin)
+		if [ "$REPO_ONLY" = 1 ]; then
+			log "would refuse --repo-only: macOS installs the binary, not a repository"
+			return 0
+		fi
+		if homebrew_managed; then
+			log "would leave the Homebrew installation alone; upgrade with: brew upgrade vole"
+			return 0
+		fi
+		log "would install $ASSET into $DEST"
+		log "would check it against $BASE_URL/SHA256SUMS"
+		return 0
+		;;
+	esac
 	log "release key: $KEY_SOURCE (sha256 $VOLE_KEY_SHA256, fingerprint $VOLE_KEY_FPR)"
 	case "$FAMILY" in
 	apt)
@@ -326,14 +394,48 @@ install_package() {
 	esac
 }
 
+# macOS: no package manager is left to verify anything, so the binary is checked
+# against the release's own SHA256SUMS instead. That list is fetched from the host
+# that served the binary, so it authenticates the transfer but not the release;
+# the detached signature over it is what packaging.md documents, and checking that
+# needs gpg, which a stock macOS does not ship.
+install_binary() {
+	if ! fetch "$BASE_URL/$ASSET" "$tmp/vole"; then
+		die "cannot download $ASSET from $BASE_URL; this release may not publish macOS binaries"
+	fi
+	if ! fetch "$BASE_URL/SHA256SUMS" "$tmp/SHA256SUMS"; then
+		die "cannot download SHA256SUMS from $BASE_URL, so the download cannot be checked"
+	fi
+	want=$(awk -v asset="$ASSET" '$2 == asset { print $1; exit }' "$tmp/SHA256SUMS")
+	[ -n "$want" ] || die "SHA256SUMS does not name $ASSET"
+	actual=$(sha256 "$tmp/vole")
+	[ "$actual" = "$want" ] || die "$ASSET checksum mismatch: expected $want, got $actual"
+	install -d -m 0755 "$DEST"
+	install -m 0755 "$tmp/vole" "$DEST/vole"
+	log "installed $DEST/vole"
+	case ":$PATH:" in
+	*":$DEST:"*) ;;
+	*) log "add $DEST to PATH to run vole" ;;
+	esac
+	log "checked against $BASE_URL/SHA256SUMS; for a signature check see https://vole.rodent.software/packaging/#verify-a-direct-download"
+}
+
 detect
+prepare_macos
 
 if [ "$DRY_RUN" = 1 ]; then
 	plan
 	exit 0
 fi
 
-if [ "$ROOT" = / ] && [ "$(id -u)" -ne 0 ]; then
+if [ "$FAMILY" = darwin ]; then
+	if [ "$REPO_ONLY" = 1 ]; then
+		die "--repo-only configures a package manager; macOS installs the binary"
+	fi
+	if homebrew_managed; then
+		die "vole is installed by Homebrew; upgrade it with: brew upgrade vole"
+	fi
+elif [ "$ROOT" = / ] && [ "$(id -u)" -ne 0 ]; then
 	die "run as root, for example: curl -fsSL $BASE_URL/install.sh | sudo sh"
 fi
 if [ -n "$KEY_FILE" ] && [ ! -r "$KEY_FILE" ]; then
@@ -342,6 +444,11 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' 0
+
+if [ "$FAMILY" = darwin ]; then
+	install_binary
+	exit 0
+fi
 
 if [ -n "$KEY_FILE" ]; then
 	cp "$KEY_FILE" "$tmp/key.asc"

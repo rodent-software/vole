@@ -10,7 +10,7 @@ on macOS from a standalone binary. Packages and binaries are available for
 | [Package repository by hand](#add-the-repository-by-hand) | Inspecting each change to the package manager | `sudo` access |
 | [Package file](#install-a-package-file) | Installing without adding a repository | `sudo` access |
 | [Release binary](#install-a-release-binary) | A user-local installation on Linux | Git |
-| [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | Git |
+| [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | `curl` or `wget`, and `sudo` for a system install |
 | [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go and Git |
 
 ## Install with the install script
@@ -22,7 +22,8 @@ curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sudo sh
 The script detects your distribution and architecture, installs the release key
 and a package source, and runs the matching package manager. It writes ordinary
 repository configuration, so later upgrades stay `apt upgrade`, `dnf upgrade`, or
-`pacman -Syu`.
+`pacman -Syu`. On macOS there is no package manager to hand the install to, so it
+installs the release binary itself; see [Install on macOS](#install-on-macos).
 
 To read it before running it:
 
@@ -164,8 +165,20 @@ On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
 
 ## Install on macOS
 
-macOS binaries are cross-compiled on Linux and attached to each release. There
-is no Homebrew formula yet, so install the binary into `~/.local/bin`:
+macOS binaries are cross-compiled on Linux and attached to each release. The
+install script detects macOS and installs the matching binary after checking it
+against the release's `SHA256SUMS`:
+
+```sh
+curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sh
+```
+
+Without `sudo` it installs into `~/.local/bin`, so it changes nothing outside
+your home directory; run it under `sudo` to install into `/usr/local/bin` for the
+whole machine. If Homebrew already manages `vole`, the script refuses and points
+at `brew upgrade vole`; there is no Homebrew formula for Vole yet.
+
+To install the binary by hand instead:
 
 ```sh
 curl -fLO https://rodent.software/vole/channels/stable/vole-darwin-arm64
