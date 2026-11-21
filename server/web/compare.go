@@ -93,6 +93,9 @@ func (w *Web) Compare(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.Files = parseDiff(patch)
+	// The old side is the merge base a three-dot range diffs from, not the base
+	// branch tip: that is what the patch's old lines actually are.
+	withDiffMedia(m.Name, from, headCommit, view.Files)
 	view.Added, view.Removed = diffSummary(view.Files)
 	w.render(rw, "compare", view, 0)
 }

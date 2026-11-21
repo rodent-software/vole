@@ -8,14 +8,47 @@
 {{if ne (len .Files) 1}}<div class="diffsum muted">{{len .Files}} file{{if ne (len .Files) 1}}s{{end}} changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}</div>{{end}}
 {{range .Files}}
 {{$file := .}}
+{{$old := .OldMedia}}{{$new := .NewMedia}}
 <section class="diff"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
   <h3>
     <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
     <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
   </h3>
-  {{if .Binary}}
-  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
+  {{/* A picture or a model has no lines to read, so git calls it binary. The
+       two sides are still in the repository, and the raw route can show both
+       of them; the line diff stays below for an SVG, an OBJ or a glTF, which
+       git does read as text. */}}
+  {{if or $old.Src $new.Src}}
+  <div class="media-diff">
+    {{if $old.Src}}
+    <figure>
+      {{if $old.Model}}
+      <div class="model-viewer" data-model="{{$old.Src}}" data-format="{{$old.Format}}" data-title="{{$file.Label}} before">
+        <p class="model-fallback"><a href="{{$old.Src}}">Download</a> the before model to open it in a 3D application.</p>
+      </div>
+      {{else}}
+      <a href="{{$old.Src}}"><img src="{{$old.Src}}" alt="{{$file.Label}} before" loading="lazy" decoding="async"></a>
+      {{end}}
+      <figcaption class="muted">before</figcaption>
+    </figure>
+    {{end}}
+    {{if $new.Src}}
+    <figure>
+      {{if $new.Model}}
+      <div class="model-viewer" data-model="{{$new.Src}}" data-format="{{$new.Format}}" data-title="{{$file.Label}} after">
+        <p class="model-fallback"><a href="{{$new.Src}}">Download</a> the after model to open it in a 3D application.</p>
+      </div>
+      {{else}}
+      <a href="{{$new.Src}}"><img src="{{$new.Src}}" alt="{{$file.Label}} after" loading="lazy" decoding="async"></a>
+      {{end}}
+      <figcaption class="muted">after</figcaption>
+    </figure>
+    {{end}}
+  </div>
   {{end}}
+  {{if .Binary}}{{if not (or $old.Src $new.Src)}}
+  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
+  {{end}}{{end}}
   {{if .Hunks}}
   <table>
     <colgroup><col class="comment-col"><col class="ln-col"><col class="ln-col"><col></colgroup>

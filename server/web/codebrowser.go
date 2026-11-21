@@ -51,16 +51,21 @@ type codeView struct {
 	Readme     template.HTML
 	ReadmeName string
 
-	Content    string
-	Markdown   template.HTML
-	Binary     bool
-	Truncated  bool
-	LineCut    bool
-	Lines      []string
-	Language   string
-	Size       int64
-	IsMarkdown bool
-	Preview    bool
+	Content      string
+	Markdown     template.HTML
+	Binary       bool
+	Truncated    bool
+	LineCut      bool
+	Lines        []string
+	Language     string
+	Size         int64
+	IsMarkdown   bool
+	IsImage      bool
+	ImagePreview bool
+	IsModel      bool
+	ModelFormat  string
+	ModelPreview bool
+	Preview      bool
 }
 
 // Code is the file browser: a persistent tree beside the file it has open. The
@@ -230,7 +235,17 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		// before it in the stream (git cannot seek) and copies only the requested
 		// part, so the win is what does not cross the network.
 		h := rw.Header()
-		h.Set("Content-Type", "text/plain; charset=utf-8")
+		// An image is served as its type so an <img> in a README and the source
+		// view's preview both work. Everything else stays text/plain, and nosniff
+		// keeps a blob that contains HTML from being treated as a document on this
+		// origin.
+		h.Set("Content-Type", rawContentType(p))
+		h.Set("X-Content-Type-Options", "nosniff")
+		if isSVG(p) {
+			// An SVG opened directly is a document, and a document can carry
+			// script. The policy makes it inert; as an <img> it renders normally.
+			h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		}
 		// The announced length is part of the contract, so a text blob must not be
 		// re-encoded on the way out; a compressed body has no such length.
 		h.Set("Cache-Control", w.downloadCacheControl(m)+", no-transform")
@@ -278,7 +293,12 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		return
 	}
 	content := string(data)
-	binary := !utf8.Valid(data)
+	image := isImage(p)
+	// A raster format can start with bytes that happen to be valid UTF-8 (a GIF
+	// begins "GIF89a"), so validity is not what decides whether a picture has a
+	// source to read. An image that is not an SVG is binary by definition.
+	raster := image && !isSVG(p)
+	binary := !utf8.Valid(data) || raster
 	// A table row per line is pleasant to read and cheap for a source file, but a
 	// million blank lines would be neither. Past the cap the page falls back to a
 	// preformatted block.
@@ -297,11 +317,28 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 		language = prismLanguage(p)
 	}
 	markdown := !binary && isMarkdown(p)
+	model := isModel(p)
 	// A markdown file opens as source like any other file. Rendering it is an
-	// explicit choice, so the code browser never hides the bytes by default.
-	preview := markdown && !truncated && r.URL.Query().Get("preview") == "1"
+	// explicit choice, so the code browser never hides the bytes by default. A
+	// raster image or a binary model has no source worth reading, so the picture
+	// or the mesh is the file; an SVG, an OBJ, a glTF or an ASCII STL is text and
+	// keeps its source view until preview is asked for. A file past the preview
+	// cap stays a download.
+	preview := false
+	switch {
+	case markdown:
+		preview = !truncated && r.URL.Query().Get("preview") == "1"
+	case model && binary:
+		preview = stream.Size > 0 && stream.Size <= maxModelPreviewBytes
+	case model:
+		preview = stream.Size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
+	case image && binary:
+		preview = stream.Size > 0 && stream.Size <= maxMediaPreviewBytes
+	case image:
+		preview = stream.Size > 0 && !truncated && r.URL.Query().Get("preview") == "1"
+	}
 	var rendered template.HTML
-	if preview {
+	if preview && markdown {
 		// The document knows where it lives, so a relative link in it can be
 		// resolved against its directory instead of the URL it is being read at.
 		rendered = w.renderTreeMarkdown(treeDoc{Repo: m.Name, Ref: ref, Path: p}, content)
@@ -321,6 +358,13 @@ func (w *Web) blob(rw http.ResponseWriter, r *http.Request, raw bool) {
 	view.Language = language
 	view.Size = stream.Size
 	view.IsMarkdown = markdown
+	view.IsImage = image
+	view.ImagePreview = image && preview
+	view.IsModel = model
+	if model {
+		view.ModelFormat = modelFormat(p)
+	}
+	view.ModelPreview = model && preview
 	view.Preview = preview
 	if !full {
 		w.render(rw, "code_main", view, 0)

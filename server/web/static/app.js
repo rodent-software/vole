@@ -878,3 +878,53 @@ const fitTextarea = (area) => {
   document.body.addEventListener('htmx:oobAfterSwap', read);
 })();
 
+
+// 3D previews. three.js and its loaders are a large module, so the viewer is
+// imported only when the page contains a model; the server renders a download
+// link inside every [data-model] host, which is what stays if this never loads.
+(() => {
+  const SELECTOR = '[data-model]';
+  let viewer = null;
+  const live = new Set();
+
+  const load = () => {
+    if (!viewer) viewer = import('/-/static/models/model-viewer.js');
+    return viewer;
+  };
+
+  const hostsIn = (scope) => {
+    const hosts = [];
+    if (scope instanceof Element && scope.matches(SELECTOR)) hosts.push(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll(SELECTOR).forEach((host) => hosts.push(host));
+    }
+    return hosts;
+  };
+
+  const upgrade = (scope) => {
+    const hosts = hostsIn(scope);
+    if (!hosts.length) return;
+    load().then((module) => hosts.forEach((host) => {
+      module.upgrade(host);
+      if (host.isConnected) live.add(host);
+    }), () => {
+      // A failed import leaves the server's fallback in place; a later swap may
+      // try again rather than keeping the rejected promise forever.
+      viewer = null;
+    });
+  };
+
+  upgrade(document);
+  // The code browser swaps the open file into the pane, and a diff swaps the
+  // whole review pane: a new host is a new viewer. A host that is no longer in
+  // the document lost the swap, so its WebGL context and buffers are released
+  // now instead of waiting for the garbage collector.
+  document.body.addEventListener('htmx:afterSwap', (event) => {
+    for (const host of live) {
+      if (host.isConnected) continue;
+      host.dispatchEvent(new CustomEvent('vole:dispose'));
+      live.delete(host);
+    }
+    upgrade(event.target);
+  });
+})();

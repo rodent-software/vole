@@ -51,6 +51,8 @@ func For(name string) string {
 		return "HTML"
 	case ".css", ".scss", ".sass":
 		return "CSS"
+	case ".stl", ".obj", ".gltf", ".glb", ".3mf":
+		return "3D model"
 	case ".json":
 		return "JSON"
 	case ".yml", ".yaml":
@@ -107,6 +109,8 @@ func Class(name string) string {
 		return "lang-html"
 	case ".css", ".scss", ".sass":
 		return "lang-css"
+	case ".stl", ".obj", ".gltf", ".glb", ".3mf":
+		return "lang-model"
 	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf":
 		return "lang-config"
 	case ".md", ".markdown", ".mdown", ".mkd", ".txt", ".rst":

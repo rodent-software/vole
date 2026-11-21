@@ -27,6 +27,18 @@ introduction body.
 link's accessible name. It does not rename the Vole software or replace its
 brand mark.
 
+### Images in the introduction
+
+A relative destination in the introduction is a path in the customization
+repository. Only a destination under `assets/` becomes a link, because that is
+the namespace the instance serves as files. Point at a picture by its path
+there: `assets/logo.png`, or `../assets/light/logo.png` from
+`profile/README.md`.
+
+An `assets/` destination becomes `/-/static/custom/assets/...`; a relative link
+to anything else, and an absolute or external URL, stays as written. The public
+and private introductions resolve the same way, so one image serves both readers.
+
 ## Theming
 
 `profile/custom.css` loads after `vole.css`, `everforest.css`, `palettes.css`,

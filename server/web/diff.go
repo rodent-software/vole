@@ -8,6 +8,7 @@ package web
 
 import (
 	"html/template"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +23,14 @@ type diffFile struct {
 	Hunks    []diffHunk
 	Added    int
 	Removed  int
+
+	// Repo, OldRef and NewRef locate each side of the file in the raw route,
+	// which is what lets an image be shown instead of a "binary file" note. A
+	// view that cannot name a commit for a side leaves that ref empty, and the
+	// side is not previewed; the URL builders report that with "".
+	Repo   string
+	OldRef string
+	NewRef string
 }
 
 // Label is what to show as the file's name: the new path, or the old one for a
@@ -31,6 +40,57 @@ func (f diffFile) Label() string {
 		return f.NewPath
 	}
 	return f.OldPath
+}
+
+// diffMedia is one side of a changed file that can be shown rather than read: a
+// picture, or a 3D model. Src is the raw URL and "" when that side does not
+// exist or has nothing to preview; Model says which kind it is, and Format names
+// the model loader ("stl", "obj", "gltf", "glb" or "3mf").
+type diffMedia struct {
+	Src    string
+	Format string
+	Model  bool
+}
+
+// OldMedia and NewMedia locate the two sides in the raw route. The old side of a
+// deletion and the new side of an addition are the only file that exists, so
+// each is answered on its own.
+func (f diffFile) OldMedia() diffMedia { return f.media(f.OldRef, f.OldPath) }
+func (f diffFile) NewMedia() diffMedia { return f.media(f.NewRef, f.NewPath) }
+
+func (f diffFile) media(ref, p string) diffMedia {
+	if f.Repo == "" || ref == "" || p == "" {
+		return diffMedia{}
+	}
+	src := "/" + url.PathEscape(f.Repo) + "/raw/" + url.PathEscape(ref) + "/" + pathURL(p)
+	switch {
+	case isImage(p):
+		return diffMedia{Src: src}
+	case isModel(p):
+		return diffMedia{Src: src, Format: modelFormat(p), Model: true}
+	}
+	return diffMedia{}
+}
+
+// withDiffMedia records where each changed file's two sides can be read. The
+// refs are commits, not ranges, because the raw route resolves one revision.
+func withDiffMedia(repo, oldRef, newRef string, files []diffFile) {
+	for i := range files {
+		files[i].Repo = repo
+		files[i].OldRef = oldRef
+		files[i].NewRef = newRef
+	}
+}
+
+// diffHasMedia reports whether any file in the diff would be shown rather than
+// read. A request view resolves the commits behind its range only when one is.
+func diffHasMedia(files []diffFile) bool {
+	for _, f := range files {
+		if isImage(f.OldPath) || isImage(f.NewPath) || isModel(f.OldPath) || isModel(f.NewPath) {
+			return true
+		}
+	}
+	return false
 }
 
 // pathspec is what git has to be told to print this file's patch. A rename needs

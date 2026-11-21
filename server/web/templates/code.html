@@ -99,7 +99,10 @@
   </nav>
   <span class="code-tab-actions">
     {{if eq .Mode "blob"}}
-    {{if and .IsMarkdown (not .Truncated)}}
+    {{/* Source and preview are two readings of the same text. A raster image or
+         a binary model has no source to read, so it is shown once and only
+         offers the download below. */}}
+    {{if and (or .IsMarkdown .IsImage .IsModel) (not .Binary) (not .Truncated)}}
     <a class="{{if not .Preview}}active{{end}}" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-get="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">source</a>
     <a class="{{if .Preview}}active{{end}}" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-get="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}?preview=1" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">preview</a>
     {{end}}
@@ -163,7 +166,19 @@ git push -u origin {{.Ref}}</pre>
 
 {{define "code_blob"}}
 {{template "code_tabbar" .}}
-{{if .Binary}}
+{{if .ModelPreview}}
+{{/* app.js imports the viewer only when it finds this element; the fallback is
+     what a reader without JavaScript or WebGL sees. */}}
+<div class="model-viewer" data-model="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}" data-format="{{.ModelFormat}}" data-title="{{.Path}}">
+  <p class="model-fallback"><a href="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">Download {{.Path}}</a> to open it in a 3D application.</p>
+</div>
+{{else if .ImagePreview}}
+{{/* The raw route is the image: the blob page does not re-encode it, and the
+     same URL is what a README's <img> already points at. */}}
+<figure class="media-preview">
+  <img src="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}" alt="{{.Path}}" decoding="async">
+</figure>
+{{else if .Binary}}
 <div class="card">
   <p class="muted">Binary file · {{bytes .Size}}. It is not shown inline.</p>
   <p><a class="button secondary" href="/{{.Name}}/raw/{{esc .Ref}}/{{pathurl .Path}}">Download</a></p>

@@ -19,6 +19,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 
+	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/metadata"
 )
 
@@ -41,6 +42,10 @@ type treeDoc struct {
 	Repo string
 	Ref  string
 	Path string
+	// Instance marks the introduction written in the instance repository. It
+	// has no Ref to resolve against, and the only files it can name are the
+	// customization assets under assets/, which are served from a fixed URL.
+	Instance bool
 	// Mentions links @name to the account it addresses. It is set for the
 	// documents that address people — an issue, a comment, a change request, a
 	// release note — and left off for a README or a documentation file, where a
@@ -67,8 +72,12 @@ func (w *Web) renderMarkdown(repoName, src string) template.HTML {
 // from a form that ends up in a page, so it goes through the same parser and
 // sanitizer as an issue body. It has no repository and addresses nobody: `#123` stays literal
 // and `@name` stays a name.
+//
+// A relative link in it is a path in the instance repository, and the only
+// files that repository serves are the assets, so `![logo](assets/logo.png)`
+// finds the picture instead of resolving against the landing page's URL.
 func (w *Web) renderInstanceMarkdown(src string) template.HTML {
-	return w.renderTreeMarkdown(treeDoc{}, src)
+	return w.renderTreeMarkdown(treeDoc{Instance: true}, src)
 }
 
 // renderTreeMarkdown is renderMarkdown for a document that has a place in the
@@ -129,6 +138,9 @@ func rewriteTreeLinks(doc ast.Node, tree treeDoc) {
 // previews the file and then jumps. `..` is clamped at the repository root rather
 // than allowed to walk out of it.
 func docHref(doc treeDoc, dest string, image bool) (string, bool) {
+	if doc.Instance {
+		return instanceAssetHref(dest)
+	}
 	if doc.Ref == "" || dest == "" || strings.HasPrefix(dest, "/") {
 		return "", false
 	}
@@ -178,6 +190,37 @@ func docHref(doc treeDoc, dest string, image bool) (string, bool) {
 	default:
 		return base + "blob/" + ref + "/" + target + suffix, true
 	}
+}
+
+// instanceAssetHref points a relative destination in the instance introduction
+// at the customization asset it names. CSS, images and fonts under assets/ are
+// the only files the instance repository serves, so anything else is left as
+// written rather than linked to a route that does not exist. A fragment and
+// query are kept, and `..` is clamped at the repository root.
+func instanceAssetHref(dest string) (string, bool) {
+	if dest == "" || strings.HasPrefix(dest, "/") {
+		return "", false
+	}
+	u, err := url.Parse(dest)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "", false
+	}
+	name, suffix := dest, ""
+	if i := strings.IndexAny(dest, "?#"); i >= 0 {
+		name, suffix = dest[:i], dest[i:]
+	}
+	if name == "" {
+		return "", false
+	}
+	target := strings.TrimPrefix(path.Clean("/"+name), "/")
+	if !strings.HasPrefix(target, instancerepo.AssetsPrefix) {
+		return "", false
+	}
+	rel := strings.TrimPrefix(target, instancerepo.AssetsPrefix)
+	if rel == "" {
+		return "", false
+	}
+	return instanceAssetPrefix + instancerepo.AssetsPrefix + pathURL(rel) + suffix, true
 }
 
 func linkCrossReferences(repoName, src string) string {

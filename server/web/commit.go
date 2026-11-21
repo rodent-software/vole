@@ -85,17 +85,24 @@ func (w *Web) CommitView(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
+	parents, _ := g.CommitParents(sha)
 	main, err := commitDiff(g, sha, selected, files, chosen)
 	if err != nil {
 		w.serverError(rw, r, "cannot read that commit: "+err.Error())
 		return
 	}
+	// A picture's two sides are the parent and this commit. A root commit has no
+	// parent, so only the added side can be shown.
+	oldRef := ""
+	if len(parents) > 0 {
+		oldRef = parents[0]
+	}
+	withDiffMedia(m.Name, oldRef, sha, main.Files)
 	if htmxRequest(r) {
 		w.render(rw, "commit_main", main, 0)
 		return
 	}
 	body, _ := g.CommitBody(sha)
-	parents, _ := g.CommitParents(sha)
 	w.render(rw, "commit", commitView{
 		Page:           w.page(r, m.Name+" · "+log[0].Subject),
 		Name:           m.Name,

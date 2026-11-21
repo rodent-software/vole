@@ -107,7 +107,11 @@ func TestSecurityHeadersCloseTheSurface(t *testing.T) {
 	w.securityHeaders(rw, httptest.NewRequest("GET", "https://forge.example.com/", nil))
 
 	csp := rw.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'"} {
+	for _, want := range []string{
+		"script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'",
+		// The model viewer decodes an embedded texture from a blob it created.
+		"img-src 'self' data: blob:", "connect-src 'self' blob:",
+	} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP is missing %q: %s", want, csp)
 		}

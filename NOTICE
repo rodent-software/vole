@@ -15,6 +15,12 @@ It includes the following third-party components:
   server/web/static/prism-manifest.js, server/web/static/prism-languages/)
   MIT License. See server/web/static/prism.LICENSE.
 
+  three.js and its 3D loaders (server/web/static/models/three.bundle.js)
+  MIT License. See server/web/static/models/three.LICENSE.
+
+  fflate, bundled for the 3MF loader (server/web/static/models/three.bundle.js)
+  MIT License. See server/web/static/models/fflate.LICENSE.
+
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 

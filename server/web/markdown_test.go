@@ -102,6 +102,31 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 	}
 }
 
+// The instance introduction lives in the instance repository, but the only
+// files that repository serves are the assets. A relative destination that names
+// one has to come out as the URL the asset route answers, or a picture in the
+// landing page is a broken image.
+func TestInstanceIntroResolvesAssets(t *testing.T) {
+	t.Parallel()
+	w := newTestWeb(t)
+	got := string(w.renderInstanceMarkdown("![logo](assets/logo.png)\n\n" +
+		"![climb](../assets/dark/logo.png)\n\n" +
+		"[style](assets/site.css?v=2#top)\n\n" +
+		"[readme](../README.md)\n\n" +
+		"![remote](https://example.com/logo.png)\n"))
+	for _, want := range []string{
+		`src="/-/static/custom/assets/logo.png"`,
+		`src="/-/static/custom/assets/dark/logo.png"`,
+		`href="/-/static/custom/assets/site.css?v=2#top"`,
+		`href="../README.md"`,
+		`src="https://example.com/logo.png"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("intro is missing %q:\n%s", want, got)
+		}
+	}
+}
+
 // A body may name an entity by its durable ULID or by its `#42` alias. Both link,
 // and the alias goes to the kind-agnostic route because only the server can say
 // whether a number names an issue or a change request.

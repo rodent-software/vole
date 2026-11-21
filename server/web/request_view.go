@@ -678,6 +678,21 @@ type reviewChange struct {
 	Merged   bool
 }
 
+// sides names the two commits a changed file's bytes can be read at. From is a
+// range while the request is open and a commit once it has landed, so the range
+// is resolved to its merge base; that is the commit the patch's old side is.
+func (c reviewChange) sides(g *git.Repo) (oldRef, newRef string) {
+	if c.To != "" {
+		return c.From, c.To
+	}
+	if base, head, ok := strings.Cut(c.From, "..."); ok {
+		if mb, err := g.MergeBase(base, head); err == nil {
+			return mb, head
+		}
+	}
+	return "", ""
+}
+
 // reviewDiff lists what a change request changes and says whether it has already
 // been merged, which is what the changed-file tree, the line counts and the
 // landing summary read.

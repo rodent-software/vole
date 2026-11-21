@@ -24,6 +24,8 @@ func fileIcon(name string) string {
 		return "sliders-horizontal"
 	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico":
 		return "image"
+	case ".stl", ".obj", ".gltf", ".glb", ".3mf":
+		return "box"
 	case ".lock":
 		return "lock"
 	}

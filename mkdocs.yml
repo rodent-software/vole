@@ -65,6 +65,7 @@ nav:
       - Packages and upgrades: packaging.md
   - Reference:
       - CLI: cli.md
+      - Media previews: media.md
       - Issue format: reference/issue-format.md
       - Change-request semantics: reference/change-requests.md
       - Workflow reference: reference/workflow-reference.md

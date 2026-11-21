@@ -17,6 +17,7 @@ func TestFileIconsChooseByExtension(t *testing.T) {
 		{"config.yml", "sliders-horizontal", "lang-config"},
 		{"run.sh", "terminal", "lang-sh"},
 		{"logo.svg", "image", "lang-image"},
+		{"parts/bracket.stl", "box", "lang-model"},
 		{"go.sum", "file-code", "lang-go"},
 		{"Dockerfile", "server", "lang-build"},
 		{"LICENSE", "file", ""},

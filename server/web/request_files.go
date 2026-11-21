@@ -181,6 +181,12 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 			w.serverError(rw, r, "cannot read that change: "+err.Error())
 			return
 		}
+		// Only a picture or a model needs the commits behind the range; resolving
+		// them costs a merge-base call the rest of the Files tab does not owe.
+		if diffHasMedia(main.Files) {
+			oldRef, newRef := change.sides(m.Git())
+			withDiffMedia(m.Name, oldRef, newRef, main.Files)
+		}
 		attachRequestComments(main.Files, comments)
 		main.Added, main.Removed = diffSummary(main.Files)
 	}

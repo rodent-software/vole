@@ -364,9 +364,11 @@ func (w *Web) securityHeaders(rw http.ResponseWriter, r *http.Request) {
 	// There is no inline style in any template and none is generated, so the
 	// stylesheet is the only style source. object-src is closed because nothing here
 	// embeds a plugin, and a page that never loads one cannot be made to. The
-	// syntax highlighter runs in a worker of its own, hence worker-src.
+	// syntax highlighter runs in a worker of its own, hence worker-src. A GLTF or
+	// 3MF texture is decoded from a blob the model viewer creates, so image and
+	// connection fetches allow blob: as well as this origin and data URIs.
 	rw.Header().Set("Content-Security-Policy",
-		"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+		"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	// Nothing on this page needs a device, a payment API or an interest cohort, and
 	// the site runs beside its own pages on a pages subdomain: COOP/CORP keep a
 	// document from being opened or read as somebody else's resource.
