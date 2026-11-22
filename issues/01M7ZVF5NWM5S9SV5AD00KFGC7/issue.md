@@ -1,6 +1,6 @@
 ---
 title: "Render the sshd front door for the platform it runs on"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:24Z
 labels:
