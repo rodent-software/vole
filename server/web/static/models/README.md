@@ -1,8 +1,9 @@
 # 3D model preview
 
 `model-viewer.js` is Vole's viewer: it draws a blob into a canvas with
-orbit/zoom and a wireframe toggle. `app.js` imports it only when a page contains
-a `[data-model]` element, so no other page downloads it.
+drag-to-orbit, wheel, pinch or button zoom, and a wireframe toggle. `app.js`
+imports it only when a page contains a `[data-model]` element, so no other page
+downloads it.
 
 `three.bundle.js` is a generated ES module containing three.js and the loaders
 the viewer uses. It is committed so an instance is still one binary and there is

@@ -191,3 +191,73 @@ func TestInstanceIntroIsNotLinkedIntoARepository(t *testing.T) {
 		}
 	}
 }
+
+// A README that names a 3D model is showing the model, not asking for an image.
+// The bytes are a mesh, so an <img> is a broken image; the path becomes the same
+// viewer host the code browser writes, with the download link a reader without
+// JavaScript keeps.
+func TestMarkdownRendersAModelAsAPreview(t *testing.T) {
+	t.Parallel()
+	w := &Web{}
+	doc := treeDoc{Repo: "demo", Ref: "main", Path: "README.md"}
+	got := string(w.renderTreeMarkdown(doc, "# Rack\n\n"+
+		"![An assembled rack](assets/example-rack.stl)\n\n"+
+		"Inline ![a wall](parts/wall.obj?raw=1) here.\n\n"+
+		"![shot](img/shot.png)\n"))
+	for _, want := range []string{
+		`<span class="model-viewer" data-model="/demo/raw/main/assets/example-rack.stl" data-format="stl" data-title="An assembled rack">`,
+		`<span class="model-fallback"><a href="/demo/raw/main/assets/example-rack.stl"`,
+		"Download example-rack.stl</a>",
+		`data-model="/demo/raw/main/parts/wall.obj?raw=1" data-format="obj" data-title="a wall"`,
+		`<img src="/demo/raw/main/img/shot.png" alt="shot">`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("markdown is missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "example-rack.stl\" alt=") {
+		t.Fatalf("a model was rendered as an image:\n%s", got)
+	}
+}
+
+// A body with no place in a tree has no raw route to fetch, so a model path in it
+// stays the image it was written as rather than becoming a viewer that cannot
+// load. The same is true of the instance introduction, whose assets are not
+// served with a model's type.
+func TestMarkdownKeepsAModelImageWithoutATree(t *testing.T) {
+	t.Parallel()
+	w := newTestWeb(t)
+	for _, got := range []string{
+		string(w.renderTreeMarkdown(treeDoc{Repo: "demo"}, "![rack](assets/rack.stl)\n")),
+		string(w.renderInstanceMarkdown("![rack](assets/rack.stl)\n")),
+	} {
+		if !strings.Contains(got, "<img ") {
+			t.Fatalf("a document without a tree lost its image:\n%s", got)
+		}
+		if strings.Contains(got, "model-viewer") {
+			t.Fatalf("a document without a tree rendered a viewer:\n%s", got)
+		}
+	}
+}
+
+// The viewer host is the one classed element the renderer writes, so the policy
+// has to admit it. It admits the shape and nothing else: a reader's own class is
+// still stripped, and a viewer cannot be pointed off the instance. goldmark
+// drops raw HTML before this runs, so this is the second line of defence.
+func TestViewerPolicyAdmitsOnlyItsOwnShape(t *testing.T) {
+	t.Parallel()
+	got := sanitizer.Sanitize(`<div class="topnav">mine</div>` +
+		`<span class="model-viewer" data-model="//evil.invalid/rack.stl" data-format="exe">bad</span>` +
+		`<span class="model-viewer" data-model="/demo/raw/main/rack.stl" data-format="stl">fine</span>`)
+	if strings.Contains(got, `class="topnav"`) {
+		t.Fatalf("a class other than the viewer's survived:\n%s", got)
+	}
+	for _, unwanted := range []string{"evil.invalid", `data-format="exe"`} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("the policy admitted %q:\n%s", unwanted, got)
+		}
+	}
+	if !strings.Contains(got, `data-model="/demo/raw/main/rack.stl" data-format="stl"`) {
+		t.Fatalf("the viewer host was dropped:\n%s", got)
+	}
+}

@@ -2,7 +2,8 @@
 
 A repository holds more than source text. Vole shows a picture or a 3D model on
 the surfaces that read a file: the code browser, a commit or compare diff, and
-the Files tab of a change request. Markdown files use the same image support.
+the Files tab of a change request. Markdown files use the same image and model
+support.
 
 Nothing has to be rendered. A format with no useful source view (a PNG, a binary
 STL) is shown in place of the source table. A text format that is also a model or
@@ -44,10 +45,17 @@ An image larger than 32 MiB is a download rather than an inline preview.
 | `.glb` | glTF (binary) |
 | `.3mf` | 3D Manufacturing Format |
 
-The viewer runs in the browser and needs only the file: drag to orbit, scroll or
-pinch to zoom, and use the buttons to reset the view or toggle a wireframe. It is
-loaded on demand, so a page without a model downloads none of it. Without
-JavaScript or WebGL, the file's download link stays visible.
+The viewer runs in the browser and needs only the file. Drag to orbit; scroll,
+pinch, or use the + and − buttons to zoom; use the buttons to reset the view or
+toggle a wireframe. It is loaded on demand, so a page without a model downloads
+none of it. Without JavaScript or WebGL, the file's download link stays visible.
+
+A Markdown document names a model the same way it names a picture: a relative
+image path whose extension is on the list above. A README can therefore show an
+assembly beside the prose. The image's alt text labels the preview, and the
+file's name is what the fallback offers to download. A path in a document that
+has no place in a tree — an issue body, the instance introduction — stays an
+image, because there is no raw route behind it for the viewer to fetch.
 
 A `.gltf` may name buffers and textures beside it; they are fetched through the
 same raw path. A companion `.mtl` for an `.obj` is not loaded, so an OBJ arrives
@@ -56,4 +64,7 @@ as geometry with a plain material.
 Compressed glTF assets are not supported. A model that uses Draco, KTX2, or
 meshopt reports that it could not be loaded and keeps its download link.
 
-A model larger than 64 MiB is a download rather than an inline preview.
+A model larger than 64 MiB is a download rather than an inline preview in the
+code browser, which reads the file's size before rendering. A Markdown document
+is rendered from its text alone, so the path is all that decides there: a
+README's model is offered to the viewer whatever its size.

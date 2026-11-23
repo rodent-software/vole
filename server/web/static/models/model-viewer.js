@@ -6,9 +6,11 @@
 // link inside, so a reader without JavaScript or without WebGL still has the
 // file.
 //
-// A viewer is a canvas and two controls: orbit and zoom (OrbitControls) and a
-// wireframe toggle. The model is centred and scaled to a unit sphere, so a part
-// exported in millimetres and one in metres frame the same way.
+// A viewer is a canvas, a pointer and four controls. Drag orbits, the wheel or a
+// pinch zooms, and the buttons repeat the zoom, reset the view and toggle a
+// wireframe, so a reader who only clicks can still move around. The model is
+// centred and scaled to a unit sphere, so a part exported in millimetres and one
+// in metres frame the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
@@ -46,11 +48,16 @@ const loaderFor = (format) => {
   }
 };
 
-const button = (label, onClick) => {
+// button makes one control. label is what a reader sees, and title is the same
+// action in words: it is the tooltip, the accessible name for a symbol, and what
+// a screen reader announces.
+const button = (label, title, onClick) => {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'model-tool';
   element.textContent = label;
+  element.title = title;
+  element.setAttribute('aria-label', title);
   element.addEventListener('click', onClick);
   return element;
 };
@@ -143,6 +150,12 @@ export const upgrade = (host) => {
     if (!disposed) renderer.render(scene, camera);
   };
 
+  // OrbitControls moves the camera and fires change; it does not draw. This
+  // viewer renders on demand, so without this a drag orbits nothing the reader
+  // can see: the frame on screen stays the one before the drag, and the wheel
+  // zooms a picture that never changes.
+  controls.addEventListener('change', render);
+
   // fitDistance is the camera distance that puts a unit sphere inside the
   // narrower of the two field-of-view angles, so a narrow pane does not crop
   // the model.
@@ -215,6 +228,20 @@ export const upgrade = (host) => {
     render();
   };
 
+  // zoomBy moves the camera along its line to the orbit target. The buttons and
+  // the wheel have to stop in the same place, so the distance is clamped to the
+  // limits OrbitControls enforces rather than left to grow without bound. update()
+  // fires change, and the change listener above draws the result.
+  const zoomBy = (factor) => {
+    const offset = camera.position.clone().sub(controls.target);
+    const distance = Math.min(
+      Math.max(offset.length() * factor, controls.minDistance),
+      controls.maxDistance,
+    );
+    camera.position.copy(controls.target).add(offset.setLength(distance));
+    controls.update();
+  };
+
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
   if (observer) observer.observe(host);
   else window.addEventListener('resize', resize);
@@ -226,6 +253,7 @@ export const upgrade = (host) => {
     if (observer) observer.disconnect();
     else window.removeEventListener('resize', resize);
     host.removeEventListener('vole:dispose', dispose);
+    controls.removeEventListener('change', render);
     controls.dispose();
     if (root) disposeTree(root);
     renderer.dispose();
@@ -258,13 +286,17 @@ export const upgrade = (host) => {
 
     const tools = document.createElement('div');
     tools.className = 'model-tools';
-    const reset = button('Reset view', place);
-    const wireframe = button('Wireframe', () => {
+    // Orbit covers the pointer: drag orbits and the wheel or a pinch zooms, and
+    // these two repeat the zoom for a reader who only clicks.
+    const zoomOut = button('\u2212', 'Zoom out', () => zoomBy(1.25));
+    const zoomIn = button('+', 'Zoom in', () => zoomBy(0.8));
+    const reset = button('Reset view', 'Reset view', place);
+    const wireframe = button('Wireframe', 'Toggle wireframe', () => {
       const on = !wireframe.classList.contains('active');
       wireframe.classList.toggle('active', on);
       setWireframe(on);
     });
-    tools.append(reset, wireframe);
+    tools.append(zoomOut, zoomIn, reset, wireframe);
     host.append(tools);
     resize();
   }, undefined, () => {

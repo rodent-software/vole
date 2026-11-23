@@ -7,6 +7,7 @@ package web
 
 import (
 	"bytes"
+	"html"
 	"html/template"
 	"net/url"
 	"path"
@@ -17,15 +18,17 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 
 	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/metadata"
 )
 
 var (
-	markdown  = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Typographer))
-	sanitizer = bluemonday.UGCPolicy()
+	markdown  = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Typographer, modelPreviews{}))
+	sanitizer = newSanitizer()
 	// xrefRE matches the two ways a body names another entity: the durable ULID and
 	// the short alias. The alias is deliberately only digits, so it can never be
 	// confused with a ULID prefix, and a number longer than nine digits is not a
@@ -94,7 +97,7 @@ func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
 	}
 	source := []byte(src)
 	parsed := markdown.Parser().Parse(text.NewReader(source))
-	rewriteTreeLinks(parsed, doc)
+	rewriteTreeLinks(parsed, doc, source)
 	if doc.Mentions {
 		w.linkMentions(parsed, source)
 	}
@@ -109,7 +112,11 @@ func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
 // file they name. It works on the parsed tree rather than on the markdown text so
 // that every destination goldmark understands is covered the same way, including
 // reference-style links and images.
-func rewriteTreeLinks(doc ast.Node, tree treeDoc) {
+//
+// An image whose target is a 3D model becomes a viewer host instead of an <img>:
+// the bytes are a mesh, so a browser told to draw them shows a broken image.
+func rewriteTreeLinks(doc ast.Node, tree treeDoc, source []byte) {
+	var previews []modelImage
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -120,12 +127,126 @@ func rewriteTreeLinks(doc ast.Node, tree treeDoc) {
 				v.Destination = []byte(href)
 			}
 		case *ast.Image:
-			if href, ok := docHref(tree, string(v.Destination), true); ok {
-				v.Destination = []byte(href)
+			href, ok := docHref(tree, string(v.Destination), true)
+			if !ok {
+				return ast.WalkContinue, nil
 			}
+			v.Destination = []byte(href)
+			// Only a document in a tree resolves to a raw route the viewer can
+			// fetch, so an issue body or the instance introduction keeps its
+			// images as written.
+			format, name := "", ""
+			if tree.Ref != "" && !tree.Instance {
+				format, name = previewModel(href)
+			}
+			if format == "" {
+				return ast.WalkContinue, nil
+			}
+			title := strings.TrimSpace(string(v.Text(source)))
+			if title == "" {
+				title = name
+			}
+			previews = append(previews, modelImage{image: v, preview: &modelPreview{
+				src: href, format: format, title: title, name: name,
+			}})
 		}
 		return ast.WalkContinue, nil
 	})
+	// Replace after the walk: swapping a node the walker is standing on leaves
+	// it visiting a tree that no longer exists.
+	for _, p := range previews {
+		if parent := p.image.Parent(); parent != nil {
+			parent.ReplaceChild(parent, p.image, p.preview)
+		}
+	}
+}
+
+// modelImage is one image on its way to becoming a viewer: the node to replace
+// and the node that replaces it.
+type modelImage struct {
+	image   *ast.Image
+	preview *modelPreview
+}
+
+// previewModel names the browser loader for a resolved href and the file it
+// downloads, or "" when the file is not a model. Both come from the URL path, so a
+// query or fragment on the link does not hide the extension or enter the name.
+func previewModel(href string) (format, name string) {
+	u, err := url.Parse(href)
+	if err != nil {
+		return "", ""
+	}
+	return modelFormat(u.Path), path.Base(u.Path)
+}
+
+// modelPreview is the node a markdown image becomes when it names a model. It
+// renders as the same viewer host the code browser writes, so a README can show
+// an assembly, and the download link stays for a reader without JavaScript or
+// WebGL. It is inline rather than a block because an image may sit in the middle
+// of a sentence; CSS gives the host its own box either way.
+type modelPreview struct {
+	ast.BaseInline
+	src    string
+	format string
+	// title labels the preview; name is what the fallback offers to download.
+	title string
+	name  string
+}
+
+var modelPreviewKind = ast.NewNodeKind("VoleModelPreview")
+
+func (n *modelPreview) Kind() ast.NodeKind { return modelPreviewKind }
+
+func (n *modelPreview) Dump(source []byte, level int) {
+	ast.DumpHelper(n, source, level, map[string]string{
+		"src": n.src, "format": n.format, "title": n.title, "name": n.name,
+	}, nil)
+}
+
+// modelPreviews teaches the renderer the one node this package adds to what
+// goldmark can write. There is no parser for it: a node is only ever created by
+// rewriteTreeLinks, after the document has been parsed.
+type modelPreviews struct{}
+
+func (modelPreviews) Extend(m goldmark.Markdown) {
+	m.Renderer().AddOptions(renderer.WithNodeRenderers(
+		util.Prioritized(modelPreviewRenderer{}, 500),
+	))
+}
+
+type modelPreviewRenderer struct{}
+
+func (modelPreviewRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(modelPreviewKind, renderModelPreview)
+}
+
+func renderModelPreview(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	preview := node.(*modelPreview)
+	src := html.EscapeString(preview.src)
+	_, _ = w.WriteString(`<span class="model-viewer" data-model="` + src +
+		`" data-format="` + preview.format + `" data-title="` + html.EscapeString(preview.title) + `">`)
+	_, _ = w.WriteString(`<span class="model-fallback"><a href="` + src + `">Download ` +
+		html.EscapeString(preview.name) + `</a> to open it in a 3D application.</span></span>`)
+	return ast.WalkSkipChildren, nil
+}
+
+// newSanitizer is the UGC policy plus the one element this package writes itself:
+// the viewer host a model image becomes. goldmark has already dropped raw HTML by
+// the time this runs, but the policy still admits by shape rather than by trust —
+// the viewer class on a span, a same-origin model path, a format the browser has a
+// loader for — so the one classed element in a rendered document is the one the
+// renderer wrote, and no class a later extension lets through can style a page.
+func newSanitizer() *bluemonday.Policy {
+	p := bluemonday.UGCPolicy()
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^model-viewer$`)).OnElements("span")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^model-fallback$`)).OnElements("span")
+	p.AllowAttrs("data-model").Matching(regexp.MustCompile(`^/[^/]`)).OnElements("span")
+	p.AllowAttrs("data-format").Matching(regexp.MustCompile(`^(3mf|glb|gltf|obj|stl)$`)).OnElements("span")
+	p.AllowAttrs("data-title").OnElements("span")
+	return p
 }
 
 // docHref resolves one destination written in a tree document into the URL that
