@@ -190,9 +190,12 @@ vole workflow check
 vole workflow run verify
 ```
 
-`verify` runs formatting, vet, build, license and vulnerability scans, package,
-package-repository, signing, and deployment checks, Markdown link checks, the
-generated CLI-reference check, the documentation build, and the race test suite.
+`verify` runs formatting, vet, build, license and vulnerability scans, the
+installer and deployment-file checks, Markdown link checks, the generated
+CLI-reference check, the documentation build, and the race test suite. The
+release build, packages, repository metadata, and signatures are release-path
+work: they run on a tag, and a maintainer checks them by hand with
+`vole workflow run release` on a tagged checkout (see [RELEASING.md](RELEASING.md)).
 Its steps live in
 [`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml), and its container
 image and environment live in
