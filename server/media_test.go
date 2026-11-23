@@ -17,7 +17,10 @@ import (
 
 // png stands in for an image. Nothing decodes it on the server, which is the
 // point: the type comes from the name and the bytes are the browser's problem.
-const png = "\x89PNG\r\n\x1a\npayload"
+// The NUL is the part that matters to git: without one it calls these bytes text,
+// prints a ---/+++ pair, and never exercises the case a real PNG hits, where the
+// diff names the file only in its `diff --git` header.
+const png = "\x89PNG\r\n\x1a\n\x00payload"
 
 func getWithHeaders(t *testing.T, url string) (*http.Response, string) {
 	t.Helper()

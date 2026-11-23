@@ -108,6 +108,68 @@ Binary files a/logo.png and b/logo.png differ
 	if len(files) != 1 || !files[0].Binary {
 		t.Fatalf("binary file not recognised: %+v", files)
 	}
+	// A binary file has no ---/+++ pair, so the diff --git header is the only
+	// place it names itself. Without those paths no raw URL can be built and the
+	// picture cannot be shown.
+	if files[0].OldPath != "logo.png" || files[0].NewPath != "logo.png" {
+		t.Fatalf("binary paths = %+v", files[0])
+	}
+}
+
+// A binary file that one side does not have says which side that is in a mode
+// line, not in a /dev/null pair: showing a before image for a file that was added
+// would fetch a blob that does not exist.
+func TestParseDiffOfAnAddedOrDeletedBinary(t *testing.T) {
+	t.Parallel()
+	added := parseDiff(`diff --git a/new.png b/new.png
+new file mode 100644
+index 0000000..5555555
+Binary files /dev/null and b/new.png differ
+`)
+	if len(added) != 1 || added[0].OldPath != "" || added[0].NewPath != "new.png" {
+		t.Fatalf("added binary = %+v", added)
+	}
+	deleted := parseDiff(`diff --git a/gone.png b/gone.png
+deleted file mode 100644
+index 5555555..0000000
+Binary files a/gone.png and /dev/null differ
+`)
+	if len(deleted) != 1 || deleted[0].OldPath != "gone.png" || deleted[0].NewPath != "" {
+		t.Fatalf("deleted binary = %+v", deleted)
+	}
+}
+
+// Git quotes a name it cannot print byte for byte, and the quoting is per name, so
+// one side of a rename may be quoted while the other is not.
+func TestParseDiffOfQuotedPaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, header, old, new string
+	}{
+		{
+			name:   "both quoted",
+			header: `"a/caf\303\251.png" "b/caf\303\251.png"`,
+			old:    "café.png", new: "café.png",
+		},
+		{
+			name:   "only the new side quoted",
+			header: `a/plain.png "b/caf\303\251.png"`,
+			old:    "plain.png", new: "café.png",
+		},
+		{
+			name:   "only the old side quoted",
+			header: `"a/caf\303\251.png" b/plain.png`,
+			old:    "café.png", new: "plain.png",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			old, new := diffGitPaths(tc.header)
+			if old != tc.old || new != tc.new {
+				t.Fatalf("diffGitPaths(%q) = %q, %q; want %q, %q", tc.header, old, new, tc.old, tc.new)
+			}
+		})
+	}
 }
 
 func TestParseDiffOfANewFile(t *testing.T) {
@@ -140,10 +202,10 @@ rename to new.md
 	if len(files) != 1 {
 		t.Fatalf("files = %+v", files)
 	}
-	// A pure rename has no ---/+++ lines, so both paths are empty and the file is
-	// shown under the name git gave it in the diff header.
-	if files[0].OldPath != "" || files[0].NewPath != "" {
-		t.Fatalf("rename paths = %+v", files[0])
+	// A pure rename has no ---/+++ lines, so the diff --git header is what names
+	// it: both paths are read, and the language follows the new name.
+	if files[0].OldPath != "old.md" || files[0].NewPath != "new.md" || files[0].Language != "markdown" {
+		t.Fatalf("rename = %+v", files[0])
 	}
 }
 

@@ -146,7 +146,8 @@ var (
 
 // parseDiff turns `git diff`/`git show` output into files, hunks and numbered
 // lines. Unrecognised metadata is dropped: a viewer that shows "index 3f2a.." is
-// showing the plumbing, not the change.
+// showing the plumbing, not the change. Every file is named, whether git printed
+// its names in the diff --git header, in a ---/+++ pair, or in both.
 func parseDiff(patch string) []diffFile {
 	var files []diffFile
 	var cur *diffFile
@@ -177,12 +178,24 @@ func parseDiff(patch string) []diffFile {
 		case strings.HasPrefix(line, "diff --git "):
 			flushFile()
 			cur = &diffFile{}
+			// The header names both sides, and for a binary file it is the only
+			// place that does: git prints "Binary files ... differ" instead of a
+			// ---/+++ pair, and a pure rename has neither. Without this a picture
+			// has no path to build a raw URL from, and a renamed file has no name.
+			cur.OldPath, cur.NewPath = diffGitPaths(strings.TrimPrefix(line, "diff --git "))
 		case cur == nil:
 			continue
 		case strings.HasPrefix(line, "--- "):
 			cur.OldPath = diffPath(strings.TrimPrefix(line, "--- "))
 		case strings.HasPrefix(line, "+++ "):
 			cur.NewPath = diffPath(strings.TrimPrefix(line, "+++ "))
+		// The header cannot say which side is absent; these two mode lines can,
+		// and they come before the binary marker rather than after a /dev/null
+		// pair that a binary file never gets.
+		case strings.HasPrefix(line, "new file mode"):
+			cur.OldPath = ""
+		case strings.HasPrefix(line, "deleted file mode"):
+			cur.NewPath = ""
 		case strings.HasPrefix(line, "Binary files ") || strings.HasPrefix(line, "GIT binary patch"):
 			cur.Binary = true
 		case metaRE.MatchString(line):
@@ -213,8 +226,51 @@ func parseDiff(patch string) []diffFile {
 	return files
 }
 
-// diffPath normalises a ---/+++ path: strips the a/ or b/ prefix and the tab
-// git appends when a path contains spaces.
+// diffGitPaths reads the two names out of a `diff --git` line. Quoting is per
+// name, so either side may be a quoted C string while the other is not; an
+// unquoted pair is split at the b/ prefix of the second name.
+func diffGitPaths(rest string) (oldPath, newPath string) {
+	if old, remainder, ok := cutQuotedPath(rest); ok {
+		remainder = strings.TrimSpace(remainder)
+		if newName, _, ok := cutQuotedPath(remainder); ok {
+			return diffPath(old), diffPath(newName)
+		}
+		return diffPath(old), diffPath(remainder)
+	}
+	// An unquoted old name ends where the new one starts. A quoted new name is
+	// preceded by a space and a quote, not by " b/".
+	if i := strings.LastIndex(rest, " b/"); i >= 0 {
+		return diffPath(rest[:i]), diffPath(rest[i+1:])
+	}
+	if i := strings.LastIndex(rest, ` "`); i >= 0 {
+		if newName, _, ok := cutQuotedPath(rest[i+1:]); ok {
+			return diffPath(rest[:i]), diffPath(newName)
+		}
+	}
+	return "", ""
+}
+
+// cutQuotedPath reads one quoted path from the front of s, returning the token,
+// the rest of the line, and whether there was one. Git escapes a byte it cannot
+// print, so a backslash consumes the byte after it.
+func cutQuotedPath(s string) (quoted, rest string, ok bool) {
+	if !strings.HasPrefix(s, `"`) {
+		return "", s, false
+	}
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return s[:i+1], s[i+1:], true
+		}
+	}
+	return "", s, false
+}
+
+// diffPath normalises a path from a diff header: strips the a/ or b/ prefix, the
+// tab git appends when a path contains spaces, and the quoting it uses for a name
+// with an unprintable byte. /dev/null is the absent side of the file.
 func diffPath(p string) string {
 	if i := strings.IndexByte(p, '\t'); i >= 0 {
 		p = p[:i]
