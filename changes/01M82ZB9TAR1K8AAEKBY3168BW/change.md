@@ -1,11 +1,15 @@
 ---
 title: "Turn the model freely instead of orbiting to a pole"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6064a74550d5c9d86c5b899010dc9a5cc7ba5622
 head_ref: fix-free-rotation
 created: 2026-11-23T01:11:54Z
+merged_base: 0be968244db3882594fa65032ff6b4cf59385bb9
+merged_head: 6064a74550d5c9d86c5b899010dc9a5cc7ba5622
+merged_by: keenan
+merged_at: 2026-11-23T01:31:09Z
 ---
 Follow-up to #360, which landed at `0be9682`. This is the rotation fix only,
 on top of `main`.
