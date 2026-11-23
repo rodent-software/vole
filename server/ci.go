@@ -253,9 +253,10 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 	if len(owing) == 0 {
 		return 0
 	}
-	// A newer tip supersedes the queued builds of the older one: pushing twice in a
-	// minute must not build the first commit twice. Running jobs are left alone, and
-	// the cancellation is logged because a run that stopped for a reason nobody can
+	// A newer tip supersedes the runs of the older one: pushing twice in a minute must
+	// not build the first commit twice. A queued job is canceled; a running one is
+	// asked to stop, because the commit it is building is no longer what the ref means.
+	// The cancellation is logged because a run that stopped for a reason nobody can
 	// find is the same as a run that vanished. A candidate ref names one commit, so
 	// this is a no-op for combined results; a metadata event never cancels anything.
 	if spec.cancelSuperseded {

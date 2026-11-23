@@ -105,9 +105,9 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 
 // TestWorkflowRefusesAStaleSiteDeploy is the guard: a build that is already running
 // when the branch moves must not publish, or the site would go backwards. The build is
-// held on a sentinel so the second commit lands while it is running — a run that is
-// still queued at that moment is canceled instead of started, which is a different
-// (and cheaper) answer.
+// held on a sentinel so the tip moves while it is running. The move bypasses the push
+// path on purpose: a push also asks a superseded running build to stop, and the guard
+// is what covers the window before the runner sees that request.
 func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	t.Parallel()
 	f := pagesCIFixture(t)
@@ -133,7 +133,9 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 		return r.ID == first.ID && r.Status == runs.StatusRunning
 	})
 
-	// A second commit lands while the first build is still running.
+	// A second commit lands while the first build is still running, but it is not
+	// pushed: the fetch moves the branch without going through the queue, so the
+	// running build is not asked to stop and the deploy guard is what refuses it.
 	if err := os.WriteFile(filepath.Join(work, "site-note.txt"), []byte("second\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +145,10 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	if _, errs, err := runGit(t, work, "commit", "-qm", "second commit"); err != nil {
 		t.Fatal(errs)
 	}
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
-		t.Fatalf("second push: %s", errs)
+	bare := filepath.Join(f.cfg.ReposDir(), f.repo+".git")
+	if _, errs, err := runGit(t, bare, "fetch", "-q", work, "refs/heads/main:refs/heads/main"); err != nil {
+		t.Fatalf("move the tip: %s", errs)
 	}
-	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
-		return r.Status == runs.StatusQueued && r.SHA != first.SHA
-	})
 
 	// Let the held build finish; it is now building a commit that is no longer the tip.
 	if err := os.WriteFile(sentinel, []byte("go\n"), 0o644); err != nil {
@@ -164,16 +164,35 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 	if !strings.Contains(log, "the site was not deployed") {
 		t.Fatalf("stale run did not explain itself:\n%s", log)
 	}
-	if refs, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
+	if refs, _, _ := runGit(t, bare,
 		"for-each-ref", "--format=%(refname)", "refs/heads/pages"); refs != "" {
 		t.Fatalf("a stale build published a site: %q", refs)
 	}
 
 	// The newer run deploys normally, so the refusal is about staleness, not about CI
 	// deploys being broken.
+	if err := os.WriteFile(filepath.Join(work, "site-note-2.txt"), []byte("third\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
+		t.Fatal(errs)
+	}
+	if _, errs, err := runGit(t, work, "commit", "-qm", "third commit"); err != nil {
+		t.Fatal(errs)
+	}
+	third, _, err := runGit(t, work, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("third push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.SHA == strings.TrimSpace(third) && r.Status == runs.StatusQueued
+	})
 	f.runOnce(t)
 	fresh := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
-		return r.SHA != first.SHA && r.Status == runs.StatusSuccess
+		return r.SHA == strings.TrimSpace(third) && r.Status == runs.StatusSuccess
 	})
 	if fresh.ID == "" {
 		t.Fatal("the newer run did not succeed")

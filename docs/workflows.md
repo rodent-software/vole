@@ -371,10 +371,11 @@ vole run rerun <run-id>
 vole run cancel <run-id>
 ```
 
-A new push cancels queued runs for the commit it replaced but does not stop a
-running job. A disappeared runner's job is requeued; after five attempts it
-fails. An attempt that stops before its first step is **could not run**, not a
-failure of the commit. [Scheduling and the queue](runner.md#scheduling-and-the-queue)
+A new push cancels queued runs for the commit it replaced and asks a running
+one to stop at its next heartbeat: the old commit is no longer what the ref
+names, so finishing it would only spend the runner. A disappeared runner's job
+is requeued; after five attempts it fails. An attempt that stops before its
+first step is **could not run**, not a failure of the commit. [Scheduling and the queue](runner.md#scheduling-and-the-queue)
 describes retries and storage.
 
 ## Contributor branches

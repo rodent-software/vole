@@ -218,6 +218,34 @@ func TestANewerTipCancelsTheQueuedBuildOfTheOlderOne(t *testing.T) {
 	}
 }
 
+// A run the old tip already gave to a runner is asked to stop: the commit it is
+// building is no longer what the ref names, so its result cannot count for the
+// branch and the slot belongs to the new tip.
+func TestANewerTipStopsTheRunningBuildOfTheOlderOne(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	first := h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+	leased, err := h.runs.Lease(runs.LeaseRequest{
+		Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute,
+	}, time.Now().UTC())
+	if err != nil || leased == nil || leased.SHA != first {
+		t.Fatalf("lease = %+v, %v; want the first tip", leased, err)
+	}
+
+	h.commit(t, "refs/heads/main", testWorkflow)
+	h.s.reconcileRefs()
+
+	got, err := h.runs.Get(leased.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusRunning || !got.CancelRequested {
+		t.Fatalf("the run for the replaced tip is %q (cancel requested %t), want running and asked to stop",
+			got.Status, got.CancelRequested)
+	}
+}
+
 // A rename must carry the queue with it. Rows are keyed by repository name, so a
 // stranded job is one no runner is ever told about — the lease filters by the names an
 // account may run, and the old name no longer exists — and a stranded cursor makes the

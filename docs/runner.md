@@ -322,8 +322,8 @@ slots, active work, and queued jobs.
 - Run records live in `data/runs.db`, not the repository's metadata branch.
 - A push normally queues work immediately; a 30-second reconciliation compares
   refs with queued tips to recover missed notifications.
-- A replacement push cancels queued runs for the old commit but does not stop an
-  active run.
+- A replacement push cancels queued runs for the old commit and asks an active
+  run to stop at its next heartbeat.
 - `vole run cancel <id>` asks the runner to stop at its next heartbeat and records
   who requested cancellation.
 - A lost lease is requeued. After five attempts, the run fails instead of cycling.

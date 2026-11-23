@@ -885,20 +885,49 @@ func (s *Store) Labels(id string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// CancelSuperseded retires the queued runs of a ref that a newer tip replaced. Only
-// waiting rows are touched: a job that is already running is not interrupted, because
-// a canceled build is a different promise from a build nobody started. The caller
-// decides when a push supersedes anything at all.
+// CancelSuperseded retires the runs of a ref that a newer tip replaced. A queued run
+// is canceled outright; a running one is asked to stop, because the commit it is
+// building is no longer what the ref names, and its runner learns on the next
+// heartbeat. Only push runs are touched: an event run is a new occurrence, not a
+// replacement. The caller decides when a push supersedes anything at all.
 func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, error) {
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	queued, err := tx.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
 		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
 		  AND trigger_kind IN ('', 'push')`,
 		StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
 	if err != nil {
 		return 0, err
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	q, err := queued.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	// The lease stays with the runner, which still owns the process and will report
+	// the partial attempt. RecordAttempt keeps the result canceled rather than failed.
+	stopping, err := tx.Exec(`UPDATE runs SET cancel_requested = 1
+		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
+		  AND trigger_kind IN ('', 'push')`,
+		repo, ref, keep, StatusRunning)
+	if err != nil {
+		return 0, err
+	}
+	w, err := stopping.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	n := int(q + w)
+	if n > 0 {
+		s.notify()
+	}
+	return n, nil
 }
 
 // Session is one connected runner as the queue sees it: who it authenticated as,

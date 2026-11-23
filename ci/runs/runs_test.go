@@ -107,9 +107,10 @@ func jobRun(id, repo, job string, created time.Time) Run {
 	return r
 }
 
-// A newer tip retires the queued builds of the older one, and nothing else: a job
-// that is already running keeps running, and another ref's queue is untouched.
-func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
+// A newer tip retires the runs of the older one: queued jobs are canceled and a
+// running job is asked to stop. Another ref's queue and a run at the kept tip are
+// untouched.
+func TestCancelSupersededCancelsQueuedAndStopsRunningRunsOfTheSameRef(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	now := time.Now().UTC()
@@ -137,17 +138,50 @@ func TestCancelSupersededOnlyTouchesWaitingRunsOfTheSameRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
-		t.Fatalf("canceled %d run(s), want only the stale queued one", n)
+	if n != 2 {
+		t.Fatalf("canceled %d run(s), want the stale queued one and the running one", n)
 	}
 	if got, _ := s.Get("1"); got.Status != StatusCanceled {
-		t.Fatalf("the superseded run is %q, want %q", got.Status, StatusCanceled)
+		t.Fatalf("the superseded queued run is %q, want %q", got.Status, StatusCanceled)
 	}
 	if got, _ := s.Get("2"); got.Status != StatusQueued {
 		t.Fatalf("a run on another ref was %q", got.Status)
 	}
-	if got, _ := s.Get("3"); got.Status != StatusRunning {
-		t.Fatalf("a running job was %q: canceling must not interrupt a build", got.Status)
+	if got, _ := s.Get("3"); got.Status != StatusRunning || !got.CancelRequested {
+		t.Fatalf("the superseded running run is %q (cancel requested %t), want running and asked to stop",
+			got.Status, got.CancelRequested)
+	}
+}
+
+// A run at the tip the push kept is not superseded: it is building the commit the
+// ref still names.
+func TestCancelSupersededLeavesARunningRunAtTheKeptTip(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	live := jobRun("1", "demo", "live", now)
+	live.SHA = strings.Repeat("b", 40)
+	if _, err := s.Enqueue(live, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.CancelSuperseded("demo", "refs/heads/main", strings.Repeat("b", 40), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("canceled %d run(s) at the kept tip", n)
+	}
+	got, err := s.Get("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusRunning || got.CancelRequested {
+		t.Fatalf("the kept run is %q (cancel requested %t), want running and untouched",
+			got.Status, got.CancelRequested)
 	}
 }
 
