@@ -7,6 +7,8 @@ labels:
   - availability
   - ci
   - p2
+assignees:
+  - keenan
 ---
 ## Why
 
