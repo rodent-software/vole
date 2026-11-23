@@ -1,11 +1,15 @@
 ---
 title: "Leave packaging and signing to the release workflow"
-state: open
+state: merged
 author: keenan
 base: main
 head: d29e041ab06c93ce8b83047c4daa3bec33eb1c5d
 head_ref: verify-lean
 created: 2026-11-23T01:28:44Z
+merged_base: 6064a74550d5c9d86c5b899010dc9a5cc7ba5622
+merged_head: 3ae0f57910a477f9fddcb2ccd282719e67a3eab6
+merged_by: keenan
+merged_at: 2026-11-23T01:44:31Z
 ---
 Follow-up on the cost of the verify job (raised after #360/#361).
 
