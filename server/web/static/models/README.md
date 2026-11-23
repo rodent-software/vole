@@ -1,7 +1,8 @@
 # 3D model preview
 
 `model-viewer.js` is Vole's viewer: it draws a blob into a canvas with
-drag-to-orbit, wheel, pinch or button zoom, and a wireframe toggle. `app.js`
+drag-to-turn (a trackball, with no pole to stop at), wheel, pinch or button
+zoom, and a wireframe toggle. `app.js`
 imports it only when a page contains a `[data-model]` element, so no other page
 downloads it.
 

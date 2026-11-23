@@ -6,11 +6,11 @@
 // link inside, so a reader without JavaScript or without WebGL still has the
 // file.
 //
-// A viewer is a canvas, a pointer and four controls. Drag orbits, the wheel or a
-// pinch zooms, and the buttons repeat the zoom, reset the view and toggle a
-// wireframe, so a reader who only clicks can still move around. The model is
-// centred and scaled to a unit sphere, so a part exported in millimetres and one
-// in metres frame the same way.
+// A viewer is a canvas, a pointer and four controls. Drag turns the model over
+// in any direction, the wheel or a pinch zooms, and the buttons repeat the zoom,
+// reset the view and toggle a wireframe, so a reader who only clicks can still
+// move around. The model is centred and scaled to a unit sphere, so a part
+// exported in millimetres and one in metres frame the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
@@ -123,10 +123,19 @@ export const upgrade = (host) => {
   renderer.outputColorSpace = SRGBColorSpace;
 
   const scene = new Scene();
+  // The placed model lives under this group, and a drag turns the group. The
+  // camera keeps its line to the model, so the turn has no pole to stop at.
+  const spin = new Group();
+  scene.add(spin);
   const camera = new PerspectiveCamera(38, 1, 0.01, 100);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = false;
   controls.screenSpacePanning = true;
+  // An orbit clamps its polar angle to [0, π], so a vertical drag stops after
+  // half a turn. The pointer handler below turns the model itself instead, which
+  // has no such stop; OrbitControls is kept for the zoom, the pan and the
+  // distance limits the buttons share.
+  controls.enableRotate = false;
   controls.minDistance = 0.8;
   controls.maxDistance = 30;
 
@@ -151,10 +160,59 @@ export const upgrade = (host) => {
   };
 
   // OrbitControls moves the camera and fires change; it does not draw. This
-  // viewer renders on demand, so without this a drag orbits nothing the reader
-  // can see: the frame on screen stays the one before the drag, and the wheel
-  // zooms a picture that never changes.
+  // viewer renders on demand, so without this the wheel would zoom a picture
+  // that never changes.
   controls.addEventListener('change', render);
+
+  // A drag turns the model, not the camera. Each move is a rotation about the
+  // screen's own right and up axes, so the surface follows the pointer and the
+  // model can be rolled over and over in any direction. A drag the height of the
+  // canvas is one full turn, the rate the orbit used.
+  const pointers = new Set();
+  let turning = null;
+  let turnX = 0;
+  let turnY = 0;
+  const screenRight = new Vector3();
+  const screenUp = new Vector3();
+  const screenOut = new Vector3();
+
+  const endTurn = (event) => {
+    pointers.delete(event.pointerId);
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (turning === event.pointerId) turning = null;
+  };
+
+  canvas.addEventListener('pointerdown', (event) => {
+    pointers.add(event.pointerId);
+    canvas.setPointerCapture(event.pointerId);
+    // A second pointer is a pinch, which belongs to OrbitControls' zoom: it
+    // cancels the turn instead of turning while the fingers spread.
+    if (!root || event.button !== 0 || pointers.size !== 1) {
+      turning = null;
+      return;
+    }
+    turning = event.pointerId;
+    turnX = event.clientX;
+    turnY = event.clientY;
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (turning !== event.pointerId) return;
+    const dx = event.clientX - turnX;
+    const dy = event.clientY - turnY;
+    turnX = event.clientX;
+    turnY = event.clientY;
+    if (dx === 0 && dy === 0) return;
+    camera.updateMatrixWorld();
+    camera.matrixWorld.extractBasis(screenRight, screenUp, screenOut);
+    const rate = (2 * Math.PI) / Math.max(1, canvas.clientHeight);
+    spin.rotateOnWorldAxis(screenUp, dx * rate);
+    spin.rotateOnWorldAxis(screenRight, dy * rate);
+    render();
+  });
+
+  canvas.addEventListener('pointerup', endTurn);
+  canvas.addEventListener('pointercancel', endTurn);
 
   // fitDistance is the camera distance that puts a unit sphere inside the
   // narrower of the two field-of-view angles, so a narrow pane does not crop
@@ -192,12 +250,17 @@ export const upgrade = (host) => {
   };
 
   // place centres the loaded model at the origin, scales its bounding sphere to
-  // a unit radius, and frames it. The controls' target is the origin, so orbit
-  // and zoom stay around what is actually drawn.
+  // a unit radius, and frames it. The controls' target is the origin, so zoom
+  // stays around what is actually drawn, and the turn is about the model's own
+  // centre rather than a corner.
   const place = () => {
     if (!root) return;
-    // Reset before measuring: a previous place() left the root scaled, and
-    // measuring that would compound the scale instead of replacing it.
+    // Reset the turn and the scale before measuring: the box is measured in world
+    // space, and a previous turn would measure the model at an angle. The world
+    // matrix is recomputed here because the measurement below reads the parent's
+    // stored matrix rather than rebuilding it.
+    spin.quaternion.identity();
+    spin.updateMatrixWorld();
     root.scale.setScalar(1);
     root.position.set(0, 0, 0);
     const box = new Box3().setFromObject(root);
@@ -205,7 +268,7 @@ export const upgrade = (host) => {
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     // The half-diagonal is the box's bounding-sphere radius, so the whole box
-    // stays inside the frame whatever angle the reader orbits to.
+    // stays inside the frame whatever angle the reader turns it to.
     const radius = size.length() / 2;
     if (!(radius > 0)) throw new Error('empty model');
     const scale = 1 / radius;
@@ -274,7 +337,7 @@ export const upgrade = (host) => {
     }
     root = new Group();
     root.add(object);
-    scene.add(root);
+    spin.add(root);
     try {
       place();
     } catch (_) {
@@ -286,8 +349,8 @@ export const upgrade = (host) => {
 
     const tools = document.createElement('div');
     tools.className = 'model-tools';
-    // Orbit covers the pointer: drag orbits and the wheel or a pinch zooms, and
-    // these two repeat the zoom for a reader who only clicks.
+    // The pointer turns the model and the wheel or a pinch zooms, and these two
+    // repeat the zoom for a reader who only clicks.
     const zoomOut = button('\u2212', 'Zoom out', () => zoomBy(1.25));
     const zoomIn = button('+', 'Zoom in', () => zoomBy(0.8));
     const reset = button('Reset view', 'Reset view', place);
