@@ -207,16 +207,27 @@ the release publishes that committed file verbatim so the pin is exact. Rotating
 the release key therefore means updating both constants in the same change;
 `scripts/check-install.sh` fails when they disagree.
 
-## Package verification in CI
+## Package verification
 
-`.vole/workflows/verify.yaml` builds and packages one architecture on every
-branch push using the same `packaging/nfpm.yaml`, builds the apt, yum, and
-pacman metadata from those packages, signs them with a throwaway key generated
-inside the job, and verifies the signatures with the exported public key.
-Definition, path, metadata, signature, and unit errors therefore fail before a
-release tag.
-`scripts/check-deploy.py` also renders and validates the cloud-init deployment
-files.
+Branch CI (`.vole/workflows/verify.yaml`) does not build the packages, the
+repository metadata, or the signatures. Those are release-path steps, they are
+slow, and they only run on a tag. `scripts/check-install.sh` and
+`scripts/check-deploy.py` stay in verify because they are shell-only checks of
+files a release consumes: the installer's pinned key, and the cloud-init
+deployment files.
+
+To exercise the release path without publishing anything, run the release
+workflow against a tagged checkout:
+
+```sh
+git switch --detach v0.2.0
+vole workflow run release
+```
+
+It runs the build in the release image and uploads nothing. With
+`RELEASE_GPG_KEY` available it signs; without it, it leaves the tree unsigned
+and says so. That is the manual smoke test for package, repository, signature,
+and unit errors before a tag is pushed.
 
 See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
 the packages install, and [Install](docs/install.md#add-the-repository-by-hand)

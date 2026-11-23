@@ -1,11 +1,10 @@
 # The image .vole/workflows/verify.yaml runs in. It carries everything the steps call: the Go toolchain
 # (with gcc, so -race works), the SQLite development headers the driver links
 # against, git and the ssh client and keygen the server tests spawn, python3 for
-# the link check, the repository metadata build, and the documentation build,
-# python3-venv for the docs environment, PyYAML for the deployment check,
-# dpkg-dev and createrepo-c for the apt and yum metadata, pacman-package-manager,
-# makepkg, and libarchive-tools for the pacman metadata, gnupg and rpm for the
-# signing check, and rpm-common for the rpmrc librpm reads.
+# the link and deployment checks, python3-venv for the docs environment, PyYAML
+# for the deployment check, and gnupg for the installer check's key fingerprint.
+# The packaging, repository and signing tools belong to the release image; verify
+# does not run those steps.
 #
 # The toolchain is the one go.mod pins (go 1.27.4), and the base image is pinned
 # by digest so the scanner and the compiler that pass a push are the ones the
@@ -19,8 +18,6 @@
 # user has on Debian and Ubuntu. A runner whose user has another uid should pass
 # --container-user.
 
-# nfpm is not installed here: the packaging step fetches it at a pinned version, so
-# that a local run and a pushed run execute the same command.
 version: 1
 from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 env:
@@ -32,5 +29,5 @@ env:
   GOMODCACHE: "/cache/go-mod"
   GOCACHE: "/cache/go-build"
 run:
-  - apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client python3 python3-venv python3-yaml dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm gnupg ca-certificates && rm -rf /var/lib/apt/lists/*
+  - apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates && rm -rf /var/lib/apt/lists/*
   - useradd --uid 1000 --create-home --shell /bin/sh ci

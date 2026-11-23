@@ -157,10 +157,12 @@ vole workflow run verify
 ```
 
 The workflow covers formatting, vet, build, dependency licenses, reachable
-vulnerabilities, packages, deployment files, Markdown links, the generated CLI
-reference, and the race test suite. It needs a container runtime and network
-access. [DEVELOPMENT.md](DEVELOPMENT.md#before-you-push) explains the workflow
-and lists individual checks.
+vulnerabilities, the installer and deployment files, Markdown links, the
+generated CLI reference, and the race test suite. It needs a container runtime
+and network access. [DEVELOPMENT.md](DEVELOPMENT.md#before-you-push) explains the
+workflow and lists individual checks. The release build, packages, repository
+metadata, and signatures are not in it; they run on a tag, and a maintainer
+smoke-tests them with `vole workflow run release` on a tagged checkout.
 
 If you cannot run the complete workflow locally, run the relevant individual
 checks and say which checks you could not run in the change request. Do not
