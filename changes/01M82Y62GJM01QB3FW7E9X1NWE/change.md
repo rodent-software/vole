@@ -1,11 +1,15 @@
 ---
 title: "Preview models from documents, and name binary files in a diff"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0be968244db3882594fa65032ff6b4cf59385bb9
 head_ref: fix-media-previews
 created: 2026-11-23T00:51:35Z
+merged_base: bd9ebad9edc6bbe5d25cf2b542f80739c1203608
+merged_head: 0be968244db3882594fa65032ff6b4cf59385bb9
+merged_by: keenan
+merged_at: 2026-11-23T01:03:52Z
 ---
 ## What this fixes
 
