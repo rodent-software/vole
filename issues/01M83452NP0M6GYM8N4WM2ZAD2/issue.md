@@ -1,6 +1,6 @@
 ---
 title: "P2: A newer event for the same change, issue, or comment queues another full job set"
-state: open
+state: closed
 author: keenan
 created: 2026-11-23T02:35:53Z
 labels:

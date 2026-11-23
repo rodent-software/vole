@@ -1,6 +1,6 @@
 ---
 title: "Retire the queued runs of an event a newer one replaced"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8ca8bbe04848a350f514eb956f70951b701bcd9c
@@ -8,6 +8,10 @@ head_ref: 01M83452NP0M6GYM8N4WM2ZAD2-supersede-event-runs
 closes:
   - 01M83452NP0M6GYM8N4WM2ZAD2
 created: 2026-11-23T02:49:03Z
+merged_base: 3031e35772b7d5498c3cb1427424169889632ab5
+merged_head: 8ca8bbe04848a350f514eb956f70951b701bcd9c
+merged_by: keenan
+merged_at: 2026-11-23T02:53:29Z
 ---
 Opening a change request and then editing it queued two full sets of the same jobs on the same base commit. Neither superseded the other: an event run is identified by its occurrence, which is what lets a later edit run the same commit again, and `CancelSuperseded` only runs for pushes. On a runner with one slot the newer event then waited behind the older event's identical work, and every further edit added another set.
 
