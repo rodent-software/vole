@@ -145,9 +145,15 @@ type queueSpec struct {
 	// event carries the filters a non-push trigger is evaluated against. Kind and
 	// Action are filled from trigger and action in queue, so a caller only supplies
 	// what the event payload says about its body, sender and assignees.
-	event            ci.EventContext
-	payload          string
-	occurrence       string
+	event      ci.EventContext
+	payload    string
+	occurrence string
+	// subject is the entity whose event queued these runs: a change request, an
+	// issue, or one comment. Empty for a push, schedule, or manual dispatch. batch
+	// lists every occurrence this event queues, so its own actions do not supersede
+	// each other while an older event for the same subject is retired.
+	subject          string
+	batch            []string
 	changed          []string
 	cancelSuperseded bool
 }
@@ -227,6 +233,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				TriggerAction:       spec.action,
 				EventPayload:        spec.payload,
 				Occurrence:          spec.occurrence,
+				Subject:             spec.subject,
 				Job:                 job.ID,
 				JobName:             job.Name,
 				JobDescription:      job.Description,
@@ -253,12 +260,25 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 	if len(owing) == 0 {
 		return 0
 	}
+	// An event supersedes by subject rather than by ref: a newer change, issue, or
+	// comment event retires the queued runs of the event it replaced, while another
+	// change request's queue on the same base branch is untouched. Only queued rows are
+	// canceled; a handler that has started finishes.
+	if spec.subject != "" {
+		if n, err := s.Runs.CancelSupersededEvents(repoName, spec.trigger, spec.subject, spec.batch, time.Now().UTC()); err != nil {
+			s.Log.Warn("ci: cannot cancel superseded event runs", "repo", repoName,
+				"trigger", spec.trigger, "subject", spec.subject, "err", err)
+		} else if n > 0 {
+			s.Log.Info("ci: canceled superseded event runs", "repo", repoName,
+				"trigger", spec.trigger, "subject", spec.subject, "runs", n)
+		}
+	}
 	// A newer tip supersedes the runs of the older one: pushing twice in a minute must
 	// not build the first commit twice. A queued job is canceled; a running one is
 	// asked to stop, because the commit it is building is no longer what the ref means.
 	// The cancellation is logged because a run that stopped for a reason nobody can
 	// find is the same as a run that vanished. A candidate ref names one commit, so
-	// this is a no-op for combined results; a metadata event never cancels anything.
+	// this is a no-op for combined results.
 	if spec.cancelSuperseded {
 		if n, err := s.Runs.CancelSuperseded(repoName, spec.ref, spec.commit, time.Now().UTC()); err != nil {
 			s.Log.Warn("ci: cannot cancel superseded runs", "repo", repoName, "ref", spec.ref, "err", err)

@@ -330,6 +330,8 @@ slots, active work, and queued jobs.
 - An attempt that stops before its first step has status `error` and appears as
   **could not run**; a required check waits rather than treating the commit as
   failed.
+- A newer event for the same change, issue, or comment cancels that subject's
+  queued event runs; a running handler finishes.
 - Rerunning a finished run creates another attempt with the same pinned workflow,
   image, and secrets.
 

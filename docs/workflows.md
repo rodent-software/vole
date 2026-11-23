@@ -137,7 +137,9 @@ do not interpolate issue or comment text into a shell command.
 
 A change-request event checks out the base branch, not the unapproved head.
 Issue, comment, and schedule events use the default branch. A manual run uses
-its selected `--ref`. See
+its selected `--ref`. A newer event for the same change, issue, or comment
+cancels the queued runs of the event it replaced; a handler that has already
+started finishes. See
 [Event data available to steps](reference/workflow-reference.md#event-data-available-to-steps)
 for the payload fields.
 

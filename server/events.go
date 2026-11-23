@@ -334,10 +334,7 @@ func (s *Server) issueEvent(m *repo.Meta, old string, c git.Commit, acl *access.
 			URL: "/" + m.Name + "/issues/" + newIssue.ID,
 		},
 	}
-	for _, action := range actions {
-		s.queuePayload(m, "issue", action, ref, branch, "", commit, acl, payload,
-			c.SHA+":issue:"+action+":"+issueID)
-	}
+	s.queueEvent(m, "issue", issueID, ref, branch, "", commit, acl, payload, c.SHA, actions)
 }
 
 // nameDiff reports which names were added to and removed from a set. Both lists
@@ -428,8 +425,10 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 			ReplyTo: shown.ReplyTo, ReplyToAuthor: replyToAuthor, Deleted: shown.Deleted,
 			URL: url + "#c-" + shown.ID},
 	}
-	s.queuePayload(m, "comment", action, ref, branch, "", commit, acl, payload,
-		c.SHA+":comment:"+action+":"+entityID+":"+commentID)
+	// A comment is its own subject, so editing or deleting one supersedes that comment's
+	// queued event without touching a reply to another comment.
+	s.queueEvent(m, "comment", entityID+":"+commentID, ref, branch, "", commit, acl, payload,
+		c.SHA, []string{action})
 }
 
 func findComment(m *repo.Meta, commit, entityID, commentID string, request bool) *metadata.Comment {
@@ -517,10 +516,8 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 			actions = append(actions, "ready")
 		}
 	}
-	for _, action := range actions {
-		s.queuePayload(m, "change_request", action, baseRef, newReq.Base, "", base, acl, payload,
-			c.SHA+":change_request:"+action+":"+requestID)
-	}
+	s.queueEvent(m, "change_request", requestID, baseRef, newReq.Base, "", base, acl, payload,
+		c.SHA, actions)
 }
 
 func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, err error) {
@@ -539,7 +536,20 @@ func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, 
 	return ref, branch, commit, nil
 }
 
-func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence string) {
+// queueEvent queues the runs for one repository event. Every action in the batch
+// shares the event's subject and sees the whole batch, so the actions of one event do
+// not supersede each other while an older event for the same subject is retired.
+func (s *Server) queueEvent(m *repo.Meta, trigger, subject, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, metaCommit string, actions []string) {
+	batch := make([]string, len(actions))
+	for i, action := range actions {
+		batch[i] = metaCommit + ":" + trigger + ":" + action + ":" + subject
+	}
+	for i, action := range actions {
+		s.queuePayload(m, trigger, action, ref, branch, tag, commit, acl, payload, batch[i], subject, batch)
+	}
+}
+
+func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence, subject string, batch []string) {
 	payload.Event = trigger
 	payload.Action = action
 	body, err := json.Marshal(payload)
@@ -556,7 +566,7 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
-		payload: string(body), occurrence: occurrence,
+		payload: string(body), occurrence: occurrence, subject: subject, batch: batch,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)

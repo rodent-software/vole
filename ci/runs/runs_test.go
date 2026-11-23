@@ -185,6 +185,72 @@ func TestCancelSupersededLeavesARunningRunAtTheKeptTip(t *testing.T) {
 	}
 }
 
+// A newer event for the same subject retires the older queued runs of that subject,
+// and nothing else: its own batch, another subject, another trigger, and a running
+// handler survive.
+func TestCancelSupersededEventsOnlyTouchesOlderQueuedRunsOfTheSubject(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	eventRun := func(id, job, trigger, subject, occurrence string) Run {
+		r := jobRun(id, "demo", job, now)
+		r.Trigger = trigger
+		r.Subject = subject
+		r.Occurrence = occurrence
+		return r
+	}
+	// The running handler is queued first so the lease takes it; it must not be
+	// stopped by an event supersede.
+	running := eventRun("0", "slow", "change_request", "01CHANGE", "m0:change_request:opened:01CHANGE")
+	if _, err := s.Enqueue(running, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute, MaxPerRepo: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Run{
+		eventRun("1", "notify", "change_request", "01CHANGE", "m1:change_request:opened:01CHANGE"),
+		eventRun("2", "assign", "change_request", "01CHANGE", "m1:change_request:assigned:01CHANGE"),
+		eventRun("3", "notify", "change_request", "01OTHER", "m1:change_request:opened:01OTHER"),
+		eventRun("4", "notify", "issue", "01CHANGE", "m1:issue:edited:01CHANGE"),
+	} {
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	keep := []string{
+		"m2:change_request:opened:01CHANGE",
+		"m2:change_request:assigned:01CHANGE",
+	}
+	n, err := s.CancelSupersededEvents("demo", "change_request", "01CHANGE", keep, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("canceled %d run(s), want the other change's two actions and nothing else", n)
+	}
+	for _, id := range []string{"1", "2"} {
+		if got, _ := s.Get(id); got.Status != StatusCanceled {
+			t.Fatalf("run %s is %q, want %q", id, got.Status, StatusCanceled)
+		}
+	}
+	if got, _ := s.Get("0"); got.Status != StatusRunning || got.CancelRequested {
+		t.Fatalf("the running handler is %q (cancel requested %t), want running and untouched",
+			got.Status, got.CancelRequested)
+	}
+	for _, id := range []string{"3", "4"} {
+		if got, _ := s.Get(id); got.Status != StatusQueued {
+			t.Fatalf("run %s is %q, want %q", id, got.Status, StatusQueued)
+		}
+	}
+
+	// An event that queues nothing must not retire the previous event's work.
+	if n, err := s.CancelSupersededEvents("demo", "change_request", "01CHANGE", nil, now); err != nil || n != 0 {
+		t.Fatalf("cancel with no batch = %d, %v; want a no-op", n, err)
+	}
+}
+
 // One repository's push burst must not occupy every runner on the instance: the lease
 // serves the repository with the least work in flight, then the oldest job in it.
 func TestLeaseServesTheLeastBusyRepoFirst(t *testing.T) {

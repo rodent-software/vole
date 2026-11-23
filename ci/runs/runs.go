@@ -118,7 +118,12 @@ type Run struct {
 	TriggerAction string
 	EventPayload  string
 	Occurrence    string
-	Steps         []Step
+	// Subject is the entity whose event queued the run: a change-request ID, an
+	// issue ID, or an entity and comment pair. It is empty for a push, schedule, or
+	// manual dispatch. A newer event for the same subject supersedes the queued runs
+	// of the older one, so the subject is stored rather than parsed out of Occurrence.
+	Subject string
+	Steps   []Step
 	// StepsSHA is the digest of the pinned steps, recorded when the run is queued.
 	// It is what a runner's attestation covers, so "what ran" is the steps and not
 	// merely the workflow file they were read from.
@@ -210,7 +215,7 @@ type Run struct {
 
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
-const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
+const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
@@ -377,6 +382,7 @@ CREATE TABLE IF NOT EXISTS runs (
   event_action TEXT NOT NULL DEFAULT '',
   event_payload TEXT NOT NULL DEFAULT '',
   occurrence   TEXT NOT NULL DEFAULT '',
+  subject      TEXT NOT NULL DEFAULT '',
   steps        TEXT NOT NULL,
   status       TEXT NOT NULL,
   attempts     INTEGER NOT NULL DEFAULT 0,
@@ -611,6 +617,7 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 		`ALTER TABLE runs ADD COLUMN event_action TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN event_payload TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
@@ -623,6 +630,13 @@ CREATE TABLE IF NOT EXISTS auto_merges (
 			db.Close()
 			return nil, err
 		}
+	}
+	// The queue retires an older event's queued runs by subject, so the lookup that
+	// finds them should not scan every run for the repository.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS runs_subject
+		ON runs(repo, trigger_kind, subject, status)`); err != nil {
+		db.Close()
+		return nil, err
 	}
 	// The unique key is what makes ingestion idempotent. A push has one occurrence
 	// (the empty string); an event trigger names its occurrence so a later issue
@@ -745,13 +759,13 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 		 workflow_name, workflow_description, job, job_name, job_description,
-		 trigger_kind, event_action, event_payload, occurrence, steps, steps_sha,
+		 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 		 image, image_file, image_definition, image_sha,
 		 artifacts, release_artifacts, pages_path, secrets, services, env, network, timeout, bot, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
-		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence,
+		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 		string(steps), r.StepsSHA,
 		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
 		string(arts), string(rel), r.PagesPath, string(secrets), string(services), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
@@ -928,6 +942,39 @@ func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, er
 		s.notify()
 	}
 	return n, nil
+}
+
+// CancelSupersededEvents retires the queued runs of an older event for the same
+// subject: a change request, an issue, or one comment. Only waiting rows are touched;
+// a handler that is already running finishes, because it is already acting on the
+// event it received. keep names the occurrences the caller is queueing now, so the
+// actions of one event (edited and assigned, say) do not cancel each other. The
+// subject is a globally unique entity id, so the query needs no ref: a base branch
+// that moved must not keep the older queued set alive.
+func (s *Store) CancelSupersededEvents(repo, trigger, subject string, keep []string, now time.Time) (int, error) {
+	if repo == "" || trigger == "" || subject == "" || len(keep) == 0 {
+		return 0, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(keep)), ",")
+	args := make([]any, 0, 6+len(keep))
+	args = append(args, StatusCanceled, now.Unix(), repo, trigger, subject, StatusQueued)
+	for _, occurrence := range keep {
+		args = append(args, occurrence)
+	}
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+		WHERE repo = ? AND trigger_kind = ? AND subject = ? AND status = ?
+		  AND occurrence NOT IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		s.notify()
+	}
+	return int(n), nil
 }
 
 // Session is one connected runner as the queue sees it: who it authenticated as,
@@ -2253,7 +2300,7 @@ func scanRun(row scannable) (*Run, error) {
 	var env, secrets, services string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
-		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence,
+		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence, &r.Subject,
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&secrets, &services, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,

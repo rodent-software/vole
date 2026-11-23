@@ -107,6 +107,62 @@ jobs:
 	}
 }
 
+// A newer event for the same change retires the queued runs of the event it replaced.
+// The jobs are the same work on the same base commit, so leaving both sets queued is
+// pure queue delay.
+func TestANewerChangeRequestEventCancelsTheOlderQueuedSet(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	main := workRepo(t, workflowFile(`version: 1
+on:
+  change-request:
+jobs:
+  describe:
+    image: alpine:3.22
+    steps:
+      - run: echo "$VOLE_EVENT_ACTION"
+`))
+	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	other, _ := f.cloneWithChange(t, map[string]string{"other.txt": "another change\n"}, "other")
+	if _, errs, err := f.git(other, "push", f.sshURL(f.repo), "HEAD:refs/heads/other"); err != nil {
+		t.Fatalf("push other: %s", errs)
+	}
+	out, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body")
+	if err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+	changeID := strings.Fields(out)[0]
+	opened := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "change_request" && r.TriggerAction == "opened"
+	})
+
+	// Moving the request to another head fires an updated event for the same change and
+	// the same base commit, while the opened event's job is still waiting.
+	if _, errs, err := f.cli(feature, "change", "update", changeID, "--head", "other"); err != nil {
+		t.Fatalf("change update: %v\n%s", err, errs)
+	}
+	updated := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "change_request" && r.TriggerAction == "updated"
+	})
+	if updated.SHA != opened.SHA {
+		t.Fatalf("the updated event moved to %s, want the same base commit %s", updated.SHA, opened.SHA)
+	}
+	got, err := f.srv.Runs.Get(opened.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != runs.StatusCanceled {
+		t.Fatalf("the superseded event run is %q, want %q", got.Status, runs.StatusCanceled)
+	}
+}
+
 func TestWorkflowDispatchCarriesInputs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
