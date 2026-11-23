@@ -3,7 +3,7 @@ title: "Retire the queued runs of an event a newer one replaced"
 state: open
 author: keenan
 base: main
-head: 61300240c190f56e99ae9e3ca145f50725008148
+head: 8ca8bbe04848a350f514eb956f70951b701bcd9c
 head_ref: 01M83452NP0M6GYM8N4WM2ZAD2-supersede-event-runs
 closes:
   - 01M83452NP0M6GYM8N4WM2ZAD2
