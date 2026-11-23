@@ -1,6 +1,6 @@
 ---
 title: "P2: Cancel a running job when a newer push supersedes its commit"
-state: open
+state: closed
 author: keenan
 created: 2026-11-23T02:31:30Z
 labels:
