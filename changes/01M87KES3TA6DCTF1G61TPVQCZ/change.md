@@ -3,7 +3,7 @@ title: "Copy a prepared instance per test, and act on a push or a finish at once
 state: open
 author: keenan
 base: main
-head: 484548cd70c4ac42e4210132bcadaf8b1a8af3bc
+head: e1b843a49799db2ec74f67a6066ab26c34c468e9
 head_ref: queue-latency-and-test-speed
 closes:
   - 01M87KDS5D5GCB5XGG4MW1NDQC
