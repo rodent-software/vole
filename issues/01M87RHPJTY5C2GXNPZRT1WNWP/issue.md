@@ -1,6 +1,6 @@
 ---
 title: "A run that never reports is diagnosed as a bare timeout"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T21:49:16Z
 labels:

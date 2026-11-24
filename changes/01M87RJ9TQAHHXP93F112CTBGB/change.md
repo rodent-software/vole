@@ -1,6 +1,6 @@
 ---
 title: "Report what a run was doing when an integration wait times out"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7178cad6da30afd446141ea1fa25849ff4a1e176
@@ -8,6 +8,10 @@ head_ref: run-timeout-message
 closes:
   - 01M87RHPJTY5C2GXNPZRT1WNWP
 created: 2026-11-24T21:49:36Z
+merged_base: 51c4cc6696408cc65769a627f656ec78288299f6
+merged_head: 7178cad6da30afd446141ea1fa25849ff4a1e176
+merged_by: keenan
+merged_at: 2026-11-24T22:02:00Z
 ---
 Closes #373.
 
