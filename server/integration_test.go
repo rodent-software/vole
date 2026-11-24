@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
@@ -154,8 +156,8 @@ func binaryBuildArgs() []string {
 
 // Every test here calls t.Parallel(). These are integration tests: each one starts a
 // server, pushes over SSH and runs `git` subprocesses, so it spends almost all of its
-// time waiting on child processes and almost none of it on CPU. Serially that is ~150
-// seconds; sixteen at a time it is ~16. Anything added here must keep that possible:
+// time waiting on child processes and almost none of it on CPU. Serially that is ~280
+// seconds; sixteen at a time it is ~20. Anything added here must keep that possible:
 //
 //   - no t.Setenv — it panics in a parallel test, and it is the wrong tool anyway.
 //     Pass environment through cmd.Env (see ciEnv) so tests cannot see each other.
@@ -166,6 +168,13 @@ func binaryBuildArgs() []string {
 // A genuinely slow *wait* is the one thing parallelism cannot hide, because it sets the
 // floor for the whole package: prefer the shortest sleep a fixture can get away with,
 // and say in a comment what it is waiting for.
+//
+// Creating an instance's schemas from empty files costs about 400 ms, almost all of
+// it in the index and run-queue DDL, and every fixture used to pay it again. The
+// template below is that work done once; a fixture copies the resulting directory,
+// which is a handful of small files.
+var fixtureTemplate string
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "vole-int-bin-")
 	if err != nil {
@@ -200,9 +209,72 @@ func TestMain(m *testing.M) {
 	// control channel is a security boundary — so the test package uses the explicit
 	// override rather than teaching the tests to trust everything implicitly.
 	os.Setenv("VOLE_INSECURE_HOST_KEY", "1")
+	fixtureTemplate, err = buildFixtureTemplate()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fixture template:", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
+	os.RemoveAll(fixtureTemplate)
 	os.Exit(code)
+}
+
+// buildFixtureTemplate returns a data directory whose stores all exist and hold
+// nothing: the instance database with its schemas, and the index, run queue,
+// session, access, lock, page-view, secret and channel stores beside it.
+func buildFixtureTemplate() (string, error) {
+	dir, err := os.MkdirTemp("", "vole-int-fixture-")
+	if err != nil {
+		return "", err
+	}
+	cfg, err := config.Load("")
+	if err != nil {
+		return "", err
+	}
+	cfg.DataDir = dir
+	if err := identity.Init(cfg.InstanceDB()); err != nil {
+		return "", err
+	}
+	inst, err := forge.Open(cfg, binPath)
+	if err != nil {
+		return "", err
+	}
+	if err := inst.Close(); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// copyTree copies the template's files and modes. A fixture gets its own copy
+// because SQLite would otherwise carry one test's writes into the next.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatalf("copy fixture template: %v", err)
+	}
 }
 
 type fixture struct {
@@ -232,10 +304,12 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if tweak != nil {
 		tweak(cfg)
 	}
-	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
-		t.Fatal(err)
+	// The template already carries every schema; only the copy is paid per test.
+	if fixtureTemplate == "" {
+		t.Fatal("the fixture template was not built by TestMain")
 	}
-	if err := identity.Init(cfg.InstanceDB()); err != nil {
+	copyTree(t, fixtureTemplate, cfg.DataDir)
+	if err := os.MkdirAll(cfg.ReposDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	pub, priv := keypair(t, filepath.Join(cfg.DataDir, "id_test"))
@@ -3003,7 +3077,9 @@ func (f *fixture) ciEnvFor(keyPath string) []string {
 
 func (f *fixture) sshBase() string { return "ssh://git@" + f.sshAddr }
 
-// waitForRun polls the queue until a run matches, because ingestion is a ticker.
+// waitForRun polls the queue until a run matches. Ingestion runs on a short
+// ticker, so this polls a good deal faster than that: the wait should be the
+// producer's latency, not the poller's.
 func (f *fixture) waitForRun(t *testing.T, within time.Duration, match func(*runs.Run) bool) *runs.Run {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -3018,7 +3094,7 @@ func (f *fixture) waitForRun(t *testing.T, within time.Duration, match func(*run
 				}
 			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("no matching run after %s; saw %d run(s): %+v", within, len(last), last)
 	return nil
@@ -3175,7 +3251,7 @@ jobs:
     image: alpine:3.22
     steps:
       - name: slow
-        run: echo "first line"; sleep 4; echo "second line"
+        run: echo "first line"; sleep 2; echo "second line"
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
@@ -3202,7 +3278,7 @@ jobs:
 		if time.Now().After(deadline) {
 			t.Fatalf("the running log never showed the first line: %d %q", code, body)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 	// The running step is the live view: its own accordion entry tails the step's
 	// byte range, and there is no separate job-output pane duplicating it.
@@ -3420,7 +3496,7 @@ jobs:
         # (the kill happens as soon as the lease is visible, so the margin is the whole
         # step), and no longer: this same step also runs on the retry, so every second
         # here is a second added to the test.
-        run: sleep 3
+        run: sleep 1
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)

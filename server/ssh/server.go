@@ -118,6 +118,10 @@ type Config struct {
 	// because the dispatcher lives on the instance and the SSH server is one of its
 	// callers, not the other way round.
 	DispatchWorkflow func(repo, workflow, ref string, inputs map[string]string, actor string) (int, error)
+	// RunFinished is called after a run's result is stored, so work that waits on
+	// that result (an armed landing) can look now instead of on its next sweep. Nil
+	// means nothing waits on results.
+	RunFinished func()
 	// HandshakeTimeout bounds how long a connection may take to complete the SSH
 	// handshake. Zero uses the default.
 	HandshakeTimeout time.Duration
@@ -173,6 +177,13 @@ type Server struct {
 // reference each other through the instance.
 func (s *Server) SetDispatchWorkflow(fn func(repo, workflow, ref string, inputs map[string]string, actor string) (int, error)) {
 	s.cfg.DispatchWorkflow = fn
+}
+
+// SetRunFinished wires the notification for a stored run result. It is a setter for
+// the same reason as SetDispatchWorkflow, and it must not block: it runs on the SSH
+// session that reported the result.
+func (s *Server) SetRunFinished(fn func()) {
+	s.cfg.RunFinished = fn
 }
 
 // maxConnections is the configured listener cap, or the default when unset.

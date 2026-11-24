@@ -44,7 +44,7 @@ func TestTagPushBuildsARelease(t *testing.T) {
 	}
 	// A workflow that says "tags:" runs on tags: a branch push must not queue it, or
 	// every commit would try to publish a release.
-	time.Sleep(1500 * time.Millisecond) // one spool tick
+	time.Sleep(600 * time.Millisecond) // three spool ticks
 	if list, _ := f.srv.Runs.Recent(f.repo, 10); len(list) != 0 {
 		t.Fatalf("a branch push queued %d run(s) for a tag-only workflow", len(list))
 	}

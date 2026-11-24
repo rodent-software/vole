@@ -124,3 +124,24 @@ func TestForSHAsAnswersForAPageOfCommits(t *testing.T) {
 		t.Fatal("ForSHAs invented a commit nobody ran")
 	}
 }
+
+// Arming is the moment a landing is decided, so the store tells whoever is
+// waiting to look; the worker itself belongs to the server.
+func TestArmingNotifiesTheLandingWorker(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	called := 0
+	s.OnArm = func() { called++ }
+	if err := s.ArmAutoMerge("demo", "REQ", "keenan", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if called != 1 {
+		t.Fatalf("arming called the hook %d times, want 1", called)
+	}
+	if err := s.DisarmAutoMerge("demo", "REQ"); err != nil {
+		t.Fatal(err)
+	}
+	if called != 1 {
+		t.Fatalf("disarming called the hook; still %d calls", called)
+	}
+}

@@ -66,6 +66,9 @@ type Server struct {
 	// deliver the same information through the spool; this is the path a write made
 	// without a push uses.
 	metadataWake chan struct{}
+	// autoMergeWake nudges the landing loop when a run finishes, because the run
+	// that just ended may be the combined result an armed merge was waiting for.
+	autoMergeWake chan struct{}
 }
 
 func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) {
@@ -195,8 +198,9 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
-		metadataWake: make(chan struct{}, 1),
-		InstanceRepo: inst.InstanceRepo,
+		metadataWake:  make(chan struct{}, 1),
+		autoMergeWake: make(chan struct{}, 1),
+		InstanceRepo:  inst.InstanceRepo,
 	}
 	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
@@ -204,6 +208,10 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.MetadataChanged = s.wakeMetadata
 	wp.DispatchWorkflow = s.dispatchWorkflow
 	ssh.SetDispatchWorkflow(s.dispatchWorkflow)
+	ssh.SetRunFinished(s.wakeAutoMerge)
+	// Arming a landing is a decision to act, so the worker looks at once rather
+	// than on its next sweep.
+	inst.Runs.OnArm = s.wakeAutoMerge
 	wp.RenameRepo = inst.RenameRepo
 	wp.DeleteRepo = inst.DeleteRepo
 	// Sites are opt-in: without a pages domain there is no host to serve them on,

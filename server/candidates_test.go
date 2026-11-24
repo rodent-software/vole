@@ -81,7 +81,7 @@ func TestNonFastForwardLandingWaitsForTheCombinedResult(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("main = %s after the combined result passed; want %s", tip, candidate.SHA)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 	// The landing is the merge, so both sides are present in the tree that landed.
 	for _, name := range []string{"a.md", "b.md"} {
@@ -108,7 +108,7 @@ func runUntil(t *testing.T, f *fixture, done func() bool) {
 			t.Fatal("the queued job did not finish")
 		}
 		f.runOnce(t)
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

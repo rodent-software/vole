@@ -172,7 +172,7 @@ func TestSitePushIsLiveWithinFiveSeconds(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the pushed site was not live within 5s; still serving %q", body)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 }
 
