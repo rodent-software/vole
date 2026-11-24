@@ -287,6 +287,10 @@ func (s *Server) pruneCandidates(m *repo.Meta, req *metadata.Request, keep strin
 // watchAutoMerges lands requests whose merger asked for "merge when ready" and
 // whose combined result is green. Every pass re-runs the full gate: an armed row is
 // a reason to look, never an authorisation to land.
+//
+// A pass also runs as soon as a run finishes, because the run that ended is often
+// the combined result an armed request was waiting for: the ticker is the safety
+// net, not the latency.
 func (s *Server) watchAutoMerges(ctx context.Context) {
 	s.landArmed()
 	t := time.NewTicker(5 * time.Second)
@@ -296,8 +300,19 @@ func (s *Server) watchAutoMerges(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.landArmed()
+		case <-s.autoMergeWake:
 		}
+		s.landArmed()
+	}
+}
+
+// wakeAutoMerge asks the landing loop to look now. It is called from the SSH
+// session that stores a run's result, so it must never block: a pending wake is
+// enough.
+func (s *Server) wakeAutoMerge() {
+	select {
+	case s.autoMergeWake <- struct{}{}:
+	default:
 	}
 }
 

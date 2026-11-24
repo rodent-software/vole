@@ -371,6 +371,11 @@ type Store struct {
 	// hold a lease keep it: their runners may still report a result, and closing
 	// the connection underneath them is what makes a deploy throw away good work.
 	draining atomic.Bool
+	// OnArm, when set, is called after a merge-when-ready intent is recorded. The
+	// worker that lands armed requests wakes on it rather than on its timer, and
+	// the callers (a browser write, a merged request over SSH) stay unaware of the
+	// worker. A nil hook just means nobody is waiting to look.
+	OnArm func()
 }
 
 func Open(path string) (*Store, error) {
@@ -2113,7 +2118,16 @@ type AutoMerge struct {
 func (s *Store) ArmAutoMerge(repo, request, actor string, now time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO auto_merges(repo, request, actor, created) VALUES (?,?,?,?)
 		ON CONFLICT(repo, request) DO NOTHING`, repo, request, actor, now.Unix())
-	return err
+	if err != nil {
+		return err
+	}
+	// The landing worker publishes the combined result as its first step, so a
+	// caller's click is the moment that work is owed; waiting for the sweep would
+	// only add latency to something already decided.
+	if s.OnArm != nil {
+		s.OnArm()
+	}
+	return nil
 }
 
 // DisarmAutoMerge forgets one intent. It is a no-op when there was none.

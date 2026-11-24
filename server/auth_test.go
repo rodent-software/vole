@@ -637,9 +637,10 @@ jobs:
 		t.Fatalf("contributor push: %v\n%s", err, errs)
 	}
 
-	// The spool ticker is one second; two seconds is enough to see that ingestion
-	// deliberately skipped the tip rather than merely not having reached it.
-	deadline := time.Now().Add(2 * time.Second)
+	// The spool ticker is a quarter second; three ticks are enough to see that
+	// ingestion deliberately skipped the tip rather than merely not having
+	// reached it.
+	deadline := time.Now().Add(750 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		if list, err := f.srv.Runs.Recent(f.repo, 20); err == nil {
 			for _, r := range list {

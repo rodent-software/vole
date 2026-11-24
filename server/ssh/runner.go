@@ -585,6 +585,11 @@ func (s *Server) serveRunner(ch Session, user string) {
 			}
 			cfg.Log.Info("run finished", "user", user, "run", run.ID, "exit", req.Record.Exit,
 				"signer", req.Record.Signer, "recorded", ok)
+			// A stored result is the moment an armed landing was waiting for. The
+			// call only signals: the gate itself runs off this session.
+			if ok && cfg.RunFinished != nil {
+				cfg.RunFinished()
+			}
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":

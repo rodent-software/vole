@@ -83,7 +83,7 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("site after the deploy = %d %q", code, body)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 
 	// The commit on the site branch names the run, so a clone (or the commit list)
@@ -206,7 +206,7 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("site after the fresh deploy = %d %q", code, body)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 }
 

@@ -16,6 +16,12 @@ import (
 	"rodent.software/vole/metadata"
 )
 
+// spoolInterval is how often the push spool is read. A spool entry is a file, and
+// an idle instance pays one directory read for it; a quarter of a second is the
+// difference between a push landing and its first job appearing for a reader who
+// just pushed.
+const spoolInterval = 250 * time.Millisecond
+
 // watchSpool turns accepted pushes into queued CI runs.
 //
 // The hook cannot write to the database — it runs inside a push and must not hold
@@ -24,28 +30,35 @@ import (
 // same (repo, ref, sha, workflow, job) once, because the queue has a unique index
 // on exactly that tuple.
 func (s *Server) watchSpool(ctx context.Context) {
-	t := time.NewTicker(time.Second)
+	t := time.NewTicker(spoolInterval)
 	defer t.Stop()
 	for {
+		s.drainSpool()
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			entries, err := runs.Next(s.Cfg.SpoolDir())
-			if err != nil {
-				s.Log.Warn("ci: cannot read the push spool", "err", err)
-				continue
-			}
-			for _, e := range entries {
-				if e.Err != nil {
-					s.Log.Warn("ci: dropping an unreadable spool entry", "path", e.Path, "err", e.Err)
-				} else {
-					s.enqueue(e.Event)
-				}
-				if err := runs.Done(e.Path); err != nil {
-					s.Log.Warn("ci: cannot clear a spool entry", "path", e.Path, "err", err)
-				}
-			}
+		}
+	}
+}
+
+// drainSpool enqueues every entry in the spool and clears it. Startup runs it
+// before the first tick, so a restart picks up a push that landed while the
+// instance was stopped without waiting for the loop.
+func (s *Server) drainSpool() {
+	entries, err := runs.Next(s.Cfg.SpoolDir())
+	if err != nil {
+		s.Log.Warn("ci: cannot read the push spool", "err", err)
+		return
+	}
+	for _, e := range entries {
+		if e.Err != nil {
+			s.Log.Warn("ci: dropping an unreadable spool entry", "path", e.Path, "err", e.Err)
+		} else {
+			s.enqueue(e.Event)
+		}
+		if err := runs.Done(e.Path); err != nil {
+			s.Log.Warn("ci: cannot clear a spool entry", "path", e.Path, "err", err)
 		}
 	}
 }
@@ -500,9 +513,24 @@ func pagesPath(job ci.Job) string {
 	return job.Pages.Path
 }
 
+// leaseSweep is how often expired leases are looked for. A runner that died is
+// only visible as an expiry, so the sweep is the lag before its job is requeued:
+// a quarter of the lease keeps that in proportion, and the default minute-long
+// lease stays on the five seconds the janitor has always used.
+func leaseSweep(lease time.Duration) time.Duration {
+	interval := lease / 4
+	if interval > 5*time.Second {
+		return 5 * time.Second
+	}
+	if interval < 100*time.Millisecond {
+		return 100 * time.Millisecond
+	}
+	return interval
+}
+
 // watchLeases hands jobs from dead runners back to the queue.
 func (s *Server) watchLeases(ctx context.Context) {
-	t := time.NewTicker(5 * time.Second)
+	t := time.NewTicker(leaseSweep(s.Cfg.Lease()))
 	defer t.Stop()
 	for {
 		select {
