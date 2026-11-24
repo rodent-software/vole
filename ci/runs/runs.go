@@ -323,6 +323,23 @@ func (r *Run) Duration() time.Duration {
 	return end.Sub(r.Started)
 }
 
+// Total is the whole time from enqueue to finish: the queue wait and the run are
+// one job, so a finished row shows the number both phases add up to. A run still
+// in progress is measured to now, which is its wait plus its run so far.
+func (r *Run) Total() time.Duration {
+	if r.Created.IsZero() {
+		return 0
+	}
+	end := r.Finished
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	if end.Before(r.Created) {
+		return 0
+	}
+	return end.Sub(r.Created)
+}
+
 // Wait is the time between enqueue and the first lease. A queued run is measured to
 // now, because "waiting for a runner" is the useful number while it waits.
 func (r *Run) Wait() time.Duration {

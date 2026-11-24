@@ -460,14 +460,14 @@ func TestRunTimesShowOneClock(t *testing.T) {
 		{
 			name:    "finished",
 			run:     runs.Run{Created: created, Started: started, Finished: finished},
-			want:    []string{"took 2m"},
-			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "waited"},
+			want:    []string{"total 1h 59m"},
+			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "waited", "took"},
 		},
 		{
 			name:    "canceled while queued",
 			run:     runs.Run{Created: created, Finished: finished},
 			want:    []string{"waited"},
-			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "took"},
+			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "took", "total"},
 		},
 	}
 	for _, tc := range cases {
