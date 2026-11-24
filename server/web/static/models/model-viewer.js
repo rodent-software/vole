@@ -7,14 +7,14 @@
 // file.
 //
 // A viewer is a canvas, a pointer, a few buttons and a small orientation cube.
-// Drag turns the model over in any direction, the wheel or a pinch zooms, and
-// the buttons repeat the zoom, reset the view and toggle a wireframe, so a
-// reader who only clicks can still move around. The cube puts a named side of
-// the model toward the reader. A drag commits to the axis it starts on, so a
-// mostly horizontal drag cannot tilt the model, and two viewers in one diff
-// turn together unless the reader unlinks them. The model is centred and scaled
-// to a unit sphere, so a part exported in millimetres and one in metres frame
-// the same way.
+// A drag turns the model the way a turntable turns what stands on it: sideways
+// spins it about its own up axis, up and down tips it over the top, and the two
+// mix without ever rolling it. The wheel or a pinch zooms, and the buttons
+// repeat the zoom, reset the view and toggle a wireframe, so a reader who only
+// clicks can still move around. The cube puts a named side of the model toward
+// the reader. Two viewers in one diff turn together unless the reader unlinks
+// them. The model is centred and scaled to a unit sphere, so a part exported in
+// millimetres and one in metres frame the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
@@ -253,23 +253,28 @@ export const upgrade = (host) => {
     }
   };
 
-  // A drag turns the model, not the camera. Each move is a rotation about the
-  // screen's own right and up axes, so the surface follows the pointer and the
-  // model can be rolled over and over in any direction. A drag the height of the
-  // canvas is one full turn, the rate the orbit used.
+  // A drag turns the model, not the camera, the way a turntable turns what is
+  // standing on it: a horizontal drag spins the model about its own up (Y) axis,
+  // so the side facing the reader follows the pointer left and right, and a
+  // vertical drag tips it about the screen's horizontal axis. Spin about the
+  // model's own up rather than the scene's vertical is what keeps a drag free of
+  // roll: that axis cannot move itself, so the model's up stays in the plane the
+  // reader sees as vertical however the two axes are mixed inside one diagonal
+  // drag, and a tip can carry the model over the top and out upside down with no
+  // pole to stop at. This is the arrangement Blender calls a turntable. Spinning
+  // about the scene's vertical after a tip does roll, because then the tipped up
+  // axis sweeps sideways. A drag across the width, or up the height, of the
+  // canvas is one full turn.
   const pointers = new Set();
   let turning = null;
   let turnX = 0;
   let turnY = 0;
-  // A gesture commits to one axis once the pointer has moved this far, so the
-  // few pixels a hand spends on the other axis do not roll the model.
-  const lockPx = 5;
-  let axis = null; // 'horizontal' or 'vertical' once the drag has chosen
-  let alongX = 0; // travel since the drag began, until it has chosen
-  let alongY = 0;
   const screenRight = new Vector3();
-  const screenUp = new Vector3();
-  const screenOut = new Vector3();
+  const upAxis = new Vector3(0, 1, 0);
+  const spinAxis = new Vector3();
+  // extractBasis wants three vectors; only the right one is read.
+  const scratchUp = new Vector3();
+  const scratchOut = new Vector3();
 
   const endTurn = (event) => {
     pointers.delete(event.pointerId);
@@ -280,9 +285,6 @@ export const upgrade = (host) => {
   canvas.addEventListener('pointerdown', (event) => {
     pointers.add(event.pointerId);
     canvas.setPointerCapture(event.pointerId);
-    axis = null;
-    alongX = 0;
-    alongY = 0;
     // A second pointer is a pinch, which belongs to OrbitControls' zoom: it
     // cancels the turn instead of turning while the fingers spread.
     if (!root || event.button !== 0 || pointers.size !== 1) {
@@ -302,24 +304,15 @@ export const upgrade = (host) => {
     turnX = event.clientX;
     turnY = event.clientY;
     if (dx === 0 && dy === 0) return;
-    // A hand-drawn drag is never straight. The first few pixels decide which
-    // axis the reader is asking for and the rest of the drag stays on it, so a
-    // turn cannot roll the model a little more on every stroke.
-    let moveX = dx;
-    let moveY = dy;
-    if (!axis) {
-      alongX += dx;
-      alongY += dy;
-      if (Math.abs(alongX) < lockPx && Math.abs(alongY) < lockPx) return;
-      axis = Math.abs(alongX) >= Math.abs(alongY) ? 'horizontal' : 'vertical';
-      moveX = alongX;
-      moveY = alongY;
-    }
     camera.updateMatrixWorld();
-    camera.matrixWorld.extractBasis(screenRight, screenUp, screenOut);
-    const rate = (2 * Math.PI) / Math.max(1, canvas.clientHeight);
-    if (axis === 'horizontal') spin.rotateOnWorldAxis(screenUp, moveX * rate);
-    else spin.rotateOnWorldAxis(screenRight, moveY * rate);
+    camera.matrixWorld.extractBasis(screenRight, scratchUp, scratchOut);
+    // spinAxis is the model's own up axis in world space. It always lies in the
+    // camera's vertical plane and the camera's right is perpendicular to that
+    // plane, so the two axes below are always square to each other and neither
+    // drag can turn into the other.
+    spinAxis.copy(upAxis).applyQuaternion(spin.quaternion);
+    spin.rotateOnWorldAxis(spinAxis, dx * (2 * Math.PI) / Math.max(1, canvas.clientWidth));
+    spin.rotateOnWorldAxis(screenRight, dy * (2 * Math.PI) / Math.max(1, canvas.clientHeight));
     render();
     publish();
   });
