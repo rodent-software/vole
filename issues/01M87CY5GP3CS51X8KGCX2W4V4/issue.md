@@ -1,6 +1,6 @@
 ---
 title: "Keep a 3D model's turn on one axis, snap to named views, and link the two sides of a diff"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T18:26:22Z
 labels:

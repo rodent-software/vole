@@ -1,6 +1,6 @@
 ---
 title: "Keep a model's turn on one axis, snap to named views, and link the two sides of a diff"
-state: open
+state: merged
 author: keenan
 base: main
 head: 32eefb58a7206f46dfbc280b2d038894e4db865e
@@ -8,6 +8,10 @@ head_ref: model-viewer-rotation
 closes:
   - 01M87CY5GP3CS51X8KGCX2W4V4
 created: 2026-11-24T18:32:31Z
+merged_base: 4489805d9d86920f41469f281c91a19acb904e58
+merged_head: 32eefb58a7206f46dfbc280b2d038894e4db865e
+merged_by: keenan
+merged_at: 2026-11-24T19:35:39Z
 ---
 Closes #369.
 
