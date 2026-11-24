@@ -49,7 +49,8 @@ LICENSE = "three.LICENSE"
 # loader or a three class is a change here and in model-viewer.js.
 ENTRY = """export {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
-  Box3, Vector3, Group, Mesh, MeshStandardMaterial, SRGBColorSpace,
+  Box3, Vector3, Matrix4, Quaternion, Group, Mesh, MeshStandardMaterial,
+  SRGBColorSpace,
 } from 'three';
 export { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 export { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';

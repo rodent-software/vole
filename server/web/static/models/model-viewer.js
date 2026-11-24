@@ -6,15 +6,19 @@
 // link inside, so a reader without JavaScript or without WebGL still has the
 // file.
 //
-// A viewer is a canvas, a pointer and four controls. Drag turns the model over
-// in any direction, the wheel or a pinch zooms, and the buttons repeat the zoom,
-// reset the view and toggle a wireframe, so a reader who only clicks can still
-// move around. The model is centred and scaled to a unit sphere, so a part
-// exported in millimetres and one in metres frame the same way.
+// A viewer is a canvas, a pointer and a few buttons. Drag turns the model over
+// in any direction, the wheel or a pinch zooms, and the buttons repeat the
+// zoom, put a named side of the model toward the reader, reset the view and
+// toggle a wireframe, so a reader who only clicks can still move around. A drag
+// commits to the axis it starts on, so a mostly horizontal drag cannot tilt the
+// model, and two viewers in one diff turn together unless the reader unlinks
+// them. The model is centred and scaled to a unit sphere, so a part exported in
+// millimetres and one in metres frame the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
-  Box3, Vector3, Group, Mesh, MeshStandardMaterial, SRGBColorSpace,
+  Box3, Vector3, Matrix4, Quaternion, Group, Mesh, MeshStandardMaterial,
+  SRGBColorSpace,
   OrbitControls, STLLoader, OBJLoader, GLTFLoader, ThreeMFLoader,
 } from './three.bundle.js';
 
@@ -60,6 +64,38 @@ const button = (label, title, onClick) => {
   element.setAttribute('aria-label', title);
   element.addEventListener('click', onClick);
   return element;
+};
+
+// pressed shows a button that holds a mode. The attribute carries the same state
+// to a screen reader, so the drawn and announced states cannot drift apart.
+const pressed = (element, on) => {
+  element.classList.toggle('active', on);
+  element.setAttribute('aria-pressed', on ? 'true' : 'false');
+};
+
+// reduceMotion reports the reader's preference, so a snap can arrive at its view
+// at once instead of turning there.
+const reduceMotion = () => typeof matchMedia === 'function'
+  && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The two sides of a diff are one file before and after, drawn in one
+// .media-diff. Each is framed the same way, so an orientation means the same
+// thing in both, and a reader comparing them wants them turned together.
+// Viewers that share a container publish their turn to the rest unless the
+// reader unlinks them to look at each side on its own.
+const pairs = new WeakMap();
+
+// pairFor is the shared turn for a host's container, or null when the container
+// holds one model and there is nothing to turn with.
+const pairFor = (host) => {
+  const container = host.closest('.media-diff');
+  if (!container || container.querySelectorAll('[data-model]').length < 2) return null;
+  let pair = pairs.get(container);
+  if (!pair) {
+    pair = { linked: true, turn: null, viewers: new Set() };
+    pairs.set(container, pair);
+  }
+  return pair;
 };
 
 // disposeTree frees the geometry, materials and textures a loaded model owns.
@@ -164,6 +200,35 @@ export const upgrade = (host) => {
   // that never changes.
   controls.addEventListener('change', render);
 
+  // The turn a diff pair shares. adopt takes a sibling's turn and cancels any
+  // snap in flight, so two animations cannot fight over the same quaternion.
+  let snap = 0;
+  const adoptTurn = (turn) => {
+    if (snap) { cancelAnimationFrame(snap); snap = 0; }
+    spin.quaternion.copy(turn);
+    render();
+  };
+  const pair = pairFor(host);
+  const member = { adopt: adoptTurn };
+  if (pair) pair.viewers.add(member);
+
+  // publish hands this viewer's turn to its siblings. A pair starts linked; the
+  // Sync button turns the link off.
+  const publish = () => {
+    if (!pair || !pair.linked) return;
+    pair.turn = spin.quaternion.clone();
+    for (const other of pair.viewers) {
+      if (other !== member) other.adopt(pair.turn);
+    }
+  };
+
+  // viewButtons lets the row of views show which one the model is at. A drag off
+  // a view clears the row, so it never claims an angle the model has left.
+  const viewButtons = new Map();
+  const markView = (name) => {
+    for (const [view, element] of viewButtons) pressed(element, view === name);
+  };
+
   // A drag turns the model, not the camera. Each move is a rotation about the
   // screen's own right and up axes, so the surface follows the pointer and the
   // model can be rolled over and over in any direction. A drag the height of the
@@ -172,6 +237,12 @@ export const upgrade = (host) => {
   let turning = null;
   let turnX = 0;
   let turnY = 0;
+  // A gesture commits to one axis once the pointer has moved this far, so the
+  // few pixels a hand spends on the other axis do not roll the model.
+  const lockPx = 5;
+  let axis = null; // 'horizontal' or 'vertical' once the drag has chosen
+  let alongX = 0; // travel since the drag began, until it has chosen
+  let alongY = 0;
   const screenRight = new Vector3();
   const screenUp = new Vector3();
   const screenOut = new Vector3();
@@ -185,6 +256,9 @@ export const upgrade = (host) => {
   canvas.addEventListener('pointerdown', (event) => {
     pointers.add(event.pointerId);
     canvas.setPointerCapture(event.pointerId);
+    axis = null;
+    alongX = 0;
+    alongY = 0;
     // A second pointer is a pinch, which belongs to OrbitControls' zoom: it
     // cancels the turn instead of turning while the fingers spread.
     if (!root || event.button !== 0 || pointers.size !== 1) {
@@ -194,6 +268,7 @@ export const upgrade = (host) => {
     turning = event.pointerId;
     turnX = event.clientX;
     turnY = event.clientY;
+    markView('');
   });
 
   canvas.addEventListener('pointermove', (event) => {
@@ -203,16 +278,74 @@ export const upgrade = (host) => {
     turnX = event.clientX;
     turnY = event.clientY;
     if (dx === 0 && dy === 0) return;
+    // A hand-drawn drag is never straight. The first few pixels decide which
+    // axis the reader is asking for and the rest of the drag stays on it, so a
+    // turn cannot roll the model a little more on every stroke.
+    let moveX = dx;
+    let moveY = dy;
+    if (!axis) {
+      alongX += dx;
+      alongY += dy;
+      if (Math.abs(alongX) < lockPx && Math.abs(alongY) < lockPx) return;
+      axis = Math.abs(alongX) >= Math.abs(alongY) ? 'horizontal' : 'vertical';
+      moveX = alongX;
+      moveY = alongY;
+    }
     camera.updateMatrixWorld();
     camera.matrixWorld.extractBasis(screenRight, screenUp, screenOut);
     const rate = (2 * Math.PI) / Math.max(1, canvas.clientHeight);
-    spin.rotateOnWorldAxis(screenUp, dx * rate);
-    spin.rotateOnWorldAxis(screenRight, dy * rate);
+    if (axis === 'horizontal') spin.rotateOnWorldAxis(screenUp, moveX * rate);
+    else spin.rotateOnWorldAxis(screenRight, moveY * rate);
     render();
+    publish();
   });
 
   canvas.addEventListener('pointerup', endTurn);
   canvas.addEventListener('pointercancel', endTurn);
+
+  // A view puts a named side of the model toward the reader. The camera stays
+  // where it is and the model turns to meet it, so a view is the turn that maps
+  // the model's own axes onto the screen's: front sets +z at the reader with +y
+  // up, top puts +y there with +x to the right, right puts +x there with +y up.
+  // The targets are built from the camera's basis when asked for, so they hold
+  // whatever the zoom.
+  const viewTurn = (name) => {
+    camera.updateMatrixWorld();
+    const right = new Vector3();
+    const up = new Vector3();
+    const out = new Vector3();
+    camera.matrixWorld.extractBasis(right, up, out);
+    const basis = new Matrix4();
+    if (name === 'front') basis.makeBasis(right, up, out);
+    else if (name === 'top') basis.makeBasis(right, out, up.clone().negate());
+    else basis.makeBasis(out, up, right.clone().negate());
+    return new Quaternion().setFromRotationMatrix(basis);
+  };
+
+  // turnTo eases to a view and publishes each frame the way a drag does, so a
+  // linked pair arrives together.
+  const turnTo = (target) => {
+    if (snap) cancelAnimationFrame(snap);
+    snap = 0;
+    const from = spin.quaternion.clone();
+    if (reduceMotion() || from.angleTo(target) < 0.001) {
+      spin.quaternion.copy(target);
+      render();
+      publish();
+      return;
+    }
+    const start = performance.now();
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / 220);
+      // A smoothstep leaves and arrives at rest, so the view settles instead of
+      // stopping dead at it.
+      spin.quaternion.copy(from).slerp(target, progress * progress * (3 - 2 * progress));
+      render();
+      publish();
+      snap = progress < 1 ? requestAnimationFrame(step) : 0;
+    };
+    snap = requestAnimationFrame(step);
+  };
 
   // fitDistance is the camera distance that puts a unit sphere inside the
   // narrower of the two field-of-view angles, so a narrow pane does not crop
@@ -255,6 +388,8 @@ export const upgrade = (host) => {
   // centre rather than a corner.
   const place = () => {
     if (!root) return;
+    // A snap still in flight would overwrite the reset on its next frame.
+    if (snap) { cancelAnimationFrame(snap); snap = 0; }
     // Reset the turn and the scale before measuring: the box is measured in world
     // space, and a previous turn would measure the model at an angle. The world
     // matrix is recomputed here because the measurement below reads the parent's
@@ -313,6 +448,8 @@ export const upgrade = (host) => {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    if (snap) cancelAnimationFrame(snap);
+    if (pair) pair.viewers.delete(member);
     if (observer) observer.disconnect();
     else window.removeEventListener('resize', resize);
     host.removeEventListener('vole:dispose', dispose);
@@ -344,6 +481,8 @@ export const upgrade = (host) => {
       fail('This model is empty.');
       return;
     }
+    // The other side may already have been turned while this one loaded.
+    if (pair && pair.linked && pair.turn) adoptTurn(pair.turn);
     status.remove();
     if (fallback) fallback.remove();
 
@@ -353,14 +492,46 @@ export const upgrade = (host) => {
     // repeat the zoom for a reader who only clicks.
     const zoomOut = button('\u2212', 'Zoom out', () => zoomBy(1.25));
     const zoomIn = button('+', 'Zoom in', () => zoomBy(0.8));
-    const reset = button('Reset view', 'Reset view', place);
+    const reset = button('Reset view', 'Reset view', () => {
+      markView('');
+      place();
+      publish();
+    });
     const wireframe = button('Wireframe', 'Toggle wireframe', () => {
       const on = !wireframe.classList.contains('active');
-      wireframe.classList.toggle('active', on);
+      pressed(wireframe, on);
       setWireframe(on);
     });
     tools.append(zoomOut, zoomIn, reset, wireframe);
-    host.append(tools);
+    // A diff holds two viewers of the same file, and a reader comparing them
+    // wants one angle in both. The button turns that link off; linking again
+    // makes this viewer's angle the shared one, so neither jumps on the next
+    // drag.
+    if (pair) {
+      const sync = button('Sync', 'Turn both models together', () => {
+        pair.linked = !pair.linked;
+        pressed(sync, pair.linked);
+        publish();
+      });
+      pressed(sync, pair.linked);
+      tools.append(sync);
+    }
+
+    // The snap views sit in their own row, low and to the left, so a narrow diff
+    // pane wraps one cluster rather than two.
+    const views = document.createElement('div');
+    views.className = 'model-views';
+    for (const name of ['Front', 'Top', 'Right']) {
+      const view = name.toLowerCase();
+      const element = button(name, name + ' view', () => {
+        markView(view);
+        turnTo(viewTurn(view));
+      });
+      viewButtons.set(view, element);
+      views.append(element);
+    }
+
+    host.append(tools, views);
     resize();
   }, undefined, () => {
     fail('This model could not be loaded. Download it to open it in a 3D application.');

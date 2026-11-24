@@ -47,10 +47,14 @@ An image larger than 32 MiB is a download rather than an inline preview.
 
 The viewer runs in the browser and needs only the file. Drag to turn the model,
 which has no stop: a drag rolls it about the screen's own axes, so it can be
-turned over in any direction rather than orbiting to a pole. Scroll, pinch, or
-use the + and − buttons to zoom; use the buttons to reset the view or toggle a
-wireframe. It is loaded on demand, so a page without a model downloads none of
-it. Without JavaScript or WebGL, the file's download link stays visible.
+turned over in any direction rather than orbiting to a pole. A gesture commits
+to the axis it starts on, so a mostly horizontal drag stays horizontal. Scroll,
+pinch, or use the + and − buttons to zoom; Front, Top and Right put a known side
+toward you; the remaining buttons reset the view and toggle a wireframe. On a
+diff the before and after models turn together, and Sync turns that link off for
+a reader who wants each side at its own angle. It is loaded on demand, so a page
+without a model downloads none of it. Without JavaScript or WebGL, the file's
+download link stays visible.
 
 A Markdown document names a model the same way it names a picture: a relative
 image path whose extension is on the list above. A README can therefore show an
