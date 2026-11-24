@@ -3,7 +3,7 @@ title: "Refresh run status on focus, and show one clock per job"
 state: open
 author: keenan
 base: main
-head: aa38f6b2428795995009fbe14a0b5a82b83006c6
+head: 4489805d9d86920f41469f281c91a19acb904e58
 head_ref: live-run-status
 closes:
   - 01M87AYE6GR4WQ6Q6SYFS8WQ8C
