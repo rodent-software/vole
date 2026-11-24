@@ -109,6 +109,11 @@ jobs:
       # The race runtime needs cgo even though the code under test does not; the
       # image sets CGO_ENABLED=0 for every other step, so it is turned back on
       # here. Nothing is linked from the system but the race runtime itself.
+      #
+      # The integration tests spend their time waiting on git, ssh and the runner's
+      # subprocesses, not on CPU, so more of them at once than the runner has cores
+      # finishes sooner: on a two-core machine under -race, the server package takes
+      # 140 s at the default two in parallel and 60 s at sixteen.
       - name: test
-        run: CGO_ENABLED=1 go test -race -count=1 ./...
+        run: CGO_ENABLED=1 go test -race -count=1 -parallel 16 ./...
         timeout: 30m
