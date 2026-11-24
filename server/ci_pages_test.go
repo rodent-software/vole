@@ -209,18 +209,3 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 }
-
-// terminalRun waits for the newest run to stop moving and complains with its log if
-// it failed, so a broken deploy is diagnosed by the test output rather than by
-// rerunning it under a debugger.
-func (f *fixture) terminalRun(t *testing.T) *runs.Run {
-	t.Helper()
-	run := f.waitForRun(t, 15*time.Second, func(r *runs.Run) bool {
-		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
-	})
-	if run.Status == runs.StatusFailed {
-		_, log := f.get("/" + f.repo + "/runs/" + run.ID + "/log")
-		t.Fatalf("run %s failed (exit %d):\n%s", run.ID, run.ExitCode, log)
-	}
-	return run
-}

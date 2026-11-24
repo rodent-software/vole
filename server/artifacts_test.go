@@ -134,7 +134,7 @@ func TestWorkflowArtifactTreeIsPublished(t *testing.T) {
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 	f.runOnce(t)
 
-	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+	done := f.terminalRun(t)
 	arts, err := f.srv.Runs.Artifacts(done.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestRunArtifactsSurviveTheSweep(t *testing.T) {
 	}
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 	f.runOnce(t)
-	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+	done := f.terminalRun(t)
 	arts, err := f.srv.Runs.Artifacts(done.ID)
 	if err != nil || len(arts) == 0 {
 		t.Fatalf("no artifacts to protect: %+v %v", arts, err)
@@ -221,7 +221,7 @@ func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
 	}
 	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
 	f.runOnce(t)
-	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusSuccess })
+	done := f.terminalRun(t)
 
 	for _, path := range []string{
 		"/" + f.repo + "/runs/" + done.ID,

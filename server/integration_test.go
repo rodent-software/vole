@@ -3096,8 +3096,36 @@ func (f *fixture) waitForRun(t *testing.T, within time.Duration, match func(*run
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("no matching run after %s; saw %d run(s): %+v", within, len(last), last)
+	// A pointer for each run tells a reader nothing. The status, the attempt and
+	// whether a lease is still owed distinguish "still queued", "reported a
+	// failure" and "the runner never reported", which is the whole question when a
+	// wait times out.
+	seen := make([]string, 0, len(last))
+	for _, r := range last {
+		lease := ""
+		if !r.LeaseUntil.IsZero() {
+			lease = " leased until " + r.LeaseUntil.Format(time.RFC3339)
+		}
+		seen = append(seen, fmt.Sprintf("%s %s attempt %d%s", r.ID, r.Status, r.Attempts, lease))
+	}
+	t.Fatalf("no matching run after %s; saw %d: %s", within, len(last), strings.Join(seen, "; "))
 	return nil
+}
+
+// terminalRun waits for the newest run to stop moving and complains with its log if
+// it failed. A run that failed under a broken step is a diagnosis, not a timeout:
+// the test output names the exit code and the log, so nobody has to rerun it under
+// a debugger to learn what happened.
+func (f *fixture) terminalRun(t *testing.T) *runs.Run {
+	t.Helper()
+	run := f.waitForRun(t, 15*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusSuccess || r.Status == runs.StatusFailed
+	})
+	if run.Status == runs.StatusFailed {
+		_, log := f.get("/" + f.repo + "/runs/" + run.ID + "/log")
+		t.Fatalf("run %s failed (exit %d):\n%s", run.ID, run.ExitCode, log)
+	}
+	return run
 }
 
 func workflowFile(body string) map[string]string {
