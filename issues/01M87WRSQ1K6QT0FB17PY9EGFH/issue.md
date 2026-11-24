@@ -1,6 +1,6 @@
 ---
 title: "Use a turntable drag in the model viewer"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T23:03:03Z
 labels:
