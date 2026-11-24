@@ -1,6 +1,6 @@
 ---
 title: "Rebuilding an instance per test is most of the CI time, and the queue waits on timers"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T20:19:45Z
 labels:
