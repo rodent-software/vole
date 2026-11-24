@@ -1,6 +1,6 @@
 ---
 title: "Replace the model viewer's view buttons with an orientation cube"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T22:41:23Z
 assignees:
