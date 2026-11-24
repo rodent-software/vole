@@ -6,14 +6,15 @@
 // link inside, so a reader without JavaScript or without WebGL still has the
 // file.
 //
-// A viewer is a canvas, a pointer and a few buttons. Drag turns the model over
-// in any direction, the wheel or a pinch zooms, and the buttons repeat the
-// zoom, put a named side of the model toward the reader, reset the view and
-// toggle a wireframe, so a reader who only clicks can still move around. A drag
-// commits to the axis it starts on, so a mostly horizontal drag cannot tilt the
-// model, and two viewers in one diff turn together unless the reader unlinks
-// them. The model is centred and scaled to a unit sphere, so a part exported in
-// millimetres and one in metres frame the same way.
+// A viewer is a canvas, a pointer, a few buttons and a small orientation cube.
+// Drag turns the model over in any direction, the wheel or a pinch zooms, and
+// the buttons repeat the zoom, reset the view and toggle a wireframe, so a
+// reader who only clicks can still move around. The cube puts a named side of
+// the model toward the reader. A drag commits to the axis it starts on, so a
+// mostly horizontal drag cannot tilt the model, and two viewers in one diff
+// turn together unless the reader unlinks them. The model is centred and scaled
+// to a unit sphere, so a part exported in millimetres and one in metres frame
+// the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
@@ -23,6 +24,17 @@ import {
 } from './three.bundle.js';
 
 const FORMATS = new Set(['stl', 'obj', 'gltf', 'glb', '3mf']);
+
+// VIEW_FACES is the cube's six face names and labels. The order is the DOM
+// order; the buttons are laid out in CSS, not in this order.
+const VIEW_FACES = [
+  ['front', 'Front'],
+  ['back', 'Back'],
+  ['right', 'Right'],
+  ['left', 'Left'],
+  ['top', 'Top'],
+  ['bottom', 'Bottom'],
+];
 
 // extension is the URL's file extension, ignoring a query or fragment the raw
 // link may carry.
@@ -190,9 +202,15 @@ export const upgrade = (host) => {
   let height = 0;
   let root = null;
   let disposed = false;
+  // Assigned once the cube exists; render is also called during the initial
+  // resize, before a model has loaded.
+  let drawCube = () => {};
 
   const render = () => {
-    if (!disposed) renderer.render(scene, camera);
+    if (!disposed) {
+      renderer.render(scene, camera);
+      drawCube();
+    }
   };
 
   // OrbitControls moves the camera and fires change; it does not draw. This
@@ -206,6 +224,8 @@ export const upgrade = (host) => {
   const adoptTurn = (turn) => {
     if (snap) { cancelAnimationFrame(snap); snap = 0; }
     spin.quaternion.copy(turn);
+    // The sibling's turn is not this viewer's named view any more.
+    markView('');
     render();
   };
   const pair = pairFor(host);
@@ -222,11 +242,15 @@ export const upgrade = (host) => {
     }
   };
 
-  // viewButtons lets the row of views show which one the model is at. A drag off
-  // a view clears the row, so it never claims an angle the model has left.
+  // viewButtons lets the cube and its accessible list show which view the
+  // model is at. A drag off a view clears both, so neither claims an angle the
+  // model has left.
   const viewButtons = new Map();
   const markView = (name) => {
-    for (const [view, element] of viewButtons) pressed(element, view === name);
+    for (const [view, controls] of viewButtons) {
+      pressed(controls.accessible, view === name);
+      controls.face.classList.toggle('active', view === name);
+    }
   };
 
   // A drag turns the model, not the camera. Each move is a rotation about the
@@ -315,11 +339,20 @@ export const upgrade = (host) => {
     const up = new Vector3();
     const out = new Vector3();
     camera.matrixWorld.extractBasis(right, up, out);
-    const basis = new Matrix4();
-    if (name === 'front') basis.makeBasis(right, up, out);
-    else if (name === 'top') basis.makeBasis(right, out, up.clone().negate());
-    else basis.makeBasis(out, up, right.clone().negate());
-    return new Quaternion().setFromRotationMatrix(basis);
+    const neg = (v) => v.clone().negate();
+    let x = right;
+    let y = up;
+    let z = out;
+    switch (name) {
+      case 'back': x = neg(right); z = neg(out); break;
+      case 'right': x = out; z = neg(right); break;
+      case 'left': x = neg(out); z = right; break;
+      case 'top': y = out; z = neg(up); break;
+      case 'bottom': y = neg(out); z = up; break;
+      default: break;
+    }
+    return new Quaternion().setFromRotationMatrix(
+      new Matrix4().makeBasis(x, y, z));
   };
 
   // turnTo eases to a view and publishes each frame the way a drag does, so a
@@ -517,21 +550,65 @@ export const upgrade = (host) => {
       tools.append(sync);
     }
 
-    // The snap views sit in their own row, low and to the left, so a narrow diff
-    // pane wraps one cluster rather than two.
+    // The orientation cube is the pointer control; its faces are decorative
+    // buttons for the mouse, while the visually hidden list below it is the
+    // keyboard and screen-reader control for all six views.
+    const cube = document.createElement('div');
+    cube.className = 'model-cube';
+    cube.setAttribute('aria-hidden', 'true');
+    const stage = document.createElement('div');
+    stage.className = 'model-cube-stage';
+
     const views = document.createElement('div');
     views.className = 'model-views';
-    for (const name of ['Front', 'Top', 'Right']) {
-      const view = name.toLowerCase();
-      const element = button(name, name + ' view', () => {
+    for (const [view, label] of VIEW_FACES) {
+      const face = document.createElement('button');
+      face.type = 'button';
+      face.className = 'model-cube-face ' + view;
+      face.textContent = label;
+      face.title = label + ' view';
+      face.tabIndex = -1;
+      face.addEventListener('click', () => {
         markView(view);
         turnTo(viewTurn(view));
       });
-      viewButtons.set(view, element);
-      views.append(element);
-    }
+      stage.append(face);
 
-    host.append(tools, views);
+      const accessible = button(label, label + ' view', () => {
+        markView(view);
+        turnTo(viewTurn(view));
+      });
+      views.append(accessible);
+      viewButtons.set(view, { accessible, face });
+    }
+    cube.append(stage);
+
+    // The cube is the model's axes as the main camera sees them. three.js uses
+    // y up; CSS uses y down, so F maps between the two. V is world -> camera,
+    // S is the model's turn, and F*V*S*F is the rotation CSS should apply to
+    // the cube's local (CSS-axis) geometry.
+    const flip = new Matrix4().makeScale(1, -1, 1);
+    const view = new Matrix4();
+    const model = new Matrix4();
+    const rotation = new Matrix4();
+    const cubeRight = new Vector3();
+    const cubeUp = new Vector3();
+    const cubeOut = new Vector3();
+    drawCube = () => {
+      camera.updateMatrixWorld();
+      camera.matrixWorld.extractBasis(cubeRight, cubeUp, cubeOut);
+      view.makeBasis(cubeRight, cubeUp, cubeOut).transpose();
+      model.makeRotationFromQuaternion(spin.quaternion);
+      rotation.multiplyMatrices(flip, view)
+        .multiply(model)
+        .multiply(flip);
+      const e = rotation.elements;
+      stage.style.transform = 'matrix3d('
+        + e.map((value) => value.toFixed(6)).join(',') + ')';
+    };
+    drawCube();
+
+    host.append(tools, cube, views);
     resize();
   }, undefined, () => {
     fail('This model could not be loaded. Download it to open it in a 3D application.');
