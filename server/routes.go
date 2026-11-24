@@ -134,8 +134,10 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	w := s.Web
 
 	// Repository summary and feed, and the header's open counts. The tabs poll
-	// the counts while the page is visible.
+	// the counts while the window is focused, and the overview's recent runs
+	// poll their own rows.
 	mux.HandleFunc("GET /{name}", w.Overview)
+	mux.HandleFunc("GET /{name}/overview/runs", w.OverviewRuns)
 	mux.HandleFunc("GET /{name}/counts", w.RepoCounts)
 	mux.HandleFunc("GET /{name}/activity", w.Activity)
 	mux.HandleFunc("GET /{name}/sitemap.xml", w.RepoSitemap)
@@ -228,9 +230,11 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/channels/{channel}", w.ChannelView)
 	mux.HandleFunc("GET /{name}/channels/{channel}/{path...}", w.ChannelFile)
 
-	// CI: the run list and one run with its log and artifacts. Cancel and rerun
-	// are the only writes.
+	// CI: the run list and one run with its log and artifacts. The list answers
+	// its poll with the counts, rows, and pager alone. Cancel and rerun are the
+	// only writes.
 	mux.HandleFunc("GET /{name}/runs", w.RunsPage)
+	mux.HandleFunc("GET /{name}/runs/live", w.RunsLive)
 	mux.HandleFunc("GET /{name}/workflows/dispatch", w.WorkflowDispatchPage)
 	mux.HandleFunc("POST /{name}/workflows/dispatch", w.WorkflowDispatch)
 	mux.HandleFunc("GET /{name}/runs/{id}", w.RunPage)

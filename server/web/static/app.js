@@ -591,13 +591,23 @@ const fitTextarea = (area) => {
     });
   });
 
+  // The page's own loop follows the same rule as the polls: no requests in an
+  // unfocused window, a stale mark while it is away, and an immediate tick on
+  // the vole-refresh that a refocus dispatches. Only a response clears the mark.
+  const stale = () => card.dispatchEvent(new CustomEvent('vole-stale', { bubbles: true }));
+  const fresh = () => card.dispatchEvent(new CustomEvent('vole-fresh', { bubbles: true }));
+  const focused = () => document.hasFocus();
+
   const pane = document.querySelector('pre[data-live-step-log]');
   if (!pane) {
     // Between steps there is no range to follow yet. Reload until the next step
     // starts or the run finishes, unless the reader is reading another step.
-    setTimeout(() => {
+    const later = () => {
       if (!detached) location.reload();
-    }, 2000);
+    };
+    if (focused()) setTimeout(later, 2000);
+    else stale();
+    document.body.addEventListener('vole-refresh', later);
     return;
   }
 
@@ -610,88 +620,105 @@ const fitTextarea = (area) => {
   // poll back to the step's start and replay its opening bytes.
   let offset = Number(pane.dataset.logOffset || 0);
   let stopped = false;
+  let inflight = false;
 
   const schedule = () => {
-    if (!stopped) setTimeout(tick, 1000);
+    if (stopped) return;
+    if (!focused()) {
+      stale();
+      return;
+    }
+    setTimeout(tick, 1000);
   };
 
   const tick = async () => {
-    if (stopped) return;
-    let res;
+    if (stopped || inflight) return;
+    inflight = true;
     try {
-      res = await fetch(url + '&after=' + offset, {
-        cache: 'no-store',
-        credentials: 'same-origin',
-      });
-    } catch (_) {
+      let res;
+      try {
+        res = await fetch(url + '&after=' + offset, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+      } catch (_) {
+        schedule();
+        return;
+      }
+      if (res.status === 404) {
+        fresh();
+        schedule();
+        return;
+      }
+      if (!res.ok) {
+        schedule();
+        return;
+      }
+      fresh();
+      let buf;
+      try {
+        buf = await res.arrayBuffer();
+      } catch (_) {
+        schedule();
+        return;
+      }
+      if (buf.byteLength) {
+        const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
+        pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+        offset += buf.byteLength;
+        if (stick) pane.scrollTop = pane.scrollHeight;
+      }
+      if (res.headers.get('X-Step-Final') === '1') {
+        pane.appendChild(document.createTextNode(decoder.decode()));
+        stopped = true;
+        if (!detached) setTimeout(() => location.reload(), 800);
+        return;
+      }
       schedule();
-      return;
+    } finally {
+      inflight = false;
     }
-    if (res.status === 404) {
-      schedule();
-      return;
-    }
-    if (!res.ok) {
-      schedule();
-      return;
-    }
-    let buf;
-    try {
-      buf = await res.arrayBuffer();
-    } catch (_) {
-      schedule();
-      return;
-    }
-    if (buf.byteLength) {
-      const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
-      pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
-      offset += buf.byteLength;
-      if (stick) pane.scrollTop = pane.scrollHeight;
-    }
-    if (res.headers.get('X-Step-Final') === '1') {
-      pane.appendChild(document.createTextNode(decoder.decode()));
-      stopped = true;
-      if (!detached) setTimeout(() => location.reload(), 800);
-      return;
-    }
-    schedule();
   };
 
   tick();
+  document.body.addEventListener('vole-refresh', () => {
+    if (!stopped) tick();
+  });
 })();
 
-// Relative times and live durations. The server renders the same words, so a page
-// without scripts still reads; this keeps the values moving between the polls
-// that refresh the surrounding row. A run that is waiting or running would
-// otherwise show a frozen duration until the next page load, and asking the
-// server every second for a clock would be wasteful. The formatting matches
+// The words for a duration and for an age. The server renders the same ones, so
+// a page without scripts still reads; this keeps the values moving between the
+// polls that refresh the surrounding row. The formatting matches
 // internal/format.Duration and humanSince in server/web/ui.go.
+const duration = (ms) => {
+  if (!(ms > 0)) return '0s';
+  if (ms < 1000) return `${Math.floor(ms)}ms`;
+  let seconds = Math.round(ms / 1000);
+  const hours = Math.floor(seconds / 3600);
+  seconds -= hours * 3600;
+  const minutes = Math.floor(seconds / 60);
+  seconds -= minutes * 60;
+  if (hours > 0 && minutes === 0 && seconds === 0) return `${hours}h`;
+  if (hours > 0 && seconds === 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+  if (minutes > 0 && seconds === 0) return `${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+};
+
+const since = (unix, now) => {
+  if (!unix) return '';
+  const age = now - unix * 1000;
+  if (age < 60000) return 'just now';
+  if (age < 3600000) return `${Math.floor(age / 60000)}m ago`;
+  if (age < 86400000) return `${Math.floor(age / 3600000)}h ago`;
+  return `${Math.floor(age / 86400000)}d ago`;
+};
+
+// Relative times and live durations. A run that is waiting or running would
+// otherwise show a frozen duration until the next page load, and asking the
+// server every second for a clock would be wasteful.
 (() => {
-  const duration = (ms) => {
-    if (!(ms > 0)) return '0s';
-    if (ms < 1000) return `${Math.floor(ms)}ms`;
-    let seconds = Math.round(ms / 1000);
-    const hours = Math.floor(seconds / 3600);
-    seconds -= hours * 3600;
-    const minutes = Math.floor(seconds / 60);
-    seconds -= minutes * 60;
-    if (hours > 0 && minutes === 0 && seconds === 0) return `${hours}h`;
-    if (hours > 0 && seconds === 0) return `${hours}h ${minutes}m`;
-    if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
-    if (minutes > 0 && seconds === 0) return `${minutes}m`;
-    if (minutes > 0) return `${minutes}m ${seconds}s`;
-    return `${seconds}s`;
-  };
-
-  const since = (unix, now) => {
-    if (!unix) return '';
-    const age = now - unix * 1000;
-    if (age < 60000) return 'just now';
-    if (age < 3600000) return `${Math.floor(age / 60000)}m ago`;
-    if (age < 86400000) return `${Math.floor(age / 3600000)}h ago`;
-    return `${Math.floor(age / 86400000)}d ago`;
-  };
-
   const set = (element, value) => {
     if (element.textContent !== value) element.textContent = value;
   };
@@ -835,20 +862,90 @@ const fitTextarea = (area) => {
   });
 })();
 
+// Live regions. A page in an unfocused window is not being watched, so its polls
+// stop asking the server for an answer nobody reads. The last answer stays on
+// screen with how old it is, because a duration that keeps counting beside a
+// status that stopped moving is a lie. Returning to the window refreshes at once
+// instead of waiting out the interval: htmx polls listen for vole-refresh, and
+// the run page's own loop resumes on the same event. Only queued and running
+// rows are marked; a finished run cannot change its word.
+//
 // HTMX compiles an hx-trigger filter with Function(), which the CSP forbids
-// (script-src 'self'). The polling elements therefore say a plain "every Ns" and
-// this guard skips a tick while the tab is hidden, which is the one thing their
-// old [document.visibilityState === 'visible'] filters did. A later filter would
-// be the CSP error again, so pages keep their triggers filter-free.
+// (script-src 'self'), so the skip is here, on htmx:beforeRequest, and not in the
+// trigger. An hx-trigger that grows a filter is the CSP error again.
 (() => {
-  const polls = (elt) => {
-    const trigger = elt && elt.getAttribute && elt.getAttribute('hx-trigger');
-    return trigger != null && /(^|,)\s*every\s/.test(trigger);
+  const note = document.querySelector('[data-live-note]');
+  const regions = new Set();
+  // The markup was rendered just now, so the page's own time is the age of
+  // everything on it until a poll replaces part of it.
+  const pageTime = Date.now();
+
+  const regionOf = (element) => (element && element.closest ? element.closest('[data-live]') : null);
+
+  const sync = () => {
+    if (!note) return;
+    if (!regions.size) {
+      note.hidden = true;
+      document.body.classList.remove('is-stale');
+      return;
+    }
+    let oldest = Infinity;
+    regions.forEach((region) => {
+      oldest = Math.min(oldest, Number(region.dataset.refreshedAt) || pageTime);
+    });
+    document.body.classList.add('is-stale');
+    note.hidden = false;
+    note.textContent = `updates paused · last checked ${since(oldest / 1000, Date.now())}`;
   };
-  document.body.addEventListener('htmx:beforeRequest', (event) => {
-    if (document.visibilityState === 'visible') return;
-    if (polls(event.detail.elt)) event.preventDefault();
+
+  const mark = (region) => {
+    if (!region || region.classList.contains('is-stale')) return;
+    if (!region.dataset.refreshedAt) region.dataset.refreshedAt = String(pageTime);
+    region.classList.add('is-stale');
+    regions.add(region);
+    sync();
+  };
+
+  const fresh = (region) => {
+    if (!region) return;
+    region.dataset.refreshedAt = String(Date.now());
+    if (!region.classList.contains('is-stale')) return;
+    region.classList.remove('is-stale');
+    regions.delete(region);
+    sync();
+  };
+
+  document.querySelectorAll('[data-live]').forEach((region) => {
+    region.dataset.refreshedAt = String(pageTime);
   });
+  document.addEventListener('vole-stale', (event) => mark(regionOf(event.target)));
+  document.addEventListener('vole-fresh', (event) => fresh(regionOf(event.target)));
+
+  // A poll that comes due while the window is unfocused is skipped, and that is
+  // the moment its answer stops being current.
+  document.body.addEventListener('htmx:beforeRequest', (event) => {
+    if (document.hasFocus()) return;
+    const element = event.detail.elt;
+    const trigger = element && element.getAttribute ? element.getAttribute('hx-trigger') : '';
+    if (!trigger || !/(^|,)\s*every\s/.test(trigger)) return;
+    event.preventDefault();
+    mark(regionOf(element));
+  });
+  document.body.addEventListener('htmx:afterRequest', (event) => {
+    if (event.detail.successful) fresh(regionOf(event.detail.elt));
+  });
+
+  const refresh = () => {
+    if (document.hasFocus()) document.body.dispatchEvent(new CustomEvent('vole-refresh'));
+  };
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refresh();
+  });
+
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && regions.size) sync();
+  }, 1000);
 })();
 
 // The repository tabs poll their open counts, and a number changing while the

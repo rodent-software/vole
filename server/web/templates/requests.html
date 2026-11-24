@@ -104,11 +104,13 @@
 
 {{/* The aside is the page's live coordinator. The poll never replaces this element:
      it returns out-of-band updates for the data-only regions, so a search, a
-     target picker, or an open composer is not thrown away. */}}
+     target picker, or an open composer is not thrown away. It also answers a
+     vole-refresh when the window regains focus, so a check that finished while
+     the page was away is current before the reader has to ask. */}}
 {{define "request_aside"}}
-<div id="request-aside"
+<div id="request-aside" data-live
      hx-get="/{{.Name}}/changes/{{.Request.ID}}/live"
-     hx-trigger="every 20s"
+     hx-trigger="every 20s, vole-refresh from:body"
      hx-sync="this:replace"
      hx-swap="none">
   {{template "request_sidebar" .}}

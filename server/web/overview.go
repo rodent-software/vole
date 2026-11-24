@@ -117,10 +117,7 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 	commits, languages, tags := w.overviewSummaries(memo, m, commit)
 	contributors := w.overviewContributors(memo, m)
 
-	var recentRuns []*runs.Run
-	if w.Runs != nil {
-		recentRuns, _ = w.Runs.Recent(m.Name, 5)
-	}
+	recentRuns, _ := w.overviewRecentRuns(m)
 
 	recentIssues, recentRequests := w.overviewRecent(memo, m)
 
@@ -155,6 +152,43 @@ func (w *Web) Overview(rw http.ResponseWriter, r *http.Request) {
 		Tags:           tags,
 		Contributors:   contributors,
 	}, 0)
+}
+
+// overviewRunCount is how many jobs the overview's sidebar shows. The poll and
+// the first render read the same number, so a refresh cannot change the shape of
+// the section under the reader.
+const overviewRunCount = 5
+
+// overviewRecentRuns is the overview's short list of jobs, newest first.
+func (w *Web) overviewRecentRuns(m *repo.Meta) ([]*runs.Run, error) {
+	if w.Runs == nil {
+		return nil, nil
+	}
+	return w.Runs.Recent(m.Name, overviewRunCount)
+}
+
+// OverviewRuns answers the overview's poll: the recent run rows alone, so a job
+// that starts or finishes arrives without re-rendering the README, the commit
+// list, or the rest of the sidebar.
+func (w *Web) OverviewRuns(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	recent, err := w.overviewRecentRuns(m)
+	if err != nil {
+		w.Logger("overview runs %s: %v", m.Name, err)
+		w.serverError(rw, r, "cannot read the queue: "+err.Error())
+		return
+	}
+	w.render(rw, "overview_runs", struct {
+		Name string
+		Runs []*runs.Run
+	}{Name: m.Name, Runs: recent}, 0)
 }
 
 // overviewSummaries returns the parts of the overview that describe the default

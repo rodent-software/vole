@@ -138,11 +138,11 @@
   </div>
   {{/* One poll for the header's counts. The response is out-of-band updates to
        the two badges, so the tabs are not re-rendered and the page keeps its
-       state. It pauses while the tab is hidden, so a forgotten page does not
-       keep asking. */}}
+       state. It pauses while the window is unfocused, so a forgotten page does
+       not keep asking, and answers a vole-refresh when it comes back. */}}
   <nav class="tabs" aria-label="Repository"
        hx-get="/{{.Name}}/counts"
-       hx-trigger="every 30s"
+       hx-trigger="every 30s, vole-refresh from:body"
        hx-sync="this:replace"
        hx-swap="none">
     <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
@@ -155,6 +155,10 @@
     <a href="/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
     {{if .CanAdmin}}<a href="/{{.Name}}/settings"{{if eq .Tab "settings"}} class="active" aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Settings</a>{{end}}
   </nav>
+  {{/* A page whose window is not focused is not being refreshed; app.js fills
+       this in with how old its last answer is. It is absolutely placed so
+       gaining and losing focus does not move the page under the reader. */}}
+  <p class="live-note" data-live-note hidden></p>
 </div>
 {{end}}
 

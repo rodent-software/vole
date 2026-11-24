@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/repo"
 )
 
 // RunLog serves GET /<name>/runs/<id>/log.
@@ -460,12 +461,16 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Logs          []runs.LogRef
 		HasLog        bool
 		Live          bool
-		LogAttempt    int
-		Attestation   *runs.Attestation
-		Signer        string
-		CountsWhy     string
-		CanCancel     bool
-		CanRerun      bool
+		// Refresh keeps a queued or running page current: queued because that
+		// is how it learns it started, running because that is how it learns it
+		// finished. A finished run has nothing left to learn.
+		Refresh     bool
+		LogAttempt  int
+		Attestation *runs.Attestation
+		Signer      string
+		CountsWhy   string
+		CanCancel   bool
+		CanRerun    bool
 	}{
 		Page:          w.page(r, m.Name+" · run "+run.JobTitle()),
 		Name:          m.Name,
@@ -479,6 +484,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Logs:          logs,
 		HasLog:        len(logs) > 0 || run.Status == runs.StatusRunning,
 		Live:          run.Status == runs.StatusRunning,
+		Refresh:       run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
 		LogAttempt:    logAttempt,
 		Attestation:   att,
 		Signer:        signer,
@@ -538,23 +544,31 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 	http.ServeContent(rw, r, releaseSafe(path.Base(name)), time.Time{}, f)
 }
 
-// RunsPage lists a repository's jobs, newest first and paged. It is the history a
-// run page cannot give you: the queue row is the only place a build that never
-// produced a record is visible, so the list includes queued and running work too.
-func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
-	m, ok := w.open(rw, r)
-	if !ok {
-		return
-	}
-	if w.Runs == nil {
-		w.notFound(rw, r)
-		return
-	}
+// runsListView is the runs tab and the fragment its poll swaps back in. The
+// counts, the rows, and the pager move together: a run that starts or finishes
+// changes all three, and leaving one behind is a page that disagrees with
+// itself. LiveURL is where the poll asks for the next copy.
+type runsListView struct {
+	Page
+	Name     string
+	Runs     []*runs.Run
+	State    string
+	Success  int
+	Failed   int
+	Error    int
+	Running  int
+	Queued   int
+	Canceled int
+	Total    int
+	Pager    pager
+	LiveURL  string
+}
+
+// runsList reads the queue once for the page and for the poll that refreshes it.
+func (w *Web) runsList(m *repo.Meta, r *http.Request) (runsListView, error) {
 	counts, err := w.Runs.StatusCounts(m.Name)
 	if err != nil {
-		w.Logger("runs page %s: %v", m.Name, err)
-		w.serverError(rw, r, "cannot read the queue: "+err.Error())
-		return
+		return runsListView{}, err
 	}
 	total := 0
 	for _, n := range counts {
@@ -573,30 +587,76 @@ func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
 	from, to := pg.rows()
 	shown, err := w.Runs.RecentPage(m.Name, state, to-from, from)
 	if err != nil {
-		w.Logger("runs page %s: %v", m.Name, err)
-		w.serverError(rw, r, "cannot read the queue: "+err.Error())
-		return
+		return runsListView{}, err
 	}
-	w.render(rw, "runs", struct {
-		Page
-		Name     string
-		Runs     []*runs.Run
-		State    string
-		Success  int
-		Failed   int
-		Error    int
-		Running  int
-		Queued   int
-		Canceled int
-		Total    int
-		Pager    pager
-	}{
+	return runsListView{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
 		Success: counts[runs.StatusSuccess], Failed: counts[runs.StatusFailed],
 		Error:   counts[runs.StatusError],
 		Running: counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
 		Canceled: counts[runs.StatusCanceled], Total: total, Pager: pg,
-	}, 0)
+		LiveURL: runLiveURL(m.Name, state, page),
+	}, nil
+}
+
+// RunsPage lists a repository's jobs, newest first and paged. It is the history a
+// run page cannot give you: the queue row is the only place a build that never
+// produced a record is visible, so the list includes queued and running work too.
+func (w *Web) RunsPage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	view, err := w.runsList(m, r)
+	if err != nil {
+		w.Logger("runs page %s: %v", m.Name, err)
+		w.serverError(rw, r, "cannot read the queue: "+err.Error())
+		return
+	}
+	w.render(rw, "runs", view, 0)
+}
+
+// RunsLive answers the runs tab's poll with the counts, rows, and pager alone.
+// The page swaps that fragment into the element it already has, so the heading,
+// the reader's place, and the stale note stay where they are.
+func (w *Web) RunsLive(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	view, err := w.runsList(m, r)
+	if err != nil {
+		w.Logger("runs live %s: %v", m.Name, err)
+		w.serverError(rw, r, "cannot read the queue: "+err.Error())
+		return
+	}
+	w.render(rw, "runs_list", view, 0)
+}
+
+// runLiveURL is the poll's URL for the same slice of the list the reader is on.
+// It keeps the status filter and the page without becoming a second set of
+// paging links: the pager still navigates to /runs.
+func runLiveURL(name, state string, page int) string {
+	u := "/" + name + "/runs/live"
+	v := url.Values{}
+	if state != "" {
+		v.Set("state", state)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	if q := v.Encode(); q != "" {
+		return u + "?" + q
+	}
+	return u
 }
 
 // runListURL keeps the status filter on every page link, so paging never widens

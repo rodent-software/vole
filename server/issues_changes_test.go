@@ -557,7 +557,7 @@ func TestChangeLinksIssuesFromTheIssuesSection(t *testing.T) {
 		`id="request-issues"`, "First linked issue", `value="` + first + `"`,
 		`value="remove"`, `request-unlink`, `class="request-issue-search"`,
 		`hx-get="/` + f.repo + `/changes/` + id + `/live"`,
-		`hx-trigger="every 20s"`, `hx-swap="none"`,
+		`hx-trigger="every 20s, vole-refresh from:body"`, `hx-swap="none"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the request page is missing %q:\n%s", want, page)
@@ -1393,7 +1393,7 @@ func TestRepoTabCountsPollOutOfBand(t *testing.T) {
 		`id="repo-issue-count"`,
 		`id="repo-request-count"`,
 		`hx-get="/` + f.repo + `/counts"`,
-		`hx-trigger="every 30s"`,
+		`hx-trigger="every 30s, vole-refresh from:body"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the repository header does not show %q:\n%s", want, page)

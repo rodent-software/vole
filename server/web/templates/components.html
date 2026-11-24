@@ -163,24 +163,24 @@
 </div>
 {{end}}
 
-{{/* The timing line under a job on the overview or a change's checks. Each time
-     carries its label: a bare duration beside a bare age reads as two unexplained
-     numbers. A queued or running duration keeps counting in app.js, so the row
-     stays current without asking the server for a new page every second. */}}
+{{/* The timing line under a job on the overview, the runs tab, or a change's
+     checks. A job has one clock, and which one it is follows the phase: a queued
+     job shows its queue wait, a running job its run time, and a finished job the
+     total it took. The label is what makes a bare number readable, and a waiting
+     or running value keeps counting in app.js, so the row stays current without
+     asking the server for a clock every second. The run page keeps the separate
+     duration and queue-wait cards: that is the page for both numbers. */}}
 {{define "run_times"}}
   {{if .Started.IsZero}}
     {{if .Finished.IsZero}}
     <span class="side-time">waiting <span data-clock-from="{{.Created.Unix}}">{{duration .Wait}}</span></span>
     {{else}}
     <span class="side-time">waited {{duration .Wait}}</span>
-    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
     {{end}}
   {{else if .Finished.IsZero}}
     <span class="side-time">running <span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span></span>
-    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
   {{else}}
     <span class="side-time">took {{duration .Duration}}</span>
-    <span class="side-time">queued <span data-since="{{.Created.Unix}}">{{since .Created.Unix}}</span></span>
   {{end}}
 {{end}}
 

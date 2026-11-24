@@ -192,3 +192,75 @@ func TestStoppingARunningRunFromTheBrowser(t *testing.T) {
 		t.Fatalf("page after the stop = %d:\n%s", resp.StatusCode, body)
 	}
 }
+
+// Run status is live, not a snapshot: the overview's recent runs and the runs tab
+// are regions their own polls replace in place, and a refocus asks for the same
+// rows immediately. The runs tab shows one clock per job, so a queued job's wait
+// is not drawn beside a run time that does not exist yet.
+func TestRunListsRefreshInPlace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	now := time.Now().UTC()
+	queued := runs.Run{
+		ID: "01M5R8XR12EZ5WYJDM0F1928D1", Repo: f.repo, Ref: "refs/heads/main",
+		Branch: "main", SHA: strings.Repeat("a", 40), Workflow: ".vole/workflows/ci.yaml",
+		WorkflowSHA: "bbbb", Job: "test", Status: runs.StatusQueued, Created: now,
+		Network: "bridge",
+		Steps:   []runs.Step{{Name: "build", Run: "go build ./...", Timeout: "1m0s"}},
+	}
+	if _, err := f.srv.Runs.Enqueue(queued, []string{"linux"}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, overview := f.get("/" + f.repo)
+	for _, want := range []string{
+		`id="overview-runs"`, `data-live`, `hx-get="/` + f.repo + `/overview/runs"`,
+		`hx-trigger="every 30s, vole-refresh from:body"`, `id="overview-runs-body"`,
+	} {
+		if !strings.Contains(overview, want) {
+			t.Fatalf("the overview's recent runs are not a live region (%q missing):\n%s", want, overview)
+		}
+	}
+	resp, fragment := f.htmxGet(t, "/"+f.repo+"/overview/runs", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(fragment, "<!doctype html>") {
+		t.Fatalf("overview runs fragment = %d:\n%s", resp.StatusCode, fragment)
+	}
+	for _, want := range []string{`class="status queued"`, "waiting", "data-clock-from"} {
+		if !strings.Contains(fragment, want) {
+			t.Fatalf("the overview poll does not answer with the live rows (%q missing):\n%s", want, fragment)
+		}
+	}
+
+	_, runsPage := f.get("/" + f.repo + "/runs")
+	for _, want := range []string{
+		`id="runs-live"`, `data-live`, `hx-get="/` + f.repo + `/runs/live"`,
+		`hx-trigger="every 30s, vole-refresh from:body"`, `id="runs-list"`, `<th>Time</th>`,
+	} {
+		if !strings.Contains(runsPage, want) {
+			t.Fatalf("the runs tab is not a live region (%q missing):\n%s", want, runsPage)
+		}
+	}
+	if strings.Contains(runsPage, "<th>Duration</th>") || strings.Contains(runsPage, "<th>Queued</th>") {
+		t.Fatalf("the runs tab still shows a queue time and a run time side by side:\n%s", runsPage)
+	}
+
+	resp, list := f.htmxGet(t, "/"+f.repo+"/runs/live", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(list, "<!doctype html>") {
+		t.Fatalf("runs live fragment = %d:\n%s", resp.StatusCode, list)
+	}
+	for _, want := range []string{`class="chips"`, `class="status queued"`, "waiting"} {
+		if !strings.Contains(list, want) {
+			t.Fatalf("the runs poll does not answer with the list (%q missing):\n%s", want, list)
+		}
+	}
+
+	// The filter travels with the poll: a reader on the running tab is not
+	// handed the queued job when a tick comes in.
+	resp, filtered := f.htmxGet(t, "/"+f.repo+"/runs/live?state=running", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(filtered, `class="status queued"`) ||
+		!strings.Contains(filtered, "No running runs.") {
+		t.Fatalf("the filtered runs poll = %d:\n%s", resp.StatusCode, filtered)
+	}
+}

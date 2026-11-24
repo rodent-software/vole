@@ -36,6 +36,7 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 		"Pager": newPager(148, listPageSize, 2, func(n int) string {
 			return fmt.Sprintf("/demo/runs?page=%d", n)
 		}),
+		"LiveURL": "/demo/runs/live?page=2",
 	}
 
 	var out strings.Builder
@@ -78,6 +79,19 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	}
 	if !strings.Contains(body, "Showing 26–50 of 148") || !strings.Contains(body, "page 2 of 6") {
 		t.Fatalf("the runs list did not render its pager:\n%s", body)
+	}
+	// The list is a live region: the poll refreshes the rows and the counts in
+	// place, and the status and its one clock are the shared run row.
+	for _, want := range []string{
+		`id="runs-live"`, `data-live`, `hx-get="/demo/runs/live?page=2"`,
+		`hx-trigger="every 30s, vole-refresh from:body"`, `id="runs-list"`, `<th>Time</th>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the runs list is not a live region (%q missing):\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "<th>Duration</th>") || strings.Contains(body, "<th>Queued</th>") {
+		t.Fatalf("the runs list still draws two clocks for one job:\n%s", body)
 	}
 }
 
@@ -173,6 +187,7 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 			"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
 			"Steps": []runStepView{}, "Logs": []runs.LogRef{{Attempt: 1, Size: 1}},
 			"LogAttempt": 1, "HasLog": true, "Live": run.Status == runs.StatusRunning,
+			"Refresh": run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
 		}
 		var out strings.Builder
 		if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -208,8 +223,11 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		if strings.Contains(body, fmt.Sprintf(`data-clock-from="%d"`, created.Unix())) {
 			t.Fatalf("the finished queue wait is still drawn as live:\n%s", body)
 		}
-		if !strings.Contains(body, "running now") {
-			t.Fatalf("the running run page does not say it is running:\n%s", body)
+		if !strings.Contains(body, `running<span class="live-only"> now</span>`) {
+			t.Fatalf("the running run page does not say it is running now while it is live:\n%s", body)
+		}
+		if !strings.Contains(body, "data-live-run") {
+			t.Fatalf("the running run page does not keep itself current:\n%s", body)
 		}
 	})
 
@@ -221,6 +239,9 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		})
 		if strings.Contains(body, "data-clock-from") {
 			t.Fatalf("a finished run still carries a live clock:\n%s", body)
+		}
+		if strings.Contains(body, "data-live-run") {
+			t.Fatalf("a finished run page still polls for a status that cannot change:\n%s", body)
 		}
 		if !strings.Contains(body, fmt.Sprintf(`data-since="%d"`, finished.Unix())) {
 			t.Fatalf("the finished age does not carry a live marker:\n%s", body)
@@ -352,6 +373,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
 		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
 		"Logs": []runs.LogRef{}, "LogAttempt": 1, "HasLog": true, "Live": true,
+		"Refresh": true,
 	}
 	var out strings.Builder
 	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -407,7 +429,10 @@ func TestRunStepsKeepsTheLiveStepOffset(t *testing.T) {
 	}
 }
 
-func TestRunTimesLabelEachTime(t *testing.T) {
+// The timing line under a job is one clock, not two. Which number it is follows
+// the phase: a queued job's wait, a running job's run time, and a finished job's
+// total. Only a waiting or running value carries the live clock app.js advances.
+func TestRunTimesShowOneClock(t *testing.T) {
 	w := newTestWeb(t)
 	now := time.Now().UTC()
 	created := now.Add(-2 * time.Hour)
@@ -424,24 +449,25 @@ func TestRunTimesLabelEachTime(t *testing.T) {
 			name:    "queued",
 			run:     runs.Run{Created: now.Add(-5 * time.Minute)},
 			want:    []string{"waiting", fmt.Sprintf(`data-clock-from="%d"`, now.Add(-5*time.Minute).Unix())},
-			notWant: []string{"data-since"},
+			notWant: []string{"data-since", "running", "took", "waited"},
 		},
 		{
-			name: "running",
-			run:  runs.Run{Created: created, Started: started},
-			want: []string{"running", "queued", fmt.Sprintf(`data-clock-from="%d"`, started.Unix()), fmt.Sprintf(`data-since="%d"`, created.Unix())},
+			name:    "running",
+			run:     runs.Run{Created: created, Started: started},
+			want:    []string{"running", fmt.Sprintf(`data-clock-from="%d"`, started.Unix())},
+			notWant: []string{"data-since", "waiting", "took", "waited"},
 		},
 		{
 			name:    "finished",
 			run:     runs.Run{Created: created, Started: started, Finished: finished},
-			want:    []string{"took", "queued", fmt.Sprintf(`data-since="%d"`, created.Unix())},
-			notWant: []string{"data-clock-from"},
+			want:    []string{"took 2m"},
+			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "waited"},
 		},
 		{
 			name:    "canceled while queued",
 			run:     runs.Run{Created: created, Finished: finished},
-			want:    []string{"waited", "queued", fmt.Sprintf(`data-since="%d"`, created.Unix())},
-			notWant: []string{"data-clock-from"},
+			want:    []string{"waited"},
+			notWant: []string{"data-clock-from", "data-since", "waiting", "running", "took"},
 		},
 	}
 	for _, tc := range cases {
@@ -451,6 +477,9 @@ func TestRunTimesLabelEachTime(t *testing.T) {
 				t.Fatalf("run_times template: %v", err)
 			}
 			body := out.String()
+			if got := strings.Count(body, `class="side-time"`); got != 1 {
+				t.Errorf("the timing line shows %d clocks, want 1:\n%s", got, body)
+			}
 			for _, want := range tc.want {
 				if !strings.Contains(body, want) {
 					t.Errorf("the timing line does not contain %q:\n%s", want, body)

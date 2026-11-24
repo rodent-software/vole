@@ -9,6 +9,22 @@
   </div>
 </div>
 
+{{/* The status chips and the table move together: a run that starts or finishes
+     changes both the row and the counts. The poll replaces the inner list and
+     leaves this element, so the stale note and the poll itself survive. */}}
+<div id="runs-live" data-live
+     hx-get="{{.LiveURL}}"
+     hx-trigger="every 30s, vole-refresh from:body"
+     hx-target="#runs-list" hx-swap="innerHTML" hx-sync="this:replace">
+<div id="runs-list">{{template "runs_list" .}}</div>
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{/* The part the poll answers with, and the whole of the page's run content. The
+     status word and the one clock are the same component the overview and a
+     change's checks use, so a row reads the same wherever it appears. */}}
+{{define "runs_list"}}
 <div class="chips">
   <a class="chip{{if eq .State ""}} active{{end}}" href="/{{.Name}}/runs">All <span class="chip-count">{{.Total}}</span></a>
   <a class="chip{{if eq .State "queued"}} active{{end}}" href="/{{.Name}}/runs?state=queued">Queued <span class="chip-count">{{.Queued}}</span></a>
@@ -23,7 +39,7 @@
 <div class="panel">
 <table>
   <thead>
-    <tr><th>Status</th><th>Job</th><th>Triggered by</th><th>Commit</th><th>Attempt</th><th>Duration</th><th>Queued</th><th></th></tr>
+    <tr><th>Status</th><th>Job</th><th>Triggered by</th><th>Commit</th><th>Attempt</th><th>Time</th><th></th></tr>
   </thead>
   <tbody>
   {{range .Runs}}
@@ -33,8 +49,7 @@
     <td class="muted">{{.TriggerTitle}}</td>
     <td class="sha">{{short .SHA}}</td>
     <td class="muted">{{.Attempts}}</td>
-    <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
-    <td class="muted nowrap" title="queued {{since .Created.Unix}}">{{duration .Wait}}</td>
+    <td class="nowrap">{{template "run_times" .}}</td>
     <td>{{if .HasLog}}<a href="/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
   </tr>
   {{end}}
@@ -47,5 +62,4 @@
 {{else}}
 <div class="empty-state"><p>No runs yet. Add a workflow under <code>.vole/workflows/</code> and push a branch.</p></div>
 {{end}}
-{{template "footer" .}}
 {{end}}

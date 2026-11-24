@@ -79,23 +79,16 @@ git push -u origin {{.Ref}}</pre>
       {{end}}
     </section>
 
-    <section>
+    {{/* The recent runs are the page's only live region. A queued or running
+         job is the one thing on the overview that changes on its own, and the
+         poll refreshes the rows in place so the README and the rest of the
+         sidebar stay put. */}}
+    <section id="overview-runs" data-live
+             hx-get="/{{.Name}}/overview/runs"
+             hx-trigger="every 30s, vole-refresh from:body"
+             hx-target="#overview-runs-body" hx-swap="innerHTML" hx-sync="this:replace">
       <h2 class="with-more"><span>{{icon "play"}}Recent runs</span> <a class="more" href="/{{.Name}}/runs">all</a></h2>
-      {{if .Runs}}
-      <div class="side-list">
-        {{range .Runs}}
-        <a class="side-run" href="/{{$.Name}}/runs/{{.ID}}">
-          <span class="side-run-top">
-            <span class="status {{.Status}}">{{.Status}}</span>
-            <span class="side-subject">{{.JobTitle}}</span>
-          </span>
-          <span class="side-meta">{{if .Tag}}<span class="side-ellipsis" title="tag {{.Tag}}">tag {{.Tag}}</span>{{else if .Branch}}<span class="side-ellipsis" title="{{.Branch}}">{{.Branch}}</span>{{end}}{{template "run_times" .}}</span>
-        </a>
-        {{end}}
-      </div>
-      {{else}}
-      <p class="muted">No runs yet.</p>
-      {{end}}
+      <div id="overview-runs-body">{{template "overview_runs" .}}</div>
     </section>
 
     <section>
@@ -148,4 +141,25 @@ git push -u origin {{.Ref}}</pre>
   </aside>
 </div>
 {{template "footer" .}}
+{{end}}
+
+{{/* The rows alone, so the poll can replace them without touching the section
+     heading or the links around it. It is also what a page without scripts
+     renders inside the section above. */}}
+{{define "overview_runs"}}
+{{if .Runs}}
+<div class="side-list">
+  {{range .Runs}}
+  <a class="side-run" href="/{{$.Name}}/runs/{{.ID}}">
+    <span class="side-run-top">
+      <span class="status {{.Status}}">{{.Status}}</span>
+      <span class="side-subject">{{.JobTitle}}</span>
+    </span>
+    <span class="side-meta">{{if .Tag}}<span class="side-ellipsis" title="tag {{.Tag}}">tag {{.Tag}}</span>{{else if .Branch}}<span class="side-ellipsis" title="{{.Branch}}">{{.Branch}}</span>{{end}}{{template "run_times" .}}</span>
+  </a>
+  {{end}}
+</div>
+{{else}}
+<p class="muted">No runs yet.</p>
+{{end}}
 {{end}}

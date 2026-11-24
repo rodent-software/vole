@@ -540,8 +540,29 @@ img { max-width: 100%; }
 /* ---------- repository header ---------- */
 
 .repohead {
+  position: relative;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
+}
+/* How old a paused page's answer is. It sits in the tab row instead of in the
+   flow so gaining and losing focus does not move the page under the reader. */
+.live-note {
+  position: absolute;
+  right: 0;
+  bottom: 12px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--fg-muted);
+  font-size: calc(11.55px * var(--font-scale));
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Below the desktop widths the tab strip can reach the right edge, so the note
+   takes its own line instead of sitting on top of a tab. */
+@media (max-width: 1040px) {
+  .live-note { position: static; margin: 0 0 8px; }
 }
 .repo-title { padding: 26px 0 12px; }
 /* The repository actions sit on the title line, at the far right of the header. */
@@ -1398,6 +1419,25 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .status.queued { color: var(--warn); }
 .status.error { color: var(--warn); }
 .status.canceled { color: var(--fg-faint); }
+
+/* A running job's dot breathes while the page is live. The word and the colour
+   carry the meaning; the movement only says the row is being refreshed. */
+.status.running::before { animation: status-pulse 2.4s ease-in-out infinite; }
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* An unfocused window is not being refreshed, and a queued or running word is
+   the only kind that can go out of date. Their dots go hollow and still; the
+   repository header says how old the answer is. A finished run never changes. */
+.is-stale .status.running::before,
+.is-stale .status.queued::before {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+.is-stale .status.running::before { animation: none; }
+.is-stale .live-only { display: none; }
 
 .chip {
   display: inline-flex;
@@ -2863,6 +2903,7 @@ textarea:focus-visible {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
   /* The ring still marks the waiting button, but it does not turn. */
   .spinner { animation: none; }
+  .status.running::before { animation: none; }
 }
 
 @media (max-width: 720px) {
