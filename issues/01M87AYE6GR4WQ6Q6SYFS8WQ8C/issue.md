@@ -1,6 +1,6 @@
 ---
 title: "Live run status stops while the window is unfocused and the timer keeps counting"
-state: open
+state: closed
 author: keenan
 created: 2026-11-24T17:51:34Z
 labels:

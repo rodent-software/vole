@@ -1,6 +1,6 @@
 ---
 title: "Refresh run status on focus, and show one clock per job"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4489805d9d86920f41469f281c91a19acb904e58
@@ -8,6 +8,10 @@ head_ref: live-run-status
 closes:
   - 01M87AYE6GR4WQ6Q6SYFS8WQ8C
 created: 2026-11-24T17:59:53Z
+merged_base: 8ca8bbe04848a350f514eb956f70951b701bcd9c
+merged_head: 4489805d9d86920f41469f281c91a19acb904e58
+merged_by: keenan
+merged_at: 2026-11-24T18:14:48Z
 ---
 The runs UI showed a duration that kept moving beside a status that had stopped
 changing. The clock is client-side arithmetic from a start timestamp; the status
