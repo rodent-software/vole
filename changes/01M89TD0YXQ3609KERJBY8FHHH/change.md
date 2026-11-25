@@ -1,6 +1,6 @@
 ---
 title: "Sync zoom between the two sides of a model diff"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7d989146a0e792a4df512cdcb13b46f8c3918fde
@@ -8,6 +8,10 @@ head_ref: model-view-zoom-sync
 closes:
   - 01M89T9XV03BVAXZ1FYZ7TRJNV
 created: 2026-11-25T17:00:09Z
+merged_base: f865b269cec588f02dc39892e053d19a463896d5
+merged_head: 7d989146a0e792a4df512cdcb13b46f8c3918fde
+merged_by: keenan
+merged_at: 2026-11-25T17:44:34Z
 ---
 A linked diff pair shared the model's turn but not the camera distance, so zooming one side with the wheel, a pinch, or the + and − buttons left the other side unchanged.
 

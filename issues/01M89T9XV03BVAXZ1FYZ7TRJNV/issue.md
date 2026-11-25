@@ -1,6 +1,6 @@
 ---
 title: "Sync zoom between the two sides of a model diff"
-state: open
+state: closed
 author: keenan
 created: 2026-11-25T16:58:28Z
 labels:
