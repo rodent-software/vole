@@ -12,9 +12,9 @@
 // mix without ever rolling it. The wheel or a pinch zooms, and the buttons
 // repeat the zoom, reset the view and toggle a wireframe, so a reader who only
 // clicks can still move around. The cube puts a named side of the model toward
-// the reader. Two viewers in one diff turn together unless the reader unlinks
-// them. The model is centred and scaled to a unit sphere, so a part exported in
-// millimetres and one in metres frame the same way.
+// the reader. Two viewers in one diff turn and zoom together unless the reader
+// unlinks them. The model is centred and scaled to a unit sphere, so a part
+// exported in millimetres and one in metres frame the same way.
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, HemisphereLight, DirectionalLight,
@@ -92,9 +92,9 @@ const reduceMotion = () => typeof matchMedia === 'function'
 
 // The two sides of a diff are one file before and after, drawn in one
 // .media-diff. Each is framed the same way, so an orientation means the same
-// thing in both, and a reader comparing them wants them turned together.
-// Viewers that share a container publish their turn to the rest unless the
-// reader unlinks them to look at each side on its own.
+// thing in both, and a reader comparing them wants them turned and zoomed
+// together. Viewers that share a container publish their view to the rest
+// unless the reader unlinks them to look at each side on its own.
 const pairs = new WeakMap();
 
 // pairFor is the shared turn for a host's container, or null when the container
@@ -104,7 +104,7 @@ const pairFor = (host) => {
   if (!container || container.querySelectorAll('[data-model]').length < 2) return null;
   let pair = pairs.get(container);
   if (!pair) {
-    pair = { linked: true, turn: null, viewers: new Set() };
+    pair = { linked: true, turn: null, distance: 0, viewers: new Set() };
     pairs.set(container, pair);
   }
   return pair;
@@ -215,8 +215,18 @@ export const upgrade = (host) => {
 
   // OrbitControls moves the camera and fires change; it does not draw. This
   // viewer renders on demand, so without this the wheel would zoom a picture
-  // that never changes.
-  controls.addEventListener('change', render);
+  // that never changes. A change is also the moment a zoom belongs to a linked
+  // sibling, so the handler below publishes it. adopting and placing mark a
+  // camera move this viewer did not ask for, which must not travel back out.
+  let adopting = false;
+  let placing = false;
+  let publishTurn = () => {};
+  let publishZoom = () => {};
+  const onViewChange = () => {
+    render();
+    if (!adopting && !placing) publishZoom();
+  };
+  controls.addEventListener('change', onViewChange);
 
   // The turn a diff pair shares. adopt takes a sibling's turn and cancels any
   // snap in flight, so two animations cannot fight over the same quaternion.
@@ -228,18 +238,45 @@ export const upgrade = (host) => {
     markView('');
     render();
   };
+  // adoptZoom copies a sibling's camera distance but keeps this viewer's own
+  // line to its target, so two panes framed at different sizes still share the
+  // zoom rather than jumping to a position that only fits one of them. The
+  // controls report the copy as a change; adopting suppresses the publish that
+  // would send it straight back.
+  const adoptZoom = (distance) => {
+    if (!(distance > 0)) return;
+    const offset = camera.position.clone().sub(controls.target);
+    if (offset.lengthSq() === 0) offset.set(1.1, 0.75, 1.4);
+    adopting = true;
+    camera.position.copy(controls.target).add(offset.setLength(distance));
+    controls.update();
+    adopting = false;
+  };
   const pair = pairFor(host);
-  const member = { adopt: adoptTurn };
+  const member = { adopt: adoptTurn, zoom: adoptZoom };
   if (pair) pair.viewers.add(member);
 
-  // publish hands this viewer's turn to its siblings. A pair starts linked; the
-  // Sync button turns the link off.
-  const publish = () => {
+  // publish hands this viewer's turn and zoom to its siblings. A pair starts
+  // linked; the Sync button turns the link off. The two halves stay separate so
+  // a drag or a view snap publishes only the turn, and the controls publish
+  // only the zoom.
+  publishTurn = () => {
     if (!pair || !pair.linked) return;
     pair.turn = spin.quaternion.clone();
     for (const other of pair.viewers) {
       if (other !== member) other.adopt(pair.turn);
     }
+  };
+  publishZoom = () => {
+    if (!pair || !pair.linked) return;
+    pair.distance = camera.position.distanceTo(controls.target);
+    for (const other of pair.viewers) {
+      if (other !== member) other.zoom(pair.distance);
+    }
+  };
+  const publish = () => {
+    publishTurn();
+    publishZoom();
   };
 
   // viewButtons lets the cube and its accessible list show which view the
@@ -314,7 +351,7 @@ export const upgrade = (host) => {
     spin.rotateOnWorldAxis(spinAxis, dx * (2 * Math.PI) / Math.max(1, canvas.clientWidth));
     spin.rotateOnWorldAxis(screenRight, dy * (2 * Math.PI) / Math.max(1, canvas.clientHeight));
     render();
-    publish();
+    publishTurn();
   });
 
   canvas.addEventListener('pointerup', endTurn);
@@ -357,7 +394,7 @@ export const upgrade = (host) => {
     if (reduceMotion() || from.angleTo(target) < 0.001) {
       spin.quaternion.copy(target);
       render();
-      publish();
+      publishTurn();
       return;
     }
     const start = performance.now();
@@ -367,7 +404,7 @@ export const upgrade = (host) => {
       // stopping dead at it.
       spin.quaternion.copy(from).slerp(target, progress * progress * (3 - 2 * progress));
       render();
-      publish();
+      publishTurn();
       snap = progress < 1 ? requestAnimationFrame(step) : 0;
     };
     snap = requestAnimationFrame(step);
@@ -389,7 +426,15 @@ export const upgrade = (host) => {
     camera.position.copy(controls.target).add(direction);
     camera.lookAt(controls.target);
     camera.updateProjectionMatrix();
-    controls.update();
+    // Framing is this viewer's own doing, not a zoom the reader asked to share.
+    // Keep it off the pair while it moves the camera; a reset publishes the
+    // result once place has finished.
+    placing = true;
+    try {
+      controls.update();
+    } finally {
+      placing = false;
+    }
     render();
   };
 
@@ -479,7 +524,7 @@ export const upgrade = (host) => {
     if (observer) observer.disconnect();
     else window.removeEventListener('resize', resize);
     host.removeEventListener('vole:dispose', dispose);
-    controls.removeEventListener('change', render);
+    controls.removeEventListener('change', onViewChange);
     controls.dispose();
     if (root) disposeTree(root);
     renderer.dispose();
@@ -507,8 +552,12 @@ export const upgrade = (host) => {
       fail('This model is empty.');
       return;
     }
-    // The other side may already have been turned while this one loaded.
-    if (pair && pair.linked && pair.turn) adoptTurn(pair.turn);
+    // The other side may already have been turned or zoomed while this one
+    // loaded.
+    if (pair && pair.linked) {
+      if (pair.turn) adoptTurn(pair.turn);
+      if (pair.distance) adoptZoom(pair.distance);
+    }
     status.remove();
     if (fallback) fallback.remove();
 
@@ -530,11 +579,11 @@ export const upgrade = (host) => {
     });
     tools.append(zoomOut, zoomIn, reset, wireframe);
     // A diff holds two viewers of the same file, and a reader comparing them
-    // wants one angle in both. The button turns that link off; linking again
-    // makes this viewer's angle the shared one, so neither jumps on the next
-    // drag.
+    // wants one angle and one zoom in both. The button turns that link off;
+    // linking again makes this viewer's view the shared one, so neither jumps
+    // on the next drag.
     if (pair) {
-      const sync = button('Sync', 'Turn both models together', () => {
+      const sync = button('Sync', 'Turn and zoom both models together', () => {
         pair.linked = !pair.linked;
         pressed(sync, pair.linked);
         publish();
