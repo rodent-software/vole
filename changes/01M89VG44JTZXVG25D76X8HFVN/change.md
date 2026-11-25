@@ -2,7 +2,7 @@
 title: "Give the model diff preview more height"
 state: open
 author: keenan
-base: model-view-zoom-sync
+base: main
 head: 6c6949205afafd6c57a17b91f734d7085dbe9968
 head_ref: model-view-diff-height
 closes:
