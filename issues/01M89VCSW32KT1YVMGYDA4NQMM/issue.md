@@ -1,6 +1,6 @@
 ---
 title: "The model diff preview is too short"
-state: open
+state: closed
 author: keenan
 created: 2026-11-25T17:17:30Z
 labels:
