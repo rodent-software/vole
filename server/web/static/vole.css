@@ -1374,8 +1374,9 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   pointer-events: auto;
   z-index: 3;
 }
-/* A diff pane is narrower and there may be two of them, so the box is shorter. */
-.media-diff .model-viewer { height: 320px; min-height: 220px; margin: 0; }
+/* A diff pane is narrower and there may be two of them, so the box follows
+   the viewport but stays a little shorter than a full-width preview. */
+.media-diff .model-viewer { height: min(60vh, 520px); min-height: 320px; margin: 0; }
 
 .media-diff .model-cube { width: 96px; height: 96px; perspective: 520px; }
 .media-diff .model-cube-stage {
