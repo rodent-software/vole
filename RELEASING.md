@@ -232,3 +232,23 @@ and unit errors before a tag is pushed.
 See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
 the packages install, and [Install](docs/install.md#add-the-repository-by-hand)
 for the client commands.
+
+## macOS sign-off
+
+CI runs every job in a Linux container, so a release has never executed the test
+suite on macOS. The macOS binaries (`vole-darwin-amd64` and `vole-darwin-arm64`)
+are compiled by the release but not exercised by it, so a platform mistake in a
+server path, a socket, or a client check would ship to users undetected.
+
+Before a release that carries a macOS binary is published, run the macOS check on
+a Mac:
+
+```sh
+scripts/check-macos.sh
+```
+
+It runs the unit suite and an end-to-end pass over the features a Mac user first
+touches: init, account and repository creation, clone and push over the built-in
+SSH listener, an issue, a change request, a release attach, a pages site, and
+`db check`/`db backup`. Do not publish a macOS artifact that has not passed this
+check. See [Development](DEVELOPMENT.md) for the individual commands it runs.

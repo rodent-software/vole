@@ -261,7 +261,7 @@ jobs:
     image: alpine:3.22
     secrets: [DEPLOY_TOKEN, NOT_SET]
     steps:
-      - run: printf 'length=%s newlines=%s missing=%s\n' "${#DEPLOY_TOKEN}" "$(printf %s "$DEPLOY_TOKEN" | wc -l)" "${NOT_SET-unset}"
+      - run: printf 'length=%s newlines=%s missing=%s\n' "${#DEPLOY_TOKEN}" "$(printf %s "$DEPLOY_TOKEN" | wc -l | tr -d ' ')" "${NOT_SET-unset}"
       - run: printf 'echoed=%s\n' "$DEPLOY_TOKEN"
 `))
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {

@@ -13,6 +13,22 @@ import (
 	"time"
 )
 
+// cacheRoot redirects os.UserCacheDir to a fresh directory and returns the path
+// the job cache lands under. macOS ignores XDG_CACHE_HOME (that redirection is a
+// Linux convention), but it does honour HOME, so the test overrides HOME and then
+// asks os.UserCacheDir for the path it really uses on this machine.
+func cacheRoot(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return base
+}
+
 func writeWorkflowFile(t *testing.T, root, name, body string) {
 	t.Helper()
 	path := filepath.Join(root, ".vole", "workflows", name)
@@ -635,8 +651,7 @@ jobs:
 // runner, so the second run of a job is as fast here as it is there.
 func TestWorkflowRunUsesAJobCache(t *testing.T) {
 	state := fakeRuntime(t)
-	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	cacheHome := cacheRoot(t)
 
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
@@ -675,8 +690,7 @@ jobs:
 // an image that points at /cache must work, but nothing survives the job.
 func TestWorkflowRunCanDisableTheCache(t *testing.T) {
 	state := fakeRuntime(t)
-	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	cacheHome := cacheRoot(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
