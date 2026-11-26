@@ -1,6 +1,6 @@
 ---
 title: "Fix Firefox 403 on account-page forms"
-state: open
+state: merged
 author: keenan
 base: main
 head: c4e9d9571b41c4d47a6467987fea4f522e6e98d5
@@ -8,6 +8,10 @@ head_ref: fix-firefox-origin-null
 closes:
   - 01M8AN4K0NWPEQ5CKQ934M5FV5
 created: 2026-11-26T00:49:18Z
+merged_base: 6c6949205afafd6c57a17b91f734d7085dbe9968
+merged_head: c4e9d9571b41c4d47a6467987fea4f522e6e98d5
+merged_by: keenan
+merged_at: 2026-11-26T00:55:19Z
 ---
 ## Cause
 

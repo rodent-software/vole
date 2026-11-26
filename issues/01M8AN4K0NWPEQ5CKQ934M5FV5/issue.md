@@ -1,6 +1,6 @@
 ---
 title: "P1: Firefox sends Origin: null on no-store pages, so web forms get 403"
-state: open
+state: closed
 author: keenan
 created: 2026-11-26T00:47:24Z
 labels:
