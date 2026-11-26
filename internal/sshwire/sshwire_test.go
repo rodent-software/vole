@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -139,7 +140,15 @@ type fakeServer struct {
 // serveOnce starts a Unix listener and answers one connection with fn.
 func serveOnce(t *testing.T, fn func(*testing.T, net.Conn)) *fakeServer {
 	t.Helper()
-	s := &fakeServer{socket: filepath.Join(t.TempDir(), "ssh.sock"), got: make(chan Hello, 1)}
+	// macOS caps a Unix socket path at 103 bytes, and t.TempDir names the
+	// directory after the test, which can already be past the limit. A short,
+	// nameless directory keeps the socket bindable on every platform.
+	dir, err := os.MkdirTemp("", "sshwire-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	s := &fakeServer{socket: filepath.Join(dir, "ssh.sock"), got: make(chan Hello, 1)}
 	ln, err := net.Listen("unix", s.socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
