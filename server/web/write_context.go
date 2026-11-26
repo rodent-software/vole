@@ -139,8 +139,8 @@ func (w *Web) readForm(rw http.ResponseWriter, r *http.Request, maxBody int64) b
 		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return false
 	}
-	if !w.csrfOK(r) {
-		http.Error(rw, "bad request", http.StatusForbidden)
+	if problem := w.csrfProblem(r); problem != "" {
+		http.Error(rw, problem, http.StatusForbidden)
 		return false
 	}
 	return true

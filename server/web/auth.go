@@ -402,12 +402,16 @@ func (w *Web) servesHTTPS(r *http.Request) bool {
 }
 
 // noStore marks a page that must not be kept anywhere: an enrollment link, a
-// sign-in form, an account page. The referrer is dropped as well, because the
+// sign-in form, an account page. The referrer is kept same-origin, because the
 // page's URL may itself be a secret a click would carry to somebody else.
+//
+// It must not be no-referrer: Firefox sends Origin: null for a form post from a
+// no-referrer page, and sameOriginRequest refuses an opaque origin. same-origin
+// still sends nothing to another site, which is all the URL secrecy needs.
 func (w *Web) noStore(rw http.ResponseWriter) {
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Pragma", "no-cache")
-	rw.Header().Set("Referrer-Policy", "no-referrer")
+	rw.Header().Set("Referrer-Policy", "same-origin")
 }
 
 func (w *Web) enabled() bool { return w.Auth != nil && w.Auth.Enabled() }
@@ -550,14 +554,28 @@ func (w *Web) checkCSRF(r *http.Request) bool {
 // csrfOK is the form endpoints' check: the header, or the csrf field of a body
 // that readForm has already bounded and parsed.
 func (w *Web) csrfOK(r *http.Request) bool {
+	return w.csrfProblem(r) == ""
+}
+
+// csrfProblem names why a form post was refused, so the person reading the error
+// can tell a misconfigured origin from a page left open through another sign-in.
+// Both answers are safe to say: neither reveals a token, and an attacker already
+// knows where its own request came from. The token is the secret.
+func (w *Web) csrfProblem(r *http.Request) string {
 	if !w.sameOriginRequest(r) {
-		return false
+		return "this request came from another origin; open the instance at its configured address and try again"
 	}
 	got := r.Header.Get("X-Vole-CSRF")
 	if got == "" {
 		got = r.PostFormValue("csrf")
 	}
-	return w.csrfToken(r, got)
+	if !w.csrfToken(r, got) {
+		// The token is derived from the session, so a page filled before a new
+		// sign-in carries one this session cannot verify. Reloading the page is
+		// the only safe repair: the write did not happen.
+		return "this page was opened in an earlier session; reload it and try again"
+	}
+	return ""
 }
 
 // sameOriginRequest is the second lock on the same door as the CSRF token: when the

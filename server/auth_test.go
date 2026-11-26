@@ -131,7 +131,7 @@ func TestBrowserLoginAndInvitePages(t *testing.T) {
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("invite page cache header = %q", got)
 	}
-	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+	if got := resp.Header.Get("Referrer-Policy"); got != "same-origin" {
 		t.Fatalf("invite page referrer policy = %q", got)
 	}
 	// A link in the old shape still works: it is redirected into the fragment.
@@ -819,6 +819,39 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	}
 }
 
+// A page left open through another sign-in carries the CSRF token of the old
+// session. The write must not happen, and the refusal must say what to do rather
+// than leaving the person with "bad request" and no way forward.
+func TestAStaleAccountFormSaysToReload(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	stale, _ := f.browserSession(t, f.ownerID)
+	current, cookie := f.browserSession(t, f.ownerID)
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_stale_form"))
+
+	resp, body := f.browserPost(t, "/-/account/keys", cookie, url.Values{
+		"csrf": {stale.CSRF}, "key": {pub},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("stale token: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "reload") {
+		t.Fatalf("the refusal does not say how to recover:\n%s", body)
+	}
+	if a, err := f.srv.Identity.Find(f.ownerID); err != nil || len(a.Keys) != 1 {
+		t.Fatalf("the refused write changed the account: %+v, %v", a, err)
+	}
+
+	// Reloading is the repair: the same form with the current session's token
+	// adds the key.
+	resp, body = f.browserPost(t, "/-/account/keys", cookie, url.Values{
+		"csrf": {current.CSRF}, "key": {pub},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("current token: status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
 // TestDisplayNameRouteIsGone: an account is only its registered name, so there
 // is no second label to change.
 func TestDisplayNameRouteIsGone(t *testing.T) {
@@ -891,7 +924,7 @@ func TestLoginBeginIsRateLimited(t *testing.T) {
 }
 
 // An account page carries the session and the passkeys on it; neither is
-// something a cache or a referrer should keep.
+// something a cache or another origin should receive.
 func TestAccountPageIsNotCached(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
@@ -900,7 +933,7 @@ func TestAccountPageIsNotCached(t *testing.T) {
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("account page Cache-Control = %q", got)
 	}
-	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+	if got := resp.Header.Get("Referrer-Policy"); got != "same-origin" {
 		t.Fatalf("account page Referrer-Policy = %q", got)
 	}
 }

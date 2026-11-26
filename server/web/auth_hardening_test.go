@@ -94,8 +94,10 @@ func TestAuthPagesAreNotCached(t *testing.T) {
 		if got := rw.Header().Get("Pragma"); got != "no-cache" {
 			t.Fatalf("%s: Pragma = %q, want no-cache", path, got)
 		}
-		if got := rw.Header().Get("Referrer-Policy"); got != "no-referrer" {
-			t.Fatalf("%s: Referrer-Policy = %q, want no-referrer", path, got)
+		// same-origin, not no-referrer: Firefox submits a form from a
+		// no-referrer page with Origin: null, which the origin lock refuses.
+		if got := rw.Header().Get("Referrer-Policy"); got != "same-origin" {
+			t.Fatalf("%s: Referrer-Policy = %q, want same-origin", path, got)
 		}
 	}
 }
