@@ -1,6 +1,6 @@
 ---
 title: "Test Vole on macOS before a release"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:34Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Run and fix the test suite on macOS"
-state: open
+state: merged
 author: keenan
 base: main
 head: 30672859d26d65bc8a3075d6d075c1ac594eb924
@@ -8,6 +8,10 @@ head_ref: fix-macos-tests
 closes:
   - 01M7ZVFFV0B3ETHVA10AP5GTSW
 created: 2026-11-26T16:44:03Z
+merged_base: c4e9d9571b41c4d47a6467987fea4f522e6e98d5
+merged_head: 5a418459bfce44487f332285767ee7a2ffe2280a
+merged_by: keenan
+merged_at: 2026-11-26T16:58:22Z
 ---
 Run the test suite on macOS and fix the three platform bugs only runtime execution can reveal.
 
