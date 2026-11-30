@@ -41,7 +41,7 @@ var changeGroup = &group{
 		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"}},
 		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>]", Flags: []string{"message", "file", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
-		{Name: "update", Synopsis: "change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]", Flags: []string{"base", "head", "closes", "no-closes", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it."}},
+		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
 		{Name: "approve", Synopsis: "change approve <id> [--as <account>]", Flags: []string{"as", "remote", "no-push"}, Notes: []string{"An approval is only accepted from the account it names, and never by the author's own account."}},
 		{Name: "merge", Synopsis: "change merge <id>", Flags: []string{"remote"}, Notes: []string{"Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms."}},
 		{Name: "close", Synopsis: "change close <id>", Flags: []string{"remote", "no-push"}},
@@ -367,12 +367,31 @@ func cmdChange(args []string) error {
 
 	case "update":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]")
+			return usagef("usage: vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
 		}
+		// The prose is an edit, not a new proposal: only the fields that were
+		// given are touched, and an approval names the base and head, so
+		// correcting a title or description leaves them and any approval alone.
+		title, titleChanged := r.Title, false
+		if f.given("title") {
+			title = strings.TrimSpace(f.one("title"))
+			if title == "" {
+				return usagef("--title needs a value (a title cannot be emptied)")
+			}
+			titleChanged = title != r.Title
+		}
+		description, descriptionChanged := r.Description, false
+		if f.given("message") || f.given("file") {
+			if description, err = readBody(f); err != nil {
+				return err
+			}
+			descriptionChanged = description != r.Description
+		}
+		proseChanged := titleChanged || descriptionChanged
 		base, baseChanged := r.Base, false
 		if f.given("base") {
 			base = strings.TrimPrefix(strings.TrimSpace(f.one("base")), "refs/heads/")
@@ -411,13 +430,18 @@ func cmdChange(args []string) error {
 			}
 			linksChanged = !equalIDs(closes, r.Closes)
 		}
-		if !baseChanged && !headMoved && !linksChanged {
-			return usagef("nothing to update: pass --base <branch>, --head <rev> or --closes <issue>")
+		if !baseChanged && !headMoved && !linksChanged && !proseChanged {
+			return usagef("nothing to update: pass --title <title>, -m/-F, --base <branch>, --head <rev> or --closes <issue>")
 		}
 		var out *metadata.Request
 		reapply := func() error {
 			var uerr error
 			out = r
+			if proseChanged {
+				if out, uerr = metadata.SetRequestDetails(c.Repo, r.ID, title, description, author); uerr != nil {
+					return uerr
+				}
+			}
 			if baseChanged {
 				if out, uerr = metadata.SetRequestBase(c.Repo, r.ID, base, author); uerr != nil {
 					return uerr

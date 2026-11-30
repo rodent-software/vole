@@ -108,6 +108,21 @@ lost merge permission, or a conflict cancels that wait.
 See [Approvals and combined results](reference/change-requests.md#approvals-and-combined-results)
 for the exact invalidation and merge rules.
 
+## Correct the title or description
+
+The title and description are prose, not what a review names: an approval names
+its base and head. Fix either one without starting the review over, including on
+a request that has already closed or merged:
+
+```sh
+vole change update 43 --title "Handle an empty search index"
+vole change update 43 -m "Corrected explanation, same reviewed commit."
+vole change update 43 -F notes.md
+```
+
+`--title` replaces the title; `-m` or `-F` replaces the description. Both leave
+the base, the head, and any approval untouched.
+
 ## Link issues to a change
 
 A change's `closes:` metadata, not prose such as `Fixes #42`, closes issues when

@@ -353,7 +353,7 @@ vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
 vole change rm-comment <id> <comment-id>
-vole change update <id> [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
+vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
 vole change approve <id> [--as <account>]
 vole change merge <id>
 vole change close <id>
@@ -375,7 +375,7 @@ delete; an admin may repair somebody else's, audited.
 
 `show` — Prints the combined result and whether the landing is ready.
 
-`update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it.
+`update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request.
 
 `approve` — An approval is only accepted from the account it names, and never by the author's own account.
 
@@ -383,12 +383,12 @@ delete; an admin may repair somebody else's, audited.
 
 | Option | Used by | Meaning |
 |---|---|---|
-| `-t, --title <title>` | new | the request title |
+| `-t, --title <title>` | new, update | the request title |
 | `-b, --base <branch>` | new, update | the branch the change lands on |
 | `-H, --head <rev>` | new, update | the branch that follows the request, or a commit or tag to pin it to |
 | `--closes <issue>` | new, update | an issue the request closes; repeatable, and comma lists are accepted |
-| `-m, --message <text>` | new, comment, edit-comment | the text; an alternative to -F |
-| `-F, --file <file\|->` | new, comment, edit-comment | read the text from a file; - reads standard input |
+| `-m, --message <text>` | new, comment, edit-comment, update | the text; an alternative to -F |
+| `-F, --file <file\|->` | new, comment, edit-comment, update | read the text from a file; - reads standard input |
 | `--as <account>` | approve | the account an approval is made for |
 | `--path <file>` | comment | the file a review comment is on |
 | `--line <n>` | comment | the line the comment is on; needs --path |
