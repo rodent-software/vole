@@ -1,33 +1,31 @@
 package web
 
 // Creating a repository is an instance-admin operation because it chooses the
-// owner and the name that every clone URL will use. After creation the admin is
-// sent straight to the repository's Settings page, where access rules live.
+// name that every clone URL will use and the visibility everyone starts with.
+// After creation the admin is sent straight to the repository's Settings page,
+// where access rules live.
 
 import (
 	"net/http"
 	"strings"
 
-	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/repo"
 )
 
 type adminRepoNewView struct {
 	Page
-	Accounts    []*identity.Account
 	Name        string
 	Description string
-	Owner       string
+	Visibility  string
 	Error       string
 }
 
 func (w *Web) adminRepoNewView(r *http.Request, msg string) adminRepoNewView {
-	var accounts []*identity.Account
-	for _, acct := range w.Ident.All() {
-		if acct.Active() {
-			accounts = append(accounts, acct)
-		}
+	return adminRepoNewView{
+		Page:       w.page(r, "New repository"),
+		Visibility: string(repo.Private),
+		Error:      msg,
 	}
-	return adminRepoNewView{Page: w.page(r, "New repository"), Accounts: accounts, Error: msg}
 }
 
 func (w *Web) AdminNewRepoPage(rw http.ResponseWriter, r *http.Request) {
@@ -43,22 +41,29 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	ownerName := strings.TrimSpace(r.PostFormValue("owner"))
+	visibilityName := strings.TrimSpace(r.PostFormValue("visibility"))
 	description := strings.TrimSpace(r.PostFormValue("description"))
+	if visibilityName == "" {
+		visibilityName = string(repo.Private)
+	}
 
 	view := w.adminRepoNewView(r, "")
-	view.Name, view.Owner, view.Description = name, ownerName, description
+	view.Name, view.Visibility, view.Description = name, visibilityName, description
 	fail := func(msg string) {
 		view.Error = msg
 		w.render(rw, "admin_repo_new", view, http.StatusBadRequest)
 	}
 
-	owner, err := w.Ident.Find(ownerName)
-	if err != nil || !owner.Active() {
-		fail("Choose an active account as the owner.")
+	visibility, err := repo.ParseVisibility(visibilityName)
+	if err != nil {
+		fail("Choose private or public visibility.")
 		return
 	}
-	m, err := w.Repos.Create(name, owner.Name, description)
+	m, err := w.Repos.Create(name, repo.CreateOptions{
+		Description: description,
+		Visibility:  visibility,
+		Actor:       pr.account.Name,
+	})
 	if err != nil {
 		fail(err.Error())
 		return
@@ -69,6 +74,6 @@ func (w *Web) CreateAdminRepo(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.audit("web.admin.repo.create", pr.account.Name, m.Name, "owner="+owner.Name)
+	w.audit("web.admin.repo.create", pr.account.Name, m.Name, "visibility="+string(visibility))
 	http.Redirect(rw, r, "/"+m.Name+"/settings", http.StatusSeeOther)
 }

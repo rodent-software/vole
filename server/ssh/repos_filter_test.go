@@ -14,6 +14,7 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
+	"rodent.software/vole/forge/repo"
 )
 
 func TestNarrowCanOnlySubtract(t *testing.T) {
@@ -60,7 +61,7 @@ func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
 	// A second repository the writer's account is not a runner for. Its ACL gives the
 	// writer write access, which is exactly the distinction that matters: writing to a
 	// repository is not permission to execute its code.
-	other, err := h.repos.Create("other", h.writerID, "")
+	other, err := h.repos.Create("other", repo.CreateOptions{Owner: h.writerID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestARepoFilterTakesOnlyWhatItNames(t *testing.T) {
 	for _, name := range []string{"demo", "second"} {
 		m, err := h.repos.Open(name)
 		if err != nil {
-			m, err = h.repos.Create(name, h.writerID, "")
+			m, err = h.repos.Create(name, repo.CreateOptions{Owner: h.writerID})
 			if err != nil {
 				t.Fatal(err)
 			}

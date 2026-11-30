@@ -7,6 +7,7 @@ import (
 	"time"
 
 	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/forge/repo"
 )
 
 func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {
@@ -14,7 +15,7 @@ func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	notes, err := f.srv.Repos.Create("notes", f.ownerID, "release notes and drafts")
+	notes, err := f.srv.Repos.Create("notes", repo.CreateOptions{Owner: f.ownerID, Description: "release notes and drafts"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +24,7 @@ func TestRepositorySearchOnlyFindsVisibleRepositories(t *testing.T) {
 	}
 	f.publish("notes")
 
-	secret, err := f.srv.Repos.Create("secret", f.ownerID, "hidden roadmap")
+	secret, err := f.srv.Repos.Create("secret", repo.CreateOptions{Owner: f.ownerID, Description: "hidden roadmap"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestHomeFeedMergesVisibleRepositories(t *testing.T) {
 		t.Fatalf("public issues push: %s", errs)
 	}
 
-	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private")
+	secret, err := f.srv.Repos.Create("secret", repo.CreateOptions{Owner: f.ownerID, Description: "private"})
 	if err != nil {
 		t.Fatal(err)
 	}

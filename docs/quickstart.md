@@ -44,17 +44,25 @@ configured. You do not need that account for this quickstart.
 ## 3. Create a repository
 
 ```sh
-vole admin repo create demo --owner you
+vole admin repo create demo
 ```
 
-The repository starts private, with `you` as its admin. That is enough for an
-SSH clone. To allow anonymous reads, publish it:
+The repository starts private. Grant your account access before cloning; `admin`
+lets you push to `main` and manage the repository:
+
+```sh
+vole admin acl set-role demo you admin
+```
+
+To also allow anonymous reads, publish it:
 
 ```sh
 vole admin acl set-default-role demo read
 ```
 
-Skip that command if you want `demo` to remain private.
+Skip the publish step if you want `demo` to remain private. Creating it with
+`--visibility public` makes it readable by anyone from the start; push access is
+still a role.
 
 ## 4. Start the server
 

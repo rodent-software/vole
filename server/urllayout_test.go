@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 )
 
 func TestRepositoryOwnsTheRootOfTheURLSpace(t *testing.T) {
@@ -63,7 +64,7 @@ func TestRepositoryOwnsTheRootOfTheURLSpace(t *testing.T) {
 func TestRepositoryNameNeedNotAvoidTheForge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	m, err := f.srv.Repos.Create("admin", f.ownerID, "an ordinary repository")
+	m, err := f.srv.Repos.Create("admin", repo.CreateOptions{Owner: f.ownerID, Description: "an ordinary repository"})
 	if err != nil {
 		t.Fatal(err)
 	}

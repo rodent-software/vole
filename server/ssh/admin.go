@@ -478,22 +478,27 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 
 	case "create":
 		f, err := parseAdminFlags(args,
-			adminFlagSpec{long: "owner", short: "o"},
+			adminFlagSpec{long: "visibility"},
 			adminFlagSpec{long: "description", short: "d"})
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(f.rest) != 1 || f.one("owner") == "" {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin repo create --owner <account> <name> [--description <text>]"}
+		if len(f.rest) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin repo create <name> [--description <text>] [--visibility private|public]"}
 		}
-		owner, err := s.cfg.Identity.Find(f.one("owner"))
+		visibilityName := f.one("visibility")
+		if visibilityName == "" {
+			visibilityName = string(repo.Private)
+		}
+		visibility, err := repo.ParseVisibility(visibilityName)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, &adminUsageError{msg: err.Error()}
 		}
-		if !owner.Active() {
-			return nil, nil, fmt.Errorf("owner %q is retired", owner.Name)
-		}
-		m, err := s.cfg.Instance.Repos.Create(f.rest[0], owner.Name, f.one("description"))
+		m, err := s.cfg.Instance.Repos.Create(f.rest[0], repo.CreateOptions{
+			Description: f.one("description"),
+			Visibility:  visibility,
+			Actor:       actor,
+		})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -505,8 +510,13 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 			return nil, nil, err
 		}
 		return data, func(out, errOut io.Writer) {
-			fmt.Fprintf(out, "created %s (id %s)\n", m.Name, m.ID)
-			fmt.Fprintf(errOut, "new repositories are private; publish with: vole admin acl set-default-role %s read\n", m.Name)
+			fmt.Fprintf(out, "created %s (id %s, %s)\n", m.Name, m.ID, visibility)
+			if visibility == repo.Public {
+				fmt.Fprintf(errOut, "anyone may read it; grant access with: vole admin acl set-role %s <account> contribute\n", m.Name)
+				return
+			}
+			fmt.Fprintf(errOut, "new repositories are private; grant access with: vole admin acl set-role %s <account> admin\n", m.Name)
+			fmt.Fprintf(errOut, "publish for anonymous reads with: vole admin acl set-default-role %s read\n", m.Name)
 		}, nil
 
 	case "rename":
@@ -807,12 +817,17 @@ func (s *Server) repoData(m *repo.Meta) (map[string]any, *access.ACL, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	visibility := repo.Private
+	if a.Can("", access.Read) {
+		visibility = repo.Public
+	}
 	return map[string]any{
 		"id":             m.ID,
 		"name":           m.Name,
 		"description":    m.Description,
 		"default_branch": m.DefaultBranch,
-		"public":         a.Can("", access.Read),
+		"visibility":     visibility,
+		"public":         visibility == repo.Public,
 		"principals":     len(a.Entries),
 		"created":        m.Created,
 	}, a, nil

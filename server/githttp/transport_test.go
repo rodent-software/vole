@@ -56,7 +56,7 @@ func TestIsPush(t *testing.T) {
 func makeRepo(t *testing.T, root string, public bool, acls *access.Store) string {
 	t.Helper()
 	st := repo.New(root, "/bin/true", acls)
-	m, err := st.Create("demo", "owner", "")
+	m, err := st.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

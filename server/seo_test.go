@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"rodent.software/vole/forge/repo"
 )
 
 func TestRobotsTxtDescribesThePublicSurface(t *testing.T) {
@@ -51,7 +53,7 @@ func TestSitemapListsPublicRepositoriesAndPages(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	private, err := f.srv.Repos.Create("secret", f.ownerID, "private repo")
+	private, err := f.srv.Repos.Create("secret", repo.CreateOptions{Owner: f.ownerID, Description: "private repo"})
 	if err != nil {
 		t.Fatal(err)
 	}

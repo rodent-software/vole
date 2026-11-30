@@ -122,7 +122,7 @@ func TestAdminPagesAreNotCountedAsPageViews(t *testing.T) {
 func TestAdminTabsSplitTheSections(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	if _, err := f.srv.Repos.Create("private", f.ownerID, "private example"); err != nil {
+	if _, err := f.srv.Repos.Create("private", repo.CreateOptions{Owner: f.ownerID, Description: "private example"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Index.Upsert(mustRepoNamed(t, f, "private")); err != nil {

@@ -43,6 +43,7 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
 
@@ -447,7 +448,7 @@ func seedLoadRepo(t *testing.T, f *fixture) loadSeed {
 // route's cost actually differs.
 func seedSmallRepo(t *testing.T, f *fixture, name string) {
 	t.Helper()
-	m, err := f.srv.Repos.Create(name, f.ownerID, "small load repository")
+	m, err := f.srv.Repos.Create(name, repo.CreateOptions{Owner: f.ownerID, Description: "small load repository"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +482,7 @@ func seedSmallRepo(t *testing.T, f *fixture, name string) {
 // history walk is not trivial.
 func seedLargeRepo(t *testing.T, f *fixture, name string) {
 	t.Helper()
-	m, err := f.srv.Repos.Create(name, f.ownerID, "large load repository")
+	m, err := f.srv.Repos.Create(name, repo.CreateOptions{Owner: f.ownerID, Description: "large load repository"})
 	if err != nil {
 		t.Fatal(err)
 	}

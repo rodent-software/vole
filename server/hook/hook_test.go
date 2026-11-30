@@ -32,7 +32,7 @@ func newFixture(t *testing.T, blob string) *fixture {
 	// the gate the same file the repository's rules were written to.
 	acls := testACLs(t, root)
 	st := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
-	m, err := st.Create("demo", "owner", "")
+	m, err := st.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func pushFixture(t *testing.T) (*repo.Meta, string) {
 	root := t.TempDir()
 	acls := testACLs(t, root)
 	st := repo.New(filepath.Join(root, "repos"), "/bin/true", acls)
-	m, err := st.Create("demo", "owner", "")
+	m, err := st.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

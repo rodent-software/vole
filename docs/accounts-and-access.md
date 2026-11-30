@@ -77,8 +77,9 @@ repositories; an instance admin administers every repository.
 | `maintain` | Contribute, push shared branches, triage, approve requests, and manage repository secrets |
 | `admin` | Maintain, manage access, push protected branches, override locks, and repair metadata |
 
-A new repository is private: its default role is `none` and its owner is an
-admin. Anonymous visitors receive `404` for private repositories.
+A new repository is private: its default role is `none` and it has no account
+entries, so only instance admins can read it. Anonymous visitors receive `404`
+for private repositories. Create one public with `--visibility public`.
 
 Publish a repository by giving everyone read access:
 
@@ -152,7 +153,8 @@ That account can then administer the instance over SSH:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 account create bob --key bob.pub
-vole admin --remote origin repo create demo --owner bob
+vole admin --remote origin repo create demo
+vole admin --remote origin acl set-role demo bob admin
 vole admin --remote origin acl set-default-role demo read
 vole admin --remote origin --json account list
 ```

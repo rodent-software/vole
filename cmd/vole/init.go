@@ -64,7 +64,7 @@ func cmdInit(args []string) error {
 		admin += " --config " + cfgPath
 		serve += " --config " + cfgPath
 	}
-	fmt.Printf("initialised in %s\n\nNext:\n  %s account create <you> --key ~/.ssh/id_ed25519.pub\n  %s repo create demo --owner <you>\n  %s\n", filepath.Dir(cfgPath), admin, admin, serve)
+	fmt.Printf("initialised in %s\n\nNext:\n  %s account create <you> --key ~/.ssh/id_ed25519.pub\n  %s repo create demo\n  %s acl set-role demo <you> admin\n  %s\n", filepath.Dir(cfgPath), admin, admin, admin, serve)
 	return nil
 }
 

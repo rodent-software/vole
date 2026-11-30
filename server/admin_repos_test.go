@@ -15,18 +15,17 @@ func TestAdminCreatesRepository(t *testing.T) {
 	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	f.addWriter(t)
 	sess, cookie := f.browserSession(t, f.ownerID)
 
 	resp, body := f.browserGet(t, "/-/repos/new", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "New repository") || !strings.Contains(body, "wilbur") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "New repository") || !strings.Contains(body, "Visibility") {
 		t.Fatalf("new repository page = %d:\n%s", resp.StatusCode, body)
 	}
 
 	form := url.Values{
 		"csrf":        {sess.CSRF},
 		"name":        {"demo-two"},
-		"owner":       {"wilbur"},
+		"visibility":  {"private"},
 		"description": {"second repository"},
 	}
 	resp, _ = f.browserPost(t, "/-/repos", cookie, form)
@@ -44,8 +43,8 @@ func TestAdminCreatesRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if acl.Entries[f.writerID] != "admin" {
-		t.Fatalf("owner role = %v", acl.Entries)
+	if acl.Default != "none" || len(acl.Entries) != 0 {
+		t.Fatalf("new repository rules = %+v", acl)
 	}
 	if acl.Can("", access.Read) {
 		t.Fatal("new repository is not private")
@@ -61,7 +60,7 @@ func TestAdminCreatesRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(audit), "web.admin.repo.create") {
+	if !strings.Contains(string(audit), "web.admin.repo.create") || !strings.Contains(string(audit), "visibility=private") {
 		t.Fatalf("creation was not audited:\n%s", audit)
 	}
 
@@ -73,11 +72,31 @@ func TestAdminCreatesRepository(t *testing.T) {
 	if resp, _ := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 {
 		t.Fatalf("invalid name = %d, want 400", resp.StatusCode)
 	}
-	form.Set("name", "third")
-	form.Set("owner", "nobody")
-	if resp, body := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "active account") {
-		t.Fatalf("unknown owner = %d:\n%s", resp.StatusCode, body)
+
+	form.Set("name", "demo-public")
+	form.Set("visibility", "public")
+	resp, _ = f.browserPost(t, "/-/repos", cookie, form)
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/demo-public/settings" {
+		t.Fatalf("public create = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
+	public, err := f.srv.Repos.Open("demo-public")
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicACL, err := public.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !publicACL.Can("", access.Read) || len(publicACL.Entries) != 0 {
+		t.Fatalf("public repository rules = %+v", publicACL)
+	}
+
+	form.Set("name", "fourth")
+	form.Set("visibility", "internal")
+	if resp, body := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 400 || !strings.Contains(body, "private or public") {
+		t.Fatalf("unknown visibility = %d:\n%s", resp.StatusCode, body)
+	}
+
 	form.Del("csrf")
 	if resp, _ := f.browserPost(t, "/-/repos", cookie, form); resp.StatusCode != 403 {
 		t.Fatalf("missing CSRF = %d, want 403", resp.StatusCode)

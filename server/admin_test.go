@@ -135,12 +135,46 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 		t.Fatalf("legacy user list: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 
-	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "create", "remote-demo", "--owner", "alice")
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "create", "remote-demo")
 	if err != nil {
 		t.Fatalf("repo create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
-	if _, err := f.srv.Repos.Open("remote-demo"); err != nil {
+	if !strings.Contains(out, "private") {
+		t.Fatalf("repo create did not report visibility: %s", out)
+	}
+	m, err := f.srv.Repos.Open("remote-demo")
+	if err != nil {
 		t.Fatalf("repository was not created: %v", err)
+	}
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "none" || len(a.Entries) != 0 {
+		t.Fatalf("a new repository carries access rules: %+v", a)
+	}
+
+	if _, _, err := f.adminSSH(f.keyPath, nil, "repo", "create", "owned", "--owner", "alice"); err == nil {
+		t.Fatal("repo create still accepts --owner")
+	}
+	if _, _, err := f.adminSSH(f.keyPath, nil, "repo", "create", "bad", "--visibility", "internal"); err == nil {
+		t.Fatal("repo create accepted an unknown visibility")
+	}
+
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "create", "remote-public", "--visibility", "public")
+	if err != nil {
+		t.Fatalf("public repo create: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	public, err := f.srv.Repos.Open("remote-public")
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicACL, err := public.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !publicACL.Can("", access.Read) || len(publicACL.Entries) != 0 {
+		t.Fatalf("public repository rules = %+v", publicACL)
 	}
 
 	out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "set-default-role", "remote-demo", "read")
@@ -158,11 +192,11 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 			t.Fatalf("%v: %v\nstdout: %s\nstderr: %s", args, err, out, errOut)
 		}
 	}
-	m, err := f.srv.Repos.Open("remote-demo")
+	m, err = f.srv.Repos.Open("remote-demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.ACL()
+	a, err = m.ACL()
 	if err != nil {
 		t.Fatal(err)
 	}

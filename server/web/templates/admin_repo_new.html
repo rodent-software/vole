@@ -3,7 +3,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>New repository</h1>
-    <p class="page-sub">The owner becomes the repository's first admin. New repositories are private.</p>
+    <p class="page-sub">A repository starts private unless you make it public. Access is granted from its Settings after it exists.</p>
   </div>
 </div>
 
@@ -15,10 +15,10 @@
     <label>Name
       <input type="text" name="name" required maxlength="63" autocomplete="off" value="{{.Name}}" placeholder="lowercase-name">
     </label>
-    <label>Owner
-      <select name="owner" required>
-        <option value="">Choose an account…</option>
-        {{range .Accounts}}<option value="{{.Name}}"{{if eq .Name $.Owner}} selected{{end}}>{{.Name}}</option>{{end}}
+    <label>Visibility
+      <select name="visibility">
+        <option value="private"{{if ne .Visibility "public"}} selected{{end}}>Private — only accounts with access</option>
+        <option value="public"{{if eq .Visibility "public"}} selected{{end}}>Public — anyone may read</option>
       </select>
     </label>
     <label>Description

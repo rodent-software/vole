@@ -50,7 +50,8 @@ export VOLE_CONFIG="$instance/vole.toml"
 ssh-keygen -q -t ed25519 -N "" -f "$key"
 ssh-keygen -y -f "$key" >"$keypub" || fail "could not derive the public key"
 vole admin account create --key "$keypub" kevin || fail "account create failed"
-vole admin repo create demo --owner kevin || fail "repo create failed"
+vole admin repo create demo || fail "repo create failed"
+vole admin acl set-role demo kevin admin || fail "acl set-role failed"
 note "init, account, and repository creation"
 
 # The built-in SSH listener is what a Mac serves clones on out of the box.

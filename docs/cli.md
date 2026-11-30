@@ -148,21 +148,21 @@ See [Accounts and access](accounts-and-access.md).
 ### admin repo
 
 ```sh
-vole admin repo create --owner <account> <name> [--description <text>]
+vole admin repo create <name> [--description <text>] [--visibility private|public]
 vole admin repo list
 vole admin repo show <name>
 vole admin repo rename <old> <new>
 vole admin repo delete <name>
 ```
 
-New repositories are private. The owner becomes the first admin.
+New repositories are private unless --visibility public is given. Access is granted afterwards with the acl commands; an instance admin can administer any repository.
 
 `delete` — Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo.
 
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
-| `-o, --owner <account>` | create | the account that owns the new repository and becomes its first admin |
+| `--visibility <private\|public>` | create | who may read the new repository; private unless this is public |
 | `-d, --description <text>` | create | one line shown beside the repository |
 
 See [Accounts and access](accounts-and-access.md).

@@ -48,7 +48,7 @@ func newReconcileHarness(t *testing.T) *reconcileHarness {
 	if err := os.MkdirAll(repos.Root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m, err := repos.Create("demo", "owner-id", "test repo")
+	m, err := repos.Create("demo", repo.CreateOptions{Owner: "owner-id", Description: "test repo"})
 	if err != nil {
 		t.Fatal(err)
 	}

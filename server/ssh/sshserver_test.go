@@ -138,7 +138,7 @@ func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordin
 	t.Cleanup(func() { acls.Close() })
 	rs := repo.New(filepath.Join(dir, "repos"), binPath, acls)
 	rs.MaxInputBytes = 1 << 20
-	m, err := rs.Create("demo", writerID, "")
+	m, err := rs.Create("demo", repo.CreateOptions{Owner: writerID})
 	if err != nil {
 		t.Fatal(err)
 	}

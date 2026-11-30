@@ -124,7 +124,7 @@ clone a repository:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 \
-  repo create demo --owner admin
+  repo create demo
 vole admin --remote ssh://git@forge.example.com:2222 \
   acl set-default-role demo read
 git clone ssh://git@forge.example.com:2222/demo.git

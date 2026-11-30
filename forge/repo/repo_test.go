@@ -57,7 +57,7 @@ func legacyWriteACL(t *testing.T, m *Meta, a *access.ACL) {
 func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 	t.Parallel()
 	st, acls := withACLs(t)
-	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 func TestImportACLsLeavesRepositoriesWithoutTheRefAlone(t *testing.T) {
 	t.Parallel()
 	st, acls := withACLs(t)
-	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestImportACLsLeavesRepositoriesWithoutTheRefAlone(t *testing.T) {
 func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
 	t.Parallel()
 	st, acls := withACLs(t)
-	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestDeletingARepositoryForgetsItsRules(t *testing.T) {
 func TestDescriptionWritesAndClears(t *testing.T) {
 	t.Parallel()
 	st, _ := withACLs(t)
-	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "first")
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A", Description: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPublicRepositoriesAreTheOnlySitesEligibleForCertificates(t *testing.T) 
 	if st.Public("missing") {
 		t.Fatal("a missing repository is public")
 	}
-	m, err := st.Create("demo", "01M5OWNER0000000000000000A", "")
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,5 +198,60 @@ func TestPublicRepositoriesAreTheOnlySitesEligibleForCertificates(t *testing.T) 
 	}
 	if !st.Public("demo") {
 		t.Fatal("a repository readable by default is not public")
+	}
+}
+
+// Create writes the visibility into the initial rule set, so a public
+// repository is never briefly private and there is no second write to fail.
+func TestCreateWritesTheVisibilityItIsGiven(t *testing.T) {
+	t.Parallel()
+	st, _ := withACLs(t)
+
+	private, err := st.Create("private", CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Public("private") {
+		t.Fatal("the zero visibility created a public repository")
+	}
+	a, err := private.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "none" || len(a.Entries) != 0 {
+		t.Fatalf("private repository rules = %+v", a)
+	}
+
+	public, err := st.Create("public", CreateOptions{Visibility: Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Public("public") {
+		t.Fatal("a public repository is not readable by default")
+	}
+	a, err = public.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "read" || len(a.Entries) != 0 {
+		t.Fatalf("public repository rules = %+v", a)
+	}
+
+	if _, err := st.Create("unknown", CreateOptions{Visibility: "internal"}); err == nil {
+		t.Fatal("an unknown visibility was accepted")
+	}
+}
+
+func TestParseVisibilityAcceptsOnlyTheTwoWords(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{"private", " Public ", "PUBLIC"} {
+		if _, err := ParseVisibility(in); err != nil {
+			t.Fatalf("ParseVisibility(%q): %v", in, err)
+		}
+	}
+	for _, in := range []string{"", "none", "internal", "public-ish"} {
+		if _, err := ParseVisibility(in); err == nil {
+			t.Fatalf("ParseVisibility(%q) was accepted", in)
+		}
 	}
 }

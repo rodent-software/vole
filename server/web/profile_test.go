@@ -77,7 +77,7 @@ func newSite(t *testing.T) *site {
 
 func (s *site) repo(t *testing.T, name, owner string, readableByAnyone bool, issueTitle string) {
 	t.Helper()
-	m, err := s.web.Repos.Create(name, owner, "")
+	m, err := s.web.Repos.Create(name, repo.CreateOptions{Owner: owner})
 	if err != nil {
 		t.Fatal(err)
 	}

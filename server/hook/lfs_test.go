@@ -19,7 +19,7 @@ func filesFixture(t *testing.T, files map[string][]byte) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	st := repo.New(filepath.Join(root, "repos"), "/bin/true", testACLs(t, root))
-	m, err := st.Create("demo", "owner", "")
+	m, err := st.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestDeletedPointerDoesNotBlockItsOwnRemoval(t *testing.T) {
 	// way out of the mistake is rewriting history.
 	root := t.TempDir()
 	st := repo.New(filepath.Join(root, "repos"), "/bin/true", testACLs(t, root))
-	m, err := st.Create("demo", "owner", "")
+	m, err := st.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

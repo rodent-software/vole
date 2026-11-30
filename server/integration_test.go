@@ -345,7 +345,7 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 		srv.Close()
 	})
 
-	m, err := srv.Repos.Create(f.repo, owner.Name, "demo repo")
+	m, err := srv.Repos.Create(f.repo, repo.CreateOptions{Owner: owner.Name, Description: "demo repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func (f *fixture) instanceRepo(t *testing.T, files map[string][]byte) {
 		f.cfg.InstanceRepo = name
 	}
 	if _, err := f.srv.Repos.Meta(name); err != nil {
-		m, err := f.srv.Repos.Create(name, f.ownerID, "instance customization")
+		m, err := f.srv.Repos.Create(name, repo.CreateOptions{Owner: f.ownerID, Description: "instance customization"})
 		if err != nil {
 			t.Fatalf("create instance repo: %v", err)
 		}

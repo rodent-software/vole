@@ -6,6 +6,7 @@ import (
 
 	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/repo"
 )
 
 // ---------- repo ----------
@@ -16,17 +17,17 @@ var repoGroup = &group{
 	Summary: "create, inspect, rename, and delete repositories",
 	Flags: []flagSpec{
 		configFlag(),
-		{long: "owner", short: "o", arg: "<account>", desc: "the account that owns the new repository and becomes its first admin"},
+		{long: "visibility", arg: "<private|public>", desc: "who may read the new repository; private unless this is public"},
 		{long: "description", short: "d", arg: "<text>", desc: "one line shown beside the repository"},
 	},
 	Subs: []subcommand{
-		{Name: "create", Synopsis: "admin repo create --owner <account> <name> [--description <text>]", Flags: []string{"config", "owner", "description"}},
+		{Name: "create", Synopsis: "admin repo create <name> [--description <text>] [--visibility private|public]", Flags: []string{"config", "visibility", "description"}},
 		{Name: "list", Synopsis: "admin repo list", Flags: []string{"config"}},
 		{Name: "show", Synopsis: "admin repo show <name>", Flags: []string{"config"}},
 		{Name: "rename", Synopsis: "admin repo rename <old> <new>", Flags: []string{"config"}},
 		{Name: "delete", Synopsis: "admin repo delete <name>", Flags: []string{"config"}, Notes: []string{"Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo."}},
 	},
-	Notes: []string{"New repositories are private. The owner becomes the first admin."},
+	Notes: []string{"New repositories are private unless --visibility public is given. Access is granted afterwards with the acl commands; an instance admin can administer any repository."},
 	See:   []seeAlso{{"Accounts and access", "accounts-and-access.md"}},
 }
 
@@ -71,30 +72,34 @@ func cmdRepo(args []string) error {
 	switch sub {
 	case "create":
 		if len(f.rest) != 1 {
-			return usageErr{msg: "usage: vole admin repo create --owner <account> <name>"}
+			return usageErr{msg: "usage: vole admin repo create <name> [--description <text>] [--visibility private|public]"}
 		}
-		owner := f.one("owner")
-		if owner == "" {
-			return usageErr{msg: "--owner is required: it becomes the repository's first admin"}
+		visibilityName := f.one("visibility")
+		if visibilityName == "" {
+			visibilityName = string(repo.Private)
 		}
-		// ACLs are keyed by account name, so the owner is resolved once here and
-		// the name is what gets stored.
-		ownerAccount, err := st.Identity.Find(owner)
+		visibility, err := repo.ParseVisibility(visibilityName)
 		if err != nil {
-			return err
+			return usageErr{msg: err.Error()}
 		}
-		if !ownerAccount.Active() {
-			return fmt.Errorf("owner %q is retired", ownerAccount.Name)
-		}
-		m, err := st.Repos.Create(f.rest[0], ownerAccount.Name, f.one("description"))
+		m, err := st.Repos.Create(f.rest[0], repo.CreateOptions{
+			Description: f.one("description"),
+			Visibility:  visibility,
+			Actor:       os.Getenv("USER"),
+		})
 		if err != nil {
 			return err
 		}
 		if err := st.Index.Upsert(m); err != nil {
 			return err
 		}
-		fmt.Printf("created %s (id %s)\n", m.Name, m.ID)
-		fmt.Printf("  new repos are private; publish with: vole admin acl set-default-role %s read\n", m.Name)
+		fmt.Printf("created %s (id %s, %s)\n", m.Name, m.ID, visibility)
+		if visibility == repo.Public {
+			fmt.Printf("  anyone may read it; grant access with: vole admin acl set-role %s <account> contribute\n", m.Name)
+		} else {
+			fmt.Printf("  grant access with: vole admin acl set-role %s <account> admin\n", m.Name)
+			fmt.Printf("  publish for anonymous reads with: vole admin acl set-default-role %s read\n", m.Name)
+		}
 		return nil
 
 	case "list":

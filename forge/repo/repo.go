@@ -93,11 +93,59 @@ type Meta struct {
 
 func (s *Store) path(name string) string { return filepath.Join(s.Root, name+".git") }
 
-// Create initialises a bare repo, stamps it with a stable id and seeds its ACL
-// so the creator is admin.
-func (s *Store) Create(name, owner, description string) (*Meta, error) {
+// Visibility is who may read a repository. Reading is the repository default
+// role, so these are the two states a create surface offers; anything finer is
+// an explicit role entry in the ACL store.
+type Visibility string
+
+const (
+	Private Visibility = "private"
+	Public  Visibility = "public"
+)
+
+// ParseVisibility reads the one word the create commands and the web form
+// accept. An unknown value is refused rather than silently made private.
+func ParseVisibility(s string) (Visibility, error) {
+	v := Visibility(strings.ToLower(strings.TrimSpace(s)))
+	switch v {
+	case Private, Public:
+		return v, nil
+	}
+	return "", fmt.Errorf("visibility must be private or public, not %q", s)
+}
+
+// CreateOptions are the facts a repository is born with. Access is not one of
+// them beyond the initial visibility: the rules live in the ACL store, and a
+// repository starts private unless Visibility says otherwise.
+type CreateOptions struct {
+	// Description is the one line shown beside the repository.
+	Description string
+	// Visibility is the initial read rule. The zero value is private.
+	Visibility Visibility
+	// Owner, when set, is granted repository admin as part of creation. The
+	// create commands leave it empty: a repository has no owner, and access is
+	// granted through the ACL commands. Internal callers that need a repository
+	// to start with an administrator set it.
+	Owner string
+	// Actor is credited with the initial rule set in the audit log, and falls
+	// back to Owner when empty.
+	Actor string
+}
+
+// Create initialises a bare repo, stamps it with a stable id and writes the
+// access rules it starts with.
+func (s *Store) Create(name string, opt CreateOptions) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
+	}
+	visibility := opt.Visibility
+	if visibility == "" {
+		visibility = Private
+	}
+	switch visibility {
+	case Private, Public:
+	default:
+		return nil, fmt.Errorf("unknown repository visibility %q", visibility)
 	}
 	dir := s.path(name)
 	if _, err := os.Stat(dir); err == nil {
@@ -124,14 +172,22 @@ func (s *Store) Create(name, owner, description string) (*Meta, error) {
 	if err := os.WriteFile(filepath.Join(dir, idFile), []byte(id+"\n"), 0o644); err != nil {
 		return nil, err
 	}
-	if description != "" {
-		if err := os.WriteFile(filepath.Join(dir, descFile), []byte(description+"\n"), 0o644); err != nil {
+	if opt.Description != "" {
+		if err := os.WriteFile(filepath.Join(dir, descFile), []byte(opt.Description+"\n"), 0o644); err != nil {
 			return nil, err
 		}
 	}
-	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: description,
+	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: opt.Description,
 		DefaultBranch: "main", ACLs: s.ACLs}
-	if err := m.SetACL(access.Empty(owner), owner); err != nil {
+	a := access.Empty(opt.Owner)
+	if visibility == Public {
+		a.Default = access.Read.String()
+	}
+	actor := opt.Actor
+	if actor == "" {
+		actor = opt.Owner
+	}
+	if err := m.SetACL(a, actor); err != nil {
 		return nil, err
 	}
 	if err := s.InstallHooks(m.Dir); err != nil {

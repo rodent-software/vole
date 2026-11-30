@@ -37,7 +37,11 @@ func Ensure(repos *repo.Store, name, owner, author string) (*repo.Meta, bool, er
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, false, err
 		}
-		m, err = repos.Create(name, owner, DefaultDescription)
+		m, err = repos.Create(name, repo.CreateOptions{
+			Description: DefaultDescription,
+			Owner:       owner,
+			Actor:       author,
+		})
 		if err != nil {
 			return nil, false, err
 		}

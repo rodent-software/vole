@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
 
@@ -172,7 +173,7 @@ func TestInstanceActivityListsOnlyVisibleRepositories(t *testing.T) {
 		t.Fatalf("public issue: %v\n%s", err, errs)
 	}
 
-	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private")
+	secret, err := f.srv.Repos.Create("secret", repo.CreateOptions{Owner: f.ownerID, Description: "private"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestFirstRunOnboardingIsAnInstanceAdminPage(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("home = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "--owner keenan", `href="/-/repos/new"`} {
+	for _, want := range []string{"No repositories yet", "New repository", "Or from the instance directory", "vole admin repo create demo", `href="/-/repos/new"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("first-run page is missing %q:\n%s", want, body)
 		}

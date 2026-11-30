@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 )
 
 func TestInitOpenAndRepoLifecycle(t *testing.T) {
@@ -64,7 +65,7 @@ func TestInitOpenAndRepoLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := inst.Repos.Create("demo", alice.Name, "a demo")
+	m, err := inst.Repos.Create("demo", repo.CreateOptions{Owner: alice.Name, Description: "a demo"})
 	if err != nil {
 		t.Fatal(err)
 	}

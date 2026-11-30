@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/forge"
 )
 
 // newInstance initialises an instance in its own directory with one account and
@@ -40,6 +41,55 @@ func newInstance(t *testing.T, account string) string {
 		t.Fatalf("create %s: %v", account, createErr)
 	}
 	return cfg
+}
+
+func TestRepoCreateTakesVisibilityInsteadOfAnOwner(t *testing.T) {
+	cfg := newInstance(t, "alice")
+
+	out := captureStdout(t, func() error {
+		return cmdRepo([]string{"create", "demo", "--config", cfg})
+	})
+	if !strings.Contains(out, "private") {
+		t.Fatalf("private create output = %q", out)
+	}
+	inst, err := forge.OpenPath(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	m, err := inst.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "none" || len(a.Entries) != 0 {
+		t.Fatalf("no-owner private repository rules = %+v", a)
+	}
+
+	out = captureStdout(t, func() error {
+		return cmdRepo([]string{"create", "readme", "--visibility", "public", "--config", cfg})
+	})
+	if !strings.Contains(out, "public") {
+		t.Fatalf("public create output = %q", out)
+	}
+	m, err = inst.Repos.Open("readme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err = m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Default != "read" || len(a.Entries) != 0 {
+		t.Fatalf("public repository rules = %+v", a)
+	}
+
+	if err := cmdRepo([]string{"create", "bad", "--visibility", "internal", "--config", cfg}); err == nil || !isUsageErr(err) {
+		t.Fatalf("unknown visibility = %v, want a usage error", err)
+	}
 }
 
 func writePublicKey(t *testing.T) string {
@@ -73,12 +123,17 @@ func TestConfigMayAppearBeforeTheSubcommand(t *testing.T) {
 	second := newInstance(t, "bob")
 	var repoErr error
 	captureStdout(t, func() error {
-		repoErr = cmdRepo([]string{"create", "demo", "--owner", "alice", "--config", first})
+		repoErr = cmdRepo([]string{"create", "demo", "--config", first})
 		return repoErr
 	})
 	if repoErr != nil {
 		t.Fatalf("repo create: %v", repoErr)
 	}
+	// The repository has no owner, so name alice in its rules; the acl case below
+	// then proves the flag selected the first instance rather than an empty list.
+	captureStdout(t, func() error {
+		return cmdACL([]string{"set-role", "demo", "alice", "admin", "--config", first})
+	})
 
 	cases := []struct {
 		name string

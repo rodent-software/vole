@@ -83,7 +83,8 @@ environment variables remain set.
    vole admin init --dir "$VOLE_DEV"
    export VOLE_CONFIG="$VOLE_DEV/vole.toml"
    vole admin account create dev
-   vole admin repo create playground --owner dev
+   vole admin repo create playground
+   vole admin acl set-role playground dev admin
    ```
 
    The temporary account does not need an SSH key because the next step enables

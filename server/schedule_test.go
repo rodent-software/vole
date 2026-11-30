@@ -22,7 +22,7 @@ func TestRunSchedulesQueuesOncePerSlot(t *testing.T) {
 	}
 	acls.AuditPath = filepath.Join(dir, "audit.log")
 	repos := repo.New(filepath.Join(dir, "repos"), "", acls)
-	m, err := repos.Create("demo", "owner", "")
+	m, err := repos.Create("demo", repo.CreateOptions{Owner: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

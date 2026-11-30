@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"rodent.software/vole/forge/repo"
 )
 
 func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
@@ -127,7 +129,7 @@ func TestSearchDoesNotShowPrivateRepositories(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	secret, err := f.srv.Repos.Create("secret", f.ownerID, "private work")
+	secret, err := f.srv.Repos.Create("secret", repo.CreateOptions{Owner: f.ownerID, Description: "private work"})
 	if err != nil {
 		t.Fatal(err)
 	}
