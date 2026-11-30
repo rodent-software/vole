@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// TestDBBackupWritesEveryAuthoritativeDatabase: one command covers the files an
-// operator must restore together, and it leaves the derived index out because
+// TestDBBackupWritesTheAuthoritativeDatabase: one command covers the file an
+// operator must restore, and it leaves the derived index out because
 // `vole admin index rebuild` recreates it.
-func TestDBBackupWritesEveryAuthoritativeDatabase(t *testing.T) {
+func TestDBBackupWritesTheAuthoritativeDatabase(t *testing.T) {
 	dir := t.TempDir()
 	if err := cmdInit([]string{"--dir", dir}); err != nil {
 		t.Fatalf("init: %v", err)
@@ -35,7 +35,10 @@ func TestDBBackupWritesEveryAuthoritativeDatabase(t *testing.T) {
 		t.Fatal("the derived index was copied")
 	}
 	if _, err := os.Stat(filepath.Join(out, "runs.db")); err == nil {
-		t.Fatal("a run queue that was never created was copied anyway")
+		t.Fatal("the removed run queue file was copied")
+	}
+	if _, err := os.Stat(filepath.Join(out, "secrets.db")); err == nil {
+		t.Fatal("the removed secret store file was copied")
 	}
 }
 

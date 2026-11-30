@@ -1,8 +1,9 @@
 // Package identity stores the user roster in SQLite.
 //
-// It is the one authoritative database next to the derived index (index.db) and
-// the CI queue (runs.db). A roster is small and written by a handful of operator
-// commands, so the whole thing is a handful of rows:
+// It is the one authoritative database next to the derived index (index.db). The
+// CI queue and the sealed secret store live in the same file, so a backup of the
+// instance is one database plus the key. A roster is small and written by a handful
+// of operator commands, so the whole thing is a handful of rows:
 //
 //	users            one row per account: fixed name, status, instance role, created
 //	user_keys        one row per authorized SSH key, unique by fingerprint

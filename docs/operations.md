@@ -66,12 +66,12 @@ install -d -m 0700 backup key-backup
 vole admin db backup backup
 ```
 
-This writes a copy of every authoritative database — `instance.db`, `runs.db`,
-and `secrets.db` — with `VACUUM INTO`, which preserves SQLite WAL contents while
+This writes a consistent copy of the authoritative instance database —
+`instance.db` — with `VACUUM INTO`, which preserves SQLite WAL contents while
 the instance runs. A plain file copy of a live database can miss recent
 transactions, and copying a database without its `-wal` file can roll it back.
-`data/index.db` is skipped because it is derived. `vole admin db list` shows the
-files and which ones a backup needs.
+The derived `data/index.db` is skipped because it is rebuilt from the
+repositories. `vole admin db list` shows both files and which one a backup needs.
 
 ### 3. Copy repositories and stored files
 
@@ -95,8 +95,8 @@ sudo install -m 0600 /etc/ssh/ssh_host_ed25519_key backup/ssh_host_ed25519_key.s
 A restore that omits it hands every CI job a key that cannot verify the host.
 
 `data/index.db` is derived and does not need a backup: `vole admin index rebuild`
-recreates it from the repositories. Every other database was copied by
-`vole admin db backup`.
+recreates it from the repositories. The authoritative state is the single
+`instance.db` copied by `vole admin db backup`.
 
 ### 4. Copy the secrets key to separate protected storage
 
@@ -106,8 +106,8 @@ install -m 0600 data/secrets.key key-backup/secrets.key
 
 If `secrets_key` names another path, copy that file instead.
 
-A copy containing both `secrets.db` and `secrets.key` is effectively a copy of
-plaintext. Losing the key makes the restored secret database unreadable.
+A copy containing both `instance.db` and `secrets.key` is effectively a copy of
+the secret plaintext. Losing the key makes the restored secret rows unreadable.
 
 ### 5. Restart a packaged service
 
@@ -122,7 +122,8 @@ below.
 
 The database backup contains public keys and hashes of session and enrollment
 tokens, not plaintext sessions or passwords. Treat it as private because it also
-contains account metadata and access rules.
+contains account metadata, access rules, CI history, and sealed secret
+ciphertext.
 
 ## Restore an instance
 
@@ -139,8 +140,6 @@ sudo systemctl stop vole
 
 ```text
 data/instance.db
-data/runs.db
-data/secrets.db
 data/secrets.key
 data/repos/
 data/lfs/
@@ -179,9 +178,9 @@ Then check account sign-in, an SSH clone, a repository page, CI history, a store
 artifact, and any hosted sites.
 
 If the instance database is unrecoverable, repositories remain usable, but you
-must recreate accounts, keys, passkeys, and access rules. If `runs.db` is lost,
-current refs can be queued again, but finished CI history and in-flight work are
-lost.
+must recreate accounts, keys, passkeys, access rules, release channels, and CI
+history. Current refs can be queued again, but finished CI history and in-flight
+work are lost.
 
 ## Upgrade to the instance database
 
@@ -297,8 +296,8 @@ vole admin index rebuild
 ```
 
 This restores repository, issue, change, activity, and search indexes from Git
-and stored records. It does not restore `data/runs.db`, `data/instance.db`,
-accounts, secrets, logs, or artifacts.
+and stored records. It does not restore `data/instance.db`, accounts, secrets,
+logs, or artifacts.
 
 ## Security notes
 

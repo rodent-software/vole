@@ -40,8 +40,9 @@ type Config struct {
 	InstanceDB string
 	// SpoolDir receives one file per accepted ref update, for the CI queue.
 	SpoolDir string
-	// RunsDB is the run queue, read here so required checks are enforced at the
-	// same single point as everything else.
+	// RunsDB is the database holding the run queue. In an instance it is the
+	// same file as InstanceDB; the separate field keeps tests and the post-receive
+	// hook able to point at a queue without opening the whole instance.
 	RunsDB string
 	// LFS is the object store, read here so a pointer that names an object the
 	// server does not have fails the push that introduced it.

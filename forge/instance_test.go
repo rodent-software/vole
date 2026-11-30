@@ -241,4 +241,7 @@ func TestRefusesALegacyDataLayout(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "channels.db") {
 		t.Fatalf("error does not name the stray file: %v", err)
 	}
+	if err := os.Remove(cfg.LegacyChannelsDB()); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -371,7 +371,7 @@ func (s *Server) watchRefs(ctx context.Context) {
 //
 // It is what makes the spool a latency optimisation instead of a promise. The hook
 // runs after the refs move and may fail to write its spool file without failing the
-// push (a crash between the two, a full disk), and `runs.db` can be deleted while
+// push (a crash between the two, a full disk), and the run rows can be removed while
 // jobs are queued. Both are answered the same way: a ref tip is the durable
 // statement that a commit is live, so a tip no cursor has recorded is work owed.
 //

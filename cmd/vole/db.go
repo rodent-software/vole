@@ -25,20 +25,19 @@ var dbGroup = &group{
 	Flags:   []flagSpec{configFlag()},
 	Subs: []subcommand{
 		{Name: "list", Synopsis: "admin db list", Flags: []string{"config"},
-			Notes: []string{"Prints every SQLite file in the data directory and what it is for. It reads\n" +
-				"the configuration only: no database has to exist, and nothing is opened."}},
+			Notes: []string{"Prints the instance database and the derived index, and what each is for. It\n" +
+				"reads the configuration only: no database has to exist, and nothing is opened."}},
 		{Name: "check", Synopsis: "admin db check", Flags: []string{"config"},
 			Notes: []string{"Runs SQLite's quick integrity check on each existing database and reports the\n" +
-				"first problem. The sealed store is checked without its key: the file is an\n" +
-				"ordinary database whose values are ciphertext."}},
+				"first problem. The instance database holds the sealed secret ciphertext; the\n" +
+				"key is not needed to check the pages."}},
 		{Name: "backup", Synopsis: "admin db backup <dir>", Flags: []string{"config"},
-			Notes: []string{"Writes a consistent copy of every authoritative database into <dir> with\n" +
+			Notes: []string{"Writes a consistent copy of the authoritative instance database into <dir> with\n" +
 				"VACUUM INTO, which takes a read transaction and cannot lose the rows still\n" +
 				"sitting in a -wal file. The derived index is skipped: it is rebuilt from the\n" +
 				"repositories with `vole admin index rebuild`.",
-				"The copies are created at 0600. `secrets.db` is included and is still\n" +
-					"ciphertext: copy the key from `secrets_key` separately, because a backup that\n" +
-					"holds both is a backup of plaintext.",
+				"The copy is created at 0600. `secrets.key` is not copied: store it separately,\n" +
+					"because a backup that holds both is a backup of plaintext.",
 				"Local-only: it is not available over --remote."}},
 	},
 	See: []seeAlso{{"Operations § Back up an instance", "operations.md#back-up-an-instance"}},
@@ -86,8 +85,6 @@ func cmdDB(args []string) error {
 // to do about it, not what it contains.
 func dbRole(db config.Database) string {
 	switch {
-	case db.Sealed:
-		return "authoritative; sealed, back it up with secrets.key"
 	case db.Rebuildable:
 		return "derived; `vole admin index rebuild` recreates it"
 	default:
@@ -166,7 +163,6 @@ func dbBackup(cfg *config.Config, dir string) error {
 	if err := secure.Mkdir(dir); err != nil {
 		return err
 	}
-	sealed := false
 	for _, db := range cfg.Databases() {
 		if db.Rebuildable {
 			fmt.Printf("skipped %s: derived, `vole admin index rebuild` recreates it\n", db.Name)
@@ -181,12 +177,8 @@ func dbBackup(cfg *config.Config, dir string) error {
 			return fmt.Errorf("%s: %w", db.Name, err)
 		}
 		fmt.Printf("wrote %s\n", dst)
-		sealed = sealed || db.Sealed
 	}
-	if sealed {
-		// The whole point of the split is that a copy of the database alone is
-		// ciphertext. Saying so here is cheaper than an operator discovering it
-		// after a rebuild.
+	if _, err := os.Stat(cfg.SecretsKeyPath()); err == nil {
 		fmt.Println("secrets.key is not copied: store it separately, or the backup holds both halves")
 	}
 	return nil

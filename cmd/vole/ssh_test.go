@@ -80,7 +80,7 @@ func newSSHFixture(t *testing.T) *sshFixture {
 		cfgPath: cfgPath,
 		dataDir: cfg.DataDir,
 		instDB:  cfg.InstanceDB(),
-		runsDB:  cfg.RunsDB(),
+		runsDB:  cfg.InstanceDB(),
 		account: "alice",
 		key:     newTestKey(t),
 	}

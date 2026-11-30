@@ -86,8 +86,8 @@ func cmdGC(args []string) error {
 	// their repository: an object is served through the repository that owns it, so
 	// a flat list would keep the bytes and lose the link.
 	runOIDs := map[string][]string{}
-	if _, err := os.Stat(cfg.RunsDB()); err == nil {
-		rs, err := runs.Open(cfg.RunsDB())
+	if _, err := os.Stat(cfg.InstanceDB()); err == nil {
+		rs, err := runs.Open(cfg.InstanceDB())
 		if err != nil {
 			return fmt.Errorf("open run queue: %w", err)
 		}

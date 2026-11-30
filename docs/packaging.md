@@ -163,7 +163,7 @@ older binary. Back up and test recovery before upgrading:
 ### 1. Back up the instance
 
 Follow [Back up an instance](operations.md#back-up-an-instance), including
-`instance.db`, `runs.db`, secrets, repositories, objects, logs, and host keys.
+`instance.db`, the secrets key, repositories, objects, logs, and host keys.
 
 ### 2. Install the new package
 

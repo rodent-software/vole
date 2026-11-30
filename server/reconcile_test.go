@@ -2,6 +2,7 @@
 package server
 
 import (
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -51,7 +52,7 @@ func newReconcileHarness(t *testing.T) *reconcileHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := runs.Open(filepath.Join(dir, "runs.db"))
+	st, err := runs.Open(filepath.Join(dir, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,16 +151,31 @@ func TestReconcileRebuildsAQueueThatWasDeleted(t *testing.T) {
 	h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()
 
-	// What `rm data/runs.db` does, including the WAL files SQLite leaves beside it.
+	// What dropping the queue's tables does: the refs still say what is live, so
+	// the work comes back. Dropping them from the instance database is the
+	// production shape now that the queue shares that file with the roster.
 	if err := h.runs.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"runs.db", "runs.db-wal", "runs.db-shm"} {
-		if err := os.Remove(filepath.Join(h.dir, name)); err != nil && !os.IsNotExist(err) {
+	queueDB, err := sql.Open("sqlite", filepath.Join(h.dir, "instance.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{
+		"auto_merges", "runner_sessions", "ci_approvals", "ref_cursors",
+		"run_attempt_artifacts", "run_live_steps", "run_steps", "run_attempts",
+		"run_logs", "run_attestations", "run_artifacts", "run_credentials",
+		"run_labels", "runs",
+	} {
+		if _, err := queueDB.Exec("DROP TABLE IF EXISTS " + table); err != nil {
+			queueDB.Close()
 			t.Fatal(err)
 		}
 	}
-	st, err := runs.Open(filepath.Join(h.dir, "runs.db"))
+	if err := queueDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := runs.Open(filepath.Join(h.dir, "instance.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

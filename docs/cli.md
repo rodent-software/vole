@@ -259,21 +259,20 @@ vole admin db check
 vole admin db backup <dir>
 ```
 
-`list` — Prints every SQLite file in the data directory and what it is for. It reads
-the configuration only: no database has to exist, and nothing is opened.
+`list` — Prints the instance database and the derived index, and what each is for. It
+reads the configuration only: no database has to exist, and nothing is opened.
 
 `check` — Runs SQLite's quick integrity check on each existing database and reports the
-first problem. The sealed store is checked without its key: the file is an
-ordinary database whose values are ciphertext.
+first problem. The instance database holds the sealed secret ciphertext; the
+key is not needed to check the pages.
 
-`backup` — Writes a consistent copy of every authoritative database into <dir> with
+`backup` — Writes a consistent copy of the authoritative instance database into <dir> with
 VACUUM INTO, which takes a read transaction and cannot lose the rows still
 sitting in a -wal file. The derived index is skipped: it is rebuilt from the
 repositories with `vole admin index rebuild`.
 
-`backup` — The copies are created at 0600. `secrets.db` is included and is still
-ciphertext: copy the key from `secrets_key` separately, because a backup that
-holds both is a backup of plaintext.
+`backup` — The copy is created at 0600. `secrets.key` is not copied: store it separately,
+because a backup that holds both is a backup of plaintext.
 
 `backup` — Local-only: it is not available over --remote.
 

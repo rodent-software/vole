@@ -285,7 +285,7 @@ func forcedCommand(line string) ([]string, bool) {
 // database is an error, because that is a broken instance rather than an unknown
 // key and the operator should see it in sshd's log.
 func runCredential(cfg *config.Config, fingerprint string) (*runs.RunCredential, bool, error) {
-	path := cfg.RunsDB()
+	path := cfg.InstanceDB()
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			return nil, false, nil
@@ -297,6 +297,13 @@ func runCredential(cfg *config.Config, fingerprint string) (*runs.RunCredential,
 		return nil, false, err
 	}
 	defer queue.Close()
+	ready, err := queue.HasQueue()
+	if err != nil {
+		return nil, false, err
+	}
+	if !ready {
+		return nil, false, nil
+	}
 	cred, err := queue.RunCredential(fingerprint, time.Now().UTC())
 	if err != nil {
 		return nil, false, err

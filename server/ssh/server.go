@@ -79,8 +79,6 @@ type Config struct {
 	AuditPath string
 	// SpoolDir is where post-receive drops accepted push events.
 	SpoolDir string
-	// RunsDB is handed to pre-receive so required checks are enforced there.
-	RunsDB string
 	// IndexDB is handed to post-receive so a push refreshes the read model.
 	IndexDB string
 	// Runs is the CI queue, served to runners over the vole-runner verb.
@@ -818,7 +816,6 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		"VOLE_AUDIT="+s.cfg.AuditPath,
 		"VOLE_INSTANCE_DB="+s.cfg.Identity.Path(),
 		"VOLE_SPOOL="+s.cfg.SpoolDir,
-		"VOLE_RUNS_DB="+s.cfg.RunsDB,
 		"VOLE_INDEX_DB="+s.cfg.IndexDB,
 	)
 	cmd.Stdin = struct{ io.Reader }{ch}

@@ -65,12 +65,12 @@ auditable record on the instance.
 
 ## Where data lives
 
-Git holds the repository history. SQLite holds the instance database (accounts,
-access rules, and release channels), the CI queue and records, the sealed secret
-store, and generated indexes. That is four files rather than one because the file
-is the only boundary SQLite isolates: the index is rebuilt wholesale, the run
-queue is the busiest writer, and the secret store is ciphertext whose key lives
-outside it. Everything an operator must restore together is in one file. The
+Git holds the repository history. SQLite holds the authoritative instance
+database (accounts, access rules, release channels, the CI queue and records, and
+the sealed secret rows) and the derived index. That is two files rather than one
+because the index is rebuilt wholesale and is the only part an operator can skip
+when backing up; everything that has to be restored together lives in
+`instance.db`. The
 user-facing
 [instance data reference](docs/reference/configuration.md#instance-data)
 inventories each path and its backup requirements;
@@ -114,8 +114,8 @@ release artifacts writes those pointers the same way. Everything that is pushed 
 checked at the boundary.
 
 Run records are not in Git. A runner sends its result over the authenticated SSH
-channel that leased the job, and the server stores it in `data/runs.db`; a clone or
-backup of a repository does not carry CI history.
+channel that leased the job, and the server stores it in `data/instance.db`; a
+clone or backup of a repository does not carry CI history.
 
 ## URL layout
 

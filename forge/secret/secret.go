@@ -2,7 +2,7 @@
 //
 // A repository's secrets are the values its jobs read and its maintainers share:
 // a deploy key, a registry token, a staging password. They live in
-// data/secrets.db rather than in Git, because a value committed to a clone is a
+// data/instance.db rather than in Git, because a value committed to a clone is a
 // value every clone has, and a rotation is then a commit that every branch has to
 // be rebased onto.
 //

@@ -280,9 +280,10 @@ func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
 // InstanceDB is the one database of authoritative instance state: accounts and
 // the names they have ever held, SSH keys, passkeys, browser sessions, access
-// rules, LFS locks, page-view counters, and release channels. None of it is
-// derived from Git and none of it is rebuilt by an index rebuild, which is why
-// it is one file: everything here has to survive a restore together.
+// rules, LFS locks, page-view counters, release channels, the CI queue and run
+// history, and the sealed secret store. None of it is derived from Git and none
+// of it is rebuilt by an index rebuild, which is why it is one file: everything
+// here has to survive a restore together.
 func (c *Config) InstanceDB() string { return filepath.Join(c.DataDir, "instance.db") }
 
 // LegacyInstanceDB is where the roster lived before release channels joined it.
@@ -300,11 +301,6 @@ func (c *Config) LegacyChannelsDB() string { return filepath.Join(c.DataDir, "ch
 func (c *Config) AuditLog() string { return filepath.Join(c.DataDir, "audit.log") }
 func (c *Config) IndexDB() string  { return filepath.Join(c.DataDir, "index.db") }
 
-// SecretsDB holds each repository's sealed secrets. It is a separate file from
-// the instance database because it is the one database whose contents are
-// encrypted, and a copy of it without SecretsKeyPath is ciphertext.
-func (c *Config) SecretsDB() string { return filepath.Join(c.DataDir, "secrets.db") }
-
 // SecretsKeyPath is the AES-256 key that seals those values. It is created on
 // first use at 0600; losing it means losing every stored value, and restoring a
 // copy of the database beside a newly generated key is a restore that cannot read
@@ -316,14 +312,6 @@ func (c *Config) SecretsKeyPath() string {
 	return filepath.Join(c.DataDir, "secrets.key")
 }
 
-// RunsDB holds the CI queue and finished runs. It is authoritative for work that has
-// not happened yet — a queued or leased job exists only there — while the finished
-// half is derived from the records on each repository's metadata branch, and pending
-// work is reconciled from the refs. Deleting it loses the attempts that were in
-// flight; the current tip of every ref is queued once and `vole admin index rebuild`
-// restores the finished history.
-func (c *Config) RunsDB() string { return filepath.Join(c.DataDir, "runs.db") }
-
 // Database is one SQLite file the instance owns. The list it belongs to is what
 // `vole admin db` reports and backs up, so it is also the one place a new file
 // has to be declared.
@@ -333,9 +321,6 @@ type Database struct {
 	// Rebuildable is true for a database Vole can recreate from the repositories
 	// on disk. A backup may skip it, and losing it costs time, not history.
 	Rebuildable bool
-	// Sealed is true for a database whose contents are ciphertext without
-	// Config.SecretsKeyPath. It still belongs in a backup, next to the key.
-	Sealed bool
 }
 
 // Databases lists every SQLite file in the data directory, authoritative ones
@@ -345,8 +330,6 @@ type Database struct {
 func (c *Config) Databases() []Database {
 	return []Database{
 		{Name: "instance.db", Path: c.InstanceDB()},
-		{Name: "runs.db", Path: c.RunsDB()},
-		{Name: "secrets.db", Path: c.SecretsDB(), Sealed: true},
 		{Name: "index.db", Path: c.IndexDB(), Rebuildable: true},
 	}
 }

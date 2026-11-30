@@ -4,8 +4,8 @@
 // happened yet. When one finishes, the runner sends its record over the same SSH
 // channel that leased the job, and RecordAttempt stores the attempt, its steps and
 // artifacts, and the run's result in one transaction. The metadata branch is no
-// longer involved: CI history is instance-local, so data/runs.db is a source that
-// must be backed up rather than a read model that can be rebuilt from Git.
+// longer involved: CI history is instance-local, so data/instance.db is a source
+// that must be backed up rather than a read model that can be rebuilt from Git.
 //
 // Pending work is derived from the refs: ref_cursors records the tip each ref had
 // when its work was queued, and the server queues whatever a ref names that the
@@ -687,6 +687,16 @@ func OpenReader(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(2)
 	return &Store{db: db, work: make(chan struct{})}, nil
+}
+
+// HasQueue reports whether the queue tables exist. An instance that has never
+// run CI has an instance database but no queue tables, and a read-only caller
+// must treat that as an empty queue rather than as an error.
+func (s *Store) HasQueue() (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master
+		WHERE type='table' AND name='run_credentials'`).Scan(&n)
+	return n > 0, err
 }
 
 func (s *Store) Close() error { return s.db.Close() }

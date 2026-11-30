@@ -1,10 +1,11 @@
 // Package forge opens and owns the state of a Vole instance.
 //
-// An instance is one directory of durable state: the instance database (accounts,
-// access rules, and release channels), the derived index, the CI queue, the
-// object store, and the bare repositories. This package is the one place that
-// knows how those fit together, so the server, the CLI's administrative commands
-// and an embedding application all open the same set in the same order.
+// An instance is one directory of durable state: the authoritative instance
+// database (accounts, access rules, release channels, the CI queue, and sealed
+// secrets), the derived index, the object store, and the bare repositories. This
+// package is the one place that knows how those fit together, so the server, the
+// CLI's administrative commands and an embedding application all open the same set
+// in the same order.
 package forge
 
 import (
@@ -106,7 +107,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, fmt.Errorf("open index: %w", err)
 	}
-	rn, err := runs.Open(cfg.RunsDB())
+	rn, err := runs.Open(cfg.InstanceDB())
 	if err != nil {
 		ix.Close()
 		sessions.Close()
@@ -167,7 +168,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// Secrets are opened last because nothing else depends on them, and they are
 	// the one store whose failure an operator can act on: a key file that does not
 	// match the database is a restore that cannot read what it restored.
-	secrets, err := secret.Open(cfg.SecretsDB(), cfg.SecretsKeyPath())
+	secrets, err := secret.Open(cfg.InstanceDB(), cfg.SecretsKeyPath())
 	if err != nil {
 		views.Close()
 		lk.Close()

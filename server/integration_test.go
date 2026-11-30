@@ -3439,8 +3439,8 @@ func TestARepoFilterOutsideTheGrantIsRefusedAtStartup(t *testing.T) {
 }
 
 // TestRunRecordLivesInTheDatabase is the promise after the move: a finished attempt
-// is stored in runs.db, and the metadata branch carries no run record. CI history is
-// instance-local; a clone does not carry it.
+// is stored in instance.db, and the metadata branch carries no run record. CI history
+// is instance-local; a clone does not carry it.
 func TestRunRecordLivesInTheDatabase(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
@@ -3469,7 +3469,7 @@ jobs:
 		t.Fatalf("reading the attempt: %v", err)
 	}
 	if rec == nil {
-		t.Fatal("a finished run left no attempt in runs.db")
+		t.Fatal("a finished run left no attempt in instance.db")
 	}
 	if rec.Signer == "" || rec.SHA != done.SHA || rec.Attempt != done.Attempts {
 		t.Fatalf("attempt = %+v", rec)

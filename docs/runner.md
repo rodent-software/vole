@@ -282,7 +282,7 @@ whether a result counts.
 The runner streams logs and finishes the attempt over the authenticated channel
 that leased it. The server checks that the account holds the lease, the record
 matches the assigned job, and uploaded artifact pointers exist. It then stores
-the attempt and result in `data/runs.db` in one transaction. Tagged release
+the attempt and result in `data/instance.db` in one transaction. Tagged release
 pointers are written to the `vole` branch separately.
 
 ## Logs
@@ -319,7 +319,7 @@ the repository with the least work in progress. `max_jobs_per_repo` adds a hard
 per-repository concurrency cap. The Admin page's **Runners** tab shows connected
 slots, active work, and queued jobs.
 
-- Run records live in `data/runs.db`, not the repository's metadata branch.
+- Run records live in `data/instance.db`, not the repository's metadata branch.
 - A push normally queues work immediately; a 30-second reconciliation compares
   refs with queued tips to recover missed notifications.
 - A replacement push cancels queued runs for the old commit and asks an active
@@ -335,6 +335,7 @@ slots, active work, and queued jobs.
 - Rerunning a finished run creates another attempt with the same pinned workflow,
   image, and secrets.
 
-Deleting `data/runs.db` loses CI history, queued work, in-flight attempts, and
-contributor CI allow decisions. Current refs can be queued again from Git, but
-only a backup restores finished history. Back up this database with the instance.
+Deleting `data/instance.db` loses CI history, queued work, in-flight attempts,
+contributor CI allow decisions, accounts, access rules, and stored secrets.
+Current refs can be queued again from Git, but only a backup restores finished
+history. Back up this database with the rest of the instance.

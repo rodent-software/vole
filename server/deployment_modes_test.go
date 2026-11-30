@@ -28,7 +28,6 @@ func TestFreshInstanceCreatesNoReadableSecrets(t *testing.T) {
 		f.cfg.DataDir,
 		f.cfg.InstanceDB(),
 		f.cfg.IndexDB(),
-		f.cfg.RunsDB(),
 		f.cfg.SSHHostKey(),
 		f.cfg.AuditLog(),
 	}

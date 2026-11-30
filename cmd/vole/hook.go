@@ -51,6 +51,11 @@ func cmdHook(args []string) error {
 			maxBlob = n
 		}
 	}
+	instanceDB := os.Getenv("VOLE_INSTANCE_DB")
+	runsDB := os.Getenv("VOLE_RUNS_DB")
+	if runsDB == "" {
+		runsDB = instanceDB
+	}
 	code := hook.PreReceive(hook.Config{
 		RepoDir:            dir,
 		Actor:              os.Getenv("VOLE_ACTOR"),
@@ -65,8 +70,8 @@ func cmdHook(args []string) error {
 		LFS:                lfsFromEnv(),
 		LFSWarnBytes:       envInt("VOLE_LFS_WARN"),
 		AuditPath:          os.Getenv("VOLE_AUDIT"),
-		InstanceDB:         os.Getenv("VOLE_INSTANCE_DB"),
-		RunsDB:             os.Getenv("VOLE_RUNS_DB"),
+		InstanceDB:         instanceDB,
+		RunsDB:             runsDB,
 		In:                 os.Stdin,
 		Out:                os.Stderr,
 	})
