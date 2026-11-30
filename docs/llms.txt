@@ -48,6 +48,7 @@ in with passkeys.
 ## Operate an instance
 
 - [Deploy a server](https://vole.rodent.software/deploy/): requirements and first boot.
+- [Deploy on macOS](https://vole.rodent.software/deploy/macos/): Homebrew, launchd, and the service account.
 - [Configuration](https://vole.rodent.software/configuration/): public origin, TLS, storage, and sites.
 - [Accounts and access](https://vole.rodent.software/accounts-and-access/): keys, passkeys, and roles.
 - [Operations](https://vole.rodent.software/operations/): backup, upgrade, and troubleshooting.

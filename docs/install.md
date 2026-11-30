@@ -176,7 +176,12 @@ curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sh
 Without `sudo` it installs into `~/.local/bin`, so it changes nothing outside
 your home directory; run it under `sudo` to install into `/usr/local/bin` for the
 whole machine. If Homebrew already manages `vole`, the script refuses and points
-at `brew upgrade vole`; there is no Homebrew formula for Vole yet.
+at `brew upgrade vole`; see [Install on macOS with Homebrew](deploy/macos.md#install-with-homebrew)
+for the formula and its `brew services` lifecycle.
+
+A Mac without the command line tools has a `/usr/bin/git` shim that pops a dialog.
+If `git --version` does that, run `xcode-select --install` first; the installer
+does not run any `git` command, but Vole needs Git to serve repositories.
 
 To install the binary by hand instead:
 

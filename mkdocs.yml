@@ -58,6 +58,7 @@ nav:
       - Go modules: go-modules.md
   - Administer an instance:
       - Deploy a server: deploy/index.md
+      - Deploy on macOS: deploy/macos.md
       - Accounts and access: accounts-and-access.md
       - Configuration: configuration.md
       - Operations: operations.md
