@@ -1,6 +1,6 @@
 ---
 title: "Serve HTTPS on macOS with socket activation"
-state: open
+state: merged
 author: keenan
 base: main
 head: 54ccf66e63032dd8e5afd80f609d6e6be183e5f5
@@ -8,6 +8,10 @@ head_ref: macos-https-socket-activation
 closes:
   - 01M7ZVFT2K43HVD7Z9PG8QAPPE
 created: 2026-11-30T18:55:51Z
+merged_base: 014569126b8ffc3e78242d32228e3e8ea9014db3
+merged_head: d1c3b3232569d30cecca801face4878305191077
+merged_by: keenan
+merged_at: 2026-11-30T18:59:22Z
 ---
 Implement the socket-activation path for HTTPS on macOS, the option picked in the decision on the issue.
 
