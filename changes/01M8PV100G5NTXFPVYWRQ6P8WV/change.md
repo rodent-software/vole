@@ -1,6 +1,6 @@
 ---
 title: "Serve HTTPS on macOS with socket activation"
-state: open
+state: closed
 author: keenan
 base: main
 head: 54ccf66e63032dd8e5afd80f609d6e6be183e5f5
