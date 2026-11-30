@@ -325,10 +325,13 @@ func (s *Server) Run(ctx context.Context) error {
 			sshLn.Close()
 		}
 	}
-	httpLn, err := net.Listen("tcp", s.Cfg.HTTPAddr)
+	// A launchd or systemd unit that owns port 80 and 443 hands those listeners
+	// here; when it does, serve uses them instead of binding http_addr. Nothing
+	// else changes.
+	httpLn, httpsLn, err := httpListeners(os.Getenv, os.Getpid(), s.Cfg.HTTPAddr, s.Cfg.HTTPSAddr, s.acme != nil)
 	if err != nil {
 		closeSSH()
-		return fmt.Errorf("http listen %s: %w", s.Cfg.HTTPAddr, err)
+		return err
 	}
 
 	httpSrv := &http.Server{
@@ -346,16 +349,9 @@ func (s *Server) Run(ctx context.Context) error {
 		MaxHeaderBytes: 64 << 10,
 		IdleTimeout:    120 * time.Second,
 	}
-	var httpsLn net.Listener
 	var httpsSrv *http.Server
 	if s.acme != nil {
 		httpSrv.Handler = s.acme.httpHandler()
-		httpsLn, err = net.Listen("tcp", s.Cfg.HTTPSAddr)
-		if err != nil {
-			httpLn.Close()
-			closeSSH()
-			return fmt.Errorf("https listen %s: %w", s.Cfg.HTTPSAddr, err)
-		}
 		httpsSrv = &http.Server{
 			Handler:           s.Handler(),
 			TLSConfig:         s.acme.tlsConfig(),

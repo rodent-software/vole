@@ -143,6 +143,45 @@ sudo launchctl kickstart -k system/software.rodent.vole
 
 Stop and unload with `sudo launchctl bootout system/software.rodent.vole`.
 
+## Serve HTTPS with socket activation
+
+ACME needs port 80 (HTTP-01) or 443 (TLS-ALPN-01), and macOS refuses ports below
+1024 to a non-root process. The answer is **socket activation**: a LaunchDaemon
+owns 80 and 443 as root and hands the ready sockets to `vole serve`, which keeps
+running unprivileged. The same mechanism is systemd's `LISTEN_FDS`, so one code
+path serves both operating systems.
+
+`serve` reads `LISTEN_FDS`/`LISTEN_PID` (and launchd's `Listeners`) at startup.
+When inherited descriptors are present it serves HTTP and HTTPS from them instead
+of binding `http_addr`/`https_addr`; when they are absent it binds exactly as a
+hand-run or containerized instance always has. The ACME cache, challenge handler,
+and certificate manager do not care which descriptor is underneath them.
+
+Install the daemon that owns the sockets. `share/launchd/software.rodent.vole.plist`
+in the tap is a `Sockets` block for 80 and 443; copy it to
+`/Library/LaunchDaemons/`, set the `_vole` account, and load it:
+
+```sh
+sudo cp software.rodent.vole.plist /Library/LaunchDaemons/
+sudo launchctl bootstrap system /Library/LaunchDaemons/software.rodent.vole.plist
+```
+
+With it loaded, `vole.toml` names the privileged ports and the daemon delivers
+them:
+
+```toml
+http_addr = ":80"
+https_addr = ":443"
+acme_email = "admin@example.com"
+acme_domains = ["forge.example.com"]
+```
+
+`vole serve` never runs as root. A LaunchAgent cannot own a privileged socket, so
+`brew services` keeps serving the unprivileged loopback addresses; the daemon is
+the HTTPS path. The trade-offs that chose this arrangement over running as root or
+putting a terminator proxy in front are the three options worth naming: root gives
+up the unprivileged property, and a proxy contradicts one binary to operate.
+
 ## What launchd does not give you
 
 The Linux package hardens `vole.service` with systemd's sandboxing:
