@@ -44,7 +44,7 @@ func TestAdminPageIsOnePageWithEveryTab(t *testing.T) {
 		"Overview", "Storage", "Runners", "Configuration", "Accounts", "Audit log",
 		"/-/admin?tab=storage", "/-/admin?tab=runners", "/-/admin?tab=configuration",
 		"/-/admin?tab=accounts", "/-/admin?tab=audit",
-		"Storage used", "Page views",
+		"Storage used",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin overview does not show %q:\n%s", want, body)

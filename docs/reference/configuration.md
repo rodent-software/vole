@@ -112,8 +112,8 @@ The data directory contains both authoritative state and derived indexes. Do not
 treat every database as disposable.
 
 There are two SQLite files. `instance.db` holds everything that has to be
-restored together: accounts, keys, sessions, access rules, locks, page-view
-counters, release channels, CI queue and history, and the sealed secret rows.
+restored together: accounts, keys, sessions, access rules, locks, release
+channels, CI queue and history, and the sealed secret rows.
 `index.db` is derived and can be rebuilt. `vole admin db list` prints them with
 that classification.
 
@@ -125,7 +125,7 @@ Before release channels joined the account database, it was `data/users.db`; see
 | Repositories | `data/repos/<name>.git` | No; Git is the source |
 | Issues, changes, approvals, and release pointers | The `vole` branch in each repository | No; Git is the source |
 | CI runs, steps, queue state, artifact pointers, and contributor CI approvals | `data/instance.db` | No; back it up |
-| Accounts, roles, keys, passkeys, sessions, access rules, locks, page-view counters, release channels, and sealed secrets | `data/instance.db` | No; back it up |
+| Accounts, roles, keys, passkeys, sessions, access rules, locks, release channels, and sealed secrets | `data/instance.db` | No; back it up |
 | Web, activity, and search indexes | `data/index.db` | Yes, with `vole admin index rebuild` |
 | CI attempt logs | `data/logs/` | No; back them up |
 | LFS files and build artifacts | `data/lfs/` | No; stored by content |

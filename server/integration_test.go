@@ -222,7 +222,7 @@ func TestMain(m *testing.M) {
 
 // buildFixtureTemplate returns a data directory whose stores all exist and hold
 // nothing: the instance database with its schemas, and the index, run queue,
-// session, access, lock, page-view, secret and channel stores beside it.
+// session, access, lock, secret and channel stores beside it.
 func buildFixtureTemplate() (string, error) {
 	dir, err := os.MkdirTemp("", "vole-int-fixture-")
 	if err != nil {

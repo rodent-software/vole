@@ -280,7 +280,7 @@ func (c *Config) ReposDir() string { return filepath.Join(c.DataDir, "repos") }
 
 // InstanceDB is the one database of authoritative instance state: accounts and
 // the names they have ever held, SSH keys, passkeys, browser sessions, access
-// rules, LFS locks, page-view counters, release channels, the CI queue and run
+// rules, LFS locks, release channels, the CI queue and run
 // history, and the sealed secret store. None of it is derived from Git and none
 // of it is rebuilt by an index rebuild, which is why it is one file: everything
 // here has to survive a restore together.

@@ -22,7 +22,6 @@ import (
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/instancerepo"
-	"rodent.software/vole/forge/pageview"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -35,18 +34,17 @@ import (
 )
 
 type Server struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	Cfg       *config.Config
-	Repos     *repo.Store
-	Identity  *identity.Store
-	Sessions  *session.Store
-	Runs      *runs.Store
-	Index     *index.Store
-	Channels  *channel.Store
-	LFS       *lfs.Store
-	Locks     *lfs.LockStore
-	PageViews *pageview.Store
+	ctx      context.Context
+	cancel   context.CancelFunc
+	Cfg      *config.Config
+	Repos    *repo.Store
+	Identity *identity.Store
+	Sessions *session.Store
+	Runs     *runs.Store
+	Index    *index.Store
+	Channels *channel.Store
+	LFS      *lfs.Store
+	Locks    *lfs.LockStore
 	// InstanceRepo is the repository whose tree customizes the instance.
 	InstanceRepo *instancerepo.Store
 	// Secrets is the per-repository store behind the settings page and the
@@ -178,7 +176,6 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.LFS = inst.LFS
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
-	wp.PageViews = inst.PageViews
 	wp.InstanceRepo = inst.InstanceRepo
 	wp.Secrets = inst.Secrets
 	wp.ChannelStore = inst.Channels
@@ -195,7 +192,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
 		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, acme: acme,
-		LFS: inst.LFS, Locks: inst.Locks, PageViews: inst.PageViews, Secrets: inst.Secrets,
+		LFS: inst.LFS, Locks: inst.Locks, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
 		metadataWake:  make(chan struct{}, 1),
 		autoMergeWake: make(chan struct{}, 1),
@@ -543,9 +540,6 @@ func (s *Server) Close() error {
 	}
 	if s.Locks != nil {
 		_ = s.Locks.Close()
-	}
-	if s.PageViews != nil {
-		_ = s.PageViews.Close()
 	}
 	if s.Index != nil {
 		if err := s.Index.Close(); err != nil {

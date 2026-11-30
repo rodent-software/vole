@@ -1,8 +1,8 @@
 package web
 
-// The status tabs on the Admin page report how much disk the instance uses, what
-// the LFS pool contains, and whether people are reading it. They expose counts and
-// sizes, never repository contents; /-/healthz remains the separate liveness probe.
+// The status tabs on the Admin page report how much disk the instance uses and
+// what the LFS pool contains. They expose counts and sizes, never repository
+// contents; /-/healthz remains the separate liveness probe.
 
 import (
 	"fmt"
@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"rodent.software/vole/forge/config"
-	"rodent.software/vole/forge/pageview"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/internal/storage"
 )
@@ -43,14 +42,6 @@ type statusLFSView struct {
 	Disabled  bool
 }
 
-type statusViewsView struct {
-	Today    pageview.Count
-	Week     pageview.Count
-	Month    pageview.Count
-	Err      string
-	Disabled bool
-}
-
 type statusSetting struct {
 	Key   string
 	Value string
@@ -70,8 +61,7 @@ type statusConfigView struct {
 }
 
 // statusCache keeps the filesystem walks off the request path when somebody
-// refreshes the status page repeatedly. Page-view counters are cheap to query and
-// are not cached.
+// refreshes the status page repeatedly.
 type statusCache struct {
 	mu         sync.Mutex
 	at         time.Time
@@ -103,15 +93,6 @@ func (w *Web) fillStatusView(r *http.Request, view *adminPageView) {
 			if repos, err := w.Repos.List(); err == nil {
 				view.Repos = len(repos)
 			}
-		}
-		if w.PageViews != nil {
-			stats, err := w.PageViews.Stats(time.Now().UTC())
-			view.Views = statusViewsView{Today: stats.Today, Week: stats.Week, Month: stats.Month}
-			if err != nil {
-				view.Views.Err = err.Error()
-			}
-		} else {
-			view.Views.Disabled = true
 		}
 
 		// The overview is the whole admin surface at a glance, so it repeats the

@@ -3,8 +3,8 @@ package compress
 // Package compress gzips text responses.
 //
 // It is shared by the two HTTP surfaces that serve bytes: the forge UI (wrapped
-// into its middleware, because it needs the writer inside its own panic and
-// page-view bookkeeping) and hosted sites (wrapped once around the site
+// into its middleware, because it needs the writer inside its own panic
+// handling) and hosted sites (wrapped once around the site
 // dispatcher). One implementation so both answer the same negotiation and the
 // same header rules.
 //

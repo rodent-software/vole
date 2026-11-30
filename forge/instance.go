@@ -24,7 +24,6 @@ import (
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/instancerepo"
-	"rodent.software/vole/forge/pageview"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -34,17 +33,16 @@ import (
 
 // Instance is the state a running or administered Vole instance owns.
 type Instance struct {
-	Cfg       *config.Config
-	Repos     *repo.Store
-	Identity  *identity.Store
-	Sessions  *session.Store
-	Index     *index.Store
-	Runs      *runs.Store
-	ACLs      *access.Store
-	Locks     *lfs.LockStore
-	LFS       *lfs.Store
-	Logs      *logs.Store
-	PageViews *pageview.Store
+	Cfg      *config.Config
+	Repos    *repo.Store
+	Identity *identity.Store
+	Sessions *session.Store
+	Index    *index.Store
+	Runs     *runs.Store
+	ACLs     *access.Store
+	Locks    *lfs.LockStore
+	LFS      *lfs.Store
+	Logs     *logs.Store
 	// InstanceRepo is the repository whose tree customizes the instance: the
 	// profile README, custom CSS, favicon, and assets. Nil or disabled means the
 	// instance keeps its built-in presentation.
@@ -154,23 +152,12 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, err
 	}
-	views, err := pageview.Open(cfg.InstanceDB())
-	if err != nil {
-		lk.Close()
-		acls.Close()
-		rn.Close()
-		ix.Close()
-		sessions.Close()
-		ident.Close()
-		return nil, fmt.Errorf("open page views: %w", err)
-	}
 
 	// Secrets are opened last because nothing else depends on them, and they are
 	// the one store whose failure an operator can act on: a key file that does not
 	// match the database is a restore that cannot read what it restored.
 	secrets, err := secret.Open(cfg.InstanceDB(), cfg.SecretsKeyPath())
 	if err != nil {
-		views.Close()
 		lk.Close()
 		acls.Close()
 		rn.Close()
@@ -188,7 +175,6 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	channels, err := channel.Open(cfg.InstanceDB())
 	if err != nil {
 		secrets.Close()
-		views.Close()
 		lk.Close()
 		acls.Close()
 		rn.Close()
@@ -209,7 +195,6 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		Locks:        lk,
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
 		Logs:         logs.New(cfg.LogsDir()),
-		PageViews:    views,
 		InstanceRepo: instancerepo.New(rs, cfg.InstanceRepo),
 		Secrets:      secrets,
 		Channels:     channels,
@@ -314,7 +299,6 @@ func (i *Instance) Close() error {
 	for _, closeFn := range []func() error{
 		i.Channels.Close,
 		i.Secrets.Close,
-		i.PageViews.Close,
 		i.Locks.Close,
 		i.ACLs.Close,
 		i.Runs.Close,

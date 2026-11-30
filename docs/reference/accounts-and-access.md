@@ -13,8 +13,8 @@ row and reserves the name so historical references cannot resolve to a new
 person.
 
 `data/instance.db` stores accounts, instance roles, SSH keys, passkeys, enrollment
-links, browser sessions, repository access rules, file locks, daily page-view
-counters, and release channels. SSH and passkey credentials store public keys.
+links, browser sessions, repository access rules, file locks, and release
+channels. SSH and passkey credentials store public keys.
 Session and enrollment tokens are stored only as hashes.
 
 Vole reloads the roster every few seconds, so key changes and retirement take

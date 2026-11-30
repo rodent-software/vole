@@ -54,7 +54,6 @@ type adminPageView struct {
 	Started        time.Time
 	Storage        statusStorageView
 	LFS            statusLFSView
-	Views          statusViewsView
 	RunnerErr      string
 	RunnerSessions []runnerView
 	RunnerQueue    []queueView

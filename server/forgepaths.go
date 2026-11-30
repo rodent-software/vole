@@ -16,8 +16,8 @@ import (
 )
 
 // forgeHandler is the mux with the non-page paths in front of it. It sits inside
-// the web middleware, so the session, the security headers, the compressor and
-// the page-view recorder behave exactly as they do for a page.
+// the web middleware, so the session, the security headers, and the compressor
+// behave exactly as they do for a page.
 func (s *Server) forgeHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if s.gitTransport(rw, r) {

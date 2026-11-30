@@ -102,13 +102,9 @@ func (w *Web) principal(r *http.Request) *principal {
 type statusWriter struct {
 	http.ResponseWriter
 	wroteHeader bool
-	status      int
 }
 
 func (s *statusWriter) WriteHeader(code int) {
-	if !s.wroteHeader {
-		s.status = code
-	}
 	s.wroteHeader = true
 	s.ResponseWriter.WriteHeader(code)
 }
@@ -116,7 +112,6 @@ func (s *statusWriter) WriteHeader(code int) {
 func (s *statusWriter) Write(b []byte) (int, error) {
 	if !s.wroteHeader {
 		s.wroteHeader = true
-		s.status = http.StatusOK
 	}
 	return s.ResponseWriter.Write(b)
 }
@@ -161,8 +156,8 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		sw := &statusWriter{ResponseWriter: rw}
-		// gzip is per request: the status recorder under it is what records the
-		// status and the page-view metric, and the compressor only shapes bytes.
+		// gzip is per request: the status recorder under it is what knows whether a
+		// reply has started, and the compressor only shapes bytes.
 		gw := compress.New(sw, r)
 		defer func() {
 			v := recover()
@@ -181,42 +176,7 @@ func (w *Web) Middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(gw, r)
 		gw.Close()
-		w.recordPageView(r, sw)
 	})
-}
-
-// recordPageView counts a successfully rendered HTML page. Static files, Git
-// traffic, redirects, HTMX fragments and the admin surface itself are excluded, so
-// the metric follows reading rather than polling or asset loads. It is
-// best-effort: analytics must never turn a page into an error.
-func (w *Web) recordPageView(r *http.Request, sw *statusWriter) {
-	if w.PageViews == nil || r.Method != http.MethodGet || sw.status != http.StatusOK {
-		return
-	}
-	if r.Header.Get("HX-Request") == "true" || adminPath(r.URL.Path) {
-		return
-	}
-	if !strings.HasPrefix(sw.Header().Get("Content-Type"), "text/html") {
-		return
-	}
-	// A module discovery probe is answered with HTML but is not a page.
-	if r.URL.Query().Get("go-get") != "" {
-		return
-	}
-	account := ""
-	if pr := w.principal(r); pr != nil {
-		account = pr.account.Name
-	}
-	if err := w.PageViews.Record(account, time.Now().UTC()); err != nil && w.Logger != nil {
-		w.Logger("page view: %v", err)
-	}
-}
-
-// adminPath reports whether a path belongs to the instance-admin surface. Those
-// pages are read by the same few people watching the instance, so counting them
-// would measure administration rather than readership.
-func adminPath(path string) bool {
-	return path == "/-/admin" || path == "/-/status" || path == "/-/users" || strings.HasPrefix(path, "/-/users/")
 }
 
 // sessionFromCookie returns the first valid session cookie and the name it came

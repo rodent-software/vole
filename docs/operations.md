@@ -315,8 +315,6 @@ logs, or artifacts.
   read-only even for public repositories.
 - Account names remain reserved after retirement so historical references cannot
   resolve to a different person.
-- Page-view metrics contain daily totals keyed by account plus an anonymous
-  total, not paths, IP addresses, referrers, or user agents.
 - Repository secrets are delivered to trusted runners and can be read by the
   people controlling those machines. Container isolation does not change that
   trust relationship.

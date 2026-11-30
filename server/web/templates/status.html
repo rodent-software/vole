@@ -21,11 +21,6 @@
     <strong>{{.Repos}}</strong>
     <span class="status-note">hosted here</span>
   </div>
-  <div class="card">
-    <span class="muted">Page views</span>
-    <strong>{{if .Views.Disabled}}—{{else}}{{.Views.Month.Views}}{{end}}</strong>
-    <span class="status-note">{{if .Views.Disabled}}not recorded{{else}}last 30 days{{end}}</span>
-  </div>
 </div>
 
 <h2>Recent admin activity</h2>
@@ -68,24 +63,6 @@
 </table>
 </div>
 <p class="muted"><a href="/-/admin?tab=configuration">See every effective setting</a></p>
-{{end}}
-
-<h2>Page views</h2>
-{{if .Views.Disabled}}
-<p class="muted">Page-view tracking is not wired on this instance.</p>
-{{else}}
-{{if .Views.Err}}<div class="flash bad">{{.Views.Err}}</div>{{end}}
-<div class="panel">
-<table>
-  <thead><tr><th>Period</th><th>Views</th><th>Unique signed-in users</th></tr></thead>
-  <tbody>
-  <tr><td>Today (UTC)</td><td>{{.Views.Today.Views}}</td><td>{{.Views.Today.Users}}</td></tr>
-  <tr><td>Last 7 days</td><td>{{.Views.Week.Views}}</td><td>{{.Views.Week.Users}}</td></tr>
-  <tr><td>Last 30 days</td><td>{{.Views.Month.Views}}</td><td>{{.Views.Month.Users}}</td></tr>
-  </tbody>
-</table>
-</div>
-<p class="muted">Counts successful HTML pages. Static files, Git traffic, redirects, HTMX fragments, and this Admin page are excluded. Anonymous views count toward Views; Unique users counts signed-in accounts.</p>
 {{end}}
 {{end}}
 

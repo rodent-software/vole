@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/repo"
@@ -29,7 +28,7 @@ func TestAdminOverviewSummarizesTheInstance(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Overview", "Storage", "Runners", "Configuration", "Storage used", "Free space",
-		"Users", "Repositories", "Page views", "Today (UTC)",
+		"Users", "Repositories",
 		"Recent admin activity", "Read the full audit log",
 	} {
 		if !strings.Contains(body, want) {
@@ -83,42 +82,6 @@ func TestAdminConfigurationShowsToAdmins(t *testing.T) {
 	}
 }
 
-func TestAdminPagesAreNotCountedAsPageViews(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-
-	for i := 0; i < 3; i++ {
-		if code, _ := f.get("/"); code != 200 {
-			t.Fatalf("anonymous page %d = %d", i, code)
-		}
-	}
-	_, cookie := f.browserSession(t, f.ownerID)
-	if resp, _ := f.browserGet(t, "/", cookie); resp.StatusCode != 200 {
-		t.Fatalf("signed-in page = %d", resp.StatusCode)
-	}
-
-	stats, err := f.srv.Web.PageViews.Stats(time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.Today.Views != 4 || stats.Today.Users != 1 {
-		t.Fatalf("today = %+v, want 4 views and 1 signed-in user", stats.Today)
-	}
-
-	// The status page must not count itself, or a monitor turns the metric into
-	// a measure of polling.
-	if code, _ := f.adminGet(t, "/-/admin"); code != 200 {
-		t.Fatalf("status = %d", code)
-	}
-	stats, err = f.srv.Web.PageViews.Stats(time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.Today.Views != 4 {
-		t.Fatalf("status page changed the view count to %d", stats.Today.Views)
-	}
-}
-
 func TestAdminTabsSplitTheSections(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -133,7 +96,7 @@ func TestAdminTabsSplitTheSections(t *testing.T) {
 	if code != 200 || !strings.Contains(storage, "Repositories") || !strings.Contains(storage, "LFS and build objects") {
 		t.Fatalf("storage tab = %d:\n%s", code, storage)
 	}
-	for _, gone := range []string{"Page views", "Runners and queue", "Instance and access"} {
+	for _, gone := range []string{"Runners and queue", "Instance and access"} {
 		if strings.Contains(storage, gone) {
 			t.Fatalf("storage tab shows %q:", gone)
 		}
@@ -143,7 +106,7 @@ func TestAdminTabsSplitTheSections(t *testing.T) {
 	if code != 200 || !strings.Contains(runners, "Runners and queue") || !strings.Contains(runners, "Queue") {
 		t.Fatalf("runners tab = %d:\n%s", code, runners)
 	}
-	if strings.Contains(runners, "Storage used") || strings.Contains(runners, "Page views") {
+	if strings.Contains(runners, "Storage used") {
 		t.Fatalf("runners tab shows overview content:\n%s", runners)
 	}
 
