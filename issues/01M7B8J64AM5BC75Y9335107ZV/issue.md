@@ -1,6 +1,6 @@
 ---
 title: "vole change merge rejects the shared #number alias"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T20:11:11Z
 labels:

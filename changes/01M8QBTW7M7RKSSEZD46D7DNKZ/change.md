@@ -1,6 +1,6 @@
 ---
 title: "Accept the shared number alias on vole change merge"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1eac85526b68e855bbef356cfd8deffb44643481
@@ -8,6 +8,10 @@ head_ref: fix-change-merge-number-alias
 closes:
   - 01M7B8J64AM5BC75Y9335107ZV
 created: 2026-11-30T23:14:56Z
+merged_base: d74e7e231de16fa00366dc8ccc392fc9c637b52d
+merged_head: 1eac85526b68e855bbef356cfd8deffb44643481
+merged_by: keenan
+merged_at: 2026-11-30T23:16:46Z
 ---
 `vole change merge` is the one change verb that lands on the server, and it was
 also the one that passed the typed argument straight to `landing.Prepare`.
