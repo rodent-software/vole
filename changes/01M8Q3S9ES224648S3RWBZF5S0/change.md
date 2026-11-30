@@ -1,11 +1,15 @@
 ---
 title: "Keep the authoritative instance in one database"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1a9b383890c40885709804293cd3a75e775f06a0
 head_ref: single-instance-database
 created: 2026-11-30T20:54:16Z
+merged_base: 12221a79f903723b8388c24ef6e1b850855e43b7
+merged_head: 1a9b383890c40885709804293cd3a75e775f06a0
+merged_by: keenan
+merged_at: 2026-11-30T22:04:05Z
 ---
 CI runs and sealed secrets now live in `instance.db`, so an instance has one authoritative database to back up and one derived index to rebuild. `runs.db` and `secrets.db` are gone.
 
