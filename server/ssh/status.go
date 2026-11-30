@@ -45,7 +45,7 @@ func (s *Server) serveChangeStatus(ch Session, argv []string, user, remote strin
 		fmt.Fprintf(ch, "vole: %s may not read change requests in %s\n", user, name)
 		return 1
 	}
-	req, err := metadata.GetRequest(m.Git(), id)
+	req, err := metadata.FindRequest(m.Git(), id)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: %v\n", err)
 		return 1

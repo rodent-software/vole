@@ -8,8 +8,9 @@ package ssh
 // and the server runs forge/landing.Land — the same operation the browser's merge
 // button runs and the same gate the pre-receive hook applies to a push.
 //
-// This is not a shell. The verb takes a repository name and a request id, nothing
-// else, and answers one line.
+// This is not a shell. The verb takes a repository name and a request reference —
+// the ULID, a prefix of it, or the shared `#42` number — nothing else, and answers
+// one line.
 
 import (
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
 )
 
 // serveChangeMerge runs one landing for the caller. Every refusal is written to the
@@ -51,6 +53,16 @@ func (s *Server) serveChangeMerge(ch Session, argv []string, user, remote string
 		fmt.Fprintf(ch, "vole: %s may not merge change requests in %s\n", user, name)
 		return 1
 	}
+	// The only verb that resolves its argument here rather than in the clone: the
+	// landing happens on the server, so the number alias has to be read from the
+	// instance's metadata branch. A prefix is accepted the same way `change show`
+	// accepts one, and the ULID is what the plan, the arm and the record all take.
+	req, err := metadata.FindRequest(m.Git(), id)
+	if err != nil {
+		fmt.Fprintf(ch, "vole: %v\n", err)
+		return 1
+	}
+	id = req.ID
 	gate := landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: a, Actor: user,
 		Role: a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user)),

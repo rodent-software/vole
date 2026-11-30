@@ -1568,6 +1568,67 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}
 }
 
+// TestChangeMergeTakesTheNumberAlias: every change command resolves a typed id
+// from the clone, except merge, which asks the server to land. The server has to
+// resolve the number too, or the one command that most needs the short form is the
+// one that refuses it. Both spellings are pinned here, against real landings.
+func TestChangeMergeTakesTheNumberAlias(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+
+	// The first request is merged by its bare number.
+	work, head := f.cloneWithChange(t, map[string]string{"first.md": "one\n"}, "first")
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/first"); err != nil {
+		t.Fatalf("first push: %s", errs)
+	}
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"changes/" + reqID + "/change.md": requestMeta("main", head, "wilbur"),
+	}, "request 1"); err != nil {
+		t.Fatalf("request 1: %v", err)
+	}
+	out, errs, err := f.cli(work, "change", "merge", "1")
+	if err != nil {
+		t.Fatalf("change merge 1: %v\n%s", err, errs)
+	}
+	if !strings.Contains(out, "merged "+reqID+" into main") {
+		t.Fatalf("change merge 1 answered %q, want it to name the request it landed", out)
+	}
+	firstHead := head
+
+	// The second is built on the new main and merged by `#2`.
+	const secondID = "01M5JR2JK29KKMAA1T9MDNTR02"
+	work, head = f.cloneWithChange(t, map[string]string{"second.md": "two\n"}, "second")
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/second"); err != nil {
+		t.Fatalf("second push: %s", errs)
+	}
+	if err := meta.apply(map[string]string{
+		"changes/" + secondID + "/change.md": requestMeta("main", head, "wilbur"),
+	}, "request 2"); err != nil {
+		t.Fatalf("request 2: %v", err)
+	}
+	out, errs, err = f.cli(work, "change", "merge", "#2")
+	if err != nil {
+		t.Fatalf("change merge #2: %v\n%s", err, errs)
+	}
+	if !strings.Contains(out, "merged "+secondID+" into main") {
+		t.Fatalf("change merge #2 answered %q, want it to name the request it landed", out)
+	}
+
+	// Both landings are in the branch, not only in the answers.
+	repoDir := filepath.Join(f.cfg.ReposDir(), f.repo+".git")
+	for _, landed := range []string{firstHead, head} {
+		if _, _, err := runGit(t, repoDir, "merge-base", "--is-ancestor", landed, "refs/heads/main"); err != nil {
+			t.Fatalf("landed head %s is not in main: %v", landed, err)
+		}
+	}
+}
+
 // TestRequestDiscussionIsPushedAndOwned: a change request can be discussed, and
 // the discussion is the same kind of file as an issue comment — pushed, validated
 // at the boundary, and owned by whoever wrote it. Without this, the only ways to
