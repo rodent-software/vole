@@ -40,6 +40,9 @@ runner makes outbound connections to the forge and container registries.
 
 Size memory for `RUNNER_JOBS × RUNNER_MEMORY`. Leave additional room for the
 runner and host, and size disk for saved checkouts, caches, and OCI images.
+Image storage is bounded by the runtime's own prune: `--image-max-age` (default
+`168h`) sets the age, `0` keeps every image, and `--container-pull never` keeps
+every tagged image because that runner cannot fetch one again.
 
 ### 3. Wait for first boot
 

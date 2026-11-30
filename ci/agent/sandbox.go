@@ -42,6 +42,10 @@ type runnerBox struct {
 	// image-file build it once. Nil means the caller never validated these options,
 	// which only a test does.
 	builds *imageBuilds
+	// images keeps a prune pass away from an image a job is resolving or starting.
+	// It is shared with the trimmer, which lives in Run, for the length of the
+	// process.
+	images *imageUse
 }
 
 // containerOptions validates the runner's container settings and fills in the
@@ -71,6 +75,7 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 		id:     fmt.Sprintf("%x", sum[:6]),
 		pid:    os.Getpid(),
 		builds: &imageBuilds{},
+		images: &imageUse{},
 	}, nil
 }
 

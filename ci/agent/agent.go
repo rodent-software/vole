@@ -315,6 +315,14 @@ type Options struct {
 	// again, so the cap trades disk for network. Negative means the default, and zero
 	// keeps every checkout; see DefaultGitCacheBytes and gitcache.go.
 	GitCacheMaxBytes int64
+
+	// ImageMaxAge bounds the OCI runtime's image storage by age. Images no container
+	// uses that are older than this are pruned at startup and on the cache trimmer's
+	// beat; zero keeps every image. Image sizes are not Vole's to count — layers are
+	// shared — so the runtime's own age filter is the unit. With ContainerPull
+	// "never", tagged images are kept and only dangling layers are pruned, because
+	// an offline runner cannot fetch an evicted image again.
+	ImageMaxAge time.Duration
 }
 
 // Run leases and executes CI jobs until the context ends, a slot is told to stop,
@@ -372,6 +380,18 @@ func Run(ctx context.Context, opts Options) error {
 		gitCacheMax = DefaultGitCacheBytes
 	}
 	maintainTrustedCaches(cache, gitCacheMax, "")
+	// Image storage lives in the runtime, not under cache, so it is bounded through
+	// the runtime's own prune. Do it before the first lease for the reason the caches
+	// above are bounded here: a host that filled up while nobody was watching should
+	// reclaim before it fails a job, not after.
+	imageTrim := newImageTrimmer(box, opts.ImageMaxAge)
+	if imageTrim.enabled() {
+		if box.Pull == "never" {
+			fmt.Fprintln(os.Stderr, "vole runner: --container-pull never keeps every tagged image; pruning dangling layers only")
+		}
+		imageTrim.trim(ctx, box)
+		go imageTrim.loop(ctx, box)
+	}
 
 	// The directory is mounted whether or not it is reused: an image that sets
 	// GOCACHE=/cache/go-build must work under --no-cache too, and a non-root job
@@ -988,6 +1008,16 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fmt.Fprintf(log, "vole: %s is not set for this repository, so this job runs without it.\n", issue.Name)
 	}
 
+	// Hold the image in use from before it is resolved until the job container is
+	// up: a prune pass takes the same guard exclusively, so a tag this job is about to
+	// run cannot disappear between the two. A running container already protects its
+	// image from the runtime's own prune; this closes the gap before one exists.
+	releaseImages := box.images.hold()
+	defer func() {
+		if releaseImages != nil {
+			releaseImages()
+		}
+	}()
 	image, err := s.resolveImage(job, box, log, lease)
 	if err != nil {
 		if errors.Is(err, errLeaseLost) {
@@ -1139,6 +1169,9 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		return
 	}
 	jobBox.job = sandbox
+	// The container now holds the image itself, so the prune pass may run again.
+	releaseImages()
+	releaseImages = nil
 
 	steps = make([]runs.StepResult, 0, len(job.Steps))
 	// The job's budget starts with its first step. An image build has its own cap, so a

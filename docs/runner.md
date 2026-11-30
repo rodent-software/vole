@@ -186,6 +186,20 @@ Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it
 fails.
 
+Image storage belongs to the runtime, so the runner bounds it by age rather than
+by bytes: layers are shared and Vole cannot count what removing one tag would
+free. `--image-max-age` (default `168h`; `0` keeps every image) runs the
+runtime's own prune at startup and every five minutes. Images older than the age
+that no container uses are removed, together with dangling layers; an image a
+container is running from never is. A prune pass that races a job resolving or
+starting an image gives way to the job.
+
+With `--container-pull never` the runner keeps every tagged image and prunes
+dangling layers only, because it may have no network to fetch an evicted image
+again. Expiring a `vole/image-file:*` tag costs a rebuild, and the rebuild needs
+the runtime's network to fetch the base image. A runtime that cannot prune is
+reported once at startup and then left alone; the runner keeps serving.
+
 The image build uses the runtime's default network because it may fetch the base
 image and packages; the job's `network:` does not constrain the build. To build
 without network access, preload dependencies and configure the runtime host
@@ -204,7 +218,7 @@ review contributor changes to `.vole/images/` before allowing CI. See the
 | Job cache | `--cache-size` evicts whole least-recently-written namespaces; active namespaces are deferred |
 | Containers | Memory, CPU, PID, and tmpfs flags apply per container, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
-| Images | The OCI runtime owns image storage and writable-layer quotas |
+| Images | `--image-max-age` prunes unused images older than the age (default `168h`; `0` keeps every image); `--container-pull never` keeps tagged images |
 
 PID and tmpfs limits have non-removable defaults because `/tmp` consumes memory
 and unbounded process creation can exhaust the host. Set an explicit memory

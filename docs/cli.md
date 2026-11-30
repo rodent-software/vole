@@ -501,7 +501,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -563,6 +563,7 @@ the job.
 | `--disk-reserve <size>` | — | free space kept under --dir (default 2G; 0 disables the check) |
 | `--cache-size <size>` | — | cap for the job cache (default 5G) |
 | `--git-cache-size <size>` | — | cap for the saved checkouts (default 10G; 0 keeps every one) |
+| `--image-max-age <duration>` | — | prune unused images older than this age (default 168h; 0 keeps every image) |
 | `--no-cache` | — | mount the cache but empty it after every job |
 | `--known-hosts <path>` | — | a known_hosts file to verify the instance against |
 | `--insecure-host-key` | — | accept any host key; for tests and throwaway instances only |

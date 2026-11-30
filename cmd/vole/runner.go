@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"rodent.software/vole/ci/agent"
 	jobcache "rodent.software/vole/ci/cache"
@@ -37,13 +38,14 @@ var runnerGroup = &group{
 		{long: "disk-reserve", arg: "<size>", desc: "free space kept under --dir (default 2G; 0 disables the check)"},
 		{long: "cache-size", arg: "<size>", desc: "cap for the job cache (default 5G)"},
 		{long: "git-cache-size", arg: "<size>", desc: "cap for the saved checkouts (default 10G; 0 keeps every one)"},
+		{long: "image-max-age", arg: "<duration>", desc: "prune unused images older than this age (default 168h; 0 keeps every image)"},
 		{long: "no-cache", boolean: true, desc: "mount the cache but empty it after every job"},
 		{long: "known-hosts", arg: "<path>", desc: "a known_hosts file to verify the instance against"},
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -148,6 +150,17 @@ func cmdRunner(args []string) error {
 			return usagef("--disk-reserve %v", err)
 		}
 	}
+	// Image storage is owned by the runtime, so it is bounded by age rather than by
+	// bytes: layers are shared and Vole cannot count what removing one tag would
+	// free. The default bounds a runner nobody configured; 0 keeps every image, for a
+	// machine whose images are managed elsewhere. A --container-pull never runner
+	// keeps tagged images regardless, because it has no network to re-fetch one.
+	imageMaxAge := 168 * time.Hour
+	if raw := f.one("image-max-age"); raw != "" {
+		if imageMaxAge, err = time.ParseDuration(strings.TrimSpace(raw)); err != nil || imageMaxAge < 0 {
+			return usagef("--image-max-age %q is not a duration (use a positive duration, or 0 to keep every image)", raw)
+		}
+	}
 	// Host-key policy for this runner and every git child it starts. The explicit
 	// flag replaces what the environment asked for, so a test can be explicit and an
 	// operator can point at a file.
@@ -204,6 +217,7 @@ func cmdRunner(args []string) error {
 		NoCache:          f.has("no-cache"),
 		CacheMaxBytes:    cacheMax,
 		GitCacheMaxBytes: gitCacheMax,
+		ImageMaxAge:      imageMaxAge,
 	})
 	close(finished)
 	return err
