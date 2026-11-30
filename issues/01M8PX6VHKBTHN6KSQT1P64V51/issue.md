@@ -1,6 +1,6 @@
 ---
 title: "change update cannot edit a request's title or description"
-state: open
+state: closed
 author: keenan
 created: 2026-11-30T18:59:20Z
 labels:

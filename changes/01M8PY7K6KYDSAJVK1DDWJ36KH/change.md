@@ -1,6 +1,6 @@
 ---
 title: "Let change update edit a request's title and description"
-state: open
+state: merged
 author: keenan
 base: main
 head: 12221a79f903723b8388c24ef6e1b850855e43b7
@@ -8,6 +8,10 @@ head_ref: change-update-prose
 closes:
   - 01M8PX6VHKBTHN6KSQT1P64V51
 created: 2026-11-30T19:17:13Z
+merged_base: d1c3b3232569d30cecca801face4878305191077
+merged_head: 12221a79f903723b8388c24ef6e1b850855e43b7
+merged_by: keenan
+merged_at: 2026-11-30T19:23:00Z
 ---
 ## Why
 
