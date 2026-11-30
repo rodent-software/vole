@@ -1,6 +1,6 @@
 ---
 title: "Bound the runner's image storage by age"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3455902aa415e013b0e5525e3fd2271a2b1a4e9a
@@ -8,6 +8,10 @@ head_ref: runner-image-prune
 closes:
   - 01M8CR0RN88JF14PKAZ0D387ND
 created: 2026-11-30T22:13:28Z
+merged_base: 1a9b383890c40885709804293cd3a75e775f06a0
+merged_head: 3455902aa415e013b0e5525e3fd2271a2b1a4e9a
+merged_by: keenan
+merged_at: 2026-11-30T22:23:21Z
 ---
 ## What
 

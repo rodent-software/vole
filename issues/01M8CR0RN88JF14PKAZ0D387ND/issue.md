@@ -1,6 +1,6 @@
 ---
 title: "A runner never prunes images, so its image store grows without bound"
-state: open
+state: closed
 author: keenan
 created: 2026-11-26T20:16:13Z
 labels:
