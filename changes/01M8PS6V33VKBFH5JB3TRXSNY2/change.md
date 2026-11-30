@@ -1,6 +1,6 @@
 ---
 title: "Document deploying Vole on macOS with launchd"
-state: open
+state: merged
 author: keenan
 base: main
 head: 75478a9d2f27a85658aed1bf693c48ff98810ca8
@@ -8,6 +8,10 @@ head_ref: deploy-macos-docs
 closes:
   - 01M7ZVFAQ5EGSXVEWRA5YWHFNV
 created: 2026-11-30T17:49:25Z
+merged_base: 5a418459bfce44487f332285767ee7a2ffe2280a
+merged_head: 75478a9d2f27a85658aed1bf693c48ff98810ca8
+merged_by: keenan
+merged_at: 2026-11-30T17:55:13Z
 ---
 Add the macOS deployment page and finish the Homebrew/launchd documentation half of #352.
 

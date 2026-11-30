@@ -1,6 +1,6 @@
 ---
 title: "Install and run Vole on macOS with launchd and Homebrew"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:29Z
 labels:
