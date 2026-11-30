@@ -262,40 +262,71 @@ git clone ssh://git@forge.example.com/demo.git
 
 A full macOS deployment — service variants, paths, the service account, and the
 launchd caveats — lives on [Deploy Vole on macOS](macos.md). This section is only
-the sshd front door. The `Match` block is the same; everything around it is not. The release attaches
-the macOS drop-in as `vole-darwin-sshd.conf`, and the header names the macOS
-steps:
+the sshd front door. The `Match` block is the same; everything around it is not.
+The release still attaches `vole-darwin-sshd.conf`, but `vole ssh-config` renders
+the drop-in with the real binary and config paths, which is what a Homebrew
+install needs:
 
 ```sh
-curl -fsSLO https://rodent.software/vole/channels/stable/vole-darwin-sshd.conf
-sudo install -m 0644 vole-darwin-sshd.conf /etc/ssh/vole.conf
+vole ssh-config --platform darwin > /etc/ssh/vole.conf
 ```
 
-1. Append `Include /etc/ssh/vole.conf` at the end of `/etc/ssh/sshd_config`.
+Render it before you install it. The header it prints carries the macOS steps;
+the `--vole`, `--config`, and `--socket` flags replace the defaults it names.
 
-2. Check and reload sshd, with Remote Login on:
+1. Enable Remote Login and append one line at the **end** of `/etc/ssh/sshd_config`:
+
+   ```sh
+   sudo systemsetup -setremotelogin on
+   echo 'Include /etc/ssh/vole.conf' | sudo tee -a /etc/ssh/sshd_config
+   ```
+
+2. Check and reload sshd:
 
    ```sh
    sudo sshd -t && sudo launchctl kickstart -k system/com.openssh.sshd
-   sudo systemsetup -setremotelogin on
    ```
 
-3. Create the forced-command account with `sysadminctl`, giving it the shell the
-   drop-in names, and set the three settings in `vole.toml`. `ssh_socket` must
-   name a directory both the service account and that account can reach: there is
-   no `/run` and no tmpfiles on macOS. `vole serve` creates the directory if it is
-   missing, but not the group they share. The service account and the group it
-   shares with that account are covered in
-   [Deploy Vole on macOS](macos.md#run-as-a-launchdaemon).
+3. Install the shell wrapper and create the forced-command account. The account's
+   login shell has to exec exactly one thing, so a three-line wrapper hands off to
+   `vole ssh-shell`. Put it where the drop-in names it, pointing at your prefix
+   (`/usr/local` for a system install, `/opt/homebrew` for Homebrew on Apple
+   Silicon):
 
-4. Restart Vole the way you started it.
+   ```sh
+   sudo mkdir -p /usr/local/lib/vole
+   printf '#!/bin/sh\nexec /usr/local/bin/vole ssh-shell "$@"\n' | sudo tee /usr/local/lib/vole/ssh-shell
+   sudo chmod 0755 /usr/local/lib/vole/ssh-shell
+   sudo sysadminctl -addUser git -fullName "Vole git" -shell /usr/local/lib/vole/ssh-shell
+   ```
 
-The drop-in names `/usr/local/bin/vole`, `/usr/local/etc/vole/vole.toml`, and
-`/usr/local/lib/vole/ssh-shell`, the paths of a system install. A Homebrew
-install uses the prefix `brew --prefix` prints (`/opt/homebrew` on Apple
-Silicon), so change those paths to match. `AuthorizedKeysCommandUser` is the
-account `vole serve` runs as. Start the service with the LaunchAgent or
-LaunchDaemon in [Deploy Vole on macOS](macos.md).
+   Then set the three settings in `vole.toml` and put `ssh_socket` where both
+   accounts can reach it.
+
+4. Decide the socket directory's group. macOS has no `/run` or tmpfiles, so the
+   operator creates the shared directory. Use one shared group: create it, put
+   the service account (`_vole`) and `git` in it, and make the directory
+   `_vole:git` with setgid so the socket inherits the group:
+
+   ```sh
+   sudo dseditgroup -o create -r "Vole front door" vole
+   sudo dseditgroup -o edit -a _vole -t user vole
+   sudo dseditgroup -o edit -a git -t user vole
+   sudo mkdir -p /usr/local/var/vole
+   sudo chown _vole:git /usr/local/var/vole
+   sudo chmod 2770 /usr/local/var/vole
+   ```
+
+   `ssh_socket` then names `/usr/local/var/vole/ssh.sock`, and the socket's `0660`
+   is reachable by both because setgid carries the shared group onto it. A single
+   shared group is the simple answer; a `vole`/`git` pair adds nothing here
+   because only these two accounts ever touch the socket.
+
+5. Restart Vole the way you started it.
+
+`AuthorizedKeysCommandUser` is the account `vole serve` runs as. Start the
+service with the LaunchAgent or LaunchDaemon in
+[Deploy Vole on macOS](macos.md).
 
 `vole whoami` returning your account name means sshd resolved your key to it and
 the forced command reached the service.

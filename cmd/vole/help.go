@@ -142,7 +142,7 @@ var cliSections = []section{
 	},
 	{
 		Title:  "Internal",
-		Groups: []*group{hookGroup, sshAuthorizedKeysGroup, sshExecGroup, sshShellGroup},
+		Groups: []*group{hookGroup, sshAuthorizedKeysGroup, sshExecGroup, sshShellGroup, sshConfigGroup},
 	},
 	{
 		Title:  "Help and version",

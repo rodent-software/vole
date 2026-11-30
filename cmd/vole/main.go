@@ -132,6 +132,8 @@ func run(args []string) error {
 		return cmdSSHExec(args[1:])
 	case "ssh-shell":
 		return cmdSSHShell(args[1:])
+	case "ssh-config":
+		return cmdSSHConfig(args[1:])
 	case "release":
 		return cmdRelease(args[1:])
 	case "secret", "secrets":
@@ -169,7 +171,7 @@ func helpTopic(name string) error {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "runner", "run",
 		"release", "secret", "secrets", "pages", "gc", "whoami", "guide",
-		"ssh-authorized-keys", "ssh-exec":
+		"ssh-authorized-keys", "ssh-exec", "ssh-shell", "ssh-config":
 		return run([]string{name, "-h"})
 	}
 	return usagef("no help for %q; run 'vole help' for a list of commands", name)

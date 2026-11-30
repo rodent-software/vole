@@ -719,6 +719,30 @@ through the login shell with `-c`. It recognises the single command
 ssh-authorized-keys printed, `vole ssh-exec ...`, and execs it directly;
 anything else, including an interactive session with no command, is refused.
 
+### ssh-config
+
+```sh
+vole ssh-config [--platform linux|darwin] [--user <account>] [--socket <path>]
+```
+
+Renders the drop-in against the platform's defaults, then applies each
+explicit flag over the default it names. It prints the file and changes
+nothing: installing it is the operator's job, and the header says so.
+
+The platform changes the commands and paths, not the Match block. The same
+Match block disables everything but the forced command on both.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `--platform <os>` | — | the platform the drop-in's commands are written for: linux or darwin (default this machine's OS) |
+| `--destination <path>` | — | the path the drop-in will be installed at, named in the header's Include line |
+| `--user <account>` | — | the account sshd runs the forced command as; also the Match User |
+| `--service-user <account>` | — | the account vole serve runs as, which sshd runs AuthorizedKeysCommand as |
+| `--shell <path>` | — | the login shell of the user, the wrapper that runs the forced command |
+| `--socket <path>` | — | the front door's Unix socket, printed as ssh_socket |
+| `--vole <path>` | — | the absolute path to the binary sshd runs |
+| `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+
 ## Help and version
 
 ### help
