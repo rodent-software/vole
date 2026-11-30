@@ -1,6 +1,6 @@
 ---
 title: "Put the system sshd in front of Vole on macOS"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:39Z
 labels:
