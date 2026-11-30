@@ -1,6 +1,6 @@
 ---
 title: "Repo create should not require an owner."
-state: open
+state: closed
 author: keenan
 created: 2026-11-22T19:40:22Z
 labels:
