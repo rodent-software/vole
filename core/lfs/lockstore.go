@@ -31,8 +31,7 @@ import (
 
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/internal/audit"
-
-	_ "modernc.org/sqlite"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 // MaxLockPathBytes bounds a lock path. A path is a repository path, not a document.
@@ -82,12 +81,10 @@ type LockStore struct {
 // file as the roster and the access rules: all three are keyed by account name, so they
 // have to be backed up and restored together or the ids stop resolving.
 func OpenLocks(dbPath string) (*LockStore, error) {
-	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlstore.Open(dbPath, sqlstore.Options{MaxConns: 2})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(2)
 	// The unique index is the confirmation the API describes: a path is held
 	// exclusively, so two simultaneous claims cannot both win.
 	if _, err := db.Exec(`
@@ -108,6 +105,17 @@ CREATE INDEX IF NOT EXISTS lfs_locks_owner ON lfs_locks(repo_id, owner);`); err 
 }
 
 func (s *LockStore) Close() error { return s.db.Close() }
+
+// OpenLocksReader opens the lock table for a caller that only reads. The push
+// hook verifies a write against the locks; it must not write to the database it
+// is checked against.
+func OpenLocksReader(dbPath string) (*LockStore, error) {
+	d, err := sqlstore.Open(dbPath, sqlstore.Options{MaxConns: 2, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &LockStore{db: d}, nil
+}
 
 // NormalizeLockPath is how a path is stored, and the only form the rest of the package
 // accepts. The client sends whatever the person typed at `git lfs lock`, so `./art.psd`

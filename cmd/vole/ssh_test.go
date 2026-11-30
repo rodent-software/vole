@@ -195,7 +195,7 @@ func TestAuthorizedKeysPrintsNothingForAKeyItCannotUse(t *testing.T) {
 	// A retired account keeps its keys in the roster but must not authenticate.
 	// Retiring through the store rather than the CLI keeps this test to what it
 	// is about; the CLI's own retirement is covered by the admin tests.
-	ident, err := identity.OpenReader(f.instDB)
+	ident, err := identity.Open(f.instDB)
 	if err != nil {
 		t.Fatal(err)
 	}

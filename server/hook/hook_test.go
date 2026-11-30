@@ -11,7 +11,9 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/repo"
@@ -73,8 +75,34 @@ func newFixture(t *testing.T, blob string) *fixture {
 // roster and the access rules, which is what the server has.
 func testInstanceDB(root string) string { return filepath.Join(root, "instance.db") }
 
+// testSchema creates the tables the push gate reads. A real instance gets them
+// from forge.Open; the hook only reads them now, so the fixture has to build the
+// shape the server would have before the first push arrives.
+func testSchema(t *testing.T, root string) {
+	t.Helper()
+	path := testInstanceDB(root)
+	if err := identity.Init(path); err != nil {
+		t.Fatal(err)
+	}
+	locks, err := lfs.OpenLocks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := locks.Close(); err != nil {
+		t.Fatal(err)
+	}
+	channels, err := channel.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := channels.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testACLs(t *testing.T, root string) *access.Store {
 	t.Helper()
+	testSchema(t, root)
 	acls, err := access.Open(testInstanceDB(root))
 	if err != nil {
 		t.Fatal(err)

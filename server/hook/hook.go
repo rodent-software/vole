@@ -94,7 +94,7 @@ func PreReceive(cfg Config) int {
 		err       error
 	)
 	if cfg.InstanceDB != "" {
-		acls, err = access.Open(cfg.InstanceDB)
+		acls, err = access.OpenReader(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the access rules: %v", err)
 			return 1
@@ -103,8 +103,9 @@ func PreReceive(cfg Config) int {
 		// The push gate runs as a separate process, so it opens the instance
 		// database itself to learn the actor's instance-wide role. Without this the
 		// hook would enforce only repository entries and silently ignore an
-		// invitation that granted contribute everywhere.
-		ident, err := identity.Open(cfg.InstanceDB)
+		// invitation that granted contribute everywhere. Every handle the hook opens
+		// is read-only: a push is a check, never a schema change.
+		ident, err := identity.OpenReader(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the roster: %v", err)
 			return 1
@@ -116,7 +117,7 @@ func PreReceive(cfg Config) int {
 		acls.Active = ident.Active
 		// The lock table shares that database, so the push path learns what is held
 		// without a second endpoint and without the client's cooperation.
-		lockTable, err = lfs.OpenLocks(cfg.InstanceDB)
+		lockTable, err = lfs.OpenLocksReader(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the lock table: %v", err)
 			return 1
@@ -124,7 +125,7 @@ func PreReceive(cfg Config) int {
 		defer lockTable.Close()
 		// Channels share that database and decide whether a release may change, so
 		// the push path reads them at the same single point as the rest of the gate.
-		chanStore, err = channel.Open(cfg.InstanceDB)
+		chanStore, err = channel.OpenReader(cfg.InstanceDB)
 		if err != nil {
 			reject(cfg.Out, "cannot open the channel table: %v", err)
 			return 1
@@ -889,9 +890,12 @@ func shortOrNone(sha string) string {
 // process that answers one push and exits, so the store is opened per check and not
 // closed: the close would come after the answer, and the process ends there anyway.
 // The server, which is long-lived, passes its own open handle instead.
+//
+// The handle is read-only. A push asks the queue which checks passed; it must not
+// create a schema or rebuild an index inside the push it is deciding.
 func openRuns(path string) func() (*runs.Store, error) {
 	if path == "" {
 		return nil
 	}
-	return func() (*runs.Store, error) { return runs.Open(path) }
+	return func() (*runs.Store, error) { return runs.OpenReader(path) }
 }

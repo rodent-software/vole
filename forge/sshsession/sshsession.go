@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 const (
@@ -74,12 +74,10 @@ type Store struct {
 // Open prepares the token table. It is idempotent, so the service and the
 // authentication command can both open the same file.
 func Open(path string) (*Store, error) {
-	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 2})
 	if err != nil {
 		return nil, fmt.Errorf("sshsession: %w", err)
 	}
-	db.SetMaxOpenConns(2)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS ssh_sessions (
   token_hash TEXT PRIMARY KEY,

@@ -45,12 +45,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"golang.org/x/crypto/ssh"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/internal/audit"
 	"rodent.software/vole/internal/secure"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
@@ -197,16 +196,18 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_name);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
 `
 
+// openDB opens the roster with the instance's write policy. Foreign keys are on
+// because the roster's schema declares them: a session or a key must not outlive
+// the account it belongs to.
 func openDB(path string) (*sql.DB, error) {
-	// _txlock=immediate makes every write transaction take the write lock up
-	// front, so a second `vole admin account` process waits on busy_timeout instead of
-	// failing when it tries to upgrade a read lock mid-transaction.
-	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=1&_txlock=immediate")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	return db, nil
+	return sqlstore.Open(path, sqlstore.Options{MaxConns: 4, ForeignKeys: true})
+}
+
+// openDBReader opens the roster for a caller that only reads: sshd runs the key
+// lookup before it knows who is connecting, and applying a schema there would be
+// a write on a path that must only read.
+func openDBReader(path string) (*sql.DB, error) {
+	return sqlstore.Open(path, sqlstore.Options{MaxConns: 4, ReadOnly: true, ForeignKeys: true})
 }
 
 // Init creates the roster database if it is missing. Running it on an existing
@@ -656,7 +657,7 @@ func OpenReader(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("identity: %s is missing; run vole admin init", path)
 	}
-	db, err := openDB(path)
+	db, err := openDBReader(path)
 	if err != nil {
 		return nil, fmt.Errorf("identity: %w", err)
 	}

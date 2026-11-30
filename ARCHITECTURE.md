@@ -76,6 +76,16 @@ user-facing
 inventories each path and its backup requirements;
 [Operations](docs/operations.md#back-up-an-instance) provides the procedure.
 
+SQLite has one writer per file, and the instance has several: a push, a merge, a
+runner reporting a result. They queue rather than collide, and the settings that
+make that true live in one place (`internal/sqlstore`): WAL so a reader never waits
+for a writer, immediate transactions so a writer takes the lock up front instead of
+failing to upgrade, and a busy timeout so a second process waits its turn. A process
+that only reads — the push hook, sshd's key lookup — opens a read-only handle and
+cannot write a schema. The write-ahead log is synced at a checkpoint rather than at
+every commit, so a power loss can drop the newest commits but cannot corrupt the
+file.
+
 The web index is derived from each repository's `vole` branch. Post-receive applies
 a push's delta as the push lands, so a page does not pay for the work the push
 already did. Every read still checks the branch it was built from — reading the

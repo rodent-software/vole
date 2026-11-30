@@ -45,6 +45,16 @@ func lookupRunCredential(cfg Config, fingerprint string) (*runs.RunCredential, e
 		return nil, err
 	}
 	defer store.Close()
+	// An instance that has never run CI has no queue tables. The reader cannot
+	// create them, so a missing queue reads as "no job credential" — the same
+	// answer an unknown fingerprint gives.
+	ready, err := store.HasQueue()
+	if err != nil {
+		return nil, err
+	}
+	if !ready {
+		return nil, nil
+	}
 	return store.RunCredential(fingerprint, time.Now().UTC())
 }
 

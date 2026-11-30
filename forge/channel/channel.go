@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 const (
@@ -106,11 +106,10 @@ func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("channel: %s is missing; run vole admin init", path)
 	}
-	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL")
+	db, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 4})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
 	s := &Store{db: db}
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS release_channels (
@@ -132,6 +131,20 @@ CREATE INDEX IF NOT EXISTS release_channels_tag ON release_channels(repo_id, tag
 }
 
 // Close releases the database.
+// OpenReader opens the channel table for a caller that only reads. The push
+// hook decides whether a release may change, and a push must not be the reason a
+// schema is written.
+func OpenReader(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("channel: %s is missing; run vole admin init", path)
+	}
+	d, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 4, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: d}, nil
+}
+
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil

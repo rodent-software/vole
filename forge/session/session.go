@@ -25,9 +25,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
-
 	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 const (
@@ -100,11 +99,10 @@ func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("session: %s is missing; run vole admin init", path)
 	}
-	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=1&_txlock=immediate")
+	db, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 2, ForeignKeys: true})
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)
 	}
-	db.SetMaxOpenConns(2)
 	// A clear failure here means an operator opened an old database without
 	// running the schema upgrade (identity.Open does that on every start).
 	var n int

@@ -23,6 +23,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
 )
@@ -107,6 +108,20 @@ func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordin
 	if err := identity.Init(instanceDB); err != nil {
 		t.Fatal(err)
 	}
+	// A push gate reads the roster, the access rules, the lock table and the
+	// channel table, which forge.Open creates in a real instance. This harness keeps
+	// the queue in its own file, so it creates the rest of the shape explicitly:
+	// the hook opens them read-only and must not be the reason a schema appears.
+	locks, err := lfs.OpenLocks(instanceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { locks.Close() })
+	channels, err := channel.Open(instanceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { channels.Close() })
 	ident, err := identity.Open(instanceDB)
 	if err != nil {
 		t.Fatal(err)

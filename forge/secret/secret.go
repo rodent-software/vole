@@ -32,11 +32,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
-
 	"rodent.software/vole/ci"
 	"rodent.software/vole/internal/audit"
 	"rodent.software/vole/internal/secure"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 const (
@@ -97,12 +96,10 @@ func Open(dbPath, keyPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlstore.Open(dbPath, sqlstore.Options{MaxConns: 2})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(2)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS secrets (
   repo_id    TEXT NOT NULL,

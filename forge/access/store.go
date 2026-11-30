@@ -17,9 +17,8 @@ import (
 	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 type Store struct {
@@ -50,12 +49,10 @@ var ErrConflict = errors.New("access: the rules changed since they were read; re
 // file as the roster: access rules are keyed by account name, so the two have to be
 // backed up and restored together or the ids stop resolving.
 func Open(path string) (*Store, error) {
-	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 2})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(2)
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS repo_acl (
   repo_id    TEXT PRIMARY KEY,
@@ -75,6 +72,17 @@ CREATE TABLE IF NOT EXISTS repo_acl (
 		return nil, err
 	}
 	return &Store{db: db}, nil
+}
+
+// OpenReader opens the rules for a caller that only reads. The push hook asks
+// whether an account may write a path; it never changes the rules, and a push
+// must not be the reason a schema is written.
+func OpenReader(path string) (*Store, error) {
+	d, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 2, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: d}, nil
 }
 
 // addRevisionColumn adds repo_acl.revision to a table that predates it. SQLite has

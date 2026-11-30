@@ -11,9 +11,8 @@ import (
 	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 type Entry struct {
@@ -38,12 +37,10 @@ type Entry struct {
 type Store struct{ db *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 4})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
 	s := &Store{db: db}
 	if _, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS repos (

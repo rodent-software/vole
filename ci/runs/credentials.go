@@ -39,20 +39,17 @@ func (s *Store) SetRunCredential(c RunCredential, now time.Time) error {
 	if !c.Expires.After(now) {
 		return errors.New("runs: a credential must expire in the future")
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM run_credentials WHERE run_id = ?`, c.RunID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO run_credentials
-		(fingerprint, account, repo, run_id, created, expires) VALUES (?,?,?,?,?,?)`,
-		c.Fingerprint, c.Account, c.Repo, c.RunID, now.Unix(), c.Expires.Unix()); err != nil {
-		return fmt.Errorf("runs: store credential: %w", err)
-	}
-	return tx.Commit()
+	return s.writeTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM run_credentials WHERE run_id = ?`, c.RunID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO run_credentials
+			(fingerprint, account, repo, run_id, created, expires) VALUES (?,?,?,?,?,?)`,
+			c.Fingerprint, c.Account, c.Repo, c.RunID, now.Unix(), c.Expires.Unix()); err != nil {
+			return fmt.Errorf("runs: store credential: %w", err)
+		}
+		return nil
+	})
 }
 
 // RunCredential resolves a fingerprint to the account it may act as. It reports nil

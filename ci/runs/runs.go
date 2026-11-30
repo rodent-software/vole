@@ -29,9 +29,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"rodent.software/vole/internal/artifactpath"
+	"rodent.software/vole/internal/sqlstore"
 )
 
 const (
@@ -379,14 +378,170 @@ type Store struct {
 }
 
 func Open(path string) (*Store, error) {
-	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	d, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 4})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
-	s := &Store{db: db, work: make(chan struct{})}
-	if _, err := db.Exec(`
+	s := &Store{db: d, work: make(chan struct{})}
+	if err := s.migrate(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// queueSchemaVersion is the shape of the queue tables. instance.db is shared
+// with the roster, the access rules, and the rest of the instance, so the
+// version is a row keyed by component rather than PRAGMA user_version, which
+// describes the whole file.
+const queueSchemaVersion = 1
+
+// migrate creates or upgrades the queue schema once per database.
+//
+// Before this gate every open dropped and rebuilt the runs_once index. The push
+// hook opens the queue to answer a required-check gate, so an ordinary push to a
+// protected branch rewrote an index over the whole run history while the server
+// was committing a lease.
+//
+// The schema, the column additions, the indexes, and the version row commit in
+// one transaction, so a crash leaves the database at the previous version rather
+// than half upgraded.
+func (s *Store) migrate() error {
+	version, err := queueVersion(s.db)
+	if err != nil {
+		return err
+	}
+	if version >= queueSchemaVersion {
+		return nil
+	}
+	return sqlstore.RetryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		// Another process may have migrated while this one waited for the lock.
+		version, err := queueVersion(tx)
+		if err != nil {
+			return err
+		}
+		if version >= queueSchemaVersion {
+			return nil
+		}
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		// Older databases predate the archived log and the artifact declarations.
+		// SQLite has no ADD COLUMN IF NOT EXISTS, so the duplicate-column answer is
+		// the check. This runs once per database rather than on every open.
+		for _, alter := range []string{
+			`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN pages_path TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN tag_annotated INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN release_artifacts TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN steps_sha TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN os TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN arch TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_file TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
+			`ALTER TABLE runs ADD COLUMN services TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN cancel_actor TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN job_description TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN trigger_kind TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN event_action TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN event_payload TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
+		} {
+			if _, err := tx.Exec(alter); err != nil &&
+				!strings.Contains(err.Error(), "duplicate column name") {
+				return err
+			}
+		}
+		// The queue retires an older event's queued runs by subject, so the lookup
+		// that finds them should not scan every run for the repository.
+		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS runs_subject
+			ON runs(repo, trigger_kind, subject, status)`); err != nil {
+			return err
+		}
+		// The unique key is what makes ingestion idempotent. A push has one
+		// occurrence (the empty string); an event trigger names its occurrence so a
+		// later issue edit or schedule slot can run the same commit again. An earlier
+		// database has the index without occurrence, so it is replaced here once
+		// rather than on every open.
+		if _, err := tx.Exec(`DROP INDEX IF EXISTS runs_once`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS runs_once
+			ON runs(repo, ref, sha, workflow, job, occurrence)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_versions(component, version) VALUES (?, ?)
+			ON CONFLICT(component) DO UPDATE SET version = excluded.version`,
+			"runs", queueSchemaVersion); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+// queueVersion reads the queue's schema version, treating a database that has
+// never recorded one as version 0. A version row without the table it describes
+// is a deleted or half-restored queue, and is reported as unmigrated so the next
+// open rebuilds it — which is how a queue somebody dropped comes back.
+func queueVersion(q rowQuerier) (int, error) {
+	var found int
+	if err := q.QueryRow(`SELECT count(*) FROM sqlite_master
+		WHERE type = 'table' AND name IN ('runs', 'schema_versions')`).Scan(&found); err != nil {
+		return 0, err
+	}
+	if found < 2 {
+		return 0, nil
+	}
+	var version int
+	err := q.QueryRow(`SELECT version FROM schema_versions WHERE component = ?`, "runs").Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return version, err
+}
+
+// rowQuerier is the read side a version check needs, so the check can run both
+// before the migration (on the pool) and inside it (on the transaction).
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// schema is the queue's tables, the indexes that do not depend on a column
+// added by a migration, and the component-version table they share with any
+// other store that later needs one.
+const schema = `
+-- schema_versions records the shape of one component's tables. The file is
+-- shared by several stores, so a version belongs to a name, not to the database.
+CREATE TABLE IF NOT EXISTS schema_versions (
+  component TEXT PRIMARY KEY,
+  version   INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
   id           TEXT PRIMARY KEY,
   repo         TEXT NOT NULL,
@@ -601,92 +756,18 @@ CREATE TABLE IF NOT EXISTS auto_merges (
   actor   TEXT NOT NULL,
   created INTEGER NOT NULL,
   PRIMARY KEY (repo, request)
-);`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	// Older databases predate the archived log and the artifact declarations.
-	// Adding columns here keeps the queue usable without a migration step an
-	// operator has to remember.
-	for _, alter := range []string{
-		`ALTER TABLE runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE runs ADD COLUMN pages_path TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN tag_annotated INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE runs ADD COLUMN release_artifacts TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE runs ADD COLUMN steps_sha TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN os TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN arch TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN image TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN image_file TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
-		`ALTER TABLE runs ADD COLUMN services TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE runs ADD COLUMN cancel_actor TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN job_description TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN trigger_kind TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN event_action TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN event_payload TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
-		`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE run_attempts ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE run_attempts ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
-	} {
-		if _, err := db.Exec(alter); err != nil &&
-			!strings.Contains(err.Error(), "duplicate column name") {
-			db.Close()
-			return nil, err
-		}
-	}
-	// The queue retires an older event's queued runs by subject, so the lookup that
-	// finds them should not scan every run for the repository.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS runs_subject
-		ON runs(repo, trigger_kind, subject, status)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	// The unique key is what makes ingestion idempotent. A push has one occurrence
-	// (the empty string); an event trigger names its occurrence so a later issue
-	// edit or schedule slot can run the same commit again.
-	if _, err := db.Exec(`DROP INDEX IF EXISTS runs_once`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS runs_once
-		ON runs(repo, ref, sha, workflow, job, occurrence)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
-}
+);`
 
 // OpenReader opens the queue without creating or altering anything. The
 // authentication path reads run credentials through it: sshd runs that command
 // before it knows who is connecting, and applying a schema there would be a write
 // on a path that must only read.
 func OpenReader(path string) (*Store, error) {
-	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
-	db, err := sql.Open("sqlite", dsn)
+	d, err := sqlstore.Open(path, sqlstore.Options{MaxConns: 2, ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(2)
-	return &Store{db: db, work: make(chan struct{})}, nil
+	return &Store{db: d, work: make(chan struct{})}, nil
 }
 
 // HasQueue reports whether the queue tables exist. An instance that has never
@@ -742,6 +823,23 @@ func (s *Store) notify() {
 	s.work = make(chan struct{})
 }
 
+// writeTx runs fn in one write transaction, retrying when SQLite answers that
+// another connection holds the lock. fn must only touch the database: a retry
+// re-runs it from the beginning.
+func (s *Store) writeTx(fn func(*sql.Tx) error) error {
+	return sqlstore.RetryBusy(func() error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
 // Enqueue adds a run, reporting false when an identical one already exists. The
 // unique index is what makes ingestion idempotent: the spool may be read twice
 // after a crash, and a push that was already queued must not run twice.
@@ -783,49 +881,51 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	}
 	// The row and its labels are one fact: a run that exists with no labels would be
 	// leasable by a machine the job never asked for. Hence the transaction.
-	tx, err := s.db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT OR IGNORE INTO runs
-		(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
-		 workflow_name, workflow_description, job, job_name, job_description,
-		 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-		 image, image_file, image_definition, image_sha,
-		 artifacts, release_artifacts, pages_path, secrets, services, env, network, timeout, bot, status, created)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
-		r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
-		r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
-		string(steps), r.StepsSHA,
-		r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
-		string(arts), string(rel), r.PagesPath, string(secrets), string(services), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if n == 0 {
-		return false, nil // already queued; its labels are already pinned with it
-	}
-	// Labels are pinned with the run rather than read from the workflow at lease time,
-	// for the same reason the steps and the artifact patterns are: a workflow edited
-	// after enqueue must not change where an already-queued job is allowed to run.
-	for _, label := range labels {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO run_labels(run_id, label) VALUES (?, ?)`,
-			r.ID, label); err != nil {
-			return false, err
+	created := false
+	err = s.writeTx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT OR IGNORE INTO runs
+			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
+			 workflow_name, workflow_description, job, job_name, job_description,
+			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
+			 image, image_file, image_definition, image_sha,
+			 artifacts, release_artifacts, pages_path, secrets, services, env, network, timeout, bot, status, created)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
+			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
+			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
+			string(steps), r.StepsSHA,
+			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
+			string(arts), string(rel), r.PagesPath, string(secrets), string(services), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
+		if err != nil {
+			return err
 		}
-	}
-	if err := tx.Commit(); err != nil {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return nil // already queued; its labels are already pinned with it
+		}
+		// Labels are pinned with the run rather than read from the workflow at lease time,
+		// for the same reason the steps and the artifact patterns are: a workflow edited
+		// after enqueue must not change where an already-queued job is allowed to run.
+		for _, label := range labels {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO run_labels(run_id, label) VALUES (?, ?)`,
+				r.ID, label); err != nil {
+				return err
+			}
+		}
+		created = true
+		return nil
+	})
+	if err != nil {
 		return false, err
 	}
-	// New work is on the queue: wake the runners parked on the lease.
-	s.notify()
-	return true, nil
+	if created {
+		// New work is on the queue: wake the runners parked on the lease.
+		s.notify()
+	}
+	return created, nil
 }
 
 // RenameRepo moves a repository's queue rows to its new name. Queue rows are keyed by
@@ -835,23 +935,20 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 // behind so the next reconciliation queues the current tips a second time. A rename
 // refuses a name that is already taken, so the unique index cannot collide.
 func (s *Store) RenameRepo(oldName, newName string) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, stmt := range []string{
-		`UPDATE runs SET repo = ? WHERE repo = ?`,
-		`UPDATE ref_cursors SET repo = ? WHERE repo = ?`,
-		`UPDATE runner_sessions SET repo = ? WHERE repo = ?`,
-		`UPDATE ci_approvals SET repo = ? WHERE repo = ?`,
-		`UPDATE auto_merges SET repo = ? WHERE repo = ?`,
-	} {
-		if _, err := tx.Exec(stmt, newName, oldName); err != nil {
-			return err
+	return s.writeTx(func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`UPDATE runs SET repo = ? WHERE repo = ?`,
+			`UPDATE ref_cursors SET repo = ? WHERE repo = ?`,
+			`UPDATE runner_sessions SET repo = ? WHERE repo = ?`,
+			`UPDATE ci_approvals SET repo = ? WHERE repo = ?`,
+			`UPDATE auto_merges SET repo = ? WHERE repo = ?`,
+		} {
+			if _, err := tx.Exec(stmt, newName, oldName); err != nil {
+				return err
+			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 // CancelQueued retires one waiting run and records who asked. Running work is not
@@ -937,39 +1034,35 @@ func (s *Store) Labels(id string) ([]string, error) {
 // heartbeat. Only push runs are touched: an event run is a new occurrence, not a
 // replacement. The caller decides when a push supersedes anything at all.
 func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, error) {
-	tx, err := s.db.Begin()
+	var queued, stopping int64
+	err := s.writeTx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+			WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
+			  AND trigger_kind IN ('', 'push')`,
+			StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
+		if err != nil {
+			return err
+		}
+		queued, err = res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		// The lease stays with the runner, which still owns the process and will report
+		// the partial attempt. RecordAttempt keeps the result canceled rather than failed.
+		res, err = tx.Exec(`UPDATE runs SET cancel_requested = 1
+			WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
+			  AND trigger_kind IN ('', 'push')`,
+			repo, ref, keep, StatusRunning)
+		if err != nil {
+			return err
+		}
+		stopping, err = res.RowsAffected()
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
-	queued, err := tx.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
-		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
-		  AND trigger_kind IN ('', 'push')`,
-		StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
-	if err != nil {
-		return 0, err
-	}
-	q, err := queued.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	// The lease stays with the runner, which still owns the process and will report
-	// the partial attempt. RecordAttempt keeps the result canceled rather than failed.
-	stopping, err := tx.Exec(`UPDATE runs SET cancel_requested = 1
-		WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
-		  AND trigger_kind IN ('', 'push')`,
-		repo, ref, keep, StatusRunning)
-	if err != nil {
-		return 0, err
-	}
-	w, err := stopping.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	n := int(q + w)
+	n := int(queued + stopping)
 	if n > 0 {
 		s.notify()
 	}
@@ -1470,16 +1563,28 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 		return false, err
 	}
 	digest := recordDigest(rec)
-	tx, err := s.db.Begin()
-	if err != nil {
+	stored := false
+	if err := s.writeTx(func(tx *sql.Tx) error {
+		var err error
+		stored, err = recordAttemptTx(tx, id, owner, rec, digest, now)
+		return err
+	}); err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	if stored {
+		s.notify()
+	}
+	return stored, nil
+}
 
+// recordAttemptTx is the transaction body of RecordAttempt: it reads the lease,
+// stores the attempt, its steps and artifacts, and moves the run to its result in
+// one commit.
+func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, digest string, now time.Time) (bool, error) {
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA string
 	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
 	var attempts, cancelRequested int
-	err = tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 		image, image_file, image_sha, status, lease_owner, attempts, secrets, cancel_requested
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA,
@@ -1519,7 +1624,7 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	late := status == StatusQueued && leaseOwner == owner
 	if (!held && !late) || attempts != rec.Attempt {
 		if already {
-			return true, tx.Commit()
+			return true, nil
 		}
 		return false, nil
 	}
@@ -1630,14 +1735,10 @@ func (s *Store) RecordAttempt(id, owner string, rec Record, now time.Time) (bool
 	}
 	if n == 0 {
 		if already {
-			return true, tx.Commit()
+			return true, nil
 		}
 		return false, nil
 	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	s.notify()
 	return true, nil
 }
 
