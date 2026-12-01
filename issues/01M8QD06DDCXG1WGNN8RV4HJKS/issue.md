@@ -1,6 +1,6 @@
 ---
 title: "Reduce write contention on the instance database"
-state: open
+state: closed
 author: keenan
 created: 2026-11-30T23:35:19Z
 labels:

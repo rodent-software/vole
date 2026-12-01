@@ -1,6 +1,6 @@
 ---
 title: "Give the instance database one write policy"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0a12642f6c01236d1fbd4ee06aaa2bd2283c6bf0
@@ -8,6 +8,10 @@ head_ref: instance-db-write-policy
 closes:
   - 01M8QD06DDCXG1WGNN8RV4HJKS
 created: 2026-11-30T23:37:14Z
+merged_base: 1eac85526b68e855bbef356cfd8deffb44643481
+merged_head: 0a12642f6c01236d1fbd4ee06aaa2bd2283c6bf0
+merged_by: keenan
+merged_at: 2026-12-01T00:44:19Z
 ---
 Three commits, one purpose: give the instance database one writer policy, and take
 the writes off the paths that should not have them.
