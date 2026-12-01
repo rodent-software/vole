@@ -1,6 +1,6 @@
 ---
 title: "Run the forge as a Windows service"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9cbfa891425adaa3e2769d1b3f88d5f211190dc6
@@ -8,6 +8,10 @@ head_ref: windows-service
 closes:
   - 01M8SE6PR5N7M3X48SMAGA8Z18
 created: 2026-12-01T18:46:54Z
+merged_base: 33cbbc9d3dad71cf1bad5cf63508399a560e3b54
+merged_head: 9cbfa891425adaa3e2769d1b3f88d5f211190dc6
+merged_by: keenan
+merged_at: 2026-12-01T21:37:08Z
 ---
 Second half of the Windows port after #404/#406: the server runs under the service manager instead of a scheduled task, and installs itself.
 

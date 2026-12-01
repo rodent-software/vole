@@ -1,6 +1,6 @@
 ---
 title: "Install and run Vole as a Windows service"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T18:34:50Z
 ---
