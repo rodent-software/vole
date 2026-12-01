@@ -3,7 +3,7 @@ title: "Remove repository tab polling and rename Code to Source"
 state: open
 author: keenan
 base: main
-head: 1a15242ca42651483b2aa5f3cb22225b4e161e8b
+head: 370b1527a24feacc92ac4cbe08f3f560dd06012a
 head_ref: source-tab-no-count-poll
 created: 2026-12-01T02:18:00Z
 ---
