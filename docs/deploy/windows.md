@@ -1,111 +1,104 @@
 # Deploy Vole on Windows
 
 Windows support covers the forge server and the CLI client, not the CI runner.
-There is no installer or package yet
-([#408](https://rodent.software/vole/n/408) tracks that), so this page installs
-a release binary by hand and registers it as a Windows service. Everything that needs an elevated prompt is
-marked; a Server Core machine is enough.
-
-Authenticode signing does not exist yet, so Windows will warn about an unknown
-publisher the first time the binary runs. Verify the download against the
-release's GPG-signed `SHA256SUMS` instead of trusting the prompt.
+The release publishes an MSI and an `install.ps1` that downloads it. The MSI is
+not Authenticode-signed yet, so Windows shows an unknown-publisher prompt: check
+the download against the release's GPG-signed `SHA256SUMS` instead of trusting
+the prompt. Authenticode and winget are tracked in
+[#408](https://rodent.software/vole/n/408).
 
 ## What you need
 
-- Windows Server 2019 or later, or Windows 10/11 for a laptop forge, `amd64`.
+- Windows Server 2019 or later, or Windows 10/11, `amd64`.
 - **Git for Windows** with `git.exe` on the machine `PATH`. The server shells out
-  to git for every push, clone, and metadata write; nothing works without it.
-- The `vole.exe` binary. Until packages exist, build it from the release tag or
-  this checkout:
-
-  ```sh
-  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o vole.exe ./cmd/vole
-  ```
-
+  to git for every push, clone, and metadata write, and the install initializes
+  the instance, so nothing works without it.
 - A DNS name such as `forge.example.com` if you want HTTPS.
-- An elevated PowerShell for the install and the service commands.
+- An elevated PowerShell.
 
-## 1. Put the binary in place
+## 1. Install the package
+
+Run the install script from an elevated PowerShell:
 
 ```powershell
-New-Item -ItemType Directory -Force 'C:\Program Files\Vole' | Out-Null
-Copy-Item .\vole.exe 'C:\Program Files\Vole\vole.exe'
-& 'C:\Program Files\Vole\vole.exe' version
+Invoke-WebRequest https://rodent.software/vole/channels/stable/install.ps1 -OutFile install.ps1
+.\install.ps1
 ```
 
-The service command line uses absolute paths, so nothing has to be added to
-`PATH`. Add `C:\Program Files\Vole` to it if you want to type `vole` yourself.
+`-Version v0.2.0` installs a pinned release, `-Channel` follows another channel,
+and `-DryRun` prints the plan without changing anything. To install the MSI
+directly, download `vole-windows-amd64.msi` from the
+[stable channel](https://rodent.software/vole/channels/stable) and run it with
+`msiexec /i`.
 
-## 2. Write the configuration
+The installer does the part a service needs:
 
-`vole service install` requires every path in the configuration to be absolute:
-a service starts in `%SystemRoot%\System32`, not in the directory you installed
-from, so `data_dir = "./data"` would land somewhere nobody meant.
+| What | Where |
+|---|---|
+| Binary | `C:\Program Files\Vole\vole.exe`, with `LICENSE` and `NOTICE` beside it |
+| Service | `Vole`, running as the virtual account `NT SERVICE\Vole` |
+| Configuration | `%ProgramData%\Vole\vole.toml`, written with a documented default when absent |
+| Data | the `data_dir` that configuration names, `%ProgramData%\Vole\data` by default |
+| Log | `<data_dir>\logs\serve.log` |
+| Event Log | source `Vole` in the Application log, for start and stop failures |
+
+It registers the service to start automatically after a short delay, creates the
+instance database and instance repository if they are not there, gives the
+service account access to the data, log, and configuration, and starts the
+service. It does not create an administrator: who administers the instance is
+your decision, not the package's.
+
+The configuration and the data are not package files. Uninstalling removes the
+service and the binary and leaves both in place.
+
+## 2. Configure
+
+Edit `%ProgramData%\Vole\vole.toml` and restart the service:
 
 ```powershell
-New-Item -ItemType Directory -Force 'C:\ProgramData\Vole' | Out-Null
-@'
+& "C:\Program Files\Vole\vole.exe" service stop
+notepad "$env:ProgramData\Vole\vole.toml"
+& "C:\Program Files\Vole\vole.exe" service start
+```
+
+The default serves `http://127.0.0.1:8080` and SSH on `0.0.0.0:2222`. To serve
+the forge itself, set `public_url` and `https_addr`:
+
+```toml
 data_dir = 'C:\ProgramData\Vole\data'
 http_addr  = ":80"
 https_addr = ":443"
 public_url = "https://forge.example.com"
 acme_email = "you@example.com"
 ssh_addr = "0.0.0.0:2222"
-'@ | Set-Content 'C:\ProgramData\Vole\vole.toml'
 ```
 
 Windows has no privileged ports, so binding 80 and 443 needs no capability
-change. Leave `ssh_listen` at its default `"tcp"`: the sshd front door is
-unix-only for now, and clone URLs therefore carry `:2222`. Portless clone URLs
-need that work first.
+change. ACME needs the DNS name to resolve to this machine and port 80 reachable
+from the internet. Leave `ssh_listen` at its default `"tcp"`: the sshd front door
+is unix-only for now, and clone URLs therefore carry `:2222`.
 
-## 3. Initialize the instance and its first admin
+## 3. Create the first administrator
 
-Run these as the administrator who will own the instance. The service install
-step below rewrites the files' access lists for the service account afterwards,
-so the order matters only in that the instance must exist first.
+Run this in the elevated session. The data files name only the service account,
+`SYSTEM`, and `Administrators`, so an unelevated prompt cannot read them even if
+you are an administrator.
 
 ```powershell
-$cfg = 'C:\ProgramData\Vole\vole.toml'
-& 'C:\Program Files\Vole\vole.exe' admin init --config $cfg
-& 'C:\Program Files\Vole\vole.exe' admin --config $cfg account create admin `
+$cfg = "$env:ProgramData\Vole\vole.toml"
+& "C:\Program Files\Vole\vole.exe" admin --config $cfg account create admin `
     --key "$env:USERPROFILE\.ssh\id_ed25519.pub" --role admin
 ```
 
-`init` also creates the `vole-instance` repository that holds instance
-customization. It is local-only and never available over `--remote`.
+Further administration can run from your own machine over the instance's SSH
+listener:
 
-## 4. Install the service (elevated)
-
-```powershell
-& 'C:\Program Files\Vole\vole.exe' service install --config 'C:\ProgramData\Vole\vole.toml'
-& 'C:\Program Files\Vole\vole.exe' service start
-& 'C:\Program Files\Vole\vole.exe' service status
+```sh
+vole admin --remote ssh://git@forge.example.com:2222 account invite admin
+vole admin --remote ssh://git@forge.example.com:2222 repo create demo
 ```
 
-`service install` registers a service named `Vole` that starts automatically
-after a short delay, with recovery actions that restart it after a failure, and
-runs as the virtual account `NT SERVICE\Vole`:
-
-| What | Where |
-|---|---|
-| Service | `Vole`, runs `<exe> serve --config <path> --log-file <path>` |
-| Account | `NT SERVICE\Vole` (`--account` for a domain account) |
-| Data | the configured `data_dir` |
-| Log | `<data_dir>\logs\serve.log` by default (`--log-file` to change it) |
-| Event Log | source `Vole` in the Application log, for start and stop failures |
-
-The install prepares the access lists the service account needs: the data
-directory and everything already in it, the log directory, and read access to
-the configuration file. The lists name only the service account,
-`NT AUTHORITY\SYSTEM`, and `BUILTIN\Administrators`, and the service verifies
-them again when it starts — an instance that cannot protect its secrets refuses
-to serve them.
-
-`service uninstall` stops and removes the service and leaves the data directory
-and configuration in place. Removing those is a deliberate act.
-
-## 5. Open the firewall (elevated)
+## 4. Open the firewall
 
 The installer does not change firewall rules, the same way the Linux package
 leaves your sshd alone.
@@ -120,34 +113,55 @@ foreach ($p in 80, 443, 2222) {
 Open 22 instead of 2222 only if you later put the system `sshd` in front of Vole.
 Close 80 once ACME has issued the certificate if you terminate HTTPS only on 443.
 
-## 6. Verify
+## 5. Verify
 
 ```powershell
 curl.exe -sS -o NUL -w "%{http_code}`n" https://forge.example.com/
-& 'C:\Program Files\Vole\vole.exe' service status
-Get-Content 'C:\ProgramData\Vole\data\logs\serve.log' -Tail 20
+& "C:\Program Files\Vole\vole.exe" service status
+Get-Content "$env:ProgramData\Vole\data\logs\serve.log" -Tail 20
 ```
 
-From your computer, enroll the admin and push something:
+Then clone something from your own machine:
 
 ```sh
-vole admin --remote ssh://git@forge.example.com:2222 account invite admin
-vole admin --remote ssh://git@forge.example.com:2222 repo create demo
 git clone ssh://git@forge.example.com:2222/demo.git
 ```
 
 ## Upgrading
 
+Install the newer MSI, or run `install.ps1` again; there is no separate upgrade
+command.
+
 ```powershell
-& 'C:\Program Files\Vole\vole.exe' service stop
-Copy-Item .\vole.exe 'C:\Program Files\Vole\vole.exe' -Force
-& 'C:\Program Files\Vole\vole.exe' service start
+.\install.ps1 -Version v0.2.1
 ```
 
-Database migrations run on start and cannot be rolled back by installing an
-older binary, so [back up the instance](../operations.md#back-up-an-instance) first.
-When the MSI exists this becomes an in-place upgrade; until then the binary is
-the only thing replaced.
+The old product is removed before the new files are copied, so the running
+service is stopped before its executable would be locked, and then the new
+version is installed, initialized, and started. The configuration and the data
+are untouched, and database migrations run on start. Back up before upgrading:
+[back up an instance](../operations.md#back-up-an-instance).
+
+A pre-release tag has no MSI — an MSI version cannot carry a pre-release suffix
+here — so those releases publish the Windows binary only. Install one as
+described below.
+
+## From a binary
+
+For a pre-release, a build from a checkout, or a machine without the package:
+
+```powershell
+New-Item -ItemType Directory -Force 'C:\Program Files\Vole' | Out-Null
+Copy-Item .\vole.exe 'C:\Program Files\Vole\vole.exe'
+& "C:\Program Files\Vole\vole.exe" service install
+& "C:\Program Files\Vole\vole.exe" service start
+```
+
+`service install` with no `--config` writes the documented default to
+`%ProgramData%\Vole\vole.toml`, initializes the instance, registers the service,
+and gives the service account access to the files. `service uninstall` stops and
+removes it and leaves the configuration and data alone. The same commands are
+what the MSI runs.
 
 ## What is not supported yet
 
@@ -156,17 +170,24 @@ the only thing replaced.
   repositories and queues nothing it cannot build elsewhere.
 - **The sshd front door** (`ssh_listen = "socket"`). It uses a unix-domain
   socket, `exec`, and file modes; the built-in listener is the supported mode.
-- **Packaging, signing, and winget.** There is no MSI, no `install.ps1`, and no
-  Authenticode signature yet; [#408](https://rodent.software/vole/n/408) is the
-  plan.
+- **Authenticode signing and winget.** The MSI is unsigned, and there is no
+  package-manager entry yet; see
+  [#408](https://rodent.software/vole/n/408). arm64 is not built.
 
 ## Troubleshooting
 
-- The service did not start: `vole service status` prints its state and command
-  line, and the Application event log has the error. Running the printed command
-  in an elevated console shows the same failure on stderr.
-- `access is denied` on the data directory: something other than
-  `service install` changed the files' access lists. Re-run `service install` to
-  rewrite them, or compare with `Get-Acl`.
-- The service starts but git operations fail: `git.exe` is not on the machine
-  `PATH`. Services read the machine environment, not a user's.
+- **The service did not start.** `vole service status` prints its state and
+  command line, and the Application event log has the error under source
+  `Vole`. Running the printed command in an elevated console shows the same
+  failure on stderr.
+- **The install failed.** `install.ps1` prints the Windows Installer log's path.
+  For a direct MSI install, add `/l*v install.log` and read that file; the
+  failing custom action is the one named `ServiceInstall`. If the service was
+  registered by hand before, remove it first with `vole service uninstall`: the
+  package installs the service with the same command, which refuses to replace
+  an existing registration.
+- **`access is denied` on the data directory.** Something changed the files'
+  access lists after the install. Re-run `service install` to rewrite them, or
+  compare with `Get-Acl`.
+- **Git operations fail.** `git.exe` is not on the machine `PATH`. Services read
+  the machine environment, not a user's.

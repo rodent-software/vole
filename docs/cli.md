@@ -287,7 +287,7 @@ See [Operations § Back up an instance](operations.md#back-up-an-instance).
 ### service
 
 ```sh
-vole service install --config <path> [--account <account>] [--log-file <path>]
+vole service install [--config <path>] [--account <account>] [--log-file <path>]
 vole service uninstall
 vole service start
 vole service stop
@@ -299,6 +299,11 @@ vole service status
 account needs: the data directory, the log directory, and read access to the
 configuration file. The service starts automatically, after a short delay,
 and is restarted if it fails. It needs an elevated prompt.
+`--config` defaults to %ProgramData%\Vole\vole.toml, which is written with a
+documented default when it does not exist; the configuration is not part of
+any package, so uninstalling leaves it and the data it names. The instance's
+database and instance repository are created when they are missing, as the
+Linux package's post-install step does; no account is created.
 `data_dir` must be an absolute path: a service starts in %SystemRoot%\System32,
 not in the directory it was installed from.
 

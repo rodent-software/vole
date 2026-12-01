@@ -1,8 +1,8 @@
 # Install
 
-Install the current stable Vole release on Linux with your package manager, or
-on macOS from a standalone binary. Packages and binaries are available for
-`amd64` and `arm64`.
+Install the current stable Vole release on Linux with your package manager, on
+macOS from a standalone binary, or on Windows from an MSI. Packages and binaries
+are available for `amd64` and `arm64`; Windows is `amd64` only.
 
 | Method | Best for | Requirements |
 |---|---|---|
@@ -11,8 +11,8 @@ on macOS from a standalone binary. Packages and binaries are available for
 | [Package file](#install-a-package-file) | Installing without adding a repository | `sudo` access |
 | [Release binary](#install-a-release-binary) | A user-local installation on Linux | Git |
 | [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | `curl` or `wget`, and `sudo` for a system install |
+| [Install on Windows](#install-on-windows) | A Windows server, or a Windows client | PowerShell as administrator |
 | [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go and Git |
-| [Deploy on Windows](deploy/windows.md) | A Windows server, or a Windows client | Git for Windows; no package yet |
 
 ## Install with the install script
 
@@ -163,6 +163,36 @@ vole version
 
 On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
 `~/.local/bin` is on your `PATH`.
+
+## Install on Windows
+
+There is no package repository for Windows yet. The release publishes an MSI and
+an `install.ps1` that downloads it, checks it against the release's
+`SHA256SUMS`, and installs it. Run it from an elevated PowerShell:
+
+```powershell
+Invoke-WebRequest https://rodent.software/vole/channels/stable/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+`-Version v0.2.0` installs a pinned release, `-Channel` follows another channel,
+and `-DryRun` prints the plan without changing anything. To install the MSI
+directly, download `vole-windows-amd64.msi` from the
+[current stable release](https://rodent.software/vole/channels/stable) and run
+`msiexec /i`. The MSI is not Authenticode-signed yet, so Windows will warn about
+an unknown publisher; check the download against `SHA256SUMS`, which the release
+signs with GPG, before running it.
+
+The package installs `vole.exe` under `C:\Program Files\Vole` and registers the
+`Vole` service, running as the virtual account `NT SERVICE\Vole`. It does not
+ship a configuration: `vole service install` writes a documented default to
+`%ProgramData%\Vole\vole.toml` the first time, and neither that file nor the
+instance data is part of the package, so uninstalling leaves both in place.
+Upgrading is installing a newer MSI.
+
+Windows support covers the forge server and the CLI client, not the CI runner.
+[Deploy on Windows](deploy/windows.md) covers the configuration, the firewall,
+the first administrator, and upgrading.
 
 ## Install on macOS
 

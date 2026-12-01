@@ -100,6 +100,34 @@ jobs:
           done
           ls -l dist/vole-darwin-*
         timeout: 15m
+      # The Windows binary and its MSI. wixl is the only MSI builder that runs in
+      # this Linux image; packaging/windows/vole.wxs says what that costs. A
+      # pre-release tag has no MSI: ProductVersion cannot carry a pre-release
+      # suffix here, and wixl 0.101 cannot express the same-version upgrade that
+      # would let a release candidate and the final release share one.
+      - name: build Windows binary and MSI
+        run: |
+          set -eu
+          VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "HEAD is not a tag; a release workflow runs on a tag" >&2
+            exit 1
+          fi
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
+            -o dist/vole-windows-amd64.exe ./cmd/vole
+          case "$VERSION" in
+            *-*) echo "pre-release $VERSION: no MSI; the Windows binary ships and install.ps1 reports that this release has none" ;;
+            *)
+              wixl -a x64 -D "Version=$VERSION" -o dist/vole-windows-amd64.msi packaging/windows/vole.wxs
+              # wixl exits 0 when a source is missing; read the table back.
+              msiinfo export dist/vole-windows-amd64.msi File | grep -q 'vole\.exe'
+              ;;
+          esac
+          ls -l dist/vole-windows-amd64.*
+        timeout: 15m
       # An RPM signature is part of the package, so it is added before the yum
       # repository reads the packages: the repodata checksums and sizes must
       # describe the signed bytes. apt does not check individual .deb files; its
@@ -146,6 +174,7 @@ jobs:
         run: |
           set -eu
           install -m 0755 packaging/install.sh dist/install.sh
+          install -m 0644 packaging/install.ps1 dist/install.ps1
           # A Mac install is a binary and this file: there is no package to carry
           # the front-door drop-in yet, so the release publishes it beside the
           # installer and SHA256SUMS covers it.

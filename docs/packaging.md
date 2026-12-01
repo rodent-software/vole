@@ -1,8 +1,8 @@
 # Packages and upgrades
 
-Vole provides `.deb`, `.rpm`, and Arch packages for `amd64` and `arm64`. This
-page describes the installed files, service sandbox, and upgrade procedure. For
-installation, see [Install](install.md).
+Vole provides `.deb`, `.rpm`, and Arch packages for `amd64` and `arm64`, and an
+MSI for Windows `amd64`. This page describes the installed files, the service,
+and the upgrade procedure. For installation, see [Install](install.md).
 
 ## Package repositories
 
@@ -116,6 +116,45 @@ SSH front door, and initializes the data directory. It does not create an
 instance admin, enable the forge service, or touch `/etc/ssh`: putting sshd in
 front of Vole is a change to your sshd, so the drop-in is shipped and not
 installed. `/usr/share/vole/sshd/vole.conf` opens with the four steps.
+
+## The Windows package
+
+The Windows release artifact is `vole-windows-amd64.msi`, built by
+`packaging/windows/vole.wxs`. It is compiled with
+[wixl](https://wiki.gnome.org/msitools) rather than the WiX toolset: WiX refuses
+to build an MSI anywhere but Windows (it canonicalizes every relative path
+against `C:\`), and the release runs on a Linux runner. wixl implements the WiX
+v3 schema, which is why the source is version 3. Its limits shape the package:
+the MSI cannot preserve files across an uninstall, cannot edit `PATH`, and
+cannot schedule rollback actions, so the configuration and the data directory
+belong to `vole service install` instead of the package.
+
+| Path | Purpose |
+|---|---|
+| `%ProgramFiles%\Vole\vole.exe` | Vole binary with the release version embedded |
+| `%ProgramFiles%\Vole\LICENSE`, `NOTICE` | The same documents the Linux package installs |
+| `%ProgramData%\Vole\vole.toml` | Configuration, written by `vole service install` when absent; not a package file |
+| the configured `data_dir` | Repositories, databases, objects, logs, secrets, and host key; not a package file |
+
+The MSI registers the `Vole` service by running the binary's own
+`vole service install`, so the account, recovery actions, and command line are
+the same for an MSI, `install.ps1`, and a hand-run install. The service runs as
+the virtual account `NT SERVICE\Vole`, starts automatically with a short delay,
+and restarts after a failure. The install prepares the data directory and the
+configuration's access list for that account and starts the service; `uninstall`
+stops and deletes the service before the files go, and leaves the configuration
+and the instance data in place.
+
+Upgrading is installing a newer MSI: wixl schedules the old product's removal
+before the new files are copied, so the running service is stopped before its
+executable would be locked. Pre-release tags have no MSI — an MSI version cannot
+carry a pre-release suffix here, and wixl cannot express the same-version
+upgrade that would let a release candidate and the final release share one — so
+those releases publish the Windows binary only.
+
+The MSI is not Authenticode-signed yet, so Windows shows an unknown-publisher
+prompt. Verify the download against the GPG-signed `SHA256SUMS` instead. See
+[Windows packaging](https://rodent.software/vole/n/408) for signing and winget.
 
 The `git` account runs the forced command sshd hands it and has no access to
 `/var/lib/vole`. If the machine already has a `git` account for another forge,

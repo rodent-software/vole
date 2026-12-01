@@ -106,7 +106,7 @@ func harden(path string, dir bool) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := verifyACLFor(path, dir, t.all, t.user); err == nil {
+	if err := verifyACLFor(path, dir, t.all, []*windows.SID{t.user}); err == nil {
 		return false, nil
 	}
 	if err := setACLFor(path, dir, t.all); err != nil {
@@ -115,7 +115,7 @@ func harden(path string, dir bool) (bool, error) {
 	// SetNamedSecurityInfo reports that the object stored a DACL, not that the
 	// DACL is the one this package meant. An instance that cannot protect its
 	// secrets must not go on to serve them, so the result is checked.
-	if err := verifyACLFor(path, dir, t.all, t.user); err != nil {
+	if err := verifyACLFor(path, dir, t.all, []*windows.SID{t.user}); err != nil {
 		return false, fmt.Errorf("%s: access was rewritten but is still not restricted: %w", path, err)
 	}
 	return true, nil
@@ -134,13 +134,17 @@ func HardenFor(path string, dir bool, sids []*windows.SID) error {
 	if len(sids) == 0 {
 		return fmt.Errorf("%s: no account to grant access to", path)
 	}
-	if err := verifyACLFor(path, dir, sids, nil); err == nil {
+	// Every requested principal has to be present, not merely every present
+	// principal allowed: a list that already names SYSTEM and Administrators
+	// looks valid when the new account is simply missing, and the service then
+	// cannot read its own configuration.
+	if err := verifyACLFor(path, dir, sids, sids); err == nil {
 		return nil
 	}
 	if err := setACLFor(path, dir, sids); err != nil {
 		return err
 	}
-	if err := verifyACLFor(path, dir, sids, nil); err != nil {
+	if err := verifyACLFor(path, dir, sids, sids); err != nil {
 		return fmt.Errorf("%s: access was rewritten but is still not restricted: %w", path, err)
 	}
 	return nil
@@ -203,13 +207,14 @@ func VerifyACL(path string) error {
 	if err != nil {
 		return err
 	}
-	return verifyACLFor(path, false, t.all, t.user)
+	return verifyACLFor(path, false, t.all, []*windows.SID{t.user})
 }
 
 // verifyACLFor is the check behind VerifyACL and HardenFor. requireProtected is
-// set for directories, and mustHave names a principal the list has to grant, or
-// nil when the caller only cares that nothing untrusted is named.
-func verifyACLFor(path string, requireProtected bool, allowed []*windows.SID, mustHave *windows.SID) error {
+// set for directories; required names the principals the list has to grant, so
+// an installer cannot mistake "nothing untrusted is named" for "the account that
+// needs access has it".
+func verifyACLFor(path string, requireProtected bool, allowed, required []*windows.SID) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -238,7 +243,7 @@ func verifyACLFor(path string, requireProtected bool, allowed []*windows.SID, mu
 	if dacl == nil {
 		return fmt.Errorf("%s has no access list, which grants everyone full control", path)
 	}
-	granted := mustHave == nil
+	var granted []*windows.SID
 	for i := 0; i < int(dacl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, uint32(i), &ace); err != nil {
@@ -254,12 +259,14 @@ func verifyACLFor(path string, requireProtected bool, allowed []*windows.SID, mu
 		if mask := uint32(ace.Mask); mask&fileAllAccess != fileAllAccess {
 			return fmt.Errorf("%s gives %s %#x, expected full control %#x", path, sidName(sid), mask, uint32(fileAllAccess))
 		}
-		if mustHave != nil && mustHave.Equals(sid) {
-			granted = true
+		if includesSID(required, sid) {
+			granted = append(granted, sid)
 		}
 	}
-	if !granted {
-		return fmt.Errorf("%s does not grant %s access", path, sidName(mustHave))
+	for _, sid := range required {
+		if !includesSID(granted, sid) {
+			return fmt.Errorf("%s does not grant %s access", path, sidName(sid))
+		}
 	}
 	return nil
 }

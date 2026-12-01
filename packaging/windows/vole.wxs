@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows package.
+
+  Built with wixl (msitools), not the WiX toolset: WiX v5 and v6 refuse to build
+  an MSI anywhere but Windows (every relative path is canonicalized against a
+  hardcoded "C:\"), and the release workflow runs on a Linux runner. wixl
+  implements the WiX v3 schema, which is why this file uses it. Three of wixl
+  0.101's limits shape the package below:
+
+    - Component/@Permanent and @NeverOverwrite are silently ignored, so nothing
+      that has to survive an uninstall may be an MSI file. The configuration and
+      the data directory are created by `vole service install`, not by this
+      package.
+    - Environment elements on a component are unhandled, so the package does not
+      edit PATH; docs/deploy/windows.md says how to add it by hand.
+    - Execute="rollback" is emitted as an ordinary deferred action, so it cannot
+      be used. The service is installed by the binary's own idempotent command,
+      and uninstall removes it before the files go away.
+
+  Paths are resolved against the working directory, not this file, so the build
+  runs from the repository root:
+
+    wixl -a x64 -D Version=0.2.0 -o dist/vole-windows-amd64.msi \
+      packaging/windows/vole.wxs
+
+  wixl logs a GLib CRITICAL and writes an MSI with no files when a source is
+  missing, so the verify and release steps read the File table back instead of
+  trusting the exit status.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Vole" Language="1033" Version="$(var.Version)"
+           Manufacturer="Rodent Software" UpgradeCode="2F8C1B0A-9D34-4E6B-8B7E-0F5D9C3A7E21">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The upgrade table is written by hand because wixl 0.101's MajorUpgrade
+         schedules RemoveExistingProducts after InstallValidate and before
+         InstallInitialize, a window Windows Installer rejects with error 2613.
+         The sequence entry below places it after InstallInitialize instead: the
+         old product is removed — stopping its service — before the new files are
+         copied, which is what keeps the running executable unlocked. -->
+    <Upgrade Id="2F8C1B0A-9D34-4E6B-8B7E-0F5D9C3A7E21">
+      <UpgradeVersion Minimum="0.0.0" Maximum="$(var.Version)" IncludeMinimum="yes"
+                      IncludeMaximum="no" Property="WIX_UPGRADE_DETECTED" />
+      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="yes" OnlyDetect="yes"
+                      Property="WIX_DOWNGRADE_DETECTED" />
+    </Upgrade>
+    <Condition Message="A newer version of Vole is already installed.">NOT WIX_DOWNGRADE_DETECTED</Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Vole" />
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="VoleExe" Guid="6B1C2E44-48B5-4C39-9C5D-1B7E9A6F2D10">
+        <File Id="VoleExeFile" Source="dist/vole-windows-amd64.exe" Name="vole.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Docs" Guid="A4D3C9B2-7F61-4E28-B3A9-5C0E8D2F1B47">
+        <File Id="LicenseFile" Source="LICENSE" KeyPath="yes" />
+        <File Id="NoticeFile" Source="NOTICE" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main">
+      <ComponentRef Id="VoleExe" />
+      <ComponentRef Id="Docs" />
+    </Feature>
+
+    <!-- The service is registered by the binary, so the MSI, the script, and a
+         hand-run install share one definition of the account, the recovery
+         actions, and the command line. FileKey names the file just installed;
+         no formatted properties are needed, which deferred actions cannot see. -->
+    <CustomAction Id="ServiceInstall" FileKey="VoleExeFile" ExeCommand="service install"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="ServiceStart" FileKey="VoleExeFile" ExeCommand="service start"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="ServiceUninstall" FileKey="VoleExeFile" ExeCommand="service uninstall"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- Sequence numbers rather than After/Before: wixl's dependency placement
+           leaves RemoveExistingProducts behind InstallFiles and this action at
+           sequence 1, where a deferred action outside the transaction is at best
+           unexplained. These are the slots WiX uses for the same arrangement. -->
+      <Custom Action="RemoveExistingProducts" Sequence="1501" />
+      <Custom Action="ServiceUninstall" Sequence="3400">REMOVE="ALL"</Custom>
+      <Custom Action="ServiceInstall" Sequence="4001">NOT Installed</Custom>
+      <Custom Action="ServiceStart" Sequence="4002">NOT Installed</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

@@ -62,6 +62,26 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...
           GOOS=windows GOARCH=amd64 go vet ./...
         timeout: 10m
+      # The Windows package. wixl writes an MSI with no files and exits 0 when a
+      # source is missing, so the tables are read back rather than trusted: the
+      # binary has to be in the package, the three service actions in the sequence,
+      # and the upgrade table has to name the product.
+      - name: windows package
+        run: |
+          set -eu
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o dist/vole-windows-amd64.exe ./cmd/vole
+          wixl -a x64 -D Version=0.0.0 -o dist/vole-windows-amd64.msi packaging/windows/vole.wxs
+          msiinfo export dist/vole-windows-amd64.msi File | grep -q 'vole\.exe'
+          msiinfo export dist/vole-windows-amd64.msi CustomAction | grep -q 'ServiceInstall'
+          msiinfo export dist/vole-windows-amd64.msi CustomAction | grep -q 'ServiceUninstall'
+          msiinfo export dist/vole-windows-amd64.msi InstallExecuteSequence | grep -q 'ServiceStart'
+          msiinfo export dist/vole-windows-amd64.msi Upgrade | grep -q 'WIX_UPGRADE_DETECTED'
+          # The script is the other half of the package, and a mistyped artifact
+          # name would only surface on a Windows machine.
+          grep -q 'vole-windows-amd64\.msi' packaging/install.ps1
+          grep -q 'SHA256SUMS' packaging/install.ps1
+        timeout: 10m
       # A dependency this project may not distribute fails the push. The scanners
       # are pinned for the same reason govulncheck is, so a local run and a pushed
       # run reach the same answer, and they need the network the header describes.

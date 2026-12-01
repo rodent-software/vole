@@ -21,7 +21,7 @@ var serviceGroup = &group{
 	Subs: []subcommand{
 		{
 			Name:     "install",
-			Synopsis: "service install --config <path> [--account <account>] [--log-file <path>]",
+			Synopsis: "service install [--config <path>] [--account <account>] [--log-file <path>]",
 			Flags:    []string{"config", "account", "log-file"},
 			Notes: []string{
 				"Registers `Vole` with the Windows service manager to run this binary as\n" +
@@ -29,6 +29,11 @@ var serviceGroup = &group{
 					"account needs: the data directory, the log directory, and read access to the\n" +
 					"configuration file. The service starts automatically, after a short delay,\n" +
 					"and is restarted if it fails. It needs an elevated prompt.\n" +
+					"`--config` defaults to %ProgramData%\\Vole\\vole.toml, which is written with a\n" +
+					"documented default when it does not exist; the configuration is not part of\n" +
+					"any package, so uninstalling leaves it and the data it names. The instance's\n" +
+					"database and instance repository are created when they are missing, as the\n" +
+					"Linux package's post-install step does; no account is created.\n" +
 					"`data_dir` must be an absolute path: a service starts in %SystemRoot%\\System32,\n" +
 					"not in the directory it was installed from.",
 			},

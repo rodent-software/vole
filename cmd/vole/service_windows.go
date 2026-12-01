@@ -23,9 +23,57 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 
+	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/internal/secure"
 )
+
+// defaultServiceConfigPath is where a packaged instance keeps its configuration,
+// and the file `vole service install` uses when it is given no --config.
+func defaultServiceConfigPath() string {
+	dir := os.Getenv("ProgramData")
+	if dir == "" {
+		dir = `C:\ProgramData`
+	}
+	return filepath.Join(dir, "Vole", "vole.toml")
+}
+
+// ensureServiceConfig writes a configuration at path when none exists, and
+// reports whether it did. The installer and the MSI both rely on this: the file
+// is not a package file, so uninstalling either leaves the configuration and the
+// data it names alone.
+func ensureServiceConfig(path string) (bool, error) {
+	switch _, err := os.Stat(path); {
+	case err == nil:
+		return false, nil
+	case !os.IsNotExist(err):
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return false, fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+	}
+	dataDir := filepath.Join(filepath.Dir(path), "data")
+	content := fmt.Sprintf(`# Configuration for this instance. `+"`vole service install`"+` wrote this
+# file because none existed; edit it and restart the service to change the
+# settings. Paths must be absolute: a service starts in %%SystemRoot%%\System32.
+data_dir = '%s'
+
+# Read-only web and anonymous clone. Windows has no privileged ports, so HTTPS
+# needs no capability; setting https_addr enables ACME and answers challenges on
+# http_addr, which must then be reachable on port 80.
+http_addr = "127.0.0.1:8080"
+# https_addr = ":443"
+# acme_email = "admin@example.com"
+# public_url = "https://forge.example.com"
+
+# The only write transport. Identity is the SSH key presented at handshake.
+ssh_addr = "0.0.0.0:2222"
+`, dataDir)
+	if err := secure.WriteFile(path, []byte(content)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
 const (
 	// serviceName is fixed because the dispatcher has to be told the name the
@@ -58,7 +106,16 @@ func serviceInstall(f *flags) error {
 	}
 	cfgPath := strings.TrimSpace(f.one("config"))
 	if cfgPath == "" {
-		return usagef("service install needs --config: the vole.toml the service will run")
+		// The machine-wide default, so the MSI and `install.ps1` can run this with
+		// no arguments: a deferred install action has no properties to pass.
+		cfgPath = defaultServiceConfigPath()
+		created, err := ensureServiceConfig(cfgPath)
+		if err != nil {
+			return err
+		}
+		if created {
+			fmt.Printf("wrote a default configuration to %s\n", cfgPath)
+		}
 	}
 	cfgPath, err := filepath.Abs(cfgPath)
 	if err != nil {
@@ -154,6 +211,15 @@ func serviceInstall(f *flags) error {
 	// principal with an identity rather than an anonymous process.
 	if err := setServiceSIDType(handle, windows.SERVICE_SID_TYPE_RESTRICTED); err != nil {
 		return err
+	}
+
+	// Create the database and the instance repository if they are not there, the
+	// same step the Linux package's post-install runs: `serve` refuses to start
+	// without them, and an installer that left a service which cannot start would
+	// report success and then fail on the next boot. It is idempotent, so an
+	// upgrade or a reinstall runs it again safely.
+	if _, err := forge.InitAt(cfgPath); err != nil {
+		return fmt.Errorf("initialize the instance: %w", err)
 	}
 
 	// Prepare what the service account needs before it first starts. The account

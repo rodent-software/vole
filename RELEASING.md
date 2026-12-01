@@ -112,10 +112,14 @@ script rather than producing a release that clients reject.
 
 A Vole release includes:
 
-- `vole-linux-amd64` and `vole-linux-arm64`, and `vole-darwin-amd64` and
-  `vole-darwin-arm64`;
-- `install.sh`, the one-command installer, and `vole-darwin-sshd.conf`, the
-  macOS front-door drop-in;
+- `vole-linux-amd64` and `vole-linux-arm64`, `vole-darwin-amd64` and
+  `vole-darwin-arm64`, and `vole-windows-amd64.exe`;
+- `vole-windows-amd64.msi`, the Windows package, for stable tags only: an MSI
+  version cannot carry a pre-release suffix, and `wixl` cannot express the
+  same-version upgrade a pre-release needs. Pre-release tags ship the Windows
+  binary alone, and `install.ps1` says so;
+- `install.sh` and `install.ps1`, the one-command installers, and
+  `vole-darwin-sshd.conf`, the macOS front-door drop-in;
 - Debian, RPM, and Arch packages for both architectures, at the release root;
 - `apt/` — a flat Debian repository: the packages, `Packages`,
   `Packages.gz`, `Release`, `InRelease`, and `Release.gpg`;
@@ -232,6 +236,32 @@ and unit errors before a tag is pushed.
 See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
 the packages install, and [Install](docs/install.md#add-the-repository-by-hand)
 for the client commands.
+
+## Windows sign-off
+
+CI runs every job in a Linux container, so no release has installed the Windows
+MSI or run the service. `wixl` on Linux builds the package but cannot exercise
+it, and the MSI is not Authenticode-signed yet, so a packaging mistake would ship
+to Windows users undetected.
+
+Before a release that carries the MSI is published, install it on a Windows
+machine and check:
+
+- `msiexec /i vole-windows-amd64.msi /l*v install.log` exits 0, the `Vole`
+  service reports `Running`, and the Application event log has no error under
+  source `Vole`;
+- `%ProgramData%\Vole\vole.toml` exists, the data directory exists, and the
+  service account, `SYSTEM`, and `Administrators` are the only entries in both
+  access lists;
+- HTTP answers on the configured address, the admin CLI works over the SSH
+  listener, and a clone and push succeed;
+- a reboot brings the forge back without a login;
+- installing the MSI over the previous release upgrades it: one Programs and
+  Features entry, the service running, the configuration and data untouched;
+- uninstalling removes the service and `%ProgramFiles%\Vole` and leaves
+  `%ProgramData%\Vole` in place.
+
+Do not publish a Windows MSI that has not passed this check.
 
 ## macOS sign-off
 
