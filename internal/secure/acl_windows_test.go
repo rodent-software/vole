@@ -107,7 +107,11 @@ func TestHardenDirProtectsFilesCreatedInside(t *testing.T) {
 	}
 	// A directory that still inherits would follow its parent if the parent were
 	// opened later, so HardenDir has to own the list rather than share it.
-	if err := verifyACL(dir, true); err != nil {
+	trusted, err := trustedPrincipals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyACLFor(dir, true, trusted.all, trusted.user); err != nil {
 		t.Fatalf("the directory still inherits: %v", err)
 	}
 
@@ -121,7 +125,7 @@ func TestHardenDirProtectsFilesCreatedInside(t *testing.T) {
 	// The file inherits from a protected directory, which is the arrangement that
 	// makes protection reach files nobody has opened yet; the flag belongs to the
 	// directory.
-	if err := verifyACL(file, false); err != nil {
+	if err := VerifyACL(file); err != nil {
 		t.Fatalf("the file's inherited access list is not restricted: %v", err)
 	}
 }

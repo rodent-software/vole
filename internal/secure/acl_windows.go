@@ -3,9 +3,9 @@
 package secure
 
 // A secret file is protected with a DACL on Windows, not a mode: the mode bits
-// of a Windows file record only the read-only attribute, so "0600" there would
-// mean "read-only", which protects nothing and breaks the service that has to
-// write its own key.
+// of a Windows file record only record the read-only attribute, so "0600" there
+// would mean "read-only", which protects nothing and breaks the service that has
+// to write its own key.
 //
 // The rule this file applies is the unix rule in the platform's terms: the file
 // is owned by the account that runs the service and its access list names that
@@ -59,28 +59,30 @@ func trustedPrincipals() (*trusted, error) {
 	return t, nil
 }
 
-// name renders a principal for an error message. The two machine principals and
-// the service account have names; anything else is shown as its SID, which is
-// exact and needs no directory round trip.
-func (t *trusted) name(sid *windows.SID) string {
-	switch {
-	case t.user.Equals(sid):
-		return "this account"
-	case sid.IsWellKnown(windows.WinLocalSystemSid):
-		return `NT AUTHORITY\SYSTEM`
-	case sid.IsWellKnown(windows.WinBuiltinAdministratorsSid):
-		return `BUILTIN\Administrators`
-	}
-	return sid.String()
-}
+func (t *trusted) includes(sid *windows.SID) bool { return includesSID(t.all, sid) }
 
-func (t *trusted) includes(sid *windows.SID) bool {
-	for _, allowed := range t.all {
+func includesSID(sids []*windows.SID, sid *windows.SID) bool {
+	for _, allowed := range sids {
 		if allowed.Equals(sid) {
 			return true
 		}
 	}
 	return false
+}
+
+// sidName renders a principal for an error message. The two machine principals
+// have names; anything else is shown as its SID, which is exact and needs no
+// directory round trip.
+func sidName(sid *windows.SID) string {
+	switch {
+	case sid.IsWellKnown(windows.WinLocalSystemSid):
+		return `NT AUTHORITY\SYSTEM`
+	case sid.IsWellKnown(windows.WinBuiltinAdministratorsSid):
+		return `BUILTIN\Administrators`
+	case sid.IsWellKnown(windows.WinWorldSid):
+		return `Everyone`
+	}
+	return sid.String()
 }
 
 // tightenFile replaces the file's DACL with one that grants access only to the
@@ -100,39 +102,70 @@ func tightenDir(path string, _ os.FileMode) (bool, error) {
 // reads the result back. A file that already grants access to the right
 // principals and nobody else is left alone, so startup does not churn.
 func harden(path string, dir bool) (bool, error) {
-	if err := verifyACL(path, dir); err == nil {
+	t, err := trustedPrincipals()
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := verifyACLFor(path, dir, t.all, t.user); err == nil {
 		return false, nil
 	}
-	if err := setACL(path, dir); err != nil {
+	if err := setACLFor(path, dir, t.all); err != nil {
 		return false, err
 	}
 	// SetNamedSecurityInfo reports that the object stored a DACL, not that the
 	// DACL is the one this package meant. An instance that cannot protect its
 	// secrets must not go on to serve them, so the result is checked.
-	if err := verifyACL(path, dir); err != nil {
+	if err := verifyACLFor(path, dir, t.all, t.user); err != nil {
 		return false, fmt.Errorf("%s: access was rewritten but is still not restricted: %w", path, err)
 	}
 	return true, nil
 }
 
-// setACL writes a protected DACL naming only the trusted principals. The DACL is
-// explicit rather than merged because an inherited entry is exactly what must not
-// survive: a data directory at the root of a volume starts out readable by Users.
-func setACL(path string, dir bool) error {
-	t, err := trustedPrincipals()
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+// HardenFor gives path a protected access list naming exactly sids, each at full
+// control, and inheritable when dir is set. It exists for an installer preparing
+// a directory for an account that is not the one running the installer — the
+// Windows service account — so the runtime check that follows, as that account,
+// agrees with what the installer wrote.
+//
+// The caller owns the SID list; VerifyACL is the rule for a running instance and
+// is deliberately not used here, because the process writing this list is not
+// necessarily one of the principals in it.
+func HardenFor(path string, dir bool, sids []*windows.SID) error {
+	if len(sids) == 0 {
+		return fmt.Errorf("%s: no account to grant access to", path)
 	}
+	if err := verifyACLFor(path, dir, sids, nil); err == nil {
+		return nil
+	}
+	if err := setACLFor(path, dir, sids); err != nil {
+		return err
+	}
+	if err := verifyACLFor(path, dir, sids, nil); err != nil {
+		return fmt.Errorf("%s: access was rewritten but is still not restricted: %w", path, err)
+	}
+	return nil
+}
+
+// setACLFor writes a protected DACL naming only sids. The DACL is explicit
+// rather than merged because an inherited entry is exactly what must not survive:
+// a data directory at the root of a volume starts out readable by Users.
+func setACLFor(path string, dir bool, sids []*windows.SID) error {
 	inheritance := uint32(windows.NO_INHERITANCE)
 	if dir {
 		inheritance = windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT
 	}
-	entries := make([]windows.EXPLICIT_ACCESS, 0, len(t.all))
+	unique := make([]*windows.SID, 0, len(sids))
+	for _, sid := range sids {
+		if !includesSID(unique, sid) {
+			unique = append(unique, sid)
+		}
+	}
+	entries := make([]windows.EXPLICIT_ACCESS, 0, len(unique))
 	// TrusteeValue holds a uintptr, which the garbage collector does not follow,
 	// so the SIDs are pinned for as long as the entries reference them.
 	var pinner runtime.Pinner
 	defer pinner.Unpin()
-	for _, sid := range t.all {
+	for _, sid := range unique {
 		pinner.Pin(sid)
 		entries = append(entries, windows.EXPLICIT_ACCESS{
 			AccessPermissions: fileAllAccess,
@@ -165,18 +198,18 @@ func setACL(path string, dir bool) error {
 //
 // A DACL of zero entries and an absent DACL both mean "everyone", which is why
 // they are errors here rather than a file to fix later.
-func VerifyACL(path string) error { return verifyACL(path, false) }
-
-// verifyACL is VerifyACL with the directory rule: a directory that may hold
-// secrets must also have stopped inheriting. A file inside a protected directory
-// inherits entries that the directory's own protection keeps fixed, so files do
-// not need the flag themselves; a directory that still inherits can be opened by
-// a later change to its parent, which is the kind of change nobody notices.
-func verifyACL(path string, requireProtected bool) error {
+func VerifyACL(path string) error {
 	t, err := trustedPrincipals()
 	if err != nil {
 		return err
 	}
+	return verifyACLFor(path, false, t.all, t.user)
+}
+
+// verifyACLFor is the check behind VerifyACL and HardenFor. requireProtected is
+// set for directories, and mustHave names a principal the list has to grant, or
+// nil when the caller only cares that nothing untrusted is named.
+func verifyACLFor(path string, requireProtected bool, allowed []*windows.SID, mustHave *windows.SID) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -186,8 +219,8 @@ func verifyACL(path string, requireProtected bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: read its owner: %w", path, err)
 	}
-	if owner == nil || !t.includes(owner) {
-		return fmt.Errorf("%s is owned by %s, expected %s", path, t.name(owner), t.name(t.user))
+	if owner == nil || !includesSID(allowed, owner) {
+		return fmt.Errorf("%s is owned by %s, expected %s", path, sidName(owner), sidName(allowed[0]))
 	}
 	if requireProtected {
 		control, _, err := sd.Control()
@@ -205,7 +238,7 @@ func verifyACL(path string, requireProtected bool) error {
 	if dacl == nil {
 		return fmt.Errorf("%s has no access list, which grants everyone full control", path)
 	}
-	granted := false
+	granted := mustHave == nil
 	for i := 0; i < int(dacl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, uint32(i), &ace); err != nil {
@@ -215,18 +248,18 @@ func verifyACL(path string, requireProtected bool) error {
 			return fmt.Errorf("%s has an access entry of type %d, expected an allow entry", path, ace.Header.AceType)
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if !t.includes(sid) {
-			return fmt.Errorf("%s grants %s access, expected only %s", path, t.name(sid), t.name(t.user))
+		if !includesSID(allowed, sid) {
+			return fmt.Errorf("%s grants %s access, expected only %s", path, sidName(sid), sidName(allowed[0]))
 		}
 		if mask := uint32(ace.Mask); mask&fileAllAccess != fileAllAccess {
-			return fmt.Errorf("%s gives %s %#x, expected full control %#x", path, t.name(sid), mask, uint32(fileAllAccess))
+			return fmt.Errorf("%s gives %s %#x, expected full control %#x", path, sidName(sid), mask, uint32(fileAllAccess))
 		}
-		if t.user.Equals(sid) {
+		if mustHave != nil && mustHave.Equals(sid) {
 			granted = true
 		}
 	}
 	if !granted {
-		return fmt.Errorf("%s does not grant %s access", path, t.name(t.user))
+		return fmt.Errorf("%s does not grant %s access", path, sidName(mustHave))
 	}
 	return nil
 }

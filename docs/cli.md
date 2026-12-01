@@ -44,17 +44,19 @@ See [Change requests](change-requests.md), [Terminology and conventions](convent
 ## Instance
 
 ```sh
-vole serve [--config <path>] [--log <level>]
+vole serve [--config <path>] [--log <level>] [--log-file <path>]
 ```
 
 The listeners come from vole.toml: SSH for authenticated Git writes, HTTP
 for the web and anonymous clone. It runs in the foreground and stops on
-interrupt.
+interrupt; under the Windows service manager it stops on the manager's
+request instead.
 
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | — | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 | `--log <level>` | — | log level: debug, or the default info |
+| `--log-file <path>` | — | append the log to this file instead of stderr, which a service needs |
 
 See [Configuration](configuration.md), [Deploying](deploy/index.md).
 
@@ -281,6 +283,40 @@ because a backup that holds both is a backup of plaintext.
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 
 See [Operations § Back up an instance](operations.md#back-up-an-instance).
+
+### service
+
+```sh
+vole service install --config <path> [--account <account>] [--log-file <path>]
+vole service uninstall
+vole service start
+vole service stop
+vole service status
+```
+
+`install` — Registers `Vole` with the Windows service manager to run this binary as
+`serve --config <path> --log-file <path>`, and prepares what the service
+account needs: the data directory, the log directory, and read access to the
+configuration file. The service starts automatically, after a short delay,
+and is restarted if it fails. It needs an elevated prompt.
+`data_dir` must be an absolute path: a service starts in %SystemRoot%\System32,
+not in the directory it was installed from.
+
+`uninstall` — Stops the service if it is running and removes it. The data directory and the configuration file are left in place.
+
+`start` — Starts the installed service and waits until it reports running.
+
+`stop` — Stops the service and waits until it reports stopped. A CI job that is draining is allowed to finish first.
+
+`status` — Prints the state the service manager reports, and the command line it runs.
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `-c, --config <path>` | install | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
+| `--account <account>` | install | the account the service runs as (default NT SERVICE\Vole) |
+| `--log-file <path>` | install | where the service appends its log (default <data_dir>/logs/serve.log) |
+
+See [Deploy on Windows](deploy/windows.md), [Packages and upgrades](packaging.md).
 
 ### whoami
 

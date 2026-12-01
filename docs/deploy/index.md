@@ -1,6 +1,7 @@
 # Deploy a server
 
-Deploy Vole on one Ubuntu 24.04 or Debian 13 machine. The cloud-init procedure
+Deploy Vole on one Ubuntu 24.04 or Debian 13 machine. For Windows, see
+[Deploy on Windows](windows.md); for a Mac, see [Deploy on macOS](macos.md). The cloud-init procedure
 installs the package, writes the public configuration, creates the first instance
 admin, and starts the service. Use the
 [existing-machine procedure](#use-an-existing-machine) when the server is already

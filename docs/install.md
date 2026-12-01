@@ -12,6 +12,7 @@ on macOS from a standalone binary. Packages and binaries are available for
 | [Release binary](#install-a-release-binary) | A user-local installation on Linux | Git |
 | [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | `curl` or `wget`, and `sudo` for a system install |
 | [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go and Git |
+| [Deploy on Windows](deploy/windows.md) | A Windows server, or a Windows client | Git for Windows; no package yet |
 
 ## Install with the install script
 

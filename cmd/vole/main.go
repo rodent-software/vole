@@ -118,6 +118,8 @@ func run(args []string) error {
 		return cmdChange(args[1:])
 	case "workflow":
 		return cmdWorkflow(args[1:])
+	case "service":
+		return cmdService(args[1:])
 	case "runner":
 		return cmdRunner(args[1:])
 	case "run":
@@ -169,7 +171,7 @@ func run(args []string) error {
 func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
-		"change", "request", "requests", "cr", "workflow", "runner", "run",
+		"change", "request", "requests", "cr", "workflow", "service", "runner", "run",
 		"release", "secret", "secrets", "pages", "gc", "whoami", "guide",
 		"ssh-authorized-keys", "ssh-exec", "ssh-shell", "ssh-config":
 		return run([]string{name, "-h"})
