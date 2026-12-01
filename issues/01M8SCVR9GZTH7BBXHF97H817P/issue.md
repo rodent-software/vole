@@ -3,6 +3,8 @@ title: "Serve on Windows: access-list secrets and a platform socket default"
 state: open
 author: keenan
 created: 2026-12-01T18:11:23Z
+assignees:
+  - keenan
 ---
 Serve on Windows: protect secrets with access lists, and give the platform its own socket
 
