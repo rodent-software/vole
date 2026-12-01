@@ -1,6 +1,6 @@
 ---
 title: "Package Windows: an MSI built with wixl, and install.ps1"
-state: open
+state: merged
 author: keenan
 base: main
 head: 31560d91c4e27f3fdee2652aa3b4b12b8343903d
@@ -8,6 +8,10 @@ head_ref: windows-msi
 closes:
   - 01M8SE6GWX1DGYPY6H9YC142C2
 created: 2026-12-01T19:53:40Z
+merged_base: 9cbfa891425adaa3e2769d1b3f88d5f211190dc6
+merged_head: 31560d91c4e27f3fdee2652aa3b4b12b8343903d
+merged_by: keenan
+merged_at: 2026-12-01T21:37:51Z
 ---
 The Windows server installs from an MSI now, with `install.ps1` on the channel as the one-command path.
 

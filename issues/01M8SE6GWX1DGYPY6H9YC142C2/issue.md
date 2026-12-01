@@ -1,6 +1,6 @@
 ---
 title: "Windows packaging: a WiX MSI, an install script, and the release artifacts"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T18:34:44Z
 ---
