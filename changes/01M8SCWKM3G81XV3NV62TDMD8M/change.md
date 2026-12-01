@@ -1,6 +1,6 @@
 ---
 title: "Protect secrets with access lists on Windows"
-state: open
+state: merged
 author: keenan
 base: main
 head: 33cbbc9d3dad71cf1bad5cf63508399a560e3b54
@@ -8,6 +8,10 @@ head_ref: windows-acls
 closes:
   - 01M8SCVR9GZTH7BBXHF97H817P
 created: 2026-12-01T18:11:51Z
+merged_base: 215f8aebc38e69e621eb6f739e0cfea2ba07fd9a
+merged_head: 33cbbc9d3dad71cf1bad5cf63508399a560e3b54
+merged_by: keenan
+merged_at: 2026-12-01T21:32:02Z
 ---
 Milestone 2 of the Windows port (#404): the server runs on Windows, not only builds.
 

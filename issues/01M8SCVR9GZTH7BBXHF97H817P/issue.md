@@ -1,6 +1,6 @@
 ---
 title: "Serve on Windows: access-list secrets and a platform socket default"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T18:11:23Z
 assignees:
