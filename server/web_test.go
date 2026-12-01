@@ -375,11 +375,11 @@ func TestReadmeIsTheProjectOverview(t *testing.T) {
 	if !strings.Contains(body, "<h1>Demo project</h1>") || !strings.Contains(body, "How to run it.") {
 		t.Fatalf("README was not rendered on the overview page:\n%s", body)
 	}
-	// The feed has its own tab, and the code tab still renders the README too.
+	// The feed has its own tab, and the source tab still renders the README too.
 	if code, feed := f.get("/" + f.repo + "/activity"); code != 200 || !strings.Contains(feed, "Activity") {
 		t.Fatalf("repo activity page = %d", code)
 	}
-	if code, codePage := f.get("/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "Demo project") {
+	if code, codePage := f.get("/" + f.repo + "/source"); code != 200 || !strings.Contains(codePage, "Demo project") {
 		t.Fatalf("code page = %d", code)
 	}
 	// Markdown opens as source like any other file; rendering is an explicit
@@ -450,7 +450,7 @@ func TestReadmeRelativeLinksOpenTheFileTheyName(t *testing.T) {
 		`href="#demo"`,
 		`src="/demo/raw/main/img/shot.png"`,
 	}
-	for _, page := range []string{"/" + f.repo, "/" + f.repo + "/code"} {
+	for _, page := range []string{"/" + f.repo, "/" + f.repo + "/source"} {
 		code, body := f.get(page)
 		if code != 200 {
 			t.Fatalf("%s = %d", page, code)

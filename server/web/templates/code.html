@@ -1,6 +1,6 @@
 {{define "code"}}
 {{template "header" .}}
-{{template "repohead" (nav .Page "code")}}
+{{template "repohead" (nav .Page "source")}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -18,7 +18,7 @@
      right. */}}
 <div class="filters">
   {{if .Branches}}
-  <form method="get" action="/{{.Name}}/code" class="inline">
+  <form method="get" action="/{{.Name}}/source" class="inline">
     <label class="filter-field">
       <span class="filter-label">Branch</span>
       <select name="ref" data-autosubmit>
@@ -29,7 +29,7 @@
   </form>
   {{end}}
   {{if .Tags}}
-  <form method="get" action="/{{.Name}}/code" class="inline">
+  <form method="get" action="/{{.Name}}/source" class="inline">
     <label class="filter-field">
       <span class="filter-label">Tag</span>
       <select name="ref" data-autosubmit>
@@ -93,7 +93,7 @@
 <div class="code-tabbar">
   <span class="code-tab-icon">{{if or (eq .Mode "tree") (and (eq .Mode "overview") (not .Readme))}}{{icon "folder"}}{{else if eq .Mode "blob"}}{{icon "file"}}{{else}}{{icon "book-open"}}{{end}}</span>
   <nav class="code-crumbs" aria-label="Breadcrumb">
-    <a href="/{{.Name}}/code?ref={{esc .Ref}}" hx-get="/{{.Name}}/code?ref={{esc .Ref}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{.Ref}}</a>
+    <a href="/{{.Name}}/source?ref={{esc .Ref}}" hx-get="/{{.Name}}/source?ref={{esc .Ref}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{.Ref}}</a>
     {{range $i, $c := .Crumbs}}<span class="sep">/</span>{{if eq (inc $i) (len $.Crumbs)}}<span class="current" title="{{$c.Path}}">{{$c.Name}}</span>{{else}}<a href="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-get="/{{$.Name}}/tree/{{esc $.Ref}}/{{pathurl $c.Path}}" hx-target="#code-main" hx-swap="outerHTML" hx-push-url="true">{{$c.Name}}</a>{{end}}{{end}}
     {{if not .Crumbs}}<span class="sep">/</span><span class="current">Files</span>{{end}}
   </nav>

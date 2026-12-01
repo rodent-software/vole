@@ -863,44 +863,25 @@ const since = (unix, now) => {
 })();
 
 // Live regions. A page in an unfocused window is not being watched, so its polls
-// stop asking the server for an answer nobody reads. The last answer stays on
-// screen with how old it is, because a duration that keeps counting beside a
-// status that stopped moving is a lie. Returning to the window refreshes at once
-// instead of waiting out the interval: htmx polls listen for vole-refresh, and
-// the run page's own loop resumes on the same event. Only queued and running
-// rows are marked; a finished run cannot change its word.
+// stop asking the server for an answer nobody reads. Returning to the window
+// refreshes at once instead of waiting out the interval: htmx polls listen for
+// vole-refresh, and the run page's own loop resumes on the same event. Only
+// queued and running rows are marked; a finished run cannot change its word.
 //
 // HTMX compiles an hx-trigger filter with Function(), which the CSP forbids
 // (script-src 'self'), so the skip is here, on htmx:beforeRequest, and not in the
 // trigger. An hx-trigger that grows a filter is the CSP error again.
 (() => {
-  const note = document.querySelector('[data-live-note]');
   const regions = new Set();
-  // The markup was rendered just now, so the page's own time is the age of
-  // everything on it until a poll replaces part of it.
-  const pageTime = Date.now();
 
   const regionOf = (element) => (element && element.closest ? element.closest('[data-live]') : null);
 
   const sync = () => {
-    if (!note) return;
-    if (!regions.size) {
-      note.hidden = true;
-      document.body.classList.remove('is-stale');
-      return;
-    }
-    let oldest = Infinity;
-    regions.forEach((region) => {
-      oldest = Math.min(oldest, Number(region.dataset.refreshedAt) || pageTime);
-    });
-    document.body.classList.add('is-stale');
-    note.hidden = false;
-    note.textContent = `updates paused · last checked ${since(oldest / 1000, Date.now())}`;
+    document.body.classList.toggle('is-stale', regions.size > 0);
   };
 
   const mark = (region) => {
     if (!region || region.classList.contains('is-stale')) return;
-    if (!region.dataset.refreshedAt) region.dataset.refreshedAt = String(pageTime);
     region.classList.add('is-stale');
     regions.add(region);
     sync();
@@ -908,16 +889,12 @@ const since = (unix, now) => {
 
   const fresh = (region) => {
     if (!region) return;
-    region.dataset.refreshedAt = String(Date.now());
     if (!region.classList.contains('is-stale')) return;
     region.classList.remove('is-stale');
     regions.delete(region);
     sync();
   };
 
-  document.querySelectorAll('[data-live]').forEach((region) => {
-    region.dataset.refreshedAt = String(pageTime);
-  });
   document.addEventListener('vole-stale', (event) => mark(regionOf(event.target)));
   document.addEventListener('vole-fresh', (event) => fresh(regionOf(event.target)));
 
@@ -942,39 +919,7 @@ const since = (unix, now) => {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refresh();
   });
-
-  setInterval(() => {
-    if (document.visibilityState === 'visible' && regions.size) sync();
-  }, 1000);
 })();
-
-// The repository tabs poll their open counts, and a number changing while the
-// reader is looking somewhere else is easy to miss. A badge that moved keeps one
-// short ring; the page's first counts are the baseline, so only a later poll that
-// changes a number marks the tab. An out-of-band response replaces one badge at a
-// time, so every swap reads all of them: the badge that has not been replaced yet
-// is still the value already recorded and is left alone.
-(() => {
-  const seen = new Map();
-  const read = () => {
-    document.querySelectorAll('.tabs .chip-count[id]').forEach((badge) => {
-      const value = badge.textContent.trim();
-      if (seen.get(badge.id) === value) return;
-      const first = !seen.has(badge.id);
-      seen.set(badge.id, value);
-      if (first) return;
-      // The class is removed and the layout read in between so a second change
-      // restarts the animation instead of finding the class already applied.
-      badge.classList.remove('count-changed');
-      void badge.offsetWidth;
-      badge.classList.add('count-changed');
-      badge.addEventListener('animationend', () => badge.classList.remove('count-changed'), { once: true });
-    });
-  };
-  read();
-  document.body.addEventListener('htmx:oobAfterSwap', read);
-})();
-
 
 // 3D previews. three.js and its loaders are a large module, so the viewer is
 // imported only when the page contains a model; the server renders a download

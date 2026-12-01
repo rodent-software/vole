@@ -1,6 +1,6 @@
 {{define "code_search"}}
 {{template "header" .}}
-{{template "repohead" (nav .Page "code")}}
+{{template "repohead" (nav .Page "source")}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -8,7 +8,7 @@
     <p class="page-sub">File names and contents on <code>{{.Ref}}</code>. Content search is case-insensitive and treats the query as plain text.</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/{{.Name}}/code?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
+    <a class="button secondary" href="/{{.Name}}/source?ref={{esc .Ref}}">{{icon "code"}}Browse</a>
   </div>
 </div>
 

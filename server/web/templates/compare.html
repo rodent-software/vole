@@ -1,6 +1,6 @@
 {{define "compare"}}
 {{template "header" .}}
-{{template "repohead" (nav .Page "code")}}
+{{template "repohead" (nav .Page "source")}}
 
 <div class="page-head">
   <div class="page-head-main">
@@ -8,7 +8,7 @@
     <p class="page-sub">What {{if .Head}}<code>{{.Head}}</code>{{else}}a branch{{end}} would add to {{if .Base}}<code>{{.Base}}</code>{{else}}another branch{{end}}. Three-dot ranges use the merge base; two-dot ranges diff the endpoints.</p>
   </div>
   <div class="page-head-actions">
-    <a class="button secondary" href="/{{.Name}}/code">{{icon "code"}}Browse</a>
+    <a class="button secondary" href="/{{.Name}}/source">{{icon "code"}}Browse</a>
   </div>
 </div>
 

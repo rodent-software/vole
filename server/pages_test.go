@@ -123,7 +123,7 @@ func TestHeaderOffersSiteOnlyAfterADeploy(t *testing.T) {
 	f.pushPages(t, map[string]string{"index.html": "hello\n"})
 
 	want := "http://" + f.repo + "." + pagesDomain
-	code, body := f.get("/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/source")
 	if code != 200 {
 		t.Fatalf("GET code = %d", code)
 	}

@@ -1366,65 +1366,6 @@ func TestLandingRedirectsToTheRequestPage(t *testing.T) {
 	}
 }
 
-// The header polls the two tab counts so a reader watching a repository sees new
-// issues and changes arrive without a reload. The poll must answer with the two
-// badges alone: an out-of-band update leaves the page, its current tab and
-// anything the reader typed where they were.
-func TestRepoTabCountsPollOutOfBand(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.publish(f.repo)
-	files := map[string]string{
-		"issues/01M5JR2JK29KKMAA1T9MDNTPD1/issue.md": issueFile("Open thing", "keenan", "open", "2026-10-22T21:00:00Z", []string{"bug"}, "body\n"),
-		"issues/01M5JR2JK29KKMAA1T9MDNTPD2/issue.md": issueFile("Closed thing", "keenan", "closed", "2026-10-22T21:00:00Z", []string{"bug"}, "body\n"),
-	}
-	work := f.issuesRepo(t, files)
-	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/vole"); err != nil {
-		t.Fatalf("push: %s", errs)
-	}
-
-	// The page is what the poll has to keep in step: the badges it names, and the
-	// request that refreshes them while the page is visible.
-	code, page := f.get("/" + f.repo + "/issues")
-	if code != http.StatusOK {
-		t.Fatalf("issue page: %d", code)
-	}
-	for _, want := range []string{
-		`id="repo-issue-count"`,
-		`id="repo-request-count"`,
-		`hx-get="/` + f.repo + `/counts"`,
-		`hx-trigger="every 30s, vole-refresh from:body"`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("the repository header does not show %q:\n%s", want, page)
-		}
-	}
-
-	// The answer is only the badges, each replacing itself out of band. Both are
-	// present on every poll, so a count that did not move is not left stale.
-	resp, body := f.htmxGet(t, "/"+f.repo+"/counts", "")
-	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") {
-		t.Fatalf("counts poll = %d:\n%s", resp.StatusCode, body)
-	}
-	for _, want := range []string{
-		`id="repo-issue-count" hx-swap-oob="outerHTML">1<`,
-		`id="repo-request-count" hx-swap-oob="outerHTML">0<`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("counts poll does not replace %q:\n%s", want, body)
-		}
-	}
-	if got := strings.Count(body, "hx-swap-oob"); got != 2 {
-		t.Fatalf("counts poll replaced %d elements, want 2:\n%s", got, body)
-	}
-
-	// A repository the reader cannot see answers like a missing one, so the poll
-	// cannot be used to discover private repositories.
-	if resp, _ := f.htmxGet(t, "/no-such-repo/counts", ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("counts for an unknown repository = %d, want 404", resp.StatusCode)
-	}
-}
-
 // TestIssueListShowsActivityColumnsAndSortsByUpdated: the list is read for what
 // moved, so the row carries the opening under the title, labels in their own
 // column, people as people, and the time of the last edit or comment.

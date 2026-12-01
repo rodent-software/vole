@@ -133,18 +133,16 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 func (s *Server) repoRoutes(mux *http.ServeMux) {
 	w := s.Web
 
-	// Repository summary and feed, and the header's open counts. The tabs poll
-	// the counts while the window is focused, and the overview's recent runs
-	// poll their own rows.
+	// Repository summary and feed. The overview's recent runs poll their own
+	// rows.
 	mux.HandleFunc("GET /{name}", w.Overview)
 	mux.HandleFunc("GET /{name}/overview/runs", w.OverviewRuns)
-	mux.HandleFunc("GET /{name}/counts", w.RepoCounts)
 	mux.HandleFunc("GET /{name}/activity", w.Activity)
 	mux.HandleFunc("GET /{name}/sitemap.xml", w.RepoSitemap)
 
 	// Code browsing: one route per view of a ref, with the path as a wildcard
 	// because a branch name may contain "/" and so may a file path.
-	mux.HandleFunc("GET /{name}/code", w.Code)
+	mux.HandleFunc("GET /{name}/source", w.Source)
 	mux.HandleFunc("GET /{name}/search", w.CodeSearch)
 	mux.HandleFunc("GET /{name}/compare", w.Compare)
 	mux.HandleFunc("GET /{name}/compare/{range...}", w.Compare)

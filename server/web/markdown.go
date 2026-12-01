@@ -299,9 +299,9 @@ func docHref(doc treeDoc, dest string, image bool) (string, bool) {
 	case image:
 		return base + "raw/" + ref + "/" + target + suffix, true
 	case directory && target == "":
-		// The repository root, which the code page is: there is no tree route
+		// The repository root, which the source page is: there is no tree route
 		// for an empty path.
-		return base + "code?ref=" + url.QueryEscape(doc.Ref), true
+		return base + "source?ref=" + url.QueryEscape(doc.Ref), true
 	case directory:
 		return base + "tree/" + ref + "/" + target + suffix, true
 	case isMarkdown(target):
