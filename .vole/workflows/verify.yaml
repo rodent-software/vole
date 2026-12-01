@@ -52,6 +52,16 @@ jobs:
           done
           ls -l dist/vole-darwin-*
         timeout: 10m
+      # Vole publishes no Windows package yet, but the server is meant to run
+      # there, so the tree has to keep building for it. `go vet` is what
+      # type-checks the test files, which `go build` does not compile; together
+      # they catch a unix-only call before it becomes a port nobody can start.
+      - name: windows build
+        run: |
+          set -eu
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+        timeout: 10m
       # A dependency this project may not distribute fails the push. The scanners
       # are pinned for the same reason govulncheck is, so a local run and a pushed
       # run reach the same answer, and they need the network the header describes.

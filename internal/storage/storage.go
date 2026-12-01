@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -40,6 +39,15 @@ type Stats struct {
 	Disk       Disk
 	DiskErr    string
 	Measured   time.Time
+}
+
+// fileKey identifies one file in the platform's own terms: a device and inode on
+// unix, a volume serial and file index on Windows. A platform that cannot report
+// one counts every name a hard link has, which over-reports rather than loses
+// bytes.
+type fileKey struct {
+	dev uint64
+	ino uint64
 }
 
 // Measure walks root, deduplicates hard links, and asks the filesystem for its
@@ -77,19 +85,14 @@ func Measure(root string) (Stats, error) {
 			}
 			return err
 		}
-		key, linked := fileKeyFor(info)
+		key, linked := fileKeyFor(path, info)
 		if linked {
 			if seen[key] {
 				return nil
 			}
 			seen[key] = true
 		}
-		n := info.Size()
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Blocks > 0 {
-			// Blocks is in 512-byte units, regardless of the filesystem's block
-			// size. It is the allocation the file actually costs.
-			n = st.Blocks * 512
-		}
+		n := allocatedBytes(path, info)
 		name := category(path, root)
 		cats[name].Bytes += n
 		cats[name].Files++
@@ -104,19 +107,6 @@ func Measure(root string) (Stats, error) {
 		st.Categories = append(st.Categories, *cats[name])
 	}
 	return st, nil
-}
-
-type fileKey struct {
-	dev uint64
-	ino uint64
-}
-
-func fileKeyFor(info fs.FileInfo) (fileKey, bool) {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return fileKey{}, false
-	}
-	return fileKey{dev: uint64(st.Dev), ino: st.Ino}, true
 }
 
 func category(path, root string) string {
@@ -144,19 +134,4 @@ func category(path, root string) string {
 		return "Databases"
 	}
 	return "Other"
-}
-
-func diskUsage(root string) (Disk, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(root, &st); err != nil {
-		return Disk{}, err
-	}
-	// Bsize is int64 on Linux and uint32 on Darwin, so it is converted here
-	// rather than used directly; this file is built for both when a release
-	// produces a macOS binary.
-	blockSize := int64(st.Bsize)
-	total := int64(st.Blocks) * blockSize
-	free := int64(st.Bfree) * blockSize
-	available := int64(st.Bavail) * blockSize
-	return Disk{Total: total, Used: total - free, Available: available}, nil
 }

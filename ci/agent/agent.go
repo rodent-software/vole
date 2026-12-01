@@ -1804,7 +1804,7 @@ func (s *runnerSession) execStep(runID string, sandbox *container.Container, ste
 // is that the caller reports the partial attempt instead of a failure.
 func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID string, lease time.Duration, onTimeout func(), out io.Writer) (code int, lost bool, canceled bool) {
 	// Own process group: a command that spawns children must not outlive its timeout.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	newProcessGroup(cmd)
 	cmd.Stdout, cmd.Stderr = out, out
 
 	if err := cmd.Start(); err != nil {
@@ -1830,7 +1830,7 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 			onTimeout()
 		}
 		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = killProcessGroup(cmd)
 		}
 		// Wait for the copy goroutines before the caller closes the log.
 		<-done

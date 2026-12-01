@@ -24,7 +24,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"rodent.software/vole/ci"
@@ -149,11 +148,6 @@ func cleanupStaleContainers(cfg runnerBox) {
 	}
 	args := append([]string{"rm", "-f"}, stale...)
 	_ = exec.Command(cfg.Runtime, args...).Run()
-}
-
-func processAlive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
 }
 
 // jobSandbox is the job container, the services started beside it, and the network

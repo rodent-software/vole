@@ -20,7 +20,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -3353,7 +3352,7 @@ jobs:
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = killRunnerTree(cmd)
 		_, _ = cmd.Process.Wait()
 	}()
 
@@ -3593,14 +3592,14 @@ jobs:
 
 	first := f.runnerCmd(t, "--dir", t.TempDir())
 	first.Env = f.ciEnv()
-	first.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownProcessGroup(first)
 	first.Stderr = io.Discard
 	if err := first.Start(); err != nil {
 		t.Fatal(err)
 	}
 	// It must actually own the job before we kill it, or the test proves nothing.
 	f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusRunning })
-	_ = syscall.Kill(-first.Process.Pid, syscall.SIGKILL)
+	_ = killRunnerTree(first)
 	_, _ = first.Process.Wait()
 
 	// The lease expires and the janitor puts the job back.

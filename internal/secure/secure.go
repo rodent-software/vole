@@ -48,15 +48,7 @@ func HardenDir(path string) (bool, error) {
 	if !st.IsDir() {
 		return false, fmt.Errorf("%s is not a directory", path)
 	}
-	mode := st.Mode().Perm()
-	if mode&0o007 == 0 {
-		return false, nil
-	}
-	want := mode &^ 0o007
-	if err := os.Chmod(path, want); err != nil {
-		return false, fmt.Errorf("%s is %04o and cannot be tightened to %04o: %w", path, mode, want, err)
-	}
-	return true, nil
+	return tightenDir(path, st.Mode().Perm())
 }
 
 // HardenFile forces an existing secret file to FileMode and reports whether it
@@ -69,14 +61,7 @@ func HardenFile(path string) (bool, error) {
 	if st.IsDir() {
 		return false, fmt.Errorf("%s is a directory, expected a file", path)
 	}
-	if st.Mode().Perm() == FileMode {
-		return false, nil
-	}
-	had := st.Mode().Perm()
-	if err := os.Chmod(path, FileMode); err != nil {
-		return false, fmt.Errorf("%s is %04o and cannot be tightened to %04o: %w", path, had, FileMode, err)
-	}
-	return true, nil
+	return tightenFile(path, st.Mode().Perm())
 }
 
 // HardenFileIfExists is HardenFile for a file that may not exist yet.

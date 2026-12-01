@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -187,11 +186,5 @@ func Check(path string) error {
 	if !st.Mode().IsRegular() {
 		return fmt.Errorf("audit: %s is not a regular file", path)
 	}
-	if perm := st.Mode().Perm(); perm != secure.FileMode {
-		return fmt.Errorf("audit: %s is %04o, expected %04o", path, perm, secure.FileMode)
-	}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != os.Geteuid() {
-		return fmt.Errorf("audit: %s is owned by uid %d, expected %d", path, sys.Uid, os.Geteuid())
-	}
-	return nil
+	return verifySecretFile(path, st)
 }

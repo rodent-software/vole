@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	xssh "golang.org/x/crypto/ssh"
@@ -251,7 +250,7 @@ func cmdSSHShell(args []string) error {
 		if argv, ok := forcedCommand(args[1]); ok {
 			// Replacing this process keeps the streams, the signals, and the exit
 			// status sshd set up; a wrapper would have to forward all three.
-			if err := syscall.Exec(argv[0], argv, os.Environ()); err != nil {
+			if err := replaceProcess(argv[0], argv, os.Environ()); err != nil {
 				fmt.Fprintf(os.Stderr, "vole: cannot run the forced command: %v\n", err)
 			}
 			return sessionExit{code: 1}
