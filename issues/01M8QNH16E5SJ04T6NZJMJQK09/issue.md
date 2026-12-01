@@ -1,6 +1,6 @@
 ---
 title: "P1: Releases table row borders break around the Channels column"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T02:04:20Z
 labels:

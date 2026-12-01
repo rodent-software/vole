@@ -1,6 +1,6 @@
 ---
 title: "Fix the Releases table borders around the Channels column"
-state: open
+state: merged
 author: keenan
 base: main
 head: bbbfad25f18c22f6b3362a243c00beaff110d0e0
@@ -8,6 +8,10 @@ head_ref: fix-releases-channels-cell
 closes:
   - 01M8QNH16E5SJ04T6NZJMJQK09
 created: 2026-12-01T02:09:33Z
+merged_base: 0a12642f6c01236d1fbd4ee06aaa2bd2283c6bf0
+merged_head: bbbfad25f18c22f6b3362a243c00beaff110d0e0
+merged_by: keenan
+merged_at: 2026-12-01T02:11:24Z
 ---
 The Releases table drew its row separators as fragments around the Channels
 column: the line stopped before the column, and a row with no channel left a
