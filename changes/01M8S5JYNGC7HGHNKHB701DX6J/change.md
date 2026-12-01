@@ -3,7 +3,7 @@ title: "Center the sign-in and registration column"
 state: open
 author: keenan
 base: main
-head: 6c2ef2fc51b3c7455413fb0e8f617b1383dd56de
+head: e452b63c760465c09f93dce319c6839b5893a0c6
 head_ref: fix-396-center-auth-pages
 closes:
   - 01M8QBQSVG90REZ7SBMH02J9Q6
