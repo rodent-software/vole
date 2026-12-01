@@ -1017,7 +1017,22 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   color: var(--fg-muted);
 }
 .md pre { background: var(--bg-panel); }
-.md table { width: auto; }
+/* A markdown table is its own bordered surface, like a .panel: the table has no
+   wrapper, so the radius lives on the table and its corner cells. Separate
+   borders are what let the cells keep the rounded corners. */
+.md table {
+  width: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+.md table th:first-child { border-top-left-radius: var(--radius-lg); }
+.md table th:last-child { border-top-right-radius: var(--radius-lg); }
+.md table tr:last-child td:first-child { border-bottom-left-radius: var(--radius-lg); }
+.md table tr:last-child td:last-child { border-bottom-right-radius: var(--radius-lg); }
 .md img { border-radius: var(--radius); }
 
 .diffsum { font-size: calc(13.2px * var(--font-scale)); margin: 10px 0; }
