@@ -697,7 +697,7 @@ jobs:
 	if resp.StatusCode != http.StatusOK || strings.Contains(runsPage, "Allow CI</button>") || strings.Contains(runsPage, "Awaiting CI approval") {
 		t.Fatalf("runs tab should not show contributor CI approval: status=%d body=%s", resp.StatusCode, runsPage)
 	}
-	resp, codePage := f.browserGet(t, "/"+f.repo+"/code", ownerCookie)
+	resp, codePage := f.browserGet(t, "/"+f.repo+"/source", ownerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(codePage, "Allow CI</button>") {
 		t.Fatalf("contributor CI control should not be in the code browser: status=%d body=%s", resp.StatusCode, codePage)
 	}

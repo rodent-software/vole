@@ -99,16 +99,9 @@
 {{end}}
 
 {{/* The open counts beside the Issues and Changes tabs. They are templates of
-     their own so the header's poll can replace the badges and nothing else: the
-     tab the reader is on, the clone menu and any open form stay where they are.
-     The ids are what the out-of-band swap matches, so the page and the poll
-     agree on where a count goes. */}}
-{{define "repo_issue_count"}}<span class="chip-count" id="repo-issue-count"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>{{.OpenIssues}}</span>{{end}}
-{{define "repo_request_count"}}<span class="chip-count" id="repo-request-count"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>{{.OpenRequests}}</span>{{end}}
-{{define "repo_counts_live"}}
-{{template "repo_issue_count" .}}
-{{template "repo_request_count" .}}
-{{end}}
+     their own so the tab row can place a count inside its label. */}}
+{{define "repo_issue_count"}}<span class="chip-count" id="repo-issue-count">{{.OpenIssues}}</span>{{end}}
+{{define "repo_request_count"}}<span class="chip-count" id="repo-request-count">{{.OpenRequests}}</span>{{end}}
 
 {{define "repohead"}}
 <div class="repohead">
@@ -136,18 +129,10 @@
     </div>
     {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   </div>
-  {{/* One poll for the header's counts. The response is out-of-band updates to
-       the two badges, so the tabs are not re-rendered and the page keeps its
-       state. It pauses while the window is unfocused, so a forgotten page does
-       not keep asking, and answers a vole-refresh when it comes back. */}}
-  <nav class="tabs" aria-label="Repository"
-       hx-get="/{{.Name}}/counts"
-       hx-trigger="every 30s, vole-refresh from:body"
-       hx-sync="this:replace"
-       hx-swap="none">
+  <nav class="tabs" aria-label="Repository">
     <a class="repotab{{if eq .Tab "overview"}} active{{end}}" href="/{{.Name}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}}Overview</a>
     <a href="/{{.Name}}/activity"{{if eq .Tab "activity"}} class="active" aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    <a href="/{{.Name}}/code"{{if eq .Tab "code"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Code</a>
+    <a href="/{{.Name}}/source"{{if eq .Tab "source"}} class="active" aria-current="page"{{end}}>{{icon "code"}}Source</a>
     <a href="/{{.Name}}/issues"{{if eq .Tab "issues"}} class="active" aria-current="page"{{end}}>{{icon "circle-dot"}}Issues {{template "repo_issue_count" .}}</a>
     <a href="/{{.Name}}/changes"{{if eq .Tab "changes"}} class="active" aria-current="page"{{end}}>{{icon "git-pull-request"}}Changes {{template "repo_request_count" .}}</a>
     <a href="/{{.Name}}/releases"{{if eq .Tab "releases"}} class="active" aria-current="page"{{end}}>{{icon "tag"}}Releases</a>
@@ -155,10 +140,6 @@
     <a href="/{{.Name}}/locks"{{if eq .Tab "locks"}} class="active" aria-current="page"{{end}}>{{icon "lock"}}Locks</a>
     {{if .CanAdmin}}<a href="/{{.Name}}/settings"{{if eq .Tab "settings"}} class="active" aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Settings</a>{{end}}
   </nav>
-  {{/* A page whose window is not focused is not being refreshed; app.js fills
-       this in with how old its last answer is. It is absolutely placed so
-       gaining and losing focus does not move the page under the reader. */}}
-  <p class="live-note" data-live-note hidden></p>
 </div>
 {{end}}
 

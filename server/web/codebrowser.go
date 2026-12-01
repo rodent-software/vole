@@ -73,9 +73,9 @@ type codeView struct {
 	Preview      bool
 }
 
-// Code is the file browser: a persistent tree beside the file it has open. The
+// Source is the file browser: a persistent tree beside the file it has open. The
 // repository overview (Overview) is the page that summarises the repository.
-func (w *Web) Code(rw http.ResponseWriter, r *http.Request) {
+func (w *Web) Source(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return

@@ -51,7 +51,7 @@ func TestPagesAreCompressedWhenTheClientAsks(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	resp := f.gzipGet(t, "/"+f.repo+"/code", nil)
+	resp := f.gzipGet(t, "/"+f.repo+"/source", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("code page = %d", resp.StatusCode)
 	}
@@ -82,7 +82,7 @@ func TestCompressionIsOptional(t *testing.T) {
 	f := newFixture(t)
 	f.publish(f.repo)
 
-	resp := f.gzipGet(t, "/"+f.repo+"/code", map[string]string{"Accept-Encoding": "identity"})
+	resp := f.gzipGet(t, "/"+f.repo+"/source", map[string]string{"Accept-Encoding": "identity"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("code page = %d", resp.StatusCode)
 	}

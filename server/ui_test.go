@@ -71,7 +71,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 	for _, path := range []string{
 		"/" + f.repo,
 		"/" + f.repo + "/activity",
-		"/" + f.repo + "/code",
+		"/" + f.repo + "/source",
 		"/" + f.repo + "/issues",
 		"/" + f.repo + "/changes",
 		"/" + f.repo + "/releases",
@@ -82,7 +82,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\" id=\"repo-issue-count\">0</span><", ">Changes <span class=\"chip-count\" id=\"repo-request-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Source<", ">Issues <span class=\"chip-count\" id=\"repo-issue-count\">0</span><", ">Changes <span class=\"chip-count\" id=\"repo-request-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}
@@ -128,7 +128,7 @@ func TestRepoTabsCountOpenIssuesAndRequests(t *testing.T) {
 
 	// The header is shared, so a page that shows nothing but code must carry the
 	// same counts as the lists themselves.
-	code, body := f.get("/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/source")
 	if code != 200 {
 		t.Fatalf("code page = %d", code)
 	}
@@ -158,7 +158,7 @@ func TestRepoTabShowsNameAndVisibility(t *testing.T) {
 	}
 
 	f.publish(f.repo)
-	_, body = f.get("/" + f.repo + "/code")
+	_, body = f.get("/" + f.repo + "/source")
 	if !strings.Contains(body, `title="Public repository"`) || !strings.Contains(body, ">Overview</a>") {
 		t.Fatalf("public repo header does not show the globe state or Overview tab:\n%s", body)
 	}
@@ -564,7 +564,7 @@ func TestOverviewAndActivityPages(t *testing.T) {
 		t.Fatalf("activity page = %d:\n%s", code, body)
 	}
 	// Code browsing moved to its own tab, and that page still lists the tree.
-	if code, codePage := f.get("/" + f.repo + "/code"); code != 200 || !strings.Contains(codePage, "main.go") {
+	if code, codePage := f.get("/" + f.repo + "/source"); code != 200 || !strings.Contains(codePage, "main.go") {
 		t.Fatalf("code page = %d:\n%s", code, codePage)
 	}
 }
@@ -695,7 +695,7 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 		t.Fatalf("push: %s", errs)
 	}
 
-	code, body := f.get("/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/source")
 	if code != 200 {
 		t.Fatalf("code browser = %d", code)
 	}
@@ -728,12 +728,12 @@ func TestCodeBrowserTreeAndFragments(t *testing.T) {
 
 	// The branch crumb returns to the Code overview, not a second directory
 	// listing inside the main pane.
-	resp, fragment = f.htmxGet(t, "/"+f.repo+"/code?ref=main", "")
+	resp, fragment = f.htmxGet(t, "/"+f.repo+"/source?ref=main", "")
 	if resp.StatusCode != 200 || !strings.Contains(fragment, `data-mode="overview"`) ||
 		!strings.Contains(fragment, "<h1>Code browser</h1>") {
 		t.Fatalf("branch crumb fragment = %d:\n%s", resp.StatusCode, fragment)
 	}
-	if !strings.Contains(body, `href="/`+f.repo+`/code?ref=main"`) {
+	if !strings.Contains(body, `href="/`+f.repo+`/source?ref=main"`) {
 		t.Fatalf("branch crumb does not target the code overview:\n%s", body)
 	}
 
@@ -767,7 +767,7 @@ func TestCodeBrowserRefPickers(t *testing.T) {
 
 	// Search and the ref pickers share one row under the page header, and the
 	// tag picker lists tags beside the branch picker.
-	code, body := f.get("/" + f.repo + "/code")
+	code, body := f.get("/" + f.repo + "/source")
 	if code != 200 {
 		t.Fatalf("code page = %d", code)
 	}
@@ -786,7 +786,7 @@ func TestCodeBrowserRefPickers(t *testing.T) {
 
 	// Opening a tag selects it in the tag picker and leaves the branch picker
 	// unclaimed rather than pretending the first branch is open.
-	code, body = f.get("/" + f.repo + "/code?ref=v1.0.0")
+	code, body = f.get("/" + f.repo + "/source?ref=v1.0.0")
 	if code != 200 {
 		t.Fatalf("tag page = %d", code)
 	}
@@ -829,7 +829,7 @@ func TestFilterRowsShareOneShape(t *testing.T) {
 	}{
 		{"/" + f.repo + "/issues", []string{"Label", "Assignee"}},
 		{"/" + f.repo + "/activity", []string{"Actor", "Assignee"}},
-		{"/" + f.repo + "/code", []string{"Branch"}},
+		{"/" + f.repo + "/source", []string{"Branch"}},
 	} {
 		code, body := f.get(row.path)
 		if code != 200 {
@@ -858,7 +858,7 @@ func TestFilterRowsShareOneShape(t *testing.T) {
 		"/" + f.repo + "/issues",
 		"/" + f.repo + "/changes",
 		"/" + f.repo + "/search",
-		"/" + f.repo + "/code",
+		"/" + f.repo + "/source",
 	} {
 		code, body := f.get(path)
 		if code != 200 {
@@ -1003,7 +1003,7 @@ func TestFilterRowPutsFiltersBeforeSearch(t *testing.T) {
 		{"/" + f.repo + "/issues", true},
 		{"/" + f.repo + "/changes", true},
 		{"/" + f.repo + "/activity?actor=keenan", true},
-		{"/" + f.repo + "/code", false},
+		{"/" + f.repo + "/source", false},
 		{"/" + f.repo + "/search", false},
 	} {
 		code, body := f.get(row.path)

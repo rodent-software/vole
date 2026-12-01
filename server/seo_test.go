@@ -143,7 +143,7 @@ func TestRepoSitemapListsIssuesChangesAndReleases(t *testing.T) {
 		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
 		"<loc>" + base + "/demo</loc>",
 		"<loc>" + base + "/demo/activity</loc>",
-		"<loc>" + base + "/demo/code</loc>",
+		"<loc>" + base + "/demo/source</loc>",
 		"<loc>" + base + "/demo/issues</loc>",
 		"<loc>" + base + "/demo/issues/" + issueID + "</loc>",
 		"<loc>" + base + "/demo/changes</loc>",

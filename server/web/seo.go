@@ -85,7 +85,6 @@ Disallow: /-/search/
 
 # Repository writes, fragments and machine-readable responses.
 Disallow: /*.git/
-Disallow: /*/counts
 Disallow: /*/live
 Disallow: /*/raw/
 Disallow: /*/comment-form
@@ -188,7 +187,7 @@ func (w *Web) RepoSitemap(rw http.ResponseWriter, r *http.Request) {
 	urls := []sitemapURL{
 		{Loc: base + root, LastMod: headMod},
 		{Loc: base + root + "/activity", LastMod: headMod},
-		{Loc: base + root + "/code", LastMod: headMod},
+		{Loc: base + root + "/source", LastMod: headMod},
 		{Loc: base + root + "/issues"},
 		{Loc: base + root + "/changes"},
 		{Loc: base + root + "/releases", LastMod: headMod},

@@ -50,7 +50,7 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 		},
 		{
 			name: "the repository root", doc: root, dest: "./",
-			want: "/demo/code?ref=main", ok: true,
+			want: "/demo/source?ref=main", ok: true,
 		},
 		{
 			name: "parent climbs one level", doc: guide, dest: "../LICENSE",
