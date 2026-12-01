@@ -59,7 +59,7 @@
       <tr>
         <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
         <td class="muted">{{.Subject}}</td>
-        {{if $.Channels}}<td class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</td>{{end}}
+        {{if $.Channels}}<td><div class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</div></td>{{end}}
         <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
         <td class="muted">{{since .When}}</td>
         <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
