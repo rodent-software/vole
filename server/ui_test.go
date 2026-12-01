@@ -355,6 +355,48 @@ func TestCommentCardStyleDoesNotMatchPrismTokens(t *testing.T) {
 	}
 }
 
+// Sign-in, registration and enrollment are one card on an otherwise empty
+// page. The card was capped at a readable measure but pinned to the page's left
+// edge, so a wide window left it far off the center line the topbar and every
+// other page share. The rule must keep its measure and center its column; the
+// vertical offset is a judgement call and may be retuned.
+func TestAuthPagesCenterTheirColumn(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) {
+		c.PublicURL = "https://forge.test"
+		c.OpenRegistration = true
+	})
+
+	for _, path := range []string{"/-/login", "/-/register", "/-/invite"} {
+		resp, body := f.browserGet(t, path, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d", path, resp.StatusCode)
+		}
+		if !strings.Contains(body, `class="auth"`) {
+			t.Errorf("%s does not render its card in the auth column", path)
+		}
+	}
+
+	code, css := f.get("/-/static/vole.css")
+	if code != http.StatusOK {
+		t.Fatalf("stylesheet = %d", code)
+	}
+	at := strings.Index(css, "\n.auth {")
+	if at < 0 {
+		t.Fatal("the stylesheet has no .auth rule")
+	}
+	rule := css[at+1:]
+	rule = rule[:strings.Index(rule, "}")+1]
+	if !strings.Contains(rule, "max-width: 34rem") {
+		t.Errorf(".auth lost its readable measure: %s", rule)
+	}
+	// Centering may be spelled margin-inline: auto or as a shorthand; what it
+	// must not do is drop the auto margin, which pins the column left again.
+	if !strings.Contains(rule, "auto") {
+		t.Errorf(".auth does not center its column: %s", rule)
+	}
+}
+
 // HTMX adds its indicator styles with a <style> element unless told not to.
 // style-src 'self' blocks that injection, so the shell must carry the config
 // that turns it off and the stylesheet must carry the rules it would have added.

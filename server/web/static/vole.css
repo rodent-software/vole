@@ -910,7 +910,10 @@ a.label:hover { color: var(--accent); border-color: var(--accent); text-decorati
 
 /* ---------- auth ---------- */
 
-.auth { max-width: 34rem; margin-top: 8vh; }
+/* Sign-in, registration and enrollment are one column, not a page of content:
+   the card sits on the page column's center line, and the gutter width is all a
+   phone gets. */
+.auth { max-width: 34rem; margin: 8vh auto 0; }
 .auth h1 { margin-bottom: 6px; }
 
 /* ---------- repository home ---------- */
