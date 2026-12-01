@@ -204,7 +204,7 @@ func defaults() *Config {
 		SSHHandshakeTimeoutSeconds: 20,
 		SSHListen:                  SSHListenTCP,
 		SSHUser:                    "git",
-		SSHSocket:                  "/run/vole/ssh.sock",
+		SSHSocket:                  defaultSSHSocket(),
 		MaxBlobBytes:               100 << 20, // 100 MiB per blob
 		ReceiveMaxBytes:            1 << 30,   // 1 GiB per push
 
