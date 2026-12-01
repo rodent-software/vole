@@ -1,6 +1,6 @@
 ---
 title: "Build for Windows: cross-compile windows/amd64, and name the platform seams"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T17:09:56Z
 assignees:

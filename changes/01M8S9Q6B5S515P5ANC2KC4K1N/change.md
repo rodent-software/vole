@@ -1,6 +1,6 @@
 ---
 title: "Build the tree for windows/amd64 and name the platform seams"
-state: open
+state: merged
 author: keenan
 base: main
 head: 215f8aebc38e69e621eb6f739e0cfea2ba07fd9a
@@ -8,6 +8,10 @@ head_ref: windows-build
 closes:
   - 01M8S9B86B36PE0MY8MMCRCMYA
 created: 2026-12-01T17:16:27Z
+merged_base: 416739b1daeaef64366e125476871d8f2a7c98d5
+merged_head: 215f8aebc38e69e621eb6f739e0cfea2ba07fd9a
+merged_by: keenan
+merged_at: 2026-12-01T17:46:45Z
 ---
 First milestone of #404: the tree builds and type-checks for windows/amd64, every unix-only site has a named seam, and the two controls that cannot yet be honoured on Windows refuse instead of silently weakening.
 
