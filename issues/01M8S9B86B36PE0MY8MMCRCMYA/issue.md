@@ -3,6 +3,8 @@ title: "Build for Windows: cross-compile windows/amd64, and name the platform se
 state: open
 author: keenan
 created: 2026-12-01T17:09:56Z
+assignees:
+  - keenan
 ---
 Build-only Windows port: cross-compile `windows/amd64`, and name the platform seams
 
