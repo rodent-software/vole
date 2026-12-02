@@ -1,6 +1,6 @@
 ---
 title: "Change request commits view"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T18:59:35Z
 labels:

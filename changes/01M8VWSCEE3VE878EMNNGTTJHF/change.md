@@ -1,6 +1,6 @@
 ---
 title: "Show every commit of a change request, paginated"
-state: open
+state: merged
 author: keenan
 base: main
 head: ea92d7546124954c790c34f3f7655c35cb70bf76
@@ -8,6 +8,10 @@ head_ref: request-commits-tab
 closes:
   - 01M8SFM0PYXNV7HJXCCPGYQNS5
 created: 2026-12-02T17:28:11Z
+merged_base: 5bc57be7092ffc4b15a3694010f25ea7924a5044
+merged_head: 27eeea557af0ab13c2988a364d0c739eabca1be6
+merged_by: keenan
+merged_at: 2026-12-02T17:42:34Z
 ---
 Adds the missing view of the individual commits a change request carries.
 
