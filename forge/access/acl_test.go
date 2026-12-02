@@ -19,6 +19,7 @@ func TestRoleOrdering(t *testing.T) {
 	}{
 		{"none", None, true},
 		{"", None, true},
+		{"reader", Read, true},
 		{"read", Read, true},
 		{"contributor", Contribute, true},
 		{"contribute", Contribute, true},
@@ -28,6 +29,7 @@ func TestRoleOrdering(t *testing.T) {
 		{"maintainer", Maintain, true},
 		{"write", Maintain, true},
 		{"admin", Admin, true},
+		{"administrator", Admin, true},
 		{"owner", Admin, true},
 		{"ADMIN", Admin, true},
 		{"root", None, false},
@@ -43,28 +45,28 @@ func TestRoleOrdering(t *testing.T) {
 }
 func TestWriteIsTheHistoricalSpellingOfMaintain(t *testing.T) {
 	t.Parallel()
-	if got, err := ParseRole("write"); err != nil || got != Maintain || got.String() != "maintain" {
+	if got, err := ParseRole("write"); err != nil || got != Maintain || got.String() != "maintainer" {
 		t.Fatalf("ParseRole(write) = %v, %v", got, err)
 	}
 	a, err := Parse([]byte(`{"version":1,"default":"write","entries":{"alice":"write"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "maintain" || a.Entries["alice"] != "maintain" {
+	if a.Default != "maintainer" || a.Entries["alice"] != "maintainer" {
 		t.Fatalf("old spelling was not normalized: %+v", a)
 	}
 }
 
 func TestContributorIsTheHistoricalSpellingOfContribute(t *testing.T) {
 	t.Parallel()
-	if Contributor != Contribute || Contribute.String() != "contribute" {
+	if Contributor != Contribute || Contribute.String() != "contributor" {
 		t.Fatalf("Contribute = %v, alias = %v", Contribute, Contributor)
 	}
 	a, err := Parse([]byte(`{"version":1,"default":"contributor","entries":{"alice":"contributor"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "contribute" || a.Entries["alice"] != "contribute" {
+	if a.Default != "contributor" || a.Entries["alice"] != "contributor" {
 		t.Fatalf("old spelling was not normalized: %+v", a)
 	}
 }

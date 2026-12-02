@@ -46,9 +46,9 @@ vole admin acl set-role demo ci-runner-1 runner
 ```
 
 The runner role authorizes the account's results, lets it lease jobs, and lets it
-publish the site and artifacts its jobs declare. It implies `read` and
-`contribute`, so the bot can clone a private repository and use its own
-contributor branch. It is below `maintain`, so it cannot move a shared branch,
+publish the site and artifacts its jobs declare. It is above `reader` and
+`contributor`, so the bot can clone a private repository and use its own
+contributor branch. It is below `maintainer`, so it cannot move a shared branch,
 triage, or approve. Maintainers and admins are runners implicitly, but bots
 cannot be instance admins, preventing a runner key from acquiring instance-wide
 trust.
@@ -292,7 +292,7 @@ Grant the runner role per repository:
 ```sh
 vole admin acl set-role demo ci-runner-1 runner
 vole admin acl set-role demo ci-runner-2 runner
-vole admin acl set-role demo ci-runner-1 read   # take the trust away
+vole admin acl set-role demo ci-runner-1 reader   # take the trust away
 ```
 
 Maintainers and admins always count. Results from other accounts are recorded but

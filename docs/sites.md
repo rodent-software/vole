@@ -69,7 +69,7 @@ git commit -m "Publish the site"
 git push origin pages
 ```
 
-Pushing the site branch by hand needs the `runner` role or `maintain`; a
+Pushing the site branch by hand needs the `runner` or `maintainer` role; a
 read-only or contributor account cannot publish it. For a repository named
 `demo`, the site is then `https://demo.pages.example.com/` when sites and TLS are
 configured.

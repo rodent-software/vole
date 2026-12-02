@@ -253,7 +253,7 @@ func TestTransferRefusesUploadsWithoutWriteAccess(t *testing.T) {
 	if code != 403 {
 		t.Fatalf("batch answered %d; want 403", code)
 	}
-	if len(lines) == 0 || !strings.Contains(strings.Join(lines, " "), "maintain access") {
+	if len(lines) == 0 || !strings.Contains(strings.Join(lines, " "), "runner or maintainer access") {
 		t.Fatalf("refusal does not explain itself: %v", lines)
 	}
 }

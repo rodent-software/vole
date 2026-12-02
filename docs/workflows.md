@@ -158,16 +158,16 @@ on:
     types: [opened, assigned]
     assigned-to: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
   comment:
     types: [created]
     mentioned: [coding-agent]
     replied-to: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
 ```
 
-`author.role: maintain` admits maintainers and admins. Use `author.name` for a
+`author.role: maintainer` admits maintainers and admins. Use `author.name` for a
 list of specific accounts. Assignment alone is not an authorization boundary
 because the issue author can assign their own issue. Mentions in code samples do
 not match. [Event filters](reference/workflow-reference.md#event-filters) defines
@@ -298,7 +298,7 @@ jobs:
 
 A pattern that matches nothing fails the job. Vole also rejects duplicate base
 names. Run artifacts remain attached to their run and are separate from release
-artifacts. The runner that builds the job needs the `runner` role; `read` alone
+artifacts. The runner that builds the job needs the `runner` role; `reader` alone
 cannot lease a job or upload an artifact. See
 [`artifacts`](reference/workflow-reference.md#artifacts).
 
@@ -357,7 +357,7 @@ count implicitly):
 vole admin acl set-role demo ci-runner-1 runner
 ```
 
-That role, not `read`, authorizes the push to the instance's `pages_ref` branch.
+That role, not `reader`, authorizes the push to the instance's `pages_ref` branch.
 It grants no other branch. See [Sites](sites.md) and
 [`pages`](reference/workflow-reference.md#pages).
 

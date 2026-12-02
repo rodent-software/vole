@@ -63,8 +63,8 @@ func TestLegacyRunnerAllowlistBecomesTheRole(t *testing.T) {
 	if got := parsed.Entries["lower"]; got != "runner" {
 		t.Fatalf("allowlisted read entry = %q, want runner", got)
 	}
-	if got := parsed.Entries["higher"]; got != "maintain" {
-		t.Fatalf("allowlisted maintain entry = %q, want maintain", got)
+	if got := parsed.Entries["higher"]; got != "maintainer" {
+		t.Fatalf("allowlisted maintainer entry = %q, want maintainer", got)
 	}
 	if got := parsed.Entries["new-runner"]; got != "runner" {
 		t.Fatalf("allowlisted account = %q, want runner", got)
@@ -84,7 +84,7 @@ func TestLegacyRunnerAllowlistBecomesTheRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back.Entries["lower"] != "runner" || back.Entries["higher"] != "maintain" {
+	if back.Entries["lower"] != "runner" || back.Entries["higher"] != "maintainer" {
 		t.Fatalf("roles did not survive a round trip: %#v", back.Entries)
 	}
 }

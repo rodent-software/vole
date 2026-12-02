@@ -1317,8 +1317,8 @@ func TestWhoAmIRoleAnswersFromTheInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("writer whoami --role: %v\n%s", err, errs)
 	}
-	if got := strings.TrimSpace(out); got != "maintain" {
-		t.Fatalf("writer whoami --role = %q, want maintain", got)
+	if got := strings.TrimSpace(out); got != "maintainer" {
+		t.Fatalf("writer whoami --role = %q, want maintainer", got)
 	}
 
 	// A stranger on a private repository learns nothing about it, just like a
@@ -1339,8 +1339,8 @@ func TestWhoAmIRoleAnswersFromTheInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stranger whoami --role on a public repository: %v\n%s", err, errs)
 	}
-	if got := strings.TrimSpace(out); got != "read" {
-		t.Fatalf("stranger whoami --role = %q, want read after publishing", got)
+	if got := strings.TrimSpace(out); got != "reader" {
+		t.Fatalf("stranger whoami --role = %q, want reader after publishing", got)
 	}
 }
 
@@ -3966,12 +3966,12 @@ func TestACLCommandsNameTheFieldTheyChange(t *testing.T) {
 	}
 
 	cli("acl", "set-role", f.repo, "wilbur", "read")
-	if got := acl().Entries[f.accountName("wilbur")]; got != "read" {
+	if got := acl().Entries[f.accountName("wilbur")]; got != "reader" {
 		t.Fatalf("role after set-role = %q", got)
 	}
 
 	cli("acl", "set-default-role", f.repo, "contribute")
-	if got := acl().Default; got != "contribute" {
+	if got := acl().Default; got != "contributor" {
 		t.Fatalf("default after set-default-role = %q", got)
 	}
 

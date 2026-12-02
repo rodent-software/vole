@@ -161,9 +161,9 @@ vole admin --remote ssh://git@forge.example.com:2222 \
 ```
 
 The runner role lets it lease jobs, report checks that count, and publish the
-repository's site and declared artifacts. It implies read and contribute, so the
-bot can clone the repository and use its own contributor branch. It is below
-maintain: it cannot move a shared branch, triage, or approve. Maintainers and
+repository's site and declared artifacts. It is above `reader` and `contributor`,
+so the bot can clone the repository and use its own contributor branch. It is
+below `maintainer`: it cannot move a shared branch, triage, or approve. Maintainers and
 admins are runners implicitly, so they need no separate entry. Repeat the command
 for additional repositories; registration alone does not authorize every
 repository.

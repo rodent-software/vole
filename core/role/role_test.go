@@ -5,18 +5,20 @@ import "testing"
 func TestParseAndOrder(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]Role{
-		"":            None,
-		"none":        None,
-		"read":        Read,
-		"contrib":     Contribute,
-		"contributor": Contribute,
-		"contribute":  Contribute,
-		"runner":      Runner,
-		"write":       Maintain,
-		"maintainer":  Maintain,
-		"maintain":    Maintain,
-		"owner":       Admin,
-		"admin":       Admin,
+		"":              None,
+		"none":          None,
+		"reader":        Read,
+		"read":          Read,
+		"contrib":       Contribute,
+		"contributor":   Contribute,
+		"contribute":    Contribute,
+		"runner":        Runner,
+		"write":         Maintain,
+		"maintainer":    Maintain,
+		"maintain":      Maintain,
+		"owner":         Admin,
+		"admin":         Admin,
+		"administrator": Admin,
 	} {
 		got, err := Parse(in)
 		if err != nil || got != want {

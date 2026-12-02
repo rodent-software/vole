@@ -107,7 +107,7 @@ See [Quickstart](quickstart.md), [Packages](packaging.md).
 ```sh
 vole admin account create [--key <file|->] [--role <role>] [--bot] <name>
 vole admin account invite <name>
-vole admin account role <name> <none|read|contribute|runner|maintain|admin>
+vole admin account role <name> <none|reader|contributor|runner|maintainer|admin>
 vole admin account credentials <name>
 vole admin account rm-credential <name> <credential-id>
 vole admin account sessions <name>
@@ -141,7 +141,7 @@ sets the account's instance-wide role; it applies to public repositories, while
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 | `-k, --key <file\|->` | create, add-key | the public key to use; - reads standard input |
-| `--role <role>` | create | instance-wide role: none, read, contribute, runner, maintain, or admin |
+| `--role <role>` | create | instance-wide role: none, reader, contributor, runner, maintainer, or admin |
 | `--bot` | create | an automation account: no browser sign-in, and a key is required |
 | `--all` | revoke-sessions | revoke every account's sessions, not just one account's |
 
@@ -173,8 +173,8 @@ See [Accounts and access](accounts-and-access.md).
 
 ```sh
 vole admin acl show <repo>
-vole admin acl set-role <repo> <account> <none|read|contribute|runner|maintain|admin>
-vole admin acl set-default-role <repo> <none|read|contribute|runner|maintain|admin>
+vole admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>
+vole admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>
 vole admin acl set-approvals <repo> <n>
 vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>

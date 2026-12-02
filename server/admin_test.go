@@ -199,8 +199,8 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "read" {
-		t.Fatalf("default role = %q, want read", a.Default)
+	if a.Default != "reader" {
+		t.Fatalf("default role = %q, want reader", a.Default)
 	}
 	if a.Entries["bob"] != "runner" {
 		t.Fatalf("bob role = %q, want runner", a.Entries["bob"])

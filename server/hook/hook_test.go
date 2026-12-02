@@ -187,7 +187,7 @@ func TestContributorCanPushOnlyTheirNamespace(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("contributor was allowed to push %s", ref)
 		}
-		if !strings.Contains(out, "the contribute role may only push branches under refs/heads/contrib/contributor/") {
+		if !strings.Contains(out, "the contributor role may only push branches under refs/heads/contrib/contributor/") {
 			t.Fatalf("%s: unclear rejection: %s", ref, out)
 		}
 	}
@@ -220,14 +220,14 @@ func TestInstanceRoleAppliesOnlyToPublicReposAndAdminEverywhere(t *testing.T) {
 	}
 	if code, out := f.run("invited", "refs/heads/main", 0); code == 0 {
 		t.Fatal("instance contributor pushed a shared branch")
-	} else if !strings.Contains(out, "the contribute role may only push branches under") {
+	} else if !strings.Contains(out, "the contributor role may only push branches under") {
 		t.Fatalf("unclear contributor rejection: %s", out)
 	}
 
 	f.setACL(func(a *access.ACL) { a.Default = "none" })
 	if code, out := f.run("invited", own, 0); code == 0 {
 		t.Fatal("instance contributor pushed to a private repo")
-	} else if !strings.Contains(out, "does not have maintain, runner, or contribute access") {
+	} else if !strings.Contains(out, "does not have maintainer, runner, or contributor access") {
 		t.Fatalf("unclear private-repo rejection: %s", out)
 	}
 
@@ -246,7 +246,7 @@ func TestReadOnlyCannotPush(t *testing.T) {
 	if code == 0 {
 		t.Fatal("read-only user was allowed to push")
 	}
-	if !strings.Contains(out, "does not have maintain, runner, or contribute access") {
+	if !strings.Contains(out, "does not have maintainer, runner, or contributor access") {
 		t.Fatalf("message should name the reason, got: %s", out)
 	}
 	if !strings.Contains(out, "reader") {

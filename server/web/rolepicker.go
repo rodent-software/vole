@@ -14,10 +14,10 @@ type roleOption struct {
 
 var instanceRoleOptions = []roleOption{
 	{"none", "none", "no instance-wide access"},
-	{"read", "read", "read and clone public repositories"},
-	{"contribute", "contribute", "read, discuss, and push your own contrib branches"},
+	{"reader", "reader", "read and clone public repositories"},
+	{"contributor", "contributor", "read, discuss, and push your own contrib branches"},
 	{"runner", "runner", "run CI, report checks, and publish sites and artifacts on public repositories"},
-	{"maintain", "maintain", "push shared branches, triage, and approve on public repositories"},
+	{"maintainer", "maintainer", "push shared branches, triage, and approve on public repositories"},
 	{"admin", "admin", "full admin on every repository, including private ones"},
 }
 
@@ -37,10 +37,10 @@ func withoutAdminRole(options []roleOption) []roleOption {
 
 var repoRoleOptions = []roleOption{
 	{"none", "none", "no repository-specific entry"},
-	{"read", "read", "clone, fetch, and browse"},
-	{"contribute", "contribute", "discuss and push your own contrib branches"},
+	{"reader", "reader", "clone, fetch, and browse"},
+	{"contributor", "contributor", "discuss and push your own contrib branches"},
 	{"runner", "runner", "run jobs, report checks, and publish sites and artifacts"},
-	{"maintain", "maintain", "push shared branches, triage, and approve"},
+	{"maintainer", "maintainer", "push shared branches, triage, and approve"},
 	{"admin", "admin", "manage access, protected branches, and settings"},
 }
 

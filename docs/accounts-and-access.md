@@ -11,7 +11,7 @@ Instance admins create accounts on the host or through remote administration.
 For Git access, register an SSH public key:
 
 ```sh
-vole admin account create alice --key alice.pub --role contribute
+vole admin account create alice --key alice.pub --role contributor
 ```
 
 For a browser-first account, omit `--key`:
@@ -72,10 +72,11 @@ repositories; an instance admin administers every repository.
 | Role | Capabilities |
 |---|---|
 | `none` | No repository access |
-| `read` | Clone, fetch, and browse |
-| `contribute` | Read, discuss, push the account's own contributor branches, and open requests from them |
-| `maintain` | Contribute, push shared branches, triage, approve requests, and manage repository secrets |
-| `admin` | Maintain, manage access, push protected branches, override locks, and repair metadata |
+| `reader` | Clone, fetch, and browse |
+| `contributor` | Read, discuss, push the account's own contributor branches, and open requests from them |
+| `runner` | Contributor, plus run jobs, report checks that count, and publish sites and artifacts |
+| `maintainer` | Runner, plus push shared branches, triage, approve requests, and manage repository secrets |
+| `admin` | Maintainer, plus manage access, push protected branches, override locks, and repair metadata |
 
 A new repository is private: its default role is `none` and it has no account
 entries, so only instance admins can read it. Anonymous visitors receive `404`
@@ -84,7 +85,7 @@ for private repositories. Create one public with `--visibility public`.
 Publish a repository by giving everyone read access:
 
 ```sh
-vole admin acl set-default-role demo read
+vole admin acl set-default-role demo reader
 ```
 
 Make it private again with `none`. Explicit account entries remain unchanged.
@@ -95,27 +96,27 @@ Inspect and change repository rules with:
 
 ```sh
 vole admin acl show demo
-vole admin acl set-role demo alice maintain
-vole admin acl set-role demo bob contribute
-vole admin acl set-role demo carol read
+vole admin acl set-role demo alice maintainer
+vole admin acl set-role demo bob contributor
+vole admin acl set-role demo carol reader
 vole admin acl set-role demo carol none
 ```
 
 `none` removes the explicit repository entry. It does not lower an instance-wide
-role. The accepted role names are `none`, `read`, `contribute`, `runner`,
-`maintain`, and `admin`; `contributor` and `contrib` alias `contribute`, while
-`write` is the historical alias for `maintain`.
+role. The accepted role names are `none`, `reader`, `contributor`, `runner`,
+`maintainer`, and `admin`. The older spellings `read`, `contribute`, and
+`maintain` are still accepted, as are `contrib` and the historical `write`.
 
-`runner` sits between `contribute` and `maintain`. It is the CI identity: it may
-lease and run jobs, report checks that count, and publish the repository's site
-and declared artifacts. It implies read and contribute, so it can clone and use
-its own contributor branch, but it cannot push a shared branch, triage, or
-approve. Maintainers and admins are runners implicitly.
+`runner` sits between `contributor` and `maintainer`. It is the CI identity: it
+may lease and run jobs, report checks that count, and publish the repository's
+site and declared artifacts. It is above `reader` and `contributor`, so it can
+clone and use its own contributor branch, but it cannot push a shared branch,
+triage, or approve. Maintainers and admins are runners implicitly.
 
 Set an instance-wide role on the account instead:
 
 ```sh
-vole admin account role alice maintain
+vole admin account role alice maintainer
 vole admin account role bob none
 ```
 
@@ -161,7 +162,7 @@ That account can then administer the instance over SSH:
 vole admin --remote ssh://git@forge.example.com:2222 account create bob --key bob.pub
 vole admin --remote origin repo create demo
 vole admin --remote origin acl set-role demo bob admin
-vole admin --remote origin acl set-default-role demo read
+vole admin --remote origin acl set-default-role demo reader
 vole admin --remote origin --json account list
 ```
 
@@ -186,14 +187,14 @@ Create a bot when automation needs an attributable identity:
 
 ```sh
 vole admin account create coding-agent \
-  --bot --key agent.pub --role contribute
+  --bot --key agent.pub --role contributor
 ```
 
 A bot cannot sign in to the browser or become an instance admin. Its repository
-role otherwise works like a person's: a `contribute` bot uses contributor
-branches and waits for CI approval, a `runner` bot runs this repository's jobs and
-publishes their declared outputs without gaining shared-branch write, and a
-`maintain` bot can push shared branches and receive declared secrets.
+role otherwise works like a person's: a `contributor` bot uses contributor
+branches and waits for CI approval, a `runner` bot runs this repository's jobs
+and publishes their declared outputs without gaining shared-branch write, and a
+`maintainer` bot can push shared branches and receive declared secrets.
 
 A workflow with `acts-as: coding-agent` receives a credential created for that
 run instead of using the bot's long-lived key. A runner process uses its bot's

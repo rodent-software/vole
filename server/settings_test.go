@@ -70,7 +70,7 @@ func TestRepositorySettingsSavesFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.Description != "A demo repository" || entry.DefaultBranch != "develop" || entry.ACLDefault != "read" {
+	if entry.Description != "A demo repository" || entry.DefaultBranch != "develop" || entry.ACLDefault != "reader" {
 		t.Fatalf("index entry = %+v", entry)
 	}
 	if code, _ := f.get("/" + f.repo); code != 200 {

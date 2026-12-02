@@ -50,7 +50,7 @@ func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 	canWrite := role.AtLeast(access.Runner)
 	if op == "upload" && !canWrite {
 		s.cfg.Log.Warn("ssh: refused lfs upload", "user", user, "repo", name, "role", role)
-		refuse("%s does not have runner or maintain access to %s (role: %s)", user, name, role)
+		refuse("%s does not have runner or maintainer access to %s (role: %s)", user, name, role)
 		return
 	}
 	if op == "download" && !canRead {

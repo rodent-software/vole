@@ -20,8 +20,8 @@ var aclGroup = &group{
 	Flags:   []flagSpec{configFlag()},
 	Subs: []subcommand{
 		{Name: "show", Synopsis: "admin acl show <repo>", Flags: []string{"config"}},
-		{Name: "set-role", Synopsis: "admin acl set-role <repo> <account> <none|read|contribute|runner|maintain|admin>", Flags: []string{"config"}},
-		{Name: "set-default-role", Synopsis: "admin acl set-default-role <repo> <none|read|contribute|runner|maintain|admin>", Flags: []string{"config"}},
+		{Name: "set-role", Synopsis: "admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>", Flags: []string{"config"}},
+		{Name: "set-default-role", Synopsis: "admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>", Flags: []string{"config"}},
 		{Name: "set-approvals", Synopsis: "admin acl set-approvals <repo> <n>", Flags: []string{"config"}, Notes: []string{"How many approvals landing a change request needs."}},
 		{Name: "checks enable", Synopsis: "admin acl checks enable <repo>", Flags: []string{"config"}},
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
@@ -105,7 +105,7 @@ func cmdACL(args []string) error {
 
 	case "set-role":
 		if len(f.rest) != 3 {
-			return usageErr{msg: "usage: vole admin acl set-role <repo> <account> <none|read|contribute|runner|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repo, account = f.rest[0], f.rest[1]
 		role, err = access.ParseRole(f.rest[2])
@@ -115,7 +115,7 @@ func cmdACL(args []string) error {
 
 	case "set-default-role":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl set-default-role <repo> <none|read|contribute|runner|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repo = f.rest[0]
 		role, err = access.ParseRole(f.rest[1])

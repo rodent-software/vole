@@ -66,8 +66,8 @@ follow WebAuthn's separate rule and do not trigger this refusal.
 
 Open registration creates an account and its first passkey without an admin.
 Its configured instance-wide role applies only to public repositories. Accepted
-self-registration roles are `none`, `read`, and `contribute`; `runner`,
-`maintain`, and `admin` require an explicit admin grant. Registration has no
+self-registration roles are `none`, `reader`, and `contributor`; `runner`,
+`maintainer`, and `admin` require an explicit admin grant. Registration has no
 email verification.
 
 ## Access-rule evaluation
@@ -78,17 +78,17 @@ The effective repository role is the highest of:
 - the account's explicit repository entry;
 - the account's instance-wide role.
 
-Instance-wide `read`, `contribute`, `runner`, and `maintain` do not open
+Instance-wide `reader`, `contributor`, `runner`, and `maintainer` do not open
 private repositories. Instance-wide `admin` administers all repositories,
 including private ones. A repository entry can raise an instance-wide role but
 cannot lower it.
 
 Access-rule updates use compare-and-swap. A command or browser form that read an
 older rule version cannot overwrite a newer change. Operations that own one
-field, such as visibility or one runner entry, reread the row and modify only
+field, such as visibility or one role entry, reread the row and modify only
 that field to preserve unrelated concurrent updates.
 
-Repository visibility switches the default role between `none` and `read`
+Repository visibility switches the default role between `none` and `reader`
 without changing explicit entries. Private repository paths return `404` to
 anonymous readers so existence is not disclosed.
 
@@ -105,10 +105,10 @@ A protected-branch pattern is an exact ref or a prefix ending in one `*`.
 inspect, change one entry, replace the list, or empty it. Admins can push
 protected refs directly.
 
-The `runner` role is the CI trust decision. It is ordered between `contribute`
-and `maintain`, so it may lease and run jobs, have its results satisfy required
-checks, and publish the repository's site and declared artifacts. It implies
-read and contribute but not shared-branch writes, triage, or approval.
+The `runner` role is the CI trust decision. It is ordered between `contributor`
+and `maintainer`, so it may lease and run jobs, have its results satisfy required
+checks, and publish the repository's site and declared artifacts. It is above
+`reader` and `contributor` but below shared-branch writes, triage, and approval.
 Maintainers and admins are above it and count as runners implicitly. Retired
 accounts stop counting even if their role entries remain.
 
@@ -136,11 +136,11 @@ receive passkeys or enrollment links, sign in to the browser, or hold the
 instance-admin role. Their names are labeled as bots in profiles and the user
 directory.
 
-Repository roles otherwise apply normally. A maintain bot can push shared
+Repository roles otherwise apply normally. A maintainer bot can push shared
 branches, trigger CI immediately, manage items permitted by its role, approve
 another account's request, and receive declared secrets. A runner bot can lease
 and run jobs, report checks, and publish sites and artifacts, but cannot push a
-shared branch or approve. A contribute bot is limited to its own namespace and
+shared branch or approve. A contributor bot is limited to its own namespace and
 maintainer-approved CI.
 
 A runner uses the bot's ordinary SSH key to authenticate the runner process. By

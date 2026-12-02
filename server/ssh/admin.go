@@ -226,7 +226,7 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 
 	case "role":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin account role <name> <none|read|contribute|runner|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin account role <name> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		role, err := access.ParseRole(args[1])
 		if err != nil {
@@ -562,13 +562,13 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "set-role":
 		if len(args) != 3 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-role <repo> <account> <none|read|contribute|runner|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repoName, accountName, roleName = args[0], args[1], args[2]
 
 	case "set-default-role":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-default-role <repo> <none|read|contribute|runner|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repoName, roleName = args[0], args[1]
 

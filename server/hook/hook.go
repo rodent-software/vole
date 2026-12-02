@@ -228,7 +228,7 @@ func PreReceive(cfg Config) int {
 				"grant it with `vole admin acl set-role %s %s runner`, or give it maintain access",
 				actor, m.Name, pageRef(cfg.PagesRef), role, m.Name, actor)
 		} else {
-			reject(cfg.Out, "%s does not have maintain, runner, or contribute access to %s (role: %s)", actor, m.Name, role)
+			reject(cfg.Out, "%s does not have maintainer, runner, or contributor access to %s (role: %s)", actor, m.Name, role)
 		}
 		return 1
 	}
@@ -284,7 +284,7 @@ func PreReceive(cfg Config) int {
 					c.ref, site, role))
 			} else {
 				problems = append(problems, fmt.Sprintf(
-					"%s: the contribute role may only push branches under %s and the issues branch (role: %s)",
+					"%s: the contributor role may only push branches under %s and the issues branch (role: %s)",
 					c.ref, access.ContributorBranchPrefix(actor), role))
 			}
 			continue

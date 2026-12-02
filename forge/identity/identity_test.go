@@ -672,7 +672,7 @@ func TestInstanceRolesAreAccountStanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(log), "identity.set-role\toperator\talice\trole=contribute") {
+	if !strings.Contains(string(log), "identity.set-role\toperator\talice\trole=contributor") {
 		t.Fatalf("role change was not audited:\n%s", log)
 	}
 }

@@ -1649,7 +1649,7 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 				return nil, fmt.Sprintf("%s.author.role: %v", where, err)
 			}
 			if parsed == role.None {
-				return nil, fmt.Sprintf("%s.author.role: use read, contribute, maintain or admin", where)
+				return nil, fmt.Sprintf("%s.author.role: use reader, contributor, runner, maintainer or admin", where)
 			}
 			trigger.Author.Role = parsed
 		}

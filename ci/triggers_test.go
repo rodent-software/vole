@@ -218,7 +218,7 @@ func TestInvalidTriggersRejected(t *testing.T) {
 		{"bad account", "  comment:\n    mentioned: [not.an.account]\n", "not an account name"},
 		{"unknown filter", "  comment:\n    starred-by: [coding-agent]\n", "not a known key"},
 		{"filters is no longer a key", "  comment:\n    filters:\n      mentioned: [coding-agent]\n", "not a known key"},
-		{"none is not a role filter", "  comment:\n    author:\n      role: none\n", "use read, contribute, maintain or admin"},
+		{"none is not a role filter", "  comment:\n    author:\n      role: none\n", "use reader, contributor, runner, maintainer or admin"},
 		{"unknown role", "  comment:\n    author:\n      role: wizard\n", "unknown role"},
 		{"role list", "  comment:\n    author:\n      role: [maintain]\n", "expects one role"},
 		{"empty author", "  comment:\n    author: {}\n", "give name, role, or both"},
@@ -269,7 +269,7 @@ on:
   comment:
     mentioned: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
 jobs:
   build:
     image: alpine:3.22

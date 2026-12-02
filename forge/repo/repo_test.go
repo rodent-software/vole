@@ -233,7 +233,7 @@ func TestCreateWritesTheVisibilityItIsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "read" || len(a.Entries) != 0 {
+	if a.Default != "reader" || len(a.Entries) != 0 {
 		t.Fatalf("public repository rules = %+v", a)
 	}
 

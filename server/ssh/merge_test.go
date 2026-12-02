@@ -13,7 +13,7 @@ import (
 func TestMergeVerbRefusesNonMaintainers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	// reader holds the read role: it may clone, and it may not merge.
+	// reader holds the reader role: it may clone, and it may not merge.
 	c := h.dial(t, h.roKey)
 
 	sess, err := c.NewSession()
