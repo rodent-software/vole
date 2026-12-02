@@ -28,8 +28,9 @@ interface and documentation say uses the words above.
 ## Commands
 
 - Examples assume `vole` is on your `PATH`.
-- A build from the source tree reports itself as `<version>-devel+<revision>`. A
-  package or release build reports the tag it was built from.
+- A build from a source checkout reports the commit it was built from, with
+  `.dirty` when the tree has uncommitted changes. A package or release build
+  reports the tag it was built from.
 - Use `--remote <name>` when a clone has more than one remote. The default is
   `origin`.
 - Commands accept options in the same styles Git does: `--long value`,

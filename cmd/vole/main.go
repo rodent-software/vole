@@ -10,31 +10,37 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"strings"
 
 	"rodent.software/vole/client"
 )
 
-// sourceVersion is the last release this source tree contains.
-const sourceVersion = "0.2.0"
-
 // version is set by a package or release build with
 // -ldflags "-X main.version=...". A build from the source tree leaves it empty
-// so buildVersion can describe that build instead of claiming a release number.
+// so buildVersion reports the commit Go recorded instead of claiming a release.
 var version string
 
-// buildVersion is what `vole version` prints. A release build prints the version
-// it was stamped with. A source build prints sourceVersion with a -devel suffix
-// and the revision Go recorded at build time, so an installed binary can be
-// identified without rebuilding it.
+// buildVersion is what `vole version` prints. A stamped build prints the tag it
+// was built from, and an installation from a module proxy prints that module
+// version. A build from a source checkout prints the commit it was built from,
+// with .dirty when the tree had uncommitted changes. There is no in-tree version
+// to drift from the tag: a source build never claims a release it does not carry.
 func buildVersion() string {
 	if version != "" {
-		return version
+		return withoutV(version)
 	}
-	v := sourceVersion + "-devel"
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return v
+		return "devel"
 	}
+	return versionFromBuildInfo(info)
+}
+
+func versionFromBuildInfo(info *debug.BuildInfo) string {
+	// A source checkout wins over Main.Version: Go stamps a pseudo-version such as
+	// v0.1.0-rc4.0.20261202222536-cc5123a549d8 there, which is neither the tag nor
+	// the commit and would be a third spelling of the same build. The commit is
+	// what the source tree can actually vouch for.
 	revision, dirty := "", false
 	for _, setting := range info.Settings {
 		switch setting.Key {
@@ -44,17 +50,25 @@ func buildVersion() string {
 			dirty = setting.Value == "true"
 		}
 	}
-	if len(revision) > 12 {
-		revision = revision[:12]
-	}
+	revision = strings.TrimSpace(revision)
 	if revision != "" {
-		v += "+" + revision
+		if len(revision) > 12 {
+			revision = revision[:12]
+		}
+		if dirty {
+			revision += ".dirty"
+		}
+		return revision
 	}
-	if dirty {
-		v += ".dirty"
+	if v := strings.TrimSpace(info.Main.Version); v != "" && v != "(devel)" {
+		return withoutV(v)
 	}
-	return v
+	return "devel"
 }
+
+// withoutV keeps the printed version consistent with the release workflow, which
+// strips the tag's leading v before stamping it.
+func withoutV(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v") }
 
 func main() {
 	// Every command that talks to an instance verifies its host key, including the

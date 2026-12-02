@@ -797,6 +797,7 @@ prints that command's usage and options, exactly as `vole <command> -h` does.
 vole version
 ```
 
-A package or release build prints the tag it was built from. A build from the
-source tree prints that version with a `-devel` suffix and the revision it was
-built from, so an older binary is recognizable without rebuilding it.
+A package or release build prints the tag it was built from, and an
+installation from a module proxy prints the module version. A build from a source
+checkout prints the commit Go recorded, with `.dirty` when the tree had
+uncommitted changes; it never claims a release version it does not carry.

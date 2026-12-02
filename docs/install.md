@@ -248,11 +248,12 @@ vole version
 ```
 
 `go install` writes to `$(go env GOPATH)/bin`; make sure that directory is on
-your `PATH`. A build from the source tree reports the revision it came from, and
-a package or release build reports only its tag:
+your `PATH`. A build from the source tree reports the commit it came from, with
+`.dirty` when the tree had uncommitted changes, and a package or release build
+reports only its tag:
 
 ```text
-0.2.0-devel+4f8a3da
+4f8a3da
 ```
 
 The same source cross-compiles for the release targets, because no cgo is
