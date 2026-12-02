@@ -26,7 +26,6 @@ type aclRow struct {
 	Role          string // repository-specific entry, or none when inherited
 	InstanceRole  string
 	EffectiveRole string
-	Runner        bool
 }
 
 // accessView is the access section. It is built only for an instance admin: the
@@ -103,17 +102,14 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// The rows this page rendered, and what the form said about each one. Anything
-	// the form did not submit is not this submission's to change: an entry or a
-	// runner another admin added while this page was open must survive the save.
-	rendered := map[string]bool{}
+	// the form did not submit is not this submission's to change: an entry another
+	// admin added while this page was open must survive the save.
 	type roleChange struct {
 		name string
 		role access.Role
 	}
 	var roles []roleChange
-	var runners []string
 	for _, row := range w.aclRows(acl) {
-		rendered[row.Name] = true
 		if raw, present := r.PostForm["role:"+row.Name]; present {
 			role, err := access.ParseRole(raw[0])
 			if err != nil {
@@ -121,9 +117,6 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 				return
 			}
 			roles = append(roles, roleChange{name: row.Name, role: role})
-		}
-		if r.PostFormValue("runner:"+row.Name) != "" {
-			runners = append(runners, row.Name)
 		}
 	}
 
@@ -140,16 +133,6 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 			}
 			cur.Entries[rc.name] = rc.role.String()
 		}
-		// Runners for accounts this page did not render stay as they are; the
-		// rendered ones are exactly what the form said.
-		var kept []string
-		for _, existing := range cur.Runners {
-			if !rendered[existing] {
-				kept = append(kept, existing)
-			}
-		}
-		cur.Runners = nil
-		cur.SetRunners(append(kept, runners...))
 		return nil
 	}); err != nil {
 		w.serverError(rw, r, "cannot save access rules: "+err.Error())
@@ -241,19 +224,10 @@ func splitLines(raw string) []string {
 	return out
 }
 
-// aclRows lists only the accounts this repository actually mentions: an
-// explicit role entry or a runner allowlist entry. The roster is not enumerated
-// here, because a repository with three entries should not render every account
-// on the instance.
+// aclRows lists only the accounts this repository actually mentions: an explicit
+// role entry. The roster is not enumerated here, because a repository with three
+// entries should not render every account on the instance.
 func (w *Web) aclRows(a *access.ACL) []aclRow {
-	isRunner := func(id string) bool {
-		for _, runner := range a.Runners {
-			if runner == id {
-				return true
-			}
-		}
-		return false
-	}
 	role := func(id string) string {
 		if r, ok := a.Entries[id]; ok {
 			return r
@@ -276,7 +250,7 @@ func (w *Web) aclRows(a *access.ACL) []aclRow {
 		}
 		rows = append(rows, aclRow{
 			Name: name, Status: w.accountStatus(name),
-			Role: role(name), Runner: isRunner(name),
+			Role:          role(name),
 			InstanceRole:  instance.String(),
 			EffectiveRole: a.EffectiveRole(name, instanceAdmin).String(),
 		})
@@ -284,15 +258,12 @@ func (w *Web) aclRows(a *access.ACL) []aclRow {
 	for id := range a.Entries {
 		add(id)
 	}
-	for _, id := range a.Runners {
-		add(id)
-	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	return rows
 }
 
-// addableAccounts are active accounts with no explicit role or runner entry in
-// this repository. They are the choices for the "Add account" control.
+// addableAccounts are active accounts with no explicit role entry in this
+// repository. They are the choices for the "Add account" control.
 func (w *Web) addableAccounts(rows []aclRow) []string {
 	if w.Ident == nil {
 		return nil

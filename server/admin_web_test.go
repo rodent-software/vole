@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur", "Runner"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
@@ -47,7 +47,6 @@ func TestRepositoryAccessSettings(t *testing.T) {
 		"protected":            {"refs/heads/main\nrefs/heads/release/*"},
 		"role:" + f.ownerID:    {"admin"},
 		"role:" + f.writerID:   {"maintain"},
-		"runner:" + f.writerID: {"on"},
 	}
 	resp, _ = f.browserPost(t, "/"+f.repo+"/settings/access", cookie, form)
 	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/"+f.repo+"/settings?tab=access&saved=access#access" {
@@ -65,7 +64,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if acl.Default != "read" {
+	if acl.Default != "reader" {
 		t.Fatalf("default role = %q", acl.Default)
 	}
 	if got := acl.RequiredApprovals(); got != 2 {
@@ -80,17 +79,14 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if got := strings.Join(acl.Protected, ","); got != "refs/heads/main,refs/heads/release/*" {
 		t.Fatalf("protected = %q", got)
 	}
-	if acl.Entries[f.ownerID] != "admin" || acl.Entries[f.writerID] != "maintain" {
+	if acl.Entries[f.ownerID] != "admin" || acl.Entries[f.writerID] != "maintainer" {
 		t.Fatalf("entries = %v", acl.Entries)
-	}
-	if got := strings.Join(acl.Runners, ","); got != f.writerID {
-		t.Fatalf("runners = %q, want %s", got, f.writerID)
 	}
 	entry, err := f.srv.Index.Get(f.repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.ACLDefault != "read" || entry.ACLPrincipals != 2 {
+	if entry.ACLDefault != "reader" || entry.ACLPrincipals != 2 {
 		t.Fatalf("index entry = %+v", entry)
 	}
 	audit, err := os.ReadFile(f.cfg.AuditLog())
@@ -299,7 +295,7 @@ func TestRepositoryAccessRequiresInstanceAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if acl.Default == "read" {
+	if acl.Default == "reader" {
 		t.Fatal("rejected save changed the default role")
 	}
 }
@@ -392,7 +388,7 @@ func TestRepositoryAccessListsOnlyExplicitAccountsAndCanAddOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	if acl.Entries["carol"] != access.Contribute.String() {
-		t.Fatalf("carol entry = %q, want contribute", acl.Entries["carol"])
+		t.Fatalf("carol entry = %q, want contributor", acl.Entries["carol"])
 	}
 	_, body = f.browserGet(t, "/"+f.repo+"/settings?tab=access", cookie)
 	if !strings.Contains(body, `name="role:carol"`) {

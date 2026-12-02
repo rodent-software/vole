@@ -107,7 +107,7 @@ See [Quickstart](quickstart.md), [Packages](packaging.md).
 ```sh
 vole admin account create [--key <file|->] [--role <role>] [--bot] <name>
 vole admin account invite <name>
-vole admin account role <name> <none|read|contribute|maintain|admin>
+vole admin account role <name> <none|reader|contributor|runner|maintainer|admin>
 vole admin account credentials <name>
 vole admin account rm-credential <name> <credential-id>
 vole admin account sessions <name>
@@ -141,7 +141,7 @@ sets the account's instance-wide role; it applies to public repositories, while
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 | `-k, --key <file\|->` | create, add-key | the public key to use; - reads standard input |
-| `--role <role>` | create | instance-wide role: none, read, contribute, maintain, or admin |
+| `--role <role>` | create | instance-wide role: none, reader, contributor, runner, maintainer, or admin |
 | `--bot` | create | an automation account: no browser sign-in, and a key is required |
 | `--all` | revoke-sessions | revoke every account's sessions, not just one account's |
 
@@ -173,8 +173,8 @@ See [Accounts and access](accounts-and-access.md).
 
 ```sh
 vole admin acl show <repo>
-vole admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>
-vole admin acl set-default-role <repo> <none|read|contribute|maintain|admin>
+vole admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>
+vole admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>
 vole admin acl set-approvals <repo> <n>
 vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>
@@ -185,16 +185,10 @@ vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
 vole admin acl protect set <repo> <ref-pattern>...
 vole admin acl protect clear <repo>
-vole admin acl runners list <repo>
-vole admin acl runners add <repo> <account>...
-vole admin acl runners remove <repo> <account>...
-vole admin acl runners set <repo> <account>...
-vole admin acl runners clear <repo>
 ```
 
 `set-role` and `set-default-role` accept `none` to remove access. `protect set`
-and `runners set` replace the whole list; the `add` and `remove` forms change one
-entry at a time.
+replaces the whole list; the `add` and `remove` forms change one entry at a time.
 
 A protected ref pattern is either an exact ref (`refs/heads/main`) or a ref
 prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook
@@ -547,14 +541,14 @@ vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] 
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
 key you would push with, so there is no token to configure. A runner may only
-run jobs for repositories whose runner allowlist its account is on (admins are
-implicit): running a job executes that repository's code, which is a bigger
-power than writing to it.
+run jobs for repositories where its account holds the runner role (maintainers
+and admins are implicit): running a job executes that repository's code, which
+is a bigger power than writing to it.
 
 Every finished attempt commits a record to the repository's metadata branch,
 together with the artifacts the build published, in one push: the runner is the
 party that did the work, so the runner is the party that states the result. The
-push authenticates with the same key, and pre-receive checks the allowlist.
+push authenticates with the same key, and pre-receive checks the role.
 
 Host key. A runner executes repository code, so the instance it trusts is a
 security boundary. The SSH host key is verified against your known_hosts, and an

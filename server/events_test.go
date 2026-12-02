@@ -267,14 +267,14 @@ on:
     types: [opened, assigned]
     assigned-to: [wilbur]
     author:
-      role: maintain
+      role: maintainer
   comment:
     types: [created]
     mentioned: [wilbur]
     replied-to: [wilbur]
     author:
       name: [keenan]
-      role: maintain
+      role: maintainer
 jobs:
   respond:
     image: alpine:3.22

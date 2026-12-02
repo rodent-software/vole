@@ -427,8 +427,8 @@ ssh_addr = "127.0.0.1:2222"
 
 # The instance-wide role a self-registered account gets. It applies to public
 # repositories only; an instance admin still has admin access to every
-# repository. Use "contribute" for an open-source instance. "admin" is refused.
-# open_registration_role = "contribute"
+# repository. Use "contributor" for an open-source instance. "admin" is refused.
+# open_registration_role = "contributor"
 
 # Reject individual blobs above this size (pre-receive). Point people at
 # git-lfs instead.

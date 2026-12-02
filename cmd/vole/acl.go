@@ -20,8 +20,8 @@ var aclGroup = &group{
 	Flags:   []flagSpec{configFlag()},
 	Subs: []subcommand{
 		{Name: "show", Synopsis: "admin acl show <repo>", Flags: []string{"config"}},
-		{Name: "set-role", Synopsis: "admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
-		{Name: "set-default-role", Synopsis: "admin acl set-default-role <repo> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
+		{Name: "set-role", Synopsis: "admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>", Flags: []string{"config"}},
+		{Name: "set-default-role", Synopsis: "admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>", Flags: []string{"config"}},
 		{Name: "set-approvals", Synopsis: "admin acl set-approvals <repo> <n>", Flags: []string{"config"}, Notes: []string{"How many approvals landing a change request needs."}},
 		{Name: "checks enable", Synopsis: "admin acl checks enable <repo>", Flags: []string{"config"}},
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
@@ -32,16 +32,10 @@ var aclGroup = &group{
 		{Name: "protect remove", Synopsis: "admin acl protect remove <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect set", Synopsis: "admin acl protect set <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect clear", Synopsis: "admin acl protect clear <repo>", Flags: []string{"config"}},
-		{Name: "runners list", Synopsis: "admin acl runners list <repo>", Flags: []string{"config"}},
-		{Name: "runners add", Synopsis: "admin acl runners add <repo> <account>...", Flags: []string{"config"}},
-		{Name: "runners remove", Synopsis: "admin acl runners remove <repo> <account>...", Flags: []string{"config"}},
-		{Name: "runners set", Synopsis: "admin acl runners set <repo> <account>...", Flags: []string{"config"}},
-		{Name: "runners clear", Synopsis: "admin acl runners clear <repo>", Flags: []string{"config"}},
 	},
 	Notes: []string{
 		"`set-role` and `set-default-role` accept `none` to remove access. `protect set`\n" +
-			"and `runners set` replace the whole list; the `add` and `remove` forms change one\n" +
-			"entry at a time.",
+			"replaces the whole list; the `add` and `remove` forms change one entry at a time.",
 		"A protected ref pattern is either an exact ref (`refs/heads/main`) or a ref\n" +
 			"prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook\n" +
 			"understands. `protect add` and `protect set` refuse anything else, because a\n" +
@@ -81,7 +75,7 @@ func cmdACL(args []string) error {
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
-		"checks", "require-issues", "protect", "runners":
+		"checks", "require-issues", "protect":
 	default:
 		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usagef("unknown acl subcommand %q", sub)
@@ -111,7 +105,7 @@ func cmdACL(args []string) error {
 
 	case "set-role":
 		if len(f.rest) != 3 {
-			return usageErr{msg: "usage: vole admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repo, account = f.rest[0], f.rest[1]
 		role, err = access.ParseRole(f.rest[2])
@@ -121,7 +115,7 @@ func cmdACL(args []string) error {
 
 	case "set-default-role":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl set-default-role <repo> <none|read|contribute|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repo = f.rest[0]
 		role, err = access.ParseRole(f.rest[1])
@@ -157,7 +151,7 @@ func cmdACL(args []string) error {
 			return usagef("require-issues takes enable or disable, not %q", action)
 		}
 
-	case "protect", "runners":
+	case "protect":
 		if len(f.rest) < 2 {
 			return usageErr{msg: fmt.Sprintf("usage: vole admin acl %s list|add|remove|set|clear <repo> ...", sub)}
 		}
@@ -169,10 +163,7 @@ func cmdACL(args []string) error {
 			}
 		case "add", "remove", "set":
 			if len(values) == 0 {
-				if sub == "protect" {
-					return usagef("acl protect %s needs at least one ref pattern", action)
-				}
-				return usagef("acl runners %s needs at least one account", action)
+				return usagef("acl protect %s needs at least one ref pattern", action)
 			}
 		default:
 			return usagef("unknown acl %s command %q", sub, action)
@@ -219,13 +210,6 @@ func cmdACL(args []string) error {
 			fmt.Println("linked issues: required for new change requests")
 		} else {
 			fmt.Println("linked issues: optional for new change requests")
-		}
-		// Admins are implicit runners, so an empty list is not "nobody": it is
-		// "nobody beyond the people who can edit this file".
-		if len(a.Runners) == 0 {
-			fmt.Println("runners: none named (admins may report CI results)")
-		} else {
-			fmt.Printf("runners: %s (admins too)\n", strings.Join(a.Runners, ", "))
 		}
 		return nil
 
@@ -346,80 +330,10 @@ func cmdACL(args []string) error {
 		}
 		printProtected(a, m.Name)
 		return nil
-
-	case "runners":
-		if action == "list" {
-			printRunners(st, a, m.Name)
-			return nil
-		}
-		var next []string
-		switch action {
-		case "clear":
-			// next stays empty
-		case "set":
-			next = make([]string, 0, len(values))
-			for _, name := range values {
-				id, err := runnerAccount(st, name)
-				if err != nil {
-					return err
-				}
-				next = append(next, id)
-			}
-		case "add":
-			next = append(next, a.Runners...)
-			for _, name := range values {
-				id, err := runnerAccount(st, name)
-				if err != nil {
-					return err
-				}
-				next = append(next, id)
-			}
-		case "remove":
-			next = append(next, a.Runners...)
-			for _, name := range values {
-				id, err := runnerAccount(st, name)
-				if err != nil {
-					return err
-				}
-				// Removing trust that was never granted is a mistake worth hearing
-				// about, the way `git config --unset` refuses a key that is not set.
-				kept, found := next[:0], false
-				for _, r := range next {
-					if r == id {
-						found = true
-						continue
-					}
-					kept = append(kept, r)
-				}
-				if !found {
-					return fmt.Errorf("%s is not a runner for %s", name, m.Name)
-				}
-				next = kept
-			}
-		}
-		a.SetRunners(next)
-		if err := save(); err != nil {
-			return err
-		}
-		printRunners(st, a, m.Name)
-		return nil
 	}
 
 	fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 	return usagef("unknown acl subcommand %q", sub)
-}
-
-// runnerAccount resolves an account name, refusing an unknown one
-// rather than writing a typo that silently permits nobody.
-func runnerAccount(st *forge.Instance, name string) (string, error) {
-	if name == "" {
-		return "", usagef("a runner needs an account name")
-	}
-	account, err := st.Identity.Find(name)
-	if err != nil {
-		return "", err
-	}
-	return account.Name, nil
 }
 
 // printProtected renders the protected-ref list and makes an empty list explicit:
@@ -430,23 +344,4 @@ func printProtected(a *access.ACL, repo string) {
 		return
 	}
 	fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
-}
-
-// printRunners renders the allowlist as names with ids, and says what an empty list
-// means, since "no runners" reads like "CI cannot count" rather than "admins still
-// count".
-func printRunners(st *forge.Instance, a *access.ACL, repo string) {
-	for _, r := range a.Runners {
-		fmt.Printf("runner %s\n", r)
-	}
-	if len(a.Runners) > 0 {
-		fmt.Println("(admins may also report CI results)")
-		return
-	}
-	fmt.Printf("runners: none named; only admins may report CI results for %s\n", repo)
-	for _, p := range a.Principals() {
-		if a.CanReport(p) {
-			fmt.Printf("  admin        %s\n", p)
-		}
-	}
 }

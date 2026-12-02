@@ -70,7 +70,7 @@ func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 	if err := legacy.SetEntry("01M5WRITER000000000000000B", "write"); err != nil {
 		t.Fatal(err)
 	}
-	legacy.SetRunners([]string{"01M5RUNNER000000000000000C"})
+	legacy.Entries["01M5RUNNER000000000000000C"] = "runner"
 	legacyWriteACL(t, m, legacy)
 
 	imported, err := st.ImportACLs()
@@ -233,7 +233,7 @@ func TestCreateWritesTheVisibilityItIsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "read" || len(a.Entries) != 0 {
+	if a.Default != "reader" || len(a.Entries) != 0 {
 		t.Fatalf("public repository rules = %+v", a)
 	}
 

@@ -151,11 +151,11 @@ func (c *Config) Validate() error {
 		switch {
 		case err != nil:
 			add("open_registration_role: %v", err)
-		case r.AtLeast(access.Maintain):
-			// Anyone may sign up on an instance that opened registration; moving
-			// shared branches and approving reviews is not something a stranger
+		case r.AtLeast(access.Runner):
+			// Anyone may sign up on an instance that opened registration; running
+			// repository code and publishing its outputs is not something a stranger
 			// should be able to do by typing a name.
-			add("open_registration_role must be none, read or contribute, got %q: self-registration cannot grant review or branch rights", role)
+			add("open_registration_role must be none, reader or contributor, got %q: self-registration cannot grant runner, review or branch rights", role)
 		}
 	}
 

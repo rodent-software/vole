@@ -97,8 +97,8 @@ func (w *Web) repoWriteContext(rw http.ResponseWriter, r *http.Request, pr *prin
 // writeBudgeted reports whether this account's browser writes are counted against
 // the contributor budget. Maintainers and admins are trusted roles: the instance's
 // threat model treats them as able to write metadata and approve changes already,
-// so a write budget would only get in their way. The contribute role is the
-// untrusted one, and read-only accounts below it cannot write at all.
+// so a write budget would only get in their way. Contribute and runner are the
+// untrusted ones, and read-only accounts below them cannot write at all.
 func writeBudgeted(role access.Role) bool {
 	return !role.AtLeast(access.Maintain)
 }

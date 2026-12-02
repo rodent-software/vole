@@ -226,7 +226,7 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 
 	case "role":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin account role <name> <none|read|contribute|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin account role <name> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		role, err := access.ParseRole(args[1])
 		if err != nil {
@@ -562,13 +562,13 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 
 	case "set-role":
 		if len(args) != 3 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-role <repo> <account> <none|read|contribute|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-role <repo> <account> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repoName, accountName, roleName = args[0], args[1], args[2]
 
 	case "set-default-role":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-default-role <repo> <none|read|contribute|maintain|admin>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl set-default-role <repo> <none|reader|contributor|runner|maintainer|admin>"}
 		}
 		repoName, roleName = args[0], args[1]
 
@@ -592,7 +592,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("checks takes enable or disable, not %q", mode)}
 		}
 
-	case "protect", "runners":
+	case "protect":
 		if len(args) < 2 {
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("usage: vole-admin acl %s list|add|remove|set|clear <repo> ...", action)}
 		}
@@ -604,17 +604,14 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			}
 		case "add", "remove", "set":
 			if len(values) == 0 {
-				if action == "protect" {
-					return nil, nil, &adminUsageError{msg: fmt.Sprintf("acl protect %s needs at least one ref pattern", mode)}
-				}
-				return nil, nil, &adminUsageError{msg: fmt.Sprintf("acl runners %s needs at least one account", mode)}
+				return nil, nil, &adminUsageError{msg: fmt.Sprintf("acl protect %s needs at least one ref pattern", mode)}
 			}
 		default:
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown acl %s command %q", action, mode)}
 		}
 
 	default:
-		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|protect|runners> <repo> ..."}
+		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|protect> <repo> ..."}
 	}
 
 	m, err := s.cfg.Instance.Repos.Open(repoName)
@@ -719,63 +716,6 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			a.Protected = next
 		}
 		return finish()
-
-	case "runners":
-		if mode == "list" {
-			return s.aclRunnersResult(m, a)
-		}
-		resolve := func(name string) (string, error) {
-			account, err := s.cfg.Identity.Find(name)
-			if err != nil {
-				return "", err
-			}
-			return account.Name, nil
-		}
-		var next []string
-		switch mode {
-		case "clear":
-			// next stays empty
-		case "set":
-			next = make([]string, 0, len(values))
-			for _, name := range values {
-				id, err := resolve(name)
-				if err != nil {
-					return nil, nil, err
-				}
-				next = append(next, id)
-			}
-		case "add":
-			next = append(next, a.Runners...)
-			for _, name := range values {
-				id, err := resolve(name)
-				if err != nil {
-					return nil, nil, err
-				}
-				next = append(next, id)
-			}
-		case "remove":
-			next = append(next, a.Runners...)
-			for _, name := range values {
-				id, err := resolve(name)
-				if err != nil {
-					return nil, nil, err
-				}
-				kept, found := next[:0], false
-				for _, r := range next {
-					if r == id {
-						found = true
-						continue
-					}
-					kept = append(kept, r)
-				}
-				if !found {
-					return nil, nil, fmt.Errorf("%s is not a runner for %s", name, m.Name)
-				}
-				next = kept
-			}
-		}
-		a.SetRunners(next)
-		return finish()
 	}
 	return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown acl command %q", action)}
 }
@@ -789,26 +729,6 @@ func (s *Server) aclProtectedResult(m *repo.Meta, a *access.ACL) (any, adminRend
 			return
 		}
 		fmt.Fprintf(out, "protected: %s\n", strings.Join(a.Protected, ", "))
-	}, nil
-}
-
-func (s *Server) aclRunnersResult(m *repo.Meta, a *access.ACL) (any, adminRender, error) {
-	runners := append([]string(nil), a.Runners...)
-	data := map[string]any{"repo": m.Name, "runners": runners}
-	return data, func(out, _ io.Writer) {
-		for _, r := range a.Runners {
-			fmt.Fprintf(out, "runner %s\n", r)
-		}
-		if len(a.Runners) > 0 {
-			fmt.Fprintln(out, "(admins may also report CI results)")
-			return
-		}
-		fmt.Fprintf(out, "runners: none named; only admins may report CI results for %s\n", m.Name)
-		for _, p := range a.Principals() {
-			if a.CanReport(p) {
-				fmt.Fprintf(out, "  admin        %s\n", p)
-			}
-		}
 	}, nil
 }
 
@@ -841,8 +761,12 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			"role": a.Entries[principal],
 		})
 	}
-	runners := make([]string, 0, len(a.Runners))
-	runners = append(runners, a.Runners...)
+	runners := make([]string, 0)
+	for _, principal := range a.Principals() {
+		if a.RepositoryRoleFor(principal) == access.Runner {
+			runners = append(runners, principal)
+		}
+	}
 	data := map[string]any{
 		"repo":               m.Name,
 		"public":             a.Can("", access.Read),
@@ -872,14 +796,14 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 		} else {
 			fmt.Fprintln(out, "checks: not required")
 		}
-		if len(a.Runners) == 0 {
-			fmt.Fprintln(out, "runners: none named (admins may report CI results)")
+		if len(runners) == 0 {
+			fmt.Fprintln(out, "runners: none besides maintainers and admins")
 			return
 		}
 		for _, r := range runners {
 			fmt.Fprintf(out, "runner %s\n", r)
 		}
-		fmt.Fprintln(out, "(admins may also report CI results)")
+		fmt.Fprintln(out, "(maintainers and admins also report CI results)")
 	}, nil
 }
 

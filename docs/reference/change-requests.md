@@ -70,7 +70,7 @@ audit log.
 An approval counts only while:
 
 - its account is active;
-- the account currently has `maintain` or `admin` on the repository;
+- the account currently has `maintainer` or `admin` on the repository;
 - its head is still the request's head;
 - its base is still the request's base.
 

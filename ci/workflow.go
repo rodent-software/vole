@@ -40,7 +40,7 @@ const (
 	// environment that belongs in its image.
 	MaxServices = 3
 	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
-	// describing a specific machine, which is what --repos and the allowlist are for.
+	// describing a specific machine, which is what --repos and the runner role are for.
 	MaxLabels = 8
 	// MaxEnv and MaxEnvValue bound a job's environment, matching what an image
 	// definition may set. An environment is configuration, not a payload.
@@ -1649,7 +1649,7 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 				return nil, fmt.Sprintf("%s.author.role: %v", where, err)
 			}
 			if parsed == role.None {
-				return nil, fmt.Sprintf("%s.author.role: use read, contribute, maintain or admin", where)
+				return nil, fmt.Sprintf("%s.author.role: use reader, contributor, runner, maintainer or admin", where)
 			}
 			trigger.Author.Role = parsed
 		}

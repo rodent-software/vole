@@ -69,12 +69,14 @@ git commit -m "Publish the site"
 git push origin pages
 ```
 
-For a repository named `demo`, the site is then
-`https://demo.pages.example.com/` when sites and TLS are configured.
+Pushing the site branch by hand needs the `runner` or `maintainer` role; a
+read-only or contributor account cannot publish it. For a repository named
+`demo`, the site is then `https://demo.pages.example.com/` when sites and TLS are
+configured.
 
-A workflow can deploy its build output instead. See
-[Publish a website](workflows.md#publish-a-website); Vole rejects an older run
-that would roll back a newer branch.
+A workflow can deploy its build output instead, using a runner account that holds
+the `runner` role. See [Publish a website](workflows.md#publish-a-website); Vole
+rejects an older run that would roll back a newer branch.
 
 ## Serving behavior
 

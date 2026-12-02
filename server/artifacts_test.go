@@ -15,6 +15,7 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
 )
 
@@ -246,5 +247,35 @@ func TestRunArtifactsArePrivateForPrivateRepos(t *testing.T) {
 		if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "public") {
 			t.Fatalf("%s: Cache-Control = %q on a private repository", path, cc)
 		}
+	}
+}
+
+// Artifact uploads use the same runner role as the site and the checks. A bot
+// with read access cannot upload; the role is what authorizes the object-store
+// write.
+func TestWorkflowArtifactsArePublishedByTheRunnerRole(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
+	f.publish(f.repo)
+	key := f.addBot(t, "ci-runner", access.Runner)
+
+	work := workRepo(t, artifactWorkflow())
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnceAs(t, key)
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s (exit %d)", done.Status, done.ExitCode)
+	}
+	arts, err := f.srv.Runs.Artifacts(done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 2 {
+		t.Fatalf("published %+v, want the two files from dist/", arts)
 	}
 }

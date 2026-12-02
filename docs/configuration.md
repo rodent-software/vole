@@ -161,14 +161,14 @@ register their own passkeys:
 ```toml
 public_url = "https://forge.example.com"
 open_registration = true
-open_registration_role = "contribute"
+open_registration_role = "contributor"
 ```
 
 Registration requires an HTTPS `public_url`. The instance-wide role applies only
-to public repositories; `contribute` allows discussion and pushes to the
+to public repositories; `contributor` allows discussion and pushes to the
 account's own contributor namespace. It does not grant access to private
-repositories or shared branches. Vole refuses `admin` and `maintain` for
-self-registration.
+repositories or shared branches. Vole refuses `runner`, `maintainer`, and `admin`
+for self-registration.
 
 Registration has no email verification. Leave it disabled unless the instance
 intends to accept public accounts. See

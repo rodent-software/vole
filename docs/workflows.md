@@ -158,16 +158,16 @@ on:
     types: [opened, assigned]
     assigned-to: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
   comment:
     types: [created]
     mentioned: [coding-agent]
     replied-to: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
 ```
 
-`author.role: maintain` admits maintainers and admins. Use `author.name` for a
+`author.role: maintainer` admits maintainers and admins. Use `author.name` for a
 list of specific accounts. Assignment alone is not an authorization boundary
 because the issue author can assign their own issue. Mentions in code samples do
 not match. [Event filters](reference/workflow-reference.md#event-filters) defines
@@ -276,8 +276,9 @@ A missing value leaves the variable unset and adds a note to the log. The shell
 check above makes it required instead. Vole masks delivered values in logs, but
 not transformed values or files published as artifacts and sites.
 
-Anyone controlling a trusted runner can read secrets declared by its jobs. Allow
-CI only for code you would trust with those values. See
+Every account that may run this repository's jobs can read the secrets those jobs
+declare. That is the `runner` role, plus maintainers and admins. Allow CI only for
+code you would trust with those values. See
 [`secrets`](reference/workflow-reference.md#secrets) and
 [runner trust](runner.md#the-runners-account).
 
@@ -297,7 +298,9 @@ jobs:
 
 A pattern that matches nothing fails the job. Vole also rejects duplicate base
 names. Run artifacts remain attached to their run and are separate from release
-artifacts. See [`artifacts`](reference/workflow-reference.md#artifacts).
+artifacts. The runner that builds the job needs the `runner` role; `reader` alone
+cannot lease a job or upload an artifact. See
+[`artifacts`](reference/workflow-reference.md#artifacts).
 
 ## Build a release
 
@@ -345,8 +348,18 @@ jobs:
 
 Only one job in a workflow can publish the site. Vole refuses to deploy when the
 branch has moved beyond the commit the run built, preventing an older build from
-rolling the site back. Combined merge-result runs never deploy. See
-[Sites](sites.md) and [`pages`](reference/workflow-reference.md#pages).
+rolling the site back. Combined merge-result runs never deploy.
+
+The runner that publishes must hold the `runner` role (maintainers and admins
+count implicitly):
+
+```sh
+vole admin acl set-role demo ci-runner-1 runner
+```
+
+That role, not `reader`, authorizes the push to the instance's `pages_ref` branch.
+It grants no other branch. See [Sites](sites.md) and
+[`pages`](reference/workflow-reference.md#pages).
 
 ## Dispatch and inspect runs
 

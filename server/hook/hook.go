@@ -34,6 +34,9 @@ type Config struct {
 	// credential may write less than the account it acts as.
 	KeyID        string
 	MaxBlobBytes int64
+	// PagesRef is the branch the instance serves a repository site from. A runner
+	// role may publish it; empty means the instance default, "pages".
+	PagesRef string
 	// InstanceDB, when set, is the instance database, read here for access rules,
 	// account standing and file locks. Attribution itself is the Actor name
 	// resolved at the handshake.
@@ -76,6 +79,30 @@ type change struct {
 	old, new, ref string
 }
 
+// pageRef is the full ref a site is served from. An instance that configures no
+// pages_ref serves "pages", which is the config default.
+func pageRef(pagesRef string) string {
+	if p := strings.TrimSpace(pagesRef); p != "" {
+		return "refs/heads/" + p
+	}
+	return "refs/heads/pages"
+}
+
+// onlyPages reports whether every ref in a push is the site branch. An empty push
+// is not a site publish.
+func onlyPages(changes []change, pagesRef string) bool {
+	if len(changes) == 0 {
+		return false
+	}
+	want := pageRef(pagesRef)
+	for _, c := range changes {
+		if c.ref != want {
+			return false
+		}
+	}
+	return true
+}
+
 // PreReceive returns a process exit code: 0 allows the push, 1 rejects it.
 func PreReceive(cfg Config) int {
 	if cfg.Out == nil {
@@ -112,7 +139,7 @@ func PreReceive(cfg Config) int {
 		}
 		defer ident.Close()
 		acls.InstanceRole = ident.InstanceRole
-		// An entry or a runners-list membership outlives the account: a retired
+		// An entry outlives the account: a retired
 		// approver or runner must not keep satisfying this gate.
 		acls.Active = ident.Active
 		// The lock table shares that database, so the push path learns what is held
@@ -160,10 +187,6 @@ func PreReceive(cfg Config) int {
 	}
 
 	role := a.RoleFor(actor)
-	if !role.AtLeast(access.Contribute) {
-		reject(cfg.Out, "%s does not have maintain or contribute access to %s (role: %s)", actor, m.Name, role)
-		return 1
-	}
 
 	// A session opened with a run credential acts for one job, in one repository,
 	// until that job ends. The role is still the account's and the per-path rules below
@@ -194,6 +217,20 @@ func PreReceive(cfg Config) int {
 	}
 	if len(changes) == 0 {
 		return 0
+	}
+
+	// A contributor may push its own namespace, and a runner adds the site branch to
+	// that. Everything else is a maintainer's write. The role gate is asked once for
+	// the whole push; the per-ref rule below answers which refs the role may move.
+	if !role.AtLeast(access.Contribute) {
+		if onlyPages(changes, cfg.PagesRef) {
+			reject(cfg.Out, "%s does not have the runner role for %s, so it cannot publish %s (role: %s); "+
+				"grant it with `vole admin acl set-role %s %s runner`, or give it maintain access",
+				actor, m.Name, pageRef(cfg.PagesRef), role, m.Name, actor)
+		} else {
+			reject(cfg.Out, "%s does not have maintainer, runner, or contributor access to %s (role: %s)", actor, m.Name, role)
+		}
+		return 1
 	}
 
 	g := git.Open(cfg.RepoDir)
@@ -233,15 +270,23 @@ func PreReceive(cfg Config) int {
 		}
 		// A contributor gets one branch namespace, named after the account name.
 		// The name is fixed at creation and never reissued, so it identifies the
-		// owner without a lookup and no rename can strand a branch. Everything
-		// else — metadata, shared branches, tags — belongs to write or admin
+		// owner without a lookup and no rename can strand a branch. A runner may
+		// also publish the site ref, which is the one branch the instance names.
+		// Everything else — shared branches and tags — belongs to maintain or admin
 		// access. The check is here rather than at the role gate because the gate
 		// only knows that the account may push something.
+		site := pageRef(cfg.PagesRef)
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
-			c.ref != metadata.Ref {
-			problems = append(problems, fmt.Sprintf(
-				"%s: the contribute role may only push branches under %s and the issues branch (role: %s)",
-				c.ref, access.ContributorBranchPrefix(actor), role))
+			c.ref != metadata.Ref && !(role.AtLeast(access.Runner) && c.ref == site) {
+			if role.AtLeast(access.Runner) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: the runner role may push its contrib branches, the issues branch, and %s (role: %s)",
+					c.ref, site, role))
+			} else {
+				problems = append(problems, fmt.Sprintf(
+					"%s: the contributor role may only push branches under %s and the issues branch (role: %s)",
+					c.ref, access.ContributorBranchPrefix(actor), role))
+			}
 			continue
 		}
 		// The metadata branch is append-only in shape: linear history, no merge

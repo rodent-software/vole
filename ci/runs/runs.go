@@ -1381,10 +1381,10 @@ type LeaseRequest struct {
 	// that did not take it.
 	Owner string
 	// Repos are the repositories this runner asks to be given work for. It may only
-	// narrow: the caller intersects it with what the account's allowlists grant, so
+	// narrow: the caller intersects it with what the account's roles grant, so
 	// naming a repository here can never reach one the account may not run. Empty
 	// means "no narrowing", which is what a runner without --repos sends and what
-	// keeps its list following allowlist edits instead of freezing at connect time.
+	// keeps its list following role edits instead of freezing at connect time.
 	Repos []string
 	// TTL is how long the lease lasts without a heartbeat.
 	TTL time.Duration

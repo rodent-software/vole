@@ -157,14 +157,20 @@ Authorize that bot for each repository it should build:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 \
-  acl runners add demo ci-runner-1
-vole admin --remote ssh://git@forge.example.com:2222 \
-  acl set-role demo ci-runner-1 read
+  acl set-role demo ci-runner-1 runner
 ```
 
-The allowlist makes its CI results count. The read role lets it clone private
-repositories without granting write access. Repeat both commands for additional
-repositories; registration alone does not authorize every repository.
+The runner role lets it lease jobs, report checks that count, and publish the
+repository's site and declared artifacts. It is above `reader` and `contributor`,
+so the bot can clone the repository and use its own contributor branch. It is
+below `maintainer`: it cannot move a shared branch, triage, or approve. Maintainers and
+admins are runners implicitly, so they need no separate entry. Repeat the command
+for additional repositories; registration alone does not authorize every
+repository.
+
+A repository whose workflow declares `pages:` or `artifacts:` needs this role for
+the runner that builds it. The old `acl runners` allowlist is gone; an existing
+entry moves to the runner role when the rules are read.
 
 A bot cannot sign in to the browser or become an instance admin. This prevents a
 runner key from acquiring the implicit trust granted to admins.

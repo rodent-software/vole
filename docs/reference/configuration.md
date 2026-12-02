@@ -40,7 +40,7 @@ below. For common setups and configuration discovery, see
 | `repo_max_metadata_bytes` | `0` (no limit) | Total size of metadata files in one repository |
 | `repo_max_bytes` | `0` (no limit) | Git objects in one repository; further pushes are refused above it |
 | `repo_max_lfs_bytes` | `0` (no limit) | LFS objects, CI logs, and run artifacts in one repository, checked on upload |
-| `contributor_writes_per_hour` | `300` | Browser writes per hour for `contribute` accounts; trusted roles are not budgeted |
+| `contributor_writes_per_hour` | `300` | Browser writes per hour for `contributor` accounts; trusted roles are not budgeted |
 | `git_http` | `true` | Anonymous smart-HTTP clone, fetch, and LFS downloads |
 | `git_http_max_concurrent` | `16` | Simultaneous anonymous reads; excess requests receive `503` and `Retry-After` |
 | `git_http_max_per_client` | `8` | Simultaneous reads per client address; `0` disables this per-client rule |
@@ -97,6 +97,7 @@ problems together.
 | `dev_login` with a non-loopback `public_url` | A published origin is not a development instance |
 | `dev_login` with a non-loopback `http_addr` | Automatic sign-in is limited to the local machine |
 | `open_registration` without an HTTPS `public_url` | WebAuthn credentials require a secure origin |
+| `open_registration_role = "runner"` | Self-registration cannot grant CI trust or output publishing |
 | `open_registration_role = "admin"` | Self-registration cannot grant instance administration |
 | `public_url` with a user, path, query, or fragment | The value must be an origin to which links can be appended |
 | `pages_domain` that is not a bare DNS suffix | Site routing matches the request host against this suffix |

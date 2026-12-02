@@ -323,7 +323,7 @@ func (t *Transfer) verify(oid string, pr *pktReader, pw *pktWriter) error {
 }
 
 func (t *Transfer) denied() string {
-	return "your account does not have maintain access to " + t.Repo
+	return "your account does not have runner or maintainer access to " + t.Repo
 }
 
 // --- pkt-line -------------------------------------------------------------

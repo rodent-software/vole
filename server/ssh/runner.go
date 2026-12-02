@@ -89,9 +89,9 @@ type runnerRequest struct {
 	Run string `json:"run"`
 	// Repos narrows this session's leases to the repositories the runner was started
 	// for (--repos). It is applied as an intersection with what the account's runner
-	// allowlists grant, so it can only subtract: a runner cannot ask its way into a
-	// repository no allowlist names. Empty means "no narrowing", which keeps the list
-	// following allowlist edits instead of freezing it at connect time.
+	// role grants, so it can only subtract: a runner cannot ask its way into a
+	// repository no role names. Empty means "no narrowing", which keeps the list
+	// following role edits instead of freezing it at connect time.
 	Repos []string `json:"repos,omitempty"`
 	// Labels are what this machine is (--label), and a job is only leased to a runner
 	// carrying every label the job asked for with runs-on. They describe a machine, not
@@ -287,7 +287,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 	defer cfg.Runs.DropSession(sessionID)
 	// repos is this session's eligibility list, reused for one poll window. Reading
 	// every repository's rules on every lease request is O(repos) per idle runner, and
-	// the answer changes only when an admin edits an allowlist — so it is refreshed on
+	// the answer changes only when an admin edits a role — so it is refreshed on
 	// the same five-second beat the roster is, and not once per request.
 	var repos []string
 	var reposAt time.Time
@@ -306,9 +306,9 @@ func (s *Server) serveRunner(ch Session, user string) {
 		switch req.Op {
 		case "lease":
 			now := time.Now().UTC()
-			// A runner may only run jobs for repositories whose runner allowlist it is
-			// on: running a job executes that repository's code, which is a bigger
-			// power than writing to it.
+			// A runner may only run jobs for repositories where its account holds the
+			// runner role: running a job executes that repository's code, which is a
+			// bigger power than writing to it.
 			if reposAt.IsZero() || now.Sub(reposAt) > eligibleFor {
 				list, err := s.runnableRepos(user)
 				if err != nil {
@@ -319,7 +319,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 			}
 			// --repos narrows the grant. The intersection is computed here rather than
 			// trusted from the runner, so the worst a hostile client can do is ask for
-			// nothing — never for a repository no allowlist gave it.
+			// nothing — never for a repository no role gave it.
 			want := narrow(repos, req.Repos)
 			// Take the wake-up before asking, so a run queued between the lease and the
 			// wait closes a channel somebody is holding. Asking first and waiting second
@@ -667,13 +667,13 @@ func (s *Server) runnableRepos(name string) ([]string, error) {
 }
 
 // narrow keeps only the repositories a runner asked for, and is the whole of what
-// --repos is allowed to do. The granted list is what the account's runner allowlists
-// produce; the asked list comes from the client. Intersecting them means the worst a
+// --repos is allowed to do. The granted list is what the account's runner role
+// produces; the asked list comes from the client. Intersecting them means the worst a
 // client can do is run less than it was allowed to — the alternative, honouring the
 // client's list, would make an SSH flag an access-control decision.
 //
 // An empty asked list means "no narrowing" rather than "nothing": that is what a runner
-// without --repos sends, and it keeps such a runner following allowlist edits instead
+// without --repos sends, and it keeps such a runner following role edits instead
 // of freezing its list at connect time. Asked names that were never granted simply
 // disappear, which the runner reports on startup because it can see both lists.
 func narrow(granted, asked []string) []string {

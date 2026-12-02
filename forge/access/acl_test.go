@@ -7,8 +7,9 @@ import (
 
 func TestRoleOrdering(t *testing.T) {
 	t.Parallel()
-	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Contribute) || !Contribute.AtLeast(Read) ||
-		Read.AtLeast(Contribute) || Contribute.AtLeast(Maintain) || Maintain != Write {
+	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Runner) || !Runner.AtLeast(Contribute) ||
+		!Contribute.AtLeast(Read) || Read.AtLeast(Contribute) || Contribute.AtLeast(Runner) ||
+		Runner.AtLeast(Maintain) || Maintain != Write {
 		t.Fatal("role ordering is wrong")
 	}
 	for _, c := range []struct {
@@ -18,14 +19,17 @@ func TestRoleOrdering(t *testing.T) {
 	}{
 		{"none", None, true},
 		{"", None, true},
+		{"reader", Read, true},
 		{"read", Read, true},
 		{"contributor", Contribute, true},
 		{"contribute", Contribute, true},
 		{"contrib", Contribute, true},
+		{"runner", Runner, true},
 		{"maintain", Maintain, true},
 		{"maintainer", Maintain, true},
 		{"write", Maintain, true},
 		{"admin", Admin, true},
+		{"administrator", Admin, true},
 		{"owner", Admin, true},
 		{"ADMIN", Admin, true},
 		{"root", None, false},
@@ -41,28 +45,28 @@ func TestRoleOrdering(t *testing.T) {
 }
 func TestWriteIsTheHistoricalSpellingOfMaintain(t *testing.T) {
 	t.Parallel()
-	if got, err := ParseRole("write"); err != nil || got != Maintain || got.String() != "maintain" {
+	if got, err := ParseRole("write"); err != nil || got != Maintain || got.String() != "maintainer" {
 		t.Fatalf("ParseRole(write) = %v, %v", got, err)
 	}
 	a, err := Parse([]byte(`{"version":1,"default":"write","entries":{"alice":"write"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "maintain" || a.Entries["alice"] != "maintain" {
+	if a.Default != "maintainer" || a.Entries["alice"] != "maintainer" {
 		t.Fatalf("old spelling was not normalized: %+v", a)
 	}
 }
 
 func TestContributorIsTheHistoricalSpellingOfContribute(t *testing.T) {
 	t.Parallel()
-	if Contributor != Contribute || Contribute.String() != "contribute" {
+	if Contributor != Contribute || Contribute.String() != "contributor" {
 		t.Fatalf("Contribute = %v, alias = %v", Contribute, Contributor)
 	}
 	a, err := Parse([]byte(`{"version":1,"default":"contributor","entries":{"alice":"contributor"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Default != "contribute" || a.Entries["alice"] != "contribute" {
+	if a.Default != "contributor" || a.Entries["alice"] != "contributor" {
 		t.Fatalf("old spelling was not normalized: %+v", a)
 	}
 }
@@ -71,6 +75,7 @@ func TestRoleFor(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "none", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
+		"runner": "runner",
 	}}
 	cases := []struct {
 		user string
@@ -113,6 +118,7 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	t.Parallel()
 	roles := map[string]Role{
 		"contributor": Contribute,
+		"runner":      Runner,
 		"maintainer":  Maintain,
 		"admin":       Admin,
 	}
@@ -130,6 +136,9 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	if got := private.RoleFor("reader"); got != Read {
 		t.Fatalf("explicit repo read = %v, want read", got)
 	}
+	if got := private.RoleFor("runner"); got != None {
+		t.Fatalf("instance runner got %v on a private repo, want none", got)
+	}
 	if got := private.RoleFor("admin"); got != Admin {
 		t.Fatalf("instance admin got %v on a private repo, want admin", got)
 	}
@@ -138,8 +147,14 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	if got := public.RoleFor("contributor"); got != Contribute {
 		t.Fatalf("instance contributor on a public repo = %v", got)
 	}
+	if got := public.RoleFor("runner"); got != Runner {
+		t.Fatalf("instance runner on a public repo = %v", got)
+	}
 	if got := public.RoleFor("maintainer"); got != Maintain {
 		t.Fatalf("instance maintainer on a public repo = %v", got)
+	}
+	if !public.CanReport("maintainer") {
+		t.Fatal("a maintainer is not a trusted runner on a public repo")
 	}
 	if got := public.RoleFor("stranger"); got != Read {
 		t.Fatalf("repository default on a public repo = %v", got)
@@ -158,6 +173,7 @@ func TestCapabilitiesFollowTheRole(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "read", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
+		"runner": "runner",
 	}}
 	for _, c := range []struct {
 		user                           string
@@ -166,6 +182,7 @@ func TestCapabilitiesFollowTheRole(t *testing.T) {
 		{"owner", true, true, true, true},
 		{"dev", true, true, true, true},
 		{"contributor", true, true, false, false},
+		{"runner", true, true, false, false},
 		{"guest", false, false, false, false},
 		{"stranger", false, false, false, false},
 	} {

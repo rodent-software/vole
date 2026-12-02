@@ -805,6 +805,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		"VOLE_ACTOR="+user,
 		"VOLE_KEY_ID="+fp,
 		"VOLE_REPO="+name,
+		"VOLE_PAGES_REF="+s.cfg.PagesRef,
 		"VOLE_MAX_BLOB="+strconv.FormatInt(s.cfg.MaxBlobBytes, 10),
 		"VOLE_REPO_ID="+m.ID,
 		"VOLE_MAX_REFS="+strconv.Itoa(s.cfg.MaxRefs),

@@ -218,7 +218,7 @@ type runnerRequest struct {
 	// readable before it finishes.
 	Step *runs.StepEvent `json:"step,omitempty"`
 	// Repos is the --repos filter, sent with every lease. The server intersects it
-	// with what the account's allowlists grant, so it can only narrow.
+	// with what the account's role grants, so it can only narrow.
 	Repos []string `json:"repos,omitempty"`
 	// Labels are what this machine is, sent with every lease so the server can match
 	// them against the runs-on a job asked for.
@@ -261,7 +261,7 @@ type Options struct {
 	// Dir is where checkouts are cached. Empty means the user cache directory.
 	Dir string
 	// Repos narrows this runner to the named repositories. The server intersects
-	// it with the account's runner allowlist, so it can only subtract.
+	// it with the account's runner role, so it can only subtract.
 	Repos []string
 	// Labels describe the machine. A job is only leased to a runner carrying every
 	// label the job asked for with runs-on.
@@ -744,7 +744,7 @@ type runnerSession struct {
 	name string
 	// repos is the --repos filter, sent with every lease. It is what the operator
 	// asked for, not the effective list: the server intersects it with the grant on
-	// each request, so an allowlist edit takes effect without a restart.
+	// each request, so a role edit takes effect without a restart.
 	repos []string
 	// cacheRoot is where this runner keeps the caches it mounts into jobs. cacheReuse
 	// says whether a job keeps what the last one wrote; with --no-cache the directory
@@ -796,10 +796,10 @@ func (s *runnerSession) describe(name string, jobs int) string {
 func checkRepoFilter(asked []string, who runnerReply) error {
 	if len(asked) == 0 {
 		if len(who.Repos) == 0 {
-			// Not an error: an allowlist nobody has written yet is a normal state, and it
+			// Not an error: a role nobody has granted yet is a normal state, and it
 			// takes effect without a restart. Say so instead of idling silently.
 			fmt.Fprintf(os.Stderr, "vole runner: %s may not run jobs for any repository yet; "+
-				"waiting (an admin allows it with `vole admin acl runners add <repo> %s`)\n",
+				"waiting (an admin grants it with `vole admin acl set-role <repo> %s runner`)\n",
 				who.Name, who.Name)
 		}
 		return nil

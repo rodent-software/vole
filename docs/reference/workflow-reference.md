@@ -252,7 +252,7 @@ on:
     replied-to: [coding-agent]
     author:
       name: [keenan]
-      role: maintain
+      role: maintainer
 ```
 
 | Field | Availability | Meaning |
@@ -283,12 +283,12 @@ an account or answers an account, so a workflow that should run for either can
 declare both. A comment is never treated as addressed to its own author, which
 keeps an agent's reply from waking itself.
 
-`author.role` is the ACL filter. Its value is one role — `read`, `contribute`,
-`maintain`, or `admin` — and it means "at least this role" for the effective
-repository role of the account that caused the event. A `maintain` filter admits
-maintainers and admins and refuses contributors and readers. `none` is rejected
-because it would filter nothing. Use it when the rule is a capability rather than
-a list of names:
+`author.role` is the ACL filter. Its value is one role — `reader`, `contributor`,
+`runner`, `maintainer`, or `admin` — and it means "at least this role" for the
+effective repository role of the account that caused the event. A `runner` filter
+admits runners, maintainers, and admins and refuses contributors and readers.
+`none` is rejected because it would filter nothing. Use it when the rule is a
+capability rather than a list of names:
 
 ```yaml
 on:
@@ -296,7 +296,7 @@ on:
     types: [created]
     mentioned: [coding-agent]
     author:
-      role: maintain
+      role: maintainer
 ```
 
 The role is resolved when the event is queued, from the repository's access rules
@@ -306,8 +306,8 @@ change a run that is already queued.
 `author.role` is a policy gate on the recorded sender, not a substitute for
 authentication. Contributors reach the metadata branch through the browser, which
 records their session account, and writing that branch directly already requires
-maintain. An above-maintain role is therefore not protection against a malicious
-maintainer with direct push access.
+the `maintainer` role. A role above `maintainer` is therefore not protection
+against a malicious maintainer with direct push access.
 
 The mention syntax is `@name`. Mentions inside inline code or a fenced code block
 are ignored, as is the `@` in an email address or a URL. A body contributes at
@@ -725,7 +725,7 @@ inherits the account's role, so nothing here grants more than that account may d
 
 Two things change, and only two:
 
-- writing to the issues branch no longer requires `maintain`. What a job may write
+- writing to the issues branch no longer requires `maintainer`. What a job may write
   there is what its account may do, asked the same way the browser asks: an account
   that may discuss files an issue and comments, an author manages the item it wrote,
   a maintainer triages any of them, and an account that may approve may approve. The
@@ -867,7 +867,9 @@ artifacts:
 `release: true` requires the workflow to declare `on.push.tags`. The job must run
 for an annotated tag; a branch run or a lightweight tag cannot publish a release.
 Release artifacts are attached to the tag's release in addition to being run
-artifacts. See [Releases](../releases.md).
+artifacts. The runner must hold the `runner` role to upload artifacts and attach
+them to a release; maintainers and admins count implicitly. See
+[Releases](../releases.md).
 
 ### `pages`
 
@@ -889,7 +891,9 @@ is published after the steps pass, using the same rules as
 
 Only one job in a workflow may declare `pages`. The target branch is set by the
 instance (`pages_ref`), not by the workflow. The deploy is refused if the run is no
-longer the newest commit on its branch. See [Workflows § Publish a website](../workflows.md#publish-a-website).
+longer the newest commit on its branch. The runner must hold the `runner` role,
+which is what authorizes the push to the site branch; maintainers and admins are
+runners implicitly. See [Workflows § Publish a website](../workflows.md#publish-a-website).
 
 ## Context and expressions
 
