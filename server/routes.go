@@ -174,7 +174,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/issues/{id}/labels", w.SetIssueLabels)
 	mux.HandleFunc("POST /{name}/issues/{id}/assignees", w.SetIssueAssignees)
 
-	// Change requests: conversation, the Files tab, the Runs tab, and the
+	// Change requests: conversation, the Commits, Files and Runs tabs, and the
 	// approval and comment writes.
 	mux.HandleFunc("GET /{name}/changes", w.Requests)
 	mux.HandleFunc("GET /{name}/changes/new", w.NewChangePage)
@@ -184,6 +184,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/changes/{id}/edit", w.UpdateRequestDetails)
 	mux.HandleFunc("GET /{name}/changes/{id}/files", w.RequestFiles)
 	mux.HandleFunc("GET /{name}/changes/{id}/files/{path...}", w.RequestFiles)
+	mux.HandleFunc("GET /{name}/changes/{id}/commits", w.RequestCommits)
 	mux.HandleFunc("GET /{name}/changes/{id}/runs", w.RequestRuns)
 	mux.HandleFunc("GET /{name}/changes/{id}/live", w.RequestLive)
 	mux.HandleFunc("GET /{name}/changes/{id}/issues/search", w.SearchRequestIssues)

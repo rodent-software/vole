@@ -95,6 +95,7 @@ Disallow: /*/issues/*/edit
 Disallow: /*/changes/new
 Disallow: /*/changes/*/edit
 Disallow: /*/changes/*/files
+Disallow: /*/changes/*/commits
 Disallow: /*/changes/*/runs
 Disallow: /*/changes/*/live
 Disallow: /*/releases/new

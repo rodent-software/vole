@@ -50,8 +50,9 @@ vole change show 43
 
 The output identifies the exact base and head, required approvals, CI runs, and
 combined-result state when a merge is needed. In the browser, **Conversation**
-contains the discussion and approvals, **Files** contains the diff and line
-comments, and **Runs** contains workflow results.
+contains the discussion and approvals, **Commits** lists the branch's commits
+oldest first with a page for each, **Files** contains the diff and line comments,
+and **Runs** contains workflow results.
 
 Add general or line-specific feedback:
 
