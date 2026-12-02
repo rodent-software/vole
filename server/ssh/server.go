@@ -553,10 +553,12 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// A refusal is still answered on the channel rather than at the request
 	// layer: replying false makes the client print "exec request failed on
 	// channel 0" and the reason is lost. Nothing is ever executed on these
-	// paths — the message is the whole response.
+	// paths — the message is the whole response, and which stream it belongs on
+	// is the verb's answer, not this closure's.
+	refusal := refusalStream(ch, command)
 	refuse := func(format string, args ...any) {
 		ch.Accept()
-		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
+		fmt.Fprintf(refusal, "vole: "+format+"\n", args...)
 		ch.Exit(1)
 	}
 
@@ -834,6 +836,30 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	s.cfg.Log.Info("ssh git", "user", user, "verb", strings.TrimPrefix(verb, "git-"),
 		"repo", name, "exit", code, "duration", time.Since(start).String())
 	ch.Exit(code)
+}
+
+// refusalStream is where a refusal for command belongs.
+//
+// Vole's own verbs are read by its CLI from the channel body, so a refusal
+// there is an answer. git-upload-pack and git-receive-pack are reading a
+// pkt-line stream from the channel body, where a sentence is not a frame: git
+// drops it as "protocol error: bad line length character" and the operator
+// learns nothing. Their refusals go to stderr, the SSH extended-data stream,
+// which the client shows on its terminal instead of parsing it as protocol.
+//
+// The verb is decided from the raw first word because the two refusals that
+// happen before exec parses the command — an oversized or malformed line —
+// cannot know it from argv. A git client always sends git-upload-pack or
+// git-receive-pack as that word.
+func refusalStream(ch Session, command string) io.Writer {
+	word := strings.TrimLeft(command, " \t")
+	if i := strings.IndexAny(word, " \t"); i >= 0 {
+		word = word[:i]
+	}
+	if word == "git-upload-pack" || word == "git-receive-pack" {
+		return ch.Stderr()
+	}
+	return ch
 }
 
 // repoName turns a git SSH path argument into a repo name. git sends either

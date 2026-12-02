@@ -126,6 +126,68 @@ func TestRefusalRunsOnALocalSession(t *testing.T) {
 	}
 }
 
+// TestGitRefusalGoesToStderr covers the stream a refusal belongs on. git reads
+// the channel body as a pkt-line stream, so a sentence written there is the
+// first four bytes of a frame and git drops it as "protocol error: bad line
+// length character". Both git verbs answer on stderr instead, which the client
+// shows on its terminal rather than parsing it as protocol.
+func TestGitRefusalGoesToStderr(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for _, tc := range []struct {
+		name    string
+		command string
+		want    string
+	}{
+		{"upload missing", "git-upload-pack 'nope.git'", `repository "nope" not found`},
+		{"receive missing", "git-receive-pack 'nope.git'", `repository "nope" not found`},
+		{"upload invalid path", "git-upload-pack '/../../etc.git'", "invalid repository path"},
+		{"receive malformed", "git-receive-pack '/unterminated", "malformed command"},
+		{"upload oversized", "git-upload-pack '" + strings.Repeat("x", maxCommandBytes) + "'", "command line is longer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := &memorySession{}
+			h.srv.exec(local, tc.command, "writer", "", "127.0.0.1:1")
+
+			if !local.accepted || !local.exited {
+				t.Fatalf("accepted=%v exited=%v; a refusal is still answered on the session", local.accepted, local.exited)
+			}
+			if local.code == 0 {
+				t.Errorf("exit %d, want nonzero", local.code)
+			}
+			if local.stdout.Len() != 0 {
+				t.Errorf("the refusal reached stdout, where git reads a pkt-line stream: %q", local.stdout.String())
+			}
+			if !strings.Contains(local.stderr.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to contain %q", local.stderr.String(), tc.want)
+			}
+		})
+	}
+}
+
+// TestVoleVerbRefusalStaysOnTheChannelBody is the other half: the CLI reads its
+// verbs' answers from the channel body, so routing every refusal to stderr would
+// break them instead.
+func TestVoleVerbRefusalStaysOnTheChannelBody(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	local := &memorySession{}
+	h.srv.exec(local, "vole-whoami '/../../etc.git'", "writer", "", "127.0.0.1:1")
+
+	if !local.accepted || !local.exited {
+		t.Fatalf("accepted=%v exited=%v; a refusal is still answered on the session", local.accepted, local.exited)
+	}
+	if local.code != 1 {
+		t.Errorf("exit %d, want 1", local.code)
+	}
+	if local.stderr.Len() != 0 {
+		t.Errorf("a Vole verb's refusal reached stderr, where its CLI does not read: %q", local.stderr.String())
+	}
+	if !strings.Contains(local.stdout.String(), "invalid repository path") {
+		t.Errorf("the refusal does not say why: %q", local.stdout.String())
+	}
+}
+
 // TestSessionWithoutRequestAccepts covers the session the connection layer
 // builds only to report that it refused a shell: there is no exec request to
 // answer, and that is not an error.

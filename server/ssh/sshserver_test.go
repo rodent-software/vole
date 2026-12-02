@@ -499,6 +499,42 @@ func TestUnknownKeyRejected(t *testing.T) {
 	}
 }
 
+// TestGitClientShowsTheRefusal covers what the operator sees. A sentence on the
+// channel body is the first four bytes of git's pkt-line stream, so git reports
+// "protocol error: bad line length character" and drops the reason; the same
+// sentence on stderr reaches the client's terminal as the reason git failed.
+// git inherits the SSH process's stderr rather than relaying it as sideband
+// data, so it prints the sentence verbatim instead of prefixing `remote: `.
+func TestGitClientShowsTheRefusal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	missing := "ssh://git@" + h.addr + "/nope.git"
+	want := `vole: repository "nope" not found`
+
+	if _, errs, err := h.git("", h.keyPath, "clone", "-q", missing, filepath.Join(t.TempDir(), "clone")); err == nil {
+		t.Fatalf("cloning a missing repository succeeded: %s", errs)
+	} else {
+		if !strings.Contains(errs, want) {
+			t.Errorf("clone stderr = %q, want it to contain %q", errs, want)
+		}
+		if strings.Contains(errs, "protocol error") {
+			t.Errorf("clone stderr = %q, which is the broken answer, not the reason", errs)
+		}
+	}
+
+	work := workRepo(t)
+	if _, errs, err := h.git(work, h.keyPath, "push", missing, "main:refs/heads/main"); err == nil {
+		t.Fatalf("pushing to a missing repository succeeded: %s", errs)
+	} else {
+		if !strings.Contains(errs, want) {
+			t.Errorf("push stderr = %q, want it to contain %q", errs, want)
+		}
+		if strings.Contains(errs, "protocol error") {
+			t.Errorf("push stderr = %q, which is the broken answer, not the reason", errs)
+		}
+	}
+}
+
 func TestRepoOutsideTheStoreIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
