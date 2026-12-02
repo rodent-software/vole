@@ -1,6 +1,6 @@
 ---
 title: "A refused git command prints a protocol error instead of the reason"
-state: open
+state: closed
 author: keenan
 created: 2026-12-01T18:57:58Z
 assignees:

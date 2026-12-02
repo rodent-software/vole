@@ -1,6 +1,6 @@
 ---
 title: "Send a refused git command's reason to the error stream"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5bc57be7092ffc4b15a3694010f25ea7924a5044
@@ -8,6 +8,10 @@ head_ref: fix-ssh-git-refusal-stderr
 closes:
   - 01M8SFH1TT4TS727RH8FV6XZ8A
 created: 2026-12-02T17:06:53Z
+merged_base: 31560d91c4e27f3fdee2652aa3b4b12b8343903d
+merged_head: 5bc57be7092ffc4b15a3694010f25ea7924a5044
+merged_by: keenan
+merged_at: 2026-12-02T17:28:59Z
 ---
 Fixes the refusal path for git's two pack verbs. A git client reads the
 channel body as a pkt-line stream, so the `vole: …` sentence written there was
