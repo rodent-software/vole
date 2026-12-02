@@ -987,6 +987,123 @@ func TestRequestFilesListsEveryChangedFile(t *testing.T) {
 	}
 }
 
+// TestRequestCommitsTabPaginatesTheBranch: the Commits tab lists every commit a
+// change carries in review order, one page at a time. A branch longer than a
+// page keeps its tail instead of being cut at a fixed count, and a page step
+// returns the list fragment rather than reloading the review.
+func TestRequestCommitsTabPaginatesTheBranch(t *testing.T) {
+	t.Parallel()
+	// The handler's requestCommitPageSize; a test in this package cannot see it,
+	// and the branch is built to cross one page and then some.
+	const commitPageSize = 50
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	base := workRepo(t, map[string]string{"readme.md": "v0\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("main push: %s", errs)
+	}
+	feature, head := f.cloneWithChange(t, map[string]string{"readme.md": "v1\n"}, "commit 1")
+	commits := []string{head}
+	for i := 2; i <= 55; i++ {
+		if err := os.WriteFile(filepath.Join(feature, "readme.md"), []byte("v"+strconv.Itoa(i)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, errs, err := runGit(t, feature, "add", "-A"); err != nil {
+			t.Fatalf("add commit %d: %v: %s", i, err, errs)
+		}
+		if _, errs, err := runGit(t, feature, "commit", "-qm", "commit "+strconv.Itoa(i)); err != nil {
+			t.Fatalf("commit %d: %v: %s", i, err, errs)
+		}
+		out, _, _ := runGit(t, feature, "rev-parse", "HEAD")
+		commits = append(commits, strings.TrimSpace(out))
+	}
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes", cookie, url.Values{
+		"csrf": {sess.CSRF}, "title": {"The whole branch"}, "body": {"body\n"},
+		"base": {"main"}, "head": {"feature"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
+	}
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
+	commitsURL := "/" + f.repo + "/changes/" + id + "/commits"
+
+	// The conversation page carries the tab, so a reviewer can find the list.
+	_, page := f.browserGet(t, "/"+f.repo+"/changes/"+id, cookie)
+	if !strings.Contains(page, `href="`+commitsURL+`"`) {
+		t.Fatalf("the request tabs do not link to the commits tab:\n%s", page)
+	}
+
+	// Page one is the first 50 commits, oldest first, with links to each commit.
+	resp, page = f.browserGet(t, commitsURL, cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("commits tab = %d\n%s", resp.StatusCode, page)
+	}
+	if got := strings.Count(page, `<td class="sha"><a href="/`+f.repo+`/commit/`); got != commitPageSize {
+		t.Fatalf("page one lists %d commits, want %d:\n%.3000s", got, commitPageSize, page)
+	}
+	for _, sha := range []string{commits[0], commits[commitPageSize-1]} {
+		if !strings.Contains(page, "/"+f.repo+"/commit/"+sha) {
+			t.Errorf("page one is missing commit %s", sha)
+		}
+	}
+	if strings.Contains(page, "/"+f.repo+"/commit/"+commits[commitPageSize]) {
+		t.Errorf("page one includes commit %s, which belongs on page two", commits[commitPageSize])
+	}
+	if i, j := strings.Index(page, commits[0]), strings.Index(page, commits[commitPageSize-1]); i < 0 || j < 0 || i > j {
+		t.Errorf("page one is not oldest first")
+	}
+	if !strings.Contains(page, "page 1 of 2") || !strings.Contains(page, "of 55") {
+		t.Errorf("page one has no pager for the whole branch:\n%.3000s", page)
+	}
+
+	// Page two is the tail, not a truncation: the last commit is still reachable.
+	resp, page = f.browserGet(t, commitsURL+"?page=2", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("commits page two = %d\n%s", resp.StatusCode, page)
+	}
+	if got := strings.Count(page, `<td class="sha"><a href="/`+f.repo+`/commit/`); got != 5 {
+		t.Fatalf("page two lists %d commits, want 5:\n%.3000s", got, page)
+	}
+	if !strings.Contains(page, "/"+f.repo+"/commit/"+commits[54]) {
+		t.Errorf("page two is missing the last commit %s", commits[54])
+	}
+	if !strings.Contains(page, "page 2 of 2") {
+		t.Errorf("page two has no pager:\n%.3000s", page)
+	}
+	if strings.Contains(page, "/"+f.repo+"/commit/"+commits[49]) {
+		t.Errorf("page two repeats commit %s from page one", commits[49])
+	}
+
+	// A page step swaps the list only, so the review around it stays put.
+	resp, piece := f.htmxGet(t, commitsURL+"?page=2", cookie)
+	if resp.StatusCode != http.StatusOK || strings.Contains(piece, "<!doctype html>") ||
+		!strings.Contains(piece, `id="request-commits"`) || !strings.Contains(piece, `hx-target="#request-commits"`) {
+		t.Fatalf("commits fragment = %d:\n%s", resp.StatusCode, piece)
+	}
+	if !strings.Contains(piece, "/"+f.repo+"/commit/"+commits[54]) {
+		t.Errorf("the fragment is missing the last commit")
+	}
+
+	// Once landed, the range still names the commits the request carried rather
+	// than emptying out against the branch that now contains them.
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/merge", cookie,
+		url.Values{"csrf": {sess.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("merge: %d\n%s", resp.StatusCode, body)
+	}
+	resp, page = f.browserGet(t, commitsURL, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "of 55") ||
+		!strings.Contains(page, "/"+f.repo+"/commit/"+commits[0]) {
+		t.Fatalf("a landed change lost its commits: %d\n%.3000s", resp.StatusCode, page)
+	}
+}
+
 func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

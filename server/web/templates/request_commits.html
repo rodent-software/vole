@@ -1,0 +1,50 @@
+{{define "request_commits"}}
+{{template "header" .}}
+{{template "repohead" (nav .Page "changes")}}
+{{template "request_head" .}}
+{{template "request_tabs" .}}
+
+<div class="thread">
+  <div class="thread-main">
+    {{template "request_commit_list" .}}
+  </div>
+
+  <aside class="thread-side">
+    {{template "request_aside" .}}
+  </aside>
+</div>
+{{template "footer" .}}
+{{end}}
+
+{{/* The list is its own fragment because the pager replaces it in place: a page
+     step must not reload the conversation, the tabs, or the sidebar. */}}
+{{define "request_commit_list"}}
+<section id="request-commits">
+  <div class="with-more">
+    <h2>{{icon "git-commit-horizontal"}}Commits</h2>
+    {{if .Pager.Total}}<span class="muted">{{.Pager.Total}} commit{{if ne .Pager.Total 1}}s{{end}}, oldest first</span>{{end}}
+  </div>
+
+  {{if .Commits}}
+  <div class="panel">
+    <table class="commits">
+      <tbody>
+      {{range .Commits}}
+      <tr>
+        <td class="sha"><a href="/{{$.Name}}/commit/{{.SHA}}">{{short .SHA}}</a></td>
+        <td><a href="/{{$.Name}}/commit/{{.SHA}}">{{.Subject}}</a></td>
+        <td class="muted">{{.Author}}</td>
+        <td class="muted nowrap">{{since .When}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{template "pager" .Pager}}
+  {{else if .AlreadyMerged}}
+  <p class="muted">Already merged into {{.Request.Base}}.</p>
+  {{else}}
+  <div class="empty-state"><p>No commits, or the head is not reachable from this repository yet.</p></div>
+  {{end}}
+</section>
+{{end}}
