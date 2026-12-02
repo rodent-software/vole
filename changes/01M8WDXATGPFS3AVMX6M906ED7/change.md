@@ -1,6 +1,6 @@
 ---
 title: "Replace the runner allowlist with a runner role"
-state: open
+state: merged
 author: keenan
 base: main
 head: cc5123a549d8d0991e74a88fff8208b5071d1192
@@ -8,6 +8,10 @@ head_ref: 282-runner-role
 closes:
   - 01M7BGTHANS7FGF065CJSP55SF
 created: 2026-12-02T22:27:26Z
+merged_base: 27eeea557af0ab13c2988a364d0c739eabca1be6
+merged_head: 11b4b0f9d10088050e4cede702882e4766aebe86
+merged_by: keenan
+merged_at: 2026-12-02T22:42:39Z
 ---
 Adds a `runner` role between `contributor` and `maintainer`, replacing the
 per-repository runner allowlist.

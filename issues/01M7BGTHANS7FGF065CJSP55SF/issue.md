@@ -1,6 +1,6 @@
 ---
 title: "Runners cannot publish pages with the documented role"
-state: open
+state: closed
 author: keenan
 created: 2026-11-13T22:35:33Z
 labels:
