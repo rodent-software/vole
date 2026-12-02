@@ -97,6 +97,7 @@ problems together.
 | `dev_login` with a non-loopback `public_url` | A published origin is not a development instance |
 | `dev_login` with a non-loopback `http_addr` | Automatic sign-in is limited to the local machine |
 | `open_registration` without an HTTPS `public_url` | WebAuthn credentials require a secure origin |
+| `open_registration_role = "runner"` | Self-registration cannot grant CI trust or output publishing |
 | `open_registration_role = "admin"` | Self-registration cannot grant instance administration |
 | `public_url` with a user, path, query, or fragment | The value must be an origin to which links can be appended |
 | `pages_domain` that is not a bare DNS suffix | Site routing matches the request host against this suffix |

@@ -37,28 +37,36 @@ key option and its default.
 
 ## The runner's account
 
-The SSH account behind a runner is its identity in the allowlist, logs, and run
-records. Create a bot and trust it per repository:
+The SSH account behind a runner is its identity in logs, run records, and the
+runner role. Create a bot and grant it the role per repository:
 
 ```sh
 vole admin account create ci-runner-1 --bot --key ci-runner-1.pub
-vole admin acl runners add demo ci-runner-1
-vole admin acl set-role demo ci-runner-1 read
+vole admin acl set-role demo ci-runner-1 runner
 ```
 
-The allowlist authorizes its results. The `read` grant lets it clone a private
-repository without giving it write access; a public repository does not need
-that explicit grant. Admins are implicitly trusted reporters, but bots cannot be
-instance admins, preventing a runner key from bypassing repository allowlists.
+The runner role authorizes the account's results, lets it lease jobs, and lets it
+publish the site and artifacts its jobs declare. It implies `read` and
+`contribute`, so the bot can clone a private repository and use its own
+contributor branch. It is below `maintain`, so it cannot move a shared branch,
+triage, or approve. Maintainers and admins are runners implicitly, but bots
+cannot be instance admins, preventing a runner key from acquiring instance-wide
+trust.
+
+A repository whose workflow declares `pages:` or `artifacts:` requires this role
+for the runner that builds it. The old `acl runners` allowlist is gone; an
+existing entry moves to the runner role when the rules are read.
 
 Keep one long-lived key per runner machine, readable only by its service user.
 Remove the key or retire the account to revoke the machine. This key belongs to
 the runner process. A job using `acts-as:` receives a separate per-run credential
-that cannot lease work.
+that cannot lease work. The site, artifact, and release writes after the steps run
+in the runner process, so they use the runner account's role; the `acts-as`
+credential covers the job's own steps, not those uploads.
 
-A runner can read every secret declared by its jobs. The allowlist therefore
-trusts both the machine and the people controlling it, not only its container
-runtime.
+A runner can read every secret declared by its jobs. Granting the runner role
+therefore trusts both the machine and the people controlling it, not only its
+container runtime.
 
 ## Host key verification
 
@@ -279,19 +287,18 @@ about to run. A value of `0` disables the size cap.
 
 ## Who can run jobs and report results
 
-Manage the trusted-runner allowlist with:
+Grant the runner role per repository:
 
 ```sh
-vole admin acl runners list demo
-vole admin acl runners set demo ci-runner-1
-vole admin acl runners add demo ci-runner-2
-vole admin acl runners remove demo ci-runner-1
-vole admin acl runners clear demo
+vole admin acl set-role demo ci-runner-1 runner
+vole admin acl set-role demo ci-runner-2 runner
+vole admin acl set-role demo ci-runner-1 read   # take the trust away
 ```
 
-Admins always count. Results from other accounts are recorded but do not satisfy
-required checks unless the account is allowlisted and active. The run page shows
-whether a result counts.
+Maintainers and admins always count. Results from other accounts are recorded but
+do not satisfy required checks unless the account holds the runner role and is
+active. The runner role also authorizes the site branch and artifact uploads, so a
+job that publishes either needs it. The run page shows whether a result counts.
 
 The runner streams logs and finishes the attempt over the authenticated channel
 that leased it. The server checks that the account holds the lease, the record

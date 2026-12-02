@@ -50,7 +50,7 @@ func TestRepoFilterThatCanNeverMatchIsRefused(t *testing.T) {
 
 func TestNoRepoFilterNeedsNoCheck(t *testing.T) {
 	// A runner without --repos takes everything its account may run, so an empty grant
-	// is a waiting state rather than a mistake: an allowlist can be written later and
+	// is a waiting state rather than a mistake: a role can be granted later and
 	// takes effect without a restart. Refusing here would force a restart to fix it.
 	if err := checkRepoFilter(nil, runnerReply{Name: "keenan"}); err != nil {
 		t.Fatalf("an unfiltered runner was refused while its grant is empty: %v", err)

@@ -41,6 +41,11 @@ type Artifact struct {
 // Path is where an artifact's pointer lives on the metadata branch.
 func ReleasePath(tag, path string) string { return ReleasesDir + "/" + tag + "/" + path }
 
+// IsReleasePath reports whether a metadata path lives under the release subtree.
+// The hook uses it to distinguish an artifact pointer a runner may write from the
+// rest of the issues branch.
+func IsReleasePath(path string) bool { return strings.HasPrefix(path, ReleasesDir+"/") }
+
 // ValidArtifactPath checks an artifact path under releases/<tag>/. The rule is
 // shared with run outputs and with the download routes, so a path one layer
 // writes is a path the next layer can name.

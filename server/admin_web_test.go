@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur", "Runner"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
@@ -47,7 +47,6 @@ func TestRepositoryAccessSettings(t *testing.T) {
 		"protected":            {"refs/heads/main\nrefs/heads/release/*"},
 		"role:" + f.ownerID:    {"admin"},
 		"role:" + f.writerID:   {"maintain"},
-		"runner:" + f.writerID: {"on"},
 	}
 	resp, _ = f.browserPost(t, "/"+f.repo+"/settings/access", cookie, form)
 	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/"+f.repo+"/settings?tab=access&saved=access#access" {
@@ -82,9 +81,6 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	}
 	if acl.Entries[f.ownerID] != "admin" || acl.Entries[f.writerID] != "maintain" {
 		t.Fatalf("entries = %v", acl.Entries)
-	}
-	if got := strings.Join(acl.Runners, ","); got != f.writerID {
-		t.Fatalf("runners = %q, want %s", got, f.writerID)
 	}
 	entry, err := f.srv.Index.Get(f.repo)
 	if err != nil {

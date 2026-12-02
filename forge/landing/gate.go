@@ -270,8 +270,8 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 			case !g.ACL.CanReport(att.Signer):
 				add(fmt.Sprintf(
 					"%s: job %q passed for %s, but %s reported it and is not a runner for this "+
-						"repository (runners: %s) — so the result is recorded and does not count. "+
-						"An admin can allow that account with `vole admin acl runners add %s %s`, "+
+						"repository (%s) — so the result is recorded and does not count. "+
+						"An admin can grant the runner role with `vole admin acl set-role %s %s runner`, "+
 						"or a permitted runner can run the job",
 					wf.Path, job.ID, format.SHA(sha), att.Signer,
 					RunnerSummary(g.ACL), g.Name, att.Signer), false)
@@ -322,11 +322,18 @@ func failureReason(run *runs.Run) string {
 	return "the runner recorded no reason"
 }
 
-// RunnerSummary renders the allowlist for a message. Admins are named as implicit
-// because an operator reading the refusal needs to know who already counts.
+// RunnerSummary names the accounts that already hold the runner role, plus the
+// implicit ones, for a refusal message. An operator reading it needs to know who
+// already counts before granting the role to somebody else.
 func RunnerSummary(a *access.ACL) string {
-	if len(a.Runners) == 0 {
-		return "none named, so only admins"
+	var named []string
+	for _, p := range a.Principals() {
+		if a.RepositoryRoleFor(p) == access.Runner {
+			named = append(named, p)
+		}
 	}
-	return strings.Join(a.Runners, ", ") + " and admins"
+	if len(named) == 0 {
+		return "none besides maintainers and admins"
+	}
+	return strings.Join(named, ", ") + ", plus maintainers and admins"
 }

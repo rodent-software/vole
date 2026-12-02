@@ -21,6 +21,7 @@ const (
 	None       = role.None
 	Read       = role.Read
 	Contribute = role.Contribute
+	Runner     = role.Runner
 	Maintain   = role.Maintain
 	Admin      = role.Admin
 )
@@ -61,18 +62,6 @@ type ACL struct {
 	// may write: existing requests keep their history and can still be edited,
 	// approved, and landed after the setting is turned on.
 	RequireLinkedIssue bool `json:"require_linked_issue,omitempty"`
-	// Runners are the accounts whose CI results count as checks here. It is an
-	// allowlist rather than a role because it answers a different question from
-	// read/write: not "may this account touch the repository" but "may this
-	// account's build be believed about it". Naming somebody a runner also lets
-	// them lease jobs for this repository, which means executing its code.
-	//
-	// Admins are implicit: they can rewrite this list, and a protected branch
-	// already lets them land anything with no checks at all, so restricting them
-	// here would be theatre. Everyone else — a maintainer who runs CI on their laptop
-	// included — gets their result recorded but not counted.
-	Runners []string `json:"runners,omitempty"`
-
 	// instanceRole is not part of the repository document. The access store
 	// attaches the roster's instance-wide role when it loads the ACL, so every
 	// capability check below sees a global grant without every caller having to
@@ -80,10 +69,10 @@ type ACL struct {
 	// account, and writing one into repo_acl would freeze it at that moment.
 	instanceRole func(string) Role
 	// active is the roster's answer to "is this account still active", attached by
-	// the store beside instanceRole. An explicit entry or runners-list membership
-	// outlives retirement otherwise: the row stays after the account is retired,
-	// and a retired account that still counts as an approver or a runner is a
-	// permission nobody revoked. Nil means the caller has no roster (a test).
+	// the store beside instanceRole. An explicit entry outlives retirement
+	// otherwise: the row stays after the account is retired, and a retired account
+	// that still counts as an approver or a runner is a permission nobody revoked.
+	// Nil means the caller has no roster (a test).
 	active func(string) bool
 	// revision is the version of the row this rule set was read from, attached by
 	// the store. It is what makes a write compare-and-swap: a rule set read before
@@ -115,45 +104,16 @@ func (a *ACL) EligibleApprover(name string) bool {
 }
 
 // CanReport says whether a CI result reported by this account counts as a check
-// for this repository. An empty account never counts: an unattributed result is not
-// a result anybody is answerable for. Neither does a retired account: the runners
-// list is edited by hand and the row stays after retirement, so membership alone
-// would let a revoked account keep vouching for builds — and keep leasing jobs,
-// which means executing repository code.
-//
-// A repository role is deliberately not required of an explicit runner. The
-// runners list answers a different question from read/write ("may this account's
-// build be believed about it"), and a machine that only builds may hold no role.
+// for this repository. The runner role is the trust decision: an account allowed
+// to execute this repository's code and publish its declared outputs may have its
+// result believed. Maintainers and admins sit above it, so they count too; a
+// retired account never does. The decision is per-repository because running code
+// is a per-repository grant, not an instance-wide one.
 func (a *ACL) CanReport(accountID string) bool {
 	if accountID == "" || !a.Active(accountID) {
 		return false
 	}
-	if a.RoleFor(accountID).AtLeast(Admin) {
-		return true
-	}
-	for _, r := range a.Runners {
-		if r == accountID {
-			return true
-		}
-	}
-	return false
-}
-
-// SetRunners replaces the allowlist, dropping blanks and duplicates so the file
-// does not depend on how an operator typed it.
-func (a *ACL) SetRunners(ids []string) {
-	seen := map[string]bool{}
-	out := a.Runners[:0]
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	a.Runners = out
+	return a.RoleFor(accountID).AtLeast(Runner)
 }
 
 // RequiresChecks resolves the nil-means-true rule.
@@ -184,10 +144,30 @@ func Empty(owner string) *ACL {
 	}
 	return a
 }
+
+// aclDocument is the on-disk shape of a rule set. Runners is the retired
+// allowlist: it is read so an upgrade can fold each entry into the runner role,
+// and it is never written. A rule set produced by this build has no such field.
+type aclDocument struct {
+	Version            int               `json:"version"`
+	Default            string            `json:"default"`
+	Entries            map[string]string `json:"entries"`
+	Protected          []string          `json:"protected,omitempty"`
+	ApprovalsRequired  *int              `json:"approvals_required,omitempty"`
+	ChecksRequired     *bool             `json:"checks_required,omitempty"`
+	RequireLinkedIssue bool              `json:"require_linked_issue,omitempty"`
+	Runners            []string          `json:"runners,omitempty"`
+}
+
 func Parse(data []byte) (*ACL, error) {
-	a := &ACL{}
-	if err := json.Unmarshal(data, a); err != nil {
+	var doc aclDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("acl: %w", err)
+	}
+	a := &ACL{
+		Version: doc.Version, Default: doc.Default, Entries: doc.Entries,
+		Protected: doc.Protected, ApprovalsRequired: doc.ApprovalsRequired,
+		ChecksRequired: doc.ChecksRequired, RequireLinkedIssue: doc.RequireLinkedIssue,
 	}
 	if a.Version == 0 {
 		a.Version = 1
@@ -210,7 +190,18 @@ func Parse(data []byte) (*ACL, error) {
 		}
 		a.Entries[k] = role.String()
 	}
-	a.SetRunners(a.Runners)
+	// The runner allowlist became a role. An account named there was trusted to
+	// run this repository's code, so it becomes a runner unless the rule set
+	// already gives it more. The comparison uses the repository role, not the
+	// instance overlay: an instance maintainer is already a runner on public
+	// repositories, and adding an explicit entry must not lower that.
+	for _, name := range doc.Runners {
+		name = strings.TrimSpace(name)
+		if name == "" || a.RepositoryRoleFor(name) >= Runner {
+			continue
+		}
+		a.Entries[name] = Runner.String()
+	}
 	return a, nil
 }
 func (a *ACL) Bytes() ([]byte, error) {

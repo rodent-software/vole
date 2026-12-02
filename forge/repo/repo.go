@@ -398,7 +398,7 @@ func (m *Meta) SetACL(a *access.ACL, actor string) error {
 
 // UpdateACL changes the repo's current rules by applying fn to them, and returns the
 // result. Use it for a change that owns one field — the visibility, one account's role,
-// one runners entry — so a concurrent change to another field is kept rather than
+// one role entry — so a concurrent change to another field is kept rather than
 // overwritten by a map somebody loaded a page ago.
 func (m *Meta) UpdateACL(actor string, fn func(*access.ACL) error) (*access.ACL, error) {
 	if m.ACLs == nil {

@@ -315,7 +315,8 @@ logs, or artifacts.
   read-only even for public repositories.
 - Account names remain reserved after retirement so historical references cannot
   resolve to a different person.
-- Repository secrets are delivered to trusted runners and can be read by the
+- Repository secrets are delivered to accounts that may run the repository's
+  jobs — the `runner` role, maintainers, and admins — and can be read by the
   people controlling those machines. Container isolation does not change that
   trust relationship.
 

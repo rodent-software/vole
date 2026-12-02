@@ -368,8 +368,8 @@ func (w *Web) registrationRole() (access.Role, error) {
 	if err != nil {
 		return access.None, fmt.Errorf("open_registration_role: %w", err)
 	}
-	if role.AtLeast(access.Admin) {
-		return access.None, fmt.Errorf("open_registration_role cannot be admin")
+	if role.AtLeast(access.Runner) {
+		return access.None, fmt.Errorf("open_registration_role cannot grant runner access")
 	}
 	return role, nil
 }

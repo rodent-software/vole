@@ -70,9 +70,28 @@ func lookupRunCredential(cfg Config, fingerprint string) (*runs.RunCredential, e
 func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []string {
 	if c.old == "" || c.old == git.ZeroSHA {
 		// Nothing to compare against: the branch does not exist yet, and creating it is
-		// a maintainer's act, exactly as creating it from the browser is.
+		// a maintainer's act, exactly as creating it from the browser is. The one
+		// exception is a runner attaching release pointers to a repository whose
+		// metadata branch is empty: the tree must contain nothing but releases/, so the
+		// branch cannot be used as a side door for issues or change requests.
 		if acl.CanTriage(actor) {
 			return nil
+		}
+		if acl.CanReport(actor) {
+			entries, err := g.LsTreeR(c.new)
+			if err != nil {
+				return []string{"cannot read the new issues branch: " + err.Error()}
+			}
+			onlyReleases := len(entries) > 0
+			for _, e := range entries {
+				if !metadata.IsReleasePath(e.Name) {
+					onlyReleases = false
+					break
+				}
+			}
+			if onlyReleases {
+				return nil
+			}
 		}
 		return []string{"creating the issues branch needs a maintainer; it must already exist"}
 	}
@@ -205,6 +224,14 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 				problems = append(problems, fmt.Sprintf(
 					"%s: %s may only propose a branch under %s",
 					path, actor, access.ContributorBranchPrefix(actor)))
+			}
+		case metadata.IsReleasePath(path):
+			// A runner writes the pointers for the artifacts its own job built. The
+			// pointer hygiene check still runs over the whole branch, so a pointer
+			// whose object was never uploaded cannot be published this way either.
+			if !acl.CanReport(actor) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not attach release artifacts in this repository", path, actor))
 			}
 		default:
 			problems = append(problems, fmt.Sprintf(

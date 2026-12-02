@@ -1,7 +1,7 @@
 package ssh
 
 // --repos lets one runner narrow what it will take, and the narrowing is done on the
-// server against what the account's allowlist grants. These tests are about the
+// server against what the account's runner role grants. These tests are about the
 // direction of that: an operator's filter may shrink a grant, and a client's request
 // may never grow it. The pure half (narrow) is pinned directly; the wire half is pinned
 // through a real session, because the thing that could regress is a request field that
@@ -48,31 +48,34 @@ func TestNarrowCanOnlySubtract(t *testing.T) {
 }
 
 // A lease request that names a repository the account may not run for gets nothing,
-// rather than that repository. The allowlist is what decides; the flag only filters
+// rather than that repository. The runner role is what decides; the flag only filters
 // what it produced.
-func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
+func TestARequestCannotLeaseBeyondTheGrant(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	c := h.runner(t, h.keyPath)
+
+	// The reader account is a runner for demo, and only demo.
+	demo, err := h.repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := demo.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Entries["reader"] = "runner"
+	if err := demo.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := h.runner(t, h.roKey)
 	if rep := c.call(runnerRequest{Op: "ping"}); rep.Error != "" {
 		t.Fatal(rep.Error)
 	}
 
-	// A second repository the writer's account is not a runner for. Its ACL gives the
-	// writer write access, which is exactly the distinction that matters: writing to a
-	// repository is not permission to execute its code.
-	other, err := h.repos.Create("other", repo.CreateOptions{Owner: h.writerID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := other.ACL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetEntry(h.writerID, "maintain"); err != nil {
-		t.Fatal(err)
-	}
-	if err := other.SetACL(a, "test"); err != nil {
+	// A second repository the reader has no role in. Its owner is an admin, which
+	// makes it a runner there, but that grant does not reach this account.
+	if _, err := h.repos.Create("other", repo.CreateOptions{Owner: h.writerID}); err != nil {
 		t.Fatal(err)
 	}
 	runID, err := id.New(time.Now().UTC())
@@ -98,7 +101,8 @@ func TestARequestCannotLeaseBeyondTheAllowlist(t *testing.T) {
 		t.Fatalf("leased %q from %q, which the account may not run for", rep.Run.Job, rep.Run.Repo)
 	}
 
-	// The work is still there for somebody who is allowed: an admin is implicit.
+	// The work is still there for somebody who is allowed: the repository's owner
+	// is an admin and therefore a runner.
 	admin, err := h.runs.Lease(runs.LeaseRequest{
 		Owner: h.writerID, Repos: []string{"other"}, TTL: time.Minute,
 	}, time.Now().UTC())
@@ -121,20 +125,10 @@ func TestARepoFilterTakesOnlyWhatItNames(t *testing.T) {
 
 	// Two repositories the account may run for, one job in each.
 	for _, name := range []string{"demo", "second"} {
-		m, err := h.repos.Open(name)
-		if err != nil {
-			m, err = h.repos.Create(name, repo.CreateOptions{Owner: h.writerID})
-			if err != nil {
+		if _, err := h.repos.Open(name); err != nil {
+			if _, err := h.repos.Create(name, repo.CreateOptions{Owner: h.writerID}); err != nil {
 				t.Fatal(err)
 			}
-		}
-		a, err := m.ACL()
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.SetRunners([]string{h.writerID})
-		if err := m.SetACL(a, "test"); err != nil {
-			t.Fatal(err)
 		}
 		runID, err := id.New(time.Now().UTC())
 		if err != nil {

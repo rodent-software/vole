@@ -37,7 +37,7 @@ func TestRulesRoundTripAndReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Protected = []string{"refs/heads/main"}
-	a.SetRunners([]string{"01M5RUNNER000000000000000C"})
+	a.Entries["01M5RUNNER000000000000000C"] = "runner"
 	if err := s.Set("repo-1", a, "keenan", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -320,12 +320,13 @@ func TestConcurrentUpdatesAllLand(t *testing.T) {
 func TestRetiredAccountsStopCounting(t *testing.T) {
 	t.Parallel()
 	s, _ := open(t)
-	s.Active = func(name string) bool { return name != "retired" }
+	s.Active = func(name string) bool { return name != "retired" && name != "retired-runner" }
 	if _, err := s.Update("repo-1", "keenan", func(a *ACL) error {
 		if err := a.SetEntry("retired", "maintain"); err != nil {
 			return err
 		}
-		a.SetRunners([]string{"retired", "active-runner"})
+		a.Entries["retired-runner"] = "runner"
+		a.Entries["active-runner"] = "runner"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -340,7 +341,7 @@ func TestRetiredAccountsStopCounting(t *testing.T) {
 	if !got.EligibleApprover("keenan") && got.RoleFor("keenan") == Admin {
 		t.Fatal("an active admin stopped counting")
 	}
-	if got.CanReport("retired") {
+	if got.CanReport("retired-runner") {
 		t.Fatal("a retired runner still counts as a runner")
 	}
 	if !got.CanReport("active-runner") {

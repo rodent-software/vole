@@ -32,7 +32,7 @@ type Store struct {
 	// can apply the global grant without every caller having to pass it in.
 	InstanceRole func(string) Role
 	// Active, when set, answers whether an account is still active. The store
-	// attaches it to every ACL so an entry or a runners-list membership does not
+	// attaches it to every ACL so an entry does not
 	// outlive retirement: the row stays after the account is retired, and a
 	// permission nobody revoked is worse than one that is merely forgotten.
 	Active func(string) bool

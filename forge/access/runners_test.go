@@ -1,25 +1,28 @@
 package access
 
-// Who may report a CI result is an allowlist, not a role: it answers "may this
-// account's build be believed about this repository", not "may this account push to
-// it". These tests pin the two halves of that rule — the list, and the admins who are
-// implicit in it.
-import "testing"
+// Who may report a CI result is the runner role: it answers "may this account's
+// build be believed about this repository", not "may this account push to it".
+// Maintainers and admins sit above it, so they count without an explicit entry.
+// These tests pin the role and the migration from the retired allowlist.
+import (
+	"bytes"
+	"testing"
+)
 
-func TestOnlyRunnersAndAdminsCount(t *testing.T) {
+func TestRunnerRoleAndThoseAboveItCount(t *testing.T) {
 	t.Parallel()
 	a := Empty("owner-id")
-	a.Entries["writer-id"] = "maintain"
+	a.Entries["maintainer-id"] = "maintain"
+	a.Entries["runner-id"] = "runner"
 	a.Entries["reader-id"] = "read"
-	a.SetRunners([]string{"ci-runner", "writer-id"})
 	for _, tc := range []struct {
 		account string
 		want    bool
 		why     string
 	}{
-		{"owner-id", true, "an admin can rewrite this list, so restricting them here is theatre"},
-		{"writer-id", true, "named as a runner"},
-		{"ci-runner", true, "named as a runner, with no role at all"},
+		{"owner-id", true, "an admin is above the runner role"},
+		{"maintainer-id", true, "a maintainer is above the runner role"},
+		{"runner-id", true, "the runner role is the grant"},
 		{"reader-id", false, "read access is not trust in a build"},
 		{"stranger", false, "nobody"},
 		{"", false, "an unattributed result is answerable to nobody"},
@@ -30,42 +33,68 @@ func TestOnlyRunnersAndAdminsCount(t *testing.T) {
 	}
 }
 
-// An empty list is not "nobody can report": it is "nobody beyond the admins", and the
-// distinction matters because every repository starts with an empty list.
-func TestAnEmptyRunnerListStillLetsAdminsReport(t *testing.T) {
+// A new repository has no explicit entries, but its owner is an admin and admins
+// are runners. The rule is about the role, not about the row being present.
+func TestAnEmptyRuleSetStillLetsMaintainersAndAdminsReport(t *testing.T) {
 	t.Parallel()
 	a := Empty("owner-id")
 	if !a.CanReport("owner-id") {
 		t.Fatal("the owner of a new repository cannot report CI results")
 	}
-	if a.CanReport("writer-id") {
-		t.Fatal("a stranger's result counted")
+	a.Entries["maintainer"] = "maintain"
+	if !a.CanReport("maintainer") {
+		t.Fatal("a maintainer's result did not count")
 	}
-}
-func TestRunnerListIsNormalised(t *testing.T) {
-	t.Parallel()
-	a := Empty("owner-id")
-	a.SetRunners([]string{"b", "  a  ", "a", "", "c"})
-	if len(a.Runners) != 3 || a.Runners[0] != "a" || a.Runners[1] != "b" || a.Runners[2] != "c" {
-		t.Fatalf("runners = %#v, want a b c with no blanks or duplicates", a.Runners)
-	}
-	// The same rule on the way in from disk, so a hand-edited file cannot leave a
-	// list that reads differently from how it behaves.
-	parsed, err := Parse([]byte(`{"version":1,"default":"none","runners":["b","a","b",""]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(parsed.Runners) != 2 || parsed.Runners[0] != "a" || parsed.Runners[1] != "b" {
-		t.Fatalf("parsed runners = %#v", parsed.Runners)
+	a.Entries["reader"] = "read"
+	if a.CanReport("reader") {
+		t.Fatal("a read-only account's result counted")
 	}
 }
 
-// The list has to survive a round trip through the ref it is stored on, since that is
-// the only copy.
-func TestRunnerListRoundTrips(t *testing.T) {
+// The retired allowlist is read once and folded into the role. An account named
+// there becomes a runner; one that already holds a higher role keeps it, because
+// the migration must never lower a permission.
+func TestLegacyRunnerAllowlistBecomesTheRole(t *testing.T) {
+	t.Parallel()
+	parsed, err := Parse([]byte(`{"version":1,"default":"none","entries":{"lower":"read","higher":"maintain"},"runners":["lower","higher","new-runner","new-runner",""]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Entries["lower"]; got != "runner" {
+		t.Fatalf("allowlisted read entry = %q, want runner", got)
+	}
+	if got := parsed.Entries["higher"]; got != "maintain" {
+		t.Fatalf("allowlisted maintain entry = %q, want maintain", got)
+	}
+	if got := parsed.Entries["new-runner"]; got != "runner" {
+		t.Fatalf("allowlisted account = %q, want runner", got)
+	}
+	if !parsed.CanReport("lower") || !parsed.CanReport("higher") || !parsed.CanReport("new-runner") {
+		t.Fatalf("Migrated roles do not report: %#v", parsed.Entries)
+	}
+	// The retired field is not written back. The next read sees only roles.
+	data, err := parsed.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(`"runners"`)) {
+		t.Fatalf("the retired allowlist was written back:\n%s", data)
+	}
+	back, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Entries["lower"] != "runner" || back.Entries["higher"] != "maintain" {
+		t.Fatalf("roles did not survive a round trip: %#v", back.Entries)
+	}
+}
+
+// A rule set with the new role has to survive the same round trip: it is the only
+// copy of the repository's rules.
+func TestRunnerRoleRoundTrips(t *testing.T) {
 	t.Parallel()
 	a := Empty("owner-id")
-	a.SetRunners([]string{"ci-runner"})
+	a.Entries["ci-runner"] = "runner"
 	a.Protected = []string{"refs/heads/main"}
 	data, err := a.Bytes()
 	if err != nil {
@@ -75,7 +104,7 @@ func TestRunnerListRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(back.Runners) != 1 || back.Runners[0] != "ci-runner" || !back.CanReport("ci-runner") {
-		t.Fatalf("runners did not survive: %#v", back.Runners)
+	if back.Entries["ci-runner"] != "runner" || !back.CanReport("ci-runner") {
+		t.Fatalf("the runner role did not survive: %#v", back.Entries)
 	}
 }

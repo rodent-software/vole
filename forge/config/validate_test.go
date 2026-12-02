@@ -149,6 +149,11 @@ func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 			want:  "unknown role",
 		},
 		{
+			name:  "self-registration granting runner",
+			tweak: func(c *Config) { c.OpenRegistrationRole = "runner" },
+			want:  "none, read or contribute",
+		},
+		{
 			name:  "self-registration granting maintain",
 			tweak: func(c *Config) { c.OpenRegistrationRole = "maintain" },
 			want:  "none, read or contribute",

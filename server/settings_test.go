@@ -237,7 +237,7 @@ func TestRepositoryRenameAndDelete(t *testing.T) {
 
 // The repository half of Settings owns the description, the default branch and the
 // visibility. It must not write anything else back: the access half, the approval
-// policy and the runners list belong to an instance admin, and a page that was
+// policy and the role entries belong to an instance admin, and a page that was
 // loaded before their change would otherwise undo it.
 func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
 	t.Parallel()
@@ -255,7 +255,7 @@ func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
 		a.ApprovalsRequired = &n
 		a.ChecksRequired = &checks
 		a.Protected = []string{"refs/heads/main"}
-		a.SetRunners([]string{writer})
+		a.Entries["ci-runner"] = "runner"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -286,8 +286,8 @@ func TestSettingsSaveLeavesAccessRulesAlone(t *testing.T) {
 	if len(acl.Protected) != 1 || acl.Protected[0] != "refs/heads/main" {
 		t.Fatalf("the save rewrote protection: %v", acl.Protected)
 	}
-	if len(acl.Runners) != 1 || acl.Runners[0] != writer {
-		t.Fatalf("the save rewrote the runners list: %v", acl.Runners)
+	if acl.Entries["ci-runner"] != "runner" {
+		t.Fatalf("the save rewrote the runner role: %v", acl.Entries)
 	}
 	if acl.RoleFor(writer) != access.Maintain {
 		t.Fatalf("the save rewrote an entry: %v", acl.Entries)

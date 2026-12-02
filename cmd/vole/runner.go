@@ -50,13 +50,13 @@ var runnerGroup = &group{
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
 			"key you would push with, so there is no token to configure. A runner may only\n" +
-			"run jobs for repositories whose runner allowlist its account is on (admins are\n" +
-			"implicit): running a job executes that repository's code, which is a bigger\n" +
-			"power than writing to it.",
+			"run jobs for repositories where its account holds the runner role (maintainers\n" +
+			"and admins are implicit): running a job executes that repository's code, which\n" +
+			"is a bigger power than writing to it.",
 		"Every finished attempt commits a record to the repository's metadata branch,\n" +
 			"together with the artifacts the build published, in one push: the runner is the\n" +
 			"party that did the work, so the runner is the party that states the result. The\n" +
-			"push authenticates with the same key, and pre-receive checks the allowlist.",
+			"push authenticates with the same key, and pre-receive checks the role.",
 		"Host key. A runner executes repository code, so the instance it trusts is a\n" +
 			"security boundary. The SSH host key is verified against your known_hosts, and an\n" +
 			"unknown or changed host is refused. Populate the file with\n" +

@@ -21,14 +21,14 @@ var accountGroup = &group{
 	Flags: []flagSpec{
 		configFlag(),
 		{long: "key", short: "k", arg: "<file|->", desc: "the public key to use; - reads standard input"},
-		{long: "role", arg: "<role>", desc: "instance-wide role: none, read, contribute, maintain, or admin"},
+		{long: "role", arg: "<role>", desc: "instance-wide role: none, read, contribute, runner, maintain, or admin"},
 		{long: "bot", boolean: true, desc: "an automation account: no browser sign-in, and a key is required"},
 		{long: "all", boolean: true, desc: "revoke every account's sessions, not just one account's"},
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "admin account create [--key <file|->] [--role <role>] [--bot] <name>", Flags: []string{"config", "key", "role", "bot"}},
 		{Name: "invite", Synopsis: "admin account invite <name>", Flags: []string{"config"}, Notes: []string{"Prints a fresh one-time enrollment link for an existing account, which is how a passkey gets registered. Keep the link private: it is the one thing that grants browser access."}},
-		{Name: "role", Synopsis: "admin account role <name> <none|read|contribute|maintain|admin>", Flags: []string{"config"}},
+		{Name: "role", Synopsis: "admin account role <name> <none|read|contribute|runner|maintain|admin>", Flags: []string{"config"}},
 		{Name: "credentials", Synopsis: "admin account credentials <name>", Flags: []string{"config"}, Notes: []string{"Lists the account's passkeys and when each was last used. A credential id is what `rm-credential` takes."}},
 		{Name: "rm-credential", Synopsis: "admin account rm-credential <name> <credential-id>", Flags: []string{"config"}, Notes: []string{"Revokes one passkey. Any prefix of the credential id is enough."}},
 		{Name: "sessions", Synopsis: "admin account sessions <name>", Flags: []string{"config"}},
@@ -51,7 +51,7 @@ var accountGroup = &group{
 	See: []seeAlso{{"Accounts and access", "accounts-and-access.md"}},
 }
 
-const accountUsageCreate = "usage: vole admin account create [--key <file|->] [--role <none|read|contribute|maintain|admin>] [--bot] <name>"
+const accountUsageCreate = "usage: vole admin account create [--key <file|->] [--role <none|read|contribute|runner|maintain|admin>] [--bot] <name>"
 
 // readKeyInput reads one authorized_keys line from a file, or from stdin when
 // src is empty or "-".
@@ -196,7 +196,7 @@ func cmdAccount(args []string) error {
 
 	case "role":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin account role <name> <none|read|contribute|maintain|admin>"}
+			return usageErr{msg: "usage: vole admin account role <name> <none|read|contribute|runner|maintain|admin>"}
 		}
 		role, err := access.ParseRole(f.rest[1])
 		if err != nil {

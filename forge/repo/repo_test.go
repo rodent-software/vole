@@ -70,7 +70,7 @@ func TestImportACLsTakesRulesFromTheOldRef(t *testing.T) {
 	if err := legacy.SetEntry("01M5WRITER000000000000000B", "write"); err != nil {
 		t.Fatal(err)
 	}
-	legacy.SetRunners([]string{"01M5RUNNER000000000000000C"})
+	legacy.Entries["01M5RUNNER000000000000000C"] = "runner"
 	legacyWriteACL(t, m, legacy)
 
 	imported, err := st.ImportACLs()

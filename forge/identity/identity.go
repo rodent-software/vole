@@ -552,6 +552,9 @@ func rewriteACLNames(tx *sql.Tx, raw string) (string, error) {
 		}
 		doc["entries"] = next
 	}
+	// The runner allowlist is retired, but a row written before the role
+	// migration can still carry ids, so they are rewritten too. Parse folds the
+	// names into the runner role on the next read.
 	if runners, ok := doc["runners"].([]any); ok {
 		for i, r := range runners {
 			if id, ok := r.(string); ok {
@@ -801,8 +804,7 @@ func (s *Store) InstanceRole(name string) access.Role {
 }
 
 // Active reports whether the account exists and has not been retired. Rules that
-// outlive an account — an ACL entry, a runners-list membership, an approval — ask
-// this before counting it.
+// outlive an account — an ACL entry, an approval — ask this before counting it.
 func (s *Store) Active(name string) bool {
 	snap := s.Snapshot()
 	if snap == nil {

@@ -284,11 +284,11 @@ declare both. A comment is never treated as addressed to its own author, which
 keeps an agent's reply from waking itself.
 
 `author.role` is the ACL filter. Its value is one role — `read`, `contribute`,
-`maintain`, or `admin` — and it means "at least this role" for the effective
-repository role of the account that caused the event. A `maintain` filter admits
-maintainers and admins and refuses contributors and readers. `none` is rejected
-because it would filter nothing. Use it when the rule is a capability rather than
-a list of names:
+`runner`, `maintain`, or `admin` — and it means "at least this role" for the
+effective repository role of the account that caused the event. A `runner` filter
+admits runners, maintainers, and admins and refuses contributors and readers.
+`none` is rejected because it would filter nothing. Use it when the rule is a
+capability rather than a list of names:
 
 ```yaml
 on:
@@ -867,7 +867,9 @@ artifacts:
 `release: true` requires the workflow to declare `on.push.tags`. The job must run
 for an annotated tag; a branch run or a lightweight tag cannot publish a release.
 Release artifacts are attached to the tag's release in addition to being run
-artifacts. See [Releases](../releases.md).
+artifacts. The runner must hold the `runner` role to upload artifacts and attach
+them to a release; maintainers and admins count implicitly. See
+[Releases](../releases.md).
 
 ### `pages`
 
@@ -889,7 +891,9 @@ is published after the steps pass, using the same rules as
 
 Only one job in a workflow may declare `pages`. The target branch is set by the
 instance (`pages_ref`), not by the workflow. The deploy is refused if the run is no
-longer the newest commit on its branch. See [Workflows § Publish a website](../workflows.md#publish-a-website).
+longer the newest commit on its branch. The runner must hold the `runner` role,
+which is what authorizes the push to the site branch; maintainers and admins are
+runners implicitly. See [Workflows § Publish a website](../workflows.md#publish-a-website).
 
 ## Context and expressions
 

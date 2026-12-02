@@ -227,7 +227,7 @@ func TestInstanceRoleAppliesOnlyToPublicReposAndAdminEverywhere(t *testing.T) {
 	f.setACL(func(a *access.ACL) { a.Default = "none" })
 	if code, out := f.run("invited", own, 0); code == 0 {
 		t.Fatal("instance contributor pushed to a private repo")
-	} else if !strings.Contains(out, "does not have maintain or contribute access") {
+	} else if !strings.Contains(out, "does not have maintain, runner, or contribute access") {
 		t.Fatalf("unclear private-repo rejection: %s", out)
 	}
 
@@ -246,11 +246,65 @@ func TestReadOnlyCannotPush(t *testing.T) {
 	if code == 0 {
 		t.Fatal("read-only user was allowed to push")
 	}
-	if !strings.Contains(out, "does not have maintain or contribute access") {
+	if !strings.Contains(out, "does not have maintain, runner, or contribute access") {
 		t.Fatalf("message should name the reason, got: %s", out)
 	}
 	if !strings.Contains(out, "reader") {
 		t.Fatalf("message should name the actor, got: %s", out)
+	}
+}
+
+// A runner publishes the one branch the instance calls the site. It may also use
+// its contributor namespace and the issues branch, because the role implies
+// contribute; every shared branch and tag is still a maintainer's write.
+func TestRunnerPublishesTheSiteRefOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	f.setACL(func(a *access.ACL) { a.Entries["runner"] = "runner" })
+
+	if code, out := f.run("runner", "refs/heads/pages", 0); code != 0 {
+		t.Fatalf("runner could not publish the site: %s", out)
+	}
+	if code, out := f.run("runner", "refs/heads/contrib/runner/topic", 0); code != 0 {
+		t.Fatalf("runner could not use its contributor namespace: %s", out)
+	}
+	for _, ref := range []string{"refs/heads/main", "refs/tags/v1"} {
+		code, out := f.run("runner", ref, 0)
+		if code == 0 {
+			t.Fatalf("runner was allowed to push %s", ref)
+		}
+		if !strings.Contains(out, "the runner role may push its contrib branches") ||
+			!strings.Contains(out, "refs/heads/pages") {
+			t.Fatalf("%s: unclear rejection: %s", ref, out)
+		}
+	}
+}
+
+// The site branch is whatever the instance configured, not the literal "pages".
+func TestRunnerPublishesTheConfiguredSiteRef(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	f.setACL(func(a *access.ACL) { a.Entries["runner"] = "runner" })
+	if code, out := f.runWith(Config{Actor: "runner", PagesRef: "site"}, "refs/heads/site"); code != 0 {
+		t.Fatalf("runner could not publish the configured site ref: %s", out)
+	}
+	if code, out := f.runWith(Config{Actor: "runner", PagesRef: "site"}, "refs/heads/pages"); code == 0 {
+		t.Fatalf("runner published a branch that is not the site: %s", out)
+	} else if !strings.Contains(out, "refs/heads/site") {
+		t.Fatalf("the refusal does not name the configured site ref: %s", out)
+	}
+}
+
+// A read account that is not a runner is told which role to grant.
+func TestReadOnlySitePublishNamesTheRunnerRole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	code, out := f.run("reader", "refs/heads/pages", 0)
+	if code == 0 {
+		t.Fatal("a read-only account published the site")
+	}
+	if !strings.Contains(out, "runner role") || !strings.Contains(out, "set-role") {
+		t.Fatalf("the refusal does not name the fix: %s", out)
 	}
 }
 

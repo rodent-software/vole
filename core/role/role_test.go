@@ -11,6 +11,7 @@ func TestParseAndOrder(t *testing.T) {
 		"contrib":     Contribute,
 		"contributor": Contribute,
 		"contribute":  Contribute,
+		"runner":      Runner,
 		"write":       Maintain,
 		"maintainer":  Maintain,
 		"maintain":    Maintain,
@@ -25,7 +26,8 @@ func TestParseAndOrder(t *testing.T) {
 	if _, err := Parse("wizard"); err == nil {
 		t.Fatal("Parse accepted an unknown role")
 	}
-	if !Admin.AtLeast(Maintain) || Contribute.AtLeast(Maintain) || !Maintain.AtLeast(Maintain) {
+	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Runner) || !Runner.AtLeast(Contribute) ||
+		Contribute.AtLeast(Runner) || !Maintain.AtLeast(Maintain) {
 		t.Fatal("role ordering is not minimum-role ordering")
 	}
 }

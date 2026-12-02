@@ -40,7 +40,7 @@ const (
 	// environment that belongs in its image.
 	MaxServices = 3
 	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
-	// describing a specific machine, which is what --repos and the allowlist are for.
+	// describing a specific machine, which is what --repos and the runner role are for.
 	MaxLabels = 8
 	// MaxEnv and MaxEnvValue bound a job's environment, matching what an image
 	// definition may set. An environment is configuration, not a payload.

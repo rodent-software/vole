@@ -16,6 +16,7 @@ var instanceRoleOptions = []roleOption{
 	{"none", "none", "no instance-wide access"},
 	{"read", "read", "read and clone public repositories"},
 	{"contribute", "contribute", "read, discuss, and push your own contrib branches"},
+	{"runner", "runner", "run CI, report checks, and publish sites and artifacts on public repositories"},
 	{"maintain", "maintain", "push shared branches, triage, and approve on public repositories"},
 	{"admin", "admin", "full admin on every repository, including private ones"},
 }
@@ -38,6 +39,7 @@ var repoRoleOptions = []roleOption{
 	{"none", "none", "no repository-specific entry"},
 	{"read", "read", "clone, fetch, and browse"},
 	{"contribute", "contribute", "discuss and push your own contrib branches"},
+	{"runner", "runner", "run jobs, report checks, and publish sites and artifacts"},
 	{"maintain", "maintain", "push shared branches, triage, and approve"},
 	{"admin", "admin", "manage access, protected branches, and settings"},
 }

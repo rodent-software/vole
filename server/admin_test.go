@@ -182,11 +182,10 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 		t.Fatalf("acl set-default-role: %v\nstdout: %s\nstderr: %s", err, out, errOut)
 	}
 	for _, args := range [][]string{
-		{"acl", "set-role", "remote-demo", "bob", "contribute"},
+		{"acl", "set-role", "remote-demo", "bob", "runner"},
 		{"acl", "set-approvals", "remote-demo", "2"},
 		{"acl", "checks", "disable", "remote-demo"},
 		{"acl", "protect", "add", "remote-demo", "refs/heads/main"},
-		{"acl", "runners", "add", "remote-demo", "bob"},
 	} {
 		if out, errOut, err = f.adminSSH(f.keyPath, nil, args...); err != nil {
 			t.Fatalf("%v: %v\nstdout: %s\nstderr: %s", args, err, out, errOut)
@@ -203,8 +202,8 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	if a.Default != "read" {
 		t.Fatalf("default role = %q, want read", a.Default)
 	}
-	if a.Entries["bob"] != "contribute" {
-		t.Fatalf("bob role = %q, want contribute", a.Entries["bob"])
+	if a.Entries["bob"] != "runner" {
+		t.Fatalf("bob role = %q, want runner", a.Entries["bob"])
 	}
 	if got := a.RequiredApprovals(); got != 2 {
 		t.Fatalf("approvals required = %d, want 2", got)
@@ -214,9 +213,6 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	}
 	if got := strings.Join(a.Protected, ","); got != "refs/heads/main" {
 		t.Fatalf("protected = %q", got)
-	}
-	if got := strings.Join(a.Runners, ","); got != "bob" {
-		t.Fatalf("runners = %q", got)
 	}
 
 	// The remote surface applies the same rule as the local one: a pattern the

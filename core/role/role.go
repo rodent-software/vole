@@ -14,6 +14,12 @@ const (
 	None Role = iota
 	Read
 	Contribute
+	// Runner is the trusted automation role: it may execute this repository's
+	// code and publish the outputs a workflow declares, but it is below Maintain
+	// so it cannot move shared branches, triage, or approve. It implies Read and
+	// Contribute, which is what lets a job clone, write its contributor branch,
+	// and file the metadata a build produces.
+	Runner
 	Maintain
 	Admin
 )
@@ -28,12 +34,14 @@ func Parse(s string) (Role, error) {
 		return Read, nil
 	case "contribute", "contributor", "contrib":
 		return Contribute, nil
+	case "runner":
+		return Runner, nil
 	case "maintain", "maintainer", "write":
 		return Maintain, nil
 	case "admin", "owner":
 		return Admin, nil
 	}
-	return None, fmt.Errorf("unknown role %q (want none, read, contribute, maintain or admin)", s)
+	return None, fmt.Errorf("unknown role %q (want none, read, contribute, runner, maintain or admin)", s)
 }
 
 func (r Role) String() string {
@@ -42,6 +50,8 @@ func (r Role) String() string {
 		return "read"
 	case Contribute:
 		return "contribute"
+	case Runner:
+		return "runner"
 	case Maintain:
 		return "maintain"
 	case Admin:

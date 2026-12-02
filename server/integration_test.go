@@ -445,6 +445,32 @@ func (f *fixture) addWriter(t *testing.T) string {
 	return priv
 }
 
+// addBot creates a bot account with one repository role and returns its private
+// key. The role is a repository entry, not an instance role, so the test exercises
+// the same per-repository grant an operator gives a runner.
+func (f *fixture) addBot(t *testing.T, name string, role access.Role) string {
+	t.Helper()
+	pub, priv := keypair(t, filepath.Join(f.cfg.DataDir, "id_"+name))
+	acct, err := f.srv.Identity.CreateBot(name, access.None, pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role == access.None {
+		delete(a.Entries, acct.Name)
+	} else {
+		a.Entries[acct.Name] = role.String()
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	return priv
+}
+
 // accountName checks that a fixture account is active and returns its name, the
 // identifier ACLs and approvals store.
 func (f *fixture) accountName(name string) string {
@@ -3826,15 +3852,24 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 	}
 }
 
-// TestOnlyAllowedRunnersGreenLightABranch: a green run counts only if the host let
-// the account that reported it. A required check is a claim about a commit, and
-// without this rule any writer could satisfy it by running CI on their own machine.
+// TestOnlyAllowedRunnersGreenLightABranch: a green run counts only if the
+// repository gives the account that reported it the runner role. A required check
+// is a claim about a commit, and without this rule any reader could satisfy it by
+// running CI on their own machine.
 func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	writerKey := f.addWriter(t)
-	wilbur := f.accountName("wilbur")
 	f.publish(f.repo)
+
+	// A build account with read access and no runner role. It can clone a public
+	// repository, but it cannot lease work and its result does not count.
+	ciPub, ciKey := keypair(t, filepath.Join(f.cfg.DataDir, "id_ci"))
+	if _, err := f.srv.Identity.Create("ci", ciPub, "test"); err != nil {
+		t.Fatal(err)
+	}
+	ci := f.accountName("ci")
+
 	if _, errs, err := f.git(workRepo(t, map[string]string{"a.md": "a\n"}),
 		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("initial main: %s", errs)
@@ -3854,149 +3889,53 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 
 	// Not a runner yet: the job is not even leased, because running a job executes
 	// the repository's code. The push stays queued rather than silently green.
-	f.runOnceAs(t, writerKey)
+	f.runOnceAs(t, ciKey)
 	if got := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool { return r.SHA == head }); got.Status != runs.StatusQueued {
 		t.Fatalf("a non-runner was given work: %+v", got)
 	}
 
-	// Allow the account, through the command a host admin would use.
-	out, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", f.cfgFile(t))
+	// Grant the role, through the command a host admin would use.
+	out, errs, err := f.cli("", "acl", "set-role", f.repo, "ci", "runner", "--config", f.cfgFile(t))
 	if err != nil {
-		t.Fatalf("acl runners: %v\n%s", err, errs)
+		t.Fatalf("acl set-role: %v\n%s", err, errs)
 	}
-	if !strings.Contains(out, "wilbur") {
-		t.Fatalf("acl runners did not name the account:\n%s", out)
+	if !strings.Contains(out, "ci") {
+		t.Fatalf("acl set-role did not name the account:\n%s", out)
 	}
-	f.runOnceAs(t, writerKey)
+	f.runOnceAs(t, ciKey)
 	done := f.waitForRun(t, 20*time.Second, func(r *runs.Run) bool {
 		return r.SHA == head && r.Status == runs.StatusSuccess
 	})
 	att, err := f.srv.Runs.Attestation(done.ID)
-	if err != nil || att == nil || att.Signer != wilbur {
-		t.Fatalf("the run is not attributed to wilbur: %+v, %v", att, err)
+	if err != nil || att == nil || att.Signer != ci {
+		t.Fatalf("the run is not attributed to ci: %+v, %v", att, err)
 	}
 
-	// Revoking trust is what the rule is for: the same green result stops counting,
-	// and the refusal says who reported it and what to do about it.
-	a, _ = m.ACL()
-	a.SetRunners(nil)
-	if err := m.SetACL(a, "test"); err != nil {
-		t.Fatal(err)
+	// Revoking the role is what the rule is for: the same green result stops
+	// counting, and the refusal says who reported it and what to do about it.
+	if _, errs, err := f.cli("", "acl", "set-role", f.repo, "ci", "read", "--config", f.cfgFile(t)); err != nil {
+		t.Fatalf("revoke runner role: %v\n%s", err, errs)
 	}
 	f.openAndApprove(t, head, "wilbur")
 	_, errs, err = f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
 	if err == nil {
-		t.Fatal("a result from a revoked runner landed on a protected branch")
+		t.Fatal("a result from an account without the runner role landed on a protected branch")
 	}
-	if !strings.Contains(errs, "is not a runner for this repository") || !strings.Contains(errs, "acl runners") {
+	if !strings.Contains(errs, "is not a runner for this repository") || !strings.Contains(errs, "set-role") || !strings.Contains(errs, "runner") {
 		t.Fatalf("the refusal does not say why:\n%s", errs)
 	}
 	// The page explains the same thing where somebody would look for it.
 	if _, page := f.get("/" + f.repo + "/runs/" + done.ID); !strings.Contains(page, "not a check") ||
-		!strings.Contains(page, "wilbur is not a runner for this repository") {
+		!strings.Contains(page, "ci is not a runner for this repository") {
 		t.Fatalf("the run page does not say the result does not count:\n%s", page)
 	}
 
-	// Allowing it again is enough: nothing else changed, and nothing was lost.
-	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", f.cfgFile(t)); err != nil {
-		t.Fatalf("acl runners: %v\n%s", err, errs)
+	// Granting it again is enough: nothing else changed, and nothing was lost.
+	if _, errs, err := f.cli("", "acl", "set-role", f.repo, "ci", "runner", "--config", f.cfgFile(t)); err != nil {
+		t.Fatalf("regrant runner role: %v\n%s", err, errs)
 	}
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
-		t.Fatalf("an allowed runner's result was refused: %s", errs)
-	}
-}
-
-// TestACLRunnersEditsTheList: add, set, remove and clear are separate verbs,
-// because replacing a list to add a sixth name is how a list gets shortened by mistake.
-func TestACLRunnersEditsTheList(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.addWriter(t)
-	f.publish(f.repo)
-	cfg := f.cfgFile(t)
-	runners := func() []string {
-		t.Helper()
-		a, err := mustRepo(t, f).ACL()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a.Runners
-	}
-
-	if out, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
-		t.Fatalf("add: %v\n%s", err, errs)
-	} else if !strings.Contains(out, "wilbur") {
-		t.Fatalf("add did not report the account:\n%s", out)
-	}
-	if got := runners(); len(got) != 1 || got[0] != f.accountName("wilbur") {
-		t.Fatalf("runners after add wilbur = %#v", got)
-	}
-
-	// Adding again is a no-op rather than a duplicate in the file.
-	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
-		t.Fatalf("second add: %v\n%s", err, errs)
-	}
-	if got := runners(); len(got) != 1 {
-		t.Fatalf("a repeated add duplicated the account: %#v", got)
-	}
-
-	// The owner is an admin, so they already count; naming them is legal but adds
-	// nothing, and an empty list is rendered as what it means rather than as "none".
-	if out, _, err := f.cli("", "acl", "runners", "list", f.repo, "--config", cfg); err != nil {
-		t.Fatalf("show: %v", err)
-	} else if !strings.Contains(out, "wilbur") {
-		t.Fatalf("show did not list the runner:\n%s", out)
-	}
-
-	// set replaces the list: a repo with one runner stays a repo with one.
-	if _, errs, err := f.cli("", "acl", "runners", "set", f.repo, "keenan", "--config", cfg); err != nil {
-		t.Fatalf("replace: %v\n%s", err, errs)
-	}
-	if got := runners(); len(got) != 1 || got[0] != f.ownerID {
-		t.Fatalf("runners after replacement = %#v", got)
-	}
-
-	// Removing somebody who is not on the list is an error, the way `git config
-	// --unset` refuses a key that is not set: a revocation that never happened
-	// should not look like one that did.
-	if _, errs, err := f.cli("", "acl", "runners", "remove", f.repo, "wilbur", "--config", cfg); err == nil {
-		t.Fatalf("removing a non-runner was accepted:\n%s", errs)
-	} else if !strings.Contains(errs, "is not a runner for") {
-		t.Fatalf("the refusal does not say what happened:\n%s", errs)
-	}
-	if got := runners(); len(got) != 1 {
-		t.Fatalf("a refused removal changed the list: %#v", got)
-	}
-
-	// Removal is a subcommand, not a whole-list replacement.
-	if _, errs, err := f.cli("", "acl", "runners", "remove", f.repo, "keenan", "--config", cfg); err != nil {
-		t.Fatalf("remove: %v\n%s", err, errs)
-	}
-	if got := runners(); len(got) != 0 {
-		t.Fatalf("runners after remove = %#v", got)
-	}
-
-	// And clear returns to admins-only, which is where a new repository starts.
-	if _, errs, err := f.cli("", "acl", "runners", "add", f.repo, "wilbur", "--config", cfg); err != nil {
-		t.Fatalf("re-add: %v\n%s", err, errs)
-	}
-	if _, errs, err := f.cli("", "acl", "runners", "clear", f.repo, "--config", cfg); err != nil {
-		t.Fatalf("clear: %v\n%s", err, errs)
-	}
-	if got := runners(); len(got) != 0 {
-		t.Fatalf("runners after clear = %#v", got)
-	}
-	// Modes are subcommands now; the old flag form is gone rather than accepted
-	// silently with different semantics.
-	if _, errs, err := f.cli("", "acl", "runners", "--add", f.repo, "wilbur", "--config", cfg); err == nil {
-		t.Fatalf("the old --add form was accepted:\n%s", errs)
-	}
-
-	// An unknown account is refused rather than written as a typo that silently
-	// permits nobody.
-	_, errs, err := f.cli("", "acl", "runners", "add", f.repo, "nobody", "--config", cfg)
-	if err == nil {
-		t.Fatalf("an unknown account was accepted:\n%s", errs)
+		t.Fatalf("a run from the runner role was refused: %s", errs)
 	}
 }
 

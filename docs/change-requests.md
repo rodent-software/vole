@@ -176,7 +176,8 @@ vole admin acl checks enable demo
 ```
 
 Admins can push protected branches directly; Vole records merges through review
-in `data/audit.log`. Required checks count only results from trusted runners. See
+in `data/audit.log`. Required checks count only results from accounts with the
+`runner` role; maintainers and admins count implicitly. See
 [Who can run jobs and report results](runner.md#who-can-run-jobs-and-report-results).
 
 ## Next

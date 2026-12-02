@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
 )
 
@@ -205,6 +206,39 @@ func TestWorkflowRefusesAStaleSiteDeploy(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("site after the fresh deploy = %d %q", code, body)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// A runner publishes the site with the documented role, not by being a
+// maintainer. This is the end-to-end form of #282: the bot may clone, lease, and
+// publish the site, and nothing else.
+func TestWorkflowDeploysTheSiteAsTheRunnerRole(t *testing.T) {
+	t.Parallel()
+	f := pagesCIFixture(t)
+	f.publish(f.repo)
+	key := f.addBot(t, "ci-runner", access.Runner)
+
+	work := workRepo(t, siteWorkflow("<h1>built by the runner role</h1>"))
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	f.runOnceAs(t, key)
+	done := f.terminalRun(t)
+	if done.Status != runs.StatusSuccess {
+		t.Fatalf("run status = %s (exit %d), want success", done.Status, done.ExitCode)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		code, body, _ := f.siteGet(f.repo+"."+pagesDomain, "/")
+		if code == 200 && strings.Contains(body, "built by the runner role") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("site after the deploy = %d %q", code, body)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

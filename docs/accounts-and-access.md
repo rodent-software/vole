@@ -102,9 +102,15 @@ vole admin acl set-role demo carol none
 ```
 
 `none` removes the explicit repository entry. It does not lower an instance-wide
-role. The accepted role names are `none`, `read`, `contribute`, `maintain`, and
-`admin`; `contributor` and `contrib` alias `contribute`, while `write` is the
-historical alias for `maintain`.
+role. The accepted role names are `none`, `read`, `contribute`, `runner`,
+`maintain`, and `admin`; `contributor` and `contrib` alias `contribute`, while
+`write` is the historical alias for `maintain`.
+
+`runner` sits between `contribute` and `maintain`. It is the CI identity: it may
+lease and run jobs, report checks that count, and publish the repository's site
+and declared artifacts. It implies read and contribute, so it can clone and use
+its own contributor branch, but it cannot push a shared branch, triage, or
+approve. Maintainers and admins are runners implicitly.
 
 Set an instance-wide role on the account instead:
 
@@ -115,7 +121,7 @@ vole admin account role bob none
 
 Repository admins can use **Settings → General** for repository fields and
 visibility. Instance admins use **Settings → Access** for role entries, branch
-protection, required issues, and trusted runners. Maintainers use **Settings →
+protection, required issues, and runner roles. Maintainers use **Settings →
 Secrets** for repository secret names and versions; values are never displayed
 there.
 
@@ -185,8 +191,9 @@ vole admin account create coding-agent \
 
 A bot cannot sign in to the browser or become an instance admin. Its repository
 role otherwise works like a person's: a `contribute` bot uses contributor
-branches and waits for CI approval, while a `maintain` bot can push shared
-branches and receive declared secrets.
+branches and waits for CI approval, a `runner` bot runs this repository's jobs and
+publishes their declared outputs without gaining shared-branch write, and a
+`maintain` bot can push shared branches and receive declared secrets.
 
 A workflow with `acts-as: coding-agent` receives a credential created for that
 run instead of using the bot's long-lived key. A runner process uses its bot's

@@ -14,6 +14,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/metadata"
 )
 
@@ -78,6 +79,22 @@ func (s *scopedFixture) metadataTip() string {
 	return tip
 }
 
+// addAccount puts a name in the roster. The hook asks the roster whether an
+// account is active before trusting its runner role, so a test that wants a
+// runner to count has to create the account, not only the ACL entry.
+func (s *scopedFixture) addAccount(name string) {
+	s.t.Helper()
+	ident, err := identity.Open(s.instanceDB)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer ident.Close()
+	ident.AuditPath = filepath.Join(filepath.Dir(s.instanceDB), "audit.log")
+	if _, err := ident.CreateBot(name, access.None, "", "test"); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // push runs pre-receive as the job, with the credential fingerprint the server would
 // have supplied. It pushes everything since before the writer ran.
 func (s *scopedFixture) push(after func()) (int, string) {
@@ -100,6 +117,45 @@ func (s *scopedFixture) pushAs(actor, keyID string, after func()) (int, string) 
 		MaxBlobBytes: 1 << 20,
 	}, before, metadata.Ref)
 	return code, out
+}
+
+// A runner attaches the artifacts its job built. The pointer lives on the issues
+// branch under releases/, which the contributor rules otherwise refuse.
+func TestARunnerMayAttachReleaseArtifacts(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	s.addAccount("release-runner")
+	s.setACL(func(a *access.ACL) { a.Entries["release-runner"] = "runner" })
+	code, out := s.pushAs("release-runner", "", func() {
+		if err := metadata.WriteReleasePointers(s.m.Git(), metadata.Ref, "v1",
+			[]metadata.Artifact{{Name: "tool", OID: strings.Repeat("a", 64), Size: 10}},
+			"attach", "release-runner"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a runner could not attach a release artifact: %s", out)
+	}
+}
+
+// The same path is not a contributor's to write: the role is the grant, not the
+// ability to reach the metadata branch.
+func TestAContributorCannotAttachReleaseArtifacts(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	code, out := s.pushAs("contributor", "", func() {
+		if err := metadata.WriteReleasePointers(s.m.Git(), metadata.Ref, "v1",
+			[]metadata.Artifact{{Name: "tool", OID: strings.Repeat("a", 64), Size: 10}},
+			"attach", "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor attached a release artifact")
+	}
+	if !strings.Contains(out, "may not attach release artifacts") {
+		t.Fatalf("the refusal does not name the rule: %s", out)
+	}
 }
 
 func TestAJobMayAddItsOwnComment(t *testing.T) {

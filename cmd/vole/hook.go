@@ -60,6 +60,7 @@ func cmdHook(args []string) error {
 		RepoDir:            dir,
 		Actor:              os.Getenv("VOLE_ACTOR"),
 		KeyID:              os.Getenv("VOLE_KEY_ID"),
+		PagesRef:           os.Getenv("VOLE_PAGES_REF"),
 		MaxBlobBytes:       maxBlob,
 		MaxRefs:            int(envInt("VOLE_MAX_REFS")),
 		MaxMetadataEntries: int(envInt("VOLE_MAX_METADATA_ENTRIES")),

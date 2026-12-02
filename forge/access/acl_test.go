@@ -7,8 +7,9 @@ import (
 
 func TestRoleOrdering(t *testing.T) {
 	t.Parallel()
-	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Contribute) || !Contribute.AtLeast(Read) ||
-		Read.AtLeast(Contribute) || Contribute.AtLeast(Maintain) || Maintain != Write {
+	if !Admin.AtLeast(Maintain) || !Maintain.AtLeast(Runner) || !Runner.AtLeast(Contribute) ||
+		!Contribute.AtLeast(Read) || Read.AtLeast(Contribute) || Contribute.AtLeast(Runner) ||
+		Runner.AtLeast(Maintain) || Maintain != Write {
 		t.Fatal("role ordering is wrong")
 	}
 	for _, c := range []struct {
@@ -22,6 +23,7 @@ func TestRoleOrdering(t *testing.T) {
 		{"contributor", Contribute, true},
 		{"contribute", Contribute, true},
 		{"contrib", Contribute, true},
+		{"runner", Runner, true},
 		{"maintain", Maintain, true},
 		{"maintainer", Maintain, true},
 		{"write", Maintain, true},
@@ -71,6 +73,7 @@ func TestRoleFor(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "none", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
+		"runner": "runner",
 	}}
 	cases := []struct {
 		user string
@@ -113,6 +116,7 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	t.Parallel()
 	roles := map[string]Role{
 		"contributor": Contribute,
+		"runner":      Runner,
 		"maintainer":  Maintain,
 		"admin":       Admin,
 	}
@@ -130,6 +134,9 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	if got := private.RoleFor("reader"); got != Read {
 		t.Fatalf("explicit repo read = %v, want read", got)
 	}
+	if got := private.RoleFor("runner"); got != None {
+		t.Fatalf("instance runner got %v on a private repo, want none", got)
+	}
 	if got := private.RoleFor("admin"); got != Admin {
 		t.Fatalf("instance admin got %v on a private repo, want admin", got)
 	}
@@ -138,8 +145,14 @@ func TestInstanceRolesApplyToPublicReposOnly(t *testing.T) {
 	if got := public.RoleFor("contributor"); got != Contribute {
 		t.Fatalf("instance contributor on a public repo = %v", got)
 	}
+	if got := public.RoleFor("runner"); got != Runner {
+		t.Fatalf("instance runner on a public repo = %v", got)
+	}
 	if got := public.RoleFor("maintainer"); got != Maintain {
 		t.Fatalf("instance maintainer on a public repo = %v", got)
+	}
+	if !public.CanReport("maintainer") {
+		t.Fatal("a maintainer is not a trusted runner on a public repo")
 	}
 	if got := public.RoleFor("stranger"); got != Read {
 		t.Fatalf("repository default on a public repo = %v", got)
@@ -158,6 +171,7 @@ func TestCapabilitiesFollowTheRole(t *testing.T) {
 	t.Parallel()
 	a := &ACL{Default: "read", Entries: map[string]string{
 		"owner": "admin", "dev": "write", "guest": "read", "contributor": "contribute",
+		"runner": "runner",
 	}}
 	for _, c := range []struct {
 		user                           string
@@ -166,6 +180,7 @@ func TestCapabilitiesFollowTheRole(t *testing.T) {
 		{"owner", true, true, true, true},
 		{"dev", true, true, true, true},
 		{"contributor", true, true, false, false},
+		{"runner", true, true, false, false},
 		{"guest", false, false, false, false},
 		{"stranger", false, false, false, false},
 	} {
