@@ -39,7 +39,7 @@ and role, branch naming, how to name work, and what landing refuses. They
 are the forge's rules rather than one repository's, so they live in the
 binary that enforces them instead of being copied into AGENTS.md.
 
-See [Change requests](change-requests.md), [Terminology and conventions](conventions.md).
+See [Change requests](change-requests.md).
 
 ## Instance
 
@@ -58,7 +58,7 @@ request instead.
 | `--log <level>` | — | log level: debug, or the default info |
 | `--log-file <path>` | — | append the log to this file instead of stderr, which a service needs |
 
-See [Configuration](configuration.md), [Deploying](deploy/index.md).
+See [Configuration](configuration.md), [Deploy on Linux](deploy/linux.md).
 
 ## Server management
 
@@ -100,7 +100,7 @@ It is local-only: it is not available over --remote.
 | `-d, --dir <path>` | — | create the instance here: <path>/vole.toml and the data beside it |
 | `--config <path>` | — | prepare the instance an existing config names |
 
-See [Quickstart](quickstart.md), [Packages](packaging.md).
+See [Quickstart](quickstart.md), [Install](install.md).
 
 ### admin account
 
@@ -231,7 +231,7 @@ Local-only: it is not available over --remote.
 | `-n, --dry-run` | — | report what would be removed, and remove nothing |
 | `-g, --grace <duration>` | — | keep objects younger than this (default 1h) |
 
-See [Operations](operations.md).
+See [LFS and file locking](lfs.md#clean-up-unused-objects).
 
 ### admin index
 
@@ -276,7 +276,7 @@ because a backup that holds both is a backup of plaintext.
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 
-See [Operations § Back up an instance](operations.md#back-up-an-instance).
+See [Backup and restore § Back up an instance](backup-and-restore.md#back-up-an-instance).
 
 ### service
 
@@ -315,7 +315,7 @@ not in the directory it was installed from.
 | `--account <account>` | install | the account the service runs as (default NT SERVICE\Vole) |
 | `--log-file <path>` | install | where the service appends its log (default <data_dir>/logs/serve.log) |
 
-See [Deploy on Windows](deploy/windows.md), [Packages and upgrades](packaging.md).
+See [Deploy on Windows](deploy/windows.md), [Install on Windows](install.md#install-on-windows).
 
 ### whoami
 
@@ -502,7 +502,7 @@ same values appear on the repository's Settings tab, which is write-only.
 | `--remote <name\|url>` | all | the remote naming the instance (default origin) |
 | `-F, --from-file <path\|->` | set | read the value from a file; - reads standard input |
 
-See [Workflows § Secrets](workflows.md#secrets).
+See [Workflows § Repository secrets](workflows.md#repository-secrets).
 
 ## Pages
 
@@ -603,7 +603,7 @@ the job.
 | `--known-hosts <path>` | — | a known_hosts file to verify the instance against |
 | `--insecure-host-key` | — | accept any host key; for tests and throwaway instances only |
 
-See [CI runners](deploy/runner.md), [Runners](runner.md).
+See [CI runners](deploy/linux.md#set-up-a-runner-on-linux), [Runners](runner.md).
 
 ### run
 
@@ -691,7 +691,7 @@ mounts it and empties it after every job.
 | `--cache-size <size>` | run | cap for the reused job cache (default 5G) |
 | `--no-cache` | run | run with an empty cache |
 
-See [Workflows](workflows.md), [Workflow reference](reference/workflow-reference.md).
+See [Workflows](workflows.md), [Workflow reference](workflows.md#workflow-reference).
 
 ## Internal
 

@@ -45,11 +45,13 @@
   --topbar-h: 46px;
   --sidebar-w: 16rem;
   --toc-w: 14rem;
-  --content-max: 48rem;
-  --layout-gap: 40px;
+  /* The article is the flexible column: it takes the space the side columns
+     leave, up to this cap. */
+  --content-max: 56rem;
+  --layout-gap: 32px;
   /* The docs grid, not the whole page, is the measure the header and footer
-     follow. Keeping the three columns plus their gutters in one token is what
-     makes the brand line up with the sidebar at every width. */
+     follow. Keeping the columns plus their gutters in one token is what makes
+     the brand line up with the sidebar at every width. */
   --layout-max: calc(
     var(--sidebar-w) + var(--content-max) + var(--toc-w) +
     2 * var(--layout-gap) + 2 * var(--page-gutter)
@@ -57,7 +59,7 @@
   --font: "Lexend", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --fs: 15.4px;
-  --lh: 1.55;
+  --lh: 1.62;
 
   /* The head mark is drawn in the text colour, as on the forge's dark theme. */
   --mark-fill: currentColor;
@@ -122,19 +124,12 @@
 ::-webkit-scrollbar-track { background: transparent; }
 
 html {
-  /* The shell owns the viewport: the bar, the pages' side columns, and the
-     article pane scroll on their own. A fragment jump widens the article pane,
-     so its scroll-padding keeps the heading clear of the bar. */
-  height: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--topbar-h) + 24px);
 }
 
 body {
   margin: 0;
-  /* Reserve the fixed bar's height, then never let the document scroll: the
-     shell below is exactly one viewport tall. */
-  padding-top: var(--topbar-h);
-  height: 100dvh;
-  overflow: hidden;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font);
@@ -154,8 +149,8 @@ h1, h2, h3, h4, h5, h6 {
   line-height: 1.35;
 }
 
-p { margin: 0 0 10px; }
-ul, ol { margin: 0 0 10px; padding-left: 22px; }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
 li > p { margin: 0; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
 img { max-width: 100%; }
@@ -195,12 +190,8 @@ kbd {
 /* ---------- top bar ---------- */
 
 .topbar {
-  /* Fixed rather than sticky: the bar never moves, whatever the page does
-     inside it, and it does not depend on no ancestor scrolling. */
-  position: fixed;
+  position: sticky;
   top: 0;
-  left: 0;
-  right: 0;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -208,12 +199,9 @@ kbd {
   height: var(--topbar-h);
   padding-block: 0;
   padding-inline: max(var(--page-gutter), calc((100% - var(--layout-max)) / 2 + var(--page-gutter)));
-  /* Opaque, and no backdrop-filter. A translucent fixed bar lets the page show
-     through as it scrolls underneath, and Firefox composites blurred backdrops
-     on fixed elements badly enough that the bar reads as moving. The bar keeps
-     its place, and the page stops leaking into it. */
-  background: var(--bg-panel);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
 }
 
 .brand {
@@ -352,25 +340,23 @@ kbd {
 
 .layout {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, var(--content-max)) var(--toc-w);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--toc-w);
   justify-content: center;
-  /* Full height, and every column scrolls itself. The bar and the columns keep
-     their place because nobody ever scrolls the document. */
-  align-items: stretch;
+  align-items: start;
   gap: var(--layout-gap);
   width: min(100%, var(--layout-max));
-  height: calc(100dvh - var(--topbar-h));
   margin: 0 auto;
-  padding: 0 var(--page-gutter);
-  overflow: hidden;
+  padding: 28px var(--page-gutter) 80px;
 }
 
 /* ---------- sidebar ---------- */
 
 .sidebar {
+  position: sticky;
+  top: calc(var(--topbar-h) + 24px);
+  max-height: calc(100vh - var(--topbar-h) - 48px);
   overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 28px 4px 40px 0;
+  padding-right: 4px;
 }
 
 .nav-list { list-style: none; margin: 0; padding: 0; }
@@ -411,28 +397,116 @@ kbd {
 .content {
   min-width: 0;
   max-width: var(--content-max);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-block: 28px 0;
-  scroll-padding-top: 24px;
-  scroll-behavior: smooth;
 }
 
 .content > :first-child { margin-top: 0; }
 .content > :last-child { margin-bottom: 0; }
 
-.content h1 { margin: 0 0 14px; font-size: calc(22px * 1); }
-.content h2 { margin: 32px 0 10px; font-size: calc(17.6px * 1); }
-.content h3 { margin: 24px 0 8px; font-size: calc(15.4px * 1); }
-.content h4 { margin: 20px 0 8px; font-size: calc(14.3px * 1); }
+.content h1 { margin: 0 0 16px; font-size: calc(23.1px * 1); }
+.content h2 { margin: 42px 0 12px; font-size: calc(17.6px * 1); }
+.content h3 { margin: 30px 0 9px; font-size: calc(15.4px * 1); }
+.content h4 { margin: 24px 0 8px; font-size: calc(14.3px * 1); }
 .content h5,
 .content h6 { margin: 18px 0 6px; color: var(--fg-muted); font-size: calc(13.75px * 1); }
 
-.content p { margin: 10px 0; }
+.content p { margin: 14px 0; }
 .content ul,
-.content ol { margin: 10px 0; padding-left: 24px; }
-.content li { margin: 3px 0; }
+.content ol { margin: 14px 0; padding-left: 24px; }
+.content li { margin: 4px 0; }
 .content li::marker { color: var(--fg-faint); }
+
+/* Start-here cards on the overview. They are links, not navigation: the three
+   jobs a reader can arrive with. */
+.start-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 28px;
+}
+.start-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 15px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  color: var(--fg);
+}
+.start-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--bg-raised);
+  text-decoration: none;
+}
+.start-card-title {
+  color: var(--accent);
+  font-size: calc(14.3px * 1);
+  font-weight: 600;
+}
+.start-card-text {
+  color: var(--fg-muted);
+  font-size: calc(13.2px * 1);
+  line-height: 1.5;
+}
+
+/* Callouts. Core Markdown's admonition extension emits .admonition.<type>.
+   Use them for a caveat at the point of decision, not for ordinary prose. */
+.admonition {
+  margin: 18px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--running);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.admonition-title {
+  margin: 0 0 6px;
+  color: var(--running);
+  font-size: calc(13.75px * 1);
+  font-weight: 600;
+}
+.admonition > :last-child { margin-bottom: 0; }
+.admonition.tip { border-left-color: var(--good); }
+.admonition.tip .admonition-title { color: var(--good); }
+.admonition.warning {
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 7%, var(--bg-panel));
+}
+.admonition.warning .admonition-title { color: var(--warn); }
+.admonition.danger {
+  border-left-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 7%, var(--bg-panel));
+}
+.admonition.danger .admonition-title { color: var(--bad); }
+
+/* Diagrams are Mermaid source, rendered in the browser on pages that opt in
+   with `mermaid: true`. Static images use the same figure frame. */
+.doc-figure { margin: 22px 0; }
+.doc-figure .mermaid {
+  margin: 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.doc-figure .mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.doc-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+}
+.doc-figure figcaption {
+  margin-top: 8px;
+  color: var(--fg-faint);
+  font-size: calc(12.65px * 1);
+  line-height: 1.5;
+}
 
 .content blockquote {
   margin: 14px 0;
@@ -467,7 +541,7 @@ h6:hover .headerlink,
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
-  margin: 16px 0;
+  margin: 20px 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   border-collapse: collapse;
@@ -593,10 +667,9 @@ h6:hover .headerlink,
 .pager-next .pager-title { color: var(--accent); }
 
 .site-footer {
-  /* Inside the article pane now, so it scrolls with the text instead of
-     sitting in a band of its own below the shell. */
-  margin: 56px 0 0;
-  padding: 18px 0 48px;
+  width: min(100%, var(--layout-max));
+  margin: 0 auto;
+  padding: 18px var(--page-gutter) 40px;
   border-top: 1px solid var(--border);
   color: var(--fg-faint);
   font-size: calc(12.65px * 1);
@@ -609,9 +682,10 @@ h6:hover .headerlink,
 /* ---------- on this page ---------- */
 
 .toc {
+  position: sticky;
+  top: calc(var(--topbar-h) + 24px);
+  max-height: calc(100vh - var(--topbar-h) - 48px);
   overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-block: 28px 40px;
   font-size: calc(12.65px * 1);
 }
 .toc-title {
@@ -752,9 +826,11 @@ h6:hover .headerlink,
 
 /* ---------- responsive ---------- */
 
-@media (max-width: 1180px) {
+/* Below the width where three columns plus a readable article fit, give the
+   article the TOC's space rather than squeezing it. */
+@media (max-width: 1360px) {
   .layout {
-    grid-template-columns: var(--sidebar-w) minmax(0, var(--content-max));
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
     justify-content: start;
   }
   .toc { display: none; }
@@ -762,16 +838,13 @@ h6:hover .headerlink,
 
 @media (max-width: 900px) {
   .nav-toggle { display: inline-flex; }
+  .start-grid { grid-template-columns: 1fr; }
 
   .layout {
     display: block;
-    padding-top: 0;
+    padding-top: 20px;
   }
-  .content {
-    height: 100%;
-    max-width: var(--content-max);
-    padding-block: 20px 0;
-  }
+  .content { max-width: var(--content-max); }
 
   .sidebar {
     position: fixed;
@@ -780,6 +853,7 @@ h6:hover .headerlink,
     left: 0;
     z-index: 30;
     width: min(20rem, 85vw);
+    max-height: none;
     padding: 16px 14px 32px;
     background: var(--bg-panel);
     border-right: 1px solid var(--border);
@@ -810,38 +884,14 @@ h6:hover .headerlink,
   .topbar-link .icon { display: none; }
   .topbar-link { padding-inline: 2px; }
   .layout { padding-inline: 16px; }
+  .site-footer { padding-inline: 16px; }
   .content h1 { font-size: calc(20.9px * 1); }
   .pager { grid-template-columns: 1fr; }
   .palette-foot { display: none; }
 }
 
-/* The shell assumes a viewport. On paper there is none: undo the panes so a
-   long article prints whole instead of clipping to the visible scroll window. */
-@media print {
-  html, body { height: auto; }
-  body { padding-top: 0; overflow: visible; }
-  .topbar,
-  .sidebar,
-  .toc,
-  .pager,
-  .nav-scrim { display: none; }
-  .layout {
-    display: block;
-    height: auto;
-    padding: 0;
-    overflow: visible;
-  }
-  .content {
-    height: auto;
-    max-width: none;
-    padding: 0;
-    overflow: visible;
-    scroll-behavior: auto;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .content { scroll-behavior: auto; }
+  html { scroll-behavior: auto; }
   *,
   *::before,
   *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

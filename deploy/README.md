@@ -1,7 +1,8 @@
 # Deployment files
 
-The files here put a Vole instance on a fresh machine. The guides are in
-[docs/deploy](../docs/deploy/index.md); this page is what is in the box.
+The files here put a Vole instance on a fresh machine. The platform guides
+start with [Deploy on Linux](../docs/deploy/linux.md); this page is what is in
+the box.
 
 | Path | What it is |
 |---|---|
@@ -29,7 +30,7 @@ Three things are deliberate:
   version you named.
 - **Nothing here runs twice.** First boot happens once; changing the instance
   afterwards is editing `/etc/vole/vole.toml` and restarting, and upgrading is a
-  package install. See [Packages](../docs/packaging.md).
+  package install. See [Deploy on Linux](../docs/deploy/linux.md#what-the-package-installs).
 
 
 The runner's unit and its configuration example ship in the package, not here:

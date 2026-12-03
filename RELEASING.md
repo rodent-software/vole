@@ -232,7 +232,7 @@ It runs the build in the release image and uploads nothing. With
 and says so. That is the manual smoke test for package, repository, signature,
 and unit errors before a tag is pushed.
 
-See [Packages and upgrades](docs/packaging.md) for the paths and systemd units
+See [Deploy on Linux](docs/deploy/linux.md#what-the-package-installs) for the paths and systemd units
 the packages install, and [Install](docs/install.md#add-the-repository-by-hand)
 for the client commands.
 

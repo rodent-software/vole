@@ -1,12 +1,30 @@
 # Quickstart
 
-Create a local Vole instance, push a first commit, and open an issue. You need an
-installed `vole`, Git configured with your author name and email, and an SSH
-public key. Start in an empty workspace and follow the steps in order.
+Create a local Vole instance, push a commit, and open an issue. By the end, you
+will have a running forge and a clone that contains both source and issue
+history.
 
-## 1. Create an instance
+## Before you start
 
-An instance is a configuration file and a data directory:
+You need:
+
+- [Vole installed](install.md), with `vole version` printing a version;
+- Git configured with your author name and email;
+- an SSH key for Git access.
+
+If you do not have an SSH key, create one and accept the default file location:
+
+```sh
+ssh-keygen -t ed25519
+```
+
+Start in an empty workspace. You will create a `forge/` directory for the server
+and a `demo/` clone beside it. The examples use the account name `you`; replace
+that name and the SSH key path if yours differs.
+
+## 1. Create the instance
+
+Create the instance and change into its directory:
 
 ```sh
 mkdir forge
@@ -14,12 +32,14 @@ cd forge
 vole admin init --dir .
 ```
 
-Vole writes `vole.toml` and `data/`. The configuration uses absolute paths, so
-you can return to this directory and start the server later.
+Vole writes `vole.toml` and `data/`, then prints:
 
-Commands find `./vole.toml` automatically. If you initialize the instance
-somewhere else, pass `--config <path>` or set `VOLE_CONFIG`; see
-[Which config Vole reads](configuration.md#which-config-vole-reads).
+```text
+initialised in <workspace>/forge
+```
+
+An instance is just this configuration and data directory. Stay in `forge/` for
+the next three steps so Vole finds `./vole.toml` automatically.
 
 ## 2. Create your account
 
@@ -29,83 +49,76 @@ Register the SSH key you will use for Git:
 vole admin account create you --key ~/.ssh/id_ed25519.pub
 ```
 
-Replace `you` with an account name and the key path if yours differs. The output
-names the account and key fingerprint:
+The output confirms the account and key:
 
 ```text
 you
 key SHA256:<fingerprint>
 ```
 
-To create a browser-only account instead, omit `--key`. Vole then prints a
-one-time passkey enrollment token, or an enrollment link when `public_url` is
-configured. You do not need that account for this quickstart.
-
 ## 3. Create a repository
+
+Create `demo` and grant your account repository-admin access:
 
 ```sh
 vole admin repo create demo
-```
-
-The repository starts private. Grant your account access before cloning; `admin`
-lets you push to `main` and manage the repository:
-
-```sh
 vole admin acl set-role demo you admin
 ```
 
-To also allow anonymous reads, publish it:
+New repositories are private. Repository admin access lets you push `main`,
+manage access, and administer this repository without making you an instance
+administrator.
 
-```sh
-vole admin acl set-default-role demo read
-```
-
-Skip the publish step if you want `demo` to remain private. Creating it with
-`--visibility public` makes it readable by anyone from the start; push access is
-still a role.
+!!! tip "Optional: allow anonymous reads"
+    Run `vole admin acl set-default-role demo read` if you want to browse `demo`
+    without signing in. This quickstart listens only on loopback, so other
+    machines still cannot connect. Skip this command to keep `demo` private.
 
 ## 4. Start the server
 
-From the instance directory, run:
+In the same `forge/` directory, run:
 
 ```sh
 vole serve
 ```
 
-Leave this process running and open a second terminal. The default listeners
-are:
+Leave this process running. Vole now listens on:
 
 - `127.0.0.1:2222` for authenticated Git over SSH;
 - `127.0.0.1:8080` for the web interface and read-only Git over HTTP.
 
-Both listeners use loopback, so other machines cannot connect to this local
-instance.
+These loopback addresses make the instance available only on this machine. If
+you allowed anonymous reads, open <http://127.0.0.1:8080/demo> after pushing the
+first commit to see the repository in your browser.
 
-Port 2222 is deliberate here. A deployed instance can put the system sshd in front
-so no clone URL carries a port ([Put sshd in front of
-Vole](deploy/index.md#put-sshd-in-front-of-vole)), but that is a change to the
-host's sshd, and a development instance should not need one.
+Browser sign-in needs an HTTPS `public_url` and a passkey, so this local
+configuration keeps it disabled. Use the CLI for this quickstart;
+[Deploy on Linux](deploy/linux.md) covers browser sign-in for a deployed forge.
 
 ## 5. Clone and push
 
-From a workspace in the second terminal:
+Open a second terminal in the original workspace, beside `forge/`. Clone the
+empty repository and enter it:
 
 ```sh
 git clone ssh://git@127.0.0.1:2222/demo.git
 cd demo
 ```
 
-The repository is empty. Create a commit on `main` and push it:
+If SSH asks whether to trust the local host key, answer `yes`. Git also warns
+that the repository is empty; that is expected.
+
+Create the first commit on `main` and push it:
 
 ```sh
+git branch -M main
 printf '# demo\n' > README.md
 git add README.md
 git commit -m "Start the repository"
-git branch -M main
 git push -u origin main
 ```
 
-Confirm which account and role your SSH key has on this repository:
+Confirm which account and repository role your SSH key has:
 
 ```sh
 vole whoami
@@ -119,7 +132,7 @@ admin
 
 ## 6. Open an issue
 
-Run this from the clone:
+Run the Vole CLI from the clone:
 
 ```sh
 vole issue new --title "Write the introduction" \
@@ -127,36 +140,51 @@ vole issue new --title "Write the introduction" \
 vole issue list --format '%(number) %(state) %(author) %(title)'
 ```
 
+The issue list shows your first issue:
+
 ```text
 #1 open you Write the introduction
 ```
 
 The CLI writes the issue to the repository's `vole` branch and pushes it over
-SSH. Inspect both source and issue history with:
+SSH. List the remote branches to see the two histories:
 
 ```sh
-git log --all --oneline -3
+git branch -r
 ```
 
-A clone therefore contains the issue as well as the code. [Issues](issues.md)
-explains identifiers, comments, and triage.
+```text
+  origin/main
+  origin/vole
+```
 
-## Enable browser sign-in
+`origin/main` contains the README commit. `origin/vole` contains the issue. Both
+are part of the same clone.
 
-This local server allows anonymous reads, but browser sign-in is disabled.
-Passkeys require an HTTPS `public_url`, so the startup log reports `browser login
-disabled` for this configuration.
+## 7. Stop the server and read the issue offline
 
-To use browser writes, deploy Vole behind HTTPS and enroll a passkey:
+Return to the server terminal and press `Ctrl+C`. Then, from the `demo/` clone,
+read the issue without the server:
 
-1. [Deploy a server](deploy/index.md) or
-   [enable automatic HTTPS](configuration.md#automatic-https-with-acme).
-2. [Create an enrollment link](accounts-and-access.md#browser-sign-in).
-3. Open that link and register the passkey.
+```sh
+vole issue show 1
+```
+
+This works because the clone carries Vole's collaboration history as well as the
+source. Writes still need the server and your SSH identity.
+
+Your instance remains in `forge/`. To start it again later, run this from the
+`demo/` directory:
+
+```sh
+cd ../forge
+vole serve
+```
 
 ## Next
 
+- [Issues](issues.md) — discuss, assign, label, and close work.
 - [Change requests](change-requests.md) — propose and review the next commit.
 - [Workflows](workflows.md) — test every push in a container.
-- [Operations](operations.md#back-up-an-instance) — back up an instance before
-  relying on it.
+- [Deploy on Linux](deploy/linux.md) — run a shared forge with HTTPS and browser
+  sign-in.

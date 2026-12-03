@@ -437,7 +437,7 @@ func (s *Server) sshListener() (net.Listener, error) {
 			// moment it matters rather than at the first clone.
 			s.Log.Warn("created the front-door socket directory; the sshd account needs access to it",
 				"dir", filepath.Dir(s.Cfg.SSHSocket),
-				"hint", "give the directory the group both accounts share, or see docs/deploy/index.md")
+				"hint", "give the directory the group both accounts share, or see docs/deploy/linux.md#put-sshd-in-front-of-vole")
 		}
 		return listenFrontDoor(s.Cfg.SSHSocket)
 	default:

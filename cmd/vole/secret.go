@@ -42,7 +42,7 @@ var secretGroup = &group{
 		"A value is limited to 128 KiB, the most one environment variable can carry. The\n" +
 			"same values appear on the repository's Settings tab, which is write-only.",
 	},
-	See: []seeAlso{{"Workflows § Secrets", "workflows.md#secrets"}},
+	See: []seeAlso{{"Workflows § Repository secrets", "workflows.md#repository-secrets"}},
 }
 
 func cmdSecret(args []string) error {

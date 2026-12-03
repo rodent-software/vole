@@ -12,7 +12,7 @@ StartLimitIntervalSec=0
 Type=simple
 
 # A dedicated unprivileged account with a home directory and a subuid and subgid
-# range, so the container runtime is rootless. docs/deploy/runner.md has the two
+# range, so the container runtime is rootless. docs/deploy/linux.md#set-up-a-runner-on-linux has the two
 # commands that set it up. The instance's own account is not this one: a job that
 # escapes its container should not find the forge's data on the same machine.
 User=ci-runner

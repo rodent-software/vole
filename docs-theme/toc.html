@@ -12,6 +12,6 @@
 {% if page and page.toc %}
 <p class="toc-title">On this page</p>
 <ul class="toc-list toc-root">
-  {% for item in page.toc %}{{ toc_item(item) }}{% endfor %}
+  {% for item in page.toc %}{% if item.title not in ('Next', 'Related') %}{{ toc_item(item) }}{% endif %}{% endfor %}
 </ul>
 {% endif %}

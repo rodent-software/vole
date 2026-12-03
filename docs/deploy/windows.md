@@ -1,13 +1,12 @@
-# Deploy Vole on Windows
+# Deploy on Windows
 
-Windows support covers the forge server and the CLI client, not the CI runner.
-The release publishes an MSI and an `install.ps1` that downloads it. The MSI is
-not Authenticode-signed yet, so Windows shows an unknown-publisher prompt: check
-the download against the release's GPG-signed `SHA256SUMS` instead of trusting
-the prompt. Authenticode and winget are tracked in
-[#408](https://rodent.software/vole/n/408).
+!!! warning "The MSI is not Authenticode-signed"
+    Windows shows an unknown-publisher prompt. Check the download against the
+    release's GPG-signed `SHA256SUMS` instead of trusting the prompt.
+    Authenticode and winget are tracked in
+    [#408](https://rodent.software/vole/n/408).
 
-## What you need
+## Requirements
 
 - Windows Server 2019 or later, or Windows 10/11, `amd64`.
 - **Git for Windows** with `git.exe` on the machine `PATH`. The server shells out
@@ -110,22 +109,42 @@ foreach ($p in 80, 443, 2222) {
 }
 ```
 
-Open 22 instead of 2222 only if you later put the system `sshd` in front of Vole.
-Close 80 once ACME has issued the certificate if you terminate HTTPS only on 443.
+Keep port 80 open for HTTP-01 certificate renewal. Vole's built-in SSH listener
+uses 2222; the sshd front door is not supported on Windows.
 
 ## 5. Verify
 
 ```powershell
+& "C:\Program Files\Vole\vole.exe" version
 curl.exe -sS -o NUL -w "%{http_code}`n" https://forge.example.com/
 & "C:\Program Files\Vole\vole.exe" service status
 Get-Content "$env:ProgramData\Vole\data\logs\serve.log" -Tail 20
 ```
+
+The HTTP check should print `200`, and the service should report `Running`.
 
 Then clone something from your own machine:
 
 ```sh
 git clone ssh://git@forge.example.com:2222/demo.git
 ```
+
+## MSI behavior
+
+The MSI is built with wixl because WiX refuses to build anywhere but Windows and
+the release runs on Linux. Its limits shape the package: it cannot preserve files
+across an uninstall, edit `PATH`, or schedule rollback actions, so the
+configuration and data directory belong to `vole service install` instead of the
+package.
+
+The MSI registers the `Vole` service by running `vole service install`, so the
+account, recovery actions, and command line are the same for an MSI,
+`install.ps1`, and a hand-run install. Uninstall stops and deletes the service
+before the files go, and leaves the configuration and instance data in place.
+
+Upgrading is installing a newer MSI. Pre-release tags have no MSI, because an MSI
+version cannot carry a pre-release suffix; those releases publish the Windows
+binary only.
 
 ## Upgrading
 
@@ -140,7 +159,7 @@ The old product is removed before the new files are copied, so the running
 service is stopped before its executable would be locked, and then the new
 version is installed, initialized, and started. The configuration and the data
 are untouched, and database migrations run on start. Back up before upgrading:
-[back up an instance](../operations.md#back-up-an-instance).
+[back up an instance](../backup-and-restore.md#back-up-an-instance).
 
 A pre-release tag has no MSI — an MSI version cannot carry a pre-release suffix
 here — so those releases publish the Windows binary only. Install one as
@@ -165,16 +184,27 @@ what the MSI runs.
 
 ## What is not supported yet
 
-- **The CI runner.** Container jobs need a container runtime; Windows containers
-  and WSL2 are a different architecture rather than a port. The forge serves
-  repositories and queues nothing it cannot build elsewhere.
-- **The sshd front door** (`ssh_listen = "socket"`). It uses a unix-domain
-  socket, `exec`, and file modes; the built-in listener is the supported mode.
+!!! warning "Windows is a server and client, not a runner"
+    Container jobs need a container runtime; Windows containers and WSL2 are a
+    different architecture rather than a port. The forge serves repositories and
+    queues nothing it cannot build elsewhere.
+
 - **Authenticode signing and winget.** The MSI is unsigned, and there is no
   package-manager entry yet; see
   [#408](https://rodent.software/vole/n/408). arm64 is not built.
 
-## Troubleshooting
+## Put sshd in front of Vole
+
+Not supported on Windows: the front door needs a Unix-domain socket, `exec`, and
+file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222. A
+separate Linux host runs the CI runner.
+
+## CI runners on Windows
+
+The Windows package does not include the CI runner. Run CI on a separate Linux
+machine; see [Set up a runner on Linux](linux.md#set-up-a-runner-on-linux).
+
+## Windows troubleshooting
 
 - **The service did not start.** `vole service status` prints its state and
   command line, and the Application event log has the error under source
@@ -191,3 +221,9 @@ what the MSI runs.
   compare with `Get-Acl`.
 - **Git operations fail.** `git.exe` is not on the machine `PATH`. Services read
   the machine environment, not a user's.
+
+## Next
+
+- [Deploy on macOS](macos.md) — Homebrew and launchd.
+- [Runners](../runner.md) — a runner needs a Linux host.
+- [MSI behavior](#msi-behavior) — the package layout and upgrade path.

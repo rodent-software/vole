@@ -31,6 +31,7 @@ markdown_extensions:
       permalink: "#"
       toc_depth: 2-3
   - tables
+  - admonition
   - fenced_code
   - codehilite:
       guess_lang: false
@@ -45,34 +46,25 @@ nav:
   - Get started:
       - Install: install.md
       - Quickstart: quickstart.md
-  - Collaborate:
+  - Work in a repository:
       - Issues: issues.md
       - Change requests: change-requests.md
       - LFS and file locking: lfs.md
-  - CI and automation:
+  - Automate:
       - Workflows: workflows.md
-      - Set up a runner: deploy/runner.md
+      - Runners: runner.md
   - Publish and distribute:
       - Releases: releases.md
       - Sites: sites.md
-      - Go modules: go-modules.md
+  - Deployment:
+      - Linux: deploy/linux.md
+      - macOS: deploy/macos.md
+      - Windows: deploy/windows.md
+      - Cloud-init: deploy/cloud-init.md
   - Administer an instance:
-      - Deploy a server: deploy/index.md
-      - Deploy on macOS: deploy/macos.md
-      - Deploy on Windows: deploy/windows.md
       - Accounts and access: accounts-and-access.md
       - Configuration: configuration.md
-      - Operations: operations.md
-      - Packages and upgrades: packaging.md
+      - Customization: customization.md
+      - Backup and restore: backup-and-restore.md
   - Reference:
       - CLI: cli.md
-      - Media previews: media.md
-      - Issue format: reference/issue-format.md
-      - Change-request semantics: reference/change-requests.md
-      - Workflow reference: reference/workflow-reference.md
-      - Image reference: reference/image-reference.md
-      - Runner reference: runner.md
-      - Configuration settings: reference/configuration.md
-      - Instance customization: reference/instance-customization.md
-      - Access-control details: reference/accounts-and-access.md
-      - Terminology and conventions: conventions.md

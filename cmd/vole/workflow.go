@@ -45,7 +45,7 @@ var workflowGroup = &group{
 			"cached until the image's env: (or the step) points a tool at /cache; --no-cache\n" +
 			"mounts it and empties it after every job.",
 	},
-	See: []seeAlso{{"Workflows", "workflows.md"}, {"Workflow reference", "reference/workflow-reference.md"}},
+	See: []seeAlso{{"Workflows", "workflows.md"}, {"Workflow reference", "workflows.md#workflow-reference"}},
 }
 
 // cmdWorkflow validates and runs workflow files locally. Validation is the same

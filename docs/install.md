@@ -1,60 +1,35 @@
 # Install
 
-Install the current stable Vole release on Linux with your package manager, on
-macOS from a standalone binary, or on Windows from an MSI. Packages and binaries
-are available for `amd64` and `arm64`; Windows is `amd64` only.
+Install Vole with your package manager where possible, or download a standalone
+binary. After installing, `vole version` confirms that the command is ready.
 
-| Method | Best for | Requirements |
+| Your platform or goal | Start with | Other options |
 |---|---|---|
-| [Install script](#install-with-the-install-script) | Most installations; one command, then upgrades through the package manager | `curl` or `wget` and `sudo` |
-| [Package repository by hand](#add-the-repository-by-hand) | Inspecting each change to the package manager | `sudo` access |
-| [Package file](#install-a-package-file) | Installing without adding a repository | `sudo` access |
-| [Release binary](#install-a-release-binary) | A user-local installation on Linux | Git |
-| [Install on macOS](#install-on-macos) | A Mac client, or a laptop forge | `curl` or `wget`, and `sudo` for a system install |
-| [Install on Windows](#install-on-windows) | A Windows server, or a Windows client | PowerShell as administrator |
-| [Build from source](#build-from-source) | Developing Vole or using an unsupported platform | Go and Git |
+| Debian, Ubuntu, Fedora, RHEL, Rocky, AlmaLinux, or Arch Linux | [Install script](#install-with-the-script) | [Package repository](#add-the-repository-by-hand), [package file](#install-a-package-file), or [binary](#install-a-release-binary) |
+| Another Linux distribution | [Standalone binary](#install-a-release-binary) | [Build from source](#build-from-source) |
+| macOS | [Homebrew](#install-with-homebrew) for a service, or the [install script](#use-the-install-script) for your account | Build from source |
+| Windows | [PowerShell installer](#install-on-windows) | Download the MSI directly |
+| Develop Vole | [Build from source](#build-from-source) | — |
 
-## Install with the install script
+Releases provide Linux and macOS binaries for `amd64` and `arm64`. Windows
+releases are `amd64` only. The same `vole` command provides the CLI and forge
+server; the Windows package does not include the CI runner.
+
+## Install on Linux
+
+### Install with the script
+
+On Debian, Ubuntu, Fedora, RHEL, Rocky, AlmaLinux, and Arch Linux, run:
 
 ```sh
 curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sudo sh
 ```
 
 The script detects your distribution and architecture, installs the release key
-and a package source, and runs the matching package manager. It writes ordinary
-repository configuration, so later upgrades stay `apt upgrade`, `dnf upgrade`, or
-`pacman -Syu`. On macOS there is no package manager to hand the install to, so it
-installs the release binary itself; see [Install on macOS](#install-on-macos).
-
-To read it before running it:
-
-```sh
-curl -fsSLO https://rodent.software/vole/channels/stable/install.sh
-less install.sh
-sudo sh install.sh
-```
-
-The script pins the release key's SHA-256 and fingerprint and refuses a key that
-does not match, so a host serving a different key cannot substitute one. It only
-writes the key and repository files and hands the install to apt, dnf, or
-pacman; package and repository signature checks stay with the package manager.
-[Package repositories](packaging.md#package-repositories) describes the trust
-model.
-
-| Flag | Purpose |
-|---|---|
-| `--channel <name>` | Follow another release channel (default `stable`) |
-| `--version <tag>` | Install one release, for example `--version v0.2.0` |
-| `--repo-only` | Write the key and repository but do not install |
-| `--dry-run` | Print the plan without changing anything |
-| `--yes` | Accepted for callers that pass it |
-| `--root <dir>` | Write configuration under a directory for an image build or a test; does not install |
-| `--key <file>` | Use a local release key instead of downloading it |
-
-The script supports Debian and Ubuntu, Fedora, RHEL, Rocky, and AlmaLinux, and
-Arch Linux. On any other distribution it stops and points at the manual steps
-below. On Arch it initializes the pacman keyring when one is missing; the manual
-steps below assume it already exists.
+and package repository, and installs Vole with `apt`, `dnf`, or `pacman`. Your
+package manager verifies the signed repository and packages and handles later
+upgrades. The script also checks the release key's pinned SHA-256 and fingerprint
+before changing the system.
 
 Confirm the installation:
 
@@ -62,24 +37,177 @@ Confirm the installation:
 vole version
 ```
 
+For the current stable release, the output is:
+
 ```text
 0.2.0
 ```
 
-The package installs Git, the `vole` command, systemd units, and
-`/etc/vole/vole.toml`. It does not create an instance admin or start the forge.
-See [Packages and upgrades](packaging.md) for installed paths, upgrades, and
-version pinning.
+The Linux package installs Git, the `vole` command, systemd units, and
+`/etc/vole/vole.toml`. It does not create an instance administrator or enable
+the forge service. Continue with the [Quickstart](quickstart.md) for a local
+instance, or [Deploy on Linux](deploy/linux.md) to configure the service.
 
-## Add the repository by hand
+To inspect the script and preview its changes before installing:
 
-Use these commands to make each change to your package manager yourself. They
-configure the same key and repository as the install script and make the package
-manager verify Vole's signed packages and repository metadata.
-[Package repositories](packaging.md#package-repositories) explains the signature
-checks and how to verify the release key independently.
+```sh
+curl -fsSLO https://rodent.software/vole/channels/stable/install.sh
+less install.sh
+sh install.sh --dry-run
+sudo sh install.sh
+```
 
-### Debian or Ubuntu
+Run `sh install.sh --help` for channel, version-pinning, repository-only, and
+image-build options.
+
+## Install on macOS
+
+Use Homebrew when you want Homebrew to manage Vole and its LaunchAgent. Use the
+install script when you want only the command in your account. Both methods
+support Apple Silicon and Intel Macs running macOS 13 or later.
+
+### Install with Homebrew
+
+The tap is hosted on the Rodent Software forge, so give Homebrew its clone URL:
+
+```sh
+brew tap rodent-software/homebrew-tap https://rodent.software/homebrew-tap.git
+brew install vole
+vole version
+```
+
+The formula can manage Vole as a LaunchAgent with `brew services start vole`.
+[Deploy on macOS](deploy/macos.md) explains the service, its data directories,
+and machine-wide deployment.
+
+### Use the install script
+
+```sh
+curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sh
+vole version
+```
+
+The script selects the right binary, checks it against the release's
+`SHA256SUMS`, and installs it as `~/.local/bin/vole`. Make sure `~/.local/bin` is
+on your `PATH`. Run the script with `sudo sh` instead to install
+`/usr/local/bin/vole` for the machine. If Homebrew already manages Vole, the
+script leaves that installation alone and tells you to use `brew upgrade vole`.
+
+Vole needs Git at run time. If `git --version` opens a dialog offering to install
+the command line tools, run `xcode-select --install` and finish that installation
+first.
+
+Continue with the [Quickstart](quickstart.md) for a local instance, or
+[Deploy on macOS](deploy/macos.md) to run the forge as a service.
+
+## Install on Windows
+
+You need Windows Server 2019 or later, or Windows 10/11 on `amd64`; Git for
+Windows on the machine `PATH`; and an elevated PowerShell. Download and run the
+installer:
+
+```powershell
+Invoke-WebRequest https://rodent.software/vole/channels/stable/install.ps1 -OutFile install.ps1
+.\install.ps1
+```
+
+The script downloads the MSI, checks it against the release's `SHA256SUMS`, and
+installs it. The installer registers and starts the `Vole` service and writes a
+default configuration to `%ProgramData%\Vole\vole.toml`. It does not create an
+instance administrator.
+
+Confirm the installation with the installed executable:
+
+```powershell
+& "C:\Program Files\Vole\vole.exe" version
+```
+
+!!! warning "Windows reports an unknown publisher"
+    The MSI is not Authenticode-signed. The installer checks its checksum; for
+    independent signature verification, follow
+    [Verify a direct download](#verify-a-direct-download) before running the MSI.
+
+Use `.\install.ps1 -DryRun` to preview the installation. To select a release,
+see [Pin a release](#pin-a-release). To install without the script, download
+`vole-windows-amd64.msi` from the
+[stable channel](https://rodent.software/vole/channels/stable) and run it with
+`msiexec /i`.
+
+Continue with [Deploy on Windows](deploy/windows.md) to configure HTTPS, create
+the first administrator, and open the firewall. Run CI runners on Linux; the
+Windows package provides the forge server and CLI client only.
+
+## Build from source
+
+Use this path when you want to change Vole. You need Git and Go with toolchain
+management. `go.mod` selects Go 1.27.4 and downloads that toolchain when needed.
+SQLite uses a pure-Go driver, so you do not need a C compiler.
+
+```sh
+git clone https://rodent.software/vole.git
+cd vole
+go install ./cmd/vole
+vole version
+```
+
+`go install` writes the command to `$(go env GOPATH)/bin`; add that directory to
+your `PATH` if necessary. A source build reports its revision and adds `.dirty`
+when the checkout has uncommitted changes. See `DEVELOPMENT.md` in the checkout
+for tests and a throwaway development instance.
+
+## Other Linux installation methods
+
+### Install a release binary
+
+Use the standalone binary when your distribution does not use one of the
+supported package managers. Install Git first. These commands install the
+current stable `amd64` binary for your account:
+
+```sh
+curl -fLO https://rodent.software/vole/channels/stable/vole-linux-amd64
+install -D -m 0755 vole-linux-amd64 ~/.local/bin/vole
+vole version
+```
+
+On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
+`~/.local/bin` is on your `PATH`. The binary is static and includes SQLite, so it
+has no runtime library dependencies. To authenticate the download before
+installing it, follow [Verify a direct download](#verify-a-direct-download).
+
+### Install a package file
+
+Download the `.deb`, `.rpm`, or `.pkg.tar.zst` for your architecture from the
+[stable channel](https://rodent.software/vole/channels/stable). Follow
+[Verify a direct download](#verify-a-direct-download) before installing it, then
+use the command for your distribution.
+
+Debian or Ubuntu:
+
+```sh
+sudo apt install ./vole_*.deb
+vole version
+```
+
+Fedora, RHEL, Rocky, or AlmaLinux:
+
+```sh
+sudo dnf install ./vole-*.rpm
+vole version
+```
+
+Arch Linux:
+
+```sh
+sudo pacman -U ./vole-*.pkg.tar.zst
+vole version
+```
+
+### Add the repository by hand
+
+Use these commands to inspect and apply each package-manager change yourself.
+They configure the same signed repository as the install script.
+
+#### Debian or Ubuntu
 
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -88,9 +216,12 @@ sudo curl -fsSL https://rodent.software/vole/channels/stable/vole-release-key.as
 echo 'deb [signed-by=/etc/apt/keyrings/vole.asc] https://rodent.software/vole/channels/stable/apt ./' \
   | sudo tee /etc/apt/sources.list.d/vole.list
 sudo apt update && sudo apt install vole
+vole version
 ```
 
-### Fedora, RHEL, or Rocky
+#### Fedora, RHEL, or Rocky
+
+Use this repository on AlmaLinux as well:
 
 ```sh
 sudo curl -fsSL https://rodent.software/vole/channels/stable/vole-release-key.asc \
@@ -106,9 +237,13 @@ repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-vole
 EOF
 sudo dnf install vole
+vole version
 ```
 
-### Arch Linux
+#### Arch Linux
+
+If this machine has never initialized its pacman keyring, run
+`sudo pacman-key --init` first. Then add Vole's key and repository:
 
 ```sh
 curl -fsSLO https://rodent.software/vole/channels/stable/vole-release-key.asc
@@ -120,157 +255,137 @@ Server = https://rodent.software/vole/channels/stable/pacman/$arch
 SigLevel = Required DatabaseRequired
 EOF
 sudo pacman -Syu vole
+vole version
 ```
 
-Run `sudo pacman-key --init` first if this machine has never initialized its
-keyring. Pacman expands `$arch` to `x86_64` or `aarch64`; apt and dnf select the
+Pacman expands `$arch` to `x86_64` or `aarch64`. Apt and dnf select the
 architecture automatically.
 
-Then confirm the installation with `vole version`.
+## Pin a release
 
-## Install a package file
+The install scripts follow the `stable` channel by default. To install one
+release instead, download the script for your platform and pass the tag.
 
-Download one `.deb`, `.rpm`, or `.pkg.tar.zst` for your architecture from the
-[current stable release](https://rodent.software/vole/channels/stable). To check
-its signature and checksum before installing it, follow
-[Verify a direct download](packaging.md#verify-a-direct-download).
-
-From the download directory, run the command for your distribution:
+On Linux, or on macOS for a system-wide installation:
 
 ```sh
-sudo apt install ./vole_*.deb       # Debian or Ubuntu
-sudo dnf install ./vole-*.rpm       # Fedora, RHEL, or Rocky
-sudo pacman -U ./vole-*.pkg.tar.zst # Arch Linux
+sudo sh install.sh --version v0.2.0
 ```
 
-Then confirm the installation with `vole version`.
-
-## Install a release binary
-
-Install Git first. The binary is static and compiles SQLite in, so it has no
-runtime library dependencies; that is also why a release binary works on any
-Linux distribution, including one without a built package.
-
-These commands download the current stable `amd64` binary and install it in
-`~/.local/bin`. To verify the binary before installing it, follow
-[Verify a direct download](packaging.md#verify-a-direct-download).
-
-```sh
-curl -fLO https://rodent.software/vole/channels/stable/vole-linux-amd64
-install -D -m 0755 vole-linux-amd64 ~/.local/bin/vole
-vole version
-```
-
-On ARM, replace `vole-linux-amd64` with `vole-linux-arm64`. Make sure
-`~/.local/bin` is on your `PATH`.
-
-## Install on Windows
-
-There is no package repository for Windows yet. The release publishes an MSI and
-an `install.ps1` that downloads it, checks it against the release's
-`SHA256SUMS`, and installs it. Run it from an elevated PowerShell:
+Omit `sudo` for a user-local macOS installation. On Windows:
 
 ```powershell
-Invoke-WebRequest https://rodent.software/vole/channels/stable/install.ps1 -OutFile install.ps1
-.\install.ps1
+.\install.ps1 -Version v0.2.0
 ```
 
-`-Version v0.2.0` installs a pinned release, `-Channel` follows another channel,
-and `-DryRun` prints the plan without changing anything. To install the MSI
-directly, download `vole-windows-amd64.msi` from the
-[current stable release](https://rodent.software/vole/channels/stable) and run
-`msiexec /i`. The MSI is not Authenticode-signed yet, so Windows will warn about
-an unknown publisher; check the download against `SHA256SUMS`, which the release
-signs with GPG, before running it.
+For a manually configured package repository, replace `/channels/stable` in its
+base URL with `/releases/v0.2.0/artifacts`. For example, a pinned apt source
+ends in `/releases/v0.2.0/artifacts/apt`. Change that URL when you are ready to
+upgrade.
 
-The package installs `vole.exe` under `C:\Program Files\Vole` and registers the
-`Vole` service, running as the virtual account `NT SERVICE\Vole`. It does not
-ship a configuration: `vole service install` writes a documented default to
-`%ProgramData%\Vole\vole.toml` the first time, and neither that file nor the
-instance data is part of the package, so uninstalling leaves both in place.
-Upgrading is installing a newer MSI.
+## Verify a direct download
 
-Windows support covers the forge server and the CLI client, not the CI runner.
-[Deploy on Windows](deploy/windows.md) covers the configuration, the firewall,
-the first administrator, and upgrading.
+Repository installations already verify Vole's signed packages and repository
+metadata. Use this procedure for a binary, package file, or MSI that you download
+directly.
 
-## Install on macOS
-
-macOS binaries are cross-compiled on Linux and attached to each release. The
-install script detects macOS and installs the matching binary after checking it
-against the release's `SHA256SUMS`:
+Every release publishes `SHA256SUMS`, the detached signature `SHA256SUMS.asc`,
+and `vole-release-key.asc`. On Linux or macOS, download those files into the
+directory containing the release artifact you want to check:
 
 ```sh
-curl -fsSL https://rodent.software/vole/channels/stable/install.sh | sh
+tag=v0.2.0
+base=https://rodent.software/vole/releases/$tag/artifacts
+curl -fLO "$base/vole-release-key.asc"
+curl -fLO "$base/SHA256SUMS"
+curl -fLO "$base/SHA256SUMS.asc"
+gpg --import vole-release-key.asc
+gpg --fingerprint 'Vole Release'
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Without `sudo` it installs into `~/.local/bin`, so it changes nothing outside
-your home directory; run it under `sudo` to install into `/usr/local/bin` for the
-whole machine. If Homebrew already manages `vole`, the script refuses and points
-at `brew upgrade vole`; see [Install on macOS with Homebrew](deploy/macos.md#install-with-homebrew)
-for the formula and its `brew services` lifecycle.
+`gpg --verify` must report `Good signature`. The checksum command checks every
+downloaded file named in `SHA256SUMS` and skips files you did not download.
 
-A Mac without the command line tools has a `/usr/bin/git` shim that pops a dialog.
-If `git --version` does that, run `xcode-select --install` first; the installer
-does not run any `git` command, but Vole needs Git to serve repositories.
-
-To install the binary by hand instead:
+On macOS, install GnuPG with `brew install gnupg` and replace the last command
+with:
 
 ```sh
-curl -fLO https://rodent.software/vole/channels/stable/vole-darwin-arm64
-install -D -m 0755 vole-darwin-arm64 ~/.local/bin/vole
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On Windows, `install.ps1` performs the checksum comparison automatically. To
+check the MSI yourself, verify `SHA256SUMS.asc` with GnuPG, find the
+`vole-windows-amd64.msi` entry in `SHA256SUMS`, and compare it with:
+
+```powershell
+(Get-FileHash .\vole-windows-amd64.msi -Algorithm SHA256).Hash
+```
+
+For an independent key check, compare the imported key's fingerprint with the
+public key committed at `packaging/keys/vole-release.asc` in Vole's source
+repository. The release also publishes `vole-release-key.fingerprint`. HTTPS
+authenticates the release host; comparing with the source checkout gives you a
+second path for authenticating the key.
+
+## Upgrade an installed server
+
+!!! danger "Back up before upgrading"
+    Database migrations run in place and cannot be reversed by installing an
+    older binary. Follow [Back up an instance](backup-and-restore.md#back-up-an-instance)
+    and test the backup before upgrading.
+
+### Upgrade a Linux package
+
+Use the package manager connected to Vole's repository.
+
+Debian or Ubuntu:
+
+```sh
+sudo apt update && sudo apt upgrade vole
+```
+
+Fedora, RHEL, Rocky, or AlmaLinux:
+
+```sh
+sudo dnf upgrade vole
+```
+
+Arch Linux:
+
+```sh
+sudo pacman -Syu vole
+```
+
+Restart the service if the package manager did not:
+
+```sh
+sudo systemctl restart vole
+```
+
+Check the installed version and service state:
+
+```sh
 vole version
+sudo systemctl status vole --no-pager
 ```
 
-On an Intel Mac, replace `vole-darwin-arm64` with `vole-darwin-amd64`. macOS 13
-or later is required, which is the floor the Go toolchain sets. The binary
-carries an ad-hoc signature, which is what Apple Silicon requires in order to
-execute it; neither `curl` nor a package manager adds the quarantine attribute,
-so Gatekeeper does not prompt. To verify the download first, follow
-[Verify a direct download](packaging.md#verify-a-direct-download).
+Also check account sign-in, an SSH clone, and runner connectivity. Upgrade the
+instance before its runners; see [Upgrade a runner](runner.md#upgrade-a-runner).
 
-The same binary is the server, so a laptop instance works from a directory with
-`vole admin init --dir .` and `vole serve`; see the
-[Quickstart](quickstart.md). The Linux packages' systemd units and paths do not
-apply, and this release does not ship a `launchd` unit.
+### Upgrade macOS or Windows
 
-## Build from source
-
-Use this path when you want to change Vole. You need Git and Go with toolchain
-management. `go.mod` selects Go 1.27.4 and downloads that toolchain when needed.
-There is no C compiler to install: SQLite is compiled in by a pure-Go driver.
-
-```sh
-git clone https://rodent.software/vole.git
-cd vole
-go install ./cmd/vole
-vole version
-```
-
-`go install` writes to `$(go env GOPATH)/bin`; make sure that directory is on
-your `PATH`. A build from the source tree reports the commit it came from, with
-`.dirty` when the tree had uncommitted changes, and a package or release build
-reports only its tag:
-
-```text
-4f8a3da
-```
-
-The same source cross-compiles for the release targets, because no cgo is
-involved:
-
-```sh
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/vole
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/vole
-```
-
-See the source repository's `DEVELOPMENT.md` for tests and a throwaway
-development instance.
+On macOS, use `brew upgrade vole` for a Homebrew installation or run the install
+script again for a standalone binary. Restart a running service after upgrading.
+On Windows, run `install.ps1` again or install the newer MSI; see
+[Deploy on Windows § Upgrading](deploy/windows.md#upgrading).
 
 ## Next
 
 - [Quickstart](quickstart.md) — create a local repository, push a commit, and
   open an issue.
-- [Deploy a server](deploy/index.md) — configure a public forge and its first
-  admin.
-- [Packages and upgrades](packaging.md#upgrading) — upgrade an installed server.
+- [Deploy on Linux](deploy/linux.md) — configure a public forge and its first
+  administrator.
+- [Backup and restore](backup-and-restore.md) — protect an instance before an
+  upgrade.

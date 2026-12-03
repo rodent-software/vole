@@ -40,7 +40,7 @@ var dbGroup = &group{
 					"because a backup that holds both is a backup of plaintext.",
 				"Local-only: it is not available over --remote."}},
 	},
-	See: []seeAlso{{"Operations § Back up an instance", "operations.md#back-up-an-instance"}},
+	See: []seeAlso{{"Backup and restore § Back up an instance", "backup-and-restore.md#back-up-an-instance"}},
 }
 
 func cmdDB(args []string) error {

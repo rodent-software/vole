@@ -42,7 +42,7 @@ var gcGroup = &group{
 			"Local-only: it is not available over --remote.",
 		},
 	}},
-	See: []seeAlso{{"Operations", "operations.md"}},
+	See: []seeAlso{{"LFS and file locking", "lfs.md#clean-up-unused-objects"}},
 }
 
 func cmdGC(args []string) error {

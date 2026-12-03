@@ -21,6 +21,9 @@ It includes the following third-party components:
   fflate, bundled for the 3MF loader (server/web/static/models/three.bundle.js)
   MIT License. See server/web/static/models/fflate.LICENSE.
 
+  Mermaid diagrams (docs-theme/assets/mermaid.min.js)
+  MIT License. See docs-theme/assets/mermaid.LICENSE.
+
   Everforest color palette (server/web/static/everforest.css)
   MIT License. See server/web/static/everforest.LICENSE.
 

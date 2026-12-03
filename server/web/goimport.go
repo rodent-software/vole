@@ -26,7 +26,7 @@ import (
 // fetched without credentials — that is the protocol — so a tag for a private
 // repository would confirm its existence to anyone who guessed the name. Those
 // return 404 like every other private page, and a private module is fetched by
-// its Git URL instead. See docs/go-modules.md.
+// its Git URL instead.
 //
 // It reports whether it wrote a response; false falls through to the 404 the
 // catch-all would have rendered anyway.

@@ -5,7 +5,7 @@
 #
 #   ARCH=amd64 VERSION=0.2.0 nfpm package -f packaging/nfpm.yaml -p deb -t dist
 #
-# See docs/packaging.md.
+# See docs/deploy/linux.md#what-the-package-installs.
 name: vole
 arch: ${ARCH}
 platform: linux
@@ -49,7 +49,7 @@ contents:
   # The CI runner is the same binary in another mode, so its unit ships here too.
   # It is not enabled by the package, and it refuses to start until an operator
   # fills in /etc/vole/runner.env: who runs builds on a machine is that machine
-  # owner's decision. See docs/deploy/runner.md.
+  # owner's decision. See docs/deploy/linux.md#set-up-a-runner-on-linux.
   - src: packaging/systemd/vole-runner.service
     dst: /usr/lib/systemd/system/vole-runner.service
     file_info:
@@ -61,7 +61,7 @@ contents:
   # resolve a short image name against, and a cgroup manager that works without a
   # systemd user session. Both are drop-ins, so they merge with what the
   # distribution has rather than replacing it, and a site can override either with
-  # a higher-numbered file. See docs/deploy/runner.md.
+  # a higher-numbered file. See docs/deploy/linux.md#set-up-a-runner-on-linux.
   - src: packaging/containers/registries.conf
     dst: /etc/containers/registries.conf.d/50-vole-runner.conf
     type: config|noreplace

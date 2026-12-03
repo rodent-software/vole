@@ -12,22 +12,53 @@ visual language (and another dependency) to keep in step.
 | `toc.html` | Recursive "On this page" column from `page.toc` |
 | `404.html` | Missing-path page; listed under `theme.static_templates` |
 | `assets/docs.css` | Palette tokens, layout, type, tables, code, search, responsive rules |
-| `assets/docs.js` | Mobile navigation drawer, search palette, code copy buttons |
+| `assets/docs.js` | Mobile navigation drawer, search palette, code copy buttons, Mermaid init |
 | `assets/pygments.css` | Token colours for fenced code, generated (see below) |
+| `assets/mermaid.min.js` | Mermaid 11.12.2, loaded only on pages that opt in |
+| `assets/mermaid.LICENSE` | Mermaid MIT licence |
 | `assets/fonts/` | Lexend and JetBrains Mono WOFF2 subsets, copied from `server/web/static/fonts/` |
 | `assets/vole-head*.png` | Brand mark, copied from `server/web/static/` |
 | `assets/favicon*` | Favicons, copied from `server/web/static/` |
 
-The page is a shell, not a scrolling document. `body` is one viewport tall with
-`overflow: hidden`, the top bar is `position: fixed`, and `.content`, `.sidebar`,
-and `.toc` each scroll inside their own column. That is what keeps the bar and
-the navigation still while long articles move, and it is why nothing is drawn
-under the bar. A new scrollable region needs `overscroll-behavior: contain`, or a
-wheel over it chains to whatever is behind it.
+Static page images live under `docs/assets/`, not here: MkDocs copies that tree
+with the site, while this directory is the theme. Diagrams are Mermaid source in
+the page, not assets.
 
-Because the article pane owns the scroll, the page footer lives inside `.content`
-and travels with the text; `html`'s `scroll-padding-top` no longer applies to
-fragment jumps, so the pane carries its own `scroll-padding-top`.
+The article is the flexible grid column. The page outline is its own sticky
+column on the right; below 1360px it is hidden and the article takes that width.
+
+## Page shape
+
+A guide starts with prerequisites, then numbered steps with a visible result, a
+failure section if the steps can fail, and two or three next links. A reference
+has a definition, a table or signature, one complete example, and the edge
+cases. When a page grows, put the reference
+half in indented H3 subsections at the bottom instead of adding a page; keep the
+task path at the top so the page still reads in order.
+
+Facts have one home. A guide may show a minimal config snippet; the reference
+owns every key, default, and limit. Do not repeat a default in both places.
+
+## Components
+
+| Markdown | Use for |
+|---|---|
+| `!!! note`, `!!! tip`, `!!! warning`, `!!! danger` | A caveat at the point of decision; danger is for secrets, restore, and irreversible actions |
+| `.start-grid` / `.start-card` | The three jobs a reader can arrive with, on the overview only |
+| `<div class="mermaid" data-source="...">` in `<figure class="doc-figure">` | A Mermaid diagram with a caption; set `mermaid: true` in the page front matter |
+
+Diagrams are Mermaid source rendered in the browser. A page that uses one sets
+`mermaid: true` in its front matter, and `base.html` loads `mermaid.min.js` only
+for that page. Put the source in the `data-source` attribute as one line with
+`;` between statements, and escape quotes and `<br/>` as HTML entities. Keeping
+the source out of the element's text means MkDocs search does not index graph
+syntax. Keep labels short: Mermaid sizes nodes to their text, but a subgraph
+title wider than its contents can still be clipped. The bundled Mermaid is
+11.12.2; keep the version and its licence file together when updating it.
+
+Reach for a table first when the content is an inventory, a client/credential
+matrix, or a list of paths. Mermaid is for a process with arrows; a table wraps
+and stays readable on a phone.
 
 The `:root` block in `assets/docs.css` is the Everforest dark/medium token set
 from `server/web/static/everforest.css` with the layout tokens from

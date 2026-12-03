@@ -59,7 +59,7 @@ var serviceGroup = &group{
 			Notes:    []string{"Prints the state the service manager reports, and the command line it runs."},
 		},
 	},
-	See: []seeAlso{{"Deploy on Windows", "deploy/windows.md"}, {"Packages and upgrades", "packaging.md"}},
+	See: []seeAlso{{"Deploy on Windows", "deploy/windows.md"}, {"Install on Windows", "install.md#install-on-windows"}},
 }
 
 func cmdService(args []string) error {

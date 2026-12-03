@@ -39,7 +39,6 @@ var guideGroup = &group{
 	// names the pages that carry the workflow rather than itself.
 	See: []seeAlso{
 		{"Change requests", "change-requests.md"},
-		{"Terminology and conventions", "conventions.md"},
 	},
 }
 

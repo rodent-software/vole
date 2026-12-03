@@ -35,7 +35,7 @@ var serveGroup = &group{
 				"request instead.",
 		},
 	}},
-	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploying", "deploy/index.md"}},
+	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploy on Linux", "deploy/linux.md"}},
 }
 
 func cmdServe(args []string) error {

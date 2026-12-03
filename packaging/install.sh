@@ -397,7 +397,7 @@ install_package() {
 # macOS: no package manager is left to verify anything, so the binary is checked
 # against the release's own SHA256SUMS instead. That list is fetched from the host
 # that served the binary, so it authenticates the transfer but not the release;
-# the detached signature over it is what packaging.md documents, and checking that
+# the detached signature over it is what docs/install.md#verify-a-direct-download documents, and checking that
 # needs gpg, which a stock macOS does not ship.
 install_binary() {
 	if ! fetch "$BASE_URL/$ASSET" "$tmp/vole"; then

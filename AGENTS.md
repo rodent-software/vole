@@ -22,13 +22,11 @@ what is true of this repository, which is why it is short.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — issue, change-request, review, CI, and
   release workflow
 - [docs/cli.md](docs/cli.md) — full CLI reference
-- [docs/issues.md](docs/issues.md) — issue workflow
-- [docs/reference/issue-format.md](docs/reference/issue-format.md) — issue format
-  and rules
-- [docs/change-requests.md](docs/change-requests.md) — review workflow
-- [docs/reference/change-requests.md](docs/reference/change-requests.md) —
+- [docs/issues.md](docs/issues.md) — issue workflow and on-disk format
+- [docs/change-requests.md](docs/change-requests.md) — review workflow and
   approval flow
-- [docs/workflows.md](docs/workflows.md) — workflow format
+- [docs/workflows.md](docs/workflows.md) — first workflow, events, job recipes,
+  and the workflow and image reference
 - [docs/runner.md](docs/runner.md) — CI runners and job trust
 - [ARCHITECTURE.md](ARCHITECTURE.md) — trust model and storage layout
 - [RELEASING.md](RELEASING.md) — Vole release engineering

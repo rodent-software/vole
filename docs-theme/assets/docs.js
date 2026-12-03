@@ -1,6 +1,7 @@
-/* The docs have two pieces of behaviour: a small-screen navigation drawer and
-   the search palette. Both are progressive: without this script the links and
-   page content still work, and the search button simply does nothing. */
+/* The docs have three pieces of behaviour: a small-screen navigation drawer,
+   the search palette, and Mermaid diagrams. All are progressive: without this
+   script the links and page content still work, and the search button simply
+   does nothing. */
 (() => {
   const body = document.body;
 
@@ -45,6 +46,46 @@
     });
     block.append(button);
   });
+
+  /* ---------- mermaid diagrams ---------- */
+
+  /* Loaded only on pages with `mermaid: true` in their front matter. Mermaid
+     renders from the .mermaid elements after the DOM is parsed. */
+  const renderMermaid = () => {
+    if (!window.mermaid || !document.querySelector('.mermaid')) return;
+    document.querySelectorAll('.mermaid[data-source]').forEach((element) => {
+      element.textContent = element.dataset.source;
+    });
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      fontFamily: 'Lexend, ui-sans-serif, system-ui, sans-serif',
+      themeVariables: {
+        background: '#2d353b',
+        primaryColor: '#343f44',
+        primaryTextColor: '#d3c6aa',
+        primaryBorderColor: '#4f585e',
+        secondaryColor: '#3d484d',
+        tertiaryColor: '#3d484d',
+        lineColor: '#9da9a0',
+        textColor: '#d3c6aa',
+        mainBkg: '#343f44',
+        nodeBorder: '#4f585e',
+        clusterBkg: '#2d353b',
+        clusterBorder: '#4f585e',
+        edgeLabelBackground: '#2d353b',
+        fontSize: '16px',
+      },
+    });
+    window.mermaid.run({ querySelector: '.mermaid' });
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderMermaid);
+  } else {
+    renderMermaid();
+  }
 
   /* ---------- search palette ---------- */
 

@@ -29,7 +29,7 @@ the host key and runs a short forced command as an account that cannot read
 `/var/lib/vole`; that command hands the session to `vole serve` over a local
 socket, so the process that authenticates and the process that writes stay
 separate, and the writer is still one. See
-[Deploy a server](docs/deploy/index.md#put-sshd-in-front-of-vole).
+[Put sshd in front of Vole](docs/deploy/linux.md#put-sshd-in-front-of-vole).
 
 There is no password database. The browser performs a WebAuthn ceremony, Vole
 stores only the credential's public half, and the resulting session is an opaque
@@ -72,9 +72,9 @@ because the index is rebuilt wholesale and is the only part an operator can skip
 when backing up; everything that has to be restored together lives in
 `instance.db`. The
 user-facing
-[instance data reference](docs/reference/configuration.md#instance-data)
+[instance data reference](docs/configuration.md#instance-data)
 inventories each path and its backup requirements;
-[Operations](docs/operations.md#back-up-an-instance) provides the procedure.
+[Backup and restore](docs/backup-and-restore.md#back-up-an-instance) provides the procedure.
 
 SQLite has one writer per file, and the instance has several: a push, a merge, a
 runner reporting a result. They queue rather than collide, and the settings that
@@ -193,9 +193,7 @@ runtime; the server only pins the image and definition and records what ran.
 
 ## Next
 
-- [Operations](docs/operations.md) — protect the authoritative state described
-  above.
+- [Backup and restore](docs/backup-and-restore.md) — protect the authoritative state
+  described above.
 - [Accounts and access](docs/accounts-and-access.md) — apply the credential and
   role model.
-- [Terminology and conventions](docs/conventions.md) — use the same names as the
-  CLI and interface.

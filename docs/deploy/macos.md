@@ -1,9 +1,4 @@
-# Deploy Vole on macOS
-
-Install Vole on a Mac with Homebrew and run it under launchd. The same binary is
-the server and the CLI, so the install only has to place one executable. What
-differs from [the Linux deployment](index.md) is how the service starts, where it
-lives, and what the operating system does and does not isolate for it.
+# Deploy on macOS
 
 ## Pick a service
 
@@ -42,7 +37,7 @@ brew upgrade vole
 
 A LaunchAgent serves on the default loopback addresses — HTTP on
 `127.0.0.1:8080` and SSH on `127.0.0.1:2222` — and stops when you log out. Put the
-[system sshd in front of Vole](index.md#put-sshd-in-front-of-vole) for a portless
+[system sshd in front of Vole](#put-sshd-in-front-of-vole) for a portless
 clone URL, or a proxy in front of HTTP for TLS.
 
 If `git --version` opens a dialog offering to install the command line tools,
@@ -94,7 +89,7 @@ want: `_vole` has no login shell, no password, and no home directory it can writ
 outside `/var/vole` — launchd runs it directly without a login. It is the account
 `vole serve` runs as, so it owns the repositories, the database, and the SSH host
 key. The `git` account (created when you enable the
-[sshd front door](index.md#put-sshd-in-front-of-vole)) reaches only the socket
+[sshd front door](#put-sshd-in-front-of-vole)) reaches only the socket
 directory, not this data.
 
 Install the plist at `/Library/LaunchDaemons/software.rodent.vole.plist`:
@@ -117,7 +112,7 @@ Install the plist at `/Library/LaunchDaemons/software.rodent.vole.plist`:
   <key>UserName</key>
   <string>_vole</string>
   <key>GroupName</key>
-  <string>_vole</string>
+  <string>staff</string>
   <key>WorkingDirectory</key>
   <string>/var/vole</string>
   <key>RunAtLoad</key>
@@ -184,6 +179,12 @@ up the unprivileged property, and a proxy contradicts one binary to operate.
 
 ## What launchd does not give you
 
+!!! warning "launchd has no service sandbox"
+    The Linux package hardens `vole.service` with `ProtectSystem=strict`,
+    `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, and a
+    `RestrictAddressFamilies` list. launchd has no equivalent. On a Mac the
+    `_vole` account and its file modes are the boundary.
+
 The Linux package hardens `vole.service` with systemd's sandboxing:
 `ProtectSystem=strict`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, and a
 `RestrictAddressFamilies` list. launchd has **no equivalent** for any of these. A
@@ -200,11 +201,110 @@ reach as the boundary, the same way the Linux package treats its capability set,
 and keep anything you do not want the forge to touch out of `/var/vole` and out
 of that account's reach.
 
+## Put sshd in front of Vole (optional) {: #put-sshd-in-front-of-vole }
+
+Vole's own SSH listener answers on 2222, so every clone URL carries `:2222`.
+Letting the system sshd authenticate and hand the session to Vole removes the
+port and keeps one SSH endpoint on the host.
+
+This page covers the full macOS deployment. The `Match` block is the same as on
+Linux; everything around it is not.
+The release still attaches `vole-darwin-sshd.conf`, but `vole ssh-config` renders
+the drop-in with the real binary and config paths, which is what a Homebrew
+install needs:
+
+```sh
+vole ssh-config --platform darwin > vole.conf
+less vole.conf
+sudo install -m 0644 vole.conf /etc/ssh/vole.conf
+```
+
+Render and inspect the file before installing it. The header carries the macOS
+steps; the `--vole`, `--config`, and `--socket` flags replace the defaults it
+names.
+
+1. Enable Remote Login and append one line at the **end** of `/etc/ssh/sshd_config`:
+
+   ```sh
+   sudo systemsetup -setremotelogin on
+   echo 'Include /etc/ssh/vole.conf' | sudo tee -a /etc/ssh/sshd_config
+   ```
+
+2. Check and reload sshd:
+
+   ```sh
+   sudo sshd -t && sudo launchctl kickstart -k system/com.openssh.sshd
+   ```
+
+3. Install the shell wrapper and create the forced-command account. The account's
+   login shell has to exec exactly one thing, so a three-line wrapper hands off to
+   `vole ssh-shell`. Put it where the drop-in names it, pointing at your prefix
+   (`/usr/local` for a system install, `/opt/homebrew` for Homebrew on Apple
+   Silicon):
+
+   ```sh
+   sudo mkdir -p /usr/local/lib/vole
+   printf '#!/bin/sh\nexec /usr/local/bin/vole ssh-shell "$@"\n' | sudo tee /usr/local/lib/vole/ssh-shell
+   sudo chmod 0755 /usr/local/lib/vole/ssh-shell
+   sudo sysadminctl -addUser git -fullName "Vole git" -shell /usr/local/lib/vole/ssh-shell
+   ```
+
+   Then set the three settings in `vole.toml` and put `ssh_socket` where both
+   accounts can reach it.
+
+4. Decide the socket directory's group. macOS has no `/run` or tmpfiles, so the
+   operator creates the shared directory. Use one shared group: create it, put
+   the service account (`_vole`) and `git` in it, and make the directory
+   `_vole:git` with setgid so the socket inherits the group:
+
+   ```sh
+   sudo dseditgroup -o create -r "Vole front door" vole
+   sudo dseditgroup -o edit -a _vole -t user vole
+   sudo dseditgroup -o edit -a git -t user vole
+   sudo mkdir -p /usr/local/var/vole
+   sudo chown _vole:git /usr/local/var/vole
+   sudo chmod 2770 /usr/local/var/vole
+   ```
+
+   `ssh_socket` then names `/usr/local/var/vole/ssh.sock`, and the socket's `0660`
+   is reachable by both because setgid carries the shared group onto it. A single
+   shared group is the simple answer; a `vole`/`git` pair adds nothing here
+   because only these two accounts ever touch the socket.
+
+5. Restart Vole the way you started it.
+
+`AuthorizedKeysCommandUser` is the account `vole serve` runs as. Start the
+service with the LaunchAgent or LaunchDaemon in
+[Deploy Vole on macOS](macos.md).
+
+`vole whoami` returning your account name means sshd resolved your key to it and
+the forced command reached the service.
+
+The port disappears from every remote the same way, because they all use the same
+SSH endpoint. A command that acts on a repository names it in the URL;
+`vole admin` and `vole runner` name only the instance:
+
+```sh
+vole whoami --role --remote ssh://forge.example.com/demo.git
+vole secret list demo --remote ssh://forge.example.com/demo.git
+vole change show 42 --remote ssh://forge.example.com/demo.git
+vole run list --remote ssh://forge.example.com/demo.git
+vole admin --remote ssh://forge.example.com account invite admin
+vole runner --remote ssh://forge.example.com
+```
+
+Inside a clone, `--remote origin` is the shorter form of the repository ones.
+
+A `:2222` in an example elsewhere on this site belongs to Vole's own listener;
+drop it for an instance whose sshd is the front door.
+
+## CI runners on macOS
+
+Vole does not ship a macOS runner service. Run the runner on a separate Linux
+machine and point it at this instance; see [Set up a runner on Linux](linux.md#set-up-a-runner-on-linux).
+
 ## Next
 
-- [Put the system sshd in front of Vole](index.md#put-sshd-in-front-of-vole) —
-  the macOS drop-in and the portless clone URL.
-- [Install on macOS](../install.md#install-on-macos) — the standalone-binary path
-  without Homebrew.
-- [Configuration](../configuration.md) — `vole.toml` paths, listeners, and ACME.
-- [Back up an instance](../operations.md#back-up-an-instance).
+- [Deploy on Windows](windows.md) — the MSI and Windows service.
+- [Runners](../runner.md) — register a runner on a Linux host.
+- [Configuration](../configuration.md) — the full `vole.toml` surface.

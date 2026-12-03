@@ -13,43 +13,35 @@ in with passkeys.
 ## Start
 
 - [Quickstart](https://vole.rodent.software/quickstart/): run an instance, create an account and a repository, push a first commit.
-- [Install](https://vole.rodent.software/install/): packages, a prebuilt binary, and the release key.
-- [Conventions](https://vole.rodent.software/conventions/): `#42` numbers versus ULIDs, branches, refs, and roles.
+- [Install](https://vole.rodent.software/install/): packages, a prebuilt binary, the release key, and upgrades.
 
 ## Work in a repository
 
-- [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close.
-- [Change requests](https://vole.rodent.software/change-requests/): open, review, approve, land, and stack.
+- [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close, and the on-disk format.
+- [Change requests](https://vole.rodent.software/change-requests/): open, review, approve, land, stack, and the approval rules.
 - [LFS and file locking](https://vole.rodent.software/lfs/): large file storage and lock assertions.
 
 ## Automate
 
-- [Workflows](https://vole.rodent.software/workflows/): the CI definition format.
-- [Set up a runner](https://vole.rodent.software/deploy/runner/): register a runner and what a job is trusted with.
-- [Workflow reference](https://vole.rodent.software/reference/workflow-reference/): every key and step option.
-- [Runner reference](https://vole.rodent.software/runner/): limits and environment.
+- [Workflows](https://vole.rodent.software/workflows/): the first workflow, local runs, events, images, services, secrets, artifacts, releases, sites, and the [workflow](https://vole.rodent.software/workflows/#workflow-reference) and [image](https://vole.rodent.software/workflows/#image-reference) reference.
+- [Runner guide](https://vole.rodent.software/runner/): registration, execution, limits, and environment.
 
 ## Publish
 
 - [Releases](https://vole.rodent.software/releases/): annotated tags, notes, attached files, and channels.
-- [Sites](https://vole.rodent.software/sites/): publish a static build from a branch.
-- [Go modules](https://vole.rodent.software/go-modules/): use the forge as a module proxy.
+- [Sites](https://vole.rodent.software/sites/): publish a static build from a repository branch.
+
+## Administer
+
+- [Deploy on Linux](https://vole.rodent.software/deploy/linux/): install the packaged service, configure it, and set up a runner.
+- [Cloud-init](https://vole.rodent.software/deploy/cloud-init/): bootstrap a VPS or cloud instance on first boot, with an optional runner.
+- [Deploy on macOS](https://vole.rodent.software/deploy/macos/): Homebrew, launchd, and a laptop forge.
+- [Deploy on Windows](https://vole.rodent.software/deploy/windows/): the MSI, the Windows service, and the sshd limits.
+- [Backup and restore](https://vole.rodent.software/backup-and-restore/): what to copy, how to restore, and how to protect backups.
+- [Configuration](https://vole.rodent.software/configuration/): the common `vole.toml` setups, every setting, refused combinations, instance data, and the audit log.
+- [Customization](https://vole.rodent.software/customization/): the landing page, themes, design tokens, and image/model previews.
+- [Accounts and access](https://vole.rodent.software/accounts-and-access/): keys, passkeys, roles, contributor branches, and reference details.
 
 ## Reference
 
 - [CLI reference](https://vole.rodent.software/cli/): every command and option, generated from the binary.
-- [Issue format](https://vole.rodent.software/reference/issue-format/): the on-disk layout and its rules.
-- [Change-request semantics](https://vole.rodent.software/reference/change-requests/): approval and landing rules.
-- [Configuration settings](https://vole.rodent.software/reference/configuration/): every `vole.toml` key.
-- [Access-control details](https://vole.rodent.software/reference/accounts-and-access/): the full role table.
-- [Image reference](https://vole.rodent.software/reference/image-reference/): writing a CI image.
-- [Instance customization](https://vole.rodent.software/reference/instance-customization/): branding and templates.
-
-## Operate an instance
-
-- [Deploy a server](https://vole.rodent.software/deploy/): requirements and first boot.
-- [Deploy on macOS](https://vole.rodent.software/deploy/macos/): Homebrew, launchd, and the service account.
-- [Configuration](https://vole.rodent.software/configuration/): public origin, TLS, storage, and sites.
-- [Accounts and access](https://vole.rodent.software/accounts-and-access/): keys, passkeys, and roles.
-- [Operations](https://vole.rodent.software/operations/): backup, upgrade, and troubleshooting.
-- [Packages and upgrades](https://vole.rodent.software/packaging/): build and ship a package.

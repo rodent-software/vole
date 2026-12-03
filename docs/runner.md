@@ -1,103 +1,149 @@
-# Runner reference
+# Runners
 
-A runner leases jobs over SSH, executes their steps in OCI containers, and
-reports results to the instance. Use [Set up a runner](deploy/runner.md) for the
-installation procedure and [Workflows](workflows.md) for job definitions. This
-page defines the runner's execution, trust, storage, and queue behavior.
+A runner leases jobs over SSH and executes repository code in containers on its
+own host. Keep the runner separate from the forge server: the forge queues and
+records work, while the runner owns the container runtime, job caches, and
+trusted checkouts.
 
-## Start a runner
+## Set up a runner {: #start-a-runner }
 
-A runner needs Docker, rootless Podman, or nerdctl and network access to the
-instance's SSH listener. Rootless Podman is preferred because Docker-group
-membership is effectively host root.
+You need:
 
-```sh
-vole runner --remote ssh://git@host:2222 --container-runtime podman
-vole runner --remote ssh://git@host:2222 --container-runtime podman --once
-vole runner --remote ssh://git@host:2222 --label linux --label arm64
-vole runner --remote ssh://git@host:2222 --repos demo --repos docs
-```
+- Docker, rootless Podman, or nerdctl on the runner host;
+- network access to the instance's SSH listener;
+- an SSH key readable only by the runner's service user;
+- a bot account with the `runner` role on each repository it builds.
 
-These examples use Vole's own SSH listener on 2222. On an instance with the
-[sshd front door](deploy/index.md#put-sshd-in-front-of-vole) the remote has no
-port — `--remote ssh://git@host` — and nothing else about these commands changes.
+Rootless Podman is preferred because Docker-group membership is effectively host
+root. For the packaged service, start with
+[Set up a runner on Linux](deploy/linux.md#set-up-a-runner-on-linux), then use
+this page for verification and operation.
 
-`--label` advertises machine labels; a job must find every label in its
-`runs-on`. `--repos` narrows the repositories the account may already serve and
-cannot grant access. `--dir` selects checkout and cache storage, and `--once`
-exits after the selected jobs finish.
+### Register and authorize the runner
 
-At startup, the runner executes `<runtime> info` and refuses to serve if the
-runtime cannot run containers. This prevents a broken machine from consuming a
-job attempt before the first step. The probe does not pull an image and runs
-again only when the runner restarts.
-
-The [CLI reference](cli.md#runner) lists every runtime, resource, cache, and host
-key option and its default.
-
-## The runner's account
-
-The SSH account behind a runner is its identity in logs, run records, and the
-runner role. Create a bot and grant it the role per repository:
+Create a bot account and grant the role per repository:
 
 ```sh
 vole admin account create ci-runner-1 --bot --key ci-runner-1.pub
 vole admin acl set-role demo ci-runner-1 runner
 ```
 
-The runner role authorizes the account's results, lets it lease jobs, and lets it
-publish the site and artifacts its jobs declare. It is above `reader` and
-`contributor`, so the bot can clone a private repository and use its own
-contributor branch. It is below `maintainer`, so it cannot move a shared branch,
-triage, or approve. Maintainers and admins are runners implicitly, but bots
-cannot be instance admins, preventing a runner key from acquiring instance-wide
-trust.
-
-A repository whose workflow declares `pages:` or `artifacts:` requires this role
-for the runner that builds it. The old `acl runners` allowlist is gone; an
-existing entry moves to the runner role when the rules are read.
-
-Keep one long-lived key per runner machine, readable only by its service user.
-Remove the key or retire the account to revoke the machine. This key belongs to
-the runner process. A job using `acts-as:` receives a separate per-run credential
-that cannot lease work. The site, artifact, and release writes after the steps run
-in the runner process, so they use the runner account's role; the `acts-as`
-credential covers the job's own steps, not those uploads.
-
-A runner can read every secret declared by its jobs. Granting the runner role
-therefore trusts both the machine and the people controlling it, not only its
-container runtime.
-
-## Host key verification
-
-The runner verifies the instance against `known_hosts` and rejects unknown or
-changed host keys. Pin the host out of band before starting it:
+If the public key is on the runner host, copy it through standard input instead:
 
 ```sh
-ssh-keyscan -p 2222 host >> ~/.ssh/known_hosts
-vole runner --remote ssh://git@host:2222 --known-hosts ~/.ssh/known_hosts
+ssh root@<runner-address> cat /var/lib/vole-runner/.ssh/id_ed25519.pub \
+  | vole admin --remote ssh://git@forge.example.com:2222 \
+      account create ci-runner-1 --bot --key -
 ```
 
-When sshd is the front door the port is sshd's, and neither the scan nor the
-remote names one:
+Repeat `acl set-role` for every repository the runner should build. Creating the
+bot alone grants no repository access.
+
+The `runner` role lets the bot clone the repository, lease jobs, report checks
+that count, and publish declared sites and artifacts. It cannot push shared
+branches, triage, or approve requests. Maintainers and admins are runners
+implicitly. Bots cannot sign in to the browser or become instance admins.
+
+Keep one long-lived key per machine. Remove the key or retire the account to
+revoke the machine. A job using `acts-as:` receives a separate per-run credential
+that cannot lease work; uploads after the steps still use the runner account.
+
+!!! warning "The runner receives declared secrets"
+    Every job can read the repository secrets it declares. Granting the runner
+    role trusts both the machine and the people controlling it, not only its
+    container runtime.
+
+### Host key verification
+
+The runner refuses unknown or changed instance host keys. Run these commands as
+the runner's service user so `~/.ssh/known_hosts` is the file it reads:
 
 ```sh
-ssh-keyscan host >> ~/.ssh/known_hosts
-vole runner --remote ssh://git@host --known-hosts ~/.ssh/known_hosts
+ssh-keyscan -p 2222 forge.example.com >> ~/.ssh/known_hosts
+ssh-keygen -lf ~/.ssh/known_hosts
 ```
 
-The entry for that is a plain `host`; the `[host]:2222` form belongs to Vole's own
-listener and is unused in front-door mode. Pin the form the instance actually
-answers on: a runner that scanned the wrong one refuses to connect rather than
-trusting it.
+Compare the fingerprint with the instance's public host key before starting the
+runner. With the system sshd on port 22, scan without `-p`:
 
-`--known-hosts` selects another file. `--insecure-host-key` accepts any host and
-is only for throwaway tests. `VOLE_KNOWN_HOSTS` and `VOLE_INSECURE_HOST_KEY`
-apply the corresponding policy to other Vole remote commands too.
+```sh
+ssh-keyscan forge.example.com >> ~/.ssh/known_hosts
+```
 
-The runner applies its host-key policy to both the control channel and Git
-commands. A caller-provided `GIT_SSH_COMMAND` cannot disable verification because
-the runner's own SSH options take precedence.
+The resulting entry is `forge.example.com`, not `[forge.example.com]:2222`. Pin
+the endpoint the runner will actually use.
+
+`--known-hosts <path>` selects another readable file.
+`--insecure-host-key` accepts any key and is only for throwaway tests.
+`VOLE_KNOWN_HOSTS` and `VOLE_INSECURE_HOST_KEY` apply the corresponding policy to
+other Vole remote commands. The runner applies its policy to both the control
+channel and Git commands; a caller-provided `GIT_SSH_COMMAND` cannot disable it.
+
+### Start the runner
+
+Start with one job slot and a machine label:
+
+```sh
+vole runner --remote ssh://git@forge.example.com:2222 \
+  --container-runtime podman \
+  --known-hosts ~/.ssh/known_hosts \
+  --label linux
+```
+
+With sshd on port 22, use `--remote ssh://git@forge.example.com` instead.
+
+At startup, the runner executes `<runtime> info` and refuses to serve if the
+runtime cannot run containers. The probe does not pull an image and runs again
+when the runner restarts.
+
+Useful variations:
+
+```sh
+# Let jobs request bridge networking for downloads and services.
+vole runner --remote ssh://git@forge.example.com:2222 --container-network bridge
+
+# Advertise an ARM machine and restrict the repositories it serves.
+vole runner --remote ssh://git@forge.example.com:2222 \
+  --label linux --label arm64 --repos demo --repos docs
+
+# Run one job and exit.
+vole runner --remote ssh://git@forge.example.com:2222 --once
+```
+
+A job with `runs-on` must find every label it requests. `--repos` only narrows
+access the account already has. The default network offering is `none`; bridge
+networking lets repository code reach anything the runner can reach.
+`--dir` selects checkout and cache storage. The
+[CLI reference](cli.md#runner) lists every runtime and resource option.
+
+### Verify the runner
+
+1. Open **Admin → Runners**. The runner's slots should appear as connected.
+2. Push a commit that triggers a workflow. The run page should name this runner
+   and show whether its result counts.
+3. From a clone, inspect the result with `vole run list` and
+   `vole run show <run-id>`.
+4. If the job remains queued, check its `runs-on` labels and `network:` request,
+   then inspect `journalctl -u vole-runner` on the packaged host.
+
+The first `systemctl stop vole-runner` stops new leases and waits for active jobs
+to report, up to the unit's 60-second stop timeout. See
+[Stopping a runner](#stopping-a-runner) before changing that limit.
+
+### Upgrade a runner
+
+Upgrade the forge first, then each runner with the same package repository used
+to install it. For Debian or Ubuntu:
+
+```sh
+sudo apt update && sudo apt upgrade vole
+sudo systemctl restart vole-runner
+```
+
+For other package managers, see
+[Upgrade an installed server](install.md#upgrade-an-installed-server). Runners do
+not share the forge's database, so the instance migration procedure does not
+apply to them.
 
 ## Running several jobs at once
 
@@ -215,7 +261,25 @@ accordingly.
 
 Image definitions execute code on the runner. Pin base images by digest and
 review contributor changes to `.vole/images/` before allowing CI. See the
-[image reference](reference/image-reference.md).
+[image reference](workflows.md#image-reference).
+
+## What the package configures in the container runtime
+
+The package installs two system-level Podman drop-ins for the runner:
+
+| File | Purpose |
+|---|---|
+| `/etc/containers/registries.conf.d/50-vole-runner.conf` | Resolves short image names through `docker.io`; the image digest still pins the content |
+| `/etc/containers/containers.conf.d/50-vole-runner.conf` | Uses `cgroupfs` because a system service has no systemd user manager for rootless Podman |
+
+A site can override these with a later file such as `99-site.conf`. The runner
+unit permits setuid user-mapping helpers with `NoNewPrivileges=false`; rootless
+runtimes need them. Job isolation comes from the container, while the rest of the
+unit's hardening remains in place.
+
+These settings describe the shipped system unit. A custom user unit needs a
+systemd user session and a different cgroup and runtime-directory arrangement;
+do not combine its assumptions with the packaged unit.
 
 ## What a job may consume
 
@@ -360,3 +424,10 @@ Deleting `data/instance.db` loses CI history, queued work, in-flight attempts,
 contributor CI allow decisions, accounts, access rules, and stored secrets.
 Current refs can be queued again from Git, but only a backup restores finished
 history. Back up this database with the rest of the instance.
+
+## Related
+
+- [Set up a runner on Linux](deploy/linux.md#set-up-a-runner-on-linux) — the packaged service.
+- [Set up a runner with cloud-init](deploy/cloud-init.md#set-up-a-runner-with-cloud-init) — a first-boot runner host.
+- [Workflows](workflows.md) — job definitions and the event model.
+- [Workflow reference](workflows.md#workflow-reference) — every job field.

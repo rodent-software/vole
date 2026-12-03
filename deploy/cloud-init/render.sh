@@ -7,7 +7,7 @@
 #
 # Values come from the environment. Anything unset falls back to the default
 # below. The output goes into a cloud provider's "user data" field. See
-# docs/deploy/vps.md and docs/deploy/runner.md.
+# docs/deploy/cloud-init.md and docs/deploy/cloud-init.md#set-up-a-runner-with-cloud-init.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"

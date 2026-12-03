@@ -82,7 +82,7 @@ var runnerGroup = &group{
 			"checkout is a copy with its own .git, so a hook or a changed config dies with\n" +
 			"the job.",
 	},
-	See: []seeAlso{{"CI runners", "deploy/runner.md"}, {"Runners", "runner.md"}},
+	See: []seeAlso{{"CI runners", "deploy/linux.md#set-up-a-runner-on-linux"}, {"Runners", "runner.md"}},
 }
 
 func cmdRunner(args []string) error {

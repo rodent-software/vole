@@ -258,7 +258,7 @@ func checkDatabases(cfg *config.Config) error {
 				"Copy anything it holds, then delete it with its -wal and -shm files:\n"+
 				"  sqlite3 %s \"ATTACH '%s' AS old;\n"+
 				"    INSERT OR IGNORE INTO release_channels SELECT * FROM old.release_channels;\"\n"+
-				"See docs/operations.md#upgrade-to-the-instance-database",
+				"See docs/install.md#upgrade-an-installed-server",
 				cfg.LegacyChannelsDB(), cfg.InstanceDB(), cfg.InstanceDB(), cfg.LegacyChannelsDB())
 		}
 		return nil
@@ -269,7 +269,7 @@ func checkDatabases(cfg *config.Config) error {
 			"  mv %s %s\n"+
 			"  mv %s-wal %s-wal\n"+
 			"A database moved without its -wal file silently loses the last writes.\n"+
-			"See docs/operations.md#upgrade-to-the-instance-database",
+			"See docs/install.md#upgrade-an-installed-server",
 			cfg.LegacyInstanceDB(), cfg.InstanceDB(),
 			cfg.LegacyInstanceDB(), cfg.InstanceDB(),
 			cfg.LegacyInstanceDB(), cfg.InstanceDB())
