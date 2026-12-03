@@ -1,6 +1,6 @@
 ---
 title: "Rewrite documentation around reader tasks"
-state: open
+state: merged
 author: keenan
 base: main
 head: d1f44d838966c0a4762073f12375ec7562582fdf
@@ -8,6 +8,10 @@ head_ref: docs/reader-guides
 closes:
   - 01M8X053HBCGC9KQ37R7RNREAS
 created: 2026-12-03T04:06:51Z
+merged_base: 9103f6a83e4706df00320eeffba654df537f97a8
+merged_head: d1f44d838966c0a4762073f12375ec7562582fdf
+merged_by: keenan
+merged_at: 2026-12-03T04:18:20Z
 ---
 Rework the documentation around reader goals and a clear first-success path. Rewrite the overview, README, installation, quickstart, issues, change requests, LFS, releases, sites, and backup guides; improve the account, configuration, customization, runner, workflow, and platform deployment guides. Consolidate the old reference pages into their task guides, update navigation and CLI help links, and add the Mermaid diagrams and license used by the guides.
 

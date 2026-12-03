@@ -1,6 +1,6 @@
 ---
 title: "Rewrite user documentation around reader tasks"
-state: open
+state: closed
 author: keenan
 created: 2026-12-03T03:46:15Z
 assignees:
