@@ -24,8 +24,10 @@ Static page images live under `docs/assets/`, not here: MkDocs copies that tree
 with the site, while this directory is the theme. Diagrams are Mermaid source in
 the page, not assets.
 
-The article is the flexible grid column. The page outline is its own sticky
-column on the right; below 1360px it is hidden and the article takes that width.
+The article is the flexible grid column. Both side columns sit at the top of
+the page and scroll with it: the page is one scroll, with no pinned bar or
+independently scrolling column. The page outline on the right is hidden below
+1360px, where the article takes that width.
 
 ## Page shape
 
