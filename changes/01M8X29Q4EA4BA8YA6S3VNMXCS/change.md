@@ -1,11 +1,15 @@
 ---
 title: "Scroll the documentation page as a single page"
-state: open
+state: merged
 author: keenan
 base: main
 head: f784d769b5bf2409106a545951fc088a416503f6
 head_ref: docs-single-page-scroll
 created: 2026-12-03T04:23:44Z
+merged_base: d1f44d838966c0a4762073f12375ec7562582fdf
+merged_head: f784d769b5bf2409106a545951fc088a416503f6
+merged_by: keenan
+merged_at: 2026-12-03T04:28:55Z
 ---
 The docs theme pinned its top bar and made the sidebar and the "On this page" outline sticky columns with their own scrollbars, so a page read as three independently moving panes over a scrolling article.
 
