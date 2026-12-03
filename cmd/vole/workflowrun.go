@@ -14,6 +14,7 @@ import (
 	"rodent.software/vole/ci"
 	jobcache "rodent.software/vole/ci/cache"
 	"rodent.software/vole/ci/container"
+	"rodent.software/vole/ci/execute"
 	"rodent.software/vole/ci/redact"
 	"rodent.software/vole/client"
 	"rodent.software/vole/internal/format"
@@ -67,12 +68,16 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	// The run is about to build and start a container, so find out now whether this
+	// A local run uses the same executor a runner does, so the environment a step sees
+	// here is the environment CI gives it. The backend is the one a second
+	// implementation replaces; nothing below asks what it is.
+	backend := container.New(cfg, "workflow-run")
+	// The run is about to build and start an environment, so find out now whether this
 	// machine can, rather than at the first step with the runtime's exit code.
-	if err := container.Probe(context.Background(), cfg); err != nil {
+	if err := backend.Probe(context.Background()); err != nil {
 		return err
 	}
-	if container.RunsAsRoot(cfg) {
+	if backend.Capabilities().Root {
 		fmt.Fprintln(os.Stderr, "note: running as root, so a step can rewrite its own container; "+
 			"run vole as an unprivileged user to have the image's permissions keep it immutable")
 	}
@@ -80,7 +85,7 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	return runWorkflowJobs(root, targets, cfg, cacheRoot, reuse)
+	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse)
 }
 
 // localContainerConfig reads the container flags. The default network is bridge
@@ -108,22 +113,21 @@ func localContainerConfig(f *flags) (container.Config, error) {
 // says nothing. A job that asks for the bridge is refused here when this run was
 // started without one, because a local run that silently has less than CI does is
 // the difference this command exists to remove.
-func localNetwork(cfg container.Config, job ci.Job) (container.Config, error) {
+func localNetwork(cfg container.Config, job ci.Job) (string, error) {
 	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
-		return cfg, fmt.Errorf("%s declares services but not network: bridge", job.ID)
+		return "", fmt.Errorf("%s declares services but not network: bridge", job.ID)
 	}
 	if job.Network == "" {
-		return cfg, nil
+		return cfg.Network, nil
 	}
 	if err := ci.ValidNetwork(job.Network); err != nil {
-		return cfg, fmt.Errorf("%s.network: %w", job.ID, err)
+		return "", fmt.Errorf("%s.network: %w", job.ID, err)
 	}
 	if job.Network == ci.NetworkBridge && cfg.Network != ci.NetworkBridge {
-		return cfg, fmt.Errorf("%s asks for network: bridge, but this run was started with "+
+		return "", fmt.Errorf("%s asks for network: bridge, but this run was started with "+
 			"--container-network %s; run it again with --container-network bridge", job.ID, cfg.Network)
 	}
-	cfg.Network = job.Network
-	return cfg, nil
+	return job.Network, nil
 }
 
 // localCacheRoot is where a local run keeps the caches it shares between runs. It
@@ -246,10 +250,10 @@ func jobMatches(job ci.Job, filters []string) bool {
 // runWorkflowJobs runs the selected jobs in declaration order. It stops at the
 // first failing step: a local run is for finding the problem, not for collecting
 // every failure.
-func runWorkflowJobs(root string, targets []workflowJob, cfg container.Config, cacheRoot string, cacheReuse bool) error {
+func runWorkflowJobs(root string, targets []workflowJob, backend *container.Backend, cacheRoot string, cacheReuse bool) error {
 	for _, target := range targets {
 		fmt.Fprintf(os.Stderr, "=== %s · %s\n", target.workflow.Path, target.job.ID)
-		if err := runJobInContainer(root, target, cfg, cacheRoot, cacheReuse); err != nil {
+		if err := runJobInContainer(root, target, backend, cacheRoot, cacheReuse); err != nil {
 			return err
 		}
 		if len(target.job.Artifacts) > 0 {
@@ -266,89 +270,42 @@ func runWorkflowJobs(root string, targets []workflowJob, cfg container.Config, c
 // runJobInContainer runs the job's steps in the image the workflow names. The
 // working tree is bound into the container, so the run sees uncommitted edits and
 // leaves its outputs where the steps would have put them.
-func runJobInContainer(root string, target workflowJob, cfg container.Config, cacheRoot string, cacheReuse bool) error {
-	cfg, err := localNetwork(cfg, target.job)
+func runJobInContainer(root string, target workflowJob, backend *container.Backend, cacheRoot string, cacheReuse bool) error {
+	network, err := localNetwork(backend.Config(), target.job)
 	if err != nil {
 		return err
 	}
-	image, err := resolveLocalImage(target.job, cfg)
+	wanted := execute.Image{
+		File:       target.job.ImageFile,
+		Definition: target.job.ImageDefinition,
+		Digest:     target.job.ImageSHA,
+	}
+	if target.job.ImageFile == "" {
+		// An image-file job also carries a `file:` reference in Image; it is the
+		// definition that runs, so only a registry job names a reference.
+		wanted.Ref = target.job.Image
+	}
+	image, release, err := backend.Prepare(context.Background(), wanted, os.Stderr, execute.Direct{})
 	if err != nil {
 		return err
 	}
-	// A local run starts the same service containers on the same kind of private
-	// network a runner would, so the answer here is the answer CI gives. The job
-	// stops before the services; a failed run keeps their output in the terminal.
-	var localNetworkValue *container.Network
-	var localServices []*container.Container
-	var localServiceIDs []string
-	succeeded := false
-	if len(target.job.Services) > 0 {
-		netName := fmt.Sprintf("vole-workflow-run-%d-%s-net", os.Getpid(), strings.ToLower(target.job.ID))
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		network, err := container.CreateNetwork(ctx, cfg, netName, map[string]string{"vole.workflowrun": "1"})
-		cancel()
-		if err != nil {
-			return err
-		}
-		localNetworkValue = network
-		cfg.Network = netName
-		defer func() {
-			if !succeeded {
-				for i, svc := range localServices {
-					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					data, logErr := svc.Logs(ctx, container.MaxServiceLogBytes)
-					cancel()
-					if logErr != nil || len(data) == 0 {
-						continue
-					}
-					fmt.Fprintf(os.Stderr, "\n=== service %s ===\n", localServiceIDs[i])
-					_, _ = os.Stderr.Write(data)
-					if data[len(data)-1] != '\n' {
-						fmt.Fprintln(os.Stderr)
-					}
-				}
-			}
-			for _, svc := range localServices {
-				svc.Stop()
-			}
-			if localNetworkValue != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				_ = localNetworkValue.Remove(ctx)
-				cancel()
-			}
-		}()
-		for _, svc := range target.job.Services {
-			c, err := container.StartService(cfg, container.ServiceSpec{
-				Name:   fmt.Sprintf("vole-workflow-run-%d-%s-svc-%s", os.Getpid(), strings.ToLower(target.job.ID), svc.ID),
-				Alias:  svc.ID,
-				Image:  svc.Image,
-				Env:    svc.Env,
-				Labels: map[string]string{"vole.workflowrun": "1"},
-			})
-			if err != nil {
-				return err
-			}
-			localServices = append(localServices, c)
-			localServiceIDs = append(localServiceIDs, svc.ID)
-		}
-		for i, c := range localServices {
-			running, err := c.Running(context.Background())
-			if err != nil {
-				return fmt.Errorf("service %s: %w", target.job.Services[i].ID, err)
-			}
-			if !running {
-				return fmt.Errorf("service %s exited before the steps started", target.job.Services[i].ID)
-			}
-		}
-	}
+	// Every local run of one checkout gets its own names, keyed by the pid and the job
+	// ID, so two runs in the same checkout do not collide on a container name.
 	name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), strings.ToLower(target.job.ID))
-	mounts, releaseCache := localCache(cacheRoot, root, target.job, cacheReuse)
+	if len(target.job.Services) > 0 {
+		ids := make([]string, 0, len(target.job.Services))
+		for _, svc := range target.job.Services {
+			ids = append(ids, svc.ID+" ("+svc.Image+")")
+		}
+		fmt.Fprintf(os.Stderr, "--- services: %s\n", strings.Join(ids, ", "))
+	}
+	shares, releaseCache := localCache(cacheRoot, root, target.job, cacheReuse)
 	defer releaseCache()
 	if !cacheReuse {
 		defer func() {
-			// This defer runs before the namespace lock is released, so nothing else
-			// is inside a local run's cache while it is emptied.
-			for _, m := range mounts {
+			// This defer runs before the namespace lock is released, so nothing else is
+			// inside a local run's cache while it is emptied.
+			for _, m := range shares {
 				_ = os.RemoveAll(m.Host)
 			}
 		}()
@@ -383,29 +340,55 @@ func runJobInContainer(root string, target workflowJob, cfg container.Config, ca
 			return err
 		}
 		defer os.RemoveAll(runDir)
-		env, err := container.SecretsEnv(values)
+		env, err := execute.SecretsEnv(values)
 		if err != nil {
 			return err
 		}
 		if err := os.WriteFile(filepath.Join(runDir, "secrets.env"), env, 0o600); err != nil {
 			return err
 		}
-		mounts = append(mounts, container.Mount{Host: runDir, Path: "/run/vole"})
+		shares = append(shares, execute.Share{Host: runDir, Path: "/run/vole"})
 		secretsFile = "/run/vole/secrets.env"
 	}
-	sandbox, err := container.Start(cfg, container.Spec{
-		Image:       image,
+	sandbox, err := backend.Start(context.Background(), execute.Spec{
 		Name:        name,
-		Work:        root,
-		Labels:      map[string]string{"vole.workflowrun": "1"},
-		Mounts:      mounts,
+		Image:       image,
+		Work:        execute.Share{Host: root, Path: "/workspace"},
+		Shares:      shares,
 		Env:         target.job.Env,
 		SecretsFile: secretsFile,
+		Network:     network,
+		Memory:      backend.Config().Memory,
+		CPUs:        backend.Config().CPUs,
+		Services:    localServices(target.job),
+		Labels:      map[string]string{"vole.workflowrun": "1"},
 	})
+	// The image is in the environment now, so a prune pass may run again; and the
+	// sandbox is stopped on every path, including the ones that return an error.
+	release()
+	if sandbox == nil {
+		sandbox = execute.Nothing()
+	}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			// The job stops before the services, and a failed run keeps their output in
+			// the terminal: that is where a reader looks for why the database never came
+			// up.
+			sandbox.StopJob()
+			for _, svc := range sandbox.ServiceLogs(context.Background(), execute.MaxServiceLogBytes) {
+				fmt.Fprintf(os.Stderr, "\n=== service %s ===\n", svc.ID)
+				_, _ = os.Stderr.Write(svc.Data)
+				if svc.Data[len(svc.Data)-1] != '\n' {
+					fmt.Fprintln(os.Stderr)
+				}
+			}
+		}
+		sandbox.Stop()
+	}()
 	if err != nil {
 		return err
 	}
-	defer sandbox.Stop()
 
 	// The job's budget starts with its first step, the way a runner spends it: an
 	// image build has its own cap and does not come out of this clock.
@@ -471,7 +454,7 @@ func localSecrets(root string, job ci.Job) (map[string]string, []string) {
 // long as the container may be inside it, so two `vole workflow run`s in the same
 // checkout do not delete each other's cache. The release function is always
 // non-nil.
-func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]container.Mount, func()) {
+func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]execute.Share, func()) {
 	if cacheRoot == "" {
 		return nil, func() {}
 	}
@@ -493,34 +476,19 @@ func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]container.Mou
 		fmt.Fprintf(os.Stderr, "note: cannot prepare a job cache: %v\n", err)
 		return nil, func() {}
 	}
-	return []container.Mount{{Host: ns, Path: jobcache.Mount}}, release
+	return []execute.Share{{Host: ns, Path: jobcache.Mount}}, release
 }
 
-// resolveLocalImage returns the reference to run, building an image-file
-// definition when the local cache does not already hold it.
-func resolveLocalImage(job ci.Job, cfg container.Config) (string, error) {
-	if job.ImageFile == "" {
-		if err := ci.ValidImageRef(job.Image); err != nil {
-			return "", fmt.Errorf("the job image: %w", err)
-		}
-		fmt.Fprintf(os.Stderr, "--- image %s\n", job.Image)
-		return job.Image, nil
+// localServices is the service list the local run asks the executor for.
+func localServices(job ci.Job) []execute.Service {
+	if len(job.Services) == 0 {
+		return nil
 	}
-	if job.ImageDefinition == "" || job.ImageSHA == "" {
-		return "", fmt.Errorf("image-file %q has no definition in %s", job.ImageFile, ci.ImageDir)
+	out := make([]execute.Service, 0, len(job.Services))
+	for _, svc := range job.Services {
+		out = append(out, execute.Service{ID: svc.ID, Image: svc.Image, Env: svc.Env})
 	}
-	tag := container.ImageTag(job.ImageFile, job.ImageSHA)
-	if cfg.Pull != "always" && container.Exists(cfg.Runtime, tag) {
-		fmt.Fprintf(os.Stderr, "--- image %s (cached)\n", tag)
-		return tag, nil
-	}
-	fmt.Fprintf(os.Stderr, "--- image %s (building)\n", tag)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-	if err := container.Build(ctx, cfg, job.ImageDefinition, tag, os.Stderr); err != nil {
-		return "", err
-	}
-	return tag, nil
+	return out
 }
 
 // stepOutput is where a local step's output goes. A job with secrets masks the
@@ -535,7 +503,7 @@ type stepOutput struct {
 // command reports. limit is what is left of the job's budget or the step's own
 // timeout, already resolved by StepLimit. Stdin is left unattached so a command that
 // asks a question fails instead of parking a build on a prompt.
-func runStep(jobID string, step ci.Step, sandbox *container.Container, limit time.Duration, output stepOutput) error {
+func runStep(jobID string, step ci.Step, sandbox execute.Sandbox, limit time.Duration, output stepOutput) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 

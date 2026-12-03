@@ -25,17 +25,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"rodent.software/vole/ci"
 )
 
 // MaxServiceLogBytes bounds one service's output in an attempt log. A database
@@ -442,40 +438,6 @@ func ImageTag(imageFile, digest string) string {
 // Exists reports whether an image is present locally.
 func Exists(runtime, tag string) bool {
 	return exec.Command(runtime, "image", "inspect", tag).Run() == nil
-}
-
-// Build renders an image definition and builds it. It is for callers with nothing
-// else to keep alive; a runner builds through its own command loop so a long build
-// keeps its lease.
-func Build(ctx context.Context, cfg Config, definition, tag string, out io.Writer) error {
-	dockerfile, err := ci.RenderImage(definition)
-	if err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp("", "vole-image-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
-		return err
-	}
-	args := []string{"build", "-t", tag, "-f", filepath.Join(dir, "Dockerfile"), dir}
-	switch {
-	case cfg.Pull == "always" && cfg.Runtime == "podman":
-		args = append(args, "--pull=always")
-	case cfg.Pull == "always":
-		args = append(args, "--pull")
-	}
-	cmd := exec.CommandContext(ctx, cfg.Runtime, args...)
-	cmd.Stdout, cmd.Stderr = out, out
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("building image %s: %w", tag, err)
-	}
-	if !Exists(cfg.Runtime, tag) {
-		return fmt.Errorf("building image %s produced no image", tag)
-	}
-	return nil
 }
 
 // ServiceSpec is one server container started beside a job: a database, a queue,

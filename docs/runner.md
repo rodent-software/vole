@@ -207,6 +207,30 @@ mode-`0600` `secrets.env` beside it. The runner sources that file before each
 step, keeping values out of container arguments. It removes the directory with
 the job.
 
+## Execution backends
+
+The container is one implementation of the job's environment, not the definition
+of it. `vole runner` asks for an executor, the executor states what it can honour,
+and the runner refuses a job that asks for more before anything starts. The
+container backend offers a network (`--container-network bridge`), services beside
+the job, and memory and CPU limits.
+
+The interface is `ci/execute.Executor`, and its contract is the whole of what
+varies between a container and a guest: preparing an image, starting the
+environment, running one step, stopping it, reclaiming what a killed runner left
+behind, and bounding its own storage. A runner reports the backend it used in the
+attempt record.
+
+This is what a job that needs a macOS or Windows guest is built on: a virtual
+machine is another executor rather than a second workflow or a second runner. The
+same seam is what makes a Linux microVM possible, where the safety of the job
+rests on a guest kernel rather than on the container's mount set.
+
+Nothing guarantees feature parity across backends, and the interface does not hide
+that. A backend without a network, or without service containers, refuses such a
+job; it does not run it with less. [Run CI on a Mac](https://rodent.software/vole/n/356)
+tracks the first guest backend.
+
 ## Network
 
 `--container-network` states the most networking this runner offers: `none` by

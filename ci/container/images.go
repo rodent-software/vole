@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -113,4 +114,41 @@ func runtimeBytes(text string) (int64, bool) {
 		return 0, false
 	}
 	return int64(n * mult), true
+}
+
+// imageUse is the boundary between a job acquiring an image and a prune pass.
+// A job holds it from before the image is prepared (which may build it) until the
+// job's environment is up; a prune takes it exclusively, so an image cannot
+// disappear between the prepare and the start.
+//
+// It lives beside PruneImages rather than in the caller because both sides of the
+// boundary are the container backend's: a second backend bounds its own storage its
+// own way, and the runner only asks.
+type imageUse struct {
+	mu sync.RWMutex
+}
+
+// hold marks an image as in use and returns the release. A nil guard means the
+// caller never asked for one (a Backend built by hand in a test), so holding and
+// releasing are no-ops rather than a panic.
+func (u *imageUse) hold() func() {
+	if u == nil {
+		return func() {}
+	}
+	u.mu.RLock()
+	return u.mu.RUnlock
+}
+
+// exclusive takes the guard for a prune pass. It does not wait: a job that is
+// building or starting an image may hold it for minutes, and a trimmer that
+// blocked a pass would be a goroutine waiting on a build rather than a runner
+// doing work. A skipped pass costs nothing; the next beat tries again.
+func (u *imageUse) exclusive() (func(), bool) {
+	if u == nil {
+		return func() {}, true
+	}
+	if !u.mu.TryLock() {
+		return nil, false
+	}
+	return u.mu.Unlock, true
 }

@@ -30,7 +30,7 @@ import (
 
 	"rodent.software/vole/ci"
 	jobcache "rodent.software/vole/ci/cache"
-	"rodent.software/vole/ci/container"
+	"rodent.software/vole/ci/execute"
 	"rodent.software/vole/ci/redact"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/client"
@@ -57,13 +57,11 @@ const (
 	reconnectMax   = 30 * time.Second
 )
 
-// errLeaseLost means the queue took the job away while the runner was still
-// preparing its environment. There is nothing to report in that case.
-var errLeaseLost = errors.New("lease lost")
-
-// errCanceled means a maintainer asked this run to stop. The attempt is still worth
-// reporting: a canceled run has a story, and the partial log and step timings are it.
-var errCanceled = errors.New("run canceled")
+// The two ways a lease ends mid-job are reported by execute.ErrLeaseLost and
+// execute.ErrCanceled, because an executor is what has to stop when one of them
+// happens. There is nothing to report for the first; the attempt is still worth
+// reporting for the second, since a canceled run has a story and the partial log and
+// step timings are it.
 
 // errStopped says this slot was asked to stop while it held no job. The session was
 // hung up so a parked lease would answer instead of sitting out its wait, and nothing
@@ -358,20 +356,23 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	box, err := containerOptions(opts, cache)
+	box, err := newRunnerBox(opts, cache)
 	if err != nil {
 		return err
 	}
-	// The binary being on PATH is not the runtime being able to create a container.
-	// Probe before anything is leased: a machine that cannot run a container is not
-	// a degraded runner, and an attempt spent proving it is a commit blamed for the
-	// machine's problem.
-	if err := container.Probe(ctx, box.Config); err != nil {
+	// The backend being installed is not the backend being able to execute. Probe
+	// before anything is leased: a machine that cannot execute is not a degraded
+	// runner, and an attempt spent proving it is a commit blamed for the machine's
+	// problem.
+	if err := box.exec.Probe(ctx); err != nil {
 		return err
 	}
 	cleanupJobTrees(cache)
-	cleanupStaleContainers(box)
-	cleanupStaleNetworks(box)
+	// What a killed predecessor left behind belongs to the backend: it knows how to
+	// name and find its own work, and this is the only place that has to say so.
+	if err := box.exec.Reconcile(ctx); err != nil {
+		return err
+	}
 	// Bound the saved checkouts before work starts, the same way the job cache is
 	// bound below: a runner whose disk filled up while it was not watching should
 	// not start by failing a job.
@@ -384,13 +385,13 @@ func Run(ctx context.Context, opts Options) error {
 	// the runtime's own prune. Do it before the first lease for the reason the caches
 	// above are bounded here: a host that filled up while nobody was watching should
 	// reclaim before it fails a job, not after.
-	imageTrim := newImageTrimmer(box, opts.ImageMaxAge)
+	imageTrim := newImageTrimmer(box.exec, opts.ImageMaxAge)
 	if imageTrim.enabled() {
-		if box.Pull == "never" {
+		if box.cfg.Pull == "never" {
 			fmt.Fprintln(os.Stderr, "vole runner: --container-pull never keeps every tagged image; pruning dangling layers only")
 		}
-		imageTrim.trim(ctx, box)
-		go imageTrim.loop(ctx, box)
+		imageTrim.trim(ctx)
+		go imageTrim.loop(ctx)
 	}
 
 	// The directory is mounted whether or not it is reused: an image that sets
@@ -466,8 +467,8 @@ func Run(ctx context.Context, opts Options) error {
 			cacheRoot, format.Bytes(cacheMax))
 	}
 	fmt.Fprintf(os.Stderr, "vole runner: %s\n", slots[0].describe(jobs))
-	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.Runtime)
-	if container.RunsAsRoot(box.Config) {
+	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.caps.Backend)
+	if box.caps.Root {
 		fmt.Fprintln(os.Stderr, "vole runner: warning: jobs run as root in their container, so a job can "+
 			"rewrite its own image; run the runner as an unprivileged user (or pass --container-user) "+
 			"to have the image's permissions keep it immutable")
@@ -537,7 +538,7 @@ func (sl *slot) connect() error {
 	}
 	sess.name = who.Name
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
-	sess.network = sl.box.Network
+	sess.network = sl.box.cfg.Network
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
 	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
 	sl.sess, sl.who = sess, who
@@ -658,7 +659,7 @@ func (sl *slot) serve(ctx context.Context) error {
 		if lease <= 0 {
 			lease = 60 * time.Second
 		}
-		s.run(sl.opts.Remote, sl.cache, rep.Run, lease, sl.box)
+		s.run(ctx, sl.opts.Remote, sl.cache, rep.Run, lease, sl.box)
 		if sl.opts.Once {
 			// This process is done; the next one bounds the cache at startup instead,
 			// before it leases anything.
@@ -918,7 +919,7 @@ func (s *runnerSession) close() {
 
 // run executes a leased job and reports the outcome. A lost lease ends the job
 // without reporting a result: another runner owns it now.
-func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Duration, box runnerBox) {
+func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runnerJob, lease time.Duration, box runnerBox) {
 	log, err := newSpool(MaxLogBytes)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vole runner: %v\n", err)
@@ -959,13 +960,16 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		}, box)
 		return
 	}
-	jobBox := &jobSandbox{}
-	defer jobBox.Stop()
+	// The sandbox is created by the executor, which is what a second backend
+	// replaces. Until one exists there is nothing to stop, and every failure path
+	// below stops "the sandbox" without asking whether it was started.
+	jobBox := execute.Nothing()
+	defer func() { jobBox.Stop() }()
 	// The steps that ran, so a failure after them keeps what did run and a failure
 	// before them can say that nothing did.
 	var steps []runs.StepResult
 	fail := func(format string, args ...any) {
-		jobBox.StopWithLogs(log)
+		stopWithLogs(jobBox, log)
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
@@ -990,12 +994,12 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 	// The job's network request is resolved before anything runs, so a runner that was
 	// handed a job it cannot isolate refuses it instead of leaking the network into a
 	// job that asked for none, or starving a job that asked for one.
-	boxConfig, err := box.networkFor(job)
+	network, err := box.networkFor(job)
 	if err != nil {
 		fail("%s", err)
 		return
 	}
-	fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.Runtime, boxConfig.Network)
+	fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.caps.Backend, network)
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
 	// optional secret and a required one is ${NAME:?} in the step.
@@ -1008,23 +1012,31 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fmt.Fprintf(log, "vole: %s is not set for this repository, so this job runs without it.\n", issue.Name)
 	}
 
-	// Hold the image in use from before it is resolved until the job container is
-	// up: a prune pass takes the same guard exclusively, so a tag this job is about to
-	// run cannot disappear between the two. A running container already protects its
-	// image from the runtime's own prune; this closes the gap before one exists.
-	releaseImages := box.images.hold()
-	defer func() {
+	// The image is prepared through the executor, which holds it in use from before it
+	// is resolved until the job's environment is up: a prune pass takes the same guard
+	// exclusively, so an image this job is about to run cannot disappear between the
+	// two. A running job already protects its image from the runtime's own prune; this
+	// closes the gap before one exists.
+	wanted := execute.Image{
+		File:       job.ImageFile,
+		Definition: job.ImageDefinition,
+		Digest:     job.ImageSHA,
+	}
+	if job.ImageFile == "" {
+		// An image-file job also carries a `file:` reference in Image; it is the
+		// definition that runs, so only a registry job names a reference.
+		wanted.Ref = job.Image
+	}
+	image, releaseImages, err := box.exec.Prepare(ctx, wanted, log, jobRunner{s: s, runID: job.ID, lease: lease})
+	if err != nil {
 		if releaseImages != nil {
 			releaseImages()
 		}
-	}()
-	image, err := s.resolveImage(job, box, log, lease)
-	if err != nil {
-		if errors.Is(err, errLeaseLost) {
+		if errors.Is(err, execute.ErrLeaseLost) {
 			fmt.Fprintf(os.Stderr, "vole runner: lease lost while building %s; stopping\n", job.Image)
 			return
 		}
-		if errors.Is(err, errCanceled) {
+		if errors.Is(err, execute.ErrCanceled) {
 			// The build was stopped on a heartbeat, and the log already says why. The
 			// attempt still has a story: report it with the work that did happen.
 			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: 1}, box)
@@ -1033,57 +1045,11 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		fail("%s", err)
 		return
 	}
-	// Services are containers beside the job on a network of their own. They start
-	// after the image is resolved so a slow build does not leave a database running,
-	// and before the job so their names resolve for the first step.
-	if len(job.Services) > 0 {
-		netName := serviceNetworkName(box, job)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		net, err := container.CreateNetwork(ctx, box.Config, netName, box.labels(job))
-		cancel()
-		if err != nil {
-			fail("%s", err)
-			return
-		}
-		jobBox.network = net
-		serviceConfig := boxConfig
-		serviceConfig.Network = netName
-		boxConfig.Network = netName
-		ids := make([]string, 0, len(job.Services))
-		for _, svc := range job.Services {
-			c, err := container.StartService(serviceConfig, container.ServiceSpec{
-				Name:   serviceContainerName(box, job, svc.ID),
-				Alias:  svc.ID,
-				Image:  svc.Image,
-				Env:    svc.Env,
-				Labels: box.labels(job),
-			})
-			if err != nil {
-				fail("%s", err)
-				return
-			}
-			jobBox.services = append(jobBox.services, c)
-			jobBox.serviceIDs = append(jobBox.serviceIDs, svc.ID)
-			ids = append(ids, svc.ID+" ("+svc.Image+")")
-		}
-		fmt.Fprintf(log, "services: %s\n", strings.Join(ids, ", "))
-		for i, c := range jobBox.services {
-			running, err := c.Running(context.Background())
-			if err != nil {
-				fail("service %s: %s", job.Services[i].ID, err)
-				return
-			}
-			if !running {
-				fail("service %s exited before the steps started", job.Services[i].ID)
-				return
-			}
-		}
-	}
 	// The run directory is mounted at /run/vole for the pinned event payload and for
 	// the job's secrets. Both arrive as files rather than as interpolated commands: a
 	// large issue body cannot make an argument oversized, and a secret never becomes
 	// an argument at all.
-	mounts := cacheMounts
+	shares := cacheMounts
 	env := job.Env
 	runDir := ""
 	if job.EventPayload != "" || len(job.Secrets) > 0 || job.Credential != nil {
@@ -1093,7 +1059,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			return
 		}
 		defer os.RemoveAll(runDir)
-		mounts = append(mounts, container.Mount{Host: runDir, Path: "/run/vole"})
+		shares = append(shares, execute.Share{Host: runDir, Path: "/run/vole"})
 	}
 	if job.EventPayload != "" {
 		if err := os.WriteFile(filepath.Join(runDir, "event.json"), []byte(job.EventPayload), 0o600); err != nil {
@@ -1148,27 +1114,43 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 		defer func() {
 			// The namespace is held exclusively for this job and this defer runs before
 			// the lock is released, so nothing else is inside it while it is emptied.
-			// Only the cache mount: the run directory is the job's own and is removed
+			// Only the cache share: the run directory is the job's own and is removed
 			// by the defer above.
 			for _, m := range cacheMounts {
 				_ = os.RemoveAll(m.Host)
 			}
 		}()
 	}
-	sandbox, err := container.Start(boxConfig, container.Spec{
-		Image:       image,
+	if len(job.Services) > 0 {
+		ids := make([]string, 0, len(job.Services))
+		for _, svc := range job.Services {
+			ids = append(ids, svc.ID+" ("+svc.Image+")")
+		}
+		fmt.Fprintf(log, "services: %s\n", strings.Join(ids, ", "))
+	}
+	// The executor starts everything the attempt needs — the services, the network
+	// they share, and the job itself — because what those are is a property of the
+	// backend and not of the workflow. A backend that failed partway still hands back
+	// a sandbox holding what it did start, so this failure path can put the services'
+	// output in the attempt before stopping them.
+	started, err := box.exec.Start(ctx, execute.Spec{
 		Name:        containerName(box, job),
-		Work:        co.Work,
-		Labels:      box.labels(job),
-		Mounts:      mounts,
+		Image:       image,
+		Work:        execute.Share{Host: co.Work, Path: "/workspace"},
+		Shares:      shares,
 		Env:         env,
 		SecretsFile: secretsFile,
+		Network:     network,
+		Memory:      box.cfg.Memory,
+		CPUs:        box.cfg.CPUs,
+		Services:    servicesFor(job),
+		Labels:      box.labels(job),
 	})
+	jobBox = started
 	if err != nil {
 		fail("%s", err)
 		return
 	}
-	jobBox.job = sandbox
 	// The container now holds the image itself, so the prune pass may run again.
 	releaseImages()
 	releaseImages = nil
@@ -1209,7 +1191,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 				fmt.Fprintf(os.Stderr, "vole runner: lease lost before %q; stopping\n", step.Name)
 				return
 			}
-			code, lost, canceled = s.execStep(job.ID, sandbox, step, limit, lease, log)
+			code, lost, canceled = s.execStep(job.ID, jobBox, step, limit, lease, log)
 		}
 		// The mask holds back a few bytes so a value split across writes is caught;
 		// flushing here keeps this step's byte range its own.
@@ -1228,7 +1210,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			// the timings are what a reader asks for first after "what had it done".
 			s.step(job, stepEventFor(job, i+1, runs.StatusCanceled, result))
 			steps = append(steps, result)
-			jobBox.StopWithLogs(log)
+			stopWithLogs(jobBox, log)
 			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
 			return
 		}
@@ -1238,7 +1220,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 			result.Finished = time.Now().UTC()
 			s.step(job, stepEventFor(job, i+1, runs.StatusFailed, result))
 			steps = append(steps, result)
-			jobBox.StopWithLogs(log)
+			stopWithLogs(jobBox, log)
 			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
 			return
 		}
@@ -1280,7 +1262,7 @@ func (s *runnerSession) run(remote, cache string, job *runnerJob, lease time.Dur
 // namespace separates repositories from each other, and contributor branches from
 // everything else: a cache is shared mutable state, and a branch nobody has vouched
 // for must not be able to seed the one a protected branch builds into.
-func (s *runnerSession) cacheFor(job *runnerJob) ([]container.Mount, func()) {
+func (s *runnerSession) cacheFor(job *runnerJob) ([]execute.Share, func()) {
 	if s.cacheRoot == "" {
 		return nil, func() {}
 	}
@@ -1311,7 +1293,7 @@ func (s *runnerSession) cacheFor(job *runnerJob) ([]container.Mount, func()) {
 		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
 		return nil, func() {}
 	}
-	return []container.Mount{{Host: ns, Path: jobcache.Mount}}, release
+	return []execute.Share{{Host: ns, Path: jobcache.Mount}}, release
 }
 
 // trimJobCache bounds the job cache until the runner stops. Each pass skips a
@@ -1401,7 +1383,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
-	rec.Runtime = box.Runtime
+	rec.Runtime = box.caps.Backend
 	// The record says which version of each secret the job ran with, never the value.
 	// The names are sorted so the same attempt reported twice produces the same bytes.
 	for name, delivered := range job.Secrets {
@@ -1775,7 +1757,7 @@ func artifactTarget(pattern, file string) string {
 
 // execStep runs one shell step, heartbeating while it works. It returns the exit
 // code, whether the lease was lost, and whether a maintainer asked the run to stop.
-func (s *runnerSession) execStep(runID string, sandbox *container.Container, step runnerStep, limit time.Duration, lease time.Duration, out io.Writer) (int, bool, bool) {
+func (s *runnerSession) execStep(runID string, sandbox execute.Sandbox, step runnerStep, limit time.Duration, lease time.Duration, out io.Writer) (int, bool, bool) {
 	// limit is already resolved: the step's own timeout, or what is left of the job's
 	// budget. The caller never passes zero.
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -1795,6 +1777,72 @@ func (s *runnerSession) execStep(runID string, sandbox *container.Container, ste
 		return 1, lost, false
 	}
 	return code, lost, false
+}
+
+// jobRunner is the lease, as an executor sees it.
+//
+// An executor performs operations the runner cannot measure: a build, a pull of a
+// large image, a boot. This is what those operations use to stay alive, and it is
+// why an executor never needs to know how a heartbeat is sent.
+type jobRunner struct {
+	s     *runnerSession
+	runID string
+	lease time.Duration
+}
+
+// Run implements execute.Runner: the command runs with the lease kept alive, the
+// disk checked, and a cancellation turned into a killed process group.
+func (r jobRunner) Run(ctx context.Context, cmd *exec.Cmd, out io.Writer) (int, bool, bool) {
+	return r.s.runCommand(ctx, cmd, r.runID, r.lease, nil, out)
+}
+
+// Beat implements execute.Runner by waiting one lease interval and asking. It is
+// the waiter's version of the ticker inside runCommand: a backend waiting on
+// another slot's build has no command of its own to run.
+func (r jobRunner) Beat(out io.Writer) (bool, bool) {
+	interval := r.lease / 3
+	if interval < time.Second {
+		interval = time.Second
+	}
+	time.Sleep(interval)
+	rep, err := r.s.call(runnerRequest{Op: "heartbeat", Run: r.runID})
+	if err != nil || !rep.OK {
+		return false, false
+	}
+	if rep.Cancel != "" {
+		fmt.Fprintf(out, "\nthe run was canceled by %s; stopping\n", rep.Cancel)
+		return false, true
+	}
+	return true, false
+}
+
+// servicesFor is the service list an executor starts beside the job.
+func servicesFor(job *runnerJob) []execute.Service {
+	if len(job.Services) == 0 {
+		return nil
+	}
+	out := make([]execute.Service, 0, len(job.Services))
+	for _, svc := range job.Services {
+		out = append(out, execute.Service{ID: svc.ID, Image: svc.Image, Env: svc.Env})
+	}
+	return out
+}
+
+// stopWithLogs stops the sandbox and puts each service's last output into the
+// attempt under its own heading: a job that failed after a database refused to start
+// should not make the reader find the database's log in a second place.
+func stopWithLogs(sandbox execute.Sandbox, log io.Writer) {
+	sandbox.StopJob()
+	if log != nil {
+		for _, svc := range sandbox.ServiceLogs(context.Background(), execute.MaxServiceLogBytes) {
+			fmt.Fprintf(log, "\n=== service %s ===\n", svc.ID)
+			_, _ = log.Write(svc.Data)
+			if svc.Data[len(svc.Data)-1] != '\n' {
+				fmt.Fprintln(log)
+			}
+		}
+	}
+	sandbox.Stop()
 }
 
 // runCommand starts one host-side command and heartbeats while it runs. It is used
@@ -1897,12 +1945,12 @@ func secretValues(job *runnerJob) []string {
 }
 
 // secretsScript renders a job's delivered values as the file every step sources.
-// The rendering lives in ci/container because that is the package that sources it,
-// so a local run writes exactly the same file a runner does.
+// The rendering lives in ci/execute because every backend that runs shell steps
+// sources the same file, so a local run writes exactly the same file a runner does.
 func secretsScript(secrets map[string]runnerSecret) ([]byte, error) {
 	values := make(map[string]string, len(secrets))
 	for name, delivered := range secrets {
 		values[name] = delivered.Value
 	}
-	return container.SecretsEnv(values)
+	return execute.SecretsEnv(values)
 }

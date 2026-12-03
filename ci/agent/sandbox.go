@@ -1,57 +1,47 @@
 package agent
 
-// Container execution for one job.
+// Execution for one job, as the runner sees it.
 //
-// The runner process stays on the host: it holds the SSH key and the trusted Git
-// cache, leases work, publishes the record, and uploads artifacts. The workflow
-// steps run in a container built from the image the job names. One container per
-// job is the isolation boundary: a job cannot see the runner's key, and the next
-// job starts with a clean container and a fresh job tree.
+// The runner process stays on the host: it holds the SSH key, the trusted Git
+// cache, the job cache, and the result channel. What runs the steps is an
+// execute.Executor, and this file is the part of the runner that decides whether a
+// job may be handed to it. Everything an executor does — the container, the guest,
+// the network, the services — lives behind that interface, so adding a backend does
+// not change the lease, the log, the cache, or the record.
 //
-// The image is part of the workflow, so a job carries the environment it needs.
-// A custom .vole/images definition is built by the runner before the container
-// starts; a registry reference is used as written.
-//
-// The container itself lives in ci/container, which `vole workflow run` shares, so
-// a local run and a pushed run cannot disagree about how a step executes.
+// A runner's own offering is what decides the answer here: a job that asks for a
+// network or for services only goes to a machine whose executor can give one.
 
 import (
-	"context"
 	"crypto/sha256"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"strconv"
 	"strings"
-	"time"
 
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/container"
+	"rodent.software/vole/ci/execute"
 )
 
-// runnerBox is the validated container settings plus the identity this runner
-// process uses to find containers a killed predecessor left behind, and the builds
-// it has in flight.
+// runnerBox is the executor this runner leases for, the settings it was started
+// with, and the identity this process uses to find the work a killed predecessor
+// left behind.
 type runnerBox struct {
-	container.Config
-	id  string
-	pid int
-	// builds is shared by every slot in the process, so two jobs that name the same
-	// image-file build it once. Nil means the caller never validated these options,
-	// which only a test does.
-	builds *imageBuilds
-	// images keeps a prune pass away from an image a job is resolving or starting.
-	// It is shared with the trimmer, which lives in Run, for the length of the
-	// process.
-	images *imageUse
+	exec execute.Executor
+	caps execute.Capabilities
+	// cfg is the container settings as given: the runner's own flags, kept for the
+	// messages that name them. What executes a job is exec.
+	cfg container.Config
+	// id is one stable id per cache directory, derived from the cache and the
+	// instance, so a restarted runner recognises its own leftovers.
+	id string
 }
 
-// containerOptions validates the runner's container settings and fills in the
-// defaults. It runs before the runner connects, so a missing runtime or an invalid
-// option is a startup error rather than a job that fails mysteriously after it has
-// been leased.
-func containerOptions(opts Options, cache string) (runnerBox, error) {
+// newRunnerBox builds the executor for these options.
+//
+// This function is the one place a second backend is added. A hypervisor is another
+// execute.Executor; the flags that describe it, the capability check below, and
+// nothing else in the runner has to change for it.
+func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	cfg, err := container.Validate(container.Config{
 		Runtime: strings.TrimSpace(opts.ContainerRuntime),
 		Network: strings.TrimSpace(opts.ContainerNetwork),
@@ -67,175 +57,47 @@ func containerOptions(opts Options, cache string) (runnerBox, error) {
 		return runnerBox{}, err
 	}
 	// One stable id per cache directory: the cache belongs to a runner, and the id
-	// lets a restarted runner find containers a killed predecessor left behind.
+	// lets a restarted runner find what a killed predecessor left behind.
 	sum := sha256.Sum256([]byte(cache + "\x00" + opts.Remote))
-	return runnerBox{
-		Config: cfg,
-		id:     fmt.Sprintf("%x", sum[:6]),
-		pid:    os.Getpid(),
-		builds: &imageBuilds{},
-		images: &imageUse{},
-	}, nil
+	id := fmt.Sprintf("%x", sum[:6])
+	b := container.New(cfg, id)
+	return runnerBox{exec: b, caps: b.Capabilities(), cfg: cfg, id: id}, nil
 }
 
-// networkFor is the container settings for one job. A job that names a network gets
+// networkFor is the network policy for one job. A job that names a network gets
 // exactly that: `network: none` withholds the network even on a runner that could
 // give one, and `network: bridge` is refused here on a runner that cannot, because
 // running it without the network it asked for would fail later and less clearly than
 // saying so at the start. A job that names nothing gets the runner's own default,
 // which is what every workflow meant before the field existed.
-func (b runnerBox) networkFor(job *runnerJob) (container.Config, error) {
-	cfg := b.Config
-	// A service is reached over the job's network. A job that declares one without
-	// asking for bridge would otherwise get a network its workflow never requested,
-	// or wait forever on a runner whose default is none, so it is refused here as
-	// well as at push time.
+func (b runnerBox) networkFor(job *runnerJob) (string, error) {
 	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
-		return cfg, fmt.Errorf("job %s declares services but not network: bridge", job.ID)
+		return "", fmt.Errorf("job %s declares services but not network: bridge", job.ID)
+	}
+	if len(job.Services) > 0 && !b.caps.Services {
+		return "", fmt.Errorf("job %s declares services, which %s cannot start beside a job",
+			job.ID, b.caps.Backend)
 	}
 	if job.Network == "" {
-		return cfg, nil
+		return b.cfg.Network, nil
 	}
 	if err := ci.ValidNetwork(job.Network); err != nil {
-		return cfg, fmt.Errorf("job %s: %w", job.ID, err)
+		return "", fmt.Errorf("job %s: %w", job.ID, err)
 	}
-	if job.Network == ci.NetworkBridge && cfg.Network != ci.NetworkBridge {
-		return cfg, fmt.Errorf("job %s asks for network: bridge but this runner was started with "+
-			"--container-network %s, so it cannot provide one", job.ID, cfg.Network)
+	if job.Network == ci.NetworkBridge && !b.caps.Network {
+		return "", fmt.Errorf("job %s asks for network: bridge but this runner cannot provide one "+
+			"with %s", job.ID, b.caps.Backend)
 	}
-	cfg.Network = job.Network
-	return cfg, nil
+	return job.Network, nil
 }
 
-// labels are how a container says which runner and run it belongs to.
+// labels say which run something belongs to. The executor adds its own machine and
+// process identity, because those are what it reconciles on and a caller cannot know
+// them; a backend with no such notion may ignore the set entirely.
 func (b runnerBox) labels(job *runnerJob) map[string]string {
-	return map[string]string{
-		"vole.runner":     "1",
-		"vole.runner.id":  b.id,
-		"vole.runner.pid": strconv.Itoa(b.pid),
-		"vole.run":        job.ID,
-	}
+	return map[string]string{"vole.run": job.ID}
 }
 
 func containerName(box runnerBox, job *runnerJob) string {
 	return fmt.Sprintf("vole-%s-%s-%d", box.id, strings.ToLower(job.ID), job.Attempt)
-}
-
-// cleanupStaleContainers removes containers from an earlier process that used this
-// runner's cache. Normally the executor removes its own container, but a killed
-// runner leaves the keepalive process behind.
-func cleanupStaleContainers(cfg runnerBox) {
-	out, err := exec.Command(cfg.Runtime, "ps", "-a",
-		"--filter", "label=vole.runner.id="+cfg.id,
-		"--format", `{{.ID}}	{{.Label "vole.runner.pid"}}`).Output()
-	if err != nil {
-		return // the first job will report a runtime problem with more context
-	}
-	var stale []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		pid, _ := strconv.Atoi(fields[len(fields)-1])
-		if pid > 0 && processAlive(pid) {
-			continue // another runner using the same cache is still working
-		}
-		stale = append(stale, fields[0])
-	}
-	if len(stale) == 0 {
-		return
-	}
-	args := append([]string{"rm", "-f"}, stale...)
-	_ = exec.Command(cfg.Runtime, args...).Run()
-}
-
-// jobSandbox is the job container, the services started beside it, and the network
-// they share. Stop is idempotent: the failure paths stop early so the service logs
-// can go into the attempt, and the deferred call still runs.
-type jobSandbox struct {
-	job        *container.Container
-	services   []*container.Container
-	serviceIDs []string
-	network    *container.Network
-}
-
-func (s *jobSandbox) Stop() { s.StopWithLogs(nil) }
-
-// StopJob stops the job container and leaves the services and network for the
-// caller's final Stop. The job is stopped before artifacts and a site are read so a
-// background step cannot change the tree while it is being published; a service
-// does not touch that tree, and keeping it up means a publish failure can still
-// attach its output.
-func (s *jobSandbox) StopJob() {
-	if s.job != nil {
-		s.job.Stop()
-		s.job = nil
-	}
-}
-
-// StopWithLogs stops the job, then the services, then removes the network. When w
-// is not nil, each service's last output is written under its own heading first:
-// a job that failed after a database refused to start should not make the reader
-// find the database's log in a second place.
-func (s *jobSandbox) StopWithLogs(w io.Writer) {
-	s.StopJob()
-	if w != nil {
-		for i, svc := range s.services {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			data, err := svc.Logs(ctx, container.MaxServiceLogBytes)
-			cancel()
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			fmt.Fprintf(w, "\n=== service %s ===\n", s.serviceIDs[i])
-			_, _ = w.Write(data)
-			if data[len(data)-1] != '\n' {
-				fmt.Fprintln(w)
-			}
-		}
-	}
-	for _, svc := range s.services {
-		svc.Stop()
-	}
-	s.services, s.serviceIDs = nil, nil
-	if s.network != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		_ = s.network.Remove(ctx)
-		cancel()
-		s.network = nil
-	}
-}
-
-// serviceNetworkName is the per-attempt network the job and its services join.
-// The attempt is part of the name because two attempts of the same run must not
-// share a network.
-func serviceNetworkName(box runnerBox, job *runnerJob) string {
-	return fmt.Sprintf("vole-%s-%s-%d-net", box.id, strings.ToLower(job.ID), job.Attempt)
-}
-
-func serviceContainerName(box runnerBox, job *runnerJob, id string) string {
-	return fmt.Sprintf("vole-%s-%s-%d-svc-%s", box.id, strings.ToLower(job.ID), job.Attempt, id)
-}
-
-// cleanupStaleNetworks removes networks a killed runner left behind. It runs after
-// cleanupStaleContainers, because a network with a member cannot be removed.
-func cleanupStaleNetworks(cfg runnerBox) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	names, err := container.ListNetworks(ctx, cfg.Config, "vole.runner.id="+cfg.id)
-	if err != nil {
-		return // the first job will report a runtime problem with more context
-	}
-	for _, name := range names {
-		labels, err := container.NetworkLabels(ctx, cfg.Config, name)
-		if err != nil {
-			continue
-		}
-		pid, _ := strconv.Atoi(labels["vole.runner.pid"])
-		if pid > 0 && processAlive(pid) {
-			continue // another runner using the same cache is still working
-		}
-		_ = container.RemoveNetwork(ctx, cfg.Config, name)
-	}
 }
