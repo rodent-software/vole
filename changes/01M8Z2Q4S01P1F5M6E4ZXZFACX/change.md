@@ -1,6 +1,6 @@
 ---
 title: "Put job execution behind an interface"
-state: open
+state: merged
 author: keenan
 base: main
 head: de3eec162f93a697575c8bc756bd496fe4020376
@@ -8,6 +8,10 @@ head_ref: runner-execution-interface
 closes:
   - 01M8Z2M9PVKPNH923S3VJ5FR5E
 created: 2026-12-03T23:09:32Z
+merged_base: f784d769b5bf2409106a545951fc088a416503f6
+merged_head: de3eec162f93a697575c8bc756bd496fe4020376
+merged_by: keenan
+merged_at: 2026-12-03T23:25:37Z
 ---
 Job execution is now behind `ci/execute.Executor`, which is the seam a
 virtual-machine backend needs. This lands the interface and the container

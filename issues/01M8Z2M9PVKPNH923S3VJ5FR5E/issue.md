@@ -1,6 +1,6 @@
 ---
 title: "Put job execution behind an interface so a VM backend can be added"
-state: open
+state: closed
 author: keenan
 created: 2026-12-03T23:07:59Z
 labels:
