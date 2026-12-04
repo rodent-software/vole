@@ -11,13 +11,14 @@ created: 2026-12-04T17:38:07Z
 ---
 Adds the banner proposed on #424.
 
-The asset is a 3:1 crop of the painted scene from Audubon's "Wilson's Meadow
+The asset is a crop of the painted vignette from Audubon's "Wilson's Meadow
 Mouse" (Plate XLV, *Viviparous Quadrupeds of North America*, 1846), taken from
-the 6539×5705 Missouri Historical Society capture via DPLA. The crop drops the
-plate margins, page edge, and colour-control strip, so only the two voles, the
-grass, and the treeline remain. It is committed at 1600×533 (188 KB) rather than
-at archival size: the header is decoration, and a multi-megabyte blob would be
-in every clone forever.
+the 6539×5705 Missouri Historical Society capture via DPLA. The crop keeps the
+full height of the print — sky above the treeline, the farmhouse and fence line,
+both voles, and the foreground grass — at 2.33:1, and drops only the plate's
+blank paper, the caption block, the page edge, and the colour-control strip. It
+is committed at 1600×687 (226 KB) rather than at archival size: the header is
+decoration, and a multi-megabyte blob would be in every clone forever.
 
 ## Implementation
 
@@ -41,6 +42,6 @@ in every clone forever.
 ## Verification
 
 - `vole workflow check` — ok, 3 workflows.
-- `vole workflow run verify` — passed in full on this tip.
-- Rendered the crop at README width before committing; both animals, the grass,
-  and the background read clearly at 800–1200 px.
+- `vole workflow run verify` — passed in full on the first tip of this branch.
+- Rendered at README width before committing; both animals, the grass, and the
+  background read clearly at 800–1200 px.
