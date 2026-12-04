@@ -1,6 +1,6 @@
 ---
 title: "P2: README header image 404s on main"
-state: open
+state: closed
 author: keenan
 created: 2026-12-04T17:50:55Z
 labels:

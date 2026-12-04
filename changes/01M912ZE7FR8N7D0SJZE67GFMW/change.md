@@ -1,6 +1,6 @@
 ---
 title: "Fix the README header image path"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3d0e3b9a32248026aad14e11bf5dc4e59a338063
@@ -8,6 +8,10 @@ head_ref: fix-readme-header-path
 closes:
   - 01M912WED9S6M3FGTVGN26YK39
 created: 2026-12-04T17:52:33Z
+merged_base: ac2d364f772f24784b5accdb28b895dfec274dbf
+merged_head: 3d0e3b9a32248026aad14e11bf5dc4e59a338063
+merged_by: keenan
+merged_at: 2026-12-04T18:00:11Z
 ---
 Fixes the broken image on the front page, described on #426.
 
