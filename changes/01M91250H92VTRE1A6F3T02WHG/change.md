@@ -3,7 +3,7 @@ title: "Add a header image to the README"
 state: open
 author: keenan
 base: main
-head: b1423eaa17b833af58ae22f86d66eebdc89bc52f
+head: ac2d364f772f24784b5accdb28b895dfec274dbf
 head_ref: readme-header-image
 closes:
   - 01M9121TP6EJSWC9W9QQMN4KAF
