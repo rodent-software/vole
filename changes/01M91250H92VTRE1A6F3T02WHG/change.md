@@ -22,8 +22,10 @@ decoration, and a multi-megabyte blob would be in every clone forever.
 
 ## Implementation
 
-- `docs-theme/assets/vole-folio-header.webp` sits beside `vole-head.png`, the
-  existing brand art.
+- `docs/assets/vole-folio-header.webp`, not `docs-theme/assets/`: the theme's
+  own README reserves that directory for the theme and puts static page images
+  under `docs/assets/`. That tree is also addressable from both renderers, since
+  MkDocs copies it into the site beside the theme assets.
 - The README uses Markdown image syntax, not an `<img>` tag: `goldmark` drops
   raw HTML before the sanitiser sees it, which would also drop a `width`
   attribute. `docHref` already rewrites the relative path to
