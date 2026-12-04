@@ -1,4 +1,4 @@
-![Two voles on a grassy bank, from Audubon's Viviparous Quadrupeds of North America](docs-theme/assets/vole-folio-header.webp)
+![Two voles on a grassy bank, from Audubon's Viviparous Quadrupeds of North America](docs/assets/vole-folio-header.webp)
 
 *After J. J. Audubon, "Wilson's Meadow Mouse", Plate XLV of* The Viviparous
 Quadrupeds of North America *(1846). Public domain, courtesy Missouri Historical
