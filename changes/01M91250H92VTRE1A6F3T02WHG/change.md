@@ -1,6 +1,6 @@
 ---
 title: "Add a header image to the README"
-state: open
+state: merged
 author: keenan
 base: main
 head: ac2d364f772f24784b5accdb28b895dfec274dbf
@@ -8,6 +8,10 @@ head_ref: readme-header-image
 closes:
   - 01M9121TP6EJSWC9W9QQMN4KAF
 created: 2026-12-04T17:38:07Z
+merged_base: de3eec162f93a697575c8bc756bd496fe4020376
+merged_head: ac2d364f772f24784b5accdb28b895dfec274dbf
+merged_by: keenan
+merged_at: 2026-12-04T17:49:40Z
 ---
 Adds the banner proposed on #424.
 

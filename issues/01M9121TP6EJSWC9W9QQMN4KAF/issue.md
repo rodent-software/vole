@@ -1,6 +1,6 @@
 ---
 title: "Add a header image to the README"
-state: open
+state: closed
 author: keenan
 created: 2026-12-04T17:36:23Z
 labels:
