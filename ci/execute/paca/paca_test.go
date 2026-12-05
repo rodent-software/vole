@@ -231,7 +231,7 @@ func TestStartExecAndCleanup(t *testing.T) {
 		"cp vole-job-1:/workspace /tmp/work",
 		"--share /tmp/cache:cache:/cache",
 		"--share /tmp/run:run:/run/vole",
-		"rm vole-old",
+		"rm --force vole-old",
 	} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)

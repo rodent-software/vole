@@ -434,7 +434,7 @@ func (e *Executor) stop(name string) error {
 func (e *Executor) remove(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	_ = exec.CommandContext(ctx, e.binary, "rm", name).Run()
+	_ = exec.CommandContext(ctx, e.binary, "rm", "--force", name).Run()
 }
 
 // Reconcile removes runs left by a killed runner. They are identified by the
