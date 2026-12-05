@@ -658,15 +658,16 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ```sh
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
-A local run executes the steps in the image the workflow names, bound to this
-working tree, and stops at the first failure. That makes it the run CI performs,
-not a rehearsal on whatever this machine has installed, so it needs a container
-runtime. It ignores trigger filters and runs-on, publishes no artifacts, and
-deploys no site.
+A local run executes the steps in the environment the workflow names, bound to
+this working tree, and stops at the first failure. That makes it the run CI
+performs, not a rehearsal on whatever this machine has installed. A container
+run needs a container runtime; --executor paca uses a prepared macOS image and
+needs no container runtime. It ignores trigger filters and runs-on, publishes no
+artifacts, and deploys no site.
 
 Each job gets a cache at /cache, kept under the user cache directory and reused
 by later runs of the same repository and image. As on a runner, nothing is
@@ -677,7 +678,7 @@ mounts it and empties it after every job.
 
 `list` — Shows what each workflow in the tree runs on.
 
-`run` — Runs workflows locally, without a server: the steps run in the job's container against this checkout, and it stops at the first failure.
+`run` — Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure.
 
 `dispatch` — Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch.
 
@@ -690,6 +691,7 @@ mounts it and empties it after every job.
 | `--ref <branch>` | dispatch | the branch to run it on; default the default branch |
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
+| `--executor <name>` | run | job backend: container (default) or paca for prepared macOS guests |
 | `--container-runtime <name>` | run | docker (default), podman, or nerdctl |
 | `--container-network <mode>` | run | none, or bridge (the default for a local run) |
 | `--container-pull <mode>` | run | missing (default), always, or never |
