@@ -142,8 +142,9 @@ the Vole Paca backend establish the guest contract:
 The backend enforces `network: none` by omitting the VM network device and
 `network: bridge` through the VM's NAT device. `--container-memory` and
 `--container-cpus` become the VM's memory and CPU settings. Services are not
-available; a workflow asking for them is refused before the VM starts. Image-file
-definitions are not wired yet. Use `--jobs 2` to match the
+available; a workflow asking for them is refused before the VM starts. An
+image-file definition builds a macOS guest snapshot from the same
+`from`/`env`/`run` recipe. Use `--jobs 2` to match the
 tested two-concurrent-VM budget; the runner removes stale `vole-*` runs on
 startup. The image must provide `/bin/sh` and the toolchain the steps need; for
 Xcode, build and prepare an image that has Xcode, not just the Command Line

@@ -67,7 +67,8 @@ vole workflow run verify -j test
 
 Vole executes the steps in the named image, not directly on your machine. It
 mounts your uncommitted files, stops at the first failure, and returns that step's
-exit status. Use `--container-runtime podman` to select Podman instead of the
+exit status. On a Paca local run, an image-file recipe builds a macOS guest
+snapshot with the recipe commands instead of a container image. Use `--container-runtime podman` to select Podman instead of the
 default Docker. On Apple silicon, `--executor paca` uses a prepared macOS image
 instead of a container runtime.
 

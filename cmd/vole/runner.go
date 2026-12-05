@@ -74,8 +74,9 @@ var runnerGroup = &group{
 		"macOS execution. --executor paca runs steps in a prepared macOS guest through\n" +
 			"Paca. It needs no container runtime; the workflow image is a Paca OCI image\n" +
 			"(pulled and prepared on first use) or a local prepared image, and the job's\n" +
-			"runs-on label must match the runner.\n" +
-			"Network none omits the VM network device; network bridge uses the VM's NAT.\n" +
+			"runs-on label must match the runner. Image-file definitions build a macOS\n" +
+			"guest snapshot from their from/env/run recipe. Network none omits the VM\n" +
+			"network device; network bridge uses the VM's NAT.\n" +
 			"Memory and CPU limits from --container-memory/--container-cpus become VM\n" +
 			"settings. Services are not available. The guest paths are /workspace,\n" +
 			"/cache and /run/vole.\n" +

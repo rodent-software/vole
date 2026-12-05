@@ -568,8 +568,9 @@ fails.
 macOS execution. --executor paca runs steps in a prepared macOS guest through
 Paca. It needs no container runtime; the workflow image is a Paca OCI image
 (pulled and prepared on first use) or a local prepared image, and the job's
-runs-on label must match the runner.
-Network none omits the VM network device; network bridge uses the VM's NAT.
+runs-on label must match the runner. Image-file definitions build a macOS
+guest snapshot from their from/env/run recipe. Network none omits the VM
+network device; network bridge uses the VM's NAT.
 Memory and CPU limits from --container-memory/--container-cpus become VM
 settings. Services are not available. The guest paths are /workspace,
 /cache and /run/vole.

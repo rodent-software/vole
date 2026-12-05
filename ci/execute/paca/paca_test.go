@@ -40,6 +40,10 @@ case "$1" in
       echo "pulled"
     elif [ "$2" = "prepare" ]; then
       echo "prepared"
+    elif [ "$2" = "commit" ]; then
+      mkdir -p "$PACA_HOME/vms/$4"
+      : > "$PACA_HOME/vms/$4/agent.json"
+      echo "committed"
     else
       printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n'
     fi;;
@@ -117,6 +121,36 @@ func TestPreparePullsARegistryImage(t *testing.T) {
 	for _, want := range []string{
 		"image pull " + ref + " --name " + name,
 		"image prepare " + name,
+	} {
+		if !strings.Contains(string(calls), want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
+	}
+}
+
+func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
+	exec, log := fakePaca(t)
+	ctx := context.Background()
+	definition := "version: 1\nfrom: tahoe\nrun:\n  - echo built\n"
+	name, release, err := exec.Prepare(ctx, execute.Image{
+		File: "build", Definition: definition, Digest: "recipe-digest",
+	}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := imageNameForDigest("recipe-digest", definition)
+	if name != want {
+		t.Fatalf("name = %q, want %q", name, want)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"create tahoe --name " + want + "-build",
+		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
+		"image commit " + want + "-build " + want + " --force",
 	} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)

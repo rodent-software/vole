@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/execute"
 )
 
@@ -83,15 +84,15 @@ func (e *Executor) Probe(ctx context.Context) error {
 	return nil
 }
 
-// Prepare resolves a local prepared Paca image, or pulls a registry reference
-// and installs the agent before returning its local name. Image-file definitions
-// are not part of this phase; a workflow must name an image reference or an
-// already-prepared local image.
+// Prepare resolves a local prepared Paca image, pulls a registry reference, or
+// builds an image-file recipe into a new prepared image. The recipe is the same
+// `from`/`env`/`run` shape a container definition uses, but its commands run in
+// a macOS guest and the result is a VM snapshot, not a Docker image.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	if in.Ref == "" {
-		return "", nil, errors.New("paca executor: image-file definitions are not supported; name a registry or prepared paca image")
+		return e.prepareDefinition(ctx, in, out, run)
 	}
 	name, local := e.findImage(ctx, in.Ref)
 	if !local {
@@ -125,6 +126,76 @@ func (e *Executor) Prepare(
 		return "", nil, fmt.Errorf("paca executor: image %q is still not prepared after prepare", name)
 	}
 	return name, func() {}, nil
+}
+
+func (e *Executor) prepareDefinition(
+	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
+) (string, func(), error) {
+	if strings.TrimSpace(in.Definition) == "" {
+		return "", nil, errors.New("paca executor: image-file definition is empty")
+	}
+	def, problems := ci.ParseImage(in.File, in.Definition)
+	if len(problems) > 0 {
+		return "", nil, fmt.Errorf("paca executor: %s", strings.Join(problems, "; "))
+	}
+	name := imageNameForDigest(in.Digest, in.Definition)
+	if prepared(e.home, name) {
+		if out != nil {
+			fmt.Fprintf(out, "using prepared paca image %s\n", name)
+		}
+		return name, func() {}, nil
+	}
+	base, release, err := e.Prepare(ctx, execute.Image{Ref: def.From}, out, run)
+	if err != nil {
+		return "", nil, err
+	}
+	defer release()
+
+	build := imageNameForDigest(in.Digest, in.Definition) + "-build"
+	e.remove(build)
+	defer e.remove(build)
+
+	createArgs := []string{"create", base, "--name", build,
+		"--boot-timeout", defaultBootTimeout, "--network", "bridge"}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
+		return "", nil, prepareError("create image build "+name, code, lost, canceled)
+	}
+	env := make([]string, 0, len(def.Env))
+	for key := range def.Env {
+		env = append(env, key)
+	}
+	sort.Strings(env)
+	for index, command := range def.Run {
+		args := []string{"exec", build, "--user", "root", "--cwd", "/"}
+		for _, key := range env {
+			args = append(args, "--env", key+"="+def.Env[key])
+		}
+		args = append(args, "--", "/bin/sh", "-c", command)
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
+			return "", nil, prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
+		}
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"exec", build, "--", "/bin/sync"), out); code != 0 {
+		return "", nil, prepareError("sync image build", code, lost, canceled)
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"image", "commit", build, name, "--force"), out); code != 0 {
+		return "", nil, prepareError("commit image "+name, code, lost, canceled)
+	}
+	if !prepared(e.home, name) {
+		return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
+	}
+	return name, func() {}, nil
+}
+
+func imageNameForDigest(digest, definition string) string {
+	key := strings.TrimSpace(digest)
+	if key == "" {
+		key = definition
+	}
+	sum := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("vole-image-%x", sum[:8])
 }
 
 func prepared(home, name string) bool {
