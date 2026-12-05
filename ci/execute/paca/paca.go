@@ -456,7 +456,27 @@ func (e *Executor) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-func (e *Executor) Prune(context.Context, time.Duration) (int64, error) {
+// Prune reclaims unreferenced blobs and, with --images, local VM images older
+// than age that no run references. A zero age keeps everything, matching the
+// caller's policy.
+func (e *Executor) Prune(ctx context.Context, age time.Duration) (int64, error) {
+	if age <= 0 {
+		return 0, nil
+	}
+	out, err := e.output(ctx, "image", "prune", "--images", "--age",
+		strconv.Itoa(int(age.Seconds())))
+	if err != nil {
+		return 0, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "reclaimed" {
+			bytes, err := strconv.ParseInt(fields[1], 10, 64)
+			if err == nil {
+				return bytes, nil
+			}
+		}
+	}
 	return 0, nil
 }
 

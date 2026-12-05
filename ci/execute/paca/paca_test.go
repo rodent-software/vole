@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"rodent.software/vole/ci/execute"
 )
@@ -40,6 +41,8 @@ case "$1" in
       echo "pulled"
     elif [ "$2" = "prepare" ]; then
       echo "prepared"
+    elif [ "$2" = "prune" ]; then
+      echo "reclaimed 12345 bytes"
     elif [ "$2" = "commit" ]; then
       mkdir -p "$PACA_HOME/vms/$4"
       : > "$PACA_HOME/vms/$4/agent.json"
@@ -155,6 +158,27 @@ func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
+	}
+}
+
+func TestPruneImagesByAge(t *testing.T) {
+	exec, log := fakePaca(t)
+	got, err := exec.Prune(context.Background(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 12345 {
+		t.Fatalf("reclaimed = %d, want 12345", got)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(calls), "image prune --images --age 3600") {
+		t.Fatalf("calls:\n%s\nmissing prune", calls)
+	}
+	if got, err := exec.Prune(context.Background(), 0); err != nil || got != 0 {
+		t.Fatalf("age zero prune = %d, %v", got, err)
 	}
 }
 
