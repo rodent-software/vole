@@ -1,51 +1,49 @@
 ---
-title: "Reach workflow parity across container and Paca executors"
+title: "Reach Tart parity on Vole's macOS path"
 state: open
 author: keenan
 created: 2026-12-05T06:54:32Z
 labels:
   - ci
 ---
-The project goal is portability of Vole workflows across Docker, Podman, nerdctl
-and Paca. The `execute.Executor` split is an implementation seam, not a licence
-to leave features out of the Paca backend. `Capabilities` should describe only
-what macOS cannot express, and every false flag that can be implemented is a
-task.
+The target is **Tart parity on Vole's macOS path**, not Docker parity. Paca is a
+macOS VM runtime; Linux workflow jobs stay on Docker, Podman or Apple
+`container`. A feature macOS cannot express is refused before the job starts; it
+is not emulated with host containers or a Linux service image.
 
-Current Paca gaps against the container backends:
+What parity means, from Paca's `docs/tart-parity.md`:
 
-| Workflow feature | Container | Paca now | Target |
-|---|---|---|---|
-| runs-on / labels | yes | yes | yes |
-| steps, env, cwd, timeout, cancellation | yes | yes | yes |
-| checkout / `/workspace` | bind | virtiofs | yes |
-| cache / `/cache` | bind | virtiofs | yes |
-| artifacts, pages, release files | host tree | host tree | yes |
-| secrets | env file | now sourced | yes |
-| `image:` registry ref | pull/build | prepared local only | pull/assemble macOS image |
-| `image-file:` recipe | build Linux image | refused | define VM-recipe semantics |
-| memory / CPU limits | cgroups | refused | VM memory/CPU; set Limits |
-| `network: bridge` | private bridge | refused (VM has NAT) | provide and advertise |
-| services | containers | refused | decide below |
-| step user / root | host uid / root flag | guest admin | map explicitly |
+- a workflow that works on a Tart-backed Vole runner works on a Paca-backed one,
+  except where macOS cannot express the feature;
+- one job is one prepared macOS guest, cloned from a digest-pinned image, with
+  the checkout, cache, event data and secrets in it;
+- steps, environment, working directory, user, timeouts, cancellation, logs,
+  exit status, artifacts and pages behave as they do in the container backends;
+- a killed runner leaves nothing the next one cannot reclaim;
+- the runner's own disk stays bounded.
 
-Workstreams:
-1. Implement every implementable capability in `ci/execute/paca` and remove
-   false flags only when the code honours them. Start with Network, Limits,
-   memory/CPU mapping, and explicit user/root handling.
-2. Make `image:` work for registry macOS images and define what `image-file:`
-   means for a VM: likely `from` a prepared image plus guest `run` commands,
-   snapshotted into a new image. No schema fork if the existing recipe fields
-   can carry it.
-3. Decide services. The hard case is an OCI Linux service image: it cannot run
-   inside a macOS guest. Recommended: Paca delegates service containers to the
-   host container backend, publishes them to the guest, and reports
-   Services=true only when that runtime and mapping are available. The
-   alternative is macOS service VMs with different images and a schema change.
-4. Add parity fixtures that run the same workflow against a container backend
-   and Paca, covering image, cache, secrets, artifacts, network, limits,
-   services, cancellation and failure status. A feature is done when both pass.
+This is Vole's side of Paca #25. It is not a request for a Docker CLI clone, a
+Linux guest, service containers, or OCI runtime-spec parity.
 
-This is not a request to make Paca a Docker CLI clone. It is a requirement that
-a workflow written for Vole's contract behaves the same on Paca wherever macOS
-can provide the feature. Link #423 (VM backends) and Paca #25.
+Remaining macOS-path work:
+
+- [ ] Enforce `network: none` by starting the VM without a network device, then
+      advertise `Network` and implement `network: bridge` as the VM's NAT
+      offering.
+- [ ] Pull an `image:` registry reference in `Prepare`; define `image-file:` as
+      a VM recipe that starts from a prepared image and snapshots a new one.
+- [ ] Build, push and pull `tahoe-xcode` by digest instead of copying it by hand.
+- [ ] Inject and remove a temporary keychain and signing identity for Xcode jobs.
+- [ ] Make cancellation and cleanup work for a booting or wedged VM.
+- [ ] Map memory and CPU from the job and advertise `Limits`.
+- [ ] Implement `Executor.Prune` for VM disk and images.
+- [ ] Make copy-in/copy-out the job-tree default; keep `--share` opt-in.
+
+Features that are not part of this tracker: Linux jobs, Linux OCI service
+containers, Docker/Podman flag parity, and extending Paca's runc compatibility
+surface for Vole. Those belong to the container backends or are explicitly
+non-goals in Paca #25.
+
+Acceptance: a real macOS workflow runs the same way on a Tart-backed runner and
+a Paca-backed runner, and a signed/notarized Xcode build runs on Paca. Parity is
+measured on Vole's `ci/execute.Executor` contract, not on Tart's CLI.
