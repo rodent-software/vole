@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: pull and prepare registry images"
-state: open
+state: closed
 author: keenan
 base: feat/paca-network-limits
 head: 8e131276c38044703f8df1897806713e86bf731d
