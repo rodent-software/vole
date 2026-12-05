@@ -237,6 +237,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/workflows/dispatch", w.WorkflowDispatchPage)
 	mux.HandleFunc("POST /{name}/workflows/dispatch", w.WorkflowDispatch)
 	mux.HandleFunc("GET /{name}/runs/{id}", w.RunPage)
+	mux.HandleFunc("GET /{name}/runs/{id}/live", w.RunLive)
 	mux.HandleFunc("POST /{name}/runs/{id}/cancel", w.CancelRun)
 	mux.HandleFunc("POST /{name}/runs/{id}/rerun", w.Rerun)
 	mux.HandleFunc("GET /{name}/runs/{id}/log", w.RunLog)
