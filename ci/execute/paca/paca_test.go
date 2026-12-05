@@ -3,6 +3,7 @@ package paca
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,21 @@ func fakePaca(t *testing.T) (*Executor, string) {
 printf '%s\n' "$*" >> "$PACA_TEST_LOG"
 case "$1" in
   version) echo "paca 0.1.0 (OCI protocol v1)";;
-  image) printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n';;
+  image)
+    if [ "$2" = "pull" ]; then
+      shift 2
+      name=""
+      while [ "$#" -gt 0 ]; do
+        if [ "$1" = "--name" ]; then name="$2"; shift 2; else shift; fi
+      done
+      mkdir -p "$PACA_HOME/vms/$name"
+      : > "$PACA_HOME/vms/$name/agent.json"
+      echo "pulled"
+    elif [ "$2" = "prepare" ]; then
+      echo "prepared"
+    else
+      printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n'
+    fi;;
   ps) echo '[{"id":"vole-old"},{"id":"other"}]';;
 esac
 exit 0
@@ -79,6 +94,33 @@ func TestMemoryMiB(t *testing.T) {
 	}
 	if _, err := memoryMiB("nope"); err == nil {
 		t.Fatal("garbage memory limit was accepted")
+	}
+}
+
+func TestPreparePullsARegistryImage(t *testing.T) {
+	exec, log := fakePaca(t)
+	ctx := context.Background()
+	ref := "ghcr.io/example/remote-tahoe:latest"
+	name, release, err := exec.Prepare(ctx, execute.Image{Ref: ref}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := imageNameForRef(ref)
+	if name != want {
+		t.Fatalf("name = %q, want %q", name, want)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"image pull " + ref + " --name " + name,
+		"image prepare " + name,
+	} {
+		if !strings.Contains(string(calls), want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
 	}
 }
 

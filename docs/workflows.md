@@ -20,8 +20,8 @@ replace the image and test command in the example.
 
 !!! note "Local runs need an environment"
     Docker, rootless Podman, or nerdctl are needed for a container local run.
-    On Apple silicon, `--executor paca` runs a local job in a prepared macOS VM
-    instead; the image must already exist locally and the job gets `network: none`.
+    On Apple silicon, `--executor paca` runs a local job in a macOS VM instead;
+    the image is pulled and prepared if needed and the job gets `network: none`.
     A pushed job runs on a runner; see [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
 
 ### 1. Create `.vole/workflows/verify.yaml`

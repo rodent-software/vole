@@ -129,8 +129,9 @@ vole runner --remote ssh://git@forge.example.com:2222 \
   --known-hosts ~/.ssh/known_hosts
 ```
 
-The workflow still names an `image`, but it must be an already-prepared local
-Paca image, and the job must carry the runner's `runs-on` label. Paca #34 and
+The workflow still names an `image`, as a Paca OCI reference or an
+already-prepared local image, and the job must carry the runner's `runs-on`
+label. A registry reference is pulled and prepared on first use. Paca #34 and
 the Vole Paca backend establish the guest contract:
 
 - `/workspace` is the checkout;
@@ -142,7 +143,7 @@ The backend enforces `network: none` by omitting the VM network device and
 `network: bridge` through the VM's NAT device. `--container-memory` and
 `--container-cpus` become the VM's memory and CPU settings. Services are not
 available; a workflow asking for them is refused before the VM starts. Image-file
-definitions and registry pulls are not wired yet. Use `--jobs 2` to match the
+definitions are not wired yet. Use `--jobs 2` to match the
 tested two-concurrent-VM budget; the runner removes stale `vole-*` runs on
 startup. The image must provide `/bin/sh` and the toolchain the steps need; for
 Xcode, build and prepare an image that has Xcode, not just the Command Line

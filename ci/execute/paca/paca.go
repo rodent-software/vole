@@ -1,13 +1,15 @@
 // Package paca implements execute.Executor for Paca's prepared macOS guests.
 //
 // Paca owns the VM, the guest agent and the shares; this package maps Vole's
-// job contract onto Paca's CLI. A job's image is a prepared Paca image name,
-// not an OCI layer stack, and its steps run through `paca exec`.
+// job contract onto Paca's CLI. A job's image is a macOS VM image, not a Linux
+// container layer stack; Prepare pulls or prepares it, and its steps run through
+// `paca exec`.
 package paca
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -81,36 +83,81 @@ func (e *Executor) Probe(ctx context.Context) error {
 	return nil
 }
 
-// Prepare resolves image to a local prepared Paca image. Image-file definitions
-// and remote pulls are not part of the first cut; a workflow must name an image
-// that `paca image prepare` has already installed.
+// Prepare resolves a local prepared Paca image, or pulls a registry reference
+// and installs the agent before returning its local name. Image-file definitions
+// are not part of this phase; a workflow must name an image reference or an
+// already-prepared local image.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	if in.Ref == "" {
-		return "", nil, errors.New("paca executor: image-file definitions are not supported; name a prepared paca image")
+		return "", nil, errors.New("paca executor: image-file definitions are not supported; name a registry or prepared paca image")
 	}
-	name, err := e.resolveImage(ctx, in.Ref)
-	if err != nil {
-		return "", nil, err
+	name, local := e.findImage(ctx, in.Ref)
+	if !local {
+		name = imageNameForRef(in.Ref)
 	}
-	if _, err := os.Stat(filepath.Join(e.home, "vms", name, "agent.json")); err != nil {
-		return "", nil, fmt.Errorf(
-			"paca executor: image %q has no agent; run `paca image prepare %s`", name, name)
+	if prepared(e.home, name) {
+		if out != nil {
+			fmt.Fprintf(out, "using prepared paca image %s\n", name)
+		}
+		return name, func() {}, nil
+	}
+	if !local {
+		if out != nil {
+			fmt.Fprintf(out, "pulling paca image %s as %s\n", in.Ref, name)
+		}
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+			"image", "pull", in.Ref, "--name", name), out); code != 0 {
+			return "", nil, prepareError("pull "+in.Ref, code, lost, canceled)
+		}
+	} else if out != nil {
+		fmt.Fprintf(out, "preparing paca image %s\n", name)
 	}
 	if out != nil {
-		fmt.Fprintf(out, "using prepared paca image %s\n", name)
+		fmt.Fprintf(out, "installing the agent in paca image %s\n", name)
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"image", "prepare", name), out); code != 0 {
+		return "", nil, prepareError("prepare "+name, code, lost, canceled)
+	}
+	if !prepared(e.home, name) {
+		return "", nil, fmt.Errorf("paca executor: image %q is still not prepared after prepare", name)
 	}
 	return name, func() {}, nil
 }
 
-func (e *Executor) resolveImage(ctx context.Context, ref string) (string, error) {
-	if _, err := os.Stat(filepath.Join(e.home, "vms", ref, "agent.json")); err == nil {
-		return ref, nil
+func prepared(home, name string) bool {
+	_, err := os.Stat(filepath.Join(home, "vms", name, "agent.json"))
+	return err == nil
+}
+
+func prepareError(what string, code int, lost, canceled bool) error {
+	switch {
+	case lost:
+		return fmt.Errorf("paca executor: %s: %w", what, execute.ErrLeaseLost)
+	case canceled:
+		return fmt.Errorf("paca executor: %s: %w", what, execute.ErrCanceled)
+	default:
+		return fmt.Errorf("paca executor: %s failed with exit status %d", what, code)
+	}
+}
+
+func imageNameForRef(ref string) string {
+	sum := sha256.Sum256([]byte(ref))
+	return fmt.Sprintf("vole-%x", sum[:16])
+}
+
+// findImage looks for a local image by name or registry reference. The returned
+// bool says whether the name came from local state; a local image that is not
+// prepared is prepared, not pulled again.
+func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
+	if _, err := os.Stat(filepath.Join(e.home, "vms", ref, "config.json")); err == nil {
+		return ref, true
 	}
 	out, err := e.output(ctx, "image", "list")
 	if err != nil {
-		return "", fmt.Errorf("paca executor: cannot list images: %w", err)
+		return "", false
 	}
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Split(line, "\t")
@@ -120,11 +167,10 @@ func (e *Executor) resolveImage(ctx context.Context, ref string) (string, error)
 		name := strings.TrimSpace(fields[0])
 		reference := strings.Split(strings.TrimSpace(fields[1]), "@")[0]
 		if ref == name || ref == reference {
-			return name, nil
+			return name, true
 		}
 	}
-	return "", fmt.Errorf(
-		"paca executor: image %q is not installed; pull and prepare it first", ref)
+	return "", false
 }
 
 // Start creates one prepared macOS VM with the job's workspace, cache and run
