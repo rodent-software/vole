@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: copy the job tree in and out"
-state: open
+state: closed
 author: keenan
 base: feat/paca-image-file
 head: 7df881007388dab60be606e8656fc15eda01e767
